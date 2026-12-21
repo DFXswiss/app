@@ -5,7 +5,7 @@
  * old /wallet/tx/<txid> link opens no transaction page but the wallet home (the merged history answers
  * HistoryEntryNotFound for it, and the Bitcoin page does not look it up).
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (its wallet-api,
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (its wallet-api,
  * sync service and database behind its front-api and wallet link), not on the loc app. The first case reads the
  * position of `opaqueHistoryIds` in the pair's wallet-api and in the loc app's at runtime before any screen, and fails
  * when either names no such feature. The cases follow the app switches of the switch set of the run
@@ -39,7 +39,7 @@ import { historyForm, historyRowUrl } from './fixtures/history-form';
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -61,16 +61,16 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
- * The build and wallet-api pair of these cases: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set
+ * The build and wallet-api pair of these cases: featureLocPair() (fixtures/hosted-wallet.ts) picks it from the switch set
  * of the run, and the cases read the position of wallet-api's feature `opaqueHistoryIds` in that pair at runtime
  * (walletApiFeatures()), never from a copy.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 
 /** wallet-api's opaque id of a history entry: h- and 22 base64url characters. */
 const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;

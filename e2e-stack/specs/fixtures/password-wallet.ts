@@ -1,6 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { followSwitch } from './feature-switches';
-import { allowHostedNames, ensureLocalBuildPage, featurePair, type HostedEnv, openWalletAt } from './hosted-wallet';
+import {
+  allowHostedNames,
+  type BuildPage,
+  ensureLocalBuildPage,
+  featureLocPair,
+  type LocPair,
+  openWalletAt,
+} from './hosted-wallet';
 import {
   expectDesk,
   installPrfAuthenticator,
@@ -9,7 +16,7 @@ import {
   type SettingsGroup,
   type VirtualPasskeyDevice,
 } from './passkey-wallet';
-import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from './wallet-api';
+import { waitFor, walletAccountOfCredential, walletApiUrl, walletDb, type WalletApiEnv } from './wallet-api';
 
 /**
  * The password wallet against the real wallet-api (switch `passwordWallet` of the app and of wallet-api; CONTRIBUTING.md,
@@ -18,10 +25,11 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  * password account, and the personal password opens its seed on the device. The helpers drive the screens the way a
  * visitor does; they plant no session, no seed and no answer.
  *
- * The harness runs the password wallet mostly on the build and wallet-api pair featurePair() picks from the switch set
- * of the run (fixtures/hosted-wallet.ts; the password pair, PASSWORD_ENV): the DEV build (http://localhost:3003)
- * against wallet-api in DEV behind front-api-dev for the set test, the STG build against wallet-api in STG behind
- * front-api-stg for the set prd. Some cases run on the loc build against the wallet-api of the loc build
+ * The harness runs the password wallet mostly on the isolated loc build and wallet-api pair featureLocPair() picks from
+ * the switch set of the run (fixtures/hosted-wallet.ts; the password pair, PASSWORD_ENV): the isolated loc build on
+ * DEV's profile (http://localhost:3005, wallet-api-locdev behind front-api-locdev) for the set test, the one on STG's
+ * profile (http://localhost:3006, wallet-api-locstg behind front-api-locstg) for the set prd; the STG and DEV builds
+ * run Bitcoin mainnet, which no chain of the sandbox serves. Some cases run on the loc build against the wallet-api of the loc build
  * (LOC_WALLET_API_URL; passwordWalletOn with target `loc`): the password cases that need the DFX sign-in of the wallet,
  * PW-IN-007 / PW-XI-006 in passkey-invitation.spec.ts and PW-TR-006 in passkey-wallet.spec.ts. The loc build signs the
  * `loc` login text of the harness's `api`, while the DEV build signs in only through `api-dev-login` once the harness's
@@ -34,8 +42,11 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  * scripts/switch-report.mjs reads.
  */
 
-/** The hosted build and wallet-api pair of the password wallet (featurePair of the switch set of the run). */
-export const PASSWORD_ENV: HostedEnv = featurePair();
+/**
+ * The build and wallet-api pair of the password wallet: the isolated loc build of the switch set of the run
+ * (featureLocPair, fixtures/hosted-wallet.ts).
+ */
+export const PASSWORD_ENV: LocPair = featureLocPair();
 /** A password the wallet package accepts (at least 10 characters). */
 export const PASSWORD = 'correct horse battery';
 export const NEW_PASSWORD = 'staple battery horse 2';
@@ -68,15 +79,16 @@ export function switchOn(name: string): boolean {
 /** The wallet-api of the loc app itself, past front-api (compose.yml). */
 export const LOC_WALLET_API_URL = process.env.E2E_WALLET_API_URL ?? 'http://wallet-api:3000';
 
-/** The wallet-api of the hosted pair `env` itself, past front-api (compose.yml): wallet-api-dev or wallet-api-stg. */
-function hostedWalletApiUrl(env: HostedEnv): string {
-  return env === 'stg'
-    ? (process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000')
-    : (process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000');
+/**
+ * The wallet-api of the pair `env` itself, past front-api (compose.yml): wallet-api-dev or wallet-api-stg behind a hosted
+ * build, wallet-api-locdev or wallet-api-locstg behind an isolated loc build.
+ */
+function pairWalletApiUrl(env: BuildPage): string {
+  return walletApiUrl(env);
 }
 
-/** The wallet-api of the password pair itself, past front-api (compose.yml): wallet-api-dev or wallet-api-stg. */
-const PASSWORD_WALLET_API_URL = hostedWalletApiUrl(PASSWORD_ENV);
+/** The wallet-api of the password pair itself, past front-api (compose.yml): wallet-api-locdev or wallet-api-locstg. */
+const PASSWORD_WALLET_API_URL = pairWalletApiUrl(PASSWORD_ENV);
 
 /**
  * The position of a wallet-api feature in the wallet-api at `url`, read from its GET /v1/wallet/config (the set it
@@ -162,17 +174,17 @@ export async function expectNoPasswordWallet(
  * The password wallet on both sides of the pair, followed: the app switch passwordWallet and wallet-api's feature of the
  * same name. While both are on it returns true and the case goes on with a password account; while one is off it proves
  * on `page` that a passkey without PRF holds no wallet (expectNoPasswordWallet) and returns false, and the case ends
- * there. Call it first in a case, on a fresh page. `target` is where the case runs: the hosted pair `env` (the password
- * pair by default, the DEV pair for the cases of the DFX link, which run there in both switch sets,
+ * there. Call it first in a case, on a fresh page. `target` is where the case runs: the pair `env` (the password
+ * pair by default, the isolated loc build of DEV's profile for the cases of the DFX link, which run there in both switch sets,
  * fixtures/business-history.ts), or `loc`, the loc app and the wallet-api of the loc build (LOC_WALLET_API_URL), where
  * it proves the refusal on the loc build.
  */
 export async function passwordWalletOn(
   page: Page,
   walletName = 'E2E password switched off',
-  target: HostedEnv | 'loc' = PASSWORD_ENV,
+  target: BuildPage | 'loc' = PASSWORD_ENV,
 ): Promise<boolean> {
-  const url = target === 'loc' ? LOC_WALLET_API_URL : hostedWalletApiUrl(target);
+  const url = target === 'loc' ? LOC_WALLET_API_URL : pairWalletApiUrl(target);
   const app = switchOn('passwordWallet');
   const walletApi = await walletApiFeatureOn('passwordWallet', url);
   if (app && walletApi) return true;

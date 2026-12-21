@@ -5,7 +5,7 @@
  * a describe group stops the loading of the file). The header of passkey-open.spec.ts describes the device, the clock
  * and what the cases plant.
  *
- * Both files run on the build and wallet-api pair featurePair() picks from the switch set of the run (hosted-wallet.ts),
+ * Both files run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (hosted-wallet.ts),
  * and every case follows the switches it depends on (openingOn): it never skips, and while one is off it proves the
  * off position that switch defines and ends.
  */
@@ -13,7 +13,7 @@
 import { expect, type BrowserContext, type Page } from '@playwright/test';
 import { isolateContextFromExternalHosts } from './index';
 import { followSwitch, followWalletApiFeature } from './feature-switches';
-import { allowHostedNames, ensureLocalBuildPage, featurePair, openWalletAt } from './hosted-wallet';
+import { allowHostedNames, ensureLocalBuildPage, featureLocPair, openWalletAt } from './hosted-wallet';
 import { installClock } from './page-clock';
 import {
   countPasskeySignIns,
@@ -27,10 +27,11 @@ import { passwordWalletOn } from './password-wallet';
 import { waitFor, walletAccountOfCredential, walletApiFeatures, walletDb } from './wallet-api';
 
 /**
- * The build and wallet-api pair of these cases (hosted-wallet.ts, featurePair): with the switch set `test` the DEV pair;
- * with the switch set `prd` the STG pair, whose wallet-api runs the switches of Production.
+ * The build and wallet-api pair of these cases (hosted-wallet.ts, featureLocPair): with the switch set `test` the isolated
+ * loc build on DEV's profile; with the switch set `prd` the one on STG's profile, whose wallet-api runs the switches of
+ * Production.
  */
-export const ENV = featurePair();
+export const ENV = featureLocPair();
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
 export const LOGIN = 'Log in with your passkey';
 export const PASSWORD = 'E2E open password 1';

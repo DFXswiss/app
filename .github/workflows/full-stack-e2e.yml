@@ -24,7 +24,8 @@
 # Which switch set: the input `switch_set` (CONTRIBUTING.md, "Full-stack E2E tests"). `test` (the default) builds every
 # app image with the tests' own set src/config/features/test.json and runs wallet-api of the loc app in its `loc`
 # environment, as before. `prd` builds them with the file of Production src/config/features/prd.json of the app commit
-# under test and runs that wallet-api in its `stg` environment (wallet-api's stg.ts equals its prd.ts); every case then
+# under test and runs that wallet-api in its `loc` environment with STG's test profile (WALLET_LOC_PROFILE=stg,
+# DFXswiss/wallet-api#232; wallet-api's stg.ts equals its prd.ts); every case then
 # follows that set: a switch that is on runs its function, one that is off proves the off position the switch defines
 # (CONTRIBUTING.md, "The switch set of a run"). A run at the
 # heads of activation pull requests (`-f app=<number> -f wallet_api=<number>`) tests the coming production set before
@@ -72,7 +73,7 @@ on:
         required: false
         type: string
       switch_set:
-        description: 'The switch set the app builds with: test (test.json, every switch on) or prd (prd.json of the app commit, wallet-api in stg)'
+        description: 'The switch set the app builds with: test (test.json, every switch on) or prd (prd.json of the app commit, wallet-api with the stg profile)'
         required: true
         default: test
         type: choice

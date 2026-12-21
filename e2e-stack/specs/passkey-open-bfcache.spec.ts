@@ -6,7 +6,7 @@
  * describe group they stop the loading of the file); the helpers are in fixtures/passkey-open.ts, and the header of
  * passkey-open.spec.ts describes the device, the clock and the hosted relying party they share.
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run, and each follows
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run, and each follows
  * the switches it depends on as every case of passkey-open.spec.ts does (openingOn, fixtures/passkey-open.ts):
  * `walletPasskeyOnOpen` and `walletReload` of the switch set of the run, wallet-api's `sessionReloadSecret` of the pair
  * for a PRF wallet, and the password wallet of the app and of wallet-api for a password wallet. While all are on the
@@ -32,8 +32,7 @@ import {
 import { countPasskeySignIns } from './fixtures/passkey-wallet';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge; the full Chromium build with the back/forward cache allowed. At the top level of the file: inside a
+// The isolated loc build of the pair calls its local API; this browser also resolves the hosted names to tls-edge; the full Chromium build with the back/forward cache allowed. At the top level of the file: inside a
 // describe group Playwright refuses both.
 test.use({
   channel: 'chromium',

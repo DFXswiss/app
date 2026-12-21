@@ -3,7 +3,7 @@ import { followSwitch, followWalletApiFeature } from './feature-switches';
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './hosted-wallet';
@@ -23,18 +23,18 @@ import { type WalletApiEnv, waitFor, walletAccountOfCredential, walletApiFeature
  * passkey-password-once.spec.ts and passkey-password-manager.spec.ts): a new passkey wallet, Settings › Manage wallets,
  * the list and what wallet-api stored. Nothing here plants a wallet; the tables are read only.
  *
- * Every spec that imports this file runs on a hosted build of the app and its wallet-api (the pair featurePair() picks,
+ * Every spec that imports this file runs on a hosted build of the app and its wallet-api (the pair featureLocPair() picks,
  * below), as passkey-portfolio.spec.ts does, not on the loc app: the further wallets need wallet-api's feature
  * `walletManagement`, and the specs read its position in the pair at runtime (walletApiFeatures()). The hosted builds
  * call their API host, which only a browser started with `FURTHER_WALLETS_BROWSER_ARGS` resolves, to tls-edge.
  */
 
 /**
- * The build and wallet-api pair of these specs: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set
+ * The build and wallet-api pair of these specs: featureLocPair() (fixtures/hosted-wallet.ts) picks it from the switch set
  * of the run, and the specs read the position of wallet-api's feature `walletManagement` in that pair at runtime
  * (walletApiFeatures()), never from a copy.
  */
-export const FURTHER_WALLETS_ENV = featurePair();
+export const FURTHER_WALLETS_ENV = featureLocPair();
 
 /** The launch arguments a browser of these specs needs, before any of its own (a fake camera). */
 export const FURTHER_WALLETS_BROWSER_ARGS: readonly string[] = HOSTED_RESOLVER_ARGS;

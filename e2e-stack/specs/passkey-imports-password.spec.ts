@@ -5,8 +5,8 @@
  * `prf: false`), so the app opens the wallet as a password account and the password key (a `passphrase` slot) takes
  * the role the passkey's PRF slot key has for an account with PRF.
  *
- * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; compose.yml, "The hosted relying parties"), as passkey-wallets.spec.ts does, and follows the app switches
+ * The case runs on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-wallets.spec.ts does, and follows the app switches
  * `passwordWallet` and `walletSeedImport` of the set. It needs wallet-api's feature `passwordWallet`: the first case
  * reads its position in the pair at runtime (walletApiFeatures()) and, where it is off, proves wallet-api's refusal.
  *
@@ -33,7 +33,7 @@ import { expectPasswordAccountRefused, recordPasswordAnswers } from './fixtures/
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -55,16 +55,16 @@ import {
 } from './fixtures/wallet-api';
 
 /**
- * The build and wallet-api pair of this case: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set of
+ * The build and wallet-api pair of this case: featureLocPair() (fixtures/hosted-wallet.ts) picks it from the switch set of
  * the run, and the case reads the position of wallet-api's feature `passwordWallet` in that pair at runtime
  * (walletApiFeatures()), never from a copy.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 const PASSWORD = 'correct horse battery';
 const NEW_PASSWORD = 'staple battery horse 2';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** Settings › Imported wallets; returns the sheet, whatever it shows first. */

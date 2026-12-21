@@ -6,7 +6,7 @@
  * (fixtures/passkey-wallet.ts).
  *
  * The case runs on the build and wallet-api pair of passkey-wallets.spec.ts (fixtures/further-wallets.ts, which
- * featurePair() picks from the switch set of the run); it needs wallet-api's feature `walletManagement`, whose position
+ * featureLocPair() picks from the switch set of the run); it needs wallet-api's feature `walletManagement`, whose position
  * in that pair is read at runtime (walletApiFeatures()). While the app switch is off, newWallet proves the further
  * wallets unreachable and the case ends there.
  *

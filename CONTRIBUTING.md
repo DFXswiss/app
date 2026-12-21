@@ -3841,10 +3841,11 @@ the passkey wallet):
 - `test` (the default): every app image builds with the test switch set `src/config/features/test.json`, every switch
   on, and wallet-api of the loc app runs its `loc` environment, as before.
 - `prd`: every app image builds with `src/config/features/prd.json` of the app commit under test, and wallet-api of the
-  loc app runs its `stg` environment, whose switches equal Production's (wallet-api's own tests keep `stg.ts` equal to
-  `prd.ts`) and which still answers `BitcoinRegtest`; the cases that need a wallet-api feature the loc app's wallet-api
-  does not have run on the STG build against wallet-api in STG instead of the DEV pair
-  (`e2e-stack/specs/fixtures/hosted-wallet.ts`, `featurePair`). The run name and the summary job end in
+  loc app runs its `loc` environment with STG's test profile (`WALLET_LOC_PROFILE=stg`, DFXswiss/wallet-api#232), whose
+  switches equal Production's (wallet-api's own tests keep `stg.ts` equal to `prd.ts`) and which answers
+  `BitcoinRegtest`; the cases that need a wallet-api feature the loc app's wallet-api does not have run on the isolated
+  loc build of STG's profile instead of the one of DEV's profile (`featureLocPair`), and the cases on a hosted build on
+  the STG build instead of the DEV build (`featurePair`; both in `e2e-stack/specs/fixtures/hosted-wallet.ts`). The run name and the summary job end in
   ` switch set prd`, so a run of one set never counts as a run of the other.
 
 Every case that depends on a switch follows the set the build used: while the switch is on it runs its function,

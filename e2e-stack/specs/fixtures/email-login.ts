@@ -7,7 +7,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { followSwitch, followWalletApiFeature } from './feature-switches';
-import { allowHostedNames, ensureLocalBuildPage, openWalletAt, type HostedEnv } from './hosted-wallet';
+import { allowHostedNames, type BuildPage, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import { walletApiFeatures, walletApiPost } from './wallet-api';
 
 /** The button of the login form that opens the e-mail steps. */
@@ -20,7 +20,7 @@ export const USE_EMAIL = 'Use e-mail and password';
  * pair's build, settled, offers no "Use e-mail and password" and the page sent nothing to wallet-api's e-mail routes;
  * where wallet-api's feature is off, its route refuses the prelogin (expectEmailRoutesRefused).
  */
-export async function emailLoginOn(page: Page, env: HostedEnv): Promise<boolean> {
+export async function emailLoginOn(page: Page, env: BuildPage): Promise<boolean> {
   const app = followSwitch('passwordWallet');
   const walletApi = followWalletApiFeature(await walletApiFeatures(env), 'emailPasswordLogin');
   if (app && walletApi) return true;
@@ -47,7 +47,7 @@ export async function emailLoginOn(page: Page, env: HostedEnv): Promise<boolean>
  * switched on: a misconfiguration of the harness, which fails the case with that message. The answer is recorded on the
  * running case.
  */
-export async function expectEmailRoutesRefused(env: HostedEnv): Promise<void> {
+export async function expectEmailRoutesRefused(env: BuildPage): Promise<void> {
   // The guard answers first; with both switches on, prelogin checks the secrets before it reads the body.
   const reply = await walletApiPost('/v1/wallet/email/prelogin', { email: 'e2e-off@example.com' }, env);
   const answer = { status: reply.status, code: (reply.body as { code?: string } | undefined)?.code };

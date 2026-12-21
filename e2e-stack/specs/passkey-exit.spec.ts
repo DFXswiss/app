@@ -11,10 +11,10 @@
  *   button at the top left and with a tap on the shade beside it, and the wallet stays open;
  * - PW-EX-004 (its only case): a password wallet (a passkey without PRF) shows the same data as a PRF wallet: its
  *   first address is the receive address and the address wallet-api registered, and Bitcoin Core opens the same wallet
- *   watch-only from the descriptor. It runs on the build and wallet-api pair of the password wallet, featurePair() of
- *   the switch set of the run (fixtures/password-wallet.ts, PASSWORD_ENV: the DEV build on http://localhost:3003
- *   against wallet-api behind front-api-dev for the set test, the STG build against wallet-api behind front-api-stg for
- *   the set prd; compose.yml, "The hosted relying parties"); every wallet-api of the harness reads the same regtest
+ *   watch-only from the descriptor. It runs on the build and wallet-api pair of the password wallet, featureLocPair() of
+ *   the switch set of the run (fixtures/password-wallet.ts, PASSWORD_ENV: the isolated loc build on DEV's profile on http://localhost:3005 against wallet-api-locdev behind
+ *   front-api-locdev for the set test, the one on STG's profile on http://localhost:3006 against wallet-api-locstg
+ *   behind front-api-locstg for the set prd; compose.yml, "The isolated loc build on DEV's wallet-api profile"); every wallet-api of the harness reads the same regtest
  *   chain.
  *
  * Every case follows the switch `walletExit` in the switch set of the run (followSwitch of fixtures/feature-switches.ts),
@@ -55,8 +55,8 @@ import {
   walletAccountOfCredential,
 } from './fixtures/wallet-api';
 
-// The password case runs the build of the pair, which calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss); only
-// this browser resolves it, to tls-edge.
+// The password case runs on the isolated loc build of the pair, which calls its local API; the browser still resolves the
+// hosted names.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const SHEET = 'Open your wallet outside DFX';

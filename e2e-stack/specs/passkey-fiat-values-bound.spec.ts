@@ -17,8 +17,8 @@
  * answering for it in the browser would replace this service's API (CONTRIBUTING.md, "Real tests"); that refusal is
  * covered by the unit tests of withPrepareFiat and of the send panel.
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; compose.yml, "The hosted relying parties"), as passkey-fiat-values.spec.ts does, and read the position of
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-fiat-values.spec.ts does, and read the position of
  * wallet-api's feature `fiatValues` in the pair at runtime (walletApiFeatures()). They are a file of their own so that
  * they do not touch the cancel and fiat value
  * specs of other open pull requests.
@@ -37,7 +37,7 @@ import { expectPasswordAccountRefused, recordPasswordAnswers } from './fixtures/
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -66,11 +66,11 @@ import {
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
- * The build and wallet-api pair of these cases: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set
+ * The build and wallet-api pair of these cases: featureLocPair() (fixtures/hosted-wallet.ts) picks it from the switch set
  * of the run, and the cases read the position of wallet-api's feature `fiatValues` in that pair at runtime
  * (walletApiFeatures()), never from a copy.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 const AMOUNT_SATS = 15_000;
 const PASSWORD = 'correct horse battery staple 42';
 

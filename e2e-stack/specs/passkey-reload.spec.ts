@@ -9,9 +9,9 @@
  * read-only with "Last synchronized on", the next load once wallet-api answers opens the wallet, and signing out (also
  * from the offline view) removes the entry and the copy.
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; its build on http://localhost, whose relying party is `localhost`; compose.yml, "The hosted relying
- * parties"), not on the loc app. They need wallet-api's feature `sessionReloadSecret` (the route
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; its build on http://localhost, whose relying party is `localhost`; compose.yml, "The isolated loc build on
+ * DEV's wallet-api profile"), not on the loc app. They need wallet-api's feature `sessionReloadSecret` (the route
  * `POST /v1/wallet/session/reload-secret`, DFXswiss/wallet-api#130), whose position in the pair the first case reads at
  * runtime (GET /v1/wallet/config) before any screen; where it is off, that case proves that wallet-api refuses the route
  * (403 `WalletFeatureDisabled`). What the loc app keeps on a reload follows the loc app's wallet-api in the same way
@@ -82,7 +82,7 @@ import {
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -110,16 +110,16 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
- * The build and wallet-api pair of these cases: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set
+ * The build and wallet-api pair of these cases: featureLocPair() (fixtures/hosted-wallet.ts) picks it from the switch set
  * of the run, and the cases read the position of wallet-api's feature `sessionReloadSecret` in that pair at runtime
  * (GET /v1/wallet/config, as walletApiFeatures() does), never from a copy.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 
 /** The runs of walletPasskeyOnOpen of every case that loads the app (see the header). */
 const ON_OPEN_RUNS = passkeyOnOpenRuns();

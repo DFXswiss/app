@@ -6,20 +6,21 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # The switch set of the run (CONTRIBUTING.md, "Full-stack E2E tests"): `test` (the default) builds every app image with
 # the tests' own set src/config/features/test.json and runs wallet-api of the loc app in its `loc` environment, as
 # before; `prd` builds them with the file of Production src/config/features/prd.json of this checkout and runs that
-# wallet-api in its `stg` environment, whose switches equal Production's and which still answers BitcoinRegtest. The
-# relying party of the loc app's page http://localhost:3001 is then wallet-api's second relying party `localhost`
-# (PASSKEY_LOCAL_ORIGIN), which only `stg` and `dev` accept. Any other value stops here. The values go to
-# .env.generated below, so every later compose call (the tests, the builds) resolves the same ones.
+# wallet-api in its `loc` environment with STG's test profile (WALLET_LOC_PROFILE=stg, DFXswiss/wallet-api#232): STG's
+# switches, which equal Production's, and loc's chain list with BitcoinRegtest (a hosted environment never answers
+# regtest). The relying party of the loc app's page http://localhost:3001 is then wallet-api's second relying party
+# `localhost` (PASSKEY_LOCAL_ORIGIN), which only the `stg` and `dev` profiles accept. Any other value stops here. The
+# values go to .env.generated below, so every later compose call (the tests, the builds) resolves the same ones.
 E2E_SWITCH_SET="${E2E_SWITCH_SET:-test}"
 case "$E2E_SWITCH_SET" in
   test)
-    E2E_WALLET_API_ENVIRONMENT=loc
+    E2E_WALLET_API_LOC_PROFILE=
     E2E_WALLET_API_RP_ID=localhost
     E2E_WALLET_API_ORIGIN=http://localhost:3001
     E2E_WALLET_API_LOCAL_ORIGIN=
     ;;
   prd)
-    E2E_WALLET_API_ENVIRONMENT=stg
+    E2E_WALLET_API_LOC_PROFILE=stg
     E2E_WALLET_API_RP_ID=stg-app.dfx.swiss
     E2E_WALLET_API_ORIGIN=https://stg-app.dfx.swiss
     E2E_WALLET_API_LOCAL_ORIGIN=http://localhost:3001
@@ -29,8 +30,8 @@ case "$E2E_SWITCH_SET" in
     exit 1
     ;;
 esac
-export E2E_SWITCH_SET E2E_WALLET_API_ENVIRONMENT E2E_WALLET_API_RP_ID E2E_WALLET_API_ORIGIN E2E_WALLET_API_LOCAL_ORIGIN
-log_info "Switch set: ${E2E_SWITCH_SET} (app src/config/features/${E2E_SWITCH_SET}.json, wallet-api of the loc app: ${E2E_WALLET_API_ENVIRONMENT})."
+export E2E_SWITCH_SET E2E_WALLET_API_LOC_PROFILE E2E_WALLET_API_RP_ID E2E_WALLET_API_ORIGIN E2E_WALLET_API_LOCAL_ORIGIN
+log_info "Switch set: ${E2E_SWITCH_SET} (app src/config/features/${E2E_SWITCH_SET}.json, wallet-api of the loc app: loc, profile ${E2E_WALLET_API_LOC_PROFILE:-none})."
 
 # The three backends of the stack: the DFX API, wallet-api (the passkey wallet's backend, with electrs, the chain
 # index of its sync service) and front-api (the public entry in front of both). For each, a prebuilt image wins
@@ -168,7 +169,7 @@ printf 'E2E_ELECTRS_IMAGE=%s\n' "$E2E_ELECTRS_IMAGE" >> "$generated_env"
 printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
 # The switch set and what follows from it (top of this file): the builds, wallet-api and the tests read them.
 printf 'E2E_SWITCH_SET=%s\n' "$E2E_SWITCH_SET" >> "$generated_env"
-printf 'E2E_WALLET_API_ENVIRONMENT=%s\n' "$E2E_WALLET_API_ENVIRONMENT" >> "$generated_env"
+printf 'E2E_WALLET_API_LOC_PROFILE=%s\n' "$E2E_WALLET_API_LOC_PROFILE" >> "$generated_env"
 printf 'E2E_WALLET_API_RP_ID=%s\n' "$E2E_WALLET_API_RP_ID" >> "$generated_env"
 printf 'E2E_WALLET_API_ORIGIN=%s\n' "$E2E_WALLET_API_ORIGIN" >> "$generated_env"
 printf 'E2E_WALLET_API_LOCAL_ORIGIN=%s\n' "$E2E_WALLET_API_LOCAL_ORIGIN" >> "$generated_env"
@@ -236,30 +237,20 @@ fi
 # The small images of this directory (wallet-link, price mock, wallet-api's database, debug proxy): Compose builds
 # a missing image but never rebuilds an existing one, so a changed link or mock would otherwise keep running the
 # old one. Layer cache makes this a few seconds when nothing changed.
-log_info "Building wallet-link, wallet-link-stg, wallet-link-dev, price-mock, wallet-db and proxy images..."
-compose build wallet-link wallet-link-stg wallet-link-dev price-mock wallet-db proxy
+log_info "Building wallet-link, wallet-link-stg, wallet-link-dev, wallet-link-locdev, wallet-link-locstg, price-mock, wallet-db and proxy images..."
+compose build wallet-link wallet-link-stg wallet-link-dev wallet-link-locdev wallet-link-locstg price-mock wallet-db proxy
 
-# The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts; the build of the pair of the switch
-# set of the run, featurePair() in specs/fixtures/hosted-wallet.ts, also for specs/passkey-portfolio.spec.ts,
-# specs/passkey-reload.spec.ts, specs/passkey-open.spec.ts, specs/passkey-open-bfcache.spec.ts,
-# specs/passkey-wallets.spec.ts, specs/passkey-wallets-scan.spec.ts, specs/passkey-wallets-recognition.spec.ts,
-# specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts, specs/passkey-imports-password.spec.ts,
-# specs/passkey-custom-fee.spec.ts, specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
-# specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-cancel-fee-limit.spec.ts,
-# specs/passkey-tx-links.spec.ts, specs/passkey-spark-identity-proof.spec.ts,
-# specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
-# specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts, specs/passkey-offline-kept.spec.ts,
-# specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts, specs/passkey-email.spec.ts,
-# specs/passkey-transaction-confirmation.spec.ts and the password wallet cases of specs/passkey-last-passkey.spec.ts
-# and specs/passkey-exit.spec.ts; the DEV build in both sets for specs/passkey-business-history.spec.ts,
-# specs/passkey-business-history-cases.spec.ts and the link case of specs/passkey-fiat-balances.spec.ts): the app
-# built
-# for STG and DEV,
-# their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,
-# from this checkout: there is no prebuilt image of them, and a stale one would test old code. They share the
-# dependency layer of `frontend`.
-log_info "Building the STG and DEV app images, their databases, and tls-edge..."
-compose build frontend-stg frontend-dev wallet-db-stg wallet-db-dev tls-edge
+# The hosted relying parties and the isolated loc builds of STG's and DEV's wallet-api profile (compose.yml; the specs
+# that use them are listed in README.md, "The hosted relying parties"): the app built for STG and DEV, their databases,
+# and tls-edge (their front-api uses the front-api image). The app builds always run here, from this checkout: there is
+# no prebuilt image of them, and a stale one would test old code. They share the dependency layer of `frontend`.
+# The isolated loc builds (frontend-locdev, frontend-locstg) carry the onchain cases that need DEV's or STG's
+# wallet-api switches, since the STG and DEV builds run Bitcoin mainnet, which no chain of this sandbox serves.
+# The four app builds run in batches of at most two (lib.sh, build_app_images): four at once ran the runner out of
+# memory. A failed batch ends the start here (set -e).
+log_info "Building the STG and DEV databases and tls-edge..."
+compose build wallet-db-stg wallet-db-dev tls-edge
+build_app_images
 
 # The app as Cloudflare Pages serves it, with the builds of a deploy (compose.yml, frontend-pages; the update cases of
 # specs/pwa-update.spec.ts). Always from this checkout, like the STG and DEV builds: there is no prebuilt image.
@@ -338,11 +329,16 @@ for service in wallet-api-dev-unlinked wallet-api-dev-waystone; do
   fi
 done
 
-log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-stg, wallet-link-dev)..."
-if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-stg wallet-link-dev; then
+# wallet-api-locstg (STG's profile behind the isolated loc build) starts here too, with wallet-link-locstg: front-api-locstg
+# starts below with --no-deps, which skips its dependency on them, and nothing else starts them (full-stack run
+# 50653127556, Shard 23: front-api-locstg answered 503 to every wallet route). wallet-api-locdev comes with
+# wallet-link-locdev.
+log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-stg, wallet-link-dev, wallet-link-locdev, wallet-link-locstg)..."
+if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-stg \
+  wallet-link-dev wallet-link-locdev wallet-link-locstg; then
   log_error "The stack did not start. Recent logs:"
   service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link \
-    wallet-link-stg wallet-link-dev || true
+    wallet-link-stg wallet-link-dev wallet-api-locdev wallet-link-locdev wallet-api-locstg wallet-link-locstg || true
   exit 1
 fi
 
@@ -435,7 +431,7 @@ if ! wait_for_healthy wallet-sync 640; then
   exit 1
 fi
 
-for service in wallet-link wallet-link-stg wallet-link-dev; do
+for service in wallet-link wallet-link-stg wallet-link-dev wallet-link-locdev wallet-link-locstg; do
   if ! wait_for_healthy "$service" 120; then
     log_error "${service} failed to become healthy. Recent logs:"
     service_logs --tail=200 "$service" || true
@@ -468,23 +464,36 @@ for service in wallet-sync-stg wallet-sync-dev; do
   fi
 done
 
+# The wallet-api processes of the isolated loc profiles, healthy before the front-api processes in front of them start
+# below with --no-deps (front-api-locdev through wallet-link-locdev, front-api-locstg through wallet-link-locstg).
+# wallet-api's budget.
+for service in wallet-api-locdev wallet-api-locstg; do
+  if ! wait_for_healthy "$service" 340; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
+
 # The hosted names: the STG and DEV builds and their front-api behind tls-edge. front-api-stg and front-api-dev
 # have front-api's budget (245s); the builds and tls-edge the frontend's (85s, rounded up); tls-edge makes this
 # run's certificate authority at its first start.
-log_info "Starting the hosted names (frontend-stg, frontend-dev, front-api-stg, front-api-dev, tls-edge)..."
-if ! compose up -d --no-deps frontend-stg frontend-dev front-api-stg front-api-dev tls-edge; then
+log_info "Starting the hosted names and the isolated loc builds (frontend-*, front-api-*, tls-edge)..."
+if ! compose up -d --no-deps frontend-stg frontend-dev frontend-locdev frontend-locstg front-api-stg front-api-dev \
+  front-api-locdev front-api-locstg tls-edge; then
   log_error "The hosted names did not start. Recent logs:"
-  service_logs --tail=200 frontend-stg frontend-dev front-api-stg front-api-dev tls-edge || true
+  service_logs --tail=200 frontend-stg frontend-dev frontend-locdev frontend-locstg front-api-stg front-api-dev \
+    front-api-locdev front-api-locstg wallet-api-locstg wallet-link-locstg tls-edge || true
   exit 1
 fi
-for service in front-api-stg front-api-dev; do
+for service in front-api-stg front-api-dev front-api-locdev front-api-locstg; do
   if ! wait_for_healthy "$service" 260; then
     log_error "${service} failed to become healthy. Recent logs:"
     service_logs --tail=200 "$service" || true
     exit 1
   fi
 done
-for service in frontend-stg frontend-dev tls-edge; do
+for service in frontend-stg frontend-dev frontend-locdev frontend-locstg tls-edge; do
   if ! wait_for_healthy "$service" 120; then
     log_error "${service} failed to become healthy. Recent logs:"
     service_logs --tail=200 "$service" || true

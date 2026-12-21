@@ -7,9 +7,10 @@
  *
  * The device is the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so the app
  * opens the wallet as a password account. The cases run on the build and wallet-api pair of the password wallet,
- * featurePair() of the switch set of the run (fixtures/password-wallet.ts, PASSWORD_ENV: the DEV build on
- * http://localhost:3003 against wallet-api behind front-api-dev for the set test, the STG build against wallet-api
- * behind front-api-stg for the set prd; compose.yml, "The hosted relying parties"). The reload entry of a
+ * featureLocPair() of the switch set of the run (fixtures/password-wallet.ts, PASSWORD_ENV:
+ * the isolated loc build on DEV's profile on http://localhost:3005 against wallet-api-locdev behind
+ * front-api-locdev for the set test, the one on STG's profile on http://localhost:3006 against wallet-api-locstg
+ * behind front-api-locstg for the set prd; compose.yml, "The isolated loc build on DEV's wallet-api profile"). The reload entry of a
  * password wallet keeps nothing of the seed and needs no reload secret (passkey-reload.ts), so wallet-api's
  * `sessionReloadSecret` does not decide these cases.
  *
@@ -63,11 +64,11 @@ import { expectNoOfflineView } from './fixtures/switch-positions';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The build and wallet-api pair of the password wallet (featurePair of the switch set of the run). */
+/** The build and wallet-api pair of the password wallet (featureLocPair of the switch set of the run). */
 const ENV = PASSWORD_ENV;
 /** The runs of walletPasskeyOnOpen of both cases (header). */
 const ON_OPEN_RUNS = passkeyOnOpenRuns();

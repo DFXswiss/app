@@ -33,8 +33,8 @@
  *   route where its own feature is off; the case ends there.
  * The amount is typed in the unit of the switch `walletBtcAmount` (fillSendAmount).
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; compose.yml, "The hosted relying parties"), as passkey-cancel.spec.ts does. They are a file of their own so
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-cancel.spec.ts does. They are a file of their own so
  * that they do not touch the cancel and fiat value specs of other open pull requests.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
@@ -50,7 +50,7 @@ import { followSwitch, followWalletApiFeature } from './fixtures/feature-switche
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -78,16 +78,16 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
- * The build and wallet-api pair of these cases: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set
+ * The build and wallet-api pair of these cases: featureLocPair() (fixtures/hosted-wallet.ts) picks it from the switch set
  * of the run, and the cases read the positions of wallet-api's features `bitcoinCancel` and `customFeeRate` in that pair
  * at runtime (walletApiFeatures()), never from a copy.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 
 type Outbox = { txid: string; status: string; replaces_txid: string | null; fee: string };
 

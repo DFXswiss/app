@@ -5,8 +5,8 @@
  * once a block holds the replacement the payment is gone and the coins are back. The device is a Chromium virtual
  * authenticator with the PRF extension; the chain is the regtest chain of the harness (Bitcoin Core with full RBF).
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app. A run needs a wallet-api with the route
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), not on the loc app. A run needs a wallet-api with the route
  * `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel` (DFXswiss/wallet-api#134). The first case reads the
  * position of `bitcoinCancel` in the pair's wallet-api (walletApiFeatures()) before any screen and, where it is off,
  * proves that wallet-api refuses the cancel route (403 `WalletFeatureDisabled`).
@@ -43,7 +43,7 @@ import { followSwitch, followWalletApiFeature } from './fixtures/feature-switche
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -75,11 +75,11 @@ import {
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
- * The build and wallet-api pair of these cases: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set
+ * The build and wallet-api pair of these cases: featureLocPair() (fixtures/hosted-wallet.ts) picks it from the switch set
  * of the run, and the cases read the position of wallet-api's feature `bitcoinCancel` in that pair at runtime
  * (walletApiFeatures()), never from a copy.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 
 /** wallet-api's opaque id of a history entry: h- and 22 base64url characters. */
 const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;

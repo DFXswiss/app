@@ -21,11 +21,11 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
 
 /**
  * The merged business history of the passkey wallet in the harness (specs/passkey-business-history.spec.ts and
- * specs/passkey-business-history-cases.spec.ts). The cases run on the DEV build of the app on http://localhost:3003
- * against wallet-api in DEV (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev),
- * the one pair that holds the link key pair of the run (compose.yml, scripts/up.sh), in both switch sets: the DEV build
- * is built with the switch set of the run, so the switch set prd runs these cases on the DEV pair too, not on the STG
- * pair of featurePair(). The switches they depend on: the app switches `walletBusinessHistory`, `walletReload`,
+ * specs/passkey-business-history-cases.spec.ts). The cases run on the isolated loc build of the app (compose.yml frontend-locdev) on http://localhost:3005
+ * against wallet-api of DEV's profile (wallet-api-locdev on DEV's database with wallet-sync-dev, behind front-api-locdev
+ * and wallet-link-locdev), the one pair that holds the link key pair of the run (compose.yml, scripts/up.sh), in both
+ * switch sets: the build is built with the switch set of the run, so the switch set prd runs these cases on DEV's
+ * profile too, not on STG's of featureLocPair(). The switches they depend on: the app switches `walletBusinessHistory`, `walletReload`,
  * `walletTradePages`, `passwordWallet` and `walletBtcAmount` in the switch set of the run (fixtures/feature-switches.ts,
  * followSwitch), the wallet-api features `dfxHistory`,
  * `businessReceipts`, `chainReceipts`, `opaqueHistoryIds`, `sessionReloadSecret` and `passwordWallet`
@@ -45,8 +45,8 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
  * `dfx_link`, the DFX API's `history_grant`); they answer no request.
  */
 
-/** The wallet-api of the DEV build. */
-export const ENV = 'dev' as const;
+/** The wallet-api of DEV's profile behind the isolated loc build. */
+export const ENV = 'locdev' as const;
 
 /** wallet-api's opaque id of a history entry while its feature `opaqueHistoryIds` is on: h- and 22 base64url characters. */
 export const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;
@@ -70,7 +70,7 @@ export type AccountKind = 'prf' | 'password';
 
 export type DevWallet = { device: VirtualPasskeyDevice; walletAccountId: string };
 
-/** Opens the DEV build at /wallet on a device with a new authenticator, and creates a new wallet of `kind`. */
+/** Opens the isolated loc build at /wallet on a device with a new authenticator, and creates a new wallet of `kind`. */
 export async function newDevWallet(page: Page, name: string, kind: AccountKind = 'prf'): Promise<DevWallet> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: kind === 'prf' });
@@ -78,7 +78,7 @@ export async function newDevWallet(page: Page, name: string, kind: AccountKind =
   return registerDevWallet(page, device, name, kind);
 }
 
-/** Creates a new wallet of `kind` on the open login form of the DEV build, with the passkey `device` makes. */
+/** Creates a new wallet of `kind` on the open login form of the isolated loc build, with the passkey `device` makes. */
 export async function registerDevWallet(
   page: Page,
   device: VirtualPasskeyDevice,
@@ -181,7 +181,7 @@ export async function followBusinessHistory(page: Page, features: readonly Histo
 }
 
 /**
- * The off position of walletBusinessHistory: a paid wallet on the DEV build shows its Bitcoin history («Received
+ * The off position of walletBusinessHistory: a paid wallet on the isolated loc build shows its Bitcoin history («Received
  * Bitcoin», whose row opens the Bitcoin page with the txid), no hint about the link, no export and no receipt, and the
  * page asks wallet-api for no merged history, entry, receipt, export or DFX link.
  */

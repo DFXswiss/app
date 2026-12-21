@@ -9,8 +9,9 @@
  *   holds the Spark address next to the Bitcoin one;
  * - off: no challenge is asked and no Spark address is sent or stored.
  * It runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-wallet.ts:
- * the DEV pair with the set `test`, where wallet-api-dev has the spark family on; the STG pair with `prd`), with a PRF
- * passkey and with a password account (the password pair, PASSWORD_ENV, is the same pair), the two paths that sync the
+ * the DEV pair with the set `test`, where wallet-api-dev has the spark family on; the STG pair with `prd`) with a PRF
+ * passkey, where the Bitcoin address is a mainnet one (no hosted Regtest), and with a password account on the isolated
+ * loc build of the same profile (the password pair, PASSWORD_ENV, featureLocPair), the two paths that sync the
  * addresses. The password account follows the password wallet on both sides (passwordWalletOn): while it is off the
  * case proves that a passkey without PRF holds no wallet and ends.
  *
@@ -147,7 +148,10 @@ test.describe('Passkey wallet: the Spark address is stored with the proof of its
     await openWalletAt(page, `https://${HOSTED[ENV].appHost}`);
     await registerWallet(page, `E2E spark proof ${ENV}`);
 
-    await expectAddressSync(sync, ENV, await accountOfDevice(device, ENV));
+    const accountId = await accountOfDevice(device, ENV);
+    await expectAddressSync(sync, ENV, accountId);
+    // The STG and DEV builds are Bitcoin mainnet, as deployed (no hosted Regtest): their Bitcoin address is a mainnet one.
+    expect((await registeredAddresses(accountId, ENV)).bitcoin).toMatch(/^bc1q[02-9ac-hj-np-z]+$/);
   });
 
   test(`${PASSWORD_ENV.toUpperCase()}: a new password account registers its addresses as wallet-api's spark family wants them`, async ({

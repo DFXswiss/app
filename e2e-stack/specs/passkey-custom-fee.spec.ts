@@ -7,8 +7,8 @@
  * review offers no Custom option and no field, in either position of wallet-api's feature. The device is a Chromium
  * virtual authenticator with the PRF extension; the chain is the regtest chain of the harness.
  *
- * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app. The unit of the amount follows the switch
+ * The case runs on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), not on the loc app. The unit of the amount follows the switch
  * walletBtcAmount of the set (fillSendAmount).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
@@ -27,7 +27,7 @@ import { followSwitch, followWalletApiFeature } from './fixtures/feature-switche
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -59,16 +59,16 @@ import {
   walletApiFeatures,
 } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
- * The build and wallet-api pair of this case: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set of
+ * The build and wallet-api pair of this case: featureLocPair() (fixtures/hosted-wallet.ts) picks it from the switch set of
  * the run, and the case reads the position of wallet-api's feature `customFeeRate` in that pair at runtime
  * (walletApiFeatures()), never from a copy.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 
 test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
   test.beforeEach(async () => {

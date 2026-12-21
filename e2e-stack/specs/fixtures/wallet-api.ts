@@ -15,16 +15,23 @@ import { SWITCH_ANNOTATION } from './feature-switches';
  * The helpers that name a wallet-api take an optional environment: `loc` (the default) is the wallet-api of the loc
  * app, `dev` the one in DEV (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev` and `wallet-link-dev` in
  * compose.yml) behind front-api-dev, which the DEV build of the app calls, and `stg` the one in STG (`wallet-api-stg`,
- * `wallet-sync-stg`, `wallet-db-stg` and `wallet-link-stg`) behind front-api-stg, which the STG build calls. All sync
- * services read the same regtest chain and the same price mock. With the switch set `prd` the wallet-api of the loc app
- * runs wallet-api's `stg` environment as well (scripts/up.sh), so every wallet-api the app reaches answers with the
- * switches of Production; walletApiFeatures reads the set each one really runs with.
+ * `wallet-sync-stg`, `wallet-db-stg` and `wallet-link-stg`) behind front-api-stg, which the STG build calls; `locdev`
+ * and `locstg` are the processes of DEV's and STG's profile behind the isolated loc builds (wallet-api-locdev and
+ * wallet-api-locstg with their links, on DEV's and STG's database and sync service). All sync services read the same
+ * regtest chain and the same price mock. With the switch set `prd` the wallet-api of the loc app runs `loc` with STG's
+ * profile as well (scripts/up.sh), so every wallet-api the app reaches answers with the switches of Production;
+ * walletApiFeatures reads the set each one really runs with.
  */
 
 const PRICE_MOCK_CONTROL_URL = process.env.E2E_PRICE_MOCK_CONTROL_URL ?? 'http://price-mock:8081';
 
-/** The wallet-api of the loc app, the one in STG, or the one in DEV. */
-export type WalletApiEnv = 'loc' | 'stg' | 'dev';
+/**
+ * The wallet-api of the loc app, the one of STG's or DEV's profile behind the STG or DEV build, or the process of DEV's
+ * or STG's profile behind the isolated loc build (`locdev`, `locstg`, compose.yml wallet-api-locdev and
+ * wallet-api-locstg): each shares the database and sync service of its profile, so its database, chain tip and sync are
+ * DEV's or STG's; only its API and its link are its own.
+ */
+export type WalletApiEnv = 'loc' | 'stg' | 'dev' | 'locdev' | 'locstg';
 
 type WalletApiServices = {
   /** wallet-api itself, past front-api. */
@@ -56,10 +63,27 @@ const SERVICES: Readonly<Record<WalletApiEnv, WalletApiServices>> = Object.freez
     linkControl: process.env.E2E_WALLET_LINK_DEV_CONTROL_URL ?? 'http://wallet-link-dev:3999',
     pg: process.env.E2E_WALLET_PG_DEV_URL ?? 'postgres://wallet:wallet@wallet-db-dev:5432/wallet',
   },
+  locdev: {
+    api: process.env.E2E_WALLET_API_LOCDEV_URL ?? 'http://wallet-api-locdev:3000',
+    sync: process.env.E2E_WALLET_SYNC_DEV_URL ?? 'http://wallet-sync-dev:3001',
+    linkControl: process.env.E2E_WALLET_LINK_LOCDEV_CONTROL_URL ?? 'http://wallet-link-locdev:3999',
+    pg: process.env.E2E_WALLET_PG_DEV_URL ?? 'postgres://wallet:wallet@wallet-db-dev:5432/wallet',
+  },
+  locstg: {
+    api: process.env.E2E_WALLET_API_LOCSTG_URL ?? 'http://wallet-api-locstg:3000',
+    sync: process.env.E2E_WALLET_SYNC_STG_URL ?? 'http://wallet-sync-stg:3001',
+    linkControl: process.env.E2E_WALLET_LINK_LOCSTG_CONTROL_URL ?? 'http://wallet-link-locstg:3999',
+    pg: process.env.E2E_WALLET_PG_STG_URL ?? 'postgres://wallet:wallet@wallet-db-stg:5432/wallet',
+  },
 });
 
 /** The blockchain id the app uses on the loc relying party (`@dfx.swiss/wallet` walletApiBitcoinNetwork). */
 export const REGTEST = 'BitcoinRegtest';
+
+/** The address of the wallet-api of `env` itself, past front-api (compose.yml). */
+export function walletApiUrl(env: WalletApiEnv): string {
+  return SERVICES[env].api;
+}
 
 /** A GET of wallet-api itself, past front-api; `path` starts with `/v1/wallet/`. */
 export async function walletApiGet(
@@ -361,16 +385,16 @@ export function countPaymentConfirmations(page: import('@playwright/test').Page)
 }
 
 /**
- * Runs `run` while the link between front-api-dev and wallet-api in DEV passes every request to the second wallet-api
- * process in DEV, the one without the DFX link key (wallet-api-dev-unlinked, compose.yml), on the same database and
- * session secret; always switches back to wallet-api-dev.
+ * Runs `run` while the link in front of wallet-api of DEV's profile passes every request to the process of that profile
+ * without the DFX link key, on the same database and session secret: wallet-api-dev-unlinked behind wallet-link-dev, or
+ * wallet-api-locdev-unlinked behind wallet-link-locdev for the isolated loc build (compose.yml); always switches back.
  */
-export async function whileWalletApiDevUnlinked<T>(run: () => Promise<T>): Promise<T> {
-  await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'alternate' });
+export async function whileWalletApiDevUnlinked<T>(run: () => Promise<T>, env: 'dev' | 'locdev' = 'dev'): Promise<T> {
+  await control(`${SERVICES[env].linkControl}/wallet-api`, { upstream: 'alternate' });
   try {
     return await run();
   } finally {
-    await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'primary' });
+    await control(`${SERVICES[env].linkControl}/wallet-api`, { upstream: 'primary' });
   }
 }
 

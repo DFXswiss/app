@@ -63,8 +63,8 @@
  * set as well (compose.yml gives them to `wallet-api-dev`); a wallet-api switched on without them answers 503
  * EmailLoginNotConfigured, which fails the case as a misconfiguration of the harness, never counts as off.
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app; the positions of that wallet-api's features
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), not on the loc app; the positions of that wallet-api's features
  * are read at runtime from its GET /v1/wallet/config, never assumed per environment.
  *
  * The device is a Chromium virtual authenticator (fixtures/passkey-wallet.ts). Its passkey lives in one page; a case
@@ -113,8 +113,8 @@ import {
 import { countPasskeySignIns, expectDesk, walletPage } from './fixtures/passkey-wallet';
 import { setWalletApiReachable, walletDb } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const RELOAD_TAB_MARK = 'dfx.wallet.reload.tab.v1';

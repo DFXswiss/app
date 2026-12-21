@@ -19,9 +19,9 @@
  * The first two cases run on the loc app and follow the loc app's wallet-api. The hand-off case also needs the DFX API
  * order routes (GET /v1/fiatBalance/deposit) in the API the harness builds.
  *
- * After the DFX link (DFXswiss/app#2149), on the DEV pair in both switch sets (the DEV build on http://localhost:3003,
- * wallet-api in DEV with its sync service, as passkey-business-history.spec.ts; the one pair that holds the link key pair
- * of the run, fixtures/business-history.ts): a PRF and a password wallet see "not linked", the DFX login of a buy links
+ * After the DFX link (DFXswiss/app#2149), on the isolated loc pair of DEV's profile in both switch sets (the isolated
+ * loc build on http://localhost:3005, wallet-api-locdev with DEV's sync service, as passkey-business-history.spec.ts;
+ * the one pair that holds the link key pair of the run, fixtures/business-history.ts): a PRF and a password wallet see "not linked", the DFX login of a buy links
  * the DFX account (the helpers of fixtures/business-history.ts), and back on the desk, without a reload, the section no
  * longer says "not linked". It shows what wallet-api answers to the read after the link: notSynced ("Your balances are
  * being loaded.") until the balances of the new link were synced, or the balances once they were. GET /v1/wallet/fiat
@@ -32,9 +32,9 @@
  * case accepts either, proves that one read was answered from after the link and that no poll follows (see the comment
  * in the case). It follows fiatBalances of wallet-api in DEV (recorded first) and the switches it passes through
  * (walletBusinessHistory and dfxHistory, walletTradePages, passwordWallet of the app and of wallet-api in DEV) as the
- * business history cases do; while fiatBalances is off it proves the off position on the desk of the new DEV wallet.
- * The DEV build calls dev.api.dfx.swiss, which only this browser resolves (HOSTED_RESOLVER_ARGS, set for the file; the
- * cases above open localhost and resolve no hosted name).
+ * business history cases do; while fiatBalances is off it proves the off position on the desk of the new wallet.
+ * The isolated loc build calls its local API http://localhost:3015 (front-api-locdev); the browser of the file also
+ * resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS, set for the file).
  *
  * Not covered here (see docs/test-architecture.md, "passkey-fiat-balances.spec.ts"):
  * - The balances showing by themselves once wallet-api has synced the link: the app reads them once after the link and
@@ -80,7 +80,8 @@ import {
   type WalletApiEnv,
 } from './fixtures/wallet-api';
 
-// The link cases run on the DEV build, which calls dev.api.dfx.swiss; only this browser resolves it, to tls-edge.
+// The link cases run on the isolated loc build, which calls its local API http://localhost:3015; the browser of the
+// file also resolves the hosted names to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const NOT_LINKED = 'Your DFX account is not linked to this wallet yet. An action below signs you in to DFX.';
@@ -193,7 +194,7 @@ test.describe('Passkey wallet: EUR and CHF balances after the DFX link, with wal
       page,
     }) => {
       test.setTimeout(600_000);
-      // wallet-api's fiatBalances of the DEV pair, recorded before any other switch can end the case (no short circuit).
+      // wallet-api's fiatBalances of DEV's profile, recorded before any other switch can end the case (no short circuit).
       const fiatOn = followWalletApiFeature(await walletApiFeatures(ENV), 'fiatBalances');
       if (!(await followBusinessHistory(page, HISTORY))) return;
       if (kind === 'password' && !(await passwordWalletOn(page, 'E2E fiat link password wallet off', ENV))) return;

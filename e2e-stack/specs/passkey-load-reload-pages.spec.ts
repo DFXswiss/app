@@ -54,7 +54,7 @@ import {
 } from './fixtures/reload-pages';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
-// The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** The runs of walletPasskeyOnOpen of these cases (see the header). */

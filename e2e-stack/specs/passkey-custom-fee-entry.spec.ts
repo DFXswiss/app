@@ -10,8 +10,8 @@
  * the case holds the proof for both positions, and a run proves the position its pair holds. While the app's
  * walletCustomFee is off it proves that the field cannot be reached.
  *
- * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app, and reads the position of wallet-api's
+ * The case runs on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), not on the loc app, and reads the position of wallet-api's
  * feature `customFeeRate` in the pair at runtime (walletApiFeatures()), with a PRF passkey of the Chromium virtual
  * authenticator. The field needs no key and no login state, so a password account gets the same
  * field. The bounds are read from the review: wallet-api derives them from its fallback rates while the regtest node
@@ -29,7 +29,7 @@ import { followSwitch, followWalletApiFeature } from './fixtures/feature-switche
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -57,11 +57,11 @@ import {
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60_000 });
 
 /**
- * The build and wallet-api pair of this case: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set of
+ * The build and wallet-api pair of this case: featureLocPair() (fixtures/hosted-wallet.ts) picks it from the switch set of
  * the run, and the case reads the position of wallet-api's feature `customFeeRate` in that pair at runtime
  * (walletApiFeatures()), never from a copy.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 
 test.describe('Passkey wallet: what the Custom fee field takes', () => {
   test.beforeEach(async () => {

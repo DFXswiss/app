@@ -5,8 +5,8 @@
  * «Check the payment» from `fiat` of wallet-api's prepare answer, and the value on «Payment sent». The device is a
  * Chromium virtual authenticator with the PRF extension; the chain is the regtest chain of the harness.
  *
- * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app, and reads the position of `fiatValues` in
+ * The case runs on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), not on the loc app, and reads the position of `fiatValues` in
  * the pair's wallet-api at runtime (walletApiFeatures()). The amount is typed in the unit of the switch walletBtcAmount
  * of the set (fillSendAmount); the value is the same in either unit.
  *
@@ -26,7 +26,7 @@ import { followSwitch, followWalletApiFeature } from './fixtures/feature-switche
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -53,16 +53,16 @@ import {
   walletApiGet,
 } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
- * The build and wallet-api pair of this case: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set of
+ * The build and wallet-api pair of this case: featureLocPair() (fixtures/hosted-wallet.ts) picks it from the switch set of
  * the run, and the case reads the position of wallet-api's feature `fiatValues` in that pair at runtime
  * (walletApiFeatures()), never from a copy.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 /** The CHF price of the price mock in hundredths (images/price-mock/server.mjs). */
 const CHF_CENTS_PER_BTC = 7_251_431n;
 

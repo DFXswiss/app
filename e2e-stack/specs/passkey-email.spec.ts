@@ -4,8 +4,8 @@
  * wallet-api: the real frontend, wallet-api with its own Postgres and sync service, and the Bitcoin regtest chain. No
  * authenticator is installed: nothing of it asks the browser for a passkey.
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; its build on http://localhost; compose.yml, "The hosted relying parties"), as
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; its build on http://localhost; compose.yml, "The isolated loc build on DEV's wallet-api profile"), as
  * passkey-imports-password.spec.ts does. Each case follows the switches the e-mail account depends on, as the app reads
  * them (usePasskeyEmailLogin of passkey-email.tsx), and never skips: the app's `passwordWallet` in the switch set of the
  * run and wallet-api's `emailPasswordLogin` of the pair, read at runtime from its GET /v1/wallet/config, both recorded on
@@ -46,7 +46,7 @@ import { regtestReceiveAddress } from './fixtures/bip84';
 import { BUSINESS_HISTORY_SWITCH, btc, followAppSwitch, historyRegion } from './fixtures/business-history';
 import { expectEmailRoutesRefused, emailLoginOn as followEmailLogin } from './fixtures/email-login';
 import { followWalletApiFeature } from './fixtures/feature-switches';
-import { allowHostedNames, ensureLocalBuildPage, featurePair, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
+import { allowHostedNames, ensureLocalBuildPage, featureLocPair, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
   backToDesk,
   expectDesk,
@@ -69,15 +69,15 @@ import {
 } from './fixtures/wallet-api';
 
 /**
- * The build and wallet-api pair of these cases (fixtures/hosted-wallet.ts, featurePair): which of wallet-api's features
+ * The build and wallet-api pair of these cases (fixtures/hosted-wallet.ts, featureLocPair): which of wallet-api's features
  * it has on is read at runtime (walletApiFeatures), never assumed.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 const PASSWORD = 'correct horse battery';
 const NEW_PASSWORD = 'staple battery horse 2';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** A new address per run: wallet-api keeps one account per address. */

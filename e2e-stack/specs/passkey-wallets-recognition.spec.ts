@@ -6,7 +6,7 @@
  * own Postgres and its sync service, and the Bitcoin regtest chain. The device is the Chromium virtual authenticator
  * with PRF (fixtures/passkey-wallet.ts).
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run, as
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run, as
  * passkey-wallets.spec.ts does (fixtures/further-wallets.ts), not on the loc app. newWallet reads the position of
  * wallet-api's feature `walletManagement` in the pair at runtime (walletApiFeatures()); while it or the app switch is
  * off the case proves the wallets unreachable or wallet-api's refusal and ends.
@@ -58,8 +58,8 @@ import { loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only a browser with these
-// arguments resolves, to tls-edge.
+// The isolated loc build of the pair calls its local API; a browser with these arguments also resolves the hosted names
+// to tls-edge.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /** 12 new random recovery words, made here, independently of the app and of `@dfx.swiss/wallet`. */

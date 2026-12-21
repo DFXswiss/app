@@ -330,12 +330,14 @@ export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> 
 }
 
 /** Opens Receive from the desk and returns the Bitcoin receive address it shows (bitcoinReceiveAddress). */
-export async function openReceiveAddress(page: Page): Promise<string> {
+export async function openReceiveAddress(page: Page, network: 'regtest' | 'mainnet' = 'regtest'): Promise<string> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
   const receive = walletPage(page, 'Receive');
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
   const address = await bitcoinReceiveAddress(receive);
-  await expect(address).toHaveAttribute('aria-label', /^bcrt1q[02-9ac-hj-np-z]{38,58}$/, { timeout: 30_000 });
+  // The loc builds run BitcoinRegtest (bcrt1q); the STG and DEV builds Bitcoin mainnet (bc1q), as deployed.
+  const pattern = network === 'mainnet' ? /^bc1q[02-9ac-hj-np-z]{38,58}$/ : /^bcrt1q[02-9ac-hj-np-z]{38,58}$/;
+  await expect(address).toHaveAttribute('aria-label', pattern, { timeout: 30_000 });
   return (await address.getAttribute('aria-label')) ?? '';
 }
 

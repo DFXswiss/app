@@ -7,8 +7,8 @@
  * passkey has PRF and for a password wallet (a passkey without PRF), which confirms with its passkey alone and is never
  * asked for its password while it is open.
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app. Every case follows the switches it
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), not on the loc app. Every case follows the switches it
  * depends on and never skips (confirmationOn): wallet-api's `transactionPasskeyConfirmation` of the pair, read from its
  * GET /v1/wallet/config; for a password wallet the password wallet of the app and of wallet-api; for a cancellation the
  * app switch `walletBitcoinCancel` and wallet-api's `bitcoinCancel`; for a sale the app switch `walletTradePages`. Each
@@ -22,8 +22,8 @@
  * user-verified flag (wallet-api refuses an assertion without user verification). The submits that try to send without a
  * valid confirmation are the page's own submit requests, changed on their way (the confirmation left out, replaced by
  * another payment's, another account's, or made stale in wallet-api's database). A submit whose answer is lost is sent
- * from the test process to the pair's front-api in the sandbox network (the address tls-edge passes the pair's hosted
- * API name to; `hostedApiUrl` of fixtures/hosted-wallet.ts), and the page's request is aborted. A cancellation starts
+ * from the test process to the pair's API (the local API of the isolated loc build, reachable from the test process as
+ * it is; `pageApiFetch` of fixtures/hosted-wallet.ts), and the page's request is aborted. A cancellation starts
  * from the payment's row of the History, as a person opens it (there is no list of outgoing payments;
  * DFXswiss/app#2143).
  *
@@ -54,10 +54,9 @@ import { followSwitch, followWalletApiFeature } from './fixtures/feature-switche
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
-  hostedApiHeaders,
-  hostedApiUrl,
+  pageApiFetch,
   openWalletAt,
 } from './fixtures/hosted-wallet';
 import { passwordWalletOn } from './fixtures/password-wallet';
@@ -93,10 +92,11 @@ import {
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
- * The build and wallet-api pair of these cases (fixtures/hosted-wallet.ts, featurePair): with the switch set `test` the
- * DEV pair; with the switch set `prd` the STG pair, whose wallet-api runs the switches of Production.
+ * The build and wallet-api pair of these cases (fixtures/hosted-wallet.ts, featureLocPair): with the switch set `test` the
+ * isolated loc build on DEV's profile; with the switch set `prd` the one on STG's profile, whose wallet-api runs the
+ * switches of Production.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 const PASSWORD = 'correct horse battery staple 42';
 
 const CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
@@ -508,14 +508,14 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
       // wallet-api queued the payment but its answer is lost: Try again gets wallet-api's answer of the queued payment;
       // the confirmation is used up already, and no second ceremony is asked. The submit goes from this process to the
-      // front-api behind the hosted API name, which only the browser resolves (hostedApiUrl), and its answer never
-      // reaches the page.
+      // build's API (pageApiFetch: the local API of the isolated loc build, or the front-api behind a hosted API name,
+      // which only the browser resolves), and its answer never reaches the page.
       await reviewPayment(wallet, destination);
       let lost = true;
       const lostAnswers: number[] = [];
       const loseAnswers = async (route: Route, request: Request) => {
         if (!lost) return route.continue();
-        const answer = await route.fetch({ url: hostedApiUrl(request.url()), headers: hostedApiHeaders(request) });
+        const answer = await route.fetch(pageApiFetch(request));
         lostAnswers.push(answer.status());
         await route.abort('failed');
       };

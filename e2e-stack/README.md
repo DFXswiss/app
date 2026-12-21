@@ -213,38 +213,61 @@ rates there.
 ### The hosted relying parties
 
 `@dfx.swiss/wallet` uses the page host as relying party on `stg-app.dfx.swiss` and `dev-app.dfx.swiss`, and
-`localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api in
-STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
-`sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the build and wallet-api pair of the switch set of the run,
-`featurePair()` in `specs/fixtures/hosted-wallet.ts` (DEV with the set `test`, STG with `prd`), also for
-`specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`,
-`specs/passkey-open-bfcache.spec.ts`, `specs/passkey-wallets.spec.ts`,
-`specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
-`specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
-`specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
-`specs/passkey-cancel.spec.ts`, `specs/passkey-cancel-fee-limit.spec.ts`, `specs/passkey-tx-links.spec.ts`,
-`specs/passkey-password-wallet.spec.ts`,
-`specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
-`specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
-`specs/passkey-offline-password.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`,
-`specs/passkey-spark-identity-proof.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts` and the password wallet cases of `specs/passkey-last-passkey.spec.ts`
-and `specs/passkey-exit.spec.ts`; the DEV pair in both sets for `specs/passkey-business-history.spec.ts`,
-`specs/passkey-business-history-cases.spec.ts`, the link case of `specs/passkey-fiat-balances.spec.ts` and
-`specs/passkey-waystone-registration.spec.ts`, which runs its registration only where the build environment of the run
-(`dev` or `test`) and wallet-api's `waystoneRegtest` offer Waystone, and otherwise proves that the DEV host shows no
-Waystone section and asks its live routes for nothing (with the set `prd` the DEV build is built with `prd`); the
-password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
+`localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api with the
+relying parties of STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs
+both inside the `sandbox` network.
 
-| Service                              | What it is                                                                                                                                              |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `wallet-api-stg`, `wallet-api-dev`   | wallet-api with `ENVIRONMENT=stg` / `dev`, relying party `stg-app.dfx.swiss` / `dev-app.dfx.swiss` and `localhost` on `http://localhost:3002` / `:3003` |
-| `wallet-sync-stg`, `wallet-sync-dev` | their sync services, on the same regtest chain and price mock as `wallet-sync`                                                                          |
-| `wallet-db-stg`, `wallet-db-dev`     | their databases (`images/wallet-db`)                                                                                                                    |
-| `front-api-stg`, `front-api-dev`     | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                     |
-| `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage cases on the DEV pair)                      |
-| `frontend-stg`, `frontend-dev`       | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the switch set of the run (see "Switch sets")       |
-| `wallet-link-stg`                    | passes front-api-stg's wallet requests to `wallet-api-stg`; its control port switches that link off (outage cases on the STG pair)                      |
-| `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
+**No hosted Regtest** (owner decision of 2026-12-20): the STG and DEV builds run Bitcoin mainnet, as deployed
+(`@dfx.swiss/wallet` of DFXswiss/packages#393), and wallet-api answers BitcoinRegtest only with `ENVIRONMENT=loc`
+(DFXswiss/wallet-api#232). Every wallet-api and sync process of the harness therefore runs `ENVIRONMENT=loc`; the STG
+and DEV ones take that environment's relying parties and switches through wallet-api's loc-only test profile
+(`WALLET_LOC_PROFILE=stg|dev`) and keep loc's chain list with BitcoinRegtest. No chain of the sandbox serves mainnet,
+so:
+
+- the hosted builds keep their non-onchain cases and show the network honestly: `specs/passkey-wallet-hosted.spec.ts`
+  (a mainnet receive address, no Regtest anywhere, and Send's "Fee estimates are not available." without a mainnet
+  chain), `specs/passkey-spark-identity-proof.spec.ts` (the PRF cases on the build and wallet-api pair of the switch
+  set of the run, `featurePair()` in `specs/fixtures/hosted-wallet.ts`: DEV with the set `test`, STG with `prd`; a
+  mainnet Bitcoin address) and `specs/passkey-waystone-registration.spec.ts` (the DEV build in both sets; it runs its
+  registration only where the build environment of the run (`dev` or `test`), the switch `walletExpertMode` and
+  wallet-api's `waystoneRegtest` offer Waystone, and otherwise proves that the DEV host shows no ready Waystone row and
+  asks its live routes for nothing; with the set `prd` the DEV build is built with `prd`);
+- the cases that need a wallet-api feature beyond the loc app's wallet-api, most of them funding or paying on the
+  regtest chain, run with the same assertions on an **isolated loc build**, the app built for a local API (so
+  BitcoinRegtest) against a wallet-api process of DEV's or STG's profile, picked from the switch set of the run by
+  `featureLocPair()` in `specs/fixtures/hosted-wallet.ts`: with the set `test` the one of DEV's profile
+  (`frontend-locdev` on `http://localhost:3005`, API `http://localhost:3015`, `wallet-api-locdev` on DEV's database and
+  sync service), with `prd` the one of STG's profile (`frontend-locstg` on `http://localhost:3006`, API
+  `http://localhost:3016`, `wallet-api-locstg` on STG's database and sync service), whose switches equal Production's:
+  `specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`,
+  `specs/passkey-open-bfcache.spec.ts`, `specs/passkey-wallets.spec.ts`, `specs/passkey-wallets-scan.spec.ts`,
+  `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
+  `specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
+  `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
+  `specs/passkey-cancel.spec.ts`, `specs/passkey-cancel-fee-limit.spec.ts`, `specs/passkey-tx-links.spec.ts`,
+  `specs/passkey-password-wallet.spec.ts`, `specs/passkey-password-functions.spec.ts`,
+  `specs/passkey-reload-pages.spec.ts`, `specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
+  `specs/passkey-offline-password.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`,
+  `specs/passkey-transaction-confirmation.spec.ts`, the password case of `specs/passkey-spark-identity-proof.spec.ts`
+  and the password wallet cases of `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts` (the password
+  wallet's helpers are in `specs/fixtures/password-wallet.ts`);
+- the cases of the DFX link run on the isolated loc build of DEV's profile in both sets, the one wallet-api that holds
+  the link key pair of the run: `specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`
+  and the link case of `specs/passkey-fiat-balances.spec.ts`.
+
+| Service                                    | What it is                                                                                                                                                                         |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wallet-api-stg`, `wallet-api-dev`         | wallet-api with `ENVIRONMENT=loc` and the test profile `stg` / `dev`: relying party `stg-app.dfx.swiss` / `dev-app.dfx.swiss` and `localhost` on `http://localhost:3002` / `:3003` |
+| `wallet-sync-stg`, `wallet-sync-dev`       | their sync services, on the same regtest chain and price mock as `wallet-sync`                                                                                                     |
+| `wallet-db-stg`, `wallet-db-dev`           | their databases (`images/wallet-db`)                                                                                                                                               |
+| `front-api-stg`, `front-api-dev`           | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                                                |
+| `wallet-link-stg`, `wallet-link-dev`       | pass front-api-stg's / front-api-dev's wallet requests to `wallet-api-stg` / `wallet-api-dev`; their control ports switch that link off (outage cases on the STG / DEV pair)       |
+| `frontend-stg`, `frontend-dev`             | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the switch set of the run (see "Switch sets")                                  |
+| `wallet-api-locdev`, `wallet-api-locstg`   | wallet-api with `ENVIRONMENT=loc` and the profile `dev` / `stg` on DEV's / STG's database, `localhost` on `http://localhost:3005` / `:3006`                                        |
+| `wallet-link-locdev`, `wallet-link-locstg` | pass front-api-locdev's / front-api-locstg's wallet requests to `wallet-api-locdev` / `wallet-api-locstg`; their control ports switch that link off (outage cases)                 |
+| `front-api-locdev`, `front-api-locstg`     | front-api of the isolated loc builds: the harness's `api` (the `loc` login text) and their wallet-api                                                                              |
+| `frontend-locdev`, `frontend-locstg`       | the app built for the local API `http://localhost:3015` / `:3016` (BitcoinRegtest), served on `http://localhost:3005` / `:3006`; the switch set of the run                         |
+| `tls-edge`                                 | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                                                  |
 
 **The e-mail login** (`specs/passkey-email.spec.ts` and the e-mail cases of `specs/passkey-open.spec.ts`) runs on the
 pair of the switch set of the run (the DEV pair with `test`, the STG pair with `prd`) and follows what its wallet-api
@@ -311,7 +334,9 @@ which passes them to `WALLET_LINK_WAYSTONE` (`whileWalletApiDevWaystone`):
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `wallet-api-dev-waystone` | a third wallet-api process in DEV on `wallet-db-dev`, with `WAYSTONE_REGTEST_MODE=shared`: the live Waystone routes answer in the shared mode, so a wallet registers its stable Waystone address and gets its welcome grant row; no node, queue or reserve key |
 
-`specs/passkey-waystone-registration.spec.ts` runs on it. The harness has no Waystone node and no sync service in the shared
+`specs/passkey-waystone-registration.spec.ts` runs on it, for a PRF, a password and an e-mail and password account, each
+through Settings → Expert mode → Testnet (`switchExpertModeOn`, `enterTestnet` of `specs/fixtures/expert-mode.ts`) and
+the shared asset row, deposit view and common history. The harness has no Waystone node and no sync service in the shared
 mode: nothing is mined, submitted or paid, and the grant stays `pending`. Before the visitor acts, the case writes the
 starting condition of a network that is up, the one row of `waystone_node_state` (`withWaystoneNetworkUp`), and puts the
 earlier row back afterwards; wallet-api admits a registration only while that row is younger than 60 s, so the fixture
@@ -416,12 +441,15 @@ Because it reaches a public service, it belongs to no default run and to no CI j
 What the run does:
 
 1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
+   Each turns on Settings → Expert mode and chooses Testnet (switch `walletExpertMode`, DFXswiss/app#2315), where
+   Waystone is a network; wallet-api stores the choice, and every reload below checks that the wallet opens on Testnet
+   again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons, followed by the Network
+   choice of Testnet; its grant, transfers and payments are rows of the one common history with links to waystone.info.
 2. It waits for each wallet's welcome grant of 10,000 sats on the chain, then reloads both (waiting for the desk or the
    login, whichever comes) and checks that the address, the balance and the single grant are unchanged.
-3. It checks Receive with the QR code and Copy, in the Waystone section of `/wallet` and through the Network choice of
-   `/wallet/receive`.
-4. It sends 4000 sats from A to B from the Waystone section and 4000 sats from B to A through the Network choice of
-   `/wallet/send`, each confirmed with the wallet's passkey. It reads each fee from the device's review and derives the
+3. It checks Receive with the QR code and Copy through the Network choice of `/wallet/receive` (Waystone's deposit view).
+4. It sends 4000 sats from A to B and 4000 sats from B to A through the Network choice of `/wallet/send` (the same
+   review and result as every network), each confirmed with the wallet's passkey. It reads each fee from the device's review and derives the
    change and the confirmed balances from it, and checks the payments, the received transfers and the explorer links.
 5. It checks the refusal of an address of another network and of an amount above the balance.
 6. It cancels a review and checks that the wallet says the coins stay reserved for up to 10 minutes and that a retry at
@@ -579,10 +607,10 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
 `E2E_SWITCH_SET` (the input `switch_set` of the workflow; default `test`) chooses the feature switches of every app
 build of the run (`scripts/up.sh` records it in `.env.generated`; CONTRIBUTING.md, "The switch set of a run"):
 
-| Set    | App builds (`frontend`, `frontend-widget`, `frontend-stg`, `frontend-dev`) | `wallet-api` / `wallet-sync` of the loc app                                                                    | Cases that need wallet-api features |
-| ------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| `test` | `src/config/features/test.json`, every switch on                           | `ENVIRONMENT=loc`, relying party `localhost` on `http://localhost:3001`                                        | DEV build, wallet-api in DEV        |
-| `prd`  | `src/config/features/prd.json` of this checkout                            | `ENVIRONMENT=stg` (switches of Production), relying party `stg-app.dfx.swiss`, `localhost:3001` its second one | STG build, wallet-api in STG        |
+| Set    | App builds (`frontend`, `frontend-widget`, `frontend-stg`, `frontend-dev`, `frontend-locdev`, `frontend-locstg`) | `wallet-api` / `wallet-sync` of the loc app                                                                                                                      | Cases that need wallet-api features                                                                      |
+| ------ | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `test` | `src/config/features/test.json`, every switch on                                                                 | `ENVIRONMENT=loc`, relying party `localhost` on `http://localhost:3001`                                                                                          | isolated loc build of DEV's profile (`featureLocPair`); DEV build and DEV's wallet-api for `featurePair` |
+| `prd`  | `src/config/features/prd.json` of this checkout                                                                  | `ENVIRONMENT=loc` with the test profile `stg` (`WALLET_LOC_PROFILE`, switches of Production), relying party `stg-app.dfx.swiss`, `localhost:3001` its second one | isolated loc build of STG's profile (`featureLocPair`); STG build and STG's wallet-api for `featurePair` |
 
 Each app image serves the name of its set as `/e2e-switch-set.txt`, and the setup project stops a run whose images
 were built with another set than the tests follow (`specs/global.setup.ts`).

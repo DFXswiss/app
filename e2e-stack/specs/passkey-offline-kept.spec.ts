@@ -4,10 +4,10 @@
  * reload while wallet-api cannot be reached shows the display copy kept beside the reload entry, read-only, without an
  * open session; a new start does so only while the switch `walletPasskeyOnOpen` is off (PW-XI-003 below).
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run
- * (fixtures/hosted-wallet.ts: the DEV build on http://localhost:3003 against wallet-api behind front-api-dev for the set
- * test, the STG build against wallet-api behind front-api-stg for the set prd; compose.yml, "The hosted relying
- * parties"), as passkey-reload.spec.ts does, because a reload entry of a PRF wallet needs wallet-api's feature
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run
+ * (fixtures/hosted-wallet.ts: the isolated loc build on DEV's profile on http://localhost:3005 against wallet-api-locdev behind
+ * front-api-locdev for the set test, the one on STG's profile on http://localhost:3006 against wallet-api-locstg
+ * behind front-api-locstg for the set prd; compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-reload.spec.ts does, because a reload entry of a PRF wallet needs wallet-api's feature
  * `sessionReloadSecret` (its value is in wallet-api's configuration, read at runtime).
  *
  * Covered:
@@ -68,7 +68,7 @@ import {
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -85,12 +85,12 @@ import { installClock } from './fixtures/page-clock';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The build and wallet-api pair these cases run against (header): featurePair() of the switch set of the run. */
-const ENV = featurePair();
+/** The build and wallet-api pair these cases run against (header): featureLocPair() of the switch set of the run. */
+const ENV = featureLocPair();
 
 /** The runs of walletPasskeyOnOpen of every case (header). */
 const ON_OPEN_RUNS = passkeyOnOpenRuns();

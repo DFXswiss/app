@@ -17,7 +17,7 @@
  *   switch set of the run) selects: the login card at /login, or the start page with its tiles when it is off; back
  *   online without a reload, the page asks the DFX API for the languages and the countries again and gets them, and
  *   the screen stays;
- * - a PRF wallet on the build of the feature pair (fixtures/hosted-wallet.ts featurePair, as passkey-reload.spec.ts; a
+ * - a PRF wallet on the build of the feature pair (fixtures/hosted-wallet.ts featureLocPair, as passkey-reload.spec.ts; a
  *   PRF wallet keeps its reload entry and display copy only where wallet-api has its feature `sessionReloadSecret` on,
  *   whose position in the pair the case reads at runtime): a reload while the browser is offline shows the offline view
  *   ("Last synchronized on") from the kept state, and back online, without a reload, the wallet opens again from
@@ -44,7 +44,7 @@ import {
   allowHostedNames,
   controlledByWorker,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -225,8 +225,9 @@ test.describe('Offline start of the app', () => {
   });
 
   test.describe('PRF wallet on the build of the feature pair', () => {
-    // The DEV pair with the switch set `test`, the STG pair with `prd` (fixtures/hosted-wallet.ts, featurePair).
-    const ENV = featurePair();
+    // The isolated loc build on DEV's profile with the switch set `test`, on STG's with `prd` (fixtures/hosted-wallet.ts,
+    // featureLocPair).
+    const ENV = featureLocPair();
 
     test.beforeEach(async () => {
       await setWalletApiReachable(true, ENV);

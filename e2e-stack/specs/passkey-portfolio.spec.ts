@@ -6,8 +6,8 @@
  * registry, the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app. The portfolio needs wallet-api's features
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), not on the loc app. The portfolio needs wallet-api's features
  * `assetList` and `portfolioHistory` (DFXswiss/wallet-api#87, the portfolio routes and the job): the first case reads
  * their position in the pair at runtime (walletApiFeatures()) before any screen and checks wallet-api's answers in that
  * position, and every case that shows the portfolio follows them (paidWallet): while one is off it proves what the desk
@@ -49,7 +49,7 @@ import { followSwitch, followWalletApiFeature } from './fixtures/feature-switche
 import {
   allowHostedNames,
   ensureLocalBuildPage,
-  featurePair,
+  featureLocPair,
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -76,15 +76,16 @@ import {
   whileWalletApiUnreachable,
 } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
-// to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
- * The build and wallet-api pair of these cases (fixtures/hosted-wallet.ts, featurePair): with the switch set `test` the
- * DEV pair; with the switch set `prd` the STG pair, whose wallet-api runs the switches of Production.
+ * The build and wallet-api pair of these cases (fixtures/hosted-wallet.ts, featureLocPair): with the switch set `test` the
+ * isolated loc build on DEV's profile; with the switch set `prd` the one on STG's profile, whose wallet-api runs the
+ * switches of Production.
  */
-const ENV = featurePair();
+const ENV = featureLocPair();
 
 /** The job of wallet-api's sync service that pre-computes the portfolio (DFXswiss/wallet-api#87). */
 const PORTFOLIO_JOB = 'portfolio';
@@ -434,7 +435,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
 
     // The account uses up wallet-api's budget of portfolio requests (60 a minute per account, both portfolio routes
     // together): wallet-api answers 429 PortfolioRateLimited, a refusal of its own, not an outage. The requests leave
-    // the page, as its own do: only this browser resolves dev.api.dfx.swiss.
+    // the page, as its own do, to the build's local API http://localhost:3015.
     const status = await page.evaluate(
       async ({ url, authorization }) => {
         let last = 0;

@@ -6,8 +6,8 @@
  * frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain. The device is the
  * Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
  *
- * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run
- * (fixtures/further-wallets.ts, fixtures/hosted-wallet.ts; compose.yml, "The hosted relying parties"), as
+ * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run
+ * (fixtures/further-wallets.ts, fixtures/hosted-wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), as
  * passkey-portfolio.spec.ts does, not on the loc app. The first case reads the position of wallet-api's feature
  * `walletManagement` in the pair at runtime (walletApiFeatures()) before any screen: while it is on a wallets route
  * without a session answers 401 `SessionRequired`, while it is off 403 `WalletFeatureDisabled`.
@@ -81,8 +81,8 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only a browser with these
-// arguments resolves, to tls-edge (fixtures/further-wallets.ts).
+// The isolated loc build of the pair calls its local API; a browser with these arguments also resolves the hosted names
+// to tls-edge (fixtures/further-wallets.ts).
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /**

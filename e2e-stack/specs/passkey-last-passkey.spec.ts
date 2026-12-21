@@ -13,9 +13,10 @@
  *   leads to a words sheet that asks for the password of the wallet instead of the passkey; a wrong password shows "This
  *   password is not correct." and no word, the right one shows this wallet's words; the block then sends the
  *   confirmation and wallet-api revokes the passkey. It runs on the build and wallet-api pair of the password wallet,
- *   featurePair() of the switch set of the run (fixtures/password-wallet.ts, PASSWORD_ENV: the DEV build on
- *   http://localhost:3003 against wallet-api behind front-api-dev for the set test, the STG build against wallet-api
- *   behind front-api-stg for the set prd; compose.yml, "The hosted relying parties").
+ *   featureLocPair() of the switch set of the run (fixtures/password-wallet.ts, PASSWORD_ENV:
+ *   the isolated loc build on DEV's profile on http://localhost:3005 against wallet-api-locdev behind
+ *   front-api-locdev for the set test, the one on STG's profile on http://localhost:3006 against wallet-api-locstg
+ *   behind front-api-locstg for the set prd; compose.yml, "The isolated loc build on DEV's wallet-api profile").
  *
  * Both cases follow the app switch `lastPasskeyWarning` in the switch set of the run (followSwitch of
  * fixtures/feature-switches.ts; they never skip) and wallet-api's feature
@@ -64,8 +65,8 @@ import {
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
 import type { WalletApiEnv } from './fixtures/wallet-api';
 
-// The password case runs the build of the pair, which calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss); only
-// this browser resolves it, to tls-edge.
+// The password case runs on the isolated loc build of the pair, which calls its local API; the browser still resolves the
+// hosted names.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const ONLY_ONE =
