@@ -2518,14 +2518,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   own support endpoint `support/<userDataId>/provisionalApproval`, as `buy.spec.ts` does); a quote confirmed through the
   API before the wallet confirms it (the real 409); a quote made older than the API's waiting days by SQL (the real 400
   `Transaction request is expired`); and, for the Bank Frick default, an active Bank Frick and a legacy Yapeal row in
-  `virtual_iban` with IBANs invented per run. These rows feed only the wallet's choice of the provider
-  (`GET /v1/buy/personalIban`); no quote reads them: the stack has no Bank Frick service, so the API answers the Frick
-  request with its collection account (DFXswiss/backend `getOrCreateFrickForUser`, `frickVibanProvider.isAvailable()`,
-  then `collectionAccountOrThrow`), which the wallet does not take as Bank Frick and asks to acknowledge; the switch to the
+  `virtual_iban` with IBANs invented per run. These rows feed the wallet's choice of the provider
+  (`GET /v1/buy/personalIban`) and the quote without a selector, which answers the account's active receiving personal
+  IBAN of the currency (DFXswiss/backend `resolveBankInfo`, `getActiveReceivingForUserAndCurrency`): the planted Bank
+  Frick IBAN. Only the Frick request does not read them: the stack has no Bank Frick service, so the API answers it with
+  its collection account (`getOrCreateFrickForUser`, `frickVibanProvider.isAvailable()`, then
+  `collectionAccountOrThrow`), which the wallet does not take as Bank Frick and asks to acknowledge; the switch to the
   legacy Yapeal IBAN on step 2 therefore does not run in the stack. A green run proves quotes, fees, QR codes, the Bank
-  Frick request with its acknowledgement and the confirmation of the real API for an account in those planted states; it
-  does not prove how an account reaches them, a personal IBAN issued by a provider, the provider switch, or a bank
-  transfer.
+  Frick request with its acknowledgement, the quote to the planted personal IBAN and the confirmation of the real API
+  for an account in those planted states; it does not prove how an account reaches them, a personal IBAN issued by a
+  provider, the provider switch, or a bank transfer.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

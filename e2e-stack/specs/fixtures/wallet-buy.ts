@@ -471,9 +471,12 @@ export async function walletConfirmedBeforeAndDeadCase(
  * PW-TR-016: the Bank Frick default against the real API, on an account made ready for a purchase. The account's
  * personal IBANs are planted (an active Bank Frick row and a legacy Yapeal row for CHF, each with an IBAN invented per
  * run, clearing 00000): with KYC 50 and the Yapeal row, the wallet asks for Bank Frick by default
- * (planPersonalIbanRequest of src/util/personal-iban-choice.ts). The planted rows feed only this choice of the wallet
- * (GET /v1/buy/personalIban); no quote reads them. The stack answers the Frick request with the collection account
- * (DFXswiss/backend 724c2d2f): the API runs with CRON_ROLE=all (e2e-stack/env/api.env:20), so issuesWorkerBankIbans
+ * (planPersonalIbanRequest of src/util/personal-iban-choice.ts). The planted rows feed this choice of the wallet
+ * (GET /v1/buy/personalIban) and the quote without a selector: without `personalIbanProvider`, resolveBankInfo first
+ * reads the account's active receiving personal IBAN of the currency (getActiveReceivingForUserAndCurrency,
+ * buy.service.ts:823-826) and answers with it (:850-856), the planted Bank Frick row. Only the Frick request does not
+ * read them, because it fails before on the missing Frick service: the stack answers the Frick request with the
+ * collection account (DFXswiss/backend 724c2d2f): the API runs with CRON_ROLE=all (e2e-stack/env/api.env:20), so issuesWorkerBankIbans
  * holds (buy.service.ts:880-882); resolveBankInfo then calls getOrCreateFrickForUser (buy.service.ts:727-735), which
  * first checks frickVibanProvider.isAvailable() (virtual-iban.service.ts:524-527); the stack has no Frick service, the
  * issuance fails, and the API answers the collection account with a remittance info (collectionAccountOrThrow,
@@ -483,8 +486,9 @@ export async function walletConfirmedBeforeAndDeadCase(
  * and calls the answer not verified, so step 1 asks to acknowledge it (wallet-buy-flow.tsx: payable needs no
  * acknowledgement, the notice wallet-buy-personal-iban) and offers no switch to the legacy Yapeal IBAN (switchTarget
  * needs a verified Bank Frick answer, personal-iban-choice.ts:192-200). The step-2 switch to Yapeal therefore cannot
- * run in the stack. Going on without the personal IBAN asks again without a selector, and the transfer shows the IBAN,
- * remittance info and id of exactly that new quote, which "I have transferred" confirms on its own route.
+ * run in the stack. Going on without the personal IBAN asks again without a selector; the API answers with the planted
+ * Bank Frick IBAN as a personal IBAN, and the transfer shows exactly that quote as the wallet shows a quote to a
+ * personal IBAN (its remittance info only where it names one), which "I have transferred" confirms on its own route.
  */
 export async function walletProviderSwitchCase(
   page: Page,
@@ -553,10 +557,12 @@ export async function walletProviderSwitchCase(
   const plainQuote = waitForExactQuote(page, (body) => chfOnly(body) && body.personalIbanProvider === undefined);
   await buy.getByRole('button', { name: 'Continue without personal IBAN' }).click();
   const plain = await plainQuote;
-  expect(plain.id).not.toBe(frick.id);
-  expect(planted, 'the quote without a selector names neither planted IBAN').not.toContain(
-    plain.iban.replace(/\s+/g, ''),
-  );
+  // Without a selector the API answers the account's active receiving personal IBAN of the currency: the planted Bank
+  // Frick row (see the comment of this function).
+  expect(plain.id, 'a quote of its own').not.toBe(frick.id);
+  expect(plain.currency.name).toBe('CHF');
+  expect(plain.iban.replace(/\s+/g, ''), 'the quote without a selector names the planted Frick IBAN').toBe(frickIban);
+  expect(plain.isPersonalIban, 'the planted row is a personal IBAN').toBe(true);
   const transfer = walletPage(page, 'Transfer');
   const confirmed = page.waitForResponse(
     (response) =>
@@ -566,9 +572,20 @@ export async function walletProviderSwitchCase(
   );
   await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
   await buy.getByRole('button', { name: 'Continue to transfer' }).click();
-  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(plain.iban));
-  expect(plain.remittanceInfo, 'the quote without a selector names a remittance info').toBeTruthy();
-  await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(plain.remittanceInfo as string);
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(frickIban));
+  // A quote to a personal IBAN may come without a remittance info (bankDetailsComplete of wallet-buy-flow.tsx: the
+  // personal IBAN assigns the transfer). The transfer shows the remittance row and its notice exactly when the quote
+  // names one, and the personal IBAN's own sentence otherwise (BuyTransfer of wallet-buy-flow.tsx).
+  const instruction = transfer.getByTestId('wallet-buy-instruction');
+  if (plain.remittanceInfo) {
+    await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(plain.remittanceInfo);
+    await expect(instruction).toContainText('The remittance info is important.');
+  } else {
+    await expect(transfer.getByTestId('wallet-buy-remittance')).toHaveCount(0);
+    await expect(instruction).toContainText('This IBAN is unique to this asset, no remittance info is required.');
+  }
+  // The quote was asked without a provider: the wallet offers no switch of the provider for it (readPersonalIbanAnswer).
+  await expect(transfer.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toHaveCount(0);
   await transfer.getByRole('button', { name: 'I have transferred' }).click();
   expect((await confirmed).ok(), 'the confirmation of the quote without a selector').toBe(true);
   const request = await waitForRow<{ status: string; routeId: number }>(
