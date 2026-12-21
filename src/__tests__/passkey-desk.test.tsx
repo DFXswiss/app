@@ -9413,7 +9413,12 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     // The four combinations of the networks Spark and Lightning: the one Spark session serves either; a Lightning
     // invoice needs Lightning and a Spark address needs Spark; neither offers nothing of it.
     describe('Spark and Lightning, each by its own network', () => {
-      type PanelProps = { families: string[]; spark: React.ReactElement; readLightningAddress?: unknown };
+      type PanelProps = {
+        families: string[];
+        spark: React.ReactElement;
+        readLightningAddress?: unknown;
+        sparkLabel?: string;
+      };
       const panel = () => mockReceivePanel.mock.calls.at(-1)?.[0] as PanelProps;
       type SendProps = { lightning?: (destination: unknown, back: () => void) => React.ReactElement };
       const send = () => mockSendPanel.mock.calls.at(-1)?.[0] as SendProps;
@@ -9432,8 +9437,9 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expect(panel().families).toEqual(['bitcoin', 'spark']);
         render(panel().spark);
         expect(screen.getAllByTestId('spark-receive').at(-1)).toHaveAttribute('data-methods', methods);
-        // The Lightning address only with the network Lightning.
+        // The Lightning address only with the network Lightning; the choice is named by the offered network.
         expect(panel().readLightningAddress === undefined).toBe(!ids.includes('Lightning'));
+        expect(panel().sparkLabel).toBe(ids.includes('Lightning') ? 'Lightning' : 'Spark');
       });
 
       it('neither: no Spark family, no Spark session, no Lightning payments', async () => {

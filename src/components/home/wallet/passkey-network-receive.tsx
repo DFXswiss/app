@@ -322,13 +322,13 @@ function MutinynetDeposit({
 function DerivedDeposit({
   read,
   version,
-  reading = false,
+  reading,
   render,
 }: {
   read: () => string;
   version?: unknown;
   // Whether the account read that names the receive index is still in flight (Bitcoin Onchain).
-  reading?: boolean;
+  reading: boolean;
   render: (state: DepositState) => JSX.Element;
 }): JSX.Element {
   return render(useDerivedAddress(read, version, reading));

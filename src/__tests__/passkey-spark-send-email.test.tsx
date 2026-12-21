@@ -106,7 +106,7 @@ const INVOICE = `lnbc10u1p${'a'.repeat(120)}`;
 const mockAnswers: Record<string, WalletDestination> = {
   'code A': { kind: 'bolt11', family: 'spark', normalized: INVOICE, amountSats: 1000, amountSource: 'invoice' },
 };
-const SPARK_ON = { families: { spark: true }, sparkNetwork: 'regtest' };
+const SPARK_ON = { families: { spark: true }, sparkNetwork: 'regtest', networks: { Spark: true, Lightning: true } };
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
 
 // An e-mail account as the wallet client opens it (openWithPassword of wallet-client.ts): no passkey credential, its

@@ -428,6 +428,24 @@ describe('PasskeyReceivePanel', () => {
     expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
   });
 
+  it('names the Spark family Spark where wallet-api offers only the network Spark', () => {
+    render(
+      <PasskeyReceivePanel
+        families={['bitcoin', 'spark']}
+        bitcoinLabel="Bitcoin"
+        readReceive={() => 'bcrt1qaddress'}
+        onReceiveError={jest.fn()}
+        spark={<div data-testid="spark-receive">address of wallet-api</div>}
+        sparkLabel="Spark"
+      />,
+    );
+    expect(screen.getAllByRole('button', { pressed: false }).map((button) => button.textContent)).toEqual([
+      'Bitcoin',
+      'Spark',
+    ]);
+    expect(screen.queryByRole('button', { name: 'Lightning' })).toBeNull();
+  });
+
   it('shows no Spark receive when the wallet gave none', () => {
     render(
       <PasskeyReceivePanel

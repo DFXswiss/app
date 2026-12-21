@@ -2299,6 +2299,7 @@ export default function PasskeyDesk({
             buyDisabled={busy || submissionPending}
             dfxUnreachable={noteKind === 'dfx'}
             spark={<PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} />}
+            sparkLabel={networkPolicy?.Lightning === true ? 'Lightning' : 'Spark'}
           />
           <div className="shrink-0">{reuseHint('passkey-receive-reuse')}</div>
         </>

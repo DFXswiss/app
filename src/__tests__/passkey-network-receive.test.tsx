@@ -491,6 +491,21 @@ describe('PasskeyNetworkReceive', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('Lightning without the network Spark: the invoice of the Spark session, with or without the Lightning address', async () => {
+    const invoice = <p data-testid="lightning-invoice-view">invoice of wallet-api</p>;
+    const view = await renderReceive('mainnet', { invoice }, { linked: 'lightning' });
+    expect(screen.getByTestId('passkey-network-lightning-invoice')).toContainElement(
+      screen.getByTestId('lightning-invoice-view'),
+    );
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', LIGHTNING);
+    view.unmount();
+    // No Lightning address (its feature off): the invoice alone, no unavailable note of the address.
+    await renderReceive('mainnet', { invoice, lightning: undefined }, { linked: 'lightning' });
+    expect(screen.getByTestId('lightning-invoice-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
+    expect(screen.queryByTestId('passkey-deposit-unavailable')).toBeNull();
+  });
+
   it('says why an address could not be derived and reads it again on Try again', async () => {
     let fail = true;
     const read = () => {
