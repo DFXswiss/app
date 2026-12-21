@@ -10,6 +10,7 @@ const mockRenderHardBlockedPage = jest.fn();
 const mockRemoveCachedLanguage = jest.fn();
 const mockRememberLaunchUrl = jest.fn();
 const mockPrepareUrlLogin = jest.fn();
+const mockInstallTranslationDomGuard = jest.fn();
 let mockStorage: Record<string, string | undefined> = {};
 
 // The standalone start removes the language the i18next detector cached (languageFromAccount); the widget and the
@@ -47,6 +48,12 @@ jest.mock('../util/safe-storage', () => ({
 jest.mock('../util/client-error', () => ({
   installChunkErrorHandling: (...args: unknown[]) => mockInstallChunkErrorHandling(...args),
   reportClientError: (...args: unknown[]) => mockReportClientError(...args),
+}));
+
+// The guard patches Node.prototype for the whole Jest worker; translation-dom-guard.test.tsx tests it in a
+// module of its own. Here only its place in the start matters.
+jest.mock('../util/translation-dom-guard', () => ({
+  installTranslationDomGuard: (...args: unknown[]) => mockInstallTranslationDomGuard(...args),
 }));
 
 jest.mock('../util/launch-url', () => ({
@@ -105,6 +112,7 @@ describe('startStandaloneApp', () => {
     mockRemoveCachedLanguage.mockReset();
     mockRememberLaunchUrl.mockReset();
     mockPrepareUrlLogin.mockReset();
+    mockInstallTranslationDomGuard.mockReset();
     mockReplaceState.mockReset();
     mockStorage = {};
     Object.defineProperty(window, 'location', {
@@ -124,6 +132,7 @@ describe('startStandaloneApp', () => {
     expect(mockCreateRoot).not.toHaveBeenCalled();
     expect(mockInstallChunkErrorHandling).not.toHaveBeenCalled();
     expect(mockRemoveCachedLanguage).not.toHaveBeenCalled();
+    expect(mockInstallTranslationDomGuard).not.toHaveBeenCalled();
     expect(mockReportClientError).toHaveBeenCalledWith(expect.any(Error), '/');
   });
 
@@ -151,6 +160,11 @@ describe('startStandaloneApp', () => {
     );
     expect(mockRemoveCachedLanguage.mock.invocationCallOrder[0]).toBeLessThan(mockRender.mock.invocationCallOrder[0]);
     expect(mockInstallChunkErrorHandling).toHaveBeenCalledTimes(1);
+    expect(mockInstallTranslationDomGuard).toHaveBeenCalledTimes(1);
+    expect(mockInstallTranslationDomGuard).toHaveBeenCalledWith();
+    expect(mockInstallTranslationDomGuard.mock.invocationCallOrder[0]).toBeLessThan(
+      mockCreateRoot.mock.invocationCallOrder[0],
+    );
     expect(mockCreateRoot).toHaveBeenCalledWith(document.getElementById('root'));
     expect(mockRender).toHaveBeenCalledTimes(1);
     const element = mockRender.mock.calls[0][0] as { type: unknown; props: { children: { type: unknown } } };

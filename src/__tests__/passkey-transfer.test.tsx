@@ -2362,8 +2362,8 @@ describe('PasskeySendPanel', () => {
     await screen.findByTestId('passkey-send-review');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     expect(await screen.findByText('This payment was already submitted.')).toBeInTheDocument();
-    expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('ababababab…abababab');
-    expect(screen.queryByText(txid)).not.toBeInTheDocument();
+    // The whole transaction ID, never shortened (the shared result of every network).
+    expect(screen.getByTestId('passkey-send-txid').textContent).toBe(txid);
     expect(screen.queryByRole('button', { name: 'Save address to address book' })).not.toBeInTheDocument();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy transaction ID' })));
     expect(mockWriteText).toHaveBeenCalledWith(txid);
@@ -2392,8 +2392,23 @@ describe('PasskeySendPanel', () => {
     await screen.findByTestId('passkey-send-review');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     const id = await screen.findByTestId('passkey-send-txid');
-    expect(id).toHaveClass('whitespace-nowrap', 'font-mono');
+    expect(id).toHaveClass('break-all', 'font-mono', 'min-w-0');
     expect(id).toHaveClass('text-sm', 'font-normal');
+    // The result shows the recipient and the transaction in full: nothing cuts them (no ellipsis, no single line).
+    const to = screen.getByTestId('passkey-send-done-to');
+    for (const value of [id, to]) {
+      expect(value).not.toHaveClass('truncate');
+      expect(value).not.toHaveClass('whitespace-nowrap');
+      expect(value).not.toHaveClass('text-ellipsis');
+      expect(value).toHaveClass('block', 'min-w-0');
+      expect(value.textContent).not.toContain('…');
+    }
+    // The ID wraps anywhere (it has no spaces), the address between its groups of four.
+    expect(id).toHaveClass('break-all');
+    expect(to).toHaveClass('break-words');
+    expect(id.textContent).toBe(txid);
+    expect(to.textContent?.replace(/ /g, '')).toBe(ADDR);
+    expect(to).toHaveAttribute('aria-label', ADDR);
     const copy = screen.getByRole('button', { name: 'Copy transaction ID' });
     expect(copy.textContent ?? '').not.toMatch(/\S/);
     expect(copy.querySelector('svg')).not.toBeNull();
