@@ -51,11 +51,14 @@ import PasskeySparkReceive, {
   SPARK_RECEIVE_PAID,
   SPARK_RECEIVE_TEXTS,
   sparkReceiveMethods,
+  type SparkReceiveMethod,
 } from '../components/home/wallet/passkey-spark-receive';
 
 type Wallet = Extract<PasskeySpark, { status: 'open' }>['wallet'];
 type Receiving = Wallet['receiving'];
 
+// Both methods, as wallet-api offers them with the networks Spark and Lightning.
+const BOTH: SparkReceiveMethod[] = ['bolt11', 'sparkAddress'];
 const INVOICE = `lnbcrt10u1p${'q'.repeat(180)}`;
 const SPARK_ADDRESS = `sparkrt1${'p'.repeat(62)}`;
 
@@ -109,7 +112,7 @@ function ready(
 
 function show(state: PasskeySpark | undefined) {
   mockUsePasskeySpark.mockReturnValue(state);
-  return render(<PasskeySparkReceive currency="EUR" />);
+  return render(<PasskeySparkReceive currency="EUR" methods={BOTH} />);
 }
 
 function pill(name: string): HTMLElement {
@@ -221,8 +224,8 @@ describe('PasskeySparkReceive in fiat', () => {
       .mockReturnValueOnce(new Promise((resolve) => (first = resolve)))
       .mockResolvedValueOnce({ bitcoin: { chf: 65000 } });
     mockUsePasskeySpark.mockReturnValue(spark());
-    const { rerender } = render(<PasskeySparkReceive currency="EUR" />);
-    rerender(<PasskeySparkReceive currency="CHF" />);
+    const { rerender } = render(<PasskeySparkReceive currency="EUR" methods={BOTH} />);
+    rerender(<PasskeySparkReceive currency="CHF" methods={BOTH} />);
     await act(async () => undefined);
     expect(pill('CHF')).toHaveAttribute('aria-pressed', 'false');
     // The answer for EUR comes last and names no CHF price: it changes nothing.
@@ -233,11 +236,11 @@ describe('PasskeySparkReceive in fiat', () => {
   it('asks in sats again when the display currency changes to one without a price', async () => {
     mockGetPrices.mockResolvedValueOnce({ bitcoin: { eur: 70000 } }).mockResolvedValueOnce({ bitcoin: {} });
     mockUsePasskeySpark.mockReturnValue(spark());
-    const { rerender } = render(<PasskeySparkReceive currency="EUR" />);
+    const { rerender } = render(<PasskeySparkReceive currency="EUR" methods={BOTH} />);
     await act(async () => undefined);
     fireEvent.click(pill('EUR'));
     expect(screen.getByLabelText('Amount (EUR)')).toBeInTheDocument();
-    rerender(<PasskeySparkReceive currency="USD" />);
+    rerender(<PasskeySparkReceive currency="USD" methods={BOTH} />);
     await act(async () => undefined);
 
     expect(screen.queryByTestId('passkey-spark-receive-unit')).not.toBeInTheDocument();
@@ -360,6 +363,40 @@ describe('PasskeySparkReceive', () => {
     it('Spark only: asks for nothing while the session is not open', () => {
       mockUsePasskeySpark.mockReturnValue(spark({ status: 'idle' }, 'starting'));
       render(<PasskeySparkReceive currency="EUR" methods={['sparkAddress']} />);
+      expect(receive).not.toHaveBeenCalled();
+    });
+
+    it('no method offered: renders nothing and asks for nothing', () => {
+      mockUsePasskeySpark.mockReturnValue(spark());
+      const { container } = render(<PasskeySparkReceive currency="EUR" methods={[]} />);
+      expect(container).toBeEmptyDOMElement();
+      expect(receive).not.toHaveBeenCalled();
+    });
+
+    it('Lightning switched off while the invoice is picked: the invoice form goes, the Spark address is asked for', () => {
+      mockUsePasskeySpark.mockReturnValue(spark());
+      const view = render(<PasskeySparkReceive currency="EUR" methods={BOTH} />);
+      expect(screen.getByTestId('passkey-spark-invoice-form')).toBeInTheDocument();
+      // A refresh of wallet-api's config takes Lightning away; Spark stays.
+      view.rerender(<PasskeySparkReceive currency="EUR" methods={['sparkAddress']} />);
+      expect(screen.queryByTestId('passkey-spark-invoice-form')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Create invoice' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Lightning invoice' })).toBeNull();
+      expect(receive).toHaveBeenCalledTimes(1);
+      expect(receive).toHaveBeenCalledWith('sparkAddress');
+      expect(screen.getByTestId('passkey-spark-receive-pending')).toHaveTextContent('Loading the Spark address');
+    });
+
+    it('Spark switched off while the Spark address is picked: back on the invoice form, the address no longer shown', () => {
+      mockUsePasskeySpark.mockReturnValue(spark(ready('sparkAddress')));
+      const view = render(<PasskeySparkReceive currency="EUR" methods={BOTH} />);
+      fireEvent.click(pill('Spark address'));
+      expect(screen.getByTestId('passkey-spark-receive-request')).toHaveAttribute('aria-label', SPARK_ADDRESS);
+      receive.mockClear();
+      view.rerender(<PasskeySparkReceive currency="EUR" methods={['bolt11']} />);
+      expect(screen.queryByTestId('passkey-spark-receive-request')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Spark address' })).toBeNull();
+      expect(screen.getByTestId('passkey-spark-invoice-form')).toBeInTheDocument();
       expect(receive).not.toHaveBeenCalled();
     });
 
@@ -642,7 +679,7 @@ describe('PasskeySparkReceive', () => {
     const view = show(spark());
     fireEvent.click(pill('Spark address'));
     mockUsePasskeySpark.mockReturnValue(spark(ready('sparkAddress')));
-    view.rerender(<PasskeySparkReceive currency="EUR" />);
+    view.rerender(<PasskeySparkReceive currency="EUR" methods={BOTH} />);
 
     expect(screen.getByTestId('qr')).toHaveAttribute('data-value', SPARK_ADDRESS);
     expect(screen.getByTestId('passkey-spark-receive-request')).toHaveAttribute('aria-label', SPARK_ADDRESS);
@@ -658,7 +695,7 @@ describe('PasskeySparkReceive', () => {
     mockUsePasskeySpark.mockReturnValue(
       spark({ status: 'failed', request: { method: 'sparkAddress' }, code: 'spark-receive-timeout' }),
     );
-    view.rerender(<PasskeySparkReceive currency="EUR" />);
+    view.rerender(<PasskeySparkReceive currency="EUR" methods={BOTH} />);
 
     expect(screen.getByRole('alert')).toHaveTextContent(SPARK_RECEIVE_TEXTS.sparkAddress.failed);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -675,7 +712,7 @@ describe('PasskeySparkReceive', () => {
     expect(screen.queryByTestId('qr')).not.toBeInTheDocument();
 
     mockUsePasskeySpark.mockReturnValue(spark(ready('sparkAddress')));
-    view.rerender(<PasskeySparkReceive currency="EUR" />);
+    view.rerender(<PasskeySparkReceive currency="EUR" methods={BOTH} />);
     fireEvent.click(pill('Lightning invoice'));
     expect(resetReceive).toHaveBeenCalledTimes(2);
     expect(receive).toHaveBeenCalledTimes(1);

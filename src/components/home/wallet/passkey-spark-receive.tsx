@@ -128,17 +128,20 @@ export function sparkReceiveMethods(lightning: boolean, spark: boolean): SparkRe
 
 export default function PasskeySparkReceive({
   currency,
-  methods = METHODS,
+  methods,
 }: {
   currency: WalletCurrency;
-  // The offered methods (sparkReceiveMethods), at least one.
-  methods?: SparkReceiveMethod[];
+  // The offered methods (sparkReceiveMethods); none offers nothing.
+  methods: SparkReceiveMethod[];
 }): JSX.Element | null {
   const { translate, locale } = useSettingsContext();
   const { copy, isCopying } = useClipboard();
   const spark = usePasskeySpark();
   const { getPrices } = useWalletApi();
-  const [method, setMethod] = useState<SparkReceiveMethod>(methods[0]);
+  const [picked, setMethod] = useState<SparkReceiveMethod | undefined>(methods[0]);
+  // The method on screen is always one of the offered ones: a pick that a new answer of wallet-api no longer offers
+  // (for example the invoice after Lightning was switched off) falls back to the first offered method.
+  const method: SparkReceiveMethod | undefined = picked !== undefined && methods.includes(picked) ? picked : methods[0];
   const sole = methods.length === 1 ? methods[0] : undefined;
   // The wallet of a running session only: without one the device cannot sign a receive (the balance row says why).
   const open = spark?.status === 'open' && sparkStatusText(spark) === undefined ? spark.wallet : undefined;
@@ -167,7 +170,8 @@ export default function PasskeySparkReceive({
     };
   }, [currency]);
 
-  if (!spark) return null;
+  // Spark off, or no method offered: nothing of it renders.
+  if (!spark || method === undefined) return null;
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
   const time = (iso: string) => new Date(iso).toLocaleString(locale);
   // Without a running session the device cannot sign a receive: the balance row says why.

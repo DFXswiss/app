@@ -857,12 +857,13 @@ describe('PasskeyDesk offline', () => {
         BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: false,
-        Spark: true,
-        Lightning: true,
-        Ethereum: false,
+        Spark: false,
+        Lightning: false,
+        Ethereum: true,
         Waystone: false,
       },
-      families: { bitcoin: true, evm: false, spark: true },
+      // Mainnet still offers the EVM address, so the copy is written; no Spark session is opened here.
+      families: { bitcoin: true, evm: true, spark: false },
     });
     open();
     await renderDesk();
