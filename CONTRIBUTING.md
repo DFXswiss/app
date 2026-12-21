@@ -290,7 +290,7 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-five runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+six runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
@@ -298,8 +298,9 @@ outside production builds and in a build of the test switch set `test.json`, whi
 gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
 `walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off;
-and `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in
-`src/components/home/wallet/passkey-login-start.ts`) switches `walletPasskeyTilePrompt` off under the same condition.
+`window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in `src/components/home/wallet/passkey-login-start.ts`)
+switches `walletPasskeyTilePrompt` off under the same condition; and `window.__dfxWalletExpertModeOff` (`expertModeOn`
+in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertMode` off under the same condition.
 `window.__dfxHandbookSpark` (see Spark below) shows a given Spark session and switches nothing.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
@@ -1984,7 +1985,7 @@ sends (`sparkSendConfirmer` of `WalletApiAuth`), `passkey-spark.tsx` the screen 
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
 service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-offs of
-`passkey-opening.ts` and `passkey-login-start.ts`), and
+`passkey-opening.ts`, `passkey-login-start.ts` and `passkey-network-mode.ts`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
 `WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
@@ -3995,8 +3996,9 @@ the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
 the app built with the API and public URL of STG and DEV and the test switch set `test.json` on
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
-network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
-also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-open-bfcache.spec.ts`, `passkey-wallets.spec.ts`,
+network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; since the owner
+decision of 2026-12-20 (no hosted Regtest) the isolated loc build of DEV's profile, `frontend-locdev`, takes the cases
+that ran on the DEV build for wallet-api's switches in DEV: `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-open-bfcache.spec.ts`, `passkey-wallets.spec.ts`,
 `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
@@ -4004,7 +4006,8 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.sp
 `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
 `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`,
 `passkey-offline-password.spec.ts`, the link case of `passkey-fiat-balances.spec.ts`, `offline-start.spec.ts`,
-`passkey-email.spec.ts` and `passkey-transaction-confirmation.spec.ts`, which also runs the STG build, the
+`passkey-email.spec.ts` and `passkey-transaction-confirmation.spec.ts`, whose case with STG's switches runs on
+`frontend-locstg`, the
 password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`, and the password wallet case of
 `wallet-entry-points.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
