@@ -3180,6 +3180,35 @@ describe('PasskeyDesk', () => {
       expect(page('Sell').closest('main')).not.toHaveClass('passkey-fit-main');
     });
 
+    // The DFX sign-in of the bank purchase, waiting and failed, stands in the same fitted screen as the buy (content in
+    // the area that may scroll, Try again pinned as the primary action), never in the clipped frame around it.
+    it('puts the sign-in states of the bank purchase in the fitted screen when it is on', async () => {
+      FeatureFlags.walletBuyFlow = true;
+      mockOwnSession = false;
+      mockConnect.mockReturnValueOnce(new Promise(() => undefined));
+      open();
+      await renderDesk({}, '/wallet/buy');
+      await act(async () => undefined);
+      const waiting = within(page('Buy')).getByTestId('passkey-trade-pending');
+      expect(waiting.closest('.wtk-fit .wtk-body')).not.toBeNull();
+
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      await browse('/wallet');
+      await browse('/wallet/buy');
+      const failed = within(page('Buy')).getByTestId('passkey-trade-dfx');
+      expect(failed).toHaveClass('wtk-fit');
+      const retry = within(failed).getByRole('button', { name: 'Try again' });
+      expect(retry).toHaveClass('wtk-primary');
+      expect(retry.closest('.wtk-actions')).not.toBeNull();
+      expect(within(failed).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+
+      // Sell keeps its frame.
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      await browse('/wallet');
+      await browse('/wallet/sell');
+      expect(within(page('Sell')).getByTestId('passkey-trade-dfx')).not.toHaveClass('wtk-fit');
+    });
+
     it('frames the bank purchase as before when it is off', async () => {
       FeatureFlags.walletBuyFlow = false;
       open();

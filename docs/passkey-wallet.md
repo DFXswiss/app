@@ -1030,18 +1030,24 @@ Mit `walletBuyFlow` an ist /wallet/buy nicht das Formular der App, sondern ein e
 einer Bestätigung (`src/components/home/wallet-buy/`). Er öffnet keine Seite der App: kein KYC, kein Profil, kein
 Support (Entscheid vom 17.12.2026). Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
 
-- **Schritt 1, der Betrag:** der Betrag in CHF oder EUR (Auswahl unter dem Betrag), darunter die geschätzte Menge
+- **Schritt 1, der Betrag:** der Betrag in einer der Währungen, die die DFX API für den Kauf anbietet (Auswahl unter
+  dem Betrag, zum Beispiel CHF, EUR und GBP), darunter die geschätzte Menge
   Bitcoin und die Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. **Continue to
   transfer** ist erst frei, wenn das Angebot gültig ist. Unter dem Minimum oder über dem Maximum nennt die Seite die
   Grenze. Braucht der Kauf eine Identifizierung, Personendaten, ein höheres Limit oder Ähnliches, erklärt ein Hinweis
   das ohne Knopf, und **Continue to transfer** bleibt gesperrt. Antwortet DFX auf eine Anfrage nach einem Angebot nicht
   innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**.
 - **Schritt 2, die Überweisung:** Betrag, Verwendungszweck, IBAN und BIC und der Empfänger in fünf Zeilen (Name,
-  Strasse und Nummer, Postleitzahl, Ort, Land), jede Zeile einzeln kopierbar; dazu der Hinweis **The remittance info
-  is important.** Statt der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR) mit dem
-  Betrag. **I have transferred** bestätigt den Kauf. Kommt darauf keine Antwort, steht dort **Result unknown** mit
-  **Check again**, auch nach Zurück und erneutem Öffnen derselben Überweisung, bis DFX für dieses Angebot eindeutig
-  antwortet.
+  Strasse und Nummer, Postleitzahl, Ort, Land), jede Zeile einzeln kopierbar. Die Zeile **Remittance info** und der
+  Hinweis **The remittance info is important.** stehen nur, wenn das Angebot einen Verwendungszweck nennt. Eine
+  Überweisung auf eine persönliche IBAN kann ohne Verwendungszweck kommen, weil die IBAN die Zahlung selbst zuordnet;
+  dann fehlt diese Zeile, und der Hinweis sagt, dass für diese IBAN kein Verwendungszweck nötig ist (**This IBAN is
+  unique to this asset, no remittance info is required.**). Statt
+  der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR) mit dem Betrag. **I have
+  transferred** bestätigt den Kauf. Kommt darauf keine Antwort, steht dort **Result unknown** mit **Check again**, bis
+  DFX für dieses Angebot eindeutig antwortet. Bis dahin öffnet **Continue to transfer** nach Zurück wieder genau diese
+  Überweisung mit derselben IBAN, auch wenn inzwischen ein neues Angebot gilt; einen neuen Kauf beginnt erst, wer die
+  Seite mit dem Pfeil oben links verlässt.
 - **Bestätigung:** **Purchase confirmed** (der Auftrag wartet auf den Zahlungseingang) bzw. **Purchase confirmed
   before**.
 

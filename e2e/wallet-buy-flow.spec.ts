@@ -408,6 +408,9 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
 
     await page.getByRole('button', { name: 'EUR', exact: true }).click();
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 92 150.00 EUR', { timeout: 30_000 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await shot(page, 'wallet-buy-form-eur-fees-390.png');
     await fitsEverywhere(page, 'form in EUR with fees');
   });
 
@@ -418,6 +421,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await shot(page, 'wallet-buy-loading-390.png');
     await fitsEverywhere(page, 'loading');
     await page.getByRole('button', { name: /Exchange rate/ }).click();
+    await shot(page, 'wallet-buy-loading-details-390.png');
     await fitsEverywhere(page, 'loading with details');
     // The checks ran on the waiting state, before the quote deadline ended it (the next case drives the deadline).
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Loading offer');
@@ -451,7 +455,42 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await shot(page, 'wallet-buy-min-390.png');
     await fitsEverywhere(page, 'minimum');
     await page.getByRole('button', { name: /Exchange rate/ }).click();
+    await shot(page, 'wallet-buy-min-fees-390.png');
     await fitsEverywhere(page, 'minimum with fees');
+  });
+
+  // TradingNotAllowed of a complete account: the app's own verification sentence without a button, never the limit text.
+  test('step 1 when trading is not allowed for the account', async ({ page }) => {
+    await openForm(page, 'trading');
+    const notice = page.getByTestId('wallet-buy-kyc');
+    await expect(notice).toContainText('This transaction is only possible with a verified account.', {
+      timeout: 30_000,
+    });
+    await expect(notice.getByRole('button')).toHaveCount(0);
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await shot(page, 'wallet-buy-trading-390.png');
+    await fitsEverywhere(page, 'trading not allowed');
+  });
+
+  // The DFX sign-in of /wallet/buy, waiting and failed, in the fitted screen of the buy.
+  test('the DFX sign-in of the page while it waits', async ({ page }) => {
+    await holdLoosest(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletBuy(page, 'signin-wait', { form: false });
+    await expect(page.getByTestId('passkey-trade-pending')).toBeVisible({ timeout: 30_000 });
+    await shot(page, 'wallet-buy-signin-pending-390.png');
+    await fitsEverywhere(page, 'DFX sign-in waiting');
+  });
+
+  test('the DFX sign-in of the page when it fails', async ({ page }) => {
+    await holdLoosest(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletBuy(page, 'signin-failed', { form: false });
+    const failed = page.getByTestId('passkey-trade-dfx');
+    await expect(failed).toContainText('DFX could not be reached', { timeout: 30_000 });
+    await expect(failed.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await shot(page, 'wallet-buy-signin-failed-390.png');
+    await fitsEverywhere(page, 'DFX sign-in failed');
   });
 
   test('step 1 when the identity must be verified first', async ({ page }) => {

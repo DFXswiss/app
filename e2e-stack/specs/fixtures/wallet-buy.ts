@@ -1,9 +1,10 @@
-import { expect, type Locator, type Page, type Response, type Route } from '@playwright/test';
+import { expect, type Locator, type Page, type Request, type Response, type Route } from '@playwright/test';
 import { apiPut } from './api-client';
 import { loginAs } from './auth';
 import { queryRows, waitForRow } from './db';
 import { createBankAccount, ensurePersonalDataComplete, syntheticSwissIban, TEST_IBAN, trackRow } from './factories';
 import { backToDesk, bitcoinReceiveAddress, expectDesk, walletPage } from './passkey-wallet';
+import { switchOn } from './password-wallet';
 
 /**
  * The passkey wallet's own bank purchase on /wallet/buy (switch walletBuyFlow) against the real DFX API of the stack,
@@ -11,6 +12,21 @@ import { backToDesk, bitcoinReceiveAddress, expectDesk, walletPage } from './pas
  * passkey-business-history-cases.spec.ts): the amount, the bank transfer of exactly the quote the API answered, and
  * the confirmation of that quote.
  */
+
+/**
+ * Whether the harness builds show the wallet's own two steps of the bank purchase. A case that depends on a switch reads
+ * it from the test switch set (CONTRIBUTING.md; fixtures/feature-switches.ts, testSwitch, through switchOn, which
+ * records each on the case): the tile opens /wallet/buy only with walletTradePages on, and /wallet/buy shows the two
+ * steps only with walletBuyFlow on. Both are read, so the case records both positions.
+ */
+export function walletBuyFlowOn(): boolean {
+  const pages = switchOn('walletTradePages');
+  const flow = switchOn('walletBuyFlow');
+  return pages && flow;
+}
+
+/** The reason of a case of the two steps that the test switch set leaves without them. */
+export const WALLET_BUY_FLOW_OFF = 'walletTradePages or walletBuyFlow is off in the test switch set';
 
 // How long the wallet waits for the answer to a confirmation (CONFIRM_TIMEOUT_MS of wallet-buy-quote.hook.ts).
 const CONFIRM_TIMEOUT_MS = 20_000;
@@ -23,6 +39,7 @@ export interface BuyOffer {
   currency: { name: string };
   iban: string;
   bic?: string;
+  bank?: string;
   name?: string;
   street?: string;
   number?: string;
@@ -335,6 +352,8 @@ export async function walletBuyCases(
 /**
  * The amount limits of /wallet/buy against the real API, on step 1 of an account made ready for a purchase: CHF is
  * chosen and its quote of 100 CHF names the API's own minimum and maximum (`minVolume`, `maxVolume`).
+ * - An amount the buy does not take (`1,000.50`): the page's hint, "Continue to transfer" off, and no quote request
+ *   at all (recorded, not intercepted).
  * - Below the minimum: the API's `AmountTooLow` with the minimum in its answer; the page names it ("Minimum amount: …
  *   CHF") and keeps "Continue to transfer" off.
  * - Above the maximum: the API checks a buy quote in this order (DFXswiss/backend, getTxErrors of
@@ -360,6 +379,26 @@ export async function walletAmountLimitCases(page: Page): Promise<void> {
   const { minVolume, maxVolume } = await reference;
   expect(Number(minVolume), 'the API names a minimum').toBeGreaterThan(0.01);
   expect(Number(maxVolume), 'the API names a maximum').toBeGreaterThan(Number(minVolume));
+
+  // An amount the buy does not take (a thousands separator): the page says how to type it, keeps "Continue to
+  // transfer" off and asks the API for no quote. Every quote request is recorded, none is intercepted; the wait covers
+  // the typing pause before a request (QUOTE_DEBOUNCE_MS of wallet-buy-quote.hook.ts, 500 ms) several times over.
+  const invalidQuotes: string[] = [];
+  const recordQuote = (request: Request) => {
+    if (request.method() === 'PUT' && new URL(request.url()).pathname === '/v1/buy/paymentInfos')
+      invalidQuotes.push(request.postData() ?? '');
+  };
+  page.on('request', recordQuote);
+  await field.fill('1,000.50');
+  await expect(buy.getByTestId('wallet-buy-limit')).toHaveText(
+    'Enter the amount without sign and thousands separator, with at most two decimals.',
+  );
+  await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+  await page.waitForTimeout(3_000);
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+  page.off('request', recordQuote);
+  expect(invalidQuotes, 'no quote request for an amount the buy does not take').toEqual([]);
 
   const answerFor = (amount: number) =>
     page
@@ -567,8 +606,10 @@ export async function walletConfirmedBeforeAndDeadCase(
  * acknowledgement, the notice wallet-buy-personal-iban) and offers no switch to the legacy Yapeal IBAN (switchTarget
  * needs a verified Bank Frick answer, personal-iban-choice.ts:192-200). The step-2 switch to Yapeal therefore cannot
  * run in the stack. Going on without the personal IBAN asks again without a selector; the API answers with the planted
- * Bank Frick IBAN as a personal IBAN, and the transfer shows exactly that quote as the wallet shows a quote to a
- * personal IBAN (its remittance info only where it names one), which "I have transferred" confirms on its own route.
+ * Bank Frick IBAN as a personal IBAN (Bank Frick, DFX AG, with a remittance info), and the transfer shows exactly that
+ * quote. The switch to the collection account shows the CHF collection IBAN with the quote's remittance info and offers
+ * no QR code (the API's Swiss QR bill names the personal IBAN); "I have transferred" then confirms exactly that quote
+ * id on its own route.
  */
 export async function walletProviderSwitchCase(
   page: Page,
@@ -645,30 +686,51 @@ export async function walletProviderSwitchCase(
   expect(plain.iban.replace(/\s+/g, ''), 'the quote without a selector names the planted Frick IBAN').toBe(frickIban);
   expect(plain.isPersonalIban, 'the planted row is a personal IBAN').toBe(true);
   const transfer = walletPage(page, 'Transfer');
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(frickIban));
+  // The answer names the planted row as Bank Frick's, held by DFX AG, with the quote's reference as its remittance info
+  // (the API's personal IBAN answer, buy.service.ts:850-856 and :562): the wallet then offers the shared collection
+  // account of the currency in its place (getOfferableCollectionIban of src/util/personal-iban.ts).
+  expect(plain.bank, 'the planted row is a Bank Frick IBAN').toBe('Bank Frick');
+  expect(plain.name, 'the account holder of a Bank Frick personal IBAN').toBe('DFX AG');
+  expect(plain.remittanceInfo, 'the personal IBAN answer carries a remittance info').toBeTruthy();
+  const remittance = plain.remittanceInfo as string;
+  await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(remittance);
+  await expect(transfer.getByTestId('wallet-buy-instruction')).toContainText('The remittance info is important.');
+  // The quote was asked without a provider: the wallet offers no switch of the provider for it (readPersonalIbanAnswer).
+  await expect(transfer.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toHaveCount(0);
+  // The QR code of the personal IBAN is the API's own Swiss QR bill of this quote.
+  if (plain.paymentRequest) await expect(transfer.getByRole('button', { name: 'QR Code' })).toBeVisible();
+
+  // The switch to the collection account (FRICK_COLLECTION_IBANS of src/util/personal-iban.ts, CHF): the IBAN line
+  // shows the collection IBAN, the remittance info stays the quote's own, and no QR code is offered, because the API's
+  // Swiss QR bill names the personal IBAN and the wallet rewrites only a EUR GiroCode (toCollectionIbanGiroCode).
+  const collectionIban = 'LI32088110105923K000C';
+  await transfer.getByRole('button', { name: 'Show collection IBAN' }).click();
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(collectionIban));
+  await expect(transfer.getByTestId('wallet-buy-iban')).not.toContainText(shownIban(frickIban));
+  await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(remittance);
+  await expect(transfer.getByRole('button', { name: 'QR Code' })).toHaveCount(0);
+  await expect(transfer.getByRole('button', { name: 'Show personal IBAN' })).toBeVisible();
+
+  // "I have transferred" confirms exactly that quote: one confirmation, of its id, also after the switch.
+  const confirmations: string[] = [];
+  const recordConfirmation = (request: Request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'PUT' && /^\/v1\/buy\/paymentInfos\/[^/]+\/confirm$/.test(path)) confirmations.push(path);
+  };
+  page.on('request', recordConfirmation);
   const confirmed = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === `/v1/buy/paymentInfos/${plain.id}/confirm` &&
       response.request().method() === 'PUT',
     { timeout: 30_000 },
   );
-  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
-  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
-  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(frickIban));
-  // A quote to a personal IBAN may come without a remittance info (bankDetailsComplete of wallet-buy-flow.tsx: the
-  // personal IBAN assigns the transfer). The transfer shows the remittance row and its notice exactly when the quote
-  // names one, and the personal IBAN's own sentence otherwise (BuyTransfer of wallet-buy-flow.tsx).
-  const instruction = transfer.getByTestId('wallet-buy-instruction');
-  if (plain.remittanceInfo) {
-    await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(plain.remittanceInfo);
-    await expect(instruction).toContainText('The remittance info is important.');
-  } else {
-    await expect(transfer.getByTestId('wallet-buy-remittance')).toHaveCount(0);
-    await expect(instruction).toContainText('This IBAN is unique to this asset, no remittance info is required.');
-  }
-  // The quote was asked without a provider: the wallet offers no switch of the provider for it (readPersonalIbanAnswer).
-  await expect(transfer.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toHaveCount(0);
   await transfer.getByRole('button', { name: 'I have transferred' }).click();
   expect((await confirmed).ok(), 'the confirmation of the quote without a selector').toBe(true);
+  page.off('request', recordConfirmation);
+  expect(confirmations, 'exactly the quote shown is confirmed').toEqual([`/v1/buy/paymentInfos/${plain.id}/confirm`]);
   const request = await waitForRow<{ status: string; routeId: number }>(
     `SELECT status, "routeId" AS "routeId" FROM transaction_request WHERE id = $1 AND status = 'WaitingForPayment'`,
     [plain.id],

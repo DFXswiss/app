@@ -109,7 +109,9 @@ import {
   makeBuyReady,
   quoteInWallet,
   transferAndConfirm,
+  WALLET_BUY_FLOW_OFF,
   walletBuyCases,
+  walletBuyFlowOn,
   walletConfirmedBeforeAndDeadCase,
   walletProviderSwitchCase,
   walletProvisionalCase,
@@ -2655,6 +2657,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     page,
   }) => {
     test.setTimeout(420_000);
+    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
     await setWalletApiReachable(true);
     await installPrfAuthenticator(page);
     await openWallet(page);
@@ -2725,6 +2728,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     page,
   }) => {
     test.setTimeout(300_000);
+    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
     const wallet = await newBuyWallet(page, 'E2E buy provisional wallet');
     await walletProvisionalCase(page, wallet);
   });
@@ -2732,6 +2736,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   // PW-TR-015: a quote confirmed before and a quote the API no longer takes (walletConfirmedBeforeAndDeadCase).
   test('the wallet buy of a quote confirmed before, and of a quote the API no longer takes', async ({ page }) => {
     test.setTimeout(420_000);
+    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
     const wallet = await newBuyWallet(page, 'E2E buy confirmed-before wallet');
     await makeBuyReady(page, wallet.address, wallet.reopen);
     await walletConfirmedBeforeAndDeadCase(page, wallet);
@@ -2740,11 +2745,13 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   // PW-TR-016: the Bank Frick default against the real API, with planted personal IBANs that feed the wallet's choice and
   // the quote without a provider selector. The stack answers the Frick request with its collection account, which the
   // wallet asks to acknowledge; the quote asked without a provider selector then names the planted Bank Frick IBAN with
-  // isPersonalIban true and is confirmed (walletProviderSwitchCase).
+  // isPersonalIban true, its transfer switches to the collection account, and exactly that quote is confirmed
+  // (walletProviderSwitchCase).
   test("the wallet buy with the Bank Frick default: the stack's collection-account answer is acknowledged, then the quote without a provider selector is confirmed to the planted personal IBAN", async ({
     page,
   }) => {
     test.setTimeout(420_000);
+    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
     const wallet = await newBuyWallet(page, 'E2E buy provider switch wallet');
     await makeBuyReady(page, wallet.address, async () => undefined);
     await walletProviderSwitchCase(page, wallet);
@@ -2788,8 +2795,11 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // With a tradable account the buy gets a real quote and an order on the wallet's own account.
     const { userDataId } = await makeTradeReady(page, address);
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
-    // The wallet's own bank purchase (switch walletBuyFlow, on in the test switch set, fixtures/wallet-buy.ts): step 1
-    // quotes the amount against the real API, and the button opens only for the exact price of that amount.
+    // The wallet's own bank purchase (switch walletBuyFlow, read from the test switch set and recorded,
+    // fixtures/wallet-buy.ts): step 1 quotes the amount against the real API, and the button opens only for the exact
+    // price of that amount. While walletBuyFlow is off, /wallet/buy shows the earlier one-step page, whose order the
+    // password twin below confirms; this case then ends here.
+    if (!switchOn('walletBuyFlow')) return;
     const offer = await quoteInWallet(page, {
       open: () => walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 }),
     });

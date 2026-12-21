@@ -925,6 +925,57 @@ describe('useWalletBuyQuote', () => {
       expect(result.current.confirmErrorQuoteId).toBe(43);
     });
 
+    // The deadline ends only the page's wait: the request is still watched, and its late definite answer goes to the
+    // `onLate` of exactly that attempt; an answer in time, or a late one that is no definite result, never does.
+    it.each([
+      ['a 200', undefined, 'confirmed'],
+      ['a 409 confirmed already', apiError('Transaction request is already confirmed', 409), 'earlier'],
+      ['a 400 expired', apiError('Transaction request is expired', 400), 'dead'],
+    ])('passes %s that comes after the deadline to the attempt', async (_, error, expected) => {
+      const { result } = await ready();
+      const answer = deferred<void>();
+      mockConfirmFor.mockReturnValueOnce(answer.promise);
+      const onLate = jest.fn();
+      let pending: Promise<string> | undefined;
+      act(() => {
+        pending = result.current.confirm(buy, onLate);
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(CONFIRM_TIMEOUT_MS);
+      });
+      await expect(pending).resolves.toBe('unknown');
+      expect(onLate).not.toHaveBeenCalled();
+      await act(async () => (error ? answer.reject(error) : answer.resolve()));
+      expect(onLate).toHaveBeenCalledWith(expected);
+      expect(onLate).toHaveBeenCalledTimes(1);
+      if (expected === 'dead') expect(result.current.deadQuotes).toEqual([42]);
+    });
+
+    it('passes no late answer that is no definite result, nor one that came in time', async () => {
+      const { result } = await ready();
+      const answer = deferred<void>();
+      mockConfirmFor.mockReturnValueOnce(answer.promise);
+      const onLate = jest.fn();
+      let pending: Promise<string> | undefined;
+      act(() => {
+        pending = result.current.confirm(buy, onLate);
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(CONFIRM_TIMEOUT_MS);
+      });
+      await expect(pending).resolves.toBe('unknown');
+      await act(async () => answer.reject(apiError('Internal server error', 500)));
+      expect(onLate).not.toHaveBeenCalled();
+      expect(result.current.confirmError).toBeUndefined();
+
+      mockConfirmFor.mockResolvedValueOnce(undefined);
+      const inTime = jest.fn();
+      await act(async () => {
+        await expect(result.current.confirm(buy, inTime)).resolves.toBe('confirmed');
+      });
+      expect(inTime).not.toHaveBeenCalled();
+    });
+
     // A gateway in front of the API answered (502, 503, 504): the API may have stored the confirmation, so the result
     // is unknown and Check again confirms the same quote id. Other server errors stay failures.
     it.each([502, 503, 504])('calls a confirmation answered %s by a gateway unknown', async (status) => {

@@ -32,8 +32,13 @@ type QuoteCurrency = 'CHF' | 'EUR' | 'GBP';
 // CHF and EUR, which no personal IBAN serves (the case opens the page with the link's selector and chooses GBP), and
 // `unverified` answers the automatic Bank Frick request of a verified account with its Yapeal IBAN by the collection
 // account, which the wallet cannot verify as Bank Frick.
+// `trading`: a complete account whose quote names TradingNotAllowed. `signin-wait` and `signin-failed`: the wallet's DFX
+// sign-in on /wallet/buy gets no answer, or a 503, before any form.
 export type BuyScenario =
   | 'ok'
+  | 'trading'
+  | 'signin-wait'
+  | 'signin-failed'
   | 'mismatch'
   | 'unverified'
   | 'min'
@@ -225,6 +230,10 @@ export async function installBuyRoutes(
     const method = request.method();
     if (path.startsWith('/v1/wallet/')) return route.fallback();
     if (method === 'GET' && path === '/v1/auth/signMessage') {
+      if (scenario === 'signin-wait') return; // never answered: the page keeps connecting
+      if (scenario === 'signin-failed') {
+        return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
+      }
       address = url.searchParams.get('address') ?? '';
       return fulfillJson(route, { message: `${LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
     }
@@ -288,6 +297,8 @@ export async function installBuyRoutes(
       }
       if (scenario === 'kyc')
         return fulfillJson(route, buyQuote(amount, currency, { error: 'KycRequired', isValid: false }));
+      if (scenario === 'trading')
+        return fulfillJson(route, buyQuote(amount, currency, { error: 'TradingNotAllowed', isValid: false }));
       if (scenario === 'provisional')
         return fulfillJson(route, buyQuote(amount, currency, { provisionalApproval: true, isValid: false }));
       return fulfillJson(route, buyQuote(amount, currency));

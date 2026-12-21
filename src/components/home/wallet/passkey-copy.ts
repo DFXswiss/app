@@ -81,8 +81,10 @@ export function useCopyFeedback(): {
   }, []);
 
   async function copy(value: string, done: string): Promise<void> {
-    const written = writeClipboard(value);
     const own = ++latest.current;
+    // Written at once, inside the tap; only the latest copy of a screen that is still there may fall back to the copy
+    // by selection, so a late refusal never puts an older value back over a newer one.
+    const written = writeClipboard(value, () => alive.current && own === latest.current);
     stopTimer();
     setFeedback(undefined);
     const ok = await written;

@@ -158,7 +158,8 @@ export interface WalletBuyQuote {
   switchProvider: (provider: PersonalIbanProvider) => void;
   // Confirms the final quote the customer saw (PUT /buy/paymentInfos/:id/confirm), once per quote at a time; a quote
   // the API called dead is never confirmed again.
-  confirm: (buy: Buy) => Promise<ConfirmResult>;
+  // `onLate` gets the definite answer of this attempt when it comes after CONFIRM_TIMEOUT_MS (the result was unknown).
+  confirm: (buy: Buy, onLate?: (result: 'confirmed' | 'earlier' | 'dead') => void) => Promise<ConfirmResult>;
   confirmError?: string;
   // The quote id the confirmation error came for: the page shows the error only with exactly that quote.
   confirmErrorQuoteId?: number;
@@ -476,48 +477,65 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     kycAllowsFrick,
   });
 
+  // How an answer of the API to a confirmation reads, in time or late.
+  const readConfirmation = (quote: Buy, outcome: { ok: true } | { ok: false; error: ApiError | undefined }) => {
+    if (outcome.ok) return 'confirmed' as const;
+    const { error } = outcome;
+    // No answer reached the browser (a network error: no status, or status 0): the request may have reached the server
+    // and confirmed the quote, so its result is unknown, never a plain failure.
+    if (error?.statusCode === undefined || error.statusCode === 0) return 'unknown' as const;
+    // A gateway answered instead of the API (502, 503, 504): the API may have stored the confirmation behind it, so the
+    // result is unknown too; Check again confirms the same quote id.
+    if (GATEWAY_STATUSES.includes(error.statusCode)) return 'unknown' as const;
+    // The API answers 409 when the quote was confirmed already (a lost first answer); it does not say whether the order
+    // still waits for the payment or is complete.
+    if (error.statusCode === 409 && error.message === ALREADY_CONFIRMED) return 'earlier' as const;
+    // A quote the API no longer takes (PUT buy/paymentInfos/:id/confirm of DFXswiss/backend: older than its waiting
+    // days, or not valid) and one that is gone: no further confirmation of it.
+    if (
+      error.statusCode === 404 ||
+      (error.statusCode === 400 && DEAD_QUOTE_MESSAGES.includes(error.message as string))
+    ) {
+      setDeadQuotes((list) => (list.includes(quote.id) ? list : [...list, quote.id]));
+      return 'dead' as const;
+    }
+    return 'failed' as const;
+  };
+
   const confirm = useCallback(
-    async (quote: Buy): Promise<ConfirmResult> => {
+    async (quote: Buy, onLate?: (result: 'confirmed' | 'earlier' | 'dead') => void): Promise<ConfirmResult> => {
       // One confirmation per quote at a time, never one of a quote the API called dead.
       if (confirming.current === quote.id) return 'busy';
       if (deadQuotes.includes(quote.id)) return 'dead';
       confirming.current = quote.id;
       setConfirmFailure(undefined);
       let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        // Without an answer within CONFIRM_TIMEOUT_MS the result is unknown: the quote may be confirmed or not. The
-        // same quote may be confirmed again (the API then answers that it is confirmed already).
-        const answered = await Promise.race([
-          confirmFor(quote.id).then(() => true),
-          new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), CONFIRM_TIMEOUT_MS))),
-        ]);
-        return answered ? 'confirmed' : 'unknown';
-      } catch (e) {
-        const error = e as ApiError | undefined;
-        // No answer reached the browser (a network error: no status, or status 0): the request may have reached the
-        // server and confirmed the quote, so its result is unknown, never a plain failure.
-        if (error?.statusCode === undefined || error.statusCode === 0) return 'unknown';
-        // A gateway answered instead of the API (502, 503, 504): the API may have stored the confirmation behind it,
-        // so the result is unknown too; Check again confirms the same quote id.
-        if (GATEWAY_STATUSES.includes(error.statusCode)) return 'unknown';
-        // The API answers 409 when the quote was confirmed already (a lost first answer); it does not say whether the
-        // order still waits for the payment or is complete.
-        if (error.statusCode === 409 && error.message === ALREADY_CONFIRMED) return 'earlier';
-        // A quote the API no longer takes (PUT buy/paymentInfos/:id/confirm of DFXswiss/backend: older than its waiting
-        // days, or not valid) and one that is gone: no further confirmation of it.
-        if (
-          error.statusCode === 404 ||
-          (error.statusCode === 400 && DEAD_QUOTE_MESSAGES.includes(error.message as string))
-        ) {
-          setDeadQuotes((list) => [...list, quote.id]);
-          return 'dead';
-        }
-        setConfirmFailure({ quoteId: quote.id, message: error.message ?? 'Unknown error' });
-        return 'failed';
-      } finally {
-        clearTimeout(timer);
-        confirming.current = undefined;
+      // Without an answer within CONFIRM_TIMEOUT_MS the page stops waiting and the result is unknown; the request is still
+      // watched. Its late answer, when it is definite (confirmed, confirmed before, dead), goes to `onLate` of exactly
+      // this attempt for exactly this quote; the page decides what it settles.
+      const request = confirmFor(quote.id).then(
+        () => ({ ok: true }) as const,
+        (error: ApiError | undefined) => ({ ok: false, error }) as const,
+      );
+      const outcome = await Promise.race([
+        request,
+        new Promise<'timeout'>((resolve) => (timer = setTimeout(() => resolve('timeout'), CONFIRM_TIMEOUT_MS))),
+      ]);
+      clearTimeout(timer);
+      confirming.current = undefined;
+      if (outcome === 'timeout') {
+        void request.then((late) => {
+          const result = readConfirmation(quote, late);
+          if (result === 'confirmed' || result === 'earlier' || result === 'dead') onLate?.(result);
+        });
+        return 'unknown';
       }
+      const result = readConfirmation(quote, outcome);
+      if (result === 'failed') {
+        const error = (outcome as { ok: false; error: ApiError | undefined }).error;
+        setConfirmFailure({ quoteId: quote.id, message: error?.message ?? 'Unknown error' });
+      }
+      return result;
     },
     [confirmFor, deadQuotes],
   );

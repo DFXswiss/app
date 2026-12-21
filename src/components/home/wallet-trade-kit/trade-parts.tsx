@@ -1,5 +1,6 @@
 import { AssetIconSize, AssetIconVariant, DfxAssetIcon } from '@dfx.swiss/react-components';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { visibleBottom } from './fit-screen';
 import { ArrowDownIcon, CheckIcon, ChevronDownIcon, FiatFlag, FLAG_SYMBOLS, InfoIcon } from './trade-icons';
 
 // The round symbol of a currency or an asset from the app's icon set (the variants are named by the symbol, as the
@@ -130,7 +131,8 @@ function UnitMenu({
 
   useLayoutEffect(() => {
     const element = menu.current as HTMLUListElement;
-    if (element.getBoundingClientRect().bottom > window.innerHeight - 8) setUp(true);
+    // Measured against the visible area (an open on-screen keyboard covers the bottom of the layout viewport).
+    if (element.getBoundingClientRect().bottom > visibleBottom() - 8) setUp(true);
     (element.querySelector('[aria-selected="true"]') as HTMLButtonElement).focus();
   }, []);
 

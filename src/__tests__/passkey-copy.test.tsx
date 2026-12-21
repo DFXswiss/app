@@ -145,6 +145,36 @@ describe('writeClipboard', () => {
 });
 
 describe('useCopyFeedback', () => {
+  // Two copies: the first is refused late, after the second succeeded. The older value must not come back on the
+  // clipboard by selection; the second stays there and its feedback shows. The write itself still starts at the tap.
+  it('puts no older value back over a newer copy when the older one is refused late', async () => {
+    let board = '';
+    execCommand.mockImplementation(() => {
+      board = (document.querySelector('textarea') as HTMLTextAreaElement).value;
+      return true;
+    });
+    let refuseFirst!: (reason: unknown) => void;
+    writeText.mockImplementationOnce(() => new Promise<void>((_, reject) => (refuseFirst = reject)));
+    writeText.mockImplementationOnce(async (text) => {
+      board = text;
+    });
+    const { result } = renderHook(() => useCopyFeedback());
+    let first: Promise<void> | undefined;
+    act(() => {
+      first = result.current.copy('first', ADDRESS_COPIED);
+    });
+    expect(writeText).toHaveBeenLastCalledWith('first');
+    await act(async () => result.current.copy('second', TXID_COPIED));
+    expect(board).toBe('second');
+    await act(async () => {
+      refuseFirst(new Error('denied'));
+      await first;
+    });
+    expect(board).toBe('second');
+    expect(execCommand).not.toHaveBeenCalled();
+    expect(result.current.feedback).toEqual({ text: TXID_COPIED, ok: true });
+  });
+
   it('shows what was copied for a while, and a refused copy as such', async () => {
     jest.useFakeTimers();
     const { result } = renderHook(() => useCopyFeedback());

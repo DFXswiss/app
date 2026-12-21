@@ -11,12 +11,23 @@ const MIN_FIT_TEXT_PX = 14;
 // The parts whose size the screen watches besides its own: the amounts and the units beside them.
 const FIT_WATCHED = '[data-fit-text], .wtk-unit';
 
+// The bottom of the area the customer sees, in layout-viewport coordinates: the visual viewport's offsetTop plus its
+// height where it is smaller than the window (the on-screen keyboard), else the window. Scale other than 1 is pinch zoom
+// and does not clip (as sendStageFrameBox of passkey-transfer.tsx).
+export function visibleBottom(): number {
+  const viewport = window.visualViewport;
+  if (viewport && viewport.scale === 1 && Math.round(viewport.height) < window.innerHeight) {
+    return Math.min(window.innerHeight, viewport.offsetTop + viewport.height);
+  }
+  return window.innerHeight;
+}
+
 // By how many pixels the screen overflows: the page itself, and every shown element of the screen that reaches below
-// or right of it or of the window. 0 or less fits.
+// or right of it or of the visible area. 0 or less fits.
 export function overflowOf(root: HTMLElement): number {
   const page = document.scrollingElement;
   const box = root.getBoundingClientRect();
-  const frame = { bottom: Math.min(box.bottom, window.innerHeight), right: Math.min(box.right, window.innerWidth) };
+  const frame = { bottom: Math.min(box.bottom, visibleBottom()), right: Math.min(box.right, window.innerWidth) };
   let worst = Math.max(
     page ? page.scrollHeight - window.innerHeight : 0,
     page ? page.scrollWidth - window.innerWidth : 0,
@@ -165,6 +176,10 @@ export function FitScreen({ main, side, actions, qr = false, testId }: FitScreen
     const content = new MutationObserver(refit);
     content.observe(element, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', refit);
+    // The on-screen keyboard changes the visible area, not the window (bindSendStageFrame of passkey-transfer.tsx).
+    const viewport = window.visualViewport;
+    viewport?.addEventListener('resize', refit);
+    viewport?.addEventListener('scroll', refit);
     // A font face loads when a text first needs it (a weight, a size step) and changes the widths after the fit.
     const fonts = document.fonts as FontFaceSet | undefined;
     void fonts?.ready.then(refit);
@@ -175,6 +190,8 @@ export function FitScreen({ main, side, actions, qr = false, testId }: FitScreen
       observer?.disconnect();
       content.disconnect();
       window.removeEventListener('resize', refit);
+      viewport?.removeEventListener('resize', refit);
+      viewport?.removeEventListener('scroll', refit);
       fonts?.removeEventListener?.('loadingdone', refit);
     };
   }, []);

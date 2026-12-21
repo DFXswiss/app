@@ -3160,6 +3160,42 @@
       "description": "The wallet buy when the currencies or assets of the DFX API did not come: the notice and Try again"
     },
     {
+      "id": "wallet-buy-form-eur-fees-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-eur-fees-390",
+      "description": "Step 1 in EUR with the fee details open"
+    },
+    {
+      "id": "wallet-buy-loading-details-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-loading-details-390",
+      "description": "Step 1 while the offer loads, with the details open"
+    },
+    {
+      "id": "wallet-buy-min-fees-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-min-fees-390",
+      "description": "Step 1 below the minimum, with the fee details open"
+    },
+    {
+      "id": "wallet-buy-trading-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-trading-390",
+      "description": "Step 1 when trading is not allowed for a complete account: the app's verification sentence without a button"
+    },
+    {
+      "id": "wallet-buy-signin-pending-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-signin-pending-390",
+      "description": "/wallet/buy while its DFX sign-in waits, in the fitted screen of the buy"
+    },
+    {
+      "id": "wallet-buy-signin-failed-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-signin-failed-390",
+      "description": "/wallet/buy when its DFX sign-in failed: DFX could not be reached, Try again pinned as the main button"
+    },
+    {
       "id": "wallet-buy-personal-iban-mismatch-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-personal-iban-mismatch-390",

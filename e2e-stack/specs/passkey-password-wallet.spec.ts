@@ -94,7 +94,7 @@ import {
   walletApiFeatureOn,
   WRONG_PASSWORD,
 } from './fixtures/password-wallet';
-import { deskAfterReload, walletBuyCases } from './fixtures/wallet-buy';
+import { deskAfterReload, WALLET_BUY_FLOW_OFF, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -317,6 +317,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     page,
   }) => {
     test.setTimeout(420_000);
+    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
     if (!(await passwordWalletOn(page))) return;
     await registerPasswordWallet(page, 'E2E password buy', { keepUnlocked: false });
     const address = await openReceiveAddress(page);

@@ -5,6 +5,7 @@ import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformRep
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
+import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
@@ -1890,17 +1891,22 @@ export default function PasskeyDesk({
         <></>
       );
     }
+    // On the wallet's own bank purchase (switch walletBuyFlow) the page fills the screen and never scrolls
+    // (passkey-fit-main): its states before the form stand in the same FitScreen as the buy, the content in the area
+    // that may scroll, the button pinned at the bottom.
+    const fitTrade = current === 'buy' && FeatureFlags.walletBuyFlow;
     // A passkey without keys cannot sign in to DFX: the page says so instead of waiting.
     if (!open || !canUseKeys(open)) {
-      return (
+      const locked = (
         <p role="alert" className="px-4 pt-4 text-dfxRed-150" data-testid="passkey-trade-locked">
           {t(PASSKEY_LOCKED)}
         </p>
       );
+      return fitTrade ? <FitScreen main={locked} actions={null} /> : locked;
     }
     const failed = !dfxPending && noteKind === 'dfx' && note !== undefined;
     if (!failed) {
-      return (
+      const pending = (
         <div
           role="status"
           className="grid justify-items-center gap-3 pt-8 text-center"
@@ -1910,15 +1916,37 @@ export default function PasskeyDesk({
           <p className="text-base leading-[1.5] text-dfxGray-800">{t(DFX_CONNECTING)}</p>
         </div>
       );
+      return fitTrade ? <FitScreen main={pending} actions={null} testId="passkey-trade-pending-fit" /> : pending;
+    }
+    const notice = (
+      <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
+        <strong className="mb-1 block text-base font-semibold leading-[24px]">{t('DFX could not be reached')}</strong>
+        <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
+          {t('Your wallet is fine. Try again in a moment.')}
+        </p>
+      </div>
+    );
+    if (fitTrade) {
+      return (
+        <FitScreen
+          testId="passkey-trade-dfx"
+          main={notice}
+          actions={
+            <button
+              type="button"
+              className="wtk-primary"
+              disabled={busy || submissionPending}
+              onClick={() => startDfx(current, 'page')}
+            >
+              {t('Try again')}
+            </button>
+          }
+        />
+      );
     }
     return (
       <div className="grid gap-4 px-4 pt-4" data-testid="passkey-trade-dfx">
-        <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
-          <strong className="mb-1 block text-base font-semibold leading-[24px]">{t('DFX could not be reached')}</strong>
-          <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
-            {t('Your wallet is fine. Try again in a moment.')}
-          </p>
-        </div>
+        {notice}
         <button
           type="button"
           disabled={busy || submissionPending}

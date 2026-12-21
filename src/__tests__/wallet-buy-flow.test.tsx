@@ -926,12 +926,120 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-unknown')).toHaveTextContent('Result unknown');
     expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
 
-    // Another quote (another id) is a transfer of its own, without that notice.
+    // Another quote (another id) is payable meanwhile: Continue still opens the transfer with the unknown result, never
+    // the new quote (a separate new purchase starts only after leaving the page).
     act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
-    update(quote({ state: { kind: 'quote', buy: buy({ id: 4712 }), final: true, key: 'k2' } }));
+    update(quote({ ...value, state: { kind: 'quote', buy: buy({ id: 4712 }), final: true, key: 'k2' } }));
     fireEvent.click(primary());
-    expect(screen.queryByTestId('wallet-buy-unknown')).not.toBeInTheDocument();
-    expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('I have transferred');
+    expect(screen.getByTestId('wallet-buy-unknown')).toHaveTextContent('Result unknown');
+    expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
+    await transferred();
+    expect(value.confirm).toHaveBeenLastCalledWith(expect.objectContaining({ id: 4711 }), expect.any(Function));
+  });
+
+  // The whole sequence: the collection IBAN chosen, the confirmation without an answer, Back, a new payable quote B,
+  // Continue. The transfer of A shows again with the collection IBAN, Check again, and the switch held.
+  it('continues the held transfer with its chosen IBAN after Back, also when another quote is payable', async () => {
+    const value = quote({
+      ...personalFrick(),
+      providerSwitchTarget: 'Yapeal',
+      confirm: jest.fn().mockResolvedValue('unknown'),
+    });
+    const { update } = show(value);
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI75 0881');
+    await transferred();
+    act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
+    update(quote({ ...value, state: { kind: 'quote', buy: buy({ id: 4712 }), final: true, key: 'b' } }));
+    expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI75 0881');
+    expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
+    expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeDisabled();
+  });
+
+  // The confirmation's late answer (after its deadline) settles its own quote only.
+  describe('a late answer of a confirmation', () => {
+    function lateConfirm() {
+      let late!: (result: string) => void;
+      const confirm = jest.fn((_buy: unknown, onLate: (result: string) => void) => {
+        late = onLate;
+        return Promise.resolve('unknown');
+      });
+      return { confirm, late: (result: string) => late(result) };
+    }
+
+    it('leads to the confirmation while its transfer is shown', async () => {
+      const { confirm, late } = lateConfirm();
+      show(quote({ confirm }));
+      fireEvent.click(primary());
+      await transferred();
+      expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+      act(() => late('confirmed'));
+      expect(screen.getByText('Purchase confirmed')).toBeInTheDocument();
+    });
+
+    // A's first attempt gets no answer in time, Check again finds A dead, New offer leads to quote B, whose confirmation
+    // runs: the late 200 of A's first attempt then shows no confirmation, keeps B and its busy state, and does not
+    // overwrite A's result.
+    it('leaves another shown transfer and its confirmation alone', async () => {
+      const { confirm, late } = lateConfirm();
+      let finishB!: (result: string) => void;
+      confirm.mockImplementationOnce((_buy: unknown, onLate: (result: string) => void) => {
+        firstLate = onLate;
+        return Promise.resolve('unknown');
+      });
+      let firstLate!: (result: string) => void;
+      confirm.mockImplementationOnce(() => Promise.resolve('dead'));
+      const value = quote({ confirm });
+      const { update, onBusy } = show(value);
+      fireEvent.click(primary());
+      await transferred();
+      await transferred();
+      update(quote({ ...value, deadQuotes: [4711] }));
+      fireEvent.click(screen.getByTestId('wallet-buy-new-offer'));
+      update(
+        quote({
+          ...value,
+          deadQuotes: [4711],
+          state: { kind: 'quote', buy: buy({ id: 4712 }), final: true, key: 'b' },
+        }),
+      );
+      fireEvent.click(primary());
+      expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('I have transferred');
+      confirm.mockImplementationOnce(() => new Promise<string>((resolve) => (finishB = resolve)));
+      fireEvent.click(screen.getByTestId('wallet-buy-transferred'));
+      expect(onBusy).toHaveBeenLastCalledWith(true);
+
+      act(() => firstLate('confirmed'));
+      expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+      expect(screen.queryByText('Purchase confirmed')).not.toBeInTheDocument();
+      expect(onBusy).toHaveBeenLastCalledWith(true);
+      await act(async () => finishB('failed'));
+      expect(onBusy).toHaveBeenLastCalledWith(false);
+      expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+      void late;
+    });
+
+    it('never overwrites a result that is settled already', async () => {
+      const { confirm, late } = lateConfirm();
+      confirm.mockImplementationOnce((_buy: unknown, onLate: (result: string) => void) => {
+        firstLate = onLate;
+        return Promise.resolve('unknown');
+      });
+      let firstLate!: (result: string) => void;
+      confirm.mockImplementationOnce(() => Promise.resolve('earlier'));
+      show(quote({ confirm }));
+      fireEvent.click(primary());
+      await transferred();
+      await transferred();
+      expect(screen.getByText('Purchase confirmed before')).toBeInTheDocument();
+      act(() => firstLate('confirmed'));
+      expect(screen.getByText('Purchase confirmed before')).toBeInTheDocument();
+      expect(screen.queryByText('Purchase confirmed', { exact: true })).not.toBeInTheDocument();
+      void late;
+    });
   });
 
   it.each(['failed', 'busy'])('keeps the unknown result when Check again ends %s', async (result) => {

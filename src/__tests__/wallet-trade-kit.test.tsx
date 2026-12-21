@@ -52,6 +52,47 @@ describe('fit-screen', () => {
     document.body.innerHTML = '';
   });
 
+  // The on-screen keyboard shrinks the visual viewport, not the window: the screen is measured against the visible
+  // bottom (offsetTop + height at scale 1), and a change of the visual viewport fits the screen again.
+  it('measures against the visible area of the visual viewport and fits again when it changes', async () => {
+    const listeners: Record<string, () => void> = {};
+    const viewport = {
+      height: 300,
+      offsetTop: 20,
+      scale: 1,
+      addEventListener: jest.fn((name: string, run: () => void) => (listeners[name] = run)),
+      removeEventListener: jest.fn(),
+    };
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    try {
+      document.body.innerHTML = '<div id="root"><p id="a"></p></div>';
+      const root = document.getElementById('root') as HTMLElement;
+      box(root, { bottom: 600, right: 300, width: 300, height: 600 });
+      box(document.getElementById('a') as Element, { bottom: 500, right: 100, width: 100, height: 20 });
+      // Visible bottom 320: the element reaches 180px below it.
+      expect(overflowOf(root)).toBe(180);
+      // Pinch zoom does not clip: the window counts.
+      viewport.scale = 2;
+      expect(overflowOf(root)).toBe(Math.max(0, 500 - Math.min(600, window.innerHeight)));
+      viewport.scale = 1;
+
+      const view = render(<FitScreen main={<p>keyboard</p>} actions={<button>go</button>} testId="keyboard" />);
+      const fit = screen.getByTestId('keyboard');
+      expect(Object.keys(listeners).sort()).toEqual(['resize', 'scroll']);
+      fit.dataset.density = '3';
+      act(() => listeners.resize());
+      await waitFor(() => expect(fit.dataset.density).toBe('0'));
+      fit.dataset.density = '2';
+      act(() => listeners.scroll());
+      await waitFor(() => expect(fit.dataset.density).toBe('0'));
+      view.unmount();
+      expect(viewport.removeEventListener).toHaveBeenCalledWith('resize', listeners.resize);
+      expect(viewport.removeEventListener).toHaveBeenCalledWith('scroll', listeners.scroll);
+    } finally {
+      delete (window as unknown as { visualViewport?: unknown }).visualViewport;
+    }
+  });
+
   it('measures the overflow of the page, the screen and the elements that reach out of it, ignoring an open menu', () => {
     document.body.innerHTML = `<div id="root"><p id="a"></p><p id="b"></p><ul class="wtk-menu"><li id="m"></li></ul></div>`;
     const root = document.getElementById('root') as HTMLElement;
@@ -483,6 +524,41 @@ describe('trade parts', () => {
     fireEvent.click(button);
     fireEvent.click(button);
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  // The on-screen keyboard covers the bottom of the window: a menu that would end under it turns upwards, as FitScreen
+  // measures against the visible area (visibleBottom of fit-screen.tsx).
+  it('turns the menu upwards when it would end under the visible area of the visual viewport', () => {
+    const viewport = {
+      height: 300,
+      offsetTop: 0,
+      scale: 1,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    };
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    const rect = Element.prototype.getBoundingClientRect;
+    try {
+      render(
+        <TradeUnit
+          options={[BTC, ETH]}
+          value="Bitcoin/BTC"
+          onChange={jest.fn()}
+          menuLabel="Choose an asset"
+          changeLabel={(option) => `${option.name}, change`}
+        />,
+      );
+      // Inside the window, but 100px under the visible bottom of 300.
+      Element.prototype.getBoundingClientRect = function () {
+        return { bottom: 400 } as DOMRect;
+      };
+      expect(400).toBeLessThan(innerHeight - 8);
+      fireEvent.click(screen.getByRole('button', { name: 'Bitcoin, change' }));
+      expect(screen.getByRole('listbox', { name: 'Choose an asset' })).toHaveAttribute('data-up', 'true');
+    } finally {
+      Element.prototype.getBoundingClientRect = rect;
+      delete (window as unknown as { visualViewport?: unknown }).visualViewport;
+    }
   });
 
   it('offers a segment choice with the chosen option pressed', () => {

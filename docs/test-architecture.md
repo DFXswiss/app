@@ -2499,29 +2499,35 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
 - **The wallet buy flow visuals answer the DFX API themselves.** `e2e/wallet-buy-flow.spec.ts` opens the fixture
   wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
-  `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above,
+  `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above (for the
+  two sign-in cases its signature request without an answer, or a `503`),
   `GET /v2/user` (KYC level 50, or 20 for the unverified case, 10 for the verification case), one BitcoinRegtest BTC,
   `GET /v1/fiat`, `GET /v1/asset` (or no answer at all for the case of the catalog that does not come),
   `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, or one Yapeal IBAN for the personal IBAN cases),
   `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
-  `AmountTooHigh` above 50 000, or `KycRequired`, a provisional approval, a personal Bank Frick or Yapeal IBAN, the
+  `AmountTooHigh` above 50 000, or `KycRequired`, `TradingNotAllowed`, a provisional approval, a personal Bank Frick or Yapeal IBAN, the
   collection account for the automatic Bank Frick request, a GBP quote for a currency no personal IBAN serves, a quote
   without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
   `QUOTE_TIMEOUT_MS` of 30 s the page says DFX could not be reached and offers to try again, which the spec drives with
   Playwright's clock), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
   already confirmed, `400` expired, or no answer) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
   `404`. The payment request of a CHF quote is an SVG of the Swiss QR code of its SPC text, drawn by the fixture with
-  the app's own QR encoder (`qr.js`), that of a EUR quote a GiroCode text. The sizes are measured for exactly these
-  states: step 1 with an offer (details closed, open, and open in EUR), while the offer loads (details closed and open),
-  below the minimum (details closed and open), above the maximum, an amount the buy does not take, verification first,
-  DFX not reachable, the catalogue that does not come, incomplete bank details, the two acknowledgements of the personal
-  IBAN (the link's selector not offered for GBP, the Bank Frick answer not verified); step 2 as details, as the CHF QR
-  bill and as the EUR GiroCode, of a provisionally approved and unverified account, with the personal IBAN and with the
+  the app's own QR encoder (`qr.js`), that of a EUR quote a GiroCode text. The sizes are measured, and a screenshot at
+  390×844 is taken, for exactly these states: the DFX sign-in of `/wallet/buy` while it waits and when it fails; step 1
+  with an offer (details closed, open, and open in EUR), while the offer loads (details closed and open), below the
+  minimum (details closed and open), above the maximum, an amount the buy does not take, verification first, trading not
+  allowed for a complete account (`TradingNotAllowed`: the app's verification sentence without a button), DFX not
+  reachable, the catalogue that does not come, incomplete bank details, the two acknowledgements of the personal IBAN
+  (the link's selector not offered for GBP, the Bank Frick answer not verified); step 2 as details, as the CHF QR bill
+  and as the EUR GiroCode, of a provisionally approved and unverified account, with the personal IBAN and with the
   legacy Yapeal IBAN, while the switched provider answers, after a failed confirmation, with the result unknown, and of
-  an offer no longer valid; the confirmation and the purchase confirmed before. Each of them has a screenshot at 390×844
-  (some also at 320×568 or held across at 844×390). The exceptions: the refused DFX login (`401`) has a single screenshot
-  and no size check, because the app locks the wallet and shows its login card instead of the buy; the two deadline
-  cases check their notice and button only. A green run proves that each of these states fits the ten sizes of `SIZES`
+  an offer no longer valid; the confirmation and the purchase confirmed before. Some of them also have a screenshot at
+  320×568 or held across at 844×390. The exceptions: the refused DFX login (`401`) has a single screenshot and no size
+  check, because the app locks the wallet and shows its login card instead of the buy; the two deadline cases (the quote
+  without an answer, the switched provider without an answer) check their notice and button only, without a screenshot;
+  the deadline of the estimate has no visual case at all: after it the verification notice stays without a price and
+  never says DFX could not be reached, which `src/__tests__/wallet-buy-quote.hook.test.tsx` checks. A green run proves
+  that each of these states fits the ten sizes of `SIZES`
   without scrolling (320×568 to 1440×900), that on the sizes of
   `MAY_SCROLL_SIZES` (568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360, 480×360, 568×321 and
   640×360) everything either fits or only the content area scrolls, where even the compact step does

@@ -87,6 +87,19 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
   // second press while one runs, Back or opening the same quote again keep it, so the same transfer never looks
   // payable again.
   const [unknownQuotes, setUnknownQuotes] = useState<number[]>([]);
+  // The transfer as it was shown belongs to the held quote: with the IBAN the customer chose for it (the collection IBAN
+  // instead of the personal one), bound to its quote id, so the transfer shows the same details when it is built again
+  // (Back and Continue).
+  const [collectionFor, setCollectionFor] = useState<number>();
+  // The quotes whose result is definite (confirmed, confirmed before, dead): a later answer never overwrites it.
+  const settled = useRef(new Set<number>());
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const pageStep = useSendPageStep();
 
   // The title bar names the step; Back of the transfer returns to the amount (held while a confirmation runs), Back of
@@ -128,30 +141,59 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     }
   }, [switching, step, held, payable, live, state.kind]);
 
-  // Step 1 offers the transfer only while a quote is payable (BuyForm).
+  // A held transfer whose result is unknown is continued, never replaced: Continue opens it again with the same details,
+  // also when another quote is payable meanwhile. A separate new purchase starts only after leaving the page.
+  const resumable = held !== undefined && unknownQuotes.includes(held.buy.id);
+
+  // Step 1 offers the transfer only while a quote is payable, or the held transfer with an unknown result (BuyForm).
   function openTransfer(): void {
-    const target = payable as NonNullable<typeof payable>;
-    setHeld({ buy: target.buy, key: target.key });
+    if (!resumable) {
+      const target = payable as NonNullable<typeof payable>;
+      setHeld({ buy: target.buy, key: target.key });
+    }
     setSwitching(false);
     setStep('pay');
   }
 
+  // A definite result of a quote: it ends the unknown result of that quote, and only a result for the transfer shown
+  // leads to the confirmation. Never twice for the same quote.
+  function settle(buy: Buy, result: ConfirmResult): void {
+    if (settled.current.has(buy.id)) return;
+    if (result !== 'confirmed' && result !== 'earlier' && result !== 'dead') return;
+    settled.current.add(buy.id);
+    setUnknownQuotes((list) => list.filter((id) => id !== buy.id));
+    if (result === 'dead') return;
+    setDone({ buy, result });
+    setStep('done');
+  }
+
   // One confirmation at a time, for exactly the held quote; while it runs, Back of the page and the provider switch are
-  // held, so the held quote cannot change under it.
+  // held, so the held quote cannot change under it. The answer of a confirmation that came after its deadline settles
+  // its own quote only (settle), never another transfer and never the busy state of another confirmation.
   async function onTransferred(buy: Buy): Promise<void> {
     setConfirming(true);
     onBusy(true);
-    const result: ConfirmResult = await quote.confirm(buy);
+    const result: ConfirmResult = await quote.confirm(buy, (late) => {
+      if (!mounted.current) return;
+      settleLate(buy, late);
+    });
     onBusy(false);
     setConfirming(false);
+    if (settled.current.has(buy.id)) return;
     if (result === 'unknown') setUnknownQuotes((list) => [...list.filter((id) => id !== buy.id), buy.id]);
-    if (result === 'confirmed' || result === 'earlier' || result === 'dead') {
-      setUnknownQuotes((list) => list.filter((id) => id !== buy.id));
-    }
-    if (result === 'confirmed' || result === 'earlier') {
-      setDone({ buy, result });
-      setStep('done');
-    }
+    settle(buy, result);
+  }
+
+  // A late answer settles its quote; it leads to the confirmation only while that quote's transfer is the one shown.
+  const shown = useRef<{ step: Step; id?: number }>({ step });
+  shown.current = { step, id: held?.buy.id };
+  function settleLate(buy: Buy, late: ConfirmResult): void {
+    if (late === 'dead') return settle(buy, late);
+    if (shown.current.step === 'pay' && shown.current.id === buy.id) return settle(buy, late);
+    // Not shown: the quote is settled and its unknown result ends, the page stays where it is.
+    if (settled.current.has(buy.id) || (late !== 'confirmed' && late !== 'earlier')) return;
+    settled.current.add(buy.id);
+    setUnknownQuotes((list) => list.filter((id) => id !== buy.id));
   }
   const dead = held !== undefined && quote.deadQuotes.includes(held.buy.id);
 
@@ -174,6 +216,8 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
         confirming={confirming}
         dead={dead}
         unknown={unknownQuotes.includes(held.buy.id)}
+        showCollectionIban={collectionFor === held.buy.id}
+        onShowCollectionIban={(show) => setCollectionFor(show ? held.buy.id : undefined)}
         onSwitchProvider={(provider) => {
           setSwitching(true);
           quote.switchProvider(provider);
@@ -186,7 +230,15 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
       />
     );
   }
-  return <BuyForm quote={quote} payable={payable !== undefined} onDone={onDone} onContinue={openTransfer} />;
+  return (
+    <BuyForm
+      quote={quote}
+      payable={payable !== undefined}
+      resumable={resumable}
+      onDone={onDone}
+      onContinue={openTransfer}
+    />
+  );
 }
 
 // What the page says about a quote the API called no longer valid: never to transfer twice, and how a transfer made
@@ -252,12 +304,15 @@ function CatalogFailed({ onRetry }: { onRetry: () => void }): JSX.Element {
 function BuyForm({
   quote,
   payable,
+  resumable,
   onContinue,
   onDone,
 }: {
   quote: WalletBuyQuote;
   // The current quote may open the transfer (WalletBuyFlow).
   payable: boolean;
+  // The held transfer has an unknown result: Continue opens it again (WalletBuyFlow).
+  resumable: boolean;
   onContinue: () => void;
   onDone: () => void;
 }): JSX.Element {
@@ -295,7 +350,7 @@ function BuyForm({
       : state.kind === 'kyc' && state.estimate
         ? state.estimate.estimatedAmount
         : undefined;
-  const ready = payable;
+  const ready = payable || resumable;
   // A final quote that needs no acknowledgement but may not open the transfer: known as dead, or without complete bank
   // details.
   const blocked =
@@ -541,6 +596,8 @@ function BuyTransfer({
   confirming,
   dead,
   unknown,
+  showCollectionIban,
+  onShowCollectionIban,
   onSwitchProvider,
   onTransferred,
   onNewOffer,
@@ -552,6 +609,9 @@ function BuyTransfer({
   dead: boolean;
   // The last confirmation got no answer in time.
   unknown: boolean;
+  // The collection IBAN instead of the personal one, as the flow keeps it for the held quote.
+  showCollectionIban: boolean;
+  onShowCollectionIban: (show: boolean) => void;
   onSwitchProvider: (provider: PersonalIbanProvider) => void;
   onTransferred: (buy: Buy) => void;
   onNewOffer: () => void;
@@ -560,7 +620,6 @@ function BuyTransfer({
   const { user } = useUserContext();
   const [tab, setTab] = useState<'text' | 'qr'>('text');
   const [copied, setCopied] = useState<{ key: string; value: string; ok: boolean }>();
-  const [showCollectionIban, setShowCollectionIban] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The number of the latest copy: only its result shows, and only it may fall back to the copy by selection (as
   // useCopyFeedback of passkey-copy.ts).
@@ -684,7 +743,7 @@ function BuyTransfer({
               // Held while a confirmation runs, and while the result of this quote is unknown: after a possible payment
               // no other transfer details may show (the collection IBAN or another provider).
               disabled={confirming || unknown}
-              onClick={() => applyIbanSwitchTarget(ibanSwitch, setShowCollectionIban)}
+              onClick={() => applyIbanSwitchTarget(ibanSwitch, onShowCollectionIban)}
             >
               <SwapIcon />
             </button>
