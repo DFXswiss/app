@@ -1689,7 +1689,7 @@
     "This offer is no longer valid. If you have already transferred the money, do not transfer it again: DFX assigns it by its remittance info. Otherwise request a new offer.": "Dieses Angebot ist nicht mehr gültig. Hast Du das Geld schon überwiesen, überweise es nicht noch einmal: DFX ordnet es über den Verwendungszweck zu. Sonst fordere ein neues Angebot an.",
     "New offer": "Neues Angebot",
     "Purchase confirmed before": "Kauf bereits bestätigt",
-    "This purchase was confirmed before. Its state shows in the history of your wallet.": "Dieser Kauf wurde bereits bestätigt. Seinen Stand siehst Du im Verlauf Deiner Wallet.",
+    "This purchase was confirmed before.": "Dieser Kauf wurde bereits bestätigt.",
     "As soon as your {{amount}} {{currency}} arrive at DFX, the {{asset}} come into this wallet.": "Sobald Deine {{amount}} {{currency}} bei DFX eingehen, kommen die {{asset}} in diese Wallet.",
     "This offer is no longer valid. If you have already transferred the money, do not transfer it again: DFX assigns it by your personal IBAN. Otherwise request a new offer.": "Dieses Angebot ist nicht mehr gültig. Hast Du das Geld schon überwiesen, überweise es nicht noch einmal: DFX ordnet es über Deine persönliche IBAN zu. Sonst fordere ein neues Angebot an.",
     "The bank details of this offer are incomplete. Request a new offer.": "Die Bankangaben dieses Angebots sind unvollständig. Fordere ein neues Angebot an.",

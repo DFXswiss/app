@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 const mockQuote = jest.fn();
 const mockWriteClipboard = jest.fn();
+// The `isCurrent` of each copy, in order.
+const mockCopyIsCurrent: (undefined | (() => boolean))[] = [];
 const mockReport = jest.fn();
 const mockSetBack = jest.fn();
 let mockPageStep: { report: jest.Mock; setBack: jest.Mock } | undefined;
@@ -76,7 +78,10 @@ jest.mock('../components/quote-error-hint', () => ({
 
 jest.mock('../components/home/wallet/passkey-copy', () => ({
   COPY_FAILED: 'Clipboard is not available.',
-  writeClipboard: (text: string) => mockWriteClipboard(text),
+  writeClipboard: (text: string, isCurrent?: () => boolean) => {
+    mockCopyIsCurrent.push(isCurrent);
+    return mockWriteClipboard(text);
+  },
 }));
 
 jest.mock('../components/home/wallet/passkey-wallet-page', () => ({ useSendPageStep: () => mockPageStep }));
@@ -229,6 +234,7 @@ beforeEach(() => {
   mockUser = { kyc: { level: 50 }, mail: 'someone@example.com' };
   mockIsComplete = false;
   mockWriteClipboard.mockResolvedValue(true);
+  mockCopyIsCurrent.length = 0;
 });
 
 describe('WalletBuyFlow', () => {
@@ -555,6 +561,31 @@ describe('WalletBuyFlow', () => {
     }
   });
 
+  // Only the latest copy counts: an older copy that the browser answers only after a newer one shows nothing, and only
+  // the latest one may fall back to the copy by selection (writeClipboard's isCurrent).
+  it('shows the result of the latest copy only, never of an older one answered later', async () => {
+    show(quote());
+    fireEvent.click(primary());
+    let answerFirst!: (ok: boolean) => void;
+    mockWriteClipboard.mockImplementationOnce(() => new Promise<boolean>((resolve) => (answerFirst = resolve)));
+    mockWriteClipboard.mockResolvedValueOnce(true);
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'IBAN: Copy' }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'BIC: Copy' }));
+    });
+    expect(screen.getByRole('button', { name: 'BIC: Copied' })).toBeInTheDocument();
+    const [first, second] = mockCopyIsCurrent;
+    expect(first?.()).toBe(false);
+    expect(second?.()).toBe(true);
+
+    // The first copy is answered late (its copy by selection then put the IBAN back): it shows nothing.
+    await act(async () => answerFirst(true));
+    expect(screen.getByRole('button', { name: 'BIC: Copied' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'IBAN: Copy' })).toBeInTheDocument();
+  });
+
   it('copies each of the five recipient lines with exactly its own value', async () => {
     show(quote());
     fireEvent.click(primary());
@@ -688,6 +719,14 @@ describe('WalletBuyFlow', () => {
     expect(right.firstElementChild).toHaveClass('wtk-summary-side');
     expect(right.firstElementChild).toContainElement(summary);
     expect(summary.parentElement?.nextElementSibling).toBe(screen.getByTestId('wallet-buy-instruction'));
+    // In the QR view the amount is the only place of it: it never gives way on a dense step, only the line under it.
+    expect(summary).not.toHaveClass('wtk-dense-hidden');
+    expect(summary).toHaveTextContent('100.00 CHF');
+    expect(summary.querySelector('.wtk-summary-sub')).toHaveClass('wtk-dense-hidden');
+
+    // With the details it repeats their amount line and may give way.
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByTestId('wallet-buy-summary')).toHaveClass('wtk-dense-hidden');
   });
 
   it('shows no tick of the IBAN once the field shows another one', async () => {
@@ -820,6 +859,67 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByText('Purchase confirmed before')).toBeInTheDocument();
   });
 
+  // The unknown result stays with the quote id until a definite result for that id comes: Back and Continue, or a check
+  // that fails, never show the same transfer as payable again.
+  it('keeps the unknown result of a quote over Back and Continue', async () => {
+    const value = quote({ confirm: jest.fn().mockResolvedValue('unknown') });
+    const { update } = show(value);
+    fireEvent.click(primary());
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+
+    const back = mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void;
+    act(() => back());
+    expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-unknown')).toHaveTextContent('Result unknown');
+    expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
+
+    // Another quote (another id) is a transfer of its own, without that notice.
+    act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
+    update(quote({ state: { kind: 'quote', buy: buy({ id: 4712 }), final: true, key: 'k2' } }));
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-buy-unknown')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('I have transferred');
+  });
+
+  it.each(['failed', 'busy'])('keeps the unknown result when Check again ends %s', async (result) => {
+    const confirm = jest.fn().mockResolvedValueOnce('unknown').mockResolvedValueOnce(result);
+    show(quote({ confirm, confirmError: result === 'failed' ? 'Internal server error' : undefined }));
+    fireEvent.click(primary());
+    await transferred();
+    await transferred();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-buy-unknown')).toHaveTextContent('Result unknown');
+    expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
+  });
+
+  it('ends the unknown result when Check again confirms the quote', async () => {
+    const confirm = jest.fn().mockResolvedValueOnce('unknown').mockResolvedValueOnce('confirmed');
+    show(quote({ confirm }));
+    fireEvent.click(primary());
+    await transferred();
+    await transferred();
+    expect(screen.getByText('Purchase confirmed')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-unknown')).not.toBeInTheDocument();
+  });
+
+  it('ends the unknown result when Check again finds the quote dead', async () => {
+    const confirm = jest.fn().mockResolvedValueOnce('unknown').mockResolvedValueOnce('dead');
+    const { update } = show(quote({ confirm }));
+    fireEvent.click(primary());
+    await transferred();
+    await transferred();
+    update(quote({ confirm, deadQuotes: [4711] }));
+    expect(screen.getByTestId('wallet-buy-dead')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-unknown')).not.toBeInTheDocument();
+    // A new quote with the same id would not show the old unknown result either.
+    fireEvent.click(screen.getByTestId('wallet-buy-new-offer'));
+    update(quote({ confirm }));
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-buy-unknown')).not.toBeInTheDocument();
+  });
+
   it('stays on a failed confirmation with its message and returns by Back of the page', async () => {
     const value = quote({
       confirm: jest.fn().mockResolvedValue('failed'),
@@ -843,6 +943,8 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByText('Purchase confirmed before')).toBeInTheDocument();
     expect(screen.queryByText('Waiting for the payment')).not.toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-done')).toHaveTextContent('This purchase was confirmed before.');
+    // No promise of a history entry: the DFX account may not be linked with the wallet's history.
+    expect(screen.getByTestId('wallet-buy-done')).not.toHaveTextContent('history');
   });
 
   it('says a dead quote is gone, asks for no second transfer and leads to a new offer', async () => {

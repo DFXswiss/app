@@ -41,6 +41,9 @@ export const QUOTE_DEBOUNCE_MS = 500;
 export const CATALOG_TIMEOUT_MS = 10_000;
 // How long a confirmation may take before the page says its result is unknown.
 export const CONFIRM_TIMEOUT_MS = 20_000;
+// How long each quote request (the first answer, the exact price, the quote of a switched provider) may take before
+// the page says DFX could not be reached and offers to try again.
+export const QUOTE_TIMEOUT_MS = 30_000;
 
 // The quote errors the API answers in the quote that verification, data, a limit or a restriction stand behind.
 const KYC_QUOTE_ERRORS: readonly TransactionError[] = [
@@ -115,7 +118,8 @@ interface PersonalIbanChoices {
 // What a confirmation proved: the order now waits for the payment (`confirmed`), it was confirmed before and the API
 // does not say how far it is (`earlier`), the quote is no longer valid (`dead`: deactivated or expired, never to be
 // confirmed again), it failed otherwise (`failed`), a confirmation of the same quote runs already (`busy`), or no
-// answer came within CONFIRM_TIMEOUT_MS (`unknown`: the same quote may be confirmed again).
+// answer came within CONFIRM_TIMEOUT_MS or none reached the browser at all (`unknown`: the same quote may be confirmed
+// again).
 export type ConfirmResult = 'confirmed' | 'earlier' | 'dead' | 'failed' | 'busy' | 'unknown';
 
 const ALREADY_CONFIRMED = 'Transaction request is already confirmed';
@@ -368,10 +372,25 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       return read.kind === 'offer';
     };
 
+    // Each request has QUOTE_TIMEOUT_MS: without an answer by then the page says DFX could not be reached (Try again),
+    // and a late answer of this run changes nothing any more.
+    const arm = () =>
+      setTimeout(() => {
+        active = false;
+        setState({ kind: 'error', message: QUOTE_TIMED_OUT, providerUnavailable: false, unreachable: true });
+      }, QUOTE_TIMEOUT_MS);
+    let deadline = arm();
+    const cleanupWithDeadline = () => {
+      clearTimeout(deadline);
+      cleanup();
+    };
+
     setState({ kind: 'loading' });
     receiveFor(data)
       .then(async (buy) => {
         if (!current() || !show(buy, false)) return;
+        clearTimeout(deadline);
+        deadline = arm();
         const exact = await receiveFor({ ...data, exactPrice: true });
         if (!current()) return;
         // The exact price is read like the first answer; only a valid exact price (or a provisional approval) is final.
@@ -420,8 +439,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
           providerUnavailable: false,
           unreachable: unreachable(error),
         });
-      });
-    return cleanup;
+      })
+      .finally(() => clearTimeout(deadline));
+    return cleanupWithDeadline;
     // The request is keyed by what it sends; the callbacks of the SDK are stable.
   }, [
     live,
@@ -463,7 +483,10 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
         ]);
         return answered ? 'confirmed' : 'unknown';
       } catch (e) {
-        const error = e as ApiError;
+        const error = e as ApiError | undefined;
+        // No answer reached the browser (a network error: no status, or status 0): the request may have reached the
+        // server and confirmed the quote, so its result is unknown, never a plain failure.
+        if (error?.statusCode === undefined || error.statusCode === 0) return 'unknown';
         // The API answers 409 when the quote was confirmed already (a lost first answer); it does not say whether the
         // order still waits for the payment or is complete.
         if (error.statusCode === 409 && error.message === ALREADY_CONFIRMED) return 'earlier';
@@ -540,3 +563,5 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
 
 // The sentence of an answer that is no valid offer (screens/buy).
 export const INVALID_OFFER = 'This offer is not available. Please try again.';
+// The message of a quote request without an answer within QUOTE_TIMEOUT_MS (shown as "DFX could not be reached").
+export const QUOTE_TIMED_OUT = 'DFX did not answer in time.';

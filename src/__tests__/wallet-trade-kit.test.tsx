@@ -164,8 +164,17 @@ describe('fit-screen', () => {
       return root;
     }
 
-    it('scrolls the content area held across from 320px high and below, on the compact step only', () => {
-      windowSize(667, 250);
+    // Owner decision of 2026-12-21: the limit is measured, not a fixed height. Whenever the compact step does not fit,
+    // at any size and orientation, the content area scrolls; content that fits never does.
+    it.each([
+      ['held across, 250px high', 667, 250],
+      ['held across, 320px high', 568, 320],
+      ['held across, just above 320px', 568, 321],
+      ['held across, 360px high', 430, 360],
+      ['held upright', 250, 300],
+      ['square', 320, 320],
+    ])('scrolls the content area %s when the compact step does not fit, on the compact step only', (_, w, h) => {
+      windowSize(w, h);
       const root = overflowing();
       expect(fitScreen(root)).toBe(4);
       expect(root.dataset.scroll).toBe('true');
@@ -174,30 +183,6 @@ describe('fit-screen', () => {
       size(root, { scrollHeight: 200 });
       expect(fitScreen(root)).toBe(0);
       expect(root.dataset.scroll).toBeUndefined();
-
-      // Exactly 320px high held across is included (owner decision of 2026-12-18).
-      windowSize(568, 320);
-      const at320 = overflowing();
-      expect(fitScreen(at320)).toBe(4);
-      expect(at320.dataset.scroll).toBe('true');
-    });
-
-    it('never scrolls held across above 320px high, nor upright', () => {
-      windowSize(568, 321);
-      const across = overflowing();
-      fitScreen(across);
-      expect(across.dataset.scroll).toBeUndefined();
-
-      windowSize(250, 300);
-      const upright = overflowing();
-      fitScreen(upright);
-      expect(upright.dataset.scroll).toBeUndefined();
-
-      // A square window is not held across.
-      windowSize(320, 320);
-      const square = overflowing();
-      fitScreen(square);
-      expect(square.dataset.scroll).toBeUndefined();
     });
   });
 

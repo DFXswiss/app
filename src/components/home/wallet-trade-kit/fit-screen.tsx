@@ -2,12 +2,10 @@ import { useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
 import './wallet-trade-kit.css';
 
 // The densest step of a trade screen; each step shrinks the type and spacing and hides one more repetition. Step 4 is
-// the compact step of a phone held across, down to a window just above 320px high.
+// the compact step. When even it does not fit, at any size and orientation, the content area scrolls instead of
+// cutting anything off (owner decision of 2026-12-21): the limit is measured, never a fixed height. The title bar and
+// the primary action stay in sight, and the document itself never scrolls.
 export const MAX_DENSITY = 4;
-// Held across, from a window 320px high and below (a phone held across in a browser with its bars), not even the
-// compact step may fit: then, and only then, the content area scrolls instead of cutting anything off (owner decision
-// of 2026-12-18, 320px itself included). Held across above 320px nothing scrolls, and a phone held upright never does.
-export const SCROLL_AT_MOST_PX = 320;
 // The smallest size a long amount shrinks to before it may wrap nothing more.
 const MIN_FIT_TEXT_PX = 14;
 // The parts whose size the screen watches besides its own: the amounts and the units beside them.
@@ -54,8 +52,8 @@ export function fitTexts(root: HTMLElement): void {
 }
 
 // Fits the screen: from the loosest step on, one step denser while it overflows. Written straight to the element, so
-// a fit never renders the screen again. Still too high on the densest step in a window held across that is
-// SCROLL_AT_MOST_PX high or lower, the content area scrolls (`data-scroll`).
+// a fit never renders the screen again. Still too high on the densest step, whatever the size of the window, the
+// content area scrolls (`data-scroll`).
 export function fitScreen(root: HTMLElement): number {
   let density = 0;
   root.dataset.density = '0';
@@ -66,8 +64,7 @@ export function fitScreen(root: HTMLElement): number {
     root.dataset.density = String(density);
     fitTexts(root);
   }
-  const across = window.innerWidth > window.innerHeight;
-  if (across && window.innerHeight <= SCROLL_AT_MOST_PX && overflowOf(root) > 1) root.dataset.scroll = 'true';
+  if (overflowOf(root) > 1) root.dataset.scroll = 'true';
   return density;
 }
 

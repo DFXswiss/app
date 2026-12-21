@@ -1005,6 +1005,10 @@ Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Kaufen bzw. Verkaufe
 Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into this wallet is not available yet.** bzw.
 **Selling from this wallet is not available yet.**
 
+Für **Buy** gilt dieser Abschnitt, solange der Schalter `walletBuyFlow` aus ist (so in Staging und Produktion). Ist er
+an (dev, loc, test), ist /wallet/buy der eigene Ablauf der Wallet, beschrieben unter
+[Buy mit dem Schalter walletBuyFlow](#buy-mit-dem-schalter-walletbuyflow).
+
 - **Buy** bietet nur die Assets der Blockchain des Wallet-Netzes an (Bitcoin; auf einem Regtest-Host Bitcoin Regtest). Die
   Wallet meldet sich mit ihrer eigenen
   DFX-Anmeldeadresse bei DFX an; an diese Adresse zahlt DFX den Kauf aus. Es gibt keine Adressauswahl und keine
@@ -1019,6 +1023,30 @@ Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into thi
   sent.** (bzw. **The payment was refused.**) und **Try again**, das dieselbe Zahlung erneut einreicht; das gilt auch
   nach dem Verlassen und erneuten Öffnen der Seite, solange die Wallet offen bleibt. **Close** auf dem Abschluss führt
   zurück zur Wallet-Startseite.
+
+### Buy mit dem Schalter walletBuyFlow
+
+Mit `walletBuyFlow` an ist /wallet/buy nicht das Formular der App, sondern ein eigener Ablauf in zwei Schritten und
+einer Bestätigung (`src/components/home/wallet-buy/`). Er öffnet keine Seite der App: kein KYC, kein Profil, kein
+Support (Entscheid vom 17.12.2026). Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
+
+- **Schritt 1, der Betrag:** der Betrag in CHF oder EUR (Auswahl unter dem Betrag), darunter die geschätzte Menge
+  Bitcoin und die Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. **Continue to
+  transfer** ist erst frei, wenn das Angebot gültig ist. Unter dem Minimum oder über dem Maximum nennt die Seite die
+  Grenze. Braucht der Kauf eine Identifizierung, Personendaten, ein höheres Limit oder Ähnliches, erklärt ein Hinweis
+  das ohne Knopf, und **Continue to transfer** bleibt gesperrt. Antwortet DFX auf eine Anfrage nach einem Angebot nicht
+  innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**.
+- **Schritt 2, die Überweisung:** Betrag, Verwendungszweck, IBAN und BIC und der Empfänger in fünf Zeilen (Name,
+  Strasse und Nummer, Postleitzahl, Ort, Land), jede Zeile einzeln kopierbar; dazu der Hinweis **The remittance info
+  is important.** Statt der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR) mit dem
+  Betrag. **I have transferred** bestätigt den Kauf. Kommt darauf keine Antwort, steht dort **Result unknown** mit
+  **Check again**, auch nach Zurück und erneutem Öffnen derselben Überweisung, bis DFX für dieses Angebot eindeutig
+  antwortet.
+- **Bestätigung:** **Purchase confirmed** (der Auftrag wartet auf den Zahlungseingang) bzw. **Purchase confirmed
+  before**.
+
+Der Ablauf scrollt nicht. Nur wo selbst die dichteste Darstellung nicht passt, scrollt der Inhaltsbereich, bei jeder
+Fenstergrösse und Ausrichtung; Kopfzeile und Hauptknopf bleiben sichtbar, die Seite selbst scrollt nie.
 
 Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die Passkey-Wallet mit
 ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem

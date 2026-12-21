@@ -2485,18 +2485,22 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
   `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above,
   `GET /v2/user` (KYC level 50, or 20 for the unverified case, 10 for the verification case), one BitcoinRegtest BTC,
-  `GET /v1/fiat`, `GET /v1/asset` (or a `503` for the case of the catalog that does not come), `GET /v1/bankAccount`,
-  `GET /v1/buy/personalIban` (empty, or one Yapeal IBAN for the personal IBAN cases), `PUT /v1/buy/paymentInfos` with a
-  quote whose bank details are placeholders of zeros (`AmountTooLow` below 10, `AmountTooHigh` above 50 000, or
-  `KycRequired`, a provisional approval, a personal Bank Frick or Yapeal IBAN, a quote without an IBAN, a `503`, a `401`,
-  or no answer at all), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
+  `GET /v1/fiat`, `GET /v1/asset` (or no answer at all for the case of the catalog that does not come),
+  `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, or one Yapeal IBAN for the personal IBAN cases),
+  `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
+  `AmountTooHigh` above 50 000, or `KycRequired`, a provisional approval, a personal Bank Frick or Yapeal IBAN, a quote
+  without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
+  `QUOTE_TIMEOUT_MS` of 30 s the page says DFX could not be reached and offers to try again, which the spec drives with
+  Playwright's clock), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
   already confirmed, `400` expired, or no answer) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
   `404`. The payment request of a CHF quote is an SVG of the Swiss QR code of its SPC text, drawn by the fixture with
   the app's own QR encoder (`qr.js`), that of a EUR quote a GiroCode text. A green run proves that every step and state
-  of the flow fits the ten sizes of the spec without scrolling (every size held upright, and held across above 320px
-  high), that held across from 320px high and below (568, 640 and 740 × 320 for every state, and 667×250, 568×300,
-  360×300 and 400×300) only the content area scrolls, the document does not, nothing is cut off and the title bar and
-  the main button stay in sight, that nothing sticks out of the window, no amount is cut off, and how the screens look. It
+  of the flow fits the ten sizes of `SIZES` without scrolling (320×568 to 1440×900), that on the sizes of
+  `MAY_SCROLL_SIZES` (568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360, 480×360, 568×321 and
+  640×360, for every state) everything either fits or only the content area scrolls, where even the compact step does
+  not fit (owner decision of 2026-12-21: the limit is measured, not a fixed height), the document does not, nothing is
+  cut off, every element can be reached and the title bar and the main button stay in sight, that in the QR view the
+  amount and its currency show on every size, that nothing sticks out of the window, no amount is cut off, and how the screens look. It
   does not prove a quote, a fee, a QR bill or bank details of the real API, nor that the confirmation sets the order to
   waiting for the payment; a `401` of the fixture shows only that the app locks the wallet. The real tests are the buy
   cases of `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-password-wallet.spec.ts` below; no

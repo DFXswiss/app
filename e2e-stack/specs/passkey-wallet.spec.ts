@@ -104,6 +104,8 @@ import {
   walletPage,
 } from './fixtures/passkey-wallet';
 import {
+  bankPurchaseFromReceive,
+  deskAfterReload,
   makeBuyReady,
   quoteInWallet,
   transferAndConfirm,
@@ -2662,16 +2664,21 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await walletBuyCases(page, {
       address,
       openReceive: () => page.getByRole('button', { name: 'Receive', exact: true }).click(),
+      // The reload opens the wallet again on the page it stood on (Receive after the buy page's Back), then the desk.
       reopen: async () => {
         await page.reload();
         await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
         await page.getByRole('button', { name: 'Log in' }).click();
-        await expectDesk(page);
+        await deskAfterReload(page);
       },
     });
   });
 
-  /** A new PRF wallet open on the desk, with its address and the actions the wallet buy cases take. */
+  /**
+   * A new PRF wallet open on the desk, with its address and the actions the wallet buy cases take. The DFX account of
+   * the wallet exists only after its DFX sign-in, which the first opening of /wallet/buy makes: the wallet opens it once
+   * (step 1 shows, the account's row is there) and goes back to the desk before a case prepares the account.
+   */
   async function newBuyWallet(page: Page, name: string) {
     await setWalletApiReachable(true);
     await installPrfAuthenticator(page);
@@ -2681,15 +2688,22 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await backToDesk(page, 'Receive');
     const openTile = async () => {
       await page.getByRole('button', { name: 'Receive', exact: true }).click();
-      await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
-      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+      await bankPurchaseFromReceive(page);
     };
+    // The reload opens the wallet again on the page it stood on, then the desk (deskAfterReload).
     const reopen = async () => {
       await page.reload();
       await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Log in' }).click();
-      await expectDesk(page);
+      await deskAfterReload(page);
     };
+
+    await openTile();
+    await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
+    await waitForRow(`SELECT id FROM "user" WHERE address = $1`, [address], 30_000);
+    await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+    await backToDesk(page, 'Receive');
     return { address, openTile, reopen };
   }
 

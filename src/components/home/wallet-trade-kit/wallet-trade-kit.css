@@ -82,8 +82,8 @@
   --wtk-row: 3px;
 }
 
-/* The compact step: a phone held across down to a window just above 320px high (the rules of a phone held across
-   below); held across from 320px high and below, the content area may scroll (`data-scroll`). */
+/* The compact step (the rules of a phone held across below); where even it does not fit, at any size, the content area
+   scrolls (`data-scroll`). */
 .wtk-fit[data-density='4'] {
   --wtk-big: 20px;
   --wtk-unit: 14px;
@@ -173,7 +173,7 @@
 }
 
 /* The densest step: the notice text a size smaller and its frame tighter, so a long notice (offer no longer valid,
-   result unknown) fits 320×568 held upright without scrolling (owner rule: upright never scrolls). The details and
+   result unknown) fits 320×568 held upright without scrolling (one of the sizes that never scroll). The details and
    the five recipient lines keep their size. */
 .wtk-fit[data-density='4'] .wtk-notice {
   padding: 5px 10px;
@@ -369,9 +369,9 @@
   order: -1;
 }
 
-/* Held across, from a window 320px high and below, even the compact step may not fit: then the content area scrolls,
-   never cut off; the page itself still does not, and the title bar stays where it is. FitScreen sets `data-scroll`
-   only then (any width above the height, two columns or one), so this rule carries no condition of its own. */
+/* Where even the compact step does not fit, the content area scrolls, never cut off; the page itself still does not,
+   and the title bar stays where it is (owner decision of 2026-12-21). FitScreen measures that and sets `data-scroll`
+   only then (any size and orientation, two columns or one), so this rule carries no condition of its own. */
 .wtk-fit[data-scroll] .wtk-body {
   grid-template-rows: auto;
   overflow-x: hidden;
@@ -780,7 +780,7 @@
 }
 
 /* The densest step: the further notes in a smaller type, so the transfer with its notes fits 320×568 and 667×375
-   without scrolling (owner decision of 2026-12-18); the details and the five recipient lines keep their size. */
+   without scrolling; the details and the five recipient lines keep their size. */
 .wtk-fit[data-density='4'] .wtk-notice-hint {
   margin-top: 1px;
   font-size: 11px;
@@ -1002,7 +1002,8 @@
 }
 
 /* The compact step: each line of the details on one line, its label before its value, and a smaller copy button, so
-   the nine lines of the transfer (and its notice) fit a phone held across down to a window just above 320px high. */
+   the nine lines of the transfer (and its notice) fit as low a window held across as they can before the content
+   area scrolls. */
 .wtk-fit[data-density='4'] .wtk-list-text {
   display: flex;
   align-items: baseline;

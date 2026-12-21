@@ -81,6 +81,8 @@ import {
   INVALID_OFFER,
   parseBuyAmount,
   QUOTE_DEBOUNCE_MS,
+  QUOTE_TIMED_OUT,
+  QUOTE_TIMEOUT_MS,
   useWalletBuyQuote,
 } from '../components/home/wallet-buy/wallet-buy-quote.hook';
 
@@ -401,6 +403,70 @@ describe('useWalletBuyQuote', () => {
     await act(async () => first.resolve(quoteOf()));
     // The exact price of a page that is gone is never asked for.
     expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    errors.mockRestore();
+  });
+
+  // Each quote request has QUOTE_TIMEOUT_MS: without an answer the page says DFX could not be reached and offers to try
+  // again, and a late answer of the request that ran out changes nothing.
+  it('says DFX could not be reached when a quote gets no answer in time, and drops its late answer', async () => {
+    const first = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(first.promise);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    await act(async () => {
+      jest.advanceTimersByTime(QUOTE_TIMEOUT_MS - 1);
+    });
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    const timedOut = { kind: 'error', message: QUOTE_TIMED_OUT, providerUnavailable: false, unreachable: true };
+    expect(result.current.state).toEqual(timedOut);
+
+    await act(async () => first.resolve(quoteOf()));
+    expect(result.current.state).toEqual(timedOut);
+    // The exact price of the request that ran out is never asked for.
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+
+    // Try again asks again; an answer in time keeps its quote after the deadline would have passed.
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+    await act(async () => {
+      jest.advanceTimersByTime(QUOTE_TIMEOUT_MS);
+    });
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+  });
+
+  it('gives the exact price a deadline of its own and drops its late answer', async () => {
+    const exact = deferred<unknown>();
+    mockReceiveFor.mockResolvedValueOnce(quoteOf()).mockReturnValueOnce(exact.promise);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: false });
+    await act(async () => {
+      jest.advanceTimersByTime(QUOTE_TIMEOUT_MS - 1);
+    });
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: false });
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(result.current.state).toMatchObject({ kind: 'error', message: QUOTE_TIMED_OUT, unreachable: true });
+    await act(async () => exact.resolve(quoteOf({ exactPrice: true })));
+    expect(result.current.state).toMatchObject({ kind: 'error', message: QUOTE_TIMED_OUT, unreachable: true });
+  });
+
+  it('drops the deadline of a request whose page is gone', async () => {
+    const first = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(first.promise);
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result, unmount } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    unmount();
+    await act(async () => {
+      jest.advanceTimersByTime(QUOTE_TIMEOUT_MS);
+    });
     expect(result.current.state).toEqual({ kind: 'loading' });
     errors.mockRestore();
   });
@@ -809,6 +875,24 @@ describe('useWalletBuyQuote', () => {
         outcome = await result.current.confirm(buy);
       });
       expect(result.current.confirmError).toBe('Bad request');
+    });
+
+    // A confirmation whose request got no answer at all may have reached the server and confirmed the quote: its result
+    // is unknown, never a plain failure that would offer the same transfer again.
+    it.each([
+      ['without a status', apiError('Failed to fetch', undefined)],
+      ['with status 0', apiError('Failed to fetch', 0)],
+      ['without an error object', undefined],
+    ])('calls a confirmation without an answer %s unknown', async (_, error) => {
+      const { result } = await ready();
+      mockConfirmFor.mockRejectedValueOnce(error);
+      let outcome: string | undefined;
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(outcome).toBe('unknown');
+      expect(result.current.confirmError).toBeUndefined();
+      expect(result.current.deadQuotes).toEqual([]);
     });
 
     it('runs one confirmation of a quote at a time', async () => {

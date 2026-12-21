@@ -3,7 +3,7 @@ import { apiPut } from './api-client';
 import { loginAs } from './auth';
 import { queryRows, waitForRow } from './db';
 import { createBankAccount, ensurePersonalDataComplete, syntheticSwissIban, TEST_IBAN, trackRow } from './factories';
-import { walletPage } from './passkey-wallet';
+import { backToDesk, bitcoinReceiveAddress, expectDesk, walletPage } from './passkey-wallet';
 
 /**
  * The passkey wallet's own bank purchase on /wallet/buy (switch walletBuyFlow) against the real DFX API of the stack,
@@ -29,6 +29,8 @@ export interface BuyOffer {
   isValid: boolean;
   error?: string;
   provisionalApproval?: boolean;
+  minVolume: number;
+  maxVolume: number;
 }
 
 /** The request of a quote: its amount and currency, and whether it asked for the exact price. */
@@ -62,6 +64,34 @@ export function exactBuyQuote(
       expect(response.ok(), `exact quote of ${amount} ${currency}: HTTP ${response.status()}`).toBe(true);
       return (await response.json()) as BuyOffer;
     });
+}
+
+/**
+ * Opens /wallet/buy from Receive (open already, `receive`) as a visitor does: Receive asks for the network first while
+ * more than one family is on (bitcoinReceiveAddress picks Bitcoin), and Bank purchase stays off until then.
+ */
+export async function bankPurchaseFromReceive(page: Page): Promise<void> {
+  const receive = walletPage(page, 'Receive');
+  await bitcoinReceiveAddress(receive);
+  await receive.getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+  await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+}
+
+/**
+ * After the reload of an open wallet and its sign-in: the wallet opens again on the page it stood on (Receive after
+ * Back of the buy page, as reloadOpenWallet in passkey-business-history-cases.spec.ts expects it), or on the desk.
+ * Waits for either and leads to the desk, where the cases go on.
+ */
+export async function deskAfterReload(page: Page): Promise<void> {
+  const settings = page.getByRole('button', { name: 'Settings' });
+  const receive = walletPage(page, 'Receive');
+  await expect(settings.or(receive).first()).toBeVisible({ timeout: 30_000 });
+  if (await receive.isVisible()) {
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+    await expect(receive.getByRole('button', { name: 'Bank purchase' })).toBeVisible({ timeout: 30_000 });
+    await backToDesk(page, 'Receive');
+  }
+  await expectDesk(page);
 }
 
 /** A crypto amount as the wallet shows it: the API's number without trailing zeros. */
@@ -160,9 +190,11 @@ export async function transferAndConfirm(
  *   button in the notice, the main button off, no navigation to /kyc, /profile or /support), owner decision of
  *   2026-12-17;
  * - with the account made ready for a purchase (makeBuyReady, `reopen` per session kind): EUR, its fees in the details,
- *   and its transfer as a GiroCode the app draws; then CHF, its transfer with the Swiss QR bill of the API's answer, and
- *   the confirmation of exactly that quote (transferAndConfirm).
- * `openReceive` opens the Receive page from the desk.
+ *   and its transfer as a GiroCode the app draws; the API's own minimum and maximum in CHF (walletAmountLimitCases);
+ *   then CHF, its transfer with the Swiss QR bill of the API's answer, and the confirmation of exactly that quote
+ *   (transferAndConfirm).
+ * `openReceive` opens the Receive page from the desk; `reopen` reloads, signs in and ends on the desk
+ * (deskAfterReload).
  */
 export async function walletBuyCases(
   page: Page,
@@ -176,8 +208,7 @@ export async function walletBuyCases(
   });
   const openTile = async () => {
     await openReceive();
-    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
-    await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+    await bankPurchaseFromReceive(page);
   };
   const buy = walletPage(page, 'Buy');
 
@@ -206,6 +237,9 @@ export async function walletBuyCases(
   await expectGiroCode(transfer.getByTestId('wallet-buy-qr'), eur);
   await transfer.getByRole('button', { name: 'Back' }).click();
 
+  // The amount limits of the real API in CHF, read from its own answers, never guessed.
+  await walletAmountLimitCases(page);
+
   // CHF: the Swiss QR bill exactly as the API answered it, then the confirmation of exactly that quote.
   const chf = await quoteInWallet(page, { currency: 'CHF' });
   await transferAndConfirm(page, chf, address, async () => {
@@ -215,6 +249,65 @@ export async function walletBuyCases(
     await qrTransfer.getByRole('button', { name: 'Details' }).click();
   });
   expect(exits, 'the wallet opens no page of the app').toEqual([]);
+}
+
+/** An amount beyond a limit, the API's error for it, the page's label and the field of the answer that names it. */
+type LimitCase = [number, 'AmountTooLow' | 'AmountTooHigh', 'Minimum amount' | 'Maximum amount', 'minVolume' | 'maxVolume'];
+
+/**
+ * The amount limits of /wallet/buy against the real API, on step 1 of an account made ready for a purchase: CHF is
+ * chosen and its quote of 100 CHF names the API's own minimum and maximum (`minVolume`, `maxVolume`). An amount below
+ * the minimum gets the API's `AmountTooLow`, one above the maximum its `AmountTooHigh`, each with the limit in its
+ * answer; the page names that limit and keeps "Continue to transfer" off. Ends on step 1 in CHF.
+ */
+export async function walletAmountLimitCases(page: Page): Promise<void> {
+  const buy = walletPage(page, 'Buy');
+  const field = buy.getByRole('textbox', { name: 'You spend' });
+  const reference = exactBuyQuote(page, { amount: 100, currency: 'CHF' });
+  await field.fill('100');
+  const segment = buy.getByRole('group', { name: 'Pay with' });
+  if (await segment.isVisible()) await segment.getByRole('button', { name: 'CHF', exact: true }).click();
+  const { minVolume, maxVolume } = await reference;
+  expect(Number(minVolume), 'the API names a minimum').toBeGreaterThan(0.01);
+  expect(Number(maxVolume), 'the API names a maximum').toBeGreaterThan(Number(minVolume));
+
+  const answerFor = (amount: number) =>
+    page
+      .waitForResponse(
+        (response) => {
+          const request = response.request();
+          if (request.method() !== 'PUT' || new URL(response.url()).pathname !== '/v1/buy/paymentInfos') return false;
+          const body = (request.postDataJSON() ?? {}) as QuoteRequest;
+          return Number(body.amount) === amount && body.currency?.name === 'CHF';
+        },
+        { timeout: 60_000 },
+      )
+      .then(async (response) => (await response.json()) as BuyOffer);
+
+  const cases: LimitCase[] = [
+    [Math.floor((Number(minVolume) / 2) * 100) / 100, 'AmountTooLow', 'Minimum amount', 'minVolume'],
+    [Math.floor(Number(maxVolume)) + 1, 'AmountTooHigh', 'Maximum amount', 'maxVolume'],
+  ];
+  for (const [amount, error, label, limit] of cases) {
+    expect(amount, `${label}: an amount the field takes`).toBeGreaterThan(0);
+    expect(amount, `${label}: an amount the field takes`).toBeLessThan(1_000_000_000);
+    const answer = answerFor(amount);
+    await field.fill(String(amount));
+    const offer = await answer;
+    expect(offer.error, `the API's answer to ${amount} CHF`).toBe(error);
+    await expect(buy.getByTestId('wallet-buy-limit')).toHaveText(
+      new RegExp(`^${label}: ${shownFiatPattern(Number(offer[limit]))} CHF$`),
+      { timeout: 30_000 },
+    );
+    await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
+    await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+  }
+}
+
+/** A fiat amount with two decimals as the wallet shows it, any thousands separator between groups of three. */
+function shownFiatPattern(value: number): string {
+  const [whole, decimals] = value.toFixed(2).split('.');
+  return `${whole.replace(/\B(?=(\d{3})+$)/g, "[\\s\\u2009\\u202f',]?")}\\.${decimals}`;
 }
 
 /**
@@ -416,8 +509,8 @@ export async function walletProviderSwitchCase(
   const yapealQuote = waitForExactQuote(page, (body) => body.personalIbanProvider === 'Yapeal');
   await transfer.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
   const answered = await yapealQuote;
-  expect(answered.iban.replace(/\s+/g, ''), 'the API answers the Yapeal request with its Bank Frick default').not.toBe(
-    yapealIban,
+  expect(answered.iban.replace(/\s+/g, ''), 'the API answers the Yapeal request with its Bank Frick default').toBe(
+    frickIban,
   );
   await expect(buy.getByTestId('wallet-buy-personal-iban')).toContainText('could not be verified', { timeout: 30_000 });
 
@@ -436,8 +529,8 @@ export async function walletProviderSwitchCase(
   await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
   await buy.getByRole('button', { name: 'Continue to transfer' }).click();
   await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(plain.iban));
-  if (plain.remittanceInfo)
-    await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(plain.remittanceInfo);
+  expect(plain.remittanceInfo, 'the quote without a selector names a remittance info').toBeTruthy();
+  await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(plain.remittanceInfo as string);
   await transfer.getByRole('button', { name: 'I have transferred' }).click();
   expect((await confirmed).ok(), 'the confirmation of the quote without a selector').toBe(true);
   const request = await waitForRow<{ status: string; routeId: number }>(

@@ -82,8 +82,11 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
   // replaces it, only the customer's own provider switch on that page does (`switching`).
   const [held, setHeld] = useState<{ buy: Buy; key: string }>();
   const [switching, setSwitching] = useState(false);
-  // The last confirmation of the held quote got no answer in time: its result is unknown.
-  const [unknown, setUnknown] = useState(false);
+  // The quotes whose last confirmation got no answer in time or no answer at all: their result is unknown. It stays with
+  // the quote id until a definite result for that id comes (confirmed, confirmed before, dead); a failed check, a
+  // second press while one runs, Back or opening the same quote again keep it, so the same transfer never looks
+  // payable again.
+  const [unknownQuotes, setUnknownQuotes] = useState<number[]>([]);
   const pageStep = useSendPageStep();
 
   // The title bar names the step; Back of the transfer returns to the amount (held while a confirmation runs), Back of
@@ -118,7 +121,6 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     if (!switching || step !== 'pay' || !held) return;
     if (payable && payable.key !== held.key) {
       setHeld({ buy: payable.buy, key: payable.key });
-      setUnknown(false);
       setSwitching(false);
     } else if ((live && live.key !== held.key) || (state.kind !== 'quote' && state.kind !== 'loading')) {
       setSwitching(false);
@@ -131,7 +133,6 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     const target = payable as NonNullable<typeof payable>;
     setHeld({ buy: target.buy, key: target.key });
     setSwitching(false);
-    setUnknown(false);
     setStep('pay');
   }
 
@@ -143,7 +144,10 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     const result: ConfirmResult = await quote.confirm(buy);
     onBusy(false);
     setConfirming(false);
-    setUnknown(result === 'unknown');
+    if (result === 'unknown') setUnknownQuotes((list) => [...list.filter((id) => id !== buy.id), buy.id]);
+    if (result === 'confirmed' || result === 'earlier' || result === 'dead') {
+      setUnknownQuotes((list) => list.filter((id) => id !== buy.id));
+    }
     if (result === 'confirmed' || result === 'earlier') {
       setDone({ buy, result });
       setStep('done');
@@ -169,7 +173,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
         buy={switching ? undefined : held.buy}
         confirming={confirming}
         dead={dead}
-        unknown={unknown}
+        unknown={unknownQuotes.includes(held.buy.id)}
         onSwitchProvider={(provider) => {
           setSwitching(true);
           quote.switchProvider(provider);
@@ -551,6 +555,9 @@ function BuyTransfer({
   const [copied, setCopied] = useState<{ key: string; value: string; ok: boolean }>();
   const [showCollectionIban, setShowCollectionIban] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The number of the latest copy: only its result shows, and only it may fall back to the copy by selection (as
+  // useCopyFeedback of passkey-copy.ts).
+  const latestCopy = useRef(0);
   const t = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
   const p = (text: string, values?: Record<string, string | number>) => translate('screens/payment', text, values);
 
@@ -595,9 +602,11 @@ function BuyTransfer({
   // The amount as the list shows it, as it is copied and as the bank's QR code carries it (two decimals).
   const amountText = buy.amount.toFixed(2);
 
-  // "Copied" only when the clipboard took it, and only while the field still shows that value.
+  // "Copied" only when the clipboard took it, only for the latest copy, and only while the field still shows that value.
   async function onCopy(key: string, value: string): Promise<void> {
-    const ok = await writeClipboard(value);
+    const own = ++latestCopy.current;
+    const ok = await writeClipboard(value, () => own === latestCopy.current);
+    if (own !== latestCopy.current) return;
     setCopied({ key, value, ok });
     clearTimeout(copiedTimer.current);
     copiedTimer.current = setTimeout(() => setCopied(undefined), COPIED_MS);
@@ -675,17 +684,20 @@ function BuyTransfer({
       {recipient.map((line) => row(line.key, line.label, line.value, line.value))}
     </dl>
   );
+  const qrShown = tab === 'qr' && Boolean(qrValue);
+  // The amount on top. With the details it repeats their first line and gives way on the densest steps; in the QR view
+  // it is the only place of the amount and its currency and shows on every step (the content area scrolls instead,
+  // where it must). Only the line of what the amount buys gives way there.
   const summary = (
-    <div className="wtk-summary wtk-dense-hidden" data-testid="wallet-buy-summary">
+    <div className={qrShown ? 'wtk-summary' : 'wtk-summary wtk-dense-hidden'} data-testid="wallet-buy-summary">
       <span className="wtk-summary-amount" data-fit-text>
         {fiatAmount(buy.amount)} {buy.currency.name}
       </span>
-      <span className="wtk-summary-sub">
+      <span className="wtk-summary-sub wtk-dense-hidden">
         {t('for ≈ {{amount}} {{asset}}', { amount: cryptoAmount(buy.estimatedAmount), asset: buy.asset.name })}
       </span>
     </div>
   );
-  const qrShown = tab === 'qr' && Boolean(qrValue);
 
   // The notes of the account and the personal IBAN, in the notice of the transfer, each a paragraph of its own.
   const hints: { key: string; text: string }[] = [];
@@ -875,7 +887,7 @@ function BuyDone({ done, onDone }: { done: Done; onDone: () => void }): JSX.Elem
             </>
           ) : (
             <p className="wtk-done-text">
-              {t('This purchase was confirmed before. Its state shows in the history of your wallet.')}
+              {t('This purchase was confirmed before.')}
             </p>
           )}
         </div>

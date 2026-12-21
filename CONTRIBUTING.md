@@ -466,11 +466,11 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   whose details open in place, then the bank transfer as details or as the payment QR code, then "Purchase confirmed".
   The page fills the screen without scrolling (`FitScreen` of `src/components/home/wallet-trade-kit/`, checked by
   `e2e/wallet-buy-flow.spec.ts` on ten sizes from 320×568 upright to 1440×900, among them 667×375 and 844×390 held
-  across). One exception (owner decision of 2026-12-18): held across, the screen scrolls from 320px high and below
-  (320px itself included). There, where even the compact density step does not fit, the content area scrolls instead of
-  cutting anything off; the document never scrolls, and the title bar and the primary action stay in sight. Held
-  across above 320px high and held upright, nothing ever scrolls. The spec checks the emergency scroll on 568, 640 and
-  740 × 320 for every state, and on 667×250, 568×300, 360×300 and 400×300. Verification and every other reason a quote names show a notice
+  across). One exception (owner decision of 2026-12-21): where even the compact density step does not fit, at any
+  window size and orientation, the content area scrolls instead of cutting anything off; the limit is measured, not a
+  fixed height. The document never scrolls, and the title bar and the primary action stay in sight. The spec checks
+  this emergency scroll for every state on 568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360,
+  480×360, 568×321 and 640×360. Verification and every other reason a quote names show a notice
   without a button (owner decision of 2026-12-17). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
   position has a route or a backend request of its own: both ask the DFX API's buy quote (`PUT /v1/buy/paymentInfos`
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation

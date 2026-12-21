@@ -94,7 +94,7 @@ import {
   walletApiFeatureOn,
   WRONG_PASSWORD,
 } from './fixtures/password-wallet';
-import { walletBuyCases } from './fixtures/wallet-buy';
+import { deskAfterReload, walletBuyCases } from './fixtures/wallet-buy';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -334,7 +334,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
         if (await login.isVisible()) await page.getByRole('button', { name: 'Log in' }).click();
         await expect(unlock).toBeVisible({ timeout: 30_000 });
         await submitPassword(page, PASSWORD);
-        await expectDesk(page);
+        // The wallet opens again on the page it stood on (Receive after the buy page's Back), then the desk.
+        await deskAfterReload(page);
       },
     });
   });
