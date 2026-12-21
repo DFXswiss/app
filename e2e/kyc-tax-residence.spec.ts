@@ -1,4 +1,4 @@
-import { CHF, ETH, USDC, quoteFixture, type TradeMode } from './helpers/handbook-api-fixtures';
+import { CHF, ETH, EUR, USDC, quoteFixture, type TradeMode } from './helpers/handbook-api-fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 import { expect, Locator, Page, Route, test } from './visual/fixtures';
 
@@ -11,8 +11,12 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * Steuerlicher Wohnsitz of an individual (with a row declared "no TIN received") and of a passive entity, and a row of a country
  * whose TIN is optional, declared as not received; then the error hint of a submission the API refuses without findings,
  * the error hint of a form info that cannot be loaded, the messages of the fields, the optional TIN before its tick, and
- * the row TaxResidence of the pending reviews of the compliance overview. The spec answers the API itself and only brings each screen
- * into its state; what a submission does is the real test's job in e2e-stack/.
+ * the row TaxResidence of the pending reviews of the compliance overview. Then the staff tab of an active entity (row
+ * Kriterium), of an excluded person rejected with a reason, with the error of a save the API refuses, and of a decided
+ * step; the form with a second controlling person; the quote hint on /buy/info, in the Safe (deposit, withdrawal and
+ * swap) and on /buy outside the wallet design (the hint on /sell/info is in sell-info.spec.ts). The staff tabs show
+ * the whole panel down to Save. The spec answers the API itself and only brings each screen into its state; what a
+ * submission does is the real test's job in e2e-stack/.
  */
 
 const KYC_CODE = 'SYNTHETIC_KYC_CODE';
@@ -327,24 +331,29 @@ test.describe('KYC step TaxResidence', () => {
     });
   }
 
+  // The staff tab ends with the panel of compliance-review-panel.tsx: the six info rows and the check items of the
+  // account type (38 px and 47 px a row), the decision, the editor and Save. A full-page screenshot of this screen ends
+  // at the edge of the viewport, so each case names a viewport that holds the whole panel down to Save, and checks it.
   test('staff review tab of an individual', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 1200 });
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.individual });
     await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch');
     await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
 
     await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('123/456/78901')).toBeVisible();
     await expect(page.getByText('keine TIN erhalten (erklärt)')).toBeVisible();
+    await expectWholeStaffPanel(page);
     await expect(page).toHaveScreenshot('kyc-tax-residence-11-staff-individual.png', { fullPage: true });
   });
 
   test('staff review tab of a passive entity', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 1400 });
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.entity });
     await installComplianceApi(page, PASSIVE_ENTITY_RESULT, 'Organization', 'EntitySelfCertification');
     await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
 
     await expect(page.getByText('Beherrschende Person 1', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Erika Muster')).toBeVisible();
+    await expectWholeStaffPanel(page);
     await expect(page).toHaveScreenshot('kyc-tax-residence-12-staff-passive-entity.png', { fullPage: true });
   });
 
@@ -442,6 +451,161 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page).toHaveScreenshot('kyc-tax-residence-18-pending-reviews.png', { fullPage: true });
     expect(unexpectedRequests).toEqual([]);
   });
+
+  test('staff review tab of an active entity with its criterion', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.activeEntity });
+    await installComplianceApi(page, ACTIVE_ENTITY_RESULT, 'Organization', 'EntitySelfCertification');
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('Kriterium', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('ActiveEntity', { exact: true })).toBeVisible();
+    await expect(page.getByText('StartUp', { exact: true })).toBeVisible();
+    await expectWholeStaffPanel(page);
+    await expect(page).toHaveScreenshot('kyc-tax-residence-19-staff-active-entity.png', { fullPage: true });
+  });
+
+  test('staff review tab of an excluded person rejected with a reason', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.rejection });
+    await installComplianceApi(page, EXCLUDED_PERSON_RESULT, 'Organization', 'EntitySelfCertification');
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('Kriterium', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('CentralBank', { exact: true })).toBeVisible();
+    // the rejection reasons of the tab are the options of the comment, which shows once the decision is Abgelehnt
+    await decisionSelect(page).selectOption('Abgelehnt');
+    await expect(page.getByText('Kommentar:', { exact: true })).toBeVisible();
+    await rejectionReasonSelect(page).selectOption({ label: 'Klassifikation der Organisation nicht plausibel' });
+    await expect(rejectionReasonSelect(page)).toHaveValue('Klassifikation der Organisation nicht plausibel');
+    await expectWholeStaffPanel(page);
+    await expect(page).toHaveScreenshot('kyc-tax-residence-20-staff-rejection.png', { fullPage: true });
+  });
+
+  test('staff review tab with a save the API refuses', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.saveError });
+    await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch', {
+      saveError: SAVE_REFUSED,
+    });
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+    await decisionSelect(page).selectOption('Akzeptiert');
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+
+    // the screen shows the API's message above the account and keeps the panel as it was
+    await expect(page.getByText(SAVE_REFUSED.message, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+    await expectWholeStaffPanel(page);
+    await expect(page).toHaveScreenshot('kyc-tax-residence-21-staff-save-error.png', { fullPage: true });
+  });
+
+  // what the tab shows after a decision was saved: the step is no longer in ManualReview, so the panel offers no decision
+  // (the API never writes the staff's checks into a TaxResidence step, so they show empty)
+  test('staff review tab of a decided step', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.decided });
+    await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch', {
+      status: 'Completed',
+    });
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+    const decidedHint = page.getByText('Steps im Status Manual Review können akzeptiert oder abgelehnt werden.', {
+      exact: true,
+    });
+    await expect(decidedHint).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toHaveCount(0);
+    await expect(decidedHint).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-22-staff-decided.png', { fullPage: true });
+  });
+
+  // a second controlling person: both persons offer Remove (the rows of a second tax residence with their Remove are in
+  // kyc-tax-residence-02-tin-format)
+  test('passive entity with a second controlling person', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization' }, 2550);
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Switzerland');
+    await buttonAfter(page, 'Classification of the organisation').click();
+    await page.getByRole('button', { name: /^Passive entity/ }).click();
+    await expect(page.getByText('Controlling person 1', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Add another controlling person' }).click();
+
+    await expect(page.getByText('Controlling person 2', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-23-second-controlling-person.png', { fullPage: true });
+  });
+
+  test('quote hint on the buy info page', async ({ page }) => {
+    await installTradeApi(page, 'buy');
+    await page.goto(
+      `/buy/info?asset-in=CHF&asset-out=ETH&amount-in=200&blockchain=Ethereum&session=${encodeURIComponent(tradeJwt())}&lang=en`,
+    );
+
+    await expect(page.getByText(QUOTE_HINT)).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Declare tax residence' })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-24-quote-buy-info.png', { fullPage: true });
+  });
+
+  // The three order forms of the Safe (OrderInterface with its PaymentInfo): each its own form above the same hint. The
+  // Safe scrolls inside its own container, so a full-page screenshot ends at the viewport: 1400 px hold the portfolio,
+  // the form with the hint and the activity list.
+  for (const [index, mode] of [
+    [25, 'deposit'],
+    [26, 'withdraw'],
+    [27, 'swap'],
+  ] as const) {
+    test(`quote hint in the Safe on ${mode}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 1400 });
+      const bankAccountsLoaded = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/v1/bankAccount',
+      );
+      await installSafeApi(page);
+      await page.goto(`/safe?session=${encodeURIComponent(safeJwt())}&lang=en`);
+
+      await expect(page.getByText('Assets', { exact: true })).toBeVisible({ timeout: 20000 });
+      await expect(page.getByRole('heading', { name: 'Recent Activity' })).toBeVisible();
+      // the withdrawal takes the default bank account when its form opens
+      await bankAccountsLoaded;
+      await page.getByRole('button', { name: SAFE_MODES[mode], exact: true }).click();
+
+      if (mode === 'deposit') {
+        await expect(page.getByText('Standard bank transaction')).toBeVisible();
+      } else {
+        // the source asset is chosen by itself (the only one with a balance): its MAX shows
+        await expect(page.getByRole('button', { name: 'MAX', exact: true })).toBeVisible();
+      }
+      if (mode === 'swap') {
+        await page.getByText('Select...', { exact: true }).click();
+        await page.getByRole('button', { name: /^dEURO/ }).click();
+      }
+      await page
+        .getByPlaceholder('0.00')
+        .first()
+        .fill(mode === 'deposit' ? '100' : '50');
+
+      await expect(page.getByText(QUOTE_HINT)).toBeVisible({ timeout: 20000 });
+      await expect(page.getByRole('button', { name: 'Declare tax residence' })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('heading', { name: 'Recent Activity' })).toBeInViewport({ ratio: 1 });
+      await expect(page).toHaveScreenshot(`kyc-tax-residence-${index}-quote-safe-${mode}.png`, { fullPage: true });
+    });
+  }
+
+  // outside the wallet design (an integration with headless=true) the button keeps the app's default colour
+  test('quote hint on buy outside the wallet design', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await installTradeApi(page, 'buy');
+    await page.goto(
+      `/buy?asset-in=CHF&asset-out=ETH&amount-in=200&blockchain=Ethereum&headless=true&session=${encodeURIComponent(tradeJwt())}&lang=en`,
+    );
+
+    await expect(page.getByText('You spend', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(QUOTE_HINT)).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('[data-dfx-wallet="standalone"]')).toHaveCount(0);
+    await page.getByText(QUOTE_HINT).scrollIntoViewIfNeeded();
+    await expect(page.getByRole('button', { name: 'Declare tax residence' })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-28-quote-buy-headless.png', { fullPage: true });
+  });
 });
 
 // --- QUOTE HINT --- //
@@ -490,6 +654,8 @@ async function installTradeApi(page: Page, mode: TradeMode): Promise<void> {
     '/v1/country': [COUNTRY_CH],
     '/v1/setting/infoBanner': null,
     '/v1/sell/address-check': { result: 'Ok' },
+    // the customer's personal IBANs, which buy and /buy/info read before the first quote: none
+    '/v1/buy/personalIban': [],
     '/v2/user': {
       id: 1,
       accountId: 1,
@@ -513,6 +679,142 @@ async function installTradeApi(page: Page, mode: TradeMode): Promise<void> {
     if (method === 'PUT' && path === `/v1/${mode}/paymentInfos`) {
       const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
       return fulfillJson(route, { ...quoteFixture(mode, false, body), isValid: false, error: 'TaxResidenceRequired' });
+    }
+    if (method === 'POST' && path === '/v1/log/clientError') return fulfillJson(route, {}, 201);
+
+    await fulfillJson(route, { error: `Unexpected ${method} ${path}` }, 501);
+  });
+}
+
+// --- SAFE --- //
+
+const SAFE_MODES = { deposit: 'Deposit', withdraw: 'Withdraw', swap: 'Swap' } as const;
+const SAFE_ADDRESS = '0x4444444444444444444444444444444444444444';
+// the Safe's address of the customer; signed in with it, the Safe needs no switch of the address
+const SAFE_USER_ADDRESS = {
+  address: SAFE_ADDRESS,
+  wallet: 'DFX',
+  explorerUrl: 'https://example.invalid',
+  blockchains: ['Ethereum', 'Citrea'],
+  isCustody: true,
+};
+const ZCHF = {
+  ...USDC,
+  id: 601,
+  name: 'ZCHF',
+  uniqueName: 'Ethereum/ZCHF',
+  description: 'Frankencoin',
+  dexName: 'ZCHF',
+  decimals: 18,
+  sortOrder: 6,
+};
+const DEURO = {
+  ...USDC,
+  id: 602,
+  name: 'dEURO',
+  uniqueName: 'Ethereum/dEURO',
+  description: 'Decentralized Euro',
+  dexName: 'dEURO',
+  decimals: 18,
+  sortOrder: 7,
+};
+const SAFE_VALUE = { chf: 500, eur: 535.5, usd: 562.4 };
+
+function safeJwt(): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: 1,
+    user: 1,
+    address: SAFE_ADDRESS,
+    role: 'User',
+    blockchains: ['Ethereum', 'Citrea'],
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })}.synthetic`;
+}
+
+// An order of the Safe as the API answers it (DFXswiss/backend, CustodyOrderResponseDtoMapper): the quote of the order
+// is refused with TaxResidenceRequired.
+function custodyOrder(body: Record<string, unknown>): Record<string, unknown> {
+  const amount = Number(body.sourceAmount ?? 0);
+  const fees = { rate: 0.0099, fixed: 0, min: 0, dfx: 0, network: 0, total: 0 };
+  return {
+    type: body.type,
+    orderId: 7301,
+    status: 'Created',
+    paymentInfo: {
+      id: 7301,
+      uid: 'handbook-safe-order',
+      timestamp: '2026-12-02T10:00:00.000Z',
+      minVolume: 1,
+      maxVolume: 100000,
+      amount,
+      sourceAsset: body.sourceAsset,
+      targetAsset: body.targetAsset,
+      fees,
+      feesTarget: fees,
+      minVolumeTarget: 1,
+      maxVolumeTarget: 100000,
+      exchangeRate: 1,
+      rate: 1,
+      priceSteps: [],
+      estimatedAmount: amount,
+      isValid: false,
+      error: 'TaxResidenceRequired',
+    },
+  };
+}
+
+// A customer of KYC level 50 with the legacy Safe (write access) holding ZCHF; every order is refused with
+// TaxResidenceRequired.
+async function installSafeApi(page: Page): Promise<void> {
+  const getResponses: Record<string, unknown> = {
+    '/v1/language': [
+      { id: 1, name: 'Deutsch', symbol: 'DE', foreignName: 'Deutsch', enable: true },
+      { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
+    ],
+    '/v1/fiat': [CHF, EUR],
+    '/v1/asset': [ETH, USDC, ZCHF, DEURO],
+    '/v1/bankAccount': [
+      {
+        id: 501,
+        iban: 'CH3500000123456789012',
+        preferredCurrency: CHF,
+        label: 'Synthetic payout',
+        default: true,
+        active: true,
+      },
+    ],
+    '/v1/country': [COUNTRY_CH],
+    '/v1/setting/infoBanner': null,
+    '/v1/custody/account': [{ id: null, title: 'My Safe', isLegacy: true, accessLevel: 'Write' }],
+    '/v1/custody': {
+      totalValue: SAFE_VALUE,
+      balances: [{ asset: { name: 'ZCHF', description: 'Frankencoin' }, balance: 500, value: SAFE_VALUE }],
+    },
+    '/v1/custody/history': { totalValue: [] },
+    '/v1/custody/order': [],
+    '/v2/user': {
+      id: 1,
+      accountId: 1,
+      activeAddress: SAFE_USER_ADDRESS,
+      addresses: [SAFE_USER_ADDRESS],
+      mail: 'tax-residence@example.com',
+      currency: CHF,
+      language: { id: 2, name: 'English', symbol: 'EN' },
+      kyc: { level: 50, status: 'Completed', dataComplete: true },
+      tradingLimit: { limit: 50000, period: 'Month' },
+      disabledAddresses: [],
+    },
+  };
+
+  await page.route(/\/v[12]\//, async (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+
+    if (method === 'GET' && path in getResponses) return fulfillJson(route, getResponses[path]);
+    if (method === 'POST' && path === '/v1/custody/order') {
+      return fulfillJson(route, custodyOrder((request.postDataJSON() ?? {}) as Record<string, unknown>), 201);
     }
     if (method === 'POST' && path === '/v1/log/clientError') return fulfillJson(route, {}, 201);
 
@@ -574,7 +876,76 @@ const PASSIVE_ENTITY_RESULT = {
   confirmedAt: '2026-12-14T09:30:00.000Z',
 };
 
-async function installComplianceApi(page: Page, result: object, accountType: string, comment: string): Promise<void> {
+// an active entity (a start-up) and an excluded person (a central bank), each with the criterion it declared
+const ACTIVE_ENTITY_RESULT = {
+  accountType: 'Organization',
+  residenceCountry: { id: 1, symbol: 'CH' },
+  taxResidences: [{ country: { id: 1, symbol: 'CH' } }],
+  entityType: 'ActiveEntity',
+  entityCriterion: 'StartUp',
+  confirmed: true,
+  confirmedAt: '2026-12-14T09:30:00.000Z',
+};
+
+const EXCLUDED_PERSON_RESULT = {
+  ...ACTIVE_ENTITY_RESULT,
+  entityType: 'ExcludedPerson',
+  entityCriterion: 'CentralBank',
+};
+
+// the API's refusal of a completion (DFXswiss/backend, KycTaxResidenceService.complete), as it sends it
+const SAVE_REFUSED = {
+  statusCode: 400,
+  message: 'A newer TaxResidence step of the account is completed, this one is superseded',
+  error: 'Bad Request',
+};
+
+// The viewport of each staff case, from the content height of the tab (header table, tab bar, Selbstauskunft, the
+// status, the checks, the decision, the editor and Save, plus about 100 px): an organization has two more header
+// rows and a third row of tabs; a passive entity its controlling person; a rejection the comment; a refused save the
+// error above the account; a decided step ends with the hint instead of the decision.
+const STAFF_HEIGHT = {
+  individual: 1800,
+  entity: 2000,
+  activeEntity: 1800,
+  rejection: 1900,
+  saveError: 1800,
+  decided: 1600,
+};
+
+// the decision of the panel and the comment with the rejection reasons (compliance-review-panel.tsx)
+function decisionSelect(page: Page): Locator {
+  return page.locator('select').filter({ has: page.locator('option[value="Akzeptiert"]') });
+}
+
+function rejectionReasonSelect(page: Page): Locator {
+  return page.locator('select').filter({ has: page.locator('option', { hasText: 'TIN nicht plausibel' }) });
+}
+
+// the panel ends with Save: the case fails instead of photographing a panel cut at the edge of the viewport
+async function expectWholeStaffPanel(page: Page): Promise<void> {
+  await expect(page.getByText('Die Selbstauskunft wird:', { exact: true })).toBeVisible();
+  // the editor's verified name is loaded (not the "…" of its loading)
+  await expect(page.getByText('Editor:', { exact: true }).locator('xpath=following-sibling::span[1]')).toHaveText(
+    'Test Operator',
+  );
+  await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeInViewport({ ratio: 1 });
+}
+
+interface ComplianceOptions {
+  // the status of the step (ManualReview: the panel offers the decision)
+  status?: string;
+  // the API's answer to a save (PUT kyc/admin/step/:id); without it the save is accepted
+  saveError?: { statusCode: number; message: string; error?: string };
+}
+
+async function installComplianceApi(
+  page: Page,
+  result: object,
+  accountType: string,
+  comment: string,
+  options: ComplianceOptions = {},
+): Promise<void> {
   const fixture = {
     userData: {
       id: USER_DATA_ID,
@@ -596,7 +967,7 @@ async function installComplianceApi(page: Page, result: object, accountType: str
       {
         id: 900001,
         name: 'TaxResidence',
-        status: 'ManualReview',
+        status: options.status ?? 'ManualReview',
         sequenceNumber: 0,
         created: '2026-12-14T09:30:00.000Z',
         comment,
@@ -646,6 +1017,12 @@ async function installComplianceApi(page: Page, result: object, accountType: str
       return fulfillJson(route, []);
     }
     if (method === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+    if (method === 'PUT' && path === '/v1/kyc/admin/step/900001') {
+      return options.saveError
+        ? fulfillJson(route, options.saveError, options.saveError.statusCode)
+        : fulfillJson(route, null);
+    }
+    if (method === 'POST' && path === '/v1/log/clientError') return fulfillJson(route, {});
 
     await fulfillJson(route, { error: `Unexpected ${method} ${path}` }, 501);
   });
