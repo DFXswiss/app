@@ -46,6 +46,7 @@ import type { PasskeyHistory } from './passkey-wallet-history';
 import {
   passkeyDismissed,
   passkeyMessage,
+  passkeyNetworkRefused,
   passkeyOsTooOld,
   passkeyPlatformView,
   passkeyPrfUnsupported,
@@ -62,6 +63,7 @@ import {
   PASSKEY_IN_APP_IOS,
   PASSKEY_LINK_COPIED,
   PASSKEY_LOGIN_HEADING,
+  PASSKEY_NETWORK_REFUSED,
   PASSKEY_OPEN_BROWSER,
   PASSKEY_PLATFORM_BLOCK,
   PASSKEY_PREPARING,
@@ -710,6 +712,12 @@ export default function ConnectPasskey(
     }
     if (passkeySeedMismatch(caught)) {
       setSheetError(PASSKEY_SEED_MISMATCH);
+      setView('error');
+      return;
+    }
+    // The wallet package failed the sign-in closed: wallet-api names a Spark network this device refuses.
+    if (passkeyNetworkRefused(caught)) {
+      setSheetError(PASSKEY_NETWORK_REFUSED);
       setView('error');
       return;
     }
