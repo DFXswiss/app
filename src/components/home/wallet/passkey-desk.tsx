@@ -1953,10 +1953,10 @@ export default function PasskeyDesk({
       bitcoinEnabled && (network === 'mainnet' || localChain)
         ? { read: () => readReceive('bitcoin'), receiveIndex }
         : undefined,
-    // The device derives no Spark address: the Spark address and invoices come from wallet-api's receive answer, on the
-    // network wallet-api runs on (DerivedReceiveFamily, passkey-spark-receive.tsx). This page has no such answer, so it
-    // offers Spark as not available rather than a derived address.
-    spark: undefined,
+    // The device derives no Spark address (DerivedReceiveFamily): Spark shows wallet-api's Lightning receive, its invoice
+    // and its Spark address from wallet-api's receive answer, on the network wallet-api runs on, as on the Receive page
+    // without Expert mode.
+    spark: shownFamilies.includes('spark') ? { view: <PasskeySparkReceive currency={currentSymbol} /> } : undefined,
     lightning: lightningFeature && shownFamilies.includes('spark') ? readLightningAddress : undefined,
     // Bitcoin Testnet (Mutinynet) of the open wallet's seed (wallet-client.ts mutinynetAccount), only while it is unlocked:
     // the reader holds the session and the ring it was built with (a lock builds the page again, without it).

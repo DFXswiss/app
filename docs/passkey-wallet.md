@@ -526,7 +526,13 @@ Nennt wallet-api ein Netz (`sparkNetwork` in `GET /v1/wallet/config`; ohne das F
 kennt oder in diesem Build nicht zulässt, baut die Wallet keine Spark-Sitzung auf, schickt nichts und zeigt
 **Lightning could not be started for this wallet.**
 
-Auf **Receive** steht neben Bitcoin die Wahl **Lightning**. Sie bietet **Lightning invoice** und **Spark address**:
+Ohne Expertenmodus steht auf **Receive** neben Bitcoin die Wahl **Lightning**. Mit dem Schalter `walletExpertMode` (auf
+DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
+unter der Wahl **Spark**. Das Gerät leitet dafür nie eine Spark-Adresse aus dem Schlüsselbund ab. Das visuelle Gate
+und der Harness zeigen die Wallet mit dem Schalter aus (`e2e/visual/fixtures.ts`,
+`e2e-stack/specs/fixtures/expert-mode.ts`); ihre Lightning-Fälle gehen über Receive ohne Expertenmodus, und die Wahl
+**Spark** der Netzseite zeigt `e2e/passkey-expert-mode.spec.ts`. Die Ansicht bietet **Lightning invoice** und **Spark
+address**:
 
 - **Lightning invoice**: Betrag in Sats und Beschreibung sind freiwillig. **Create invoice** bleibt deaktiviert,
   solange der Betrag keine ganze Zahl ist; ob ein Betrag empfangen werden kann, entscheidet wallet-api. Hat wallet-api
@@ -1387,9 +1393,11 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
 - **Netze je Modus, auf DEV, STG und PRD gleich:** Mainnet bietet genau **Bitcoin Onchain**, **Spark** und
   **Lightning** (die Lightning-Adresse der Wallet), Testnet genau **Bitcoin Testnet (Mutinynet)** und **Waystone**, je als
   gleichwertige Wahl in dieser Reihenfolge. Was eine Umgebung nicht anbieten kann, zeigt denselben Zustand **… is not
-  available for this wallet right now.**, nie ein anderes Netz an seiner Stelle. Spark zeigt auf Receive diesen Zustand:
-  das Gerät leitet keine Spark-Adresse aus dem Schlüsselbund ab, denn die Spark-Adresse kommt aus der Empfangsantwort
-  von wallet-api, im Netz, das wallet-api nennt (Lightning über Spark, oben). Regtest gibt es nur in Builds, die nie
+  available for this wallet right now.**, nie ein anderes Netz an seiner Stelle. **Spark** zeigt auf Receive den
+  Lightning-Empfang von wallet-api (**Lightning invoice** und **Spark address**, Abschnitt Lightning (Spark) empfangen),
+  solange wallet-api die Familie `spark` eingeschaltet hat, sonst diesen Zustand: das Gerät leitet keine Spark-Adresse
+  aus dem Schlüsselbund ab, denn die Spark-Adresse kommt aus der Empfangsantwort von wallet-api, im Netz, das
+  wallet-api nennt. Regtest gibt es nur in Builds, die nie
   ausgeliefert werden (lokale Entwicklung und Jest `loc`, die Test-Builds `test`), dort mit seinem Namen **Bitcoin
   Regtest**; eine Testkette eines ausgelieferten Builds erscheint nie unter dem Namen von Mainnet, auch nicht auf der
   Startseite: dort steht dann nur, dass Bitcoin Onchain nicht verfügbar ist, ohne Summe, Diagramm, Anlagen und Verlauf. Seit
@@ -1402,12 +1410,14 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
   Kennzeichnung eigener Art.
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der Netze des Modus, danach dieselbe Ansicht für
-  jedes Netz: der Name des Netzes, der QR-Code genau des Textes, den
+  jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den
   **Copy** und **Share** weitergeben, dieser Text (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück),
   Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
   gleich aus. Mainnet bietet zusätzlich **Bank purchase**, Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
   aber nur, wenn es zum Modus gehört. **Send** zeigt dieselbe Wahl: Mainnet beginnt mit Bitcoin Onchain und seinem
-  Sendefenster, Spark und Lightning senden noch nicht; auf Testnet zeigt Waystone seine Schritte auf der Seite selbst,
+  Sendefenster, das wie ohne Expertenmodus auch eine Lightning-Rechnung oder einen Zahlungscode annimmt und über
+  Lightning bezahlt, solange wallet-api die Familie `spark` eingeschaltet hat; die Wahlen Spark und Lightning senden noch
+  nicht; auf Testnet zeigt Waystone seine Schritte auf der Seite selbst,
   mit derselben Prüfung und demselben Ergebnis wie Bitcoin, Mutinynet sendet noch nicht.
 - **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet dieselbe Anlagenliste und denselben Verlauf wie Mainnet,
   mit genau zwei Zeilen, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit

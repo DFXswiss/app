@@ -52,6 +52,25 @@ const BITCOIN_AND_SPARK: WalletConfigFixture = {
 const MAINNET = { currency: 'CHF', expertMode: false, networkMode: 'mainnet' };
 const TESTNET = { currency: 'CHF', expertMode: true, networkMode: 'testnet' };
 
+// The Spark session of the handbook (window.__dfxHandbookSpark, passkey-spark.tsx): running, with a balance, as the
+// package's hook takes it; no device session runs. Spark's receive on the network page is then wallet-api's Lightning
+// receive with its invoice form.
+async function installSparkSession(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = {
+      sessionState: { status: 'running', attempt: 0 },
+      on: () => () => undefined,
+      state: () =>
+        Promise.resolve({
+          session: null,
+          wallet: { status: 'idle', errorCode: null, balanceSats: 21000, syncedAt: '2026-12-01T10:00:00.000Z' },
+        }),
+      payments: () => Promise.resolve({ payments: [] }),
+      sends: () => Promise.resolve({ sends: [] }),
+    };
+  });
+}
+
 /** The switch walletExpertMode as test.json has it: on, without the gate's runtime switch-off. */
 async function switchOn(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -179,6 +198,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     });
 
     test('Receive on Mainnet: the three networks, then the same deposit view for each', async ({ page }) => {
+      await installSparkSession(page);
       await openExpert(page, size, MAINNET);
       await page.getByRole('button', { name: 'Receive', exact: true }).click();
       const receive = walletPage(page, 'Receive');
@@ -192,11 +212,11 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Copy' })).toBeEnabled();
       await shot(page, `passkey-expert-${size}-receive-bitcoin.png`);
-      // The device derives no Spark address (it comes from wallet-api's receive answer): Spark is unavailable here.
+      // Spark is wallet-api's Lightning receive (passkey-spark-receive.tsx): the invoice form, and on its other choice
+      // the Spark address of wallet-api's receive answer. The device derives no Spark address.
       await chooseNetwork(page, 'Spark');
-      await expect(page.getByTestId('passkey-deposit-unavailable')).toHaveText(
-        /Spark is not available for this wallet right now\./,
-      );
+      await expect(page.getByTestId('passkey-network-spark').getByTestId('passkey-spark-invoice-form')).toBeVisible();
+      await expect(page.getByTestId('passkey-deposit-unavailable')).toHaveCount(0);
       await shot(page, `passkey-expert-${size}-receive-spark.png`);
       await chooseNetwork(page, 'Lightning');
       await expect(page.getByTestId('passkey-deposit-unavailable')).toHaveText(

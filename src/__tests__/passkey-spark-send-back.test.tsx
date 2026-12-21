@@ -58,7 +58,8 @@ function preparedOf(request: SparkWalletSendRequest, id: string): SparkWalletPre
   const sats = request.destination === INVOICE_A ? 1000 : 2000;
   return {
     id,
-    clientRequestId: `request-${id}`,
+    // A repeated payment intent keeps its request id, as the package's retrySend does.
+    clientRequestId: request.clientRequestId ?? `request-${id}`,
     destination: { kind: 'bolt11', invoice: request.destination as string, amountSats: sats },
     amountSat: sats,
     feeSat: 1,
@@ -78,7 +79,9 @@ function preparedOf(request: SparkWalletSendRequest, id: string): SparkWalletPre
 type Ending = { paid: boolean; code?: string };
 let sendIds = 0;
 
-function fakeSession(onItsWay = false) {
+// With `promptCancelled`, the passkey prompt of the first confirmed send gives nothing (`passkey-declined`), as the
+// package ends it; Try again repeats the same payment intent with its request id.
+function fakeSession(onItsWay = false, promptCancelled = false) {
   const decisions: { request: SparkWalletSendRequest; decision: unknown }[] = [];
   let next = 0;
   let settleSend: ((ending: Ending) => void) | undefined;
@@ -97,9 +100,14 @@ function fakeSession(onItsWay = false) {
       // Request ids are unique in the file, as the package's are: the marks of confirmed sends outlive a case.
       sendIds += 1;
       const prepared = preparedOf(request, `send-${sendIds}`);
+      // As the package's session: the request id is reported before the confirm step, so a failed send keeps it.
+      options.onProgress({ stage: 'preparing', clientRequestId: prepared.clientRequestId, sendId: prepared.id });
       const decision = await confirm(prepared, { passkeyRequired: false, approve: () => undefined });
       decisions.push({ request, decision });
       if (decision !== true) throw Object.assign(new Error('declined'), { code: 'user-declined' });
+      if (promptCancelled && next === 1) {
+        throw Object.assign(new Error('The passkey did not confirm'), { code: 'passkey-declined' });
+      }
       if (onItsWay) {
         options.onProgress({ stage: 'signing', clientRequestId: prepared.clientRequestId, sendId: prepared.id });
         const ending = await new Promise<Ending>((resolve) => {
@@ -191,8 +199,8 @@ async function settle(): Promise<void> {
   });
 }
 
-function setup(onItsWay = false) {
-  const { session, decisions, end, sends } = fakeSession(onItsWay);
+function setup(onItsWay = false, promptCancelled = false) {
+  const { session, decisions, end, sends } = fakeSession(onItsWay, promptCancelled);
   const answers: Record<string, WalletDestination> = {
     'code A': answerOf(INVOICE_A, 1000),
     'code B': answerOf(INVOICE_B, 2000),
@@ -455,6 +463,34 @@ describe('an earlier payment that wallet-api ended for a new confirmation', () =
     fireEvent.click(within(ended).getByRole('button', { name: 'Back' }));
     expect(onCamera).toHaveBeenCalledTimes(calls + 1);
     expect(sends()).toBe(1);
+  });
+});
+
+// R2-3: a send whose yes did not lead to a signature is no confirmed one any more. Here the passkey prompt gives nothing,
+// Try again repeats the payment with the same request id, and the header Back declines its new confirm step: the view
+// of another code closes it as a declined send, never shows it as a payment that could not be completed.
+describe('a confirmed payment that went back to its confirm step and was declined', () => {
+  it('is cleared as declined by the view of another code', async () => {
+    const { store, decisions, sends } = setup(false, true);
+    await scan(store, 'code A');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    await settle();
+    expect(store.getSnapshot().sending).toMatchObject({ stage: 'failed', code: 'passkey-declined' });
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent(INVOICE_A);
+    fireEvent.click(screen.getByRole('button', { name: 'Header back' }));
+    await settle();
+    expect(sends()).toBe(2);
+    expect(decisions.map((entry) => entry.decision)).toEqual([true, false]);
+
+    await scan(store, 'code B');
+    expect(screen.queryByTestId('passkey-spark-send-earlier-end')).not.toBeInTheDocument();
+    expect(screen.queryByText('The payment could not be completed')).not.toBeInTheDocument();
+    expect(store.getSnapshot().sending.stage).toBe('idle');
+    expect(screen.getByTestId('passkey-spark-send-entry')).toHaveTextContent(INVOICE_B);
   });
 });
 

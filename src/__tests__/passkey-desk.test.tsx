@@ -7928,10 +7928,9 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     await home();
     await browse('/wallet/receive');
     expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
-    // The device derives no Spark address (its address comes from wallet-api's receive answer): Spark is unavailable
-    // on this page, never shown with an address of the key ring.
+    // Spark is wallet-api's Lightning receive, never an address of the key ring.
     await click('Spark', screen.getByRole('group', { name: 'Network' }));
-    expect(screen.getByTestId('passkey-deposit-unavailable')).toBeInTheDocument();
+    expect(within(screen.getByTestId('passkey-network-spark')).getByTestId('spark-receive')).toBeInTheDocument();
     expect(screen.queryByText('spark1identityaddress000000')).toBeNull();
     await click('Bitcoin Onchain', screen.getByRole('group', { name: 'Network' }));
     expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1qreceiveaddress2');
@@ -7942,6 +7941,39 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     await click('Bitcoin Onchain', screen.getByRole('group', { name: 'Network' }));
     await click('Bank purchase');
     await waitFor(() => expect(pathname()).toBe('/wallet/buy'));
+  });
+
+  // R2-1: with the switch walletExpertMode on, /wallet/receive is this network page for every account; with wallet-api's
+  // spark family on, Spark is wallet-api's Lightning receive (invoice and Spark address of wallet-api's receive answer,
+  // passkey-spark-receive.tsx), never an address the device derives from its key ring.
+  it("shows wallet-api's Lightning receive under Spark while the spark family is on, and derives no Spark address", async () => {
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: true } });
+    mockGetWalletSettings.mockResolvedValue(MAINNET);
+    const keys = ring();
+    const sparkIdentity = jest.fn(() => ({ address: 'spark1identityaddress000000' }));
+    keys.sparkIdentity = sparkIdentity;
+    open(keys, { bitcoinNetwork: 'mainnet' });
+    await renderDesk();
+    await act(async () => undefined);
+    await browse('/wallet/receive');
+    expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+    await click('Spark', screen.getByRole('group', { name: 'Network' }));
+    const spark = screen.getByTestId('passkey-network-spark');
+    expect(within(spark).getByTestId('spark-receive')).toHaveAttribute('data-currency', 'CHF');
+    expect(screen.queryByTestId('passkey-deposit-unavailable')).toBeNull();
+    expect(screen.queryByText('spark1identityaddress000000')).toBeNull();
+    expect(sparkIdentity).not.toHaveBeenCalled();
+  });
+
+  it('shows Spark as unavailable while wallet-api has the spark family off', async () => {
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    await home(MAINNET);
+    await browse('/wallet/receive');
+    await click('Spark', screen.getByRole('group', { name: 'Network' }));
+    expect(screen.getByTestId('passkey-deposit-unavailable')).toHaveTextContent(
+      'Spark is not available for this wallet right now.',
+    );
+    expect(screen.queryByTestId('spark-receive')).toBeNull();
   });
 
   it('offers the registered Lightning address of the wallet as a network of its own, whole', async () => {

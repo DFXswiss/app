@@ -3743,7 +3743,7 @@
       "id": "expert-desk-receive-spark",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-spark",
-      "description": "/wallet/receive on Mainnet: the deposit view of Spark"
+      "description": "/wallet/receive on Mainnet: Spark is wallet-api's Lightning receive (passkey-spark-receive.tsx), the invoice form with the Spark address of wallet-api's receive answer as its other choice; the device derives no Spark address"
     },
     {
       "id": "expert-desk-receive-lightning-unavailable",
@@ -3815,7 +3815,7 @@
       "id": "expert-phone-receive-spark",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-spark",
-      "description": "/wallet/receive on Mainnet: the deposit view of Spark (phone)"
+      "description": "/wallet/receive on Mainnet: Spark is wallet-api's Lightning receive (passkey-spark-receive.tsx), the invoice form with the Spark address of wallet-api's receive answer as its other choice; the device derives no Spark address (phone)"
     },
     {
       "id": "expert-phone-receive-lightning-unavailable",

@@ -115,6 +115,7 @@ import PasskeySparkSend, {
   forgetSparkSendConfirmations,
   markSparkSendConfirmed,
   sparkSendConfirmed,
+  sparkSendUnconfirmed,
   SPARK_AMOUNT_OTHER,
   SPARK_FEE_BINDING,
   SPARK_NEW_OFFER,
@@ -2129,6 +2130,57 @@ describe('PasskeySparkSend: a send of an earlier code on its way', () => {
     expect(sparkSendConfirmed({ stage: 'idle' })).toBe(false);
     expect(sparkSendConfirmed({ stage: 'failed', request: { clientRequestId: '' } })).toBe(false);
   });
+
+  // R1-1: a send that went back to a confirm step after an earlier yes (the same request id) is no confirmed one: the
+  // view of another code declines it and says that it is being closed.
+  it('declines an earlier send back at a confirm step, also when the same request was confirmed before', async () => {
+    const request = { destination: other };
+    const ended = { stage: 'failed', request: { ...request, clientRequestId: 'x-1' }, code: 'spark-signer-timeout' };
+    markSparkSendConfirmed(ended);
+    expect(sparkSendConfirmed(ended)).toBe(true);
+    await show(
+      spark({
+        stage: 'confirming',
+        request,
+        prepared: prepared({ clientRequestId: 'x-1', destination: { kind: 'bolt11', invoice: other } }),
+        passkeyRequired: false,
+      } as unknown as Sending),
+      invoice,
+    );
+
+    expect(actions.declineSend).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-spark-send-earlier')).toHaveTextContent(SPARK_SEND_EARLIER);
+    expect(screen.queryByTestId('passkey-spark-send-earlier-on-way')).not.toBeInTheDocument();
+    // Its request id is no confirmed one any more.
+    expect(sparkSendConfirmed({ stage: 'failed', clientRequestId: 'x-1' })).toBe(false);
+  });
+
+  it('keeps a send confirmed at the confirm step the yes was given to', async () => {
+    const confirming = {
+      stage: 'confirming',
+      request: { destination: other },
+      prepared: prepared({ clientRequestId: 'x-2' }),
+    };
+    markSparkSendConfirmed(confirming);
+    expect(sparkSendUnconfirmed(confirming)).toBe(false);
+    await show(spark(confirming as unknown as Sending), invoice);
+    expect(actions.declineSend).not.toHaveBeenCalled();
+    expect(screen.getByTestId('passkey-spark-send-earlier-on-way')).toBeInTheDocument();
+  });
+
+  it.each(['spark-send-declined', 'user-declined', 'passkey-declined', 'confirmation-cancelled', 'ceremony-cancelled'])(
+    'clears an earlier send that ended %s as one that was never confirmed',
+    async (code) => {
+      const ended = { stage: 'failed', request: { destination: other, clientRequestId: `y-${code}` }, code };
+      markSparkSendConfirmed(ended);
+      expect(sparkSendUnconfirmed(ended)).toBe(true);
+      await show(spark(ended as unknown as Sending), invoice);
+      expect(screen.queryByTestId('passkey-spark-send-earlier-end')).not.toBeInTheDocument();
+      expect(sparkSendConfirmed(ended)).toBe(false);
+      // The clean start of the view and the clearing of the ended send.
+      expect(actions.resetSend).toHaveBeenCalledTimes(2);
+    },
+  );
 
   // R2: an earlier payment followed on its way that wallet-api ended for a new confirmation is never started again here.
   it('never starts an earlier payment again that wallet-api ended for a new confirmation, and shows that', async () => {

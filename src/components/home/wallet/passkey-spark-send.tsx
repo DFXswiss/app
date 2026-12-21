@@ -68,16 +68,31 @@ export const SPARK_SEND_EARLIER_RESTART =
 // The stages of a send after the user's yes: it is followed to its end, never declined or cleared.
 const ON_ITS_WAY_STAGES: readonly string[] = ['verifying', 'swapping', 'signing', 'following'];
 
+// The ends of a send before anything was signed because the user said no or the confirmation was cancelled (the decline
+// of the confirm step, the passkey or password prompt that gave nothing): such a send was never confirmed.
+const DECLINED_END_CODES: readonly string[] = [
+  'spark-send-declined',
+  'user-declined',
+  'passkey-declined',
+  'confirmation-cancelled',
+  'ceremony-cancelled',
+];
+
 // The sends the user confirmed in this tab (the confirming click, or a stage after the yes that a view saw), by their
-// request and request id. They outlive the view that confirmed them: the view of the next code reads them, so a
-// confirmed send that ended before any view saw it on its way still shows its end (SparkEarlierEnd), and is never
-// cleared unseen or announced as being closed. A mark is removed only once its end was shown and left.
+// request and request id, and the confirm steps (prepared sends) the yes was given to. They outlive the view that
+// confirmed them: the view of the next code reads them, so a confirmed send that ended before any view saw it on its way
+// still shows its end (SparkEarlierEnd), and is never cleared unseen or announced as being closed. A mark is removed
+// once that end was shown and left, and whenever the send is no longer a confirmed one: it is back at a confirm step the
+// yes was not given to (Try again, a renewed or repeated confirm step, a payment taken up again), or it ended declined
+// or cancelled before anything was signed (DECLINED_END_CODES).
 let confirmedRequests = new WeakSet<object>();
+let confirmedSteps = new WeakSet<object>();
 const confirmedIds = new Set<string>();
 
 // Forgets every mark (each test starts without the confirmed sends of another).
 export function forgetSparkSendConfirmations(): void {
   confirmedRequests = new WeakSet<object>();
+  confirmedSteps = new WeakSet<object>();
   confirmedIds.clear();
 }
 
@@ -105,6 +120,15 @@ export function markSparkSendConfirmed(sending: unknown): void {
   const { request, clientRequestId } = sendIdentity(sending);
   if (request) confirmedRequests.add(request);
   if (clientRequestId !== undefined) confirmedIds.add(clientRequestId);
+  const { prepared } = sending as { prepared?: unknown };
+  if (prepared) confirmedSteps.add(prepared as object);
+}
+
+// Whether the send is no confirmed one (any more): it waits at a confirm step the yes was not given to, or it ended
+// declined or cancelled before anything was signed.
+export function sparkSendUnconfirmed(sending: { stage: string; prepared?: unknown; code?: unknown }): boolean {
+  if (sending.stage === 'confirming') return !confirmedSteps.has(sending.prepared as object);
+  return sending.stage === 'failed' && DECLINED_END_CODES.includes(sending.code as string);
 }
 
 export function sparkSendConfirmed(sending: unknown): boolean {
@@ -487,12 +511,16 @@ function SparkSendFlow({
     !ownSend.current &&
     sent !== undefined &&
     namesAnotherCode(sent, destination, scannedNow);
-  // A send after the user's yes, whichever view sees it on its way, is a confirmed one (markSparkSendConfirmed).
+  // A send after the user's yes, whichever view sees it on its way, is a confirmed one (markSparkSendConfirmed). A send
+  // back at a confirm step the yes was not given to, or one that ended declined or cancelled, is not (any more).
+  const unconfirmed = sparkSendUnconfirmed(sending);
   if (ON_ITS_WAY_STAGES.includes(sending.stage)) markSparkSendConfirmed(sending);
+  else if (unconfirmed) forgetSparkSendConfirmed(sending);
   // The earlier send was confirmed by the user (in its own view, or seen on its way after the yes, by this view or an
   // earlier one): it is followed and its end is shown, whatever stage this view first sees it in; never cleared unseen.
+  // Once it is back at a confirm step, or ended declined, it is closed as one that was not confirmed.
   const earlierOnWay = useRef(false);
-  if (!earlier) earlierOnWay.current = false;
+  if (!earlier || unconfirmed) earlierOnWay.current = false;
   else if (ON_ITS_WAY_STAGES.includes(sending.stage) || sparkSendConfirmed(sending)) earlierOnWay.current = true;
   const followedEarlier = earlier && earlierOnWay.current;
   // A new destination starts with a clean send (the package keeps a send that is under way). Once, when the view opens.
