@@ -7883,6 +7883,54 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     expect(mockTradeCalls).not.toHaveBeenCalled();
   });
 
+  // The referral page holds DFX account data and moves no coins: the Mainnet gate of buy and sell is not its gate.
+  describe('the referral page (switch walletReferral)', () => {
+    function referralSlot(): JSX.Element {
+      return <div data-testid="referral-content">referral of the wallet's own DFX account</div>;
+    }
+
+    beforeEach(() => {
+      FeatureFlags.walletReferral = true;
+      mockConnect.mockImplementation(async () => {
+        mockOwnSession = true;
+      });
+    });
+
+    it('signs in and shows its content on Testnet', async () => {
+      mockGetWalletSettings.mockResolvedValue(TESTNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      await act(async () => undefined);
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-trade-testnet')).toBeNull();
+    });
+
+    it('signs in and shows its content while the mode is read', async () => {
+      const settings = deferred<unknown>();
+      mockGetWalletSettings.mockReturnValue(settings.promise);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      await act(async () => undefined);
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-mode-loading')).toBeNull();
+      await act(async () => settings.resolve(TESTNET));
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('signs in and shows its content on a hosted test chain', async () => {
+      (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+      mockGetWalletSettings.mockResolvedValue(OFF);
+      open(ring(), { bitcoinNetwork: 'regtest' });
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      await act(async () => undefined);
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-trade-unavailable')).toBeNull();
+    });
+  });
+
   it('names a test chain of a hosted environment never as Bitcoin Onchain: it is unavailable there', async () => {
     // A DEV build (scripts/build.sh dev) whose wallet-api still runs regtest.
     (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';

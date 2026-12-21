@@ -1088,7 +1088,9 @@ vor **Display** und ohne Gruppentitel, die Zeile **Recommendations** mit **Refer
 Passkey-, Passwort- und E-Mail-Konten gleich. Sie öffnet die Wallet-Seite `/wallet/referral`, das Empfehlungssystem der
 Kontoseite `/account` in der Wallet: dieselben Felder, Wörter, Links und Anfragen an die DFX API. Die Seite meldet sich
 wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an (bei der DFX-Sitzung eines anderen Kontos fragt
-sie zuerst) und zeigt ihre Daten erst, wenn die DFX-Sitzung zur offenen Wallet gehört.
+sie zuerst) und zeigt ihre Daten erst, wenn die DFX-Sitzung zur offenen Wallet gehört. Anders als Kaufen und Verkaufen
+bewegt sie keine Coins: Sie meldet sich mit dem Schalter `walletExpertMode` auf Mainnet und Testnet gleich an, auch
+während der Modus gelesen wird und auf der Testkette einer gehosteten Umgebung.
 
 Oben steht **Referral** mit dem Ref-Code und Kopieren des Referral-Links, der Provision und den aufklappbaren
 Statistiken, dann die ausstehenden Anfragen mit **Confirm** und **Reject**, dann der Knopf **Create Invitation** und
