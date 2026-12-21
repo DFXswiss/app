@@ -60,8 +60,67 @@ export const SPARK_SEND_EARLIER = 'The earlier payment is being closed.';
 export const SPARK_SEND_EARLIER_ON_WAY = 'The earlier payment is on its way.';
 export const SPARK_SEND_EARLIER_SENT = 'The earlier payment was sent.';
 
+// A send of an earlier view that the user confirmed and that ended because wallet-api asks for a new confirmation
+// (`transaction-confirmation-restart`): it is not started again from the view of another code, which shows this.
+export const SPARK_SEND_EARLIER_RESTART =
+  'The earlier payment was not sent: it needs a new confirmation. Scan its code again to pay it.';
+
 // The stages of a send after the user's yes: it is followed to its end, never declined or cleared.
 const ON_ITS_WAY_STAGES: readonly string[] = ['verifying', 'swapping', 'signing', 'following'];
+
+// The sends the user confirmed in this tab (the confirming click, or a stage after the yes that a view saw), by their
+// request and request id. They outlive the view that confirmed them: the view of the next code reads them, so a
+// confirmed send that ended before any view saw it on its way still shows its end (SparkEarlierEnd), and is never
+// cleared unseen or announced as being closed. A mark is removed only once its end was shown and left.
+let confirmedRequests = new WeakSet<object>();
+const confirmedIds = new Set<string>();
+
+// Forgets every mark (each test starts without the confirmed sends of another).
+export function forgetSparkSendConfirmations(): void {
+  confirmedRequests = new WeakSet<object>();
+  confirmedIds.clear();
+}
+
+interface SendIdentity {
+  request?: object;
+  clientRequestId?: string;
+}
+
+// What names a send across its stages: its request object and the request id of the package (of the stage, of the
+// prepared send or of the request).
+function sendIdentity(sending: unknown): SendIdentity {
+  const stage = sending as {
+    request?: { clientRequestId?: unknown };
+    clientRequestId?: unknown;
+    prepared?: { clientRequestId?: unknown };
+  };
+  const request = typeof stage.request === 'object' && stage.request !== null ? stage.request : undefined;
+  const id = [stage.clientRequestId, stage.prepared?.clientRequestId, request?.clientRequestId].find(
+    (value): value is string => typeof value === 'string' && value !== '',
+  );
+  return { request, clientRequestId: id };
+}
+
+export function markSparkSendConfirmed(sending: unknown): void {
+  const { request, clientRequestId } = sendIdentity(sending);
+  if (request) confirmedRequests.add(request);
+  if (clientRequestId !== undefined) confirmedIds.add(clientRequestId);
+}
+
+export function sparkSendConfirmed(sending: unknown): boolean {
+  const { request, clientRequestId } = sendIdentity(sending);
+  return (
+    (request !== undefined && confirmedRequests.has(request)) ||
+    (clientRequestId !== undefined && confirmedIds.has(clientRequestId))
+  );
+}
+
+function forgetSparkSendConfirmed(sending: unknown): void {
+  const { request, clientRequestId } = sendIdentity(sending);
+  // Only the end of an earlier send is forgotten, and an earlier send always names its request (`earlier`).
+  confirmedRequests.delete(request as object);
+  if (clientRequestId !== undefined) confirmedIds.delete(clientRequestId);
+}
 
 // The passkey confirmation of a Lightning payment while wallet-api's transactionPasskeyConfirmation is on: the click
 // on the confirming button opens the prompt (`confirmSend()` of the hook), the package sends the assertion to
@@ -328,7 +387,11 @@ function SparkEarlierEnd({
   const t = (key: string) => translate('screens/home', key);
   let notice: JSX.Element;
   let outcome: string;
-  if (sending.stage === 'failed') {
+  if (sending.stage === 'failed' && sending.code === TRANSACTION_CONFIRMATION_RESTART) {
+    // Nothing was sent; the payment is not started again here (it belongs to another code), so it needs a new scan.
+    outcome = 'restart';
+    notice = <DangerNotice title={t(NOT_PAID.failed)} hint={t(SPARK_SEND_EARLIER_RESTART)} />;
+  } else if (sending.stage === 'failed') {
     outcome = 'error';
     notice = <DangerNotice title={t(SPARK_SEND_FAILED)} hint={t(failureText(sending))} />;
   } else {
@@ -424,14 +487,18 @@ function SparkSendFlow({
     !ownSend.current &&
     sent !== undefined &&
     namesAnotherCode(sent, destination, scannedNow);
-  // The earlier send was seen on its way after the user's yes: its end is shown, never cleared unseen.
+  // A send after the user's yes, whichever view sees it on its way, is a confirmed one (markSparkSendConfirmed).
+  if (ON_ITS_WAY_STAGES.includes(sending.stage)) markSparkSendConfirmed(sending);
+  // The earlier send was confirmed by the user (in its own view, or seen on its way after the yes, by this view or an
+  // earlier one): it is followed and its end is shown, whatever stage this view first sees it in; never cleared unseen.
   const earlierOnWay = useRef(false);
   if (!earlier) earlierOnWay.current = false;
-  else if (ON_ITS_WAY_STAGES.includes(sending.stage)) earlierOnWay.current = true;
+  else if (ON_ITS_WAY_STAGES.includes(sending.stage) || sparkSendConfirmed(sending)) earlierOnWay.current = true;
   const followedEarlier = earlier && earlierOnWay.current;
   // A new destination starts with a clean send (the package keeps a send that is under way). Once, when the view opens.
+  // A send the user confirmed that has ended is not cleared: its end is shown first (SparkEarlierEnd).
   useEffect(() => {
-    if (destination) wallet.resetSend();
+    if (destination && !sparkSendConfirmed(sending)) wallet.resetSend();
   }, []);
   useEffect(() => {
     if (!earlier || followedEarlier) return;
@@ -461,9 +528,13 @@ function SparkSendFlow({
   // wallet-api closed the send because it asks for the passkey and the send carried none (transactionPasskeyConfirmation
   // was switched on meanwhile; the hook's code `transaction-confirmation-restart`): nothing was sent. The payment is started again
   // once, as the package asks (`retrySend()`), and it then asks the passkey first; the page says so as a step of the
-  // payment. A second such end is shown like any other failure.
+  // payment. A second such end is shown like any other failure. Only a payment of this view is started again: an
+  // earlier payment of another code that ended so shows its end instead (SparkEarlierEnd).
   const restartPending =
-    sending.stage === 'failed' && sending.code === TRANSACTION_CONFIRMATION_RESTART && sending.request !== undefined;
+    !earlier &&
+    sending.stage === 'failed' &&
+    sending.code === TRANSACTION_CONFIRMATION_RESTART &&
+    sending.request !== undefined;
   const restarted = useRef(false);
   // The payment that was started again has left the failed state (it is being prepared or confirmed).
   const underWay = useRef(false);
@@ -523,9 +594,20 @@ function SparkSendFlow({
     return failed.userMessage ?? passkeyErrorMessage({ code: failed.code });
   };
 
+  // The user's yes: the send is marked as confirmed before the hook's confirmSend runs in the same click (it opens the
+  // passkey prompt itself), so every later view follows it to its end.
+  const confirm = (): void => {
+    markSparkSendConfirmed(sending);
+    void wallet.confirmSend();
+  };
   const leave = (): void => {
     wallet.resetSend();
     onBack();
+  };
+  // The end of an earlier confirmed send was shown: only now it counts as seen.
+  const earlierSeen = (next: () => void): void => {
+    forgetSparkSendConfirmed(sending);
+    next();
   };
   // Declined before the signature: the package closes the send unsigned.
   const decline = (): void => {
@@ -557,8 +639,8 @@ function SparkSendFlow({
       <SparkEarlierEnd
         sending={sending}
         failureText={failureText}
-        onContinue={() => wallet.resetSend()}
-        onBack={leave}
+        onContinue={() => earlierSeen(wallet.resetSend)}
+        onBack={() => earlierSeen(leave)}
       />
     );
   }
@@ -770,7 +852,7 @@ function SparkSendFlow({
             </>
           }
           details={details}
-          onConfirm={wallet.confirmSend}
+          onConfirm={confirm}
           onRefresh={wallet.renewSend}
           onDecline={decline}
           onNewInvoice={() => {
@@ -796,8 +878,8 @@ function SparkSendFlow({
         )}
         <Rows rows={rows} />
         {details}
-        {/* The hook's confirmSend is the click handler itself: it has opened the passkey prompt when it returns. */}
-        <button type="button" className={PRIMARY} disabled={!shown || unchecked} onClick={wallet.confirmSend}>
+        {/* The hook's confirmSend runs in the click itself: it has opened the passkey prompt when it returns. */}
+        <button type="button" className={PRIMARY} disabled={!shown || unchecked} onClick={confirm}>
           {t('Confirm and send')}
         </button>
         <button type="button" className={QUIET} onClick={wallet.renewSend}>

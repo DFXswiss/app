@@ -3058,6 +3058,10 @@ interface SparkFixture {
         // The send of an invoice the device fetched itself from a third-party server (owner decision D2): no fiat
         // amount, no name, no lookup.
         address?: boolean;
+        // After the signature the send waits until the case ends it (window.__dfxSparkSettle), then ends with
+        // `outcome`, or throws `ends` (a code of the package or wallet-api).
+        later?: boolean;
+        ends?: string;
       };
   // The device's own requests of a third-party Lightning address (owner decision D2, window.__dfxHandbookSparkLnurl):
   // the pay request answers and the invoice of the entered amount follows ('answers'), or the server cannot be asked
@@ -3296,6 +3300,12 @@ async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
           throw Object.assign(new Error('changed'), { code: 'spark-swap-changed', sendId });
         }
         options.onProgress({ stage: 'signing', clientRequestId, sendId });
+        if (mode.later) {
+          await new Promise<void>((resolve) => {
+            (window as unknown as { __dfxSparkSettle?: () => void }).__dfxSparkSettle = resolve;
+          });
+          if (mode.ends) throw Object.assign(new Error(mode.ends), { code: mode.ends });
+        }
         const outcome = mode.outcome;
         if (outcome === undefined) return new Promise(() => undefined);
         const notPaid = outcome === 'failed' || outcome === 'refused' || outcome === 'expired';
@@ -4066,6 +4076,38 @@ test.describe('Passkey Lightning payment states', () => {
     );
     await shot(page, 'passkey-lightning-earlier-on-way.png');
   });
+
+  // How an earlier payment the user confirmed ended, shown by the view of the next code before its own payment: sent,
+  // not paid, not known yet, failed with its sentence, or ended by wallet-api for a new confirmation (never started
+  // again from this view). Continue starts the next payment, Back leaves.
+  for (const [name, ending, sentence] of [
+    ['sent', { outcome: 'published' }, 'The earlier payment was sent.'],
+    ['not-paid', { outcome: 'failed' }, 'The payment failed. Nothing was sent.'],
+    ['unknown', { outcome: 'unknown' }, 'The result of this payment is not known yet. Do not pay it again.'],
+    ['failed', { ends: 'spark-signer-timeout' }, 'The payment could not be completed'],
+    [
+      'restart',
+      { ends: 'transaction-confirmation-restart' },
+      'The earlier payment was not sent: it needs a new confirmation. Scan its code again to pay it.',
+    ],
+  ] as const) {
+    test(`shows how the earlier payment the user confirmed ended (${name})`, async ({ page }) => {
+      const view = await startLightning(page, {
+        ...SPARK_RUNNING,
+        send: { prepared: 'sats', later: true, ...ending },
+      });
+      await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+      await expect(page.getByTestId('passkey-spark-send-sending')).toBeVisible();
+      await enterNextCode(page);
+      await expect(page.getByTestId('passkey-spark-send-earlier-on-way')).toBeVisible();
+      await page.evaluate(() => (window as unknown as { __dfxSparkSettle?: () => void }).__dfxSparkSettle?.());
+      const ended = page.getByTestId('passkey-spark-send-earlier-end');
+      await expect(ended).toContainText(sentence);
+      await expect(ended.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
+      await expect(ended.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+      await shot(page, `passkey-lightning-earlier-end-${name}.png`);
+    });
+  }
 
   test('says that a payment needing a swap above the cap cannot be made, before anything is asked', async ({
     page,

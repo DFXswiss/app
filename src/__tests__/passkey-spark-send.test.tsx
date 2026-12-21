@@ -111,6 +111,10 @@ import PasskeySparkSend, {
   SPARK_SEND_EARLIER,
   SPARK_SEND_EARLIER_ON_WAY,
   SPARK_SEND_EARLIER_SENT,
+  SPARK_SEND_EARLIER_RESTART,
+  forgetSparkSendConfirmations,
+  markSparkSendConfirmed,
+  sparkSendConfirmed,
   SPARK_AMOUNT_OTHER,
   SPARK_FEE_BINDING,
   SPARK_NEW_OFFER,
@@ -298,6 +302,7 @@ function row(label: string): HTMLElement {
 }
 
 beforeEach(() => {
+  forgetSparkSendConfirmations();
   mockGetPrices.mockResolvedValue({ bitcoin: { chf: 72514.31, eur: 77810.2, usd: 90233.5 } });
   actions.send.mockResolvedValue(undefined);
   actions.sendDestination.mockResolvedValue(undefined);
@@ -2005,8 +2010,8 @@ describe('PasskeySparkSend: a send of an earlier code on its way', () => {
       expect(screen.queryByText(SPARK_SEND_EARLIER)).not.toBeInTheDocument();
       expect(screen.queryByText(other)).not.toBeInTheDocument();
       expect(actions.declineSend).not.toHaveBeenCalled();
-      // Only the clean start of the view, which the package ignores while the send is under way.
-      expect(actions.resetSend).toHaveBeenCalledTimes(1);
+      // A send on its way is a confirmed one: not even the clean start of the view asks to clear it.
+      expect(actions.resetSend).not.toHaveBeenCalled();
     },
   );
 
@@ -2038,11 +2043,11 @@ describe('PasskeySparkSend: a send of an earlier code on its way', () => {
     expect(ended).toHaveTextContent(text);
     if (outcome === 'failed') expect(ended).toHaveTextContent(PASSKEY_ERROR_INVOICE_EXPIRED);
     expect(ended).not.toHaveTextContent(other);
-    // Not cleared unseen: only the clean start of the view.
-    expect(actions.resetSend).toHaveBeenCalledTimes(1);
+    // Not cleared unseen: not even the clean start of the view clears a confirmed send.
+    expect(actions.resetSend).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(actions.resetSend).toHaveBeenCalledTimes(2);
+    expect(actions.resetSend).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
   });
 
@@ -2082,6 +2087,71 @@ describe('PasskeySparkSend: a send of an earlier code on its way', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);
+    expect(actions.retrySend).not.toHaveBeenCalled();
+  });
+
+  // R1: a send the user confirmed in the view of its own code that ended before any view saw it on its way.
+  it('shows the end of a send confirmed in an earlier view that ended before this view saw it', async () => {
+    const sent = earlierDone('published');
+    markSparkSendConfirmed(sent);
+    await show(spark(sent), invoice);
+
+    expect(screen.queryByTestId('passkey-spark-send-earlier')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-spark-send-earlier-end')).toHaveAttribute('data-outcome', 'published');
+    expect(actions.resetSend).not.toHaveBeenCalled();
+    // Seen only once its end was shown and left.
+    expect(sparkSendConfirmed(sent)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(sparkSendConfirmed(sent)).toBe(false);
+  });
+
+  it('marks the confirming click of a view, so the view of another code shows how that send ended', async () => {
+    const request = { destination: other };
+    const confirming = spark({
+      stage: 'confirming',
+      request,
+      prepared: prepared({ clientRequestId: 'confirmed-in-view', destination: { kind: 'bolt11', invoice: other } }),
+      passkeyRequired: false,
+    } as unknown as Sending);
+    await show(confirming, { ...invoice, normalized: other });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    expect(actions.confirmSend).toHaveBeenCalledTimes(1);
+    expect(sparkSendConfirmed({ stage: 'failed', request: { clientRequestId: 'confirmed-in-view' } })).toBe(true);
+    expect(sparkSendConfirmed({ stage: 'done', request })).toBe(true);
+  });
+
+  it('knows a confirmed send by its request or its request id, and nothing without either', () => {
+    markSparkSendConfirmed({ stage: 'signing', clientRequestId: 'id-of-stage' });
+    expect(sparkSendConfirmed({ stage: 'done', request: { clientRequestId: 'id-of-stage' } })).toBe(true);
+    expect(sparkSendConfirmed({ stage: 'failed', clientRequestId: 'id-of-stage' })).toBe(true);
+    markSparkSendConfirmed({ stage: 'idle' });
+    expect(sparkSendConfirmed({ stage: 'idle' })).toBe(false);
+    expect(sparkSendConfirmed({ stage: 'failed', request: { clientRequestId: '' } })).toBe(false);
+  });
+
+  // R2: an earlier payment followed on its way that wallet-api ended for a new confirmation is never started again here.
+  it('never starts an earlier payment again that wallet-api ended for a new confirmation, and shows that', async () => {
+    const view = await show(spark({ stage: 'signing', request: { destination: other } } as Sending), invoice);
+    rerender(
+      view,
+      spark({
+        stage: 'failed',
+        request: { destination: other },
+        code: 'transaction-confirmation-restart',
+      } as Sending),
+      invoice,
+    );
+    await act(async () => undefined);
+
+    const ended = screen.getByTestId('passkey-spark-send-earlier-end');
+    expect(ended).toHaveAttribute('data-outcome', 'restart');
+    expect(within(ended).getByRole('alert')).toHaveTextContent('The payment failed. Nothing was sent.');
+    expect(ended).toHaveTextContent(SPARK_SEND_EARLIER_RESTART);
+    expect(screen.queryByTestId('passkey-spark-send-restart')).not.toBeInTheDocument();
+    expect(actions.retrySend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(actions.resetSend).toHaveBeenCalledTimes(1);
     expect(actions.retrySend).not.toHaveBeenCalled();
   });
 });

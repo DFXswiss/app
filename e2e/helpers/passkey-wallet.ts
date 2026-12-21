@@ -925,7 +925,7 @@ const SPARK_IDENTITY_PROOF_TITLE = 'DFX wallet: prove Spark identity';
  * screenshot). The session must name its account (`slotKey`), and the route is installed after installDeskRoutes,
  * whose answers it then precedes.
  */
-export async function answerSparkChallenge(page: Page): Promise<void> {
+export async function answerSparkChallenge(page: Page, accountId: string = DESK_ACCOUNT_ID): Promise<void> {
   await page.route('**/v1/wallet/spark/identity-challenge', (route) => {
     const { identityPublicKey, purpose } = JSON.parse(route.request().postData() ?? '{}') as {
       identityPublicKey: string;
@@ -935,7 +935,7 @@ export async function answerSparkChallenge(page: Page): Promise<void> {
     const message = [
       SPARK_IDENTITY_PROOF_TITLE,
       `purpose: ${purpose}`,
-      `account: ${DESK_ACCOUNT_ID}`,
+      `account: ${accountId}`,
       `identity: ${identityPublicKey}`,
       `challenge: ${challenge}`,
     ].join('\n');

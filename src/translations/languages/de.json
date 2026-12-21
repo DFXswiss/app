@@ -1705,6 +1705,7 @@
     "The earlier payment is being closed.": "Die frühere Zahlung wird geschlossen.",
     "The earlier payment is on its way.": "Die frühere Zahlung ist unterwegs.",
     "The earlier payment was sent.": "Die frühere Zahlung wurde gesendet.",
+    "The earlier payment was not sent: it needs a new confirmation. Scan its code again to pay it.": "Die frühere Zahlung wurde nicht gesendet: Sie braucht eine neue Bestätigung. Scanne ihren Code erneut, um sie zu bezahlen.",
     "Get a new invoice": "Neue Rechnung holen",
     "The invoice no longer matches the payment request you saw, or it has run out. Nothing was signed. Get a new invoice.": "Die Rechnung passt nicht mehr zur Zahlungsanforderung, die Du gesehen hast, oder sie ist abgelaufen. Es wurde nichts signiert. Hol eine neue Rechnung.",
     "Other payment requests are still being looked up. Please wait a moment and try again.": "Andere Zahlungsanforderungen werden noch abgefragt. Bitte warte einen Moment und versuche es erneut.",

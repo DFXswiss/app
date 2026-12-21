@@ -1338,7 +1338,19 @@ of this wallet.** Wurde die Funktion eingeschaltet, während eine Zahlung schon 
 diese Zahlung, ohne dass etwas gesendet wird; die Wallet bereitet sie einmal neu vor und zeigt **Nothing was sent yet.
 Confirm this payment with your passkey.** Ein Konto mit E-Mail und Passwort hat keinen Passkey: Es bestätigt eine
 Lightning-Zahlung wie eine Bitcoin-Zahlung mit seinem Wallet-Passwort, das das Gerät prüft; ein falsches Passwort wird
-mit dem Hinweis noch einmal abgefragt.
+mit dem Hinweis noch einmal abgefragt. Ein solches Konto liest nie von einem Passkey: Auf der Prüfseite und hinter der
+offenen Passwortabfrage steht **Enter the password of your wallet to confirm this payment.**, und verlangt wallet-api
+die Bestätigung neu, steht **Please confirm this payment. Nothing was sent.** Auch die Sätze eines Fehlers, die sonst
+den Passkey nennen, liest es in den Worten seiner Passwortbestätigung.
+
+Verlässt **Back** im Kopf eine Lightning-Zahlung, die du schon bestätigt hast, und gibst du einen anderen Code ein, wird
+diese frühere Zahlung nicht geschlossen, sondern bis zu ihrem Ende verfolgt (**The earlier payment is on its way.**).
+Wie sie endete, zeigt die Ansicht des neuen Codes vor dessen Zahlung mit **Continue** und **Back**, auch wenn sie schon
+endete, bevor die Ansicht sie unterwegs sah: **The earlier payment was sent.** mit Betrag und Gebühr, nicht bezahlt mit
+dem Grund, noch nicht bekannt oder fehlgeschlagen mit dem Satz des Fehlers. Hat wallet-api sie geschlossen, weil sie
+eine neue Bestätigung braucht, startet die Ansicht des anderen Codes sie nie neu und zeigt **The earlier payment was
+not sent: it needs a new confirmation. Scan its code again to pay it.** Als gesehen gilt ein solches Ende erst, wenn
+du es mit **Continue** oder **Back** verlassen hast.
 
 Hat sich die Gebühr einer Lightning-Zahlung nach deiner Bestätigung erhöht, wird nichts signiert: Es steht **The fee
 changed. Nothing was sent. Check the new offer.** mit **Show the new offer**. Ist ein Betrag für eine einzelne
