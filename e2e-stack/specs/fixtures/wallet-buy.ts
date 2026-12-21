@@ -510,12 +510,21 @@ export async function walletProviderSwitchCase(
   }
   await reopen();
 
-  // Bank Frick by default: the exact quote of the Frick request names the planted Frick IBAN.
-  const frickQuote = waitForExactQuote(page, (body) => body.personalIbanProvider === 'Frick');
+  // Bank Frick by default: the exact quote of the Frick request names the planted Frick IBAN. The planted rows are CHF,
+  // and the Frick default follows the Yapeal row of the chosen currency (getYapealAlternative in
+  // src/util/personal-iban-choice.ts): the case chooses CHF itself (the page may open in EUR) and counts CHF quotes only.
+  const chfOnly = (body: QuoteRequest & { personalIbanProvider?: string }) => body.currency?.name === 'CHF';
+  const frickQuote = waitForExactQuote(page, (body) => chfOnly(body) && body.personalIbanProvider === 'Frick');
   await openTile();
-  const frick = await frickQuote;
-  expect(frick.iban.replace(/\s+/g, '')).toBe(frickIban);
   const buy = walletPage(page, 'Buy');
+  await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
+  const segment = buy.getByRole('group', { name: 'Pay with' });
+  await expect(segment.getByRole('button', { name: 'CHF', exact: true })).toBeVisible({ timeout: 30_000 });
+  await segment.getByRole('button', { name: 'CHF', exact: true }).click();
+  await expect(segment.getByRole('button', { name: 'CHF', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const frick = await frickQuote;
+  expect(frick.currency.name).toBe('CHF');
+  expect(frick.iban.replace(/\s+/g, '')).toBe(frickIban);
   await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
   await buy.getByRole('button', { name: 'Continue to transfer' }).click();
   const transfer = walletPage(page, 'Transfer');
@@ -524,7 +533,7 @@ export async function walletProviderSwitchCase(
   // The switch to the legacy Yapeal IBAN (after the collection IBAN, which only changes the shown IBAN).
   const collection = transfer.getByRole('button', { name: 'Show collection IBAN' });
   if (await collection.isVisible()) await collection.click();
-  const yapealQuote = waitForExactQuote(page, (body) => body.personalIbanProvider === 'Yapeal');
+  const yapealQuote = waitForExactQuote(page, (body) => chfOnly(body) && body.personalIbanProvider === 'Yapeal');
   await transfer.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
   const answered = await yapealQuote;
   expect(answered.iban.replace(/\s+/g, ''), 'the API answers the Yapeal request with its Bank Frick default').toBe(
@@ -533,7 +542,7 @@ export async function walletProviderSwitchCase(
   await expect(buy.getByTestId('wallet-buy-personal-iban')).toContainText('could not be verified', { timeout: 30_000 });
 
   // Without the personal IBAN: a new quote without a selector, its transfer and its confirmation.
-  const plainQuote = waitForExactQuote(page, (body) => body.personalIbanProvider === undefined);
+  const plainQuote = waitForExactQuote(page, (body) => chfOnly(body) && body.personalIbanProvider === undefined);
   await buy.getByRole('button', { name: 'Continue without personal IBAN' }).click();
   const plain = await plainQuote;
   expect(plain.id).not.toBe(frick.id);
