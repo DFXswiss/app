@@ -425,15 +425,15 @@ function failureRecord(errorCode: string): DiagnosticPayload {
   return passkeyDiagnostic({ stage: 'Error', outcome: 'failed', errorName: errorCode }) as DiagnosticPayload;
 }
 
+// The wallet session (its wallet-api token) whose support pages were opened from the settings, in page memory only:
+// Back from the support list opens the settings again. It lives outside the desk: the DFX sign-in of the support page
+// remounts the desk.
+let supportFromSettings: string | undefined;
+
 // The wallet session (its wallet-api token) whose DFX link answered active at a DFX login of the desk, until a desk of
 // that session has seen its cash balances once more (#2149). It lives outside the desk: the DFX sign-in remounts the
 // desk, whose new first load reads the balances before the link is stored, and the link answers to the desk that
 // started the sign-in, which is gone by then.
-// The wallet session (its wallet-api token) whose support pages were opened from the settings, in page memory only:
-// Back from the support list opens the settings again. It lives outside the desk for the same reason: the DFX sign-in
-// of the support page remounts the desk.
-let supportFromSettings: string | undefined;
-
 let fiatAfterLink: string | undefined;
 let fiatAfterLinkVersion = 0;
 const fiatAfterLinkListeners = new Set<() => void>();
