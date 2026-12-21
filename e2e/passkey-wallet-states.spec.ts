@@ -15,8 +15,11 @@ import {
   openSettingsGroup,
   registerThroughGuidance,
   waitForPlatform,
+  walletNetworks,
   type DeskHistoryRow,
   type DeskRouteOptions,
+  type WalletConfigFixture,
+  type WalletNetworkFixtureId,
 } from './helpers/passkey-wallet';
 import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
 import { DESK_ACCOUNT_ID } from './helpers/passkey-wallet';
@@ -3141,6 +3144,15 @@ const SPARK_FAMILIES = { families: { bitcoin: true, evm: false, spark: true }, s
 const SPARK_SYNCED_AT = '2026-12-01T10:00:00.000Z';
 const SPARK_RUNNING: SparkFixture = { status: 'running', sats: 21000, syncedAt: SPARK_SYNCED_AT };
 
+// The gate's Bitcoin Onchain: the session runs on BitcoinRegtest, whose entry of `networks` offers it.
+const GATE_BITCOIN: WalletNetworkFixtureId[] = ['Bitcoin', 'BitcoinRegtest'];
+
+// wallet-api's config of a case whose `networks` offer exactly `on` (each of the eight named, every other one false),
+// with the spark family and the destination check on. Spark and Lightning are each switched by their own network.
+function sparkNetworks(...on: WalletNetworkFixtureId[]): WalletConfigFixture {
+  return { ...SPARK_FAMILIES, features: { destinationCheck: true }, networks: walletNetworks(...on) };
+}
+
 async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
   await page.addInitScript((spark: SparkFixture) => {
     const invoice = `lnbcrt210u1p${'5qqqsyqcyq5rqwzqfqqqsyqcyq'.repeat(9)}`;
@@ -3461,7 +3473,13 @@ async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
   }, fixture);
 }
 
-async function openSparkWallet(page: Page, fixture: SparkFixture, options: DeskRouteOptions = {}): Promise<Locator> {
+// `bitcoin` false: wallet-api offers no Bitcoin Onchain, so the home has no Bitcoin history to wait for.
+async function openSparkWallet(
+  page: Page,
+  fixture: SparkFixture,
+  options: DeskRouteOptions = {},
+  bitcoin = true,
+): Promise<Locator> {
   await installSpark(page, fixture);
   // With the spark family on, the wallet stores its Spark address with the proof of its identity when it opens; the
   // fixture answers that challenge. The shot waits until the address was stored, so no toast of a late answer of it
@@ -3471,7 +3489,7 @@ async function openSparkWallet(page: Page, fixture: SparkFixture, options: DeskR
     if (request.method() !== 'PUT' || !new URL(request.url()).pathname.endsWith('/wallet/addresses')) return;
     if ((request.postData() ?? '').includes('"spark"')) sparkAddressStored += 1;
   });
-  await openLoadedWallet(page, { config: SPARK_FAMILIES, sparkAccount: true, ...options });
+  await (bitcoin ? openLoadedWallet : openWallet)(page, { config: SPARK_FAMILIES, sparkAccount: true, ...options });
   const balance = page.getByTestId('passkey-spark-balance');
   await expect(balance).toBeVisible();
   // Once by the sign-in of the package, once by the desk's own address sync.
@@ -3756,6 +3774,62 @@ test.describe('Passkey Spark states', () => {
     await expect(receive.getByRole('button', { name: 'Create invoice', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-spark-receive-not-running.png');
   });
+
+  // wallet-api's networks Spark and Lightning each switch their own way of receiving (sparkReceiveMethods): the family
+  // of the receive panel is named by the offered network, and a single way opens at once, without its choice. Where
+  // wallet-api offers one network alone, Receive is that network's page without a choice. Desktop.
+  test('names the family Spark where only Spark is offered and shows its Spark address at once', async ({ page }) => {
+    await openSparkWallet(
+      page,
+      { ...SPARK_RUNNING, receive: 'ready' },
+      { config: sparkNetworks(...GATE_BITCOIN, 'Spark') },
+    );
+    await page.setViewportSize(DESKTOP);
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    const receive = region(page, 'Receive');
+    await expect(receive.getByRole('button', { name: 'Spark', exact: true })).toBeVisible();
+    await expect(receive.getByRole('button', { name: 'Lightning', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-receive-family-spark-desktop.png');
+    await receive.getByRole('button', { name: 'Spark', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-receive-request')).toHaveAttribute('aria-label', /^sparkrt1/);
+    await expect(page.getByRole('button', { name: 'Lightning invoice', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-spark-receive-spark-only-desktop.png');
+  });
+
+  test('opens the invoice form at once where only Lightning is offered', async ({ page }) => {
+    await openSparkWallet(page, SPARK_RUNNING, { config: sparkNetworks(...GATE_BITCOIN, 'Lightning') });
+    await page.setViewportSize(DESKTOP);
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await region(page, 'Receive').getByRole('button', { name: 'Lightning', exact: true }).click();
+    const receive = page.getByTestId('passkey-spark-receive');
+    await expect(receive.getByRole('button', { name: 'Create invoice', exact: true })).toBeEnabled();
+    await expect(receive.getByRole('button', { name: 'Spark address', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-spark-receive-lightning-only-desktop.png');
+  });
+
+  // The Lightning address is off on the gate's local host (LIGHTNING_ADDRESS_DOMAINS names none for it): the page holds
+  // the invoice form alone, where a host with an address shows it beside the form.
+  test('shows the Lightning page with the invoice form where Lightning is offered without Spark', async ({ page }) => {
+    await openSparkWallet(page, SPARK_RUNNING, { config: sparkNetworks('Lightning') }, false);
+    await page.setViewportSize(DESKTOP);
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
+    const lightning = page.getByTestId('passkey-network-lightning-invoice');
+    await expect(lightning.getByRole('button', { name: 'Create invoice', exact: true })).toBeEnabled();
+    await expect(lightning.getByRole('button', { name: 'Spark address', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-network-lightning-invoice-desktop.png');
+  });
+
+  test('shows the Spark page with its Spark address at once where Spark is offered alone', async ({ page }) => {
+    await openSparkWallet(page, { ...SPARK_RUNNING, receive: 'ready' }, { config: sparkNetworks('Spark') }, false);
+    await page.setViewportSize(DESKTOP);
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
+    const spark = page.getByTestId('passkey-network-spark');
+    await expect(spark.getByTestId('passkey-spark-receive-request')).toHaveAttribute('aria-label', /^sparkrt1/);
+    await expect(spark.getByRole('button', { name: 'Create invoice', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-network-spark-address-desktop.png');
+  });
 });
 
 // The send page with wallet-api's destination check (config feature destinationCheck on in the fixture): the typed
@@ -3882,6 +3956,28 @@ test.describe('Passkey send destination states', () => {
       'This destination cannot be paid from this wallet.',
     );
     await shot(page, 'passkey-send-destination-unsupported.png');
+  });
+
+  // A destination pays only on its own network (sparkNetworkFor): wallet-api's check names an invoice, which needs
+  // Lightning, while it offers Spark alone. Desktop.
+  test('says that Lightning is not available for an invoice where only Spark is offered, with Back', async ({
+    page,
+  }) => {
+    await openSparkWallet(page, SPARK_RUNNING, {
+      config: sparkNetworks(...GATE_BITCOIN, 'Spark'),
+      destination: LN_FIXED,
+    });
+    await page.setViewportSize(DESKTOP);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await region(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Enter address' });
+    await dialog.getByRole('textbox').fill(LN_INVOICE);
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    const refused = page.getByTestId('passkey-spark-destination-unavailable');
+    await expect(refused.getByRole('status')).toHaveText('Lightning is not available for this wallet right now.');
+    await expect(refused.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-send-lightning')).toHaveCount(0);
+    await shot(page, 'passkey-spark-destination-unavailable-desktop.png');
   });
 
   test('prefills the amount wallet-api read from the code', async ({ page }) => {
@@ -4563,8 +4659,8 @@ test.describe('Passkey unfinished Lightning payment states', () => {
     openSend({ id: 'c1e4c0d5-5b7f-4f43-b1de-6c2a9d7e0b03', clientRequestId: null, amountSats: null }),
   ];
 
-  async function openList(page: Page, fixture: SparkFixture): Promise<Locator> {
-    await openSparkWallet(page, fixture, { config: SPARK_CHECK_ON });
+  async function openList(page: Page, fixture: SparkFixture, options: DeskRouteOptions = {}): Promise<Locator> {
+    await openSparkWallet(page, fixture, { config: SPARK_CHECK_ON, ...options });
     await page.getByTestId('passkey-spark-open-hint').getByRole('button', { name: 'Show', exact: true }).click();
     const list = page.getByTestId('passkey-spark-open-sends');
     await expect(list).toBeVisible();
@@ -4628,6 +4724,52 @@ test.describe('Passkey unfinished Lightning payment states', () => {
     await list.getByRole('button', { name: 'Decline this payment', exact: true }).click();
     await expect(list.getByRole('alert')).toContainText('The unfinished payments could not be updated.');
     await shot(page, 'passkey-lightning-open-failed.png');
+  });
+
+  // A send whose network wallet-api does not offer (`networks`, by the kind it stored) is never taken up again: only
+  // checking a signed one and declining a prepared one stay. Desktop.
+  test('says that Lightning is not available on an unfinished Lightning payment where only Spark is offered', async ({
+    page,
+  }) => {
+    const list = await openList(
+      page,
+      { ...SPARK_RUNNING, openSends: [openSend()] },
+      { config: sparkNetworks(...GATE_BITCOIN, 'Spark') },
+    );
+    await page.setViewportSize(DESKTOP);
+    const entry = list.getByTestId('passkey-spark-open-send');
+    await expect(entry).toHaveAttribute('data-refused', 'Lightning');
+    await expect(entry).toContainText('Lightning is not available for this wallet right now.');
+    await expect(entry.getByRole('button', { name: 'Continue this payment', exact: true })).toHaveCount(0);
+    await expect(entry.getByRole('button', { name: 'Decline this payment', exact: true })).toBeVisible();
+    await shot(page, 'passkey-lightning-open-refused-desktop.png');
+  });
+
+  // The send of an invoice is already on its way and reads as not signed yet; wallet-api lists it by the kind it stored,
+  // a Spark address, whose network it does not offer: the end offers Check again, never Continue this payment. Desktop.
+  test('says that Spark is not available at the end of a payment that stayed open, where Spark is not offered', async ({
+    page,
+  }) => {
+    const view = await openLightning(
+      page,
+      {
+        ...SPARK_RUNNING,
+        send: 'open',
+        follow: 'open',
+        openSends: [openSend({ kind: 'sparkAddress', destination: LN_ADDRESS.normalized })],
+      },
+      LN_FIXED,
+      { config: sparkNetworks(...GATE_BITCOIN, 'Lightning') },
+    );
+    await page.setViewportSize(DESKTOP);
+    await view.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('button', { name: 'Show the payment that is on its way', exact: true }).click();
+    const done = page.getByTestId('passkey-spark-send-done');
+    await expect(done).toHaveAttribute('data-refused', 'Spark');
+    await expect(done.getByRole('status')).toHaveText('Spark is not available for this wallet right now.');
+    await expect(done.getByRole('button', { name: 'Check again', exact: true })).toBeVisible();
+    await expect(done.getByRole('button', { name: 'Continue this payment', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-lightning-open-send-refused-desktop.png');
   });
 });
 
