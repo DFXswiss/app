@@ -19,6 +19,8 @@ is the gate.
 
 // The deadline of a quote request (QUOTE_TIMEOUT_MS of src/components/home/wallet-buy/wallet-buy-quote.hook.ts).
 const QUOTE_TIMEOUT_MS = 30_000;
+// How far past the deadline the clock jumps.
+const DEADLINE_MARGIN_MS = 1_000;
 
 // The sizes that never scroll.
 const SIZES: { width: number; height: number }[] = [
@@ -422,12 +424,19 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   });
 
   // Each quote request has a deadline (QUOTE_TIMEOUT_MS of wallet-buy-quote.hook.ts): without an answer the page says
-  // DFX could not be reached and offers to try again. Playwright's clock moves the page past it at once.
+  // DFX could not be reached and offers to try again. Playwright's clock moves the page past it at once. The deadline
+  // is set when the request starts, after the typing settled (QUOTE_DEBOUNCE_MS), while "Loading offer" shows already:
+  // the clock jumps only once the request is sent (the hook sets the deadline just before it sends), never before.
   test('step 1 says DFX could not be reached when the offer gets no answer in time', async ({ page }) => {
     await page.clock.install();
+    const sent = page.waitForRequest(
+      (request) => request.method() === 'PUT' && new URL(request.url()).pathname === '/v1/buy/paymentInfos',
+      { timeout: 60_000 },
+    );
     await openForm(page, 'loading');
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Loading offer');
-    await page.clock.fastForward(QUOTE_TIMEOUT_MS);
+    await sent;
+    await page.clock.fastForward(QUOTE_TIMEOUT_MS + DEADLINE_MARGIN_MS);
     await expect(page.getByTestId('wallet-buy-error')).toContainText('DFX could not be reached');
     await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Try again');
     await expect(page.getByTestId('wallet-buy-primary')).toBeEnabled();
@@ -646,9 +655,18 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     await page.clock.install();
     await openForm(page, 'switch-wait');
     await openTransfer(page, false);
+    // The clock jumps only once the quote of the switched provider is sent (its deadline starts with it).
+    const sent = page.waitForRequest(
+      (request) =>
+        request.method() === 'PUT' &&
+        new URL(request.url()).pathname === '/v1/buy/paymentInfos' &&
+        (request.postDataJSON() as { personalIbanProvider?: string } | null)?.personalIbanProvider === 'Yapeal',
+      { timeout: 60_000 },
+    );
     await page.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
     await expect(page.getByTestId('wallet-buy-updating')).toBeVisible();
-    await page.clock.fastForward(QUOTE_TIMEOUT_MS);
+    await sent;
+    await page.clock.fastForward(QUOTE_TIMEOUT_MS + DEADLINE_MARGIN_MS);
     await expect(page.getByTestId('wallet-buy-form')).toBeVisible();
     await expect(page.getByTestId('wallet-buy-error')).toContainText('DFX could not be reached');
     await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Try again');

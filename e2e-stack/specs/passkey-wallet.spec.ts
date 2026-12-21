@@ -2676,8 +2676,12 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
   /**
    * A new PRF wallet open on the desk, with its address and the actions the wallet buy cases take. The DFX account of
-   * the wallet exists only after its DFX sign-in, which the first opening of /wallet/buy makes: the wallet opens it once
-   * (step 1 shows, the account's row is there) and goes back to the desk before a case prepares the account.
+   * the wallet exists only after its DFX sign-in, which the first visit of a trade page makes: the wallet opens
+   * /wallet/sell once (the account's row is there) and goes back to the desk before a case prepares the account.
+   * Not /wallet/buy: its first visit reads the account's personal IBANs (GET /v1/buy/personalIban), and the API keeps
+   * that list for 5 minutes (`findCachedBy` of virtual-iban.service.ts:1775, CacheItemResetPeriod.EVERY_5_MINUTES of
+   * cached.repository.ts:11). An empty list read before PW-TR-016 plants its rows would hide them from every later
+   * quote of the case, and the wallet would never ask for Bank Frick. The sell page reads no personal IBANs.
    */
   async function newBuyWallet(page: Page, name: string) {
     await setWalletApiReachable(true);
@@ -2698,12 +2702,21 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       await deskAfterReload(page);
     };
 
-    await openTile();
-    await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
-    await waitForRow(`SELECT id FROM "user" WHERE address = $1`, [address], 30_000);
-    await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
-    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
-    await backToDesk(page, 'Receive');
+    const personalIbanReads: string[] = [];
+    const recordRead = (request: Request) => {
+      if (request.method() === 'GET' && new URL(request.url()).pathname === '/v1/buy/personalIban')
+        personalIbanReads.push(request.url());
+    };
+    page.on('request', recordRead);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    await waitForRow(`SELECT id FROM "user" WHERE address = $1`, [address], 60_000);
+    await walletPage(page, 'Sell').getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
+    await backToDesk(page, 'Send');
+    page.off('request', recordRead);
+    expect(personalIbanReads, 'the sign-in read no personal IBANs the API would keep').toEqual([]);
     return { address, openTile, reopen };
   }
 

@@ -894,6 +894,27 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
   });
 
+  it('keeps one unknown result when Check again gets no answer either, until a later check confirms', async () => {
+    const confirm = jest
+      .fn()
+      .mockResolvedValueOnce('unknown')
+      .mockResolvedValueOnce('unknown')
+      .mockResolvedValueOnce('confirmed');
+    show(quote({ confirm }));
+    fireEvent.click(primary());
+    await transferred();
+    await transferred();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByTestId('wallet-buy-unknown')).toHaveLength(1);
+    expect(screen.getAllByText('Result unknown')).toHaveLength(1);
+    expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
+
+    await transferred();
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('Purchase confirmed')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-unknown')).not.toBeInTheDocument();
+  });
+
   it('ends the unknown result when Check again confirms the quote', async () => {
     const confirm = jest.fn().mockResolvedValueOnce('unknown').mockResolvedValueOnce('confirmed');
     show(quote({ confirm }));

@@ -190,7 +190,7 @@ export async function transferAndConfirm(
  *   button in the notice, the main button off, no navigation to /kyc, /profile or /support), owner decision of
  *   2026-12-17;
  * - with the account made ready for a purchase (makeBuyReady, `reopen` per session kind): EUR, its fees in the details,
- *   and its transfer as a GiroCode the app draws; the API's own minimum and maximum in CHF (walletAmountLimitCases);
+ *   and its transfer as a GiroCode the app draws; the API's own minimum and the account's limit in CHF (walletAmountLimitCases);
  *   then CHF, its transfer with the Swiss QR bill of the API's answer, and the confirmation of exactly that quote
  *   (transferAndConfirm).
  * `openReceive` opens the Receive page from the desk; `reopen` reloads, signs in and ends on the desk
@@ -251,14 +251,23 @@ export async function walletBuyCases(
   expect(exits, 'the wallet opens no page of the app').toEqual([]);
 }
 
-/** An amount beyond a limit, the API's error for it, the page's label and the field of the answer that names it. */
-type LimitCase = [number, 'AmountTooLow' | 'AmountTooHigh', 'Minimum amount' | 'Maximum amount', 'minVolume' | 'maxVolume'];
-
 /**
  * The amount limits of /wallet/buy against the real API, on step 1 of an account made ready for a purchase: CHF is
- * chosen and its quote of 100 CHF names the API's own minimum and maximum (`minVolume`, `maxVolume`). An amount below
- * the minimum gets the API's `AmountTooLow`, one above the maximum its `AmountTooHigh`, each with the limit in its
- * answer; the page names that limit and keeps "Continue to transfer" off. Ends on step 1 in CHF.
+ * chosen and its quote of 100 CHF names the API's own minimum and maximum (`minVolume`, `maxVolume`).
+ * - Below the minimum: the API's `AmountTooLow` with the minimum in its answer; the page names it ("Minimum amount: …
+ *   CHF") and keeps "Continue to transfer" off.
+ * - Above the maximum: the API checks a buy quote in this order (DFXswiss/backend, getTxErrors of
+ *   src/subdomains/supporting/payment/services/transaction-helper.ts): the account's limit first (:1223, `LimitExceeded`
+ *   for an amount above `kycLimit`, the remaining yearly `depositLimit` of a KYC 50 account, getLimits :1123), then the
+ *   amount (:1236-1237, `AmountTooHigh` only above `maxAmountChf`, which is `defaultLimit` = `yearlyDefault` of
+ *   src/config/config.ts:469, 1 000 000 000 CHF, passed at :345-351). The answer's `maxVolume` is
+ *   min(kycLimit, defaultLimit) (:372). `AmountTooHigh` needs more than 1 000 000 000 CHF, which the wallet's amount
+ *   field refuses (at most nine digits before the separator, parseBuyAmount): no account set-up reaches it, a higher
+ *   `depositLimit` only moves `maxVolume` up to the same limit. The case therefore checks what the API answers above
+ *   the maximum it names: `LimitExceeded` with that maximum, the page's limit notice without a button, "Continue to
+ *   transfer" off. The "Maximum amount" hint of `AmountTooHigh` is checked against the fixtures of
+ *   e2e/wallet-buy-flow.spec.ts only.
+ * Ends on step 1 in CHF.
  */
 export async function walletAmountLimitCases(page: Page): Promise<void> {
   const buy = walletPage(page, 'Buy');
@@ -284,24 +293,33 @@ export async function walletAmountLimitCases(page: Page): Promise<void> {
       )
       .then(async (response) => (await response.json()) as BuyOffer);
 
-  const cases: LimitCase[] = [
-    [Math.floor((Number(minVolume) / 2) * 100) / 100, 'AmountTooLow', 'Minimum amount', 'minVolume'],
-    [Math.floor(Number(maxVolume)) + 1, 'AmountTooHigh', 'Maximum amount', 'maxVolume'],
-  ];
-  for (const [amount, error, label, limit] of cases) {
-    expect(amount, `${label}: an amount the field takes`).toBeGreaterThan(0);
-    expect(amount, `${label}: an amount the field takes`).toBeLessThan(1_000_000_000);
-    const answer = answerFor(amount);
-    await field.fill(String(amount));
-    const offer = await answer;
-    expect(offer.error, `the API's answer to ${amount} CHF`).toBe(error);
-    await expect(buy.getByTestId('wallet-buy-limit')).toHaveText(
-      new RegExp(`^${label}: ${shownFiatPattern(Number(offer[limit]))} CHF$`),
-      { timeout: 30_000 },
-    );
-    await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
-    await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
-  }
+  // Below the minimum.
+  const low = Math.floor((Number(minVolume) / 2) * 100) / 100;
+  expect(low, 'an amount below the minimum that the field takes').toBeGreaterThan(0);
+  const lowAnswer = answerFor(low);
+  await field.fill(String(low));
+  const tooLow = await lowAnswer;
+  expect(tooLow.error, `the API's answer to ${low} CHF`).toBe('AmountTooLow');
+  await expect(buy.getByTestId('wallet-buy-limit')).toHaveText(
+    new RegExp(`^Minimum amount: ${shownFiatPattern(Number(tooLow.minVolume))} CHF$`),
+    { timeout: 30_000 },
+  );
+  await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+
+  // Above the maximum the API names: its account limit, which it checks before the amount (see above).
+  const high = Math.floor(Number(maxVolume)) + 1;
+  expect(high, 'an amount above the maximum that the field takes').toBeLessThan(1_000_000_000);
+  const highAnswer = answerFor(high);
+  await field.fill(String(high));
+  const tooHigh = await highAnswer;
+  expect(tooHigh.error, `the API's answer to ${high} CHF`).toBe('LimitExceeded');
+  expect(Number(tooHigh.maxVolume), 'the answer names the same maximum').toBe(Number(maxVolume));
+  const notice = buy.getByTestId('wallet-buy-kyc');
+  await expect(notice).toContainText('This purchase is above your trading limit.', { timeout: 30_000 });
+  await expect(notice.getByRole('button')).toHaveCount(0);
+  await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
 }
 
 /** A fiat amount with two decimals as the wallet shows it, any thousands separator between groups of three. */
