@@ -77,7 +77,6 @@ import {
   historyKey,
   loadPortfolio,
   loadPortfolioHistory,
-  offeredPortfolio,
   readHistoryCache,
   readPortfolioCache,
   writeHistoryCache,
@@ -1433,13 +1432,11 @@ export default function PasskeyDesk({
 
   // What the home page shows of wallet-api's answers, as the display copy of the offline view: the total and the rows of
   // the shown currency, and the rows of the shown history list. The chart is left out. Only what the desk itself shows:
-  // the holdings of the networks wallet-api offers with their total (offeredPortfolio), and Bitcoin's account and
-  // history only while Bitcoin Onchain is offered.
+  // wallet-api's portfolio (which answers only the holdings of its effective networks, with their total), the rows of
+  // the registry networks it offers, and Bitcoin's account and history only while Bitcoin Onchain is offered.
   function deskDisplay(session: OpenPasskey, at: number): WalletDisplay {
-    const portfolioAnswer = portfolio?.key === currentSymbol ? portfolio.data : undefined;
+    const portfolioData = portfolio?.key === currentSymbol ? portfolio.data : undefined;
     const offered = (id: string) => networkPolicy !== undefined && registryNetworkOn(networkPolicy, id);
-    const portfolioData =
-      portfolioAnswer && networkPolicy ? offeredPortfolio(portfolioAnswer, offered).portfolio : undefined;
     const chartData =
       chartSource && chart?.key === chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period)
         ? chart.data
@@ -1477,8 +1474,11 @@ export default function PasskeyDesk({
     if (!FeatureFlags.walletOfflineView || handbookValues || reloading) return;
     if (!session || syncedAt === undefined || !online || unreachable || networkPolicy === undefined) return;
     // The copy holds Mainnet's state: where the wallet does not show Mainnet, or Mainnet offers nothing, by wallet-api's
-    // networks of this sync, no copy stays (also none of an earlier state, on the device either).
-    if (deskMode(session) !== 'mainnet' || !mainnetOffered(session)) {
+    // networks of this sync, no copy stays (also none of an earlier state, on the device either). While the account's
+    // mode is still read, the copy is neither written nor removed.
+    const shown = deskMode(session);
+    if (shown === undefined) return;
+    if (shown !== 'mainnet' || !mainnetOffered(session)) {
       void forgetWalletDisplay(session);
       return;
     }
@@ -1883,17 +1883,10 @@ export default function PasskeyDesk({
   const shownKey = chartSource && chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
   const shownChart = chart?.key === shownKey ? chart : undefined;
   const accountTotal = shownChart?.data?.total;
-  // The portfolio answers of the shown currency and period; the state of an older key is not shown.
-  // Only the holdings of the networks wallet-api offers, with their total (offeredPortfolio); nothing before its
-  // config named them. `portfolioPartial`: a holding of a network it does not offer was left out, so the history's
-  // points, which sum every holding, are not shown.
-  const portfolioAnswer = portfolio?.key === currentSymbol ? portfolio : undefined;
-  const offeredHoldings =
-    portfolioAnswer?.data && networkPolicy
-      ? offeredPortfolio(portfolioAnswer.data, (id) => registryNetworkOn(networkPolicy, id))
-      : undefined;
-  const shownPortfolio = portfolioAnswer && { ...portfolioAnswer, data: offeredHoldings?.portfolio };
-  const portfolioPartial = offeredHoldings?.partial === true;
+  // The portfolio answers of the shown currency and period; the state of an older key is not shown. wallet-api answers
+  // only the holdings of its effective networks with their total, and no history point while one is left out
+  // (DFXswiss/wallet-api#233): the desk shows its answers as they come.
+  const shownPortfolio = portfolio?.key === currentSymbol ? portfolio : undefined;
   const shownPortfolioHistory =
     portfolioHistory?.key === historyKey(currentSymbol, period) ? portfolioHistory : undefined;
   const portfolioTotal = shownPortfolio?.data?.total ?? undefined;
@@ -2075,14 +2068,17 @@ export default function PasskeyDesk({
     // Nothing of a network before wallet-api named the networks it offers.
     if (mode === undefined || networkPolicy === undefined) return modeLoadingView;
     const networks = modeNetworks(mode);
-    // A new page for each mode and each set of offered networks: nothing of another mode or network stays.
-    const pageKey = `${open?.token}:${mode}:${networks.join(',')}`;
+    // A new page for each mode, each set of offered networks and each linked network: nothing of another mode or network
+    // stays, and a link that changes on the same page (`?network=`) starts the page again, so the page never shows
+    // another network than the one its link names.
+    const linked = linkedNetwork(current);
+    const pageKey = `${open?.token}:${mode}:${networks.join(',')}:${linked ?? ''}`;
     return current === 'receive' || current === 'receive-address' ? (
       <PasskeyNetworkReceive
         key={pageKey}
         mode={mode}
         networks={networks}
-        linked={linkedNetwork(current)}
+        linked={linked}
         sources={networkSources}
         scrollRef={scrollRef}
         onBuy={() => onBank('buy')}
@@ -2095,7 +2091,7 @@ export default function PasskeyDesk({
         key={pageKey}
         mode={mode}
         networks={networks}
-        linked={linkedNetwork(current)}
+        linked={linked}
         sources={networkSources}
         bitcoin={sendPanel}
         onDone={() => navigate(WALLET_PATHS.home)}
@@ -2119,8 +2115,9 @@ export default function PasskeyDesk({
       // A bank purchase pays out to the wallet's chain and a sale is paid from it: nothing before wallet-api's config said
       // whether it offers Bitcoin Onchain, and never on a hosted test chain or where it does not offer it (a link to the
       // page then says so; it opens nothing else).
-      // A payment of this session that a trade page holds or kept keeps its page (as offline): it was started on an
-      // offered chain, and its result or its resubmission must stay reachable.
+      // Before a config answer (also after a failed read), a payment of this session that a trade page holds or kept
+      // keeps its page (as offline): it was started on an offered chain, and its result or its resubmission must stay
+      // reachable. Once a config answer says that Bitcoin Onchain is not offered, the page says so, held payment or not.
       if (families === undefined && !tradeBusy && !tradeOutcomeShown) return modeLoadingView;
       if (hostedChain || (families !== undefined && !bitcoinOn)) {
         return (
@@ -2307,8 +2304,8 @@ export default function PasskeyDesk({
         onHome={onHome}
         // Mainnet's total and chart only while the wallet shows Mainnet (switch walletExpertMode): not on Testnet, and not
         // while the mode is read.
-        // The portfolio's total counts only the holdings of offered networks (offeredPortfolio); the account's own total
-        // is Bitcoin's and is gone once Bitcoin Onchain is not offered (loadAccount).
+        // The portfolio's total is wallet-api's, of the holdings of its effective networks; the account's own total is
+        // Bitcoin's and is gone once Bitcoin Onchain is not offered (loadAccount).
         total={bitcoinHome ? total : undefined}
         busy={busy || submissionPending}
         currency={currentSymbol}
@@ -2316,19 +2313,16 @@ export default function PasskeyDesk({
           bitcoinHome ? (portfolioOn ? shownPortfolio?.data?.testValue : shownChart?.data?.testValue) : undefined
         }
         syncing={bitcoinHome && portfolioOn && shownPortfolio?.data?.state === 'syncing'}
-        chartAlways={portfolioOn && !portfolioPartial}
+        chartAlways={portfolioOn}
         chart={
           !bitcoinHome ? undefined : portfolioOn ? (
-            // wallet-api's history points sum every holding: not shown where one was left out.
-            portfolioPartial ? undefined : (
-              <PasskeyPortfolioChart
-                history={shownPortfolioHistory?.data}
-                failed={shownPortfolioHistory?.failed}
-                currency={currentSymbol}
-                period={period}
-                onPeriodChange={setPeriod}
-              />
-            )
+            <PasskeyPortfolioChart
+              history={shownPortfolioHistory?.data}
+              failed={shownPortfolioHistory?.failed}
+              currency={currentSymbol}
+              period={period}
+              onPeriodChange={setPeriod}
+            />
           ) : chartShown ? (
             <PasskeyBalanceChart
               chart={shownChart?.data}

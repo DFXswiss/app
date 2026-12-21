@@ -827,6 +827,27 @@ describe('PasskeyDesk offline', () => {
     expect(screen.queryByText('Received Bitcoin')).not.toBeInTheDocument();
   });
 
+  it("neither writes nor removes the copy while the account's mode is still read", async () => {
+    // A copy of an earlier sync of this session.
+    open();
+    const first = await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display).toBeDefined());
+    const earlier = getWalletDisplay();
+    first.unmount();
+    // Expert mode on, the account's mode not answered yet: the config answers, the mode does not.
+    FeatureFlags.walletExpertMode = true;
+    resetModeState();
+    mockClient.walletSettings.mockReturnValue(new Promise(() => undefined));
+    mockKeepDisplay.mockClear();
+    mockForgetDisplay.mockClear();
+    await renderDesk();
+    await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(mockForgetDisplay).not.toHaveBeenCalled();
+    expect(mockKeepDisplay).not.toHaveBeenCalled();
+    expect(getWalletDisplay()).toEqual(earlier);
+  });
+
   it('writes into the copy only what the desk shows: no Bitcoin account or history where Bitcoin is not offered', async () => {
     mockGetConfig.mockResolvedValue({
       networks: {

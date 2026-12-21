@@ -7011,7 +7011,7 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(screen.queryByTitle('bcrt1qreceiveaddress2')).not.toBeInTheDocument();
   });
 
-  it('keeps the holdings of offered networks with their own total, without Bitcoin and its chart, where Bitcoin is not offered', async () => {
+  it("shows wallet-api's portfolio of the offered networks as it comes, and lists no row of a network it does not offer", async () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: false,
@@ -7034,16 +7034,18 @@ describe('PasskeyDesk with the portfolio', () => {
         { ...REGISTRY.assets[0], id: 'Spark:BTC', network: 'Spark', family: 'spark', sortOrder: 2 },
       ],
     });
+    // wallet-api answers only the holdings of its effective networks with their total (DFXswiss/wallet-api#233); a
+    // holding of a network it does not offer that an answer still named would get no row (assetRows).
     mockGetPortfolio.mockImplementation((currency: string) =>
       Promise.resolve({
         ...portfolioAnswer(currency),
-        total: 1500,
+        total: 300,
         assets: [
           {
             assetId: 'BitcoinRegtest:BTC',
             source: 'chain',
             balance: '1500000',
-            value: 1200,
+            value: 0,
             state: 'synced',
             testValue: true,
           },
@@ -7053,10 +7055,9 @@ describe('PasskeyDesk with the portfolio', () => {
     );
     open();
     await renderDesk();
-    // The total of the Spark holding alone; nothing of Bitcoin is read, listed or charted.
+    // wallet-api's total, as it comes; nothing of Bitcoin is read or listed.
     await waitFor(() => expect(totalButton()).toHaveTextContent(/300.*\.00.*CHF/));
-    expect(totalButton()).not.toHaveTextContent('1,500');
-    expect(screen.queryByTestId('passkey-portfolio-chart')).not.toBeInTheDocument();
+    expect(chart()).toBeInTheDocument();
     const rows = within(screen.getByRole('region', { name: 'Your assets' })).getAllByTestId('passkey-asset-row');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent('Spark');
@@ -8523,6 +8524,31 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await browse('/wallet');
       }
       expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+    });
+
+    it('starts the page again when only its link changes, and never shows another network than the linked one', async () => {
+      offer(...DEV);
+      await home(MAINNET);
+      await browse('/wallet/receive');
+      expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+      // A link to a network of the other mode on the same page: not available, nothing else opens.
+      await browse('/wallet/receive?network=waystone');
+      expect(screen.getByTestId('passkey-link-unavailable')).toHaveTextContent(
+        'Waystone is not available for this wallet right now.',
+      );
+      expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
+      // Then a link to an offered network on the same page: that network, at once.
+      await browse('/wallet/receive?network=bitcoin');
+      expect(screen.queryByTestId('passkey-link-unavailable')).toBeNull();
+      expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Bitcoin Onchain');
+      // And the same on Send: a link away from Bitcoin Onchain leaves its send panel.
+      await browse('/wallet/send');
+      expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+      await browse('/wallet/send?network=mutinynet');
+      expect(screen.getByTestId('passkey-link-unavailable')).toHaveTextContent(
+        'Bitcoin Testnet (Mutinynet) is not available for this wallet right now.',
+      );
+      expect(screen.queryByTestId('send-panel')).toBeNull();
     });
 
     it('DEV Mainnet stays as it is: its total, its three networks with their choice and the Bitcoin send panel', async () => {

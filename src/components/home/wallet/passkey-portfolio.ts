@@ -169,36 +169,6 @@ function fiatHoldingCurrency(holding: WalletPortfolioAsset): FiatHoldingCurrency
     : undefined;
 }
 
-// The registry network of a holding: the network id of its asset id (`<network id>:<symbol>`); none for a fiat balance,
-// which belongs to no network.
-export function holdingNetwork(holding: WalletPortfolioAsset): string | undefined {
-  if (fiatHoldingCurrency(holding)) return undefined;
-  const separator = holding.assetId.indexOf(':');
-  return separator > 0 ? holding.assetId.slice(0, separator) : holding.assetId;
-}
-
-// The portfolio as far as wallet-api offers the networks of its holdings (`networks` of GET /v1/wallet/config): only the
-// holdings of offered networks and the fiat balances. Where a holding left out has a value other than 0 (or one not
-// known), the total is that of the holdings kept (null while any of their values is unknown, as wallet-api's own total)
-// and `partial` is set, since wallet-api's history points sum every holding and so cannot be shown; a holding left out
-// that is worth nothing changes neither, so the answer's total stays.
-export function offeredPortfolio(
-  portfolio: WalletPortfolio,
-  offered: (network: string) => boolean,
-): { portfolio: WalletPortfolio; partial: boolean } {
-  const kept = (holding: WalletPortfolioAsset) => {
-    const network = holdingNetwork(holding);
-    return network === undefined || offered(network);
-  };
-  const assets = portfolio.assets.filter(kept);
-  if (assets.length === portfolio.assets.length) return { portfolio, partial: false };
-  const partial = portfolio.assets.some((holding) => !kept(holding) && holding.value !== 0);
-  if (!partial) return { portfolio: { ...portfolio, assets }, partial: false };
-  const known = assets.every((holding) => holding.value !== null);
-  const total = known ? assets.reduce((sum, holding) => sum + (holding.value as number), 0) : null;
-  return { portfolio: { ...portfolio, assets, total }, partial: true };
-}
-
 // The registry rows, then the fiat balances in the order of the portfolio.
 // `offered`: whether wallet-api offers the registry network of an asset (`networks` of GET /v1/wallet/config); a holding
 // on a network it does not offer has no row. Fiat balances belong to no network.
