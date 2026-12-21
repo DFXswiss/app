@@ -3349,6 +3349,7 @@ export function PasskeySendPanel({
       manualHint={network && !lightning ? bitcoinAddressHint(network) : undefined}
       notices={
         <>
+          {lightning && lightningOpen ? lightningOpen(showLightning) : null}
           {dfxUnreachable ? (
             <DangerNotice
               testId="passkey-send-dfx"
@@ -3372,7 +3373,6 @@ export function PasskeySendPanel({
       }
       tiles={
         <>
-          {lightning && lightningOpen ? lightningOpen(showLightning) : null}
           <button type="button" disabled className={`${RECEIVE_TILE} passkey-send-tile`}>
             <svg
               viewBox="0 0 24 24"

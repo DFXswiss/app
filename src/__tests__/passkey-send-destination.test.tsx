@@ -728,6 +728,10 @@ describe('send page that continues a Lightning payment', () => {
       await renderPanel({ checkDestination: jest.fn(), lightning, lightningOpen: openHint });
       await waitFor(() => expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1));
       expect(screen.queryByTestId('lightning-view')).not.toBeInTheDocument();
+      // The hint is one of the notices of the camera page, not a tile.
+      expect(
+        within(screen.getByTestId('passkey-send-scan-notice')).getByRole('button', { name: 'Unfinished payment' }),
+      ).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'Unfinished payment' }));
 
