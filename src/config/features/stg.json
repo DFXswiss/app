@@ -42,5 +42,6 @@
   "walletNewEntry": true,
   "agentWalletLogin": false,
   "walletLoginCreate": false,
-  "walletExpertMode": false
+  "walletExpertMode": false,
+  "walletReferral": false
 }

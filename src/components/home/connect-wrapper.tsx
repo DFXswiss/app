@@ -1,4 +1,4 @@
-import { lazy, type JSX } from 'react';
+import { lazy, Suspense, type JSX } from 'react';
 import { useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useAppParams } from '../../hooks/app-params.hook';
 import { useLayoutContext } from '../../contexts/layout.context';
@@ -7,6 +7,7 @@ import { isInviteDelivered } from '../../util/invite-delivery';
 import { isPendingInviteOn } from '../../util/invite-switches';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
+import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 import { WalletTrade, type WalletTradeKind } from './wallet-trade';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
@@ -35,6 +36,18 @@ export function walletTrade(
   { blockchain, onDone, onBusy }: { blockchain: string; onDone: () => void; onBusy: (busy: boolean) => void },
 ): JSX.Element {
   return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} />;
+}
+
+// The referral link and invitations of the passkey wallet's own page /wallet/referral, handed to the wallet from here
+// for the same reason: they are data of the DFX account on the DFX API.
+const WalletReferral = lazy(() => import('./wallet-referral'));
+
+export function walletReferral(): JSX.Element {
+  return (
+    <Suspense fallback={<WalletReferralSkeleton />}>
+      <WalletReferral />
+    </Suspense>
+  );
 }
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
@@ -110,7 +123,14 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
     case WalletType.PASSKEY:
       if (isEmbedded) return <PasskeyFrameNote invite={invite} />;
       return (
-        <ConnectPasskey {...props} scrollRef={scrollRef} invitation={invitation} invite={invite} trade={walletTrade} />
+        <ConnectPasskey
+          {...props}
+          scrollRef={scrollRef}
+          invitation={invitation}
+          invite={invite}
+          trade={walletTrade}
+          referral={walletReferral}
+        />
       );
   }
 }
