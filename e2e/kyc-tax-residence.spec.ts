@@ -19,7 +19,7 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * residences without a further row; the KYC overview with the step in its list; the staff tab of a staff account
  * without a verified name and of one whose name cannot be loaded, of a save whose KYC log fails and of a step moved to
  * another account; twenty controlling persons; and the staff tab with a rejection without a reason (Save disabled) and of
- * a failed step whose stored comment holds a reason code (shown as its label). The staff tabs show
+ * a failed step whose stored comment holds a reason code (shown as its label in a row of its own). The staff tabs show
  * the whole panel down to Save. The spec answers the API itself and only brings each screen into its state; what a
  * submission does is the real test's job in e2e-stack/.
  */
@@ -752,29 +752,51 @@ test.describe('KYC step TaxResidence', () => {
     });
   }
 
-  // Saves that fail after the clerk pressed Save, each with the API's exact answer, shown above the account like case 21:
-  // the KYC log entry refused after the step update succeeded (the step is decided, the log of its checks is not
-  // written), and the step moved to another account by a merge while the clerk had it open.
-  for (const [index, name, options, message] of [
-    [37, 'log-error', { logError: LOAD_FAILURE }, 'Internal server error'],
-    [38, 'step-moved', { saveError: SAVE_MOVED }, SAVE_MOVED.message],
-  ] as const) {
-    test(`staff review tab with a save that fails: ${name}`, async ({ page }) => {
-      await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.saveError });
-      await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch', options);
-      await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
-
-      await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
-      await decisionSelect(page).selectOption('Akzeptiert');
-      await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
-      await page.getByRole('button', { name: 'Speichern', exact: true }).click();
-
-      await expect(page.getByText(message, { exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
-      await expectWholeStaffPanel(page);
-      await expect(page).toHaveScreenshot(`kyc-tax-residence-${index}-staff-save-${name}.png`, { fullPage: true });
+  // The KYC log entry refused after the step update succeeded: the decision is saved, so the screen reloads the step,
+  // which the API answers as decided (Completed), and shows the error with the decided step and no second decision.
+  test('staff review tab with a save that fails: log-error', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.saveError });
+    await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch', {
+      logError: LOAD_FAILURE,
     });
-  }
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+    await decisionSelect(page).selectOption('Akzeptiert');
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+
+    await expect(
+      page.getByText('The decision was saved, but the KYC log entry failed: Internal server error', { exact: true }),
+    ).toBeVisible();
+    const decidedHint = page.getByText('Steps im Status Manual Review können akzeptiert oder abgelehnt werden.', {
+      exact: true,
+    });
+    await expect(decidedHint).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toHaveCount(0);
+    await expect(decidedHint).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-37-staff-save-log-error.png', { fullPage: true });
+  });
+
+  // The step moved to another account by a merge while the clerk had it open: the API refuses the step update, nothing
+  // is saved, and the screen shows the API's answer above the account like case 21 and keeps the decision.
+  test('staff review tab with a save that fails: step-moved', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.saveError });
+    await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch', {
+      saveError: SAVE_MOVED,
+    });
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+    await decisionSelect(page).selectOption('Akzeptiert');
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+
+    await expect(page.getByText(SAVE_MOVED.message, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+    await expectWholeStaffPanel(page);
+    await expect(page).toHaveScreenshot('kyc-tax-residence-38-staff-save-step-moved.png', { fullPage: true });
+  });
 
   // twenty controlling persons (MaxControllingPersons): the form offers no further person. A full-page screenshot of
   // this screen ends at the viewport, so the case scrolls to Next, as case 16 does, and shows person 20 above it.
@@ -816,8 +838,9 @@ test.describe('KYC step TaxResidence', () => {
   });
 
   // What the tab shows after a rejection: the API answers the step as Failed, its stored comment the code of the review
-  // job with the reason code of the fail added (KycStep.addComment); the tab shows each reason code as its label and
-  // every other part as it is, and offers no decision outside ManualReview.
+  // job with the reason code of the fail added (KycStep.addComment); the tab shows the review job's code under "Gründe
+  // der manuellen Prüfung" and the reason code as its label under "Ablehnungsgründe", and offers no decision outside
+  // ManualReview.
   test('staff review tab of a failed step', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.decided });
     await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch;TinNotPlausible', {
@@ -826,7 +849,10 @@ test.describe('KYC step TaxResidence', () => {
     await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
 
     await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText('TaxResidenceCountryMismatch;TIN nicht plausibel', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('row', { name: 'Gründe der manuellen Prüfung TaxResidenceCountryMismatch' }),
+    ).toBeVisible();
+    await expect(page.getByRole('row', { name: 'Ablehnungsgründe TIN nicht plausibel' })).toBeVisible();
     const decidedHint = page.getByText('Steps im Status Manual Review können akzeptiert oder abgelehnt werden.', {
       exact: true,
     });
@@ -1273,9 +1299,13 @@ async function installComplianceApi(
     }
     if (method === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
     if (method === 'PUT' && path === '/v1/kyc/admin/step/900001') {
-      return options.saveError
-        ? fulfillJson(route, options.saveError, options.saveError.statusCode)
-        : fulfillJson(route, null);
+      if (options.saveError) return fulfillJson(route, options.saveError, options.saveError.statusCode);
+      // an accepted save: the next load answers the step as the API stores it, with the status and the comment added
+      const body = (request.postDataJSON() ?? {}) as { status?: string; comment?: string };
+      const [step] = fixture.kycSteps;
+      if (body.status) step.status = body.status;
+      if (body.comment) step.comment = [step.comment, body.comment].filter(Boolean).join(';');
+      return fulfillJson(route, null);
     }
     if (method === 'POST' && path === '/v1/log/clientError') return fulfillJson(route, {});
 

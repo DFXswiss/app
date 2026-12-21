@@ -241,12 +241,17 @@ export default function ComplianceReviewScreen(): JSX.Element {
   ): Promise<void> {
     setIsSaving(true);
     setError(undefined);
+    // What failed after the step update succeeded: the decision is saved then, so the screen reloads the step and the
+    // panel shows it decided instead of offering a second decision (which the API would accept and, for a rejection,
+    // mail the customer again).
+    let failedAfterSave: string | undefined;
     try {
       await updateKycStep(stepId, { status, comment, result });
 
       const results: KycLogResult[] = [{ table: 'kycStep', column: 'status', value: status }];
 
       // The tab can also show on a non-organization account that has the step; never write a company AML type there
+      failedAfterSave = 'the AML account type could not be set and no KYC log entry was written';
       if (effectiveTab === 'operationalActivity' && userDataId && account.userData.accountType === 'Organization') {
         const step = findLatestStep(account.kycSteps, 'OperationalActivity');
         const amlAccountType = deriveAmlAccountType(step);
@@ -256,15 +261,26 @@ export default function ComplianceReviewScreen(): JSX.Element {
         }
       }
 
+      failedAfterSave = 'the KYC log entry failed';
       if (userDataId) {
         // a review the step cannot store (readOnlyResult) is recorded here, after the step update succeeded
         const logComment = review ? formatReviewLogRecord(review) : undefined;
         await createKycLog(+userDataId, buildKycLogMessage({ description, clerk, results, comment: logComment }));
       }
 
+      failedAfterSave = undefined;
       await loadData();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error saving');
+      const message = e instanceof Error ? e.message : 'Error saving';
+      if (!failedAfterSave) {
+        setError(message);
+        return;
+      }
+
+      // loadData clears the error and sets its own when the reload fails; the warning is set after it
+      const warning = `The decision was saved, but ${failedAfterSave}: ${message}`;
+      await loadData();
+      setError((reloadError) => (reloadError ? `${warning}. Data refresh failed: ${reloadError}` : warning));
     } finally {
       setIsSaving(false);
     }

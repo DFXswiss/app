@@ -985,8 +985,62 @@ describe('save handlers', () => {
     mockTabParam = 'nationalityData';
     await renderLoaded();
     mockUpdateKycStep.mockRejectedValueOnce(reason);
+    const loads = mockGetUserData.mock.calls.length;
     await invoke(() => mockReviewProps?.onSave(7, 'Failed', 'Clerk', 'Review') ?? Promise.resolve());
     expectError(message);
+    // nothing was saved: no log, no reload, the panel keeps the clerk's decision
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
+  });
+
+  // The decision is saved once the step update succeeded: a failure after it reloads the step, so the panel shows it
+  // decided and offers no second decision, and the error says what is missing.
+  it('reloads the decided step and names the missing log entry when the KYC log fails after the step update', async () => {
+    mockTabParam = 'nationalityData';
+    await renderLoaded(mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] }));
+    const loads = mockGetUserData.mock.calls.length;
+    mockCreateKycLog.mockRejectedValueOnce(new Error('Internal server error'));
+    mockGetUserData.mockResolvedValueOnce(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
+
+    await invoke(() => mockReviewProps?.onSave(7, 'Failed', 'Clerk', 'Review') ?? Promise.resolve());
+
+    expect(mockUpdateKycStep).toHaveBeenCalledTimes(1);
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
+    expect(mockCreateKycLog.mock.invocationCallOrder[0]).toBeLessThan(mockGetUserData.mock.invocationCallOrder[loads]);
+    expectError('The decision was saved, but the KYC log entry failed: Internal server error');
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(mockReviewProps?.isSaving).toBe(false);
+  });
+
+  it('names the failed reload next to the missing log entry', async () => {
+    mockTabParam = 'nationalityData';
+    await renderLoaded(mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] }));
+    mockCreateKycLog.mockRejectedValueOnce('log refused');
+    mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
+
+    await invoke(() => mockReviewProps?.onSave(7, 'Completed', 'Clerk', 'Review') ?? Promise.resolve());
+
+    expectError('The decision was saved, but the KYC log entry failed: Error saving. Data refresh failed: load failed');
+  });
+
+  it('reloads the decided step when the AML account type fails after the step update', async () => {
+    mockTabParam = 'operationalActivity';
+    await renderLoaded(
+      mockData({
+        accountType: 'Organization',
+        kycSteps: [mockStep('OperationalActivity', 'ManualReview', 7, '{"isOperational":true}')],
+      }),
+    );
+    const loads = mockGetUserData.mock.calls.length;
+    mockUpdateUserData.mockRejectedValueOnce(new Error('userData refused'));
+
+    await invoke(() => mockReviewProps?.onSave(7, 'Completed', 'Clerk', 'Operational') ?? Promise.resolve());
+
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
+    expectError(
+      'The decision was saved, but the AML account type could not be set and no KYC log entry was written: userData refused',
+    );
   });
 });
 
@@ -1027,7 +1081,7 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
     );
   });
 
-  it('shows the reason codes of a failed step with their labels', async () => {
+  it('shows the reasons of the review and the reason codes of a failed step with their labels apart', async () => {
     mockTabParam = 'taxResidence';
     await renderLoaded(
       mockData({
@@ -1035,7 +1089,8 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
       }),
     );
 
-    expect(screen.getByText('NoTinDeclared;TIN nicht plausibel')).toBeInTheDocument();
+    expect(screen.getByText('Gründe der manuellen Prüfung').nextElementSibling).toHaveTextContent(/^NoTinDeclared$/);
+    expect(screen.getByText('Ablehnungsgründe').nextElementSibling).toHaveTextContent(/^TIN nicht plausibel$/);
   });
 
   // the API takes only the status and a comment for this step and refuses a result (400); the checks of the review go
