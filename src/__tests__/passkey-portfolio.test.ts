@@ -10,6 +10,8 @@ import type {
 import {
   FEATURE_DISABLED,
   assetRows,
+  holdingNetwork,
+  offeredPortfolio,
   clearPortfolioCache,
   formatAssetBalance,
   formatFiatHolding,
@@ -121,6 +123,57 @@ describe('passkey portfolio', () => {
     expect(rows[0].network?.name).toBe('Bitcoin');
     expect(rows[0].holding.balance).toBe('150000');
     expect(rows[1].network).toBeUndefined();
+  });
+
+  describe('offeredPortfolio', () => {
+    const holding = (assetId: string, value: number | null, source = 'chain') => ({
+      assetId,
+      source,
+      balance: value === null ? null : '1',
+      value,
+      state: 'synced',
+      testValue: false,
+    });
+    const answer = (...assets: ReturnType<typeof holding>[]) =>
+      ({ ...portfolio, total: 999, assets }) as unknown as Parameters<typeof offeredPortfolio>[0];
+    const noBitcoin = (network: string) => network !== 'Bitcoin';
+
+    it('names the network of a holding by its asset id, none for a fiat balance', () => {
+      expect(holdingNetwork(holding('Spark:BTC', 1) as never)).toBe('Spark');
+      expect(holdingNetwork(holding('Bitcoin', 1) as never)).toBe('Bitcoin');
+      expect(holdingNetwork(holding('fiat:EUR', 1, 'fiat') as never)).toBeUndefined();
+    });
+
+    it('keeps the answer where every holding is on an offered network', () => {
+      const all = answer(holding('Bitcoin:BTC', 10), holding('Spark:BTC', 5));
+      expect(offeredPortfolio(all, () => true)).toEqual({ portfolio: all, partial: false });
+    });
+
+    it('keeps the offered holdings and the fiat balances with their own total, and marks it partial', () => {
+      const result = offeredPortfolio(
+        answer(holding('Bitcoin:BTC', 10), holding('Spark:BTC', 5), holding('fiat:CHF', 2, 'fiat')),
+        noBitcoin,
+      );
+      expect(result.partial).toBe(true);
+      expect(result.portfolio.total).toBe(7);
+      expect(result.portfolio.assets.map((item) => item.assetId)).toEqual(['Spark:BTC', 'fiat:CHF']);
+    });
+
+    it('knows no total while a kept value is unknown, and counts an unknown value left out as partial', () => {
+      expect(offeredPortfolio(answer(holding('Bitcoin:BTC', 10), holding('Spark:BTC', null)), noBitcoin)).toEqual(
+        expect.objectContaining({ partial: true, portfolio: expect.objectContaining({ total: null }) }),
+      );
+      expect(offeredPortfolio(answer(holding('Bitcoin:BTC', null), holding('Spark:BTC', 5)), noBitcoin).partial).toBe(
+        true,
+      );
+    });
+
+    it('keeps the total and the chart where what is left out is worth nothing', () => {
+      const result = offeredPortfolio(answer(holding('Bitcoin:BTC', 0), holding('Spark:BTC', 5)), noBitcoin);
+      expect(result.partial).toBe(false);
+      expect(result.portfolio.total).toBe(999);
+      expect(result.portfolio.assets.map((item) => item.assetId)).toEqual(['Spark:BTC']);
+    });
   });
 
   it('lists no holding of a registry network wallet-api does not offer', () => {

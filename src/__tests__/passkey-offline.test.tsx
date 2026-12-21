@@ -12,6 +12,7 @@ const mockGetAssets = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
 const mockKeepDisplay = jest.fn();
+const mockForgetDisplay = jest.fn();
 let mockOwnSession = false;
 // The history calls of wallet-api's merged history (walletBusinessHistory); absent, the desk shows the Bitcoin history.
 let mockBusiness: Record<string, jest.Mock> | undefined;
@@ -99,6 +100,10 @@ jest.mock('../components/home/wallet/passkey-opening', () => ({
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-reload'),
   keepWalletDisplay: (...args: unknown[]) => mockKeepDisplay(...args),
+  forgetWalletDisplay: (...args: unknown[]) => {
+    mockForgetDisplay(...args);
+    return jest.requireActual('../components/home/wallet/passkey-reload').forgetWalletDisplay(...args);
+  },
 }));
 
 import { ApiException, DfxHttpClient } from '@dfx.swiss/core';
@@ -768,8 +773,9 @@ describe('PasskeyDesk offline', () => {
     open();
     await renderDesk();
     await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
-    // The desk keeps its copy of Mainnet as before; it is only never shown on Testnet.
-    await waitFor(() => expect(getWalletDisplay()?.display).toBeDefined());
+    // The copy holds Mainnet's state: while the wallet shows Testnet the sync keeps none (forgetWalletDisplay).
+    await waitFor(() => expect(mockForgetDisplay).toHaveBeenCalled());
+    expect(getWalletDisplay()).toBeUndefined();
     setOnline(false);
     await act(async () => undefined);
     expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
@@ -782,6 +788,66 @@ describe('PasskeyDesk offline', () => {
     expect(rows[0]).toHaveAttribute('data-state', 'unavailable');
     expect(rows[1]).toHaveAttribute('data-state', 'unavailable');
     expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+  });
+
+  it('keeps no Mainnet copy once wallet-api offers Waystone alone, also for an account that stored Mainnet', async () => {
+    FeatureFlags.walletExpertMode = true;
+    resetModeState();
+    mockClient.walletSettings.mockResolvedValue({ currency: 'CHF', expertMode: false, networkMode: 'mainnet' });
+    // A sync while Bitcoin is offered keeps the copy of Mainnet.
+    open();
+    const first = await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display).toBeDefined());
+    first.unmount();
+    // wallet-api now offers Waystone alone: the next sync shows Testnet and the earlier copy goes, also from the device.
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: false,
+        BitcoinMutinynet: false,
+        BitcoinTestnet4: false,
+        BitcoinRegtest: false,
+        Spark: false,
+        Lightning: false,
+        Ethereum: false,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
+    mockKeepDisplay.mockClear();
+    mockForgetDisplay.mockClear();
+    await renderDesk();
+    await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
+    await waitFor(() => expect(mockForgetDisplay).toHaveBeenCalled());
+    expect(getWalletDisplay()).toBeUndefined();
+    expect(mockKeepDisplay).not.toHaveBeenCalled();
+    // Offline afterwards: no earlier Mainnet copy shows.
+    setOnline(false);
+    await act(async () => undefined);
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    expect(screen.queryByText('Received Bitcoin')).not.toBeInTheDocument();
+  });
+
+  it('writes into the copy only what the desk shows: no Bitcoin account or history where Bitcoin is not offered', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: false,
+        BitcoinMutinynet: false,
+        BitcoinTestnet4: false,
+        BitcoinRegtest: false,
+        Spark: true,
+        Lightning: true,
+        Ethereum: false,
+        Waystone: false,
+      },
+      families: { bitcoin: true, evm: false, spark: true },
+    });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display).toBeDefined());
+    const display = getWalletDisplay()?.display;
+    expect(display?.bitcoin).toBeUndefined();
+    expect(display?.history).toBeUndefined();
+    expect(display?.total).toBeUndefined();
   });
 
   it('shows the offline view when wallet-api cannot be reached, and Try again loads again', async () => {
@@ -1352,12 +1418,14 @@ describe('PasskeyDesk offline', () => {
     mockOwnSession = true;
     mockGetConfig.mockRejectedValue(new Error('Failed to fetch'));
     const session = open();
+    // A sell payment of this session kept from before: its page stays reachable although the config read failed; a
+    // new trade page would not open without a config that offers its chain.
+    keepSellPayment(session, { failure: 'submit-unknown' });
     await renderDesk('/wallet/sell');
     await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
     await act(async () => undefined);
     const loads = mockGetConfig.mock.calls.length;
     await click('Start payment');
-    keepSellPayment(session, { failure: 'submit-unknown' });
     await click('End payment');
     await navigateTo('/wallet/send');
     expect(mockGetConfig.mock.calls.length).toBe(loads);

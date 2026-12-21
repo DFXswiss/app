@@ -7011,6 +7011,60 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(screen.queryByTitle('bcrt1qreceiveaddress2')).not.toBeInTheDocument();
   });
 
+  it('keeps the holdings of offered networks with their own total, without Bitcoin and its chart, where Bitcoin is not offered', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: false,
+        BitcoinMutinynet: false,
+        BitcoinTestnet4: false,
+        BitcoinRegtest: false,
+        Spark: true,
+        Lightning: true,
+        Ethereum: false,
+        Waystone: false,
+      },
+      families: { bitcoin: true, evm: false, spark: true },
+      features: PORTFOLIO_ON,
+    });
+    mockGetAssets.mockResolvedValue({
+      ...REGISTRY,
+      networks: [...REGISTRY.networks, { id: 'Spark', name: 'Spark', family: 'spark', testnet: false }],
+      assets: [
+        ...REGISTRY.assets,
+        { ...REGISTRY.assets[0], id: 'Spark:BTC', network: 'Spark', family: 'spark', sortOrder: 2 },
+      ],
+    });
+    mockGetPortfolio.mockImplementation((currency: string) =>
+      Promise.resolve({
+        ...portfolioAnswer(currency),
+        total: 1500,
+        assets: [
+          {
+            assetId: 'BitcoinRegtest:BTC',
+            source: 'chain',
+            balance: '1500000',
+            value: 1200,
+            state: 'synced',
+            testValue: true,
+          },
+          { assetId: 'Spark:BTC', source: 'chain', balance: '300000', value: 300, state: 'synced', testValue: true },
+        ],
+      }),
+    );
+    open();
+    await renderDesk();
+    // The total of the Spark holding alone; nothing of Bitcoin is read, listed or charted.
+    await waitFor(() => expect(totalButton()).toHaveTextContent(/300.*\.00.*CHF/));
+    expect(totalButton()).not.toHaveTextContent('1,500');
+    expect(screen.queryByTestId('passkey-portfolio-chart')).not.toBeInTheDocument();
+    const rows = within(screen.getByRole('region', { name: 'Your assets' })).getAllByTestId('passkey-asset-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('Spark');
+    expect(rows[0]).toHaveTextContent('CHF 300.00');
+    expect(screen.queryByText('Bitcoin Regtest')).not.toBeInTheDocument();
+    expect(mockGetAccount).not.toHaveBeenCalled();
+  });
+
   it('keeps the shown asset list when the registry read of a live event fails', async () => {
     open();
     await renderDesk();
@@ -8630,6 +8684,37 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { families: string[] };
       expect(props.families).toEqual(['evm']);
       expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Bitcoin and the EVM address', ['Bitcoin', 'Ethereum'], ['evm', 'bitcoin']],
+      ['Spark and the EVM address', ['Spark', 'Ethereum'], ['evm', 'spark']],
+    ])(
+      'with the switch walletExpertMode off: %s keep the receive panel, so the EVM address stays reachable',
+      async (_name, ids, families) => {
+        FeatureFlags.walletExpertMode = false;
+        offer(...ids);
+        await home(OFF);
+        await click('Receive');
+        expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
+        expect(screen.queryByTestId('passkey-no-network')).toBeNull();
+        const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { families: string[] };
+        expect(props.families).toEqual(families);
+      },
+    );
+
+    it.each([
+      ['before the config answered', () => mockGetConfig.mockReturnValue(new Promise(() => undefined))],
+      ['when the config read failed', () => mockGetConfig.mockRejectedValue(new Error('server error'))],
+    ])('opens no bank page %s: the chain it pays to is not known as offered', async (_name, arrange) => {
+      offer(...DEV);
+      arrange();
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/buy');
+      await act(async () => undefined);
+      expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
+      expect(mockTradeCalls).not.toHaveBeenCalled();
     });
 
     it('Bitcoin switched off on a reload: its total, account and history are gone, bank pages and links open nothing', async () => {
