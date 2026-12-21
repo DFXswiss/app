@@ -2746,7 +2746,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   switch `hardwareKeyAdminApproval` off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no
   registration there waits for an approval;
   every planted key carries an approval as its starting state. Describe 'approval by an admin' covers the switch, on
-  `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9436
+  `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9438
   (`HARDWARE_KEY_STAFF_WALLETS` in `specs/fixtures/test-data.ts`, one per account of a case). `useApprovalApi`
   (`specs/fixtures/hardware-key-approval.ts`) sends the page's API requests (`http://localhost:3000`, except
   `/v1/wallet`) there instead of front-api. A green run therefore does not prove the approval routes (the status with
@@ -2816,6 +2816,20 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     returns to the wait; after another admin approved the key, the next re-check by itself shows the touch screen with
     the hint, still without a further request to the helper, and the touch signs in (one login row, the role token
     names the key);
+  - the same wait of an outdated helper after the browser registration (wallet 9437), the helper quit (mode `down`),
+    and the status read of "Check again" aborted (`route.abort('connectionreset')`): the probe found no helper, so the
+    connection problem shows without the hint to set the helper up again (the probe's answer counts although the status
+    read failed); it looks again by itself and returns to the wait; after another admin approved the key the next
+    re-check by itself shows the touch screen without the hint, and the touch signs in (one login row, no helper
+    signature, the role token names the key);
+  - an approved PIV key of the account (not plugged in) and the account's own `Pending` PIV key in the outdated helper
+    (`refuse-enrollment`, wallet 9438; status `nextStep: Login`, `paths: ['Piv']`): the signed sign-in is refused with
+    `HardwareKeyPending`, the helper refuses the registration namespace, and the WebAuthn login options of that step
+    are aborted on the way: the connection problem with the hint; across two re-check intervals (32 seconds) the page
+    asks nothing by itself (no status read, no helper probe, no challenge, no login options); "Try again" runs the step
+    once (one status read, login challenge, verification, registration challenge and login options, one more login
+    signature and refused registration namespace), and the answered login options lead to the registration screen in
+    the browser with the hint; the `Pending` key stays `Pending`, no login row;
   - the wait on the helper path (wallet 9435) whose re-check's status read is held on the way (`page.route` without an
     answer) while the browser's clock moves past the end of the sign-in token (`page.clock.fastForward`): "Please sign
     in again"; the held read, released then (`route.fetch()` to `api-approval`), moves nothing (no wait again, no

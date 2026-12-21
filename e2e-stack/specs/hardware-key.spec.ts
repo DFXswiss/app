@@ -71,7 +71,10 @@
  * signs in once another admin approved it, a YubiKey added in the browser is stored without a token, waits and signs in
  * with a touch after the approval (also with an outdated helper, whose wait looks again without the helper and shows
  * the touch by itself after the approval, also when status reads of that wait get no answer: by itself the wait stays,
- * on "Check again" the connection problem looks again without the helper), a status read of the wait and, on
+ * on "Check again" the connection problem looks again without the helper; "Check again" after the helper was quit whose
+ * status read gets no answer shows the connection problem and, after the approval, the touch without the hint; an
+ * outdated helper's step whose login options get no answer shows the connection problem with the hint and asks nothing
+ * by itself until "Try again"), a status read of the wait and, on
  * /hardware-key/add, the status read after a helper registration that answer only after the sign-in ran out leave
  * "Please sign in again", the first YubiKey added through the helper waits without a login, /hardware-key/add
  * says that the new YubiKey waits (through the helper, and in the browser, which answers without a token) and says
@@ -2540,6 +2543,175 @@ test.describe('Staff hardware-key login', () => {
       expect(tokenClaims((await authToken(page)) as string)).toEqual(
         expect.objectContaining({ role: 'Compliance', hardwareKey: stored.id }),
       );
+    });
+
+    // as for 9433, the helper is quit during the wait of an outdated helper's step, but the status read of "Check again"
+    // gets no answer (aborted on the way): the probe found no helper, so the connection problem names no outdated helper
+    // even though the status read failed; once another admin approved the key, the touch of the browser names none either
+    test('with the switch on and an outdated helper, "Check again" without the helper whose status read gets no answer shows the connection problem without the hint; the touch after the approval shows none and signs in', async ({
+      page,
+    }) => {
+      // the connection problem's re-check (15 seconds), the approval of the other admin (up to 60 seconds) and the
+      // re-check after it
+      test.setTimeout(180000);
+      const staff = await staffWithOutdatedHelper(page, 9437, 'refuse-enrollment');
+      await useApprovalApi(page);
+      const helperRequests: string[] = [];
+      page.on('request', (r) => {
+        const url = new URL(r.url());
+        if (url.host === '127.0.0.1:48217') helperRequests.push(`${r.method()} ${url.pathname}`);
+      });
+      // while abortNext is set, the next status read of the page is aborted on the way and never reaches the API
+      let abortNext = false;
+      let aborted = 0;
+      await page.route('**/v1/auth/hardwareKey/status', async (route) => {
+        if (!abortNext || route.request().method() !== 'GET') return route.fallback();
+        abortNext = false;
+        aborted += 1;
+        await route.abort('connectionreset');
+      });
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+      const registration = page.waitForResponse((r) =>
+        new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
+      );
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+      const answer = await registration;
+      expect(answer.ok()).toBe(true);
+      expect(((await answer.json()) as { accessToken?: string }).accessToken).toBeUndefined();
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
+      const stored = await webAuthnKeyOf(staff.account, staff.webAuthn.key);
+      if (!stored) throw new Error('the registration stored no key');
+      expect((await approvalOf(stored.id))?.approvedAt).toBeNull();
+
+      // the helper is quit; "Check again" asks for it (no answer) and its status read is aborted: the connection problem,
+      // without the hint to set the helper up again
+      staff.helper.mode = 'down';
+      const helperMark = helperRequests.length;
+      abortNext = true;
+      await page.getByRole('button', { name: 'Check again' }).click();
+      await expect(page.getByRole('heading', { name: 'Connection problem' })).toBeVisible({ timeout: 15000 });
+      expect(aborted).toBe(1);
+      expect(helperRequests.length).toBeGreaterThan(helperMark);
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
+
+      // the connection problem looks again by itself, and the status still names the wait
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 25000 });
+      expect(aborted).toBe(1);
+      expect(staff.signed).toEqual([]);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+
+      // another admin approves the key; the next re-check by itself shows the touch of the browser without the hint
+      await approveAsOtherAdmin(stored.id);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 35000 });
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
+      expect(staff.webAuthn.asserted).toEqual([]);
+
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      await expectComplianceDashboard(page);
+      expect(staff.webAuthn.asserted).toEqual([staff.webAuthn.key.id]);
+      await expect.poll(() => loginCount(stored.id)).toBe(1);
+      expect(await accountLoginCount(staff.account)).toBe(1);
+      expect(staff.signed).toEqual([]);
+      expect(staff.refused).toEqual(['enrollment@api.dfx.swiss']);
+      expect(tokenClaims((await authToken(page)) as string)).toEqual(
+        expect.objectContaining({ role: 'Compliance', hardwareKey: stored.id }),
+      );
+    });
+
+    // an approved PIV key of the account (not plugged in) and the account's own Pending PIV key in an outdated helper
+    // (it lists both namespaces and refuses the registration namespace): the helper's sign-in is refused as Pending, its
+    // registration is refused by the helper, and this step takes the WebAuthn path, whose login options get no answer
+    // (aborted on the way). The connection problem names the outdated helper and waits for "Try again": across two
+    // re-check intervals nothing is asked by itself (no status read, no helper probe, no challenge); "Try again" runs the
+    // step once more and, with the login options answered, reaches the registration in the browser with the hint
+    test('with the switch on, an outdated helper whose step loses the login options shows the connection problem with the hint and asks nothing by itself until "Try again"', async ({
+      page,
+    }) => {
+      // two re-check intervals of 15 seconds
+      test.setTimeout(120000);
+      const staff = await loginStaff(9438);
+      await plantHardwareKey(staff.account, createFakeHardwareKey(), 'Active');
+      const pending = createFakeHardwareKey();
+      const pendingId = await plantHardwareKey(staff.account, pending, 'Pending');
+      const refused: string[] = [];
+      const signed = await serveFakeHelper(page, { key: pending, mode: 'refuse-enrollment' }, refused);
+      const webAuthn = await serveFakeWebAuthn(page, new FakeYubiKey());
+      await useApprovalApi(page);
+      await ensurePasskeyPage();
+      // the approved PIV key counts: the status names the login on the helper path
+      expect(await approvalStatus(staff.jwt)).toEqual(
+        expect.objectContaining({ approvalRequired: true, nextStep: 'Login', paths: ['Piv'] }),
+      );
+      const helperRequests: string[] = [];
+      const apiRequests: string[] = [];
+      page.on('request', (r) => {
+        const url = new URL(r.url());
+        if (url.host === '127.0.0.1:48217') helperRequests.push(`${r.method()} ${url.pathname}`);
+        else if (url.pathname.includes('/auth/hardwareKey') && r.method() !== 'OPTIONS')
+          apiRequests.push(`${r.method()} ${url.pathname}`);
+      });
+      // the first request for the WebAuthn login options is aborted on the way and never reaches the API
+      let optionsAborted = 0;
+      await page.route('**/v1/auth/hardwareKey/webAuthn/challenge', async (route) => {
+        if (optionsAborted > 0 || route.request().method() !== 'POST') return route.fallback();
+        optionsAborted += 1;
+        await route.abort('connectionreset');
+      });
+      const verification = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey/verify') && r.request().method() === 'POST',
+      );
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+
+      // the signed sign-in of the Pending key is refused as Pending; its registration is refused by the helper
+      const refusal = await verification;
+      expect(refusal.ok()).toBe(false);
+      expect(((await refusal.json()) as { code?: string }).code).toBe('HardwareKeyPending');
+      await expect(page.getByRole('heading', { name: 'Connection problem' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+      expect(optionsAborted).toBe(1);
+      expect(signed).toEqual(['login@api.dfx.swiss']);
+      expect(refused).toEqual(['enrollment@api.dfx.swiss']);
+      const count = (requests: string[], request: string) => requests.filter((r) => r === request).length;
+      expect(count(apiRequests, 'POST /v1/auth/hardwareKey/challenge')).toBe(1);
+      expect(count(apiRequests, 'POST /v1/auth/hardwareKey/verify')).toBe(1);
+      expect(count(apiRequests, 'POST /v1/auth/hardwareKey/enrollment/challenge')).toBe(1);
+      expect(count(apiRequests, 'POST /v1/auth/hardwareKey/webAuthn/challenge')).toBe(1);
+      const helperMark = helperRequests.length;
+      const apiMark = apiRequests.length;
+
+      // two re-check intervals pass: the page asks nothing by itself
+      await page.waitForTimeout(32000);
+      await expect(page.getByRole('heading', { name: 'Connection problem' })).toBeVisible();
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+      expect(helperRequests.slice(helperMark)).toEqual([]);
+      expect(apiRequests.slice(apiMark)).toEqual([]);
+      expect(signed).toEqual(['login@api.dfx.swiss']);
+      expect(refused).toEqual(['enrollment@api.dfx.swiss']);
+      expect(optionsAborted).toBe(1);
+
+      // "Try again" runs the step once more; the login options answer now (no WebAuthn credential of the account): the
+      // registration in the browser, still with the hint
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+      const sinceTry = apiRequests.slice(apiMark);
+      expect(count(sinceTry, 'GET /v1/auth/hardwareKey/status')).toBe(1);
+      expect(count(sinceTry, 'POST /v1/auth/hardwareKey/challenge')).toBe(1);
+      expect(count(sinceTry, 'POST /v1/auth/hardwareKey/verify')).toBe(1);
+      expect(count(sinceTry, 'POST /v1/auth/hardwareKey/enrollment/challenge')).toBe(1);
+      expect(count(sinceTry, 'POST /v1/auth/hardwareKey/webAuthn/challenge')).toBe(1);
+      expect(signed).toEqual(['login@api.dfx.swiss', 'login@api.dfx.swiss']);
+      expect(refused).toEqual(['enrollment@api.dfx.swiss', 'enrollment@api.dfx.swiss']);
+      expect(optionsAborted).toBe(1);
+      expect(webAuthn.created).toEqual([]);
+      expect(await keyStatus(pendingId)).toBe('Pending');
+      expect(await accountLoginCount(staff.account)).toBe(0);
     });
 
     test('with the switch on, the first YubiKey added through the helper waits for the approval without a login', async ({

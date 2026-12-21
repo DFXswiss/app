@@ -114,7 +114,7 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   29: 'Support',
   30: 'RealUnit',
   31: 'Marketing',
-  // 9400 to 9436: the approval by an admin (describe 'approval by an admin'): the waiting key of another account that an
+  // 9400 to 9438: the approval by an admin (describe 'approval by an admin'): the waiting key of another account that an
   // admin approves on the admin page (9400, admin 9401), an admin's own key (9402), the wait on the helper path (9403)
   // and after a WebAuthn registration (9405), both approved by the admin 9404, the wait after a helper registration
   // (9406), a key without approval while the switch is off (9407), /hardware-key/add through the helper (9408) and in
@@ -136,7 +136,9 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   // that wait after the helper was quit and "Check again" was pressed, whose touch names no outdated helper (9433), that
   // wait whose status reads get no answer, by itself and on "Check again" (9434), the wait on the helper path whose
   // held status read answers after the sign-in ran out (9435), and /hardware-key/add through the helper whose held
-  // status read answers after the sign-in ran out (9436)
+  // status read answers after the sign-in ran out (9436), the wait of an outdated helper's browser registration after
+  // the helper was quit, whose "Check again" status read gets no answer (9437), and an approved PIV key next to the own
+  // Pending PIV key in an outdated helper, whose step loses the login options (9438)
   9400: 'Compliance',
   9401: 'Admin',
   9402: 'Admin',
@@ -174,6 +176,8 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   9434: 'Compliance',
   9435: 'Compliance',
   9436: 'Compliance',
+  9437: 'Compliance',
+  9438: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;
