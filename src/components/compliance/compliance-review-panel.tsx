@@ -4,7 +4,7 @@ import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { extractLegalEntity, statusBadge, todayAsString } from 'src/util/compliance-helpers';
 import { ReviewLogCheck, ReviewLogRecord, reviewLogAnswer } from 'src/util/review-log';
 import { formatSwissDate } from 'src/util/utils';
-import { CheckItemConfig } from './compliance-review-configs';
+import { CheckItemConfig, RejectionReason } from './compliance-review-configs';
 import { StaffIdentityBlock } from './staff-identity';
 
 type DecisionValue = '' | 'Akzeptiert' | 'Abgelehnt';
@@ -19,7 +19,9 @@ interface ComplianceReviewPanelProps {
   // for its KYC log entry instead (ReviewTabConfig.readOnlyResult)
   readOnlyResult?: boolean;
   decisionLabel: string;
-  rejectionReasons: string[];
+  rejectionReasons: RejectionReason[];
+  // a rejection needs a chosen reason before it can be saved (ReviewTabConfig.reasonRequired)
+  reasonRequired?: boolean;
   userData: UserDataDetail;
   kycSteps: KycStepInfo[];
   onOpenFile: (file: KycFile) => void;
@@ -33,6 +35,11 @@ interface ComplianceReviewPanelProps {
     review?: ReviewLogRecord,
   ) => Promise<void>;
   isSaving: boolean;
+}
+
+// A reason as the select offers it: the value sent as the comment and the text shown.
+function reasonOption(reason: RejectionReason): { value: string; label: string } {
+  return typeof reason === 'string' ? { value: reason, label: reason } : reason;
 }
 
 // The label of a check item answered with Ja/Nein, as the panel shows it.
@@ -160,6 +167,7 @@ export function ComplianceReviewPanel({
   readOnlyResult,
   decisionLabel,
   rejectionReasons,
+  reasonRequired,
   userData,
   kycSteps,
   onOpenFile,
@@ -169,7 +177,11 @@ export function ComplianceReviewPanel({
   const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
   const [checks, setChecks] = useState<Record<string, string>>({});
   const [decision, setDecision] = useState<DecisionValue>('');
+  // the value of the chosen reason, which Save sends as the comment
   const [rejectionComment, setRejectionComment] = useState('');
+
+  const reasonOptions = rejectionReasons.map(reasonOption);
+  const isReasonMissing = decision === 'Abgelehnt' && !!reasonRequired && !rejectionComment;
 
   // Labels can reference fields that live outside UserData (e.g. {legalEntity}
   // is stored on the LegalEntity step result). Merge them into the resolver source.
@@ -232,19 +244,21 @@ export function ComplianceReviewPanel({
   }
 
   function handleSave(): void {
-    if (!step || !decision || !clerk) return;
+    if (!step || !decision || !clerk || isReasonMissing) return;
     const status = decision === 'Akzeptiert' ? 'Completed' : 'Failed';
 
-    // Comment: plain text for GS compatibility
+    // Comment: the value of the chosen reason (plain text for GS compatibility, or the code the API takes)
     const comment = decision === 'Abgelehnt' && rejectionComment ? rejectionComment : undefined;
 
     // a step whose result the API keeps to itself gets the status and the comment only; its review goes to the KYC log
+    // with the reason as the tab shows it and the value sent
     if (readOnlyResult) {
       onSave(step.id, status, clerk, step.name, comment, undefined, {
         checks: answeredChecks(checkItems, userData, checks, labelSource),
         decisionLabel,
         decision,
-        rejectionReason: comment,
+        rejectionReason: comment && (reasonOptions.find((option) => option.value === comment)?.label ?? comment),
+        rejectionCode: comment,
       });
       return;
     }
@@ -439,7 +453,7 @@ export function ComplianceReviewPanel({
           </div>
 
           {/* Comment - only shown when rejected and rejection reasons exist */}
-          {decision === 'Abgelehnt' && rejectionReasons.length > 0 && (
+          {decision === 'Abgelehnt' && reasonOptions.length > 0 && (
             <div>
               <h3 className="text-dfxGray-700 mb-2 font-semibold text-sm">Kommentar:</h3>
               <select
@@ -448,9 +462,9 @@ export function ComplianceReviewPanel({
                 onChange={(e) => setRejectionComment(e.target.value)}
               >
                 <option value="">—</option>
-                {rejectionReasons.map((reason) => (
-                  <option key={reason} value={reason}>
-                    {reason}
+                {reasonOptions.map((reason) => (
+                  <option key={reason.value} value={reason.value}>
+                    {reason.label}
                   </option>
                 ))}
               </select>
@@ -466,7 +480,7 @@ export function ComplianceReviewPanel({
             <button
               className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
               onClick={handleSave}
-              disabled={isSaving || isLoadingClerk || !decision || !clerk}
+              disabled={isSaving || isLoadingClerk || !decision || !clerk || isReasonMissing}
             >
               {isSaving ? 'Speichern...' : 'Speichern'}
             </button>

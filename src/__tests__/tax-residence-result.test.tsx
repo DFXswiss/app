@@ -126,6 +126,19 @@ describe('TaxResidenceResult', () => {
     ).toEqual(expect.arrayContaining(['Name', '-', 'Adresse', 'Geburtsdatum', 'Rollen', 'Steuerliche Wohnsitze']));
   });
 
+  // the API adds the reason codes of a staff fail to the codes of the review job in the stored comment
+  it('shows the reason codes of a fail with their labels and every other part as it is', () => {
+    render(
+      <TaxResidenceResult
+        step={step({ confirmed: true }, 'EntitySelfCertification;NoTinDeclared;ControllingPersonsIncomplete')}
+      />,
+    );
+
+    expect(rowValue('Gründe der manuellen Prüfung')).toHaveTextContent(
+      /^EntitySelfCertification;NoTinDeclared;Beherrschende Personen unvollständig$/,
+    );
+  });
+
   it('shows an unconfirmed record without states', () => {
     render(<TaxResidenceResult step={step({ confirmed: false })} />);
 

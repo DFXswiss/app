@@ -1,0 +1,42 @@
+// The reasons staff give when they fail a TaxResidence step: the codes the API takes (DFXswiss/backend,
+// TaxResidenceRejectReason) with the labels of the staff tab, and the stored step comment as staff read it.
+
+import {
+  TaxResidenceRejectReason,
+  TaxResidenceRejectReasonLabels,
+  taxResidenceCommentText,
+} from 'src/util/tax-residence-reject-reason';
+
+describe('TaxResidenceRejectReason', () => {
+  it('names exactly the five codes of the API, each with its label', () => {
+    expect(TaxResidenceRejectReasonLabels).toEqual({
+      TaxResidenceIncomplete: 'Angaben unvollständig',
+      TaxResidenceAddressMismatch: 'Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein',
+      TinNotPlausible: 'TIN nicht plausibel',
+      EntityClassificationNotPlausible: 'Klassifikation der Organisation nicht plausibel',
+      ControllingPersonsIncomplete: 'Beherrschende Personen unvollständig',
+    });
+    expect(Object.values(TaxResidenceRejectReason)).toEqual(Object.keys(TaxResidenceRejectReasonLabels));
+  });
+});
+
+describe('taxResidenceCommentText', () => {
+  it.each([
+    ['a reason code', 'TinNotPlausible', 'TIN nicht plausibel'],
+    [
+      'the codes of the review job and of a fail',
+      'EntitySelfCertification;NoTinDeclared;ControllingPersonsIncomplete',
+      'EntitySelfCertification;NoTinDeclared;Beherrschende Personen unvollständig',
+    ],
+    [
+      'two reason codes',
+      'TaxResidenceIncomplete;TaxResidenceAddressMismatch',
+      'Angaben unvollständig;Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein',
+    ],
+    ['only codes of the review job', 'TaxResidenceVerifiedCountryMismatch', 'TaxResidenceVerifiedCountryMismatch'],
+    ['a part that is a property of every object', 'constructor;toString', 'constructor;toString'],
+    ['free text of an older fail', 'TIN nicht plausibel', 'TIN nicht plausibel'],
+  ])('shows %s with the labels of the reason codes', (_case, comment, text) => {
+    expect(taxResidenceCommentText(comment)).toBe(text);
+  });
+});

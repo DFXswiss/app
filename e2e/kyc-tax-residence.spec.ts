@@ -16,7 +16,10 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * step; the form with a second controlling person; the quote hint on /buy/info, in the Safe (deposit, withdrawal and
  * swap) and on /buy outside the wallet design (the hint on /sell/info is in sell-info.spec.ts); the open lists of the
  * classifications, of the criteria of an active entity and of an excluded person and of the roles, each whole; ten tax
- * residences without a further row; and the KYC overview with the step in its list. The staff tabs show
+ * residences without a further row; the KYC overview with the step in its list; the staff tab of a staff account
+ * without a verified name and of one whose name cannot be loaded, of a save whose KYC log fails and of a step moved to
+ * another account; twenty controlling persons; and the staff tab with a rejection without a reason (Save disabled) and of
+ * a failed step whose stored comment holds a reason code (shown as its label). The staff tabs show
  * the whole panel down to Save. The spec answers the API itself and only brings each screen into its state; what a
  * submission does is the real test's job in e2e-stack/.
  */
@@ -484,11 +487,13 @@ test.describe('KYC step TaxResidence', () => {
 
     await expect(page.getByText('Kriterium', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('CentralBank', { exact: true })).toBeVisible();
-    // the rejection reasons of the tab are the options of the comment, which shows once the decision is Abgelehnt
+    // the rejection reasons of the tab are the options of the comment, which shows once the decision is Abgelehnt: each
+    // shows its label and holds the code of the API (TaxResidenceRejectReason), which Save sends as the comment
     await decisionSelect(page).selectOption('Abgelehnt');
     await expect(page.getByText('Kommentar:', { exact: true })).toBeVisible();
     await rejectionReasonSelect(page).selectOption({ label: 'Klassifikation der Organisation nicht plausibel' });
-    await expect(rejectionReasonSelect(page)).toHaveValue('Klassifikation der Organisation nicht plausibel');
+    await expect(rejectionReasonSelect(page)).toHaveValue('EntityClassificationNotPlausible');
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
     await expectWholeStaffPanel(page);
     await expect(page).toHaveScreenshot('kyc-tax-residence-20-staff-rejection.png', { fullPage: true });
   });
@@ -792,6 +797,43 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 });
     await expect(page.getByText('Controlling person 20', { exact: true })).toBeInViewport({ ratio: 1 });
     await expect(page).toHaveScreenshot('kyc-tax-residence-39-twenty-controlling-persons.png', { fullPage: true });
+  });
+
+  // The API refuses a fail of the step without one of its reason codes (400, DFXswiss/backend
+  // KycAdminService.updateTaxResidenceStep): with the decision Abgelehnt and no reason chosen, Save stays disabled.
+  test('staff review tab with a rejection without a reason', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.rejection });
+    await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch');
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+    await decisionSelect(page).selectOption('Abgelehnt');
+    await expect(page.getByText('Kommentar:', { exact: true })).toBeVisible();
+    await expect(rejectionReasonSelect(page)).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
+    await expectWholeStaffPanel(page);
+    await expect(page).toHaveScreenshot('kyc-tax-residence-40-staff-rejection-without-reason.png', { fullPage: true });
+  });
+
+  // What the tab shows after a rejection: the API answers the step as Failed, its stored comment the code of the review
+  // job with the reason code of the fail added (KycStep.addComment); the tab shows each reason code as its label and
+  // every other part as it is, and offers no decision outside ManualReview.
+  test('staff review tab of a failed step', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.decided });
+    await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch;TinNotPlausible', {
+      status: 'Failed',
+    });
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('TaxResidenceCountryMismatch;TIN nicht plausibel', { exact: true })).toBeVisible();
+    const decidedHint = page.getByText('Steps im Status Manual Review können akzeptiert oder abgelehnt werden.', {
+      exact: true,
+    });
+    await expect(decidedHint).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toHaveCount(0);
+    await expect(decidedHint).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-41-staff-failed.png', { fullPage: true });
   });
 });
 

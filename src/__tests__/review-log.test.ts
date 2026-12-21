@@ -34,4 +34,30 @@ describe('formatReviewLogRecord', () => {
       }),
     ).toBe('Die Selbstauskunft wird: Abgelehnt | Ablehnungsgrund: TIN nicht plausibel');
   });
+
+  it('names the code a rejection sent after the reason as the tab shows it', () => {
+    expect(
+      formatReviewLogRecord({
+        checks,
+        decisionLabel: 'Die Selbstauskunft wird:',
+        decision: 'Abgelehnt',
+        rejectionReason: 'TIN nicht plausibel',
+        rejectionCode: 'TinNotPlausible',
+      }),
+    ).toBe(
+      'Die angegebenen TINs sind plausibel: Ja | Das angegebene Geburtsdatum stimmt mit dem verifizierten überein: — | Die Selbstauskunft wird: Abgelehnt | Ablehnungsgrund: TIN nicht plausibel (TinNotPlausible)',
+    );
+  });
+
+  it('names a reason sent as its own text once', () => {
+    expect(
+      formatReviewLogRecord({
+        checks: [],
+        decisionLabel: 'Entscheid:',
+        decision: 'Abgelehnt',
+        rejectionReason: 'Falsches Dokument',
+        rejectionCode: 'Falsches Dokument',
+      }),
+    ).toBe('Entscheid: Abgelehnt | Ablehnungsgrund: Falsches Dokument');
+  });
 });

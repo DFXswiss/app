@@ -626,6 +626,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
                 readOnlyResult={activeConfig.readOnlyResult}
                 decisionLabel={activeConfig.decisionLabel}
                 rejectionReasons={activeConfig.rejectionReasons}
+                reasonRequired={activeConfig.reasonRequired}
                 userData={data.userData}
                 kycSteps={data.kycSteps}
                 onOpenFile={openFile}

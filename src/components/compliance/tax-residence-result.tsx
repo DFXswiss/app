@@ -1,5 +1,6 @@
 import { type JSX, type ReactNode } from 'react';
 import { KycStepInfo } from 'src/hooks/compliance.hook';
+import { taxResidenceCommentText } from 'src/util/tax-residence-reject-reason';
 
 // The tax self-certification of a TaxResidence step as the API stores it in the step result (DFXswiss/backend,
 // KycTaxResidenceResult), for the manual review: the declared states with their TINs, the date of birth of an
@@ -104,7 +105,7 @@ export function TaxResidenceResult({ step }: { step: KycStepInfo | undefined }):
       <div className="bg-white rounded-lg shadow-sm p-3 flex flex-col gap-3">
         <table className="w-full">
           <tbody>
-            {step.comment && <Row label="Gründe der manuellen Prüfung">{step.comment}</Row>}
+            {step.comment && <Row label="Gründe der manuellen Prüfung">{taxResidenceCommentText(step.comment)}</Row>}
             <Row label="Kontotyp">{result.accountType ?? '-'}</Row>
             <Row label="Land der Wohnsitzadresse">{countryText(result.residenceCountry)}</Row>
             <Row label="Steuerliche Wohnsitze">

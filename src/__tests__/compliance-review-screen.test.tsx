@@ -1012,8 +1012,30 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
     await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
 
     expect(screen.queryByText('Selbstauskunft')).not.toBeInTheDocument();
-    // another tab keeps storing its review in the result
+    // another tab keeps storing its review in the result and saves a rejection without a reason
     expect(mockReviewProps?.readOnlyResult).toBeUndefined();
+    expect(mockReviewProps?.reasonRequired).toBeUndefined();
+  });
+
+  it('hands the reason codes of the API to the review and requires one for a rejection', async () => {
+    mockTabParam = 'taxResidence';
+    await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
+
+    expect(mockReviewProps?.reasonRequired).toBe(true);
+    expect(mockReviewProps?.rejectionReasons).toEqual(
+      expect.arrayContaining([{ value: 'TinNotPlausible', label: 'TIN nicht plausibel' }]),
+    );
+  });
+
+  it('shows the reason codes of a failed step with their labels', async () => {
+    mockTabParam = 'taxResidence';
+    await renderLoaded(
+      mockData({
+        kycSteps: [{ ...mockStep('TaxResidence', 'Failed', 2, result), comment: 'NoTinDeclared;TinNotPlausible' }],
+      }),
+    );
+
+    expect(screen.getByText('NoTinDeclared;TIN nicht plausibel')).toBeInTheDocument();
   });
 
   // the API takes only the status and a comment for this step and refuses a result (400); the checks of the review go
@@ -1027,29 +1049,28 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
     decisionLabel: 'Die Selbstauskunft wird:',
     decision: 'Abgelehnt',
     rejectionReason: 'TIN nicht plausibel',
+    rejectionCode: 'TinNotPlausible',
   };
 
-  it('saves a rejection as status and comment only and logs the checks, the decision and the reason', async () => {
+  it('saves a rejection as status and reason code only and logs the checks, the decision and the reason', async () => {
     mockTabParam = 'taxResidence';
     await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
     expect(mockReviewProps?.readOnlyResult).toBe(true);
 
     await invoke(
       () =>
-        mockReviewProps?.onSave(2, 'Failed', 'Clerk', 'TaxResidence', 'TIN nicht plausibel', undefined, rejection) ??
+        mockReviewProps?.onSave(2, 'Failed', 'Clerk', 'TaxResidence', 'TinNotPlausible', undefined, rejection) ??
         Promise.resolve(),
     );
     expect(mockUpdateKycStep).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(mockUpdateKycStep.mock.calls[0][1])).toBe(
-      '{"status":"Failed","comment":"TIN nicht plausibel"}',
-    );
+    expect(JSON.stringify(mockUpdateKycStep.mock.calls[0][1])).toBe('{"status":"Failed","comment":"TinNotPlausible"}');
     expect(mockCreateKycLog.mock.calls).toEqual([
       [
         42,
         'Services - TaxResidence; Editor: Clerk; result: kycStep-status-Failed; comment: ' +
           'Die angegebenen TINs sind plausibel: Nein | ' +
           'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein: — | ' +
-          'Die Selbstauskunft wird: Abgelehnt | Ablehnungsgrund: TIN nicht plausibel',
+          'Die Selbstauskunft wird: Abgelehnt | Ablehnungsgrund: TIN nicht plausibel (TinNotPlausible)',
       ],
     ]);
     expect(mockUpdateKycStep.mock.invocationCallOrder[0]).toBeLessThan(mockCreateKycLog.mock.invocationCallOrder[0]);
@@ -1086,7 +1107,7 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
 
     await invoke(
       () =>
-        mockReviewProps?.onSave(2, 'Failed', 'Clerk', 'TaxResidence', 'TIN nicht plausibel', undefined, rejection) ??
+        mockReviewProps?.onSave(2, 'Failed', 'Clerk', 'TaxResidence', 'TinNotPlausible', undefined, rejection) ??
         Promise.resolve(),
     );
     expect(mockCreateKycLog).not.toHaveBeenCalled();

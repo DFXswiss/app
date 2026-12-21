@@ -1,4 +1,5 @@
 import { UserDataDetail } from 'src/hooks/compliance.hook';
+import { TaxResidenceRejectReason, TaxResidenceRejectReasonLabels } from 'src/util/tax-residence-reject-reason';
 
 export type ReviewCheckTab =
   | 'legalEntity'
@@ -41,6 +42,10 @@ export interface CheckItemConfig {
   visibleCondition?: (userData: UserDataDetail) => boolean;
 }
 
+// A reason of a rejection: a text the tab shows and sends as the comment, or a code the API takes (value) with the text
+// the tab shows for it (label).
+export type RejectionReason = string | { value: string; label: string };
+
 export interface ReviewTabConfig {
   key: ReviewCheckTab;
   label: string;
@@ -50,7 +55,9 @@ export interface ReviewTabConfig {
   checkItems: CheckItemConfig[];
   showResult?: boolean;
   decisionLabel: string;
-  rejectionReasons: string[];
+  rejectionReasons: RejectionReason[];
+  // the API refuses a rejection of the step without one of its reasons (400): Save stays disabled until one is chosen
+  reasonRequired?: boolean;
   isCustomPanel?: boolean;
   accountTypes?: string[];
   // a step the API switches on and off itself (its switch lives only in the backend): the tab shows only for a user
@@ -386,13 +393,12 @@ export const reviewTabs: ReviewTabConfig[] = [
     // the API takes only the status and a comment for this step; the stored self-certification is never edited
     readOnlyResult: true,
     decisionLabel: 'Die Selbstauskunft wird:',
-    rejectionReasons: [
-      'Angaben unvollständig',
-      'Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein',
-      'TIN nicht plausibel',
-      'Klassifikation der Organisation nicht plausibel',
-      'Beherrschende Personen unvollständig',
-    ],
+    // a rejection sends the code of its reason as the comment, which the API mails the customer translated
+    rejectionReasons: Object.values(TaxResidenceRejectReason).map((value) => ({
+      value,
+      label: TaxResidenceRejectReasonLabels[value],
+    })),
+    reasonRequired: true,
     checkItems: [
       { id: 'infoUserDataId', label: 'UserDataId', value: '{id}', type: 'info' },
       { id: 'infoName', label: 'Name', value: '{firstname} {surname}', type: 'info' },

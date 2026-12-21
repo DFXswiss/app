@@ -60,7 +60,28 @@ describe('the tax residence tab', () => {
     });
     const keys = reviewTabs.map((t) => t.key);
     expect(keys.indexOf('taxResidence')).toBe(keys.indexOf('beneficialOwner') + 1);
-    expect(tab?.rejectionReasons.length).toBeGreaterThan(0);
+  });
+
+  // the API takes a fail of the step only with one or more of its reason codes as the comment (400 otherwise)
+  it('offers the reason codes of the API with their labels and requires one for a rejection', () => {
+    expect(tab?.rejectionReasons).toEqual([
+      { value: 'TaxResidenceIncomplete', label: 'Angaben unvollständig' },
+      {
+        value: 'TaxResidenceAddressMismatch',
+        label: 'Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein',
+      },
+      { value: 'TinNotPlausible', label: 'TIN nicht plausibel' },
+      { value: 'EntityClassificationNotPlausible', label: 'Klassifikation der Organisation nicht plausibel' },
+      { value: 'ControllingPersonsIncomplete', label: 'Beherrschende Personen unvollständig' },
+    ]);
+    expect(tab?.reasonRequired).toBe(true);
+    // every other tab keeps its texts and saves a rejection without a reason as before
+    expect(reviewTabs.filter((t) => t.reasonRequired).map((t) => t.key)).toEqual(['taxResidence']);
+    expect(
+      reviewTabs
+        .filter((t) => t.key !== 'taxResidence')
+        .flatMap((t) => t.rejectionReasons.filter((r) => typeof r !== 'string')),
+    ).toEqual([]);
   });
 
   it('asks the checks of an individual or of an organization', () => {

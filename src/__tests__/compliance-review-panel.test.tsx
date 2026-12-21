@@ -105,6 +105,7 @@ describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a 
       readOnlyResult: TAX_TAB.readOnlyResult,
       decisionLabel: TAX_TAB.decisionLabel,
       rejectionReasons: TAX_TAB.rejectionReasons,
+      reasonRequired: TAX_TAB.reasonRequired,
       ...overrides,
     });
   }
@@ -148,15 +149,16 @@ describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a 
         decisionLabel: 'Die Selbstauskunft wird:',
         decision: 'Akzeptiert',
         rejectionReason: undefined,
+        rejectionCode: undefined,
       },
     ]);
   });
 
-  it('rejects with the status Failed and the reason as the comment, and hands the checks of an organization to the log', () => {
+  it('rejects with the status Failed and the reason code as the comment, and hands the checks of an organization to the log', () => {
     const { onSave } = renderTaxTab({ userData: { ...USER_DATA, accountType: 'Organization' } as UserDataDetail });
     decide(CLASSIFICATION, 'No');
     decide('Die Selbstauskunft wird:', 'Abgelehnt');
-    fireEvent.change(rejectionSelect(), { target: { value: 'Klassifikation der Organisation nicht plausibel' } });
+    fireEvent.change(rejectionSelect(), { target: { value: 'EntityClassificationNotPlausible' } });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     expect(onSave.mock.calls[0]).toEqual([
@@ -164,7 +166,7 @@ describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a 
       'Failed',
       'Test Operator',
       'TaxResidence',
-      'Klassifikation der Organisation nicht plausibel',
+      'EntityClassificationNotPlausible',
       undefined,
       {
         checks: [
@@ -176,13 +178,23 @@ describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a 
         decisionLabel: 'Die Selbstauskunft wird:',
         decision: 'Abgelehnt',
         rejectionReason: 'Klassifikation der Organisation nicht plausibel',
+        rejectionCode: 'EntityClassificationNotPlausible',
       },
     ]);
   });
 
-  it('rejects without a comment when no reason is chosen', () => {
+  it.each([
+    ['TaxResidenceIncomplete', 'Angaben unvollständig'],
+    ['TaxResidenceAddressMismatch', 'Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein'],
+    ['TinNotPlausible', 'TIN nicht plausibel'],
+    ['EntityClassificationNotPlausible', 'Klassifikation der Organisation nicht plausibel'],
+    ['ControllingPersonsIncomplete', 'Beherrschende Personen unvollständig'],
+  ])('sends the code %s for the reason "%s" and logs both', (code, label) => {
     const { onSave } = renderTaxTab();
     decide('Die Selbstauskunft wird:', 'Abgelehnt');
+    // the tab shows the label and keeps the code as the value of the option
+    fireEvent.change(rejectionSelect(), { target: { value: code } });
+    expect(rejectionSelect().selectedOptions[0].textContent).toBe(label);
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     expect(onSave.mock.calls[0].slice(0, 6)).toEqual([
@@ -190,11 +202,46 @@ describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a 
       'Failed',
       'Test Operator',
       'TaxResidence',
-      undefined,
+      code,
       undefined,
     ]);
     expect(onSave.mock.calls[0][6]).toEqual(
-      expect.objectContaining({ decision: 'Abgelehnt', rejectionReason: undefined }),
+      expect.objectContaining({ decision: 'Abgelehnt', rejectionReason: label, rejectionCode: code }),
+    );
+  });
+
+  // the API refuses a fail of the step without a reason code (400)
+  it('keeps Save disabled for a rejection until a reason is chosen', () => {
+    const { onSave } = renderTaxTab();
+    decide('Die Selbstauskunft wird:', 'Abgelehnt');
+    const button = screen.getByRole('button', { name: 'Speichern' });
+    expect(button).toBeDisabled();
+
+    // the guard of the handler itself, behind the disabled button
+    const propsKey = Object.keys(button).find((key) => key.startsWith('__reactProps')) as string;
+    (button as unknown as Record<string, { onClick: () => void }>)[propsKey].onClick();
+    expect(onSave).not.toHaveBeenCalled();
+
+    fireEvent.change(rejectionSelect(), { target: { value: 'TinNotPlausible' } });
+    expect(button).toBeEnabled();
+    fireEvent.change(rejectionSelect(), { target: { value: '' } });
+    expect(button).toBeDisabled();
+
+    // an acceptance needs no reason
+    decide('Die Selbstauskunft wird:', 'Akzeptiert');
+    expect(button).toBeEnabled();
+  });
+
+  it('logs a restored reason the tab does not offer with its own text', () => {
+    const { onSave } = renderPanel({
+      readOnlyResult: true,
+      step: step({ result: JSON.stringify({ complianceReview: { decision: 'Abgelehnt', rejectionReason: 'Alt' } }) }),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(onSave.mock.calls[0][4]).toBe('Alt');
+    expect(onSave.mock.calls[0][6]).toEqual(
+      expect.objectContaining({ decision: 'Abgelehnt', rejectionReason: 'Alt', rejectionCode: 'Alt' }),
     );
   });
 
@@ -228,20 +275,21 @@ describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a 
       decisionLabel: 'Entscheid:',
       decision: 'Akzeptiert',
       rejectionReason: undefined,
+      rejectionCode: undefined,
     });
   });
 
-  it('offers the five rejection reasons of the tab', () => {
+  it('offers the five rejection reasons of the tab as their labels with their codes', () => {
     renderTaxTab();
     decide('Die Selbstauskunft wird:', 'Abgelehnt');
 
-    expect(Array.from(rejectionSelect().options).map((option) => option.value)).toEqual([
-      '',
-      'Angaben unvollständig',
-      'Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein',
-      'TIN nicht plausibel',
-      'Klassifikation der Organisation nicht plausibel',
-      'Beherrschende Personen unvollständig',
+    expect(Array.from(rejectionSelect().options).map((option) => [option.value, option.textContent])).toEqual([
+      ['', '—'],
+      ['TaxResidenceIncomplete', 'Angaben unvollständig'],
+      ['TaxResidenceAddressMismatch', 'Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein'],
+      ['TinNotPlausible', 'TIN nicht plausibel'],
+      ['EntityClassificationNotPlausible', 'Klassifikation der Organisation nicht plausibel'],
+      ['ControllingPersonsIncomplete', 'Beherrschende Personen unvollständig'],
     ]);
   });
 });
