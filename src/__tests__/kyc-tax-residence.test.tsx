@@ -1098,7 +1098,10 @@ describe('submission', () => {
   });
 
   it.each([
-    [{ statusCode: 409, message: 'Step is not in progress' }, 'Step is not in progress'],
+    [
+      { statusCode: 409, message: 'The self-certification of this step is already submitted' },
+      'The self-certification of this step is already submitted',
+    ],
     [{ statusCode: 400 }, 'Unknown error'],
     [{}, 'Unknown error'],
   ])('shows any other failure as an error %#', async (rejection, text) => {

@@ -83,7 +83,11 @@ const FINDINGS = [
 
 // the answers of the API to a submission that fails without findings, and to a form info it cannot give (other than
 // the 404 of a step that is not available), as the API sends them
-const SUBMIT_CONFLICT = { statusCode: 409, message: 'Step is not in progress', error: 'Conflict' };
+const SUBMIT_CONFLICT = {
+  statusCode: 409,
+  message: 'The self-certification of this step is already submitted',
+  error: 'Conflict',
+};
 const LOAD_FAILURE = { statusCode: 500, message: 'Internal server error' };
 
 interface Options {
@@ -367,7 +371,9 @@ test.describe('KYC step TaxResidence', () => {
     await page.getByRole('button', { name: 'Next' }).click();
 
     // an answer without findings is no list to correct: the form shows the shared error hint with the API's message
-    await expect(page.getByText('Step is not in progress', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('The self-certification of this step is already submitted', { exact: true }),
+    ).toBeVisible();
     await expect(page.getByText('Please correct the following:')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
     await expect(page).toHaveScreenshot('kyc-tax-residence-14-submit-error.png', { fullPage: true });
