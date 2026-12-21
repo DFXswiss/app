@@ -5,8 +5,9 @@
  * Real tests against the real frontend, wallet-api, front-api, the DFX API and its Postgres: a visitor opens the
  * support from the wallet settings, the wallet signs in to DFX with its own login address on arrival, enters the first
  * e-mail address of its DFX account, sends a ticket with a file, the support answers through its real staff screen
- * (`/support/dashboard/issue/:id`, as support-dashboard.spec.ts does), the visitor answers in the chat and finds the
- * ticket in the list. Further cases: a second message of the same kind joins the ticket (the DFX API adds it there), a
+ * (`/support/dashboard/issue/:id`, as support-dashboard.spec.ts does), the visitor answers in the chat, also with a
+ * file, opens the ticket again from the list with its whole conversation, opens the first file, and writes into the
+ * ticket after the support closed it on its staff screen, which opens it again. Further cases: a second message of the same kind joins the ticket (the DFX API adds it there), a
  * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page), a first address
  * that belongs to another account (the merge mail, its confirmation on the real merge page, I have confirmed with the
  * wallet's new sign-in, the ticket on the other account), and a password wallet (a passkey without PRF) opens the same
@@ -158,12 +159,82 @@ test.describe('Passkey wallet support', () => {
       20000,
     );
 
+    // The visitor attaches a file to the next message in the chat.
+    const withFile = `E2E customer file ${Date.now()}`;
+    await page.getByTestId('wallet-support-chat-file').setInputFiles({
+      name: 'receipt.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),
+    });
+    await expect(chat.getByText('receipt.png')).toBeVisible();
+    await chat.getByRole('textbox', { name: 'Message' }).fill(withFile);
+    await chat.getByRole('button', { name: 'Send' }).click();
+    await expect(chat.getByText(withFile)).toBeVisible({ timeout: 30_000 });
+    const attached = await waitForRow<{ fileUrl: string | null }>(
+      `SELECT "fileUrl" AS "fileUrl" FROM support_message WHERE "issueId" = $1 AND message = $2 AND author = 'Customer'`,
+      [issue.id, withFile],
+      20000,
+    );
+    expect(attached.fileUrl).toBeTruthy();
+
     // Back returns to the list (not to the form), where the ticket shows as open.
     await chat.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
-    await expect(walletPage(page, 'Support').getByRole('button', { name: /Bug report/ })).toContainText('Open');
+    const list = walletPage(page, 'Support');
+    await expect(list.getByRole('button', { name: /Bug report/ })).toContainText('Open');
+
+    // Opening the ticket from the list shows its whole conversation, and its first file opens from the page's memory.
+    await list.getByRole('button', { name: /Bug report/ }).click();
+    await expect(page).toHaveURL(/\/wallet\/support\/ticket(\?|$)/);
+    const opened = walletPage(page, 'Bug report');
+    for (const text of [message, reply, answer, withFile]) {
+      await expect(opened.getByText(text)).toBeVisible({ timeout: 30_000 });
+    }
+    await opened.getByRole('button', { name: /screenshot\.png/ }).click();
+    const file = opened.getByRole('link', { name: /screenshot\.png/ });
+    await expect(file).toBeVisible({ timeout: 30_000 });
+    expect(await file.getAttribute('href')).toMatch(/^blob:/);
+
+    // The support closes the ticket on its real staff screen; the list and the chat show it as closed.
+    const closer = await browser.newPage();
+    await openScreen(closer, `/support/dashboard/issue/${issue.id}`, jwt);
+    await closer
+      .locator('label')
+      .filter({ hasText: /^State$/ })
+      .locator('xpath=following-sibling::select')
+      .selectOption('Completed');
+    await closer.getByRole('button', { name: 'Update', exact: true }).click();
+    await waitForRow(`SELECT id FROM support_issue WHERE id = $1 AND state = 'Completed'`, [issue.id], 20000);
+    await closer.close();
+    await opened.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
+    await expect(list.getByRole('button', { name: /Bug report/ })).toContainText('Completed', { timeout: 30_000 });
+    await list.getByRole('button', { name: /Bug report/ }).click();
+    const closed = walletPage(page, 'Bug report');
+    await expect(closed.getByText(/This ticket is closed\. Just keep writing and it will open again\./)).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // Writing into the closed ticket opens it again.
+    const reopen = `E2E customer after close ${Date.now()}`;
+    await closed.getByRole('textbox', { name: 'Message' }).fill(reopen);
+    await closed.getByRole('button', { name: 'Send' }).click();
+    await expect(closed.getByText(reopen)).toBeVisible({ timeout: 30_000 });
+    await waitForRow(
+      `SELECT id FROM support_message WHERE "issueId" = $1 AND message = $2 AND author = 'Customer'`,
+      [issue.id, reopen],
+      20000,
+    );
+    await waitForRow(
+      `SELECT id FROM support_issue WHERE id = $1 AND state NOT IN ('Completed', 'Canceled')`,
+      [issue.id],
+      20000,
+    );
+    await closed.getByRole('button', { name: 'Back' }).click();
+    await expect(list.getByRole('button', { name: /Bug report/ })).toContainText('Open', { timeout: 30_000 });
+
     // And Back from the list opens the settings again.
-    await walletPage(page, 'Support').getByRole('button', { name: 'Back' }).click();
+    await list.getByRole('button', { name: 'Back' }).click();
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
   });
 

@@ -607,7 +607,7 @@ export default function PasskeyDesk({
   const sheetOrigin = useRef<HTMLElement | null>(null);
   const sheetGeneration = useRef(0);
   // The sheet generation whose passkey list may still change the last-passkey warning; cleared by a refusal.
-  const revokeList = useRef<number>();
+  const revokeList = useRef<number | undefined>(undefined);
   const wordsGeneration = useRef(0);
   const wordsKeys = useRef<KeyRing | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
