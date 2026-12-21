@@ -194,6 +194,24 @@ describe('ConnectMail login redirect', () => {
     expect(mockSignInWithMail.mock.calls[0][1]).toBe('http://localhost/buy');
   });
 
+  // Review 1 of #2309: the limit is checked when the mail is requested, not when the form rendered.
+  it('does not name the page when the target expires between the render and the request', async () => {
+    mockRedirectPath.mockReturnValue('/partner/onboarding-fee');
+    const renderedAt = Date.now();
+    rememberLoginReturn('/partner/onboarding-fee', renderedAt);
+    mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/login' });
+    renderConnectMail();
+
+    const now = jest.spyOn(Date, 'now').mockReturnValue(renderedAt + LOGIN_RETURN_TTL_MS + 1);
+    try {
+      await submitNext();
+    } finally {
+      now.mockRestore();
+    }
+
+    expect(mockSignInWithMail.mock.calls[0][1]).toBe('http://localhost/buy');
+  });
+
   it('copies personal-iban from the live search when present, but no other query keys (A4)', async () => {
     mockRedirectPath.mockReturnValue('/buy');
     locationStub.search = '?user=alice@example.com&personal-iban=frick&arbitrary=value';
