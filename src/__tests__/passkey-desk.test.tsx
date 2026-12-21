@@ -2367,7 +2367,13 @@ describe('PasskeyDesk', () => {
       view.rerender(
         <MemoryRouter initialEntries={['/wallet']}>
           <RouterProbe />
-          <PasskeyDesk key="after-sign-in" onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} support={mockSupport} />
+          <PasskeyDesk
+            key="after-sign-in"
+            onCancel={onCancel}
+            onRevoked={onRevoked}
+            trade={mockTrade}
+            support={mockSupport}
+          />
         </MemoryRouter>,
       );
       await act(async () => undefined);
@@ -7923,7 +7929,9 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       mockGetWalletSettings.mockReturnValue(settings.promise);
       const session = open(ring(), { bitcoinNetwork: 'mainnet' });
       await renderDesk({ support }, '/wallet/support');
-      expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
+      // The mode is still read: the support page does not wait for it.
+      expect(mockGetWalletSettings).toHaveBeenCalled();
+      expect(screen.queryByTestId('passkey-mode-loading')).toBeNull();
       expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
       await act(async () => settings.resolve(TESTNET));
       expect(screen.queryByTestId('passkey-trade-testnet')).toBeNull();
