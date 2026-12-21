@@ -3446,6 +3446,8 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await click('Receive');
     act(() => setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined }));
+    // The locked ring reads the config again; Bank purchase returns once it says that Bitcoin Onchain is offered.
+    await within(page('Receive')).findByRole('button', { name: 'Bank purchase' });
     await click('Bank purchase', page('Receive'));
     expect(mockConnect).not.toHaveBeenCalled();
     expect(pathname()).toBe('/wallet/receive');

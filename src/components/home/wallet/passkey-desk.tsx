@@ -1278,6 +1278,9 @@ export default function PasskeyDesk({
   // sign-in of the same passkey. The run signs in the passkey open when it starts, as the bank sign-in does.
   useEffect(() => {
     if (!dfxAccount.invitationPending || !token || !keys || busy || invitationAttempt.current === token) return;
+    // On a trade page the page's own sign-in carries the invitation, and it waits for the config answer (the network
+    // gate above): wait for that answer too, so the page signs in once.
+    if (isTradePage(page) && families === undefined) return;
     void run(async (_client, session) => {
       invitationAttempt.current = session.token;
       if (!canUseKeys(session)) return;
@@ -1290,7 +1293,7 @@ export default function PasskeyDesk({
         if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
       }
     });
-  }, [dfxAccount.invitationPending, token, keys, busy]);
+  }, [dfxAccount.invitationPending, token, keys, busy, page, families]);
 
   // A sign-in the main app asked for: a page of LOGIN_RETURN_PATHS sent the signed-out visitor to /login, whose Passkey
   // tile opened this wallet in place (`returnTo`). As soon as the passkey is open the wallet signs in to DFX with its
