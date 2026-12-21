@@ -9,7 +9,7 @@ import type { JSX } from 'react';
 import { act, fireEvent, render, RenderResult, screen, waitFor } from '@testing-library/react';
 import { ComplianceReviewFreigabeSaveParams } from 'src/components/compliance/freigabe-panel';
 import { AmlCheckUpdate } from 'src/components/compliance/aml-check-panel';
-import { reviewTabs } from 'src/components/compliance/compliance-review-configs';
+import { type RejectionReason, reviewTabs } from 'src/components/compliance/compliance-review-configs';
 import {
   BankDataInfo,
   ComplianceUserData,
@@ -40,6 +40,9 @@ interface ReviewProps {
   step?: KycStepInfo;
   files: KycFile[];
   readOnlyResult?: boolean;
+  rejectionReasons: RejectionReason[];
+  reasonRequired?: boolean;
+  isSaving: boolean;
   onOpenFile: (file: KycFile) => Promise<void>;
   onSave: SaveHandler;
 }
@@ -1041,6 +1044,122 @@ describe('save handlers', () => {
     expectError(
       'The decision was saved, but the AML account type could not be set and no KYC log entry was written: userData refused',
     );
+  });
+});
+
+// A review save answered after the clerk opened another account must not reload or show its error on that account; the
+// writes for the account it was made on still complete.
+describe('review save across an account change', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  async function openAccount43(view: RenderResult): Promise<void> {
+    mockRouteId = '43';
+    mockGetUserData.mockResolvedValueOnce({ ...mockData(), userData: { ...mockData().userData, id: 43 } });
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-43')).toBeInTheDocument();
+  }
+
+  function errorShown(): boolean {
+    return screen.queryByText(/^error:/) !== null;
+  }
+
+  async function renderReview(): Promise<RenderResult> {
+    mockTabParam = 'nationalityData';
+    return renderLoaded(mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] }));
+  }
+
+  function startSave(): Promise<void> {
+    let saving!: Promise<void>;
+    act(() => {
+      saving = mockReviewProps?.onSave(7, 'Failed', 'Clerk', 'Review') ?? Promise.resolve();
+    });
+    return saving;
+  }
+
+  it('shows no error and reloads nothing on the new account when the KYC log fails after the switch', async () => {
+    const view = await renderReview();
+    const log = deferred<void>();
+    mockCreateKycLog.mockReturnValueOnce(log.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String)));
+
+    await openAccount43(view);
+    const loads = mockGetUserData.mock.calls.length;
+    await act(async () => {
+      log.reject(new Error('Internal server error'));
+      await saving;
+    });
+
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
+    expect(errorShown()).toBe(false);
+    expect(screen.getByText('account-43')).toBeInTheDocument();
+    expect(mockReviewProps?.isSaving).toBe(false);
+  });
+
+  it('shows no error on the new account when the step update fails after the switch', async () => {
+    const view = await renderReview();
+    const update = deferred<void>();
+    mockUpdateKycStep.mockReturnValueOnce(update.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalled());
+
+    await openAccount43(view);
+    const loads = mockGetUserData.mock.calls.length;
+    await act(async () => {
+      update.reject(new Error('review failed'));
+      await saving;
+    });
+
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
+    expect(errorShown()).toBe(false);
+  });
+
+  it('writes the log of the saved decision but reloads nothing on the new account when the step update resolves after the switch', async () => {
+    const view = await renderReview();
+    const update = deferred<void>();
+    mockUpdateKycStep.mockReturnValueOnce(update.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalled());
+
+    await openAccount43(view);
+    const loads = mockGetUserData.mock.calls.length;
+    await act(async () => {
+      update.resolve();
+      await saving;
+    });
+
+    expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String));
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
+    expect(errorShown()).toBe(false);
+    expect(mockReviewProps?.isSaving).toBe(false);
+  });
+
+  it('shows no error on the new account when the clerk switches during the reload after a failed KYC log', async () => {
+    const view = await renderReview();
+    const loads = mockGetUserData.mock.calls.length;
+    mockCreateKycLog.mockRejectedValueOnce(new Error('Internal server error'));
+    const reload = deferred<ComplianceUserData>();
+    mockGetUserData.mockReturnValueOnce(reload.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
+
+    await openAccount43(view);
+    await act(async () => {
+      reload.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
+      await saving;
+    });
+
+    expect(screen.getByText('account-43')).toBeInTheDocument();
+    expect(errorShown()).toBe(false);
   });
 });
 

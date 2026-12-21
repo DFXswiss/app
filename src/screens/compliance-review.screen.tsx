@@ -239,6 +239,10 @@ export default function ComplianceReviewScreen(): JSX.Element {
     result?: string,
     review?: ReviewLogRecord,
   ): Promise<void> {
+    // Raised on every account switch, as in decideBankData: an answer that arrives after the clerk opened another
+    // account (also A → B → A) reloads nothing and shows no error there; the writes for this account still complete.
+    const attempt = accountSwitchRef.current;
+    const isSameAccount = (): boolean => accountSwitchRef.current === attempt;
     setIsSaving(true);
     setError(undefined);
     // What failed after the step update succeeded: the decision is saved then, so the screen reloads the step and the
@@ -269,8 +273,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
       }
 
       failedAfterSave = undefined;
-      await loadData();
+      if (isSameAccount()) await loadData();
     } catch (e: unknown) {
+      if (!isSameAccount()) return;
       const message = e instanceof Error ? e.message : 'Error saving';
       if (!failedAfterSave) {
         setError(message);
@@ -280,7 +285,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
       // loadData clears the error and sets its own when the reload fails; the warning is set after it
       const warning = `The decision was saved, but ${failedAfterSave}: ${message}`;
       await loadData();
-      setError((reloadError) => (reloadError ? `${warning}. Data refresh failed: ${reloadError}` : warning));
+      if (isSameAccount()) {
+        setError((reloadError) => (reloadError ? `${warning}. Data refresh failed: ${reloadError}` : warning));
+      }
     } finally {
       setIsSaving(false);
     }
