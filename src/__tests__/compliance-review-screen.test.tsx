@@ -1071,6 +1071,15 @@ describe('review save across an account change', () => {
     return screen.queryByText(/^error:/) !== null;
   }
 
+  // back to the account the decision was made on (A → B → A)
+  async function openAccount42Again(view: RenderResult): Promise<void> {
+    await openAccount43(view);
+    mockRouteId = '42';
+    mockGetUserData.mockResolvedValueOnce(mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] }));
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-42')).toBeInTheDocument();
+  }
+
   async function renderReview(): Promise<RenderResult> {
     mockTabParam = 'nationalityData';
     return renderLoaded(mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] }));
@@ -1159,6 +1168,48 @@ describe('review save across an account change', () => {
     });
 
     expect(screen.getByText('account-43')).toBeInTheDocument();
+    expect(errorShown()).toBe(false);
+  });
+
+  // A is open again and may show the step undecided (its load can answer before the step update commits): the save
+  // reloads A, as decideBankData does, but shows no error after the switch
+  it('reloads A when the step update resolves after A -> B -> A', async () => {
+    const view = await renderReview();
+    const update = deferred<void>();
+    mockUpdateKycStep.mockReturnValueOnce(update.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalled());
+
+    await openAccount42Again(view);
+    const loads = mockGetUserData.mock.calls.length;
+    await act(async () => {
+      update.resolve();
+      await saving;
+    });
+
+    expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String));
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
+    expect(mockGetUserData).toHaveBeenLastCalledWith(42);
+    expect(errorShown()).toBe(false);
+    expect(mockReviewProps?.isSaving).toBe(false);
+  });
+
+  it('reloads A and shows no error when the KYC log fails after A -> B -> A', async () => {
+    const view = await renderReview();
+    const log = deferred<void>();
+    mockCreateKycLog.mockReturnValueOnce(log.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String)));
+
+    await openAccount42Again(view);
+    const loads = mockGetUserData.mock.calls.length;
+    await act(async () => {
+      log.reject(new Error('Internal server error'));
+      await saving;
+    });
+
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
+    expect(mockGetUserData).toHaveBeenLastCalledWith(42);
     expect(errorShown()).toBe(false);
   });
 });

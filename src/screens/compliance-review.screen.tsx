@@ -239,10 +239,13 @@ export default function ComplianceReviewScreen(): JSX.Element {
     result?: string,
     review?: ReviewLogRecord,
   ): Promise<void> {
-    // Raised on every account switch, as in decideBankData: an answer that arrives after the clerk opened another
-    // account (also A → B → A) reloads nothing and shows no error there; the writes for this account still complete.
+    // As in decideBankData: an answer that arrives after an account switch (also A → B → A) shows no error; it reloads
+    // only while the account the decision was made on is open, also when the clerk came back to it (A → B → A). The
+    // writes for that account still complete.
     const attempt = accountSwitchRef.current;
+    const startedOn = routeIdRef.current;
     const isSameAccount = (): boolean => accountSwitchRef.current === attempt;
+    const isOnSavedAccount = (): boolean => routeIdRef.current === startedOn;
     setIsSaving(true);
     setError(undefined);
     // What failed after the step update succeeded: the decision is saved then, so the screen reloads the step and the
@@ -273,16 +276,20 @@ export default function ComplianceReviewScreen(): JSX.Element {
       }
 
       failedAfterSave = undefined;
-      if (isSameAccount()) await loadData();
+      // reload only the account the decision was made on, also when the clerk came back to it (A → B → A)
+      if (isOnSavedAccount()) await loadData();
     } catch (e: unknown) {
-      if (!isSameAccount()) return;
       const message = e instanceof Error ? e.message : 'Error saving';
+      // the step update was refused: nothing is saved, and the error shows only on the account it was made on
       if (!failedAfterSave) {
-        setError(message);
+        if (isSameAccount()) setError(message);
         return;
       }
 
-      // loadData clears the error and sets its own when the reload fails; the warning is set after it
+      // the step is saved: reload the account it was made on while it is open (also after A → B → A), so the panel shows
+      // it decided; loadData clears the error and sets its own when the reload fails, the warning is set after it and
+      // only without a switch
+      if (!isOnSavedAccount()) return;
       const warning = `The decision was saved, but ${failedAfterSave}: ${message}`;
       await loadData();
       if (isSameAccount()) {
@@ -309,6 +316,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
       // reload only the account the decision was made on, also when the clerk came back to it (A → B → A)
       if (routeIdRef.current === startedOn) await loadData();
     } catch (e: unknown) {
+      // no error after an account switch (also A → B → A)
       if (accountSwitchRef.current === attempt) setError(e instanceof Error ? e.message : fallbackError);
     } finally {
       setIsSaving(false);
