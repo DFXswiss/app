@@ -4,9 +4,9 @@
  *
  * Real tests against the real frontend, wallet-api, front-api, the DFX API and its Postgres: a visitor opens the
  * support from the wallet settings, the wallet signs in to DFX with its own login address on arrival, enters the first
- * e-mail address of its DFX account, sends a ticket with a file, the support answers through its real staff screen
+ * e-mail address of its DFX account (a refused address, Change and the back arrow of each step on the way), sends a ticket with a file, the support answers through its real staff screen
  * (`/support/dashboard/issue/:id`, as support-dashboard.spec.ts does), the visitor answers in the chat (a file chosen
- * and removed stays behind, a message sent without a connection is marked Not sent and Try again sends it), also with a
+ * and removed stays behind, a message whose request is lost is marked Not sent and Try again sends it), also with a
  * file, opens the ticket again from the list with its whole conversation, opens the first file, and writes into the
  * ticket after the support closed it on its staff screen, which opens it again. Further cases: a second message of the same kind joins the ticket (the DFX API adds it there), a
  * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page), a first address
@@ -91,7 +91,23 @@ test.describe('Passkey wallet support', () => {
     await expect(page).toHaveURL(/\/wallet\/support\/new(\?|$)/);
     const mailStep = walletPage(page, 'E-mail address');
     const mail = testEmail('wallet-support');
-    await mailStep.getByRole('textbox', { name: 'E-mail address' }).fill(mail);
+    const field = mailStep.getByRole('textbox', { name: 'E-mail address' });
+    // An address that is no e-mail address is refused on the field.
+    await field.fill('name@example');
+    await mailStep.getByRole('button', { name: 'Next' }).click();
+    await expect(mailStep.getByRole('alert')).toHaveText('Please enter a valid e-mail address.');
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await field.fill(mail);
+    await mailStep.getByRole('button', { name: 'Next' }).click();
+    await expect(mailStep.getByText(mail)).toBeVisible();
+    // Change, and the back arrow of the check step, both return to the address (not to the list).
+    await mailStep.getByRole('button', { name: 'Change' }).click();
+    await expect(field).toHaveValue(mail);
+    await mailStep.getByRole('button', { name: 'Next' }).click();
+    await expect(mailStep.getByText(mail)).toBeVisible();
+    await mailStep.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/support\/new(\?|$)/);
+    await expect(field).toHaveValue(mail);
     await mailStep.getByRole('button', { name: 'Next' }).click();
     await expect(mailStep.getByText(mail)).toBeVisible();
     await mailStep.getByRole('button', { name: 'Confirm' }).click();
@@ -180,8 +196,11 @@ test.describe('Passkey wallet support', () => {
     );
     expect(plain.fileUrl).toBeNull();
 
-    // Without a connection the message is marked Not sent; Try again sends it once the connection is back.
-    await page.context().setOffline(true);
+    // A message whose request does not get through is marked Not sent; Try again sends it to the real API. Only the
+    // request of the new message fails, aborted in the browser as a lost connection (no answer is replaced); taking the
+    // whole browser offline would swap the wallet for its offline view.
+    const messageRequest = '**/v1/support/issue/*/message';
+    await page.route(messageRequest, (route) => route.abort('internetdisconnected'));
     const retried = `E2E customer retried ${Date.now()}`;
     await chat.getByRole('textbox', { name: 'Message' }).fill(retried);
     await chat.getByRole('button', { name: 'Send' }).click();
@@ -192,7 +211,7 @@ test.describe('Passkey wallet support', () => {
       [issue.id, retried],
     );
     expect(Number(before?.n)).toBe(0);
-    await page.context().setOffline(false);
+    await page.unroute(messageRequest);
     await notSent.getByRole('button', { name: 'Try again' }).click();
     await expect(notSent).toHaveCount(0, { timeout: 30_000 });
     await expect(chat.getByTestId('wallet-support-messages').getByText(retried)).toBeVisible();
@@ -389,6 +408,12 @@ test.describe('Passkey wallet support', () => {
     await mailStep.getByRole('button', { name: 'Next' }).click();
     await mailStep.getByRole('button', { name: 'Confirm' }).click();
     const merge = walletPage(page, 'Confirm e-mail');
+    await expect(merge.getByRole('button', { name: 'I have confirmed' })).toBeVisible({ timeout: 30_000 });
+    // The back arrow of the merge step returns to the check of the address; Confirm leads to the merge step again.
+    await merge.getByRole('button', { name: 'Back' }).click();
+    const check = walletPage(page, 'E-mail address');
+    await expect(check.getByText(mail)).toBeVisible();
+    await check.getByRole('button', { name: 'Confirm' }).click();
     await expect(merge.getByRole('button', { name: 'I have confirmed' })).toBeVisible({ timeout: 30_000 });
     const request = await waitForRow<{ id: number; code: string }>(
       `SELECT id, code FROM account_merge WHERE "masterId" = $1 AND "slaveId" = $2 ORDER BY id DESC LIMIT 1`,

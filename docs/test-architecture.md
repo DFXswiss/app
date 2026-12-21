@@ -416,9 +416,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `e2e-stack/specs/wallet-support.spec.ts` writes one starting state: for the merge path of the first e-mail address,
   the other account with that address (`createUser`, as `auth.spec.ts` sets up a merge). The staff answer comes from
   the real `/support/dashboard/issue/:id` screen with the `loginAs('Support')` session, and the merge is confirmed on
-  the real `/account-merge` page with the code of its `account_merge` row, not through the mail. A green run does not
-  prove that a mail reaches a mailbox, nor that the link in the support's answer opens the wallet's chat (it opens
-  `/support/chat/<uid>` of the main app, set by the DFX API).
+  the real `/account-merge` page with the code of its `account_merge` row, not through the mail. For the message marked
+  Not sent, the browser aborts the one `POST /v1/support/issue/:uid/message` as a lost connection (`page.route`, no
+  answer replaced), and Try again sends it to the real API. A green run does not prove that a mail reaches a mailbox,
+  nor that the link in the support's answer opens the wallet's chat (it opens `/support/chat/<uid>` of the main app,
+  set by the DFX API), nor how the chat behaves when the DFX API itself refuses a message.
 - **The RealUnit support visual spec answers the issue list and thread itself.**
   `e2e/realunit-support.spec.ts` fulfils the RealUnit support list, counts, activity, clerks,
   issue data and messages with synthetic fixtures. Auth is a synthetic unsigned Admin JWT.
