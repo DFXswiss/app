@@ -17,6 +17,10 @@ the title bar is taken away, and the check that the title bar keeps its margin m
 is the gate.
  */
 
+// Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
+// CI shards instead of running one after another in one worker (a render shard timed out on them).
+test.describe.configure({ mode: 'parallel' });
+
 // The deadline of a quote request (QUOTE_TIMEOUT_MS of src/components/home/wallet-buy/wallet-buy-quote.hook.ts).
 const QUOTE_TIMEOUT_MS = 30_000;
 // How far past the deadline the clock jumps.
