@@ -39,5 +39,6 @@
   "walletLoginMetrics": false,
   "walletNewEntry": true,
   "walletLoginCreate": false,
-  "walletExpertMode": false
+  "walletExpertMode": false,
+  "walletReferral": false
 }
