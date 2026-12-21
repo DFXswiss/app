@@ -2746,7 +2746,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   switch `hardwareKeyAdminApproval` off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no
   registration there waits for an approval;
   every planted key carries an approval as its starting state. Describe 'approval by an admin' covers the switch, on
-  `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9433
+  `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9436
   (`HARDWARE_KEY_STAFF_WALLETS` in `specs/fixtures/test-data.ts`, one per account of a case). `useApprovalApi`
   (`specs/fixtures/hardware-key-approval.ts`) sends the page's API requests (`http://localhost:3000`, except
   `/v1/wallet`) there instead of front-api. A green run therefore does not prove the approval routes (the status with
@@ -2809,6 +2809,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     the wait (`nextStep: Approval`), so the waiting screen stays; that check forgets the outdated helper, so after
     another admin approved the key the next re-check by itself shows the touch screen without the hint to set the
     helper up again, and the touch signs in (one login row, no helper signature, the role token names the key);
+  - the same wait of an outdated helper after the browser registration (wallet 9434) whose status reads get no answer
+    (`route.abort('connectionreset')` on the way): an aborted re-check by itself keeps the wait, asks the helper nothing
+    and asks for no challenge, and the next re-check reads the status again; the aborted status read of "Check again"
+    (which asks the helper once) shows the connection problem, which looks again by itself without the helper and
+    returns to the wait; after another admin approved the key, the next re-check by itself shows the touch screen with
+    the hint, still without a further request to the helper, and the touch signs in (one login row, the role token
+    names the key);
+  - the wait on the helper path (wallet 9435) whose re-check's status read is held on the way (`page.route` without an
+    answer) while the browser's clock moves past the end of the sign-in token (`page.clock.fastForward`): "Please sign
+    in again"; the held read, released then (`route.fetch()` to `api-approval`), moves nothing (no wait again, no
+    request of the page, no signature, no login row);
   - the first YubiKey added through the helper: registered (enrollment signature only), the login challenge refused
     with `HardwareKeyApprovalPending`, the wait, no login row;
   - `/hardware-key/add` through the helper: "added", with the text that the new YubiKey waits for an admin, stored
@@ -2823,6 +2834,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     reaches `api-approval` (`route.fetch()`) and its answer the page, the status read after it is aborted on the way
     (`route.abort('connectionreset')`); "added" with the neutral text, neither "counts at once" nor the wait, the key
     stored without approval and without a login row;
+  - `/hardware-key/add` through the helper (wallet 9436) whose status read after the registration is held on the way
+    while the browser's clock moves past the end of the sign-in token: "Please sign in again" (the page's own timer at
+    the token's end, since the token's expiry is read at render only); the held read, released then, moves nothing (no
+    "added" in any of its three texts), the key stored without approval and without a login row;
   - mixed keys: a waiting helper key next to an approved WebAuthn key (status `paths: ['WebAuthn']`) waits instead of the
     wrong-key screen, without a signature; with the same keys, a helper YubiKey that is no key of the account (the login
     challenge still answers `HardwareKeyApprovalPending`) gets the wrong-key screen with the link to

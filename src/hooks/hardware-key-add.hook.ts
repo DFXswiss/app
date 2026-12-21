@@ -18,6 +18,7 @@ import {
   HARDWARE_KEY_POLL_MS,
   HardwareKeyGateMode,
   isHelperOutdated,
+  runAt,
   signEnrollmentWithHelper,
 } from './hardware-key-gate.hook';
 import { HardwareKeyErrorCode, useHardwareKeyAuth } from './hardware-key.hook';
@@ -212,6 +213,18 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
     if (!staff) return setState({ step: 'error', errorKind: 'not-staff' });
     probe(false);
   }, [isInitialized, isLoggedIn, hasToken, staff, expired, probe]);
+
+  // A sign-in that runs out while the page is open: the token's expiry is read at render only, so without this timer the
+  // page would notice it at its next render. At that time the running attempt ends (its late answer moves nothing) and
+  // the page asks to sign in again, as the gate does.
+  const expiresAt = staff ? session.expiresAt : undefined;
+  useEffect(() => {
+    if (expiresAt == null || expired) return;
+    return runAt(expiresAt, () => {
+      attempt.current++;
+      setState({ step: 'session-expired' });
+    });
+  }, [expiresAt, expired]);
 
   // stop every running attempt when the page goes away
   useEffect(

@@ -70,7 +70,10 @@
  * src/config/environments/loc.ts sets it (compose.yml, fixtures/hardware-key-approval.ts), a key without approval waits on the helper path and
  * signs in once another admin approved it, a YubiKey added in the browser is stored without a token, waits and signs in
  * with a touch after the approval (also with an outdated helper, whose wait looks again without the helper and shows
- * the touch by itself after the approval), the first YubiKey added through the helper waits without a login, /hardware-key/add
+ * the touch by itself after the approval, also when status reads of that wait get no answer: by itself the wait stays,
+ * on "Check again" the connection problem looks again without the helper), a status read of the wait and, on
+ * /hardware-key/add, the status read after a helper registration that answer only after the sign-in ran out leave
+ * "Please sign in again", the first YubiKey added through the helper waits without a login, /hardware-key/add
  * says that the new YubiKey waits (through the helper, and in the browser, which answers without a token) and says
  * neither that it counts nor that it waits when the status read after the helper registration fails, the wait after a
  * signed sign-in of that new YubiKey ends by itself with its approval (sign-in) and with its revocation (wrong-key
@@ -90,7 +93,7 @@
  * docs/test-architecture.md.
  */
 
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import {
   apiGet,
   authToken,
@@ -2440,6 +2443,105 @@ test.describe('Staff hardware-key login', () => {
       );
     });
 
+    // the same wait of an outdated helper's step whose status reads get no answer (aborted on the way): a re-check by
+    // itself without an answer keeps the wait and asks the helper nothing; "Check again" without an answer shows the
+    // connection problem, which looks again by itself without the helper and returns to the wait; once another admin
+    // approved the key, the next re-check by itself shows the touch of the browser, and the touch signs in
+    test('with the switch on and an outdated helper, status reads of the wait without an answer keep the wait or show the connection problem, which looks again without the helper; the touch follows the approval', async ({
+      page,
+    }) => {
+      // up to four re-checks of 15 seconds, the approval of the other admin (up to 60 seconds) and the re-check after it
+      test.setTimeout(240000);
+      const staff = await staffWithOutdatedHelper(page, 9434, 'refuse-enrollment');
+      await useApprovalApi(page);
+      const helperRequests: string[] = [];
+      const apiRequests: string[] = [];
+      let statusReads = 0;
+      page.on('request', (r) => {
+        const url = new URL(r.url());
+        if (url.host === '127.0.0.1:48217') helperRequests.push(`${r.method()} ${url.pathname}`);
+        else if (url.pathname.includes('/auth/hardwareKey') && r.method() !== 'OPTIONS')
+          apiRequests.push(`${r.method()} ${url.pathname}`);
+      });
+      page.on('response', (r) => {
+        if (new URL(r.url()).pathname.endsWith('/auth/hardwareKey/status') && r.request().method() === 'GET')
+          statusReads += 1;
+      });
+      // while abortNext is set, the next status read of the page is aborted on the way and never reaches the API
+      let abortNext = false;
+      let aborted = 0;
+      await page.route('**/v1/auth/hardwareKey/status', async (route) => {
+        if (!abortNext || route.request().method() !== 'GET') return route.fallback();
+        abortNext = false;
+        aborted += 1;
+        await route.abort('connectionreset');
+      });
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+      const registration = page.waitForResponse((r) =>
+        new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
+      );
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+      const answer = await registration;
+      expect(answer.ok()).toBe(true);
+      expect(((await answer.json()) as { accessToken?: string }).accessToken).toBeUndefined();
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
+      const stored = await webAuthnKeyOf(staff.account, staff.webAuthn.key);
+      if (!stored) throw new Error('the registration stored no key');
+      expect((await approvalOf(stored.id))?.approvedAt).toBeNull();
+
+      // the next re-check by itself gets no answer: the wait stays, nothing of the helper is asked, no challenge
+      const helperMark = helperRequests.length;
+      const apiMark = apiRequests.length;
+      abortNext = true;
+      await expect.poll(() => aborted, { timeout: 20000, intervals: [500] }).toBe(1);
+      const statusMark = statusReads;
+      // the re-check after it reads the status again and still shows the wait
+      await expect.poll(() => statusReads - statusMark, { timeout: 20000, intervals: [500] }).toBeGreaterThanOrEqual(1);
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Connection problem' })).toHaveCount(0);
+      expect(helperRequests.slice(helperMark)).toEqual([]);
+      expect(apiRequests.slice(apiMark).filter((r) => r.endsWith('/challenge'))).toEqual([]);
+      expect(staff.signed).toEqual([]);
+
+      // "Check again" asks the helper (once) and its status read gets no answer: the connection problem
+      abortNext = true;
+      await page.getByRole('button', { name: 'Check again' }).click();
+      await expect(page.getByRole('heading', { name: 'Connection problem' })).toBeVisible({ timeout: 15000 });
+      expect(aborted).toBe(2);
+      const checkAgainProbes = helperRequests.length;
+      expect(checkAgainProbes).toBeGreaterThan(helperMark);
+
+      // the connection problem looks again by itself, without the helper, and the status still names the wait
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 20000 });
+      expect(helperRequests).toHaveLength(checkAgainProbes);
+      expect(apiRequests.slice(apiMark).filter((r) => r.endsWith('/challenge'))).toEqual([]);
+      expect(staff.signed).toEqual([]);
+      expect(staff.refused).toEqual(['enrollment@api.dfx.swiss']);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+
+      // another admin approves the key; the next re-check by itself shows the touch of the browser, and the touch signs in
+      await approveAsOtherAdmin(stored.id);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 35000 });
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+      expect(helperRequests).toHaveLength(checkAgainProbes);
+      expect(staff.webAuthn.asserted).toEqual([]);
+
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      await expectComplianceDashboard(page);
+      expect(staff.webAuthn.asserted).toEqual([staff.webAuthn.key.id]);
+      await expect.poll(() => loginCount(stored.id)).toBe(1);
+      expect(staff.signed).toEqual([]);
+      expect(staff.refused).toEqual(['enrollment@api.dfx.swiss']);
+      expect(tokenClaims((await authToken(page)) as string)).toEqual(
+        expect.objectContaining({ role: 'Compliance', hardwareKey: stored.id }),
+      );
+    });
+
     test('with the switch on, the first YubiKey added through the helper waits for the approval without a login', async ({
       page,
     }) => {
@@ -2601,6 +2703,123 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByText(ADDED_WAITS)).toHaveCount(0);
       expect(registered).toBe(true);
       expect(aborted).toHaveLength(1);
+      expect(signed).toEqual(['enrollment@api.dfx.swiss']);
+      const [stored] = await rowsOfKey(key.fingerprint);
+      expect(stored).toEqual(expect.objectContaining({ userDataId: account, status: 'Active' }));
+      expect((await approvalOf(stored.id))?.approvedAt).toBeNull();
+      expect(await loginCount(stored.id)).toBe(0);
+    });
+
+    /** Releases a status read the page held: api-approval answers it now, and its answer reaches the page. */
+    async function releaseHeld(route: Route): Promise<void> {
+      const answer = await route.fetch({ url: approvalApiUrl(route.request().url()) });
+      expect(answer.ok()).toBe(true);
+      await route.fulfill({ response: answer });
+    }
+
+    // the status read of a re-check of the wait is held on the way while the browser's clock moves past the end of the
+    // sign-in token: the gate asks to sign in again, and the held answer, released after that, moves nothing (no wait
+    // again, no read of the keys, no signature)
+    test('with the switch on, a status read of the wait that answers after the sign-in ran out leaves "Please sign in again"', async ({
+      page,
+    }) => {
+      const staff = await loginStaff(9435);
+      const exp = tokenClaims(staff.jwt).exp;
+      if (exp == null) throw new Error('the staff token has no expiry');
+      const key = createFakeHardwareKey();
+      const keyId = await plantHardwareKey(staff.account, key, 'Active', false);
+      const signed = await serveFakeHelper(page, key);
+      await useApprovalApi(page);
+      // while holding is set, the next status read of the page is held until the case releases it
+      let holding = false;
+      let held: Route | undefined;
+      await page.route('**/v1/auth/hardwareKey/status', async (route) => {
+        if (!holding || route.request().method() !== 'GET') return route.fallback();
+        holding = false;
+        held = route;
+      });
+      const apiRequests: string[] = [];
+      page.on('request', (r) => {
+        const url = new URL(r.url());
+        if (url.pathname.includes('/auth/hardwareKey') && r.method() !== 'OPTIONS')
+          apiRequests.push(`${r.method()} ${url.pathname}`);
+      });
+      await page.clock.install();
+
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
+      expect(signed).toEqual([]);
+
+      // the next re-check of the wait (every 15 seconds) reads the status: that read is held
+      holding = true;
+      await page.clock.fastForward(16_000);
+      await expect.poll(() => held !== undefined, { timeout: 15000 }).toBe(true);
+
+      // the browser's clock moves past the end of the sign-in token; the API's clock stays where it is
+      await page.clock.fastForward(exp * 1000 - Date.now() + 60_000);
+      await expect(page.getByRole('heading', { name: 'Please sign in again' })).toBeVisible();
+      const mark = apiRequests.length;
+
+      // the held status read answers now: the page stays where it is
+      await releaseHeld(held as Route);
+      await page.waitForTimeout(1000);
+      await expect(page.getByRole('heading', { name: 'Please sign in again' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: WAITS })).toHaveCount(0);
+      expect(apiRequests.slice(mark)).toEqual([]);
+      expect(signed).toEqual([]);
+      expect(await loginCount(keyId)).toBe(0);
+      expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(staff.account);
+    });
+
+    // /hardware-key/add: the status read after a stored helper registration is held on the way while the browser's clock
+    // moves past the end of the sign-in token: the page asks to sign in again, and the held answer, released after that,
+    // moves nothing (no "added")
+    test('with the switch on, a status read after a helper registration on /hardware-key/add that answers after the sign-in ran out leaves "Please sign in again"', async ({
+      page,
+    }) => {
+      const { jwt, account } = await loginStaff(9436);
+      const exp = tokenClaims(jwt).exp;
+      if (exp == null) throw new Error('the staff token has no expiry');
+      await plantHardwareKey(account, createFakeHardwareKey(), 'Active');
+      const key = createFakeHardwareKey();
+      const helper: FakeHelperState = { key, mode: 'ok', attestation: testChainAttestation(key, 38000000 + account) };
+      const signed = await serveFakeHelper(page, helper);
+      await useApprovalApi(page);
+      // the real API (api-approval) stores the registration and its answer reaches the page; the first status read of the
+      // page after it is held until the case releases it
+      let registered = false;
+      let held: Route | undefined;
+      await page.route('**/v1/auth/hardwareKey', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        const answer = await route.fetch({ url: approvalApiUrl(route.request().url()) });
+        registered = answer.ok();
+        await route.fulfill({ response: answer });
+      });
+      await page.route('**/v1/auth/hardwareKey/status', async (route) => {
+        if (!registered || held || route.request().method() !== 'GET') return route.fallback();
+        held = route;
+      });
+      await page.clock.install();
+
+      await gotoWithSession(page, '/hardware-key/add', jwt);
+      await expect(page.getByTestId('hardware-key-add-start')).toBeVisible({ timeout: 15000 });
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+      await expect.poll(() => held !== undefined, { timeout: 15000 }).toBe(true);
+      expect(registered).toBe(true);
+      await expect(page.getByRole('heading', { name: 'Adding your YubiKey' })).toBeVisible();
+
+      // the browser's clock moves past the end of the sign-in token; the API's clock stays where it is
+      await page.clock.fastForward(exp * 1000 - Date.now() + 60_000);
+      await expect(page.getByRole('heading', { name: 'Please sign in again' })).toBeVisible();
+
+      // the held status read answers now: the page stays where it is
+      await releaseHeld(held as Route);
+      await page.waitForTimeout(1000);
+      await expect(page.getByRole('heading', { name: 'Please sign in again' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Your YubiKey is added' })).toHaveCount(0);
+      await expect(page.getByText(ADDED_WAITS)).toHaveCount(0);
+      await expect(page.getByText(ADDED_NEUTRAL)).toHaveCount(0);
+      await expect(page.getByText(ADDED_COUNTS)).toHaveCount(0);
       expect(signed).toEqual(['enrollment@api.dfx.swiss']);
       const [stored] = await rowsOfKey(key.fingerprint);
       expect(stored).toEqual(expect.objectContaining({ userDataId: account, status: 'Active' }));

@@ -114,7 +114,7 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   29: 'Support',
   30: 'RealUnit',
   31: 'Marketing',
-  // 9400 to 9433: the approval by an admin (describe 'approval by an admin'): the waiting key of another account that an
+  // 9400 to 9436: the approval by an admin (describe 'approval by an admin'): the waiting key of another account that an
   // admin approves on the admin page (9400, admin 9401), an admin's own key (9402), the wait on the helper path (9403)
   // and after a WebAuthn registration (9405), both approved by the admin 9404, the wait after a helper registration
   // (9406), a key without approval while the switch is off (9407), /hardware-key/add through the helper (9408) and in
@@ -133,7 +133,10 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   // (9429), a cancelled touch of an account with an approved WebAuthn credential only (9430), a YubiKey that is no
   // key of an account whose only active key waits (status Approval, 9431), and the wait of an outdated helper's browser
   // registration, which looks again without the helper and leads to the touch once the admin 9404 approved it (9432),
-  // and that wait after the helper was quit and "Check again" was pressed, whose touch names no outdated helper (9433)
+  // that wait after the helper was quit and "Check again" was pressed, whose touch names no outdated helper (9433), that
+  // wait whose status reads get no answer, by itself and on "Check again" (9434), the wait on the helper path whose
+  // held status read answers after the sign-in ran out (9435), and /hardware-key/add through the helper whose held
+  // status read answers after the sign-in ran out (9436)
   9400: 'Compliance',
   9401: 'Admin',
   9402: 'Admin',
@@ -168,6 +171,9 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   9431: 'Compliance',
   9432: 'Compliance',
   9433: 'Compliance',
+  9434: 'Compliance',
+  9435: 'Compliance',
+  9436: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

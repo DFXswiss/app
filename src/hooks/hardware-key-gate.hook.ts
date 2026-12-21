@@ -215,7 +215,7 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 // Runs fn at the given time (ms since epoch), also when that is further away than one timeout can wait: the timer
 // re-arms itself until the time is within reach. Returns the cancel function.
-function runAt(time: number, fn: () => void): () => void {
+export function runAt(time: number, fn: () => void): () => void {
   let timer: ReturnType<typeof setTimeout>;
   const arm = () => {
     const delay = time - Date.now();
@@ -657,7 +657,18 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       const withoutHelper = quiet && outdatedWait;
 
       try {
-        const [helper, status] = await guard(Promise.all([withoutHelper ? undefined : probeHelper(), api.getStatus()]));
+        // both settle: when the status read fails, the probe's answer still counts. A helper that was asked and did not
+        // answer is no outdated helper any more, so the later screens of the step name none (see the flag below)
+        const [probed, read] = await guard(
+          Promise.allSettled([withoutHelper ? undefined : probeHelper(), api.getStatus()]),
+        );
+        if (read.status === 'rejected') {
+          if (!withoutHelper && probed.status === 'fulfilled' && !probed.value) update({ helperOutdated: false });
+          throw read.reason;
+        }
+        if (probed.status === 'rejected') throw probed.reason;
+        const helper = probed.value;
+        const status = read.value;
         const { paths, nextStep } = status;
         update({ fingerprint: status.fingerprint });
         approvalRequired.current = status.approvalRequired === true;
@@ -764,8 +775,13 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         } catch (e) {
           // the helper cannot register its YubiKey (outdated; the first key, or the account's own Pending key): this step
           // takes the WebAuthn path, and its screens ask to set the helper up again. The sign-in with an active key the
-          // helper holds never registers, so it is not affected.
-          if (isHelperOutdated(e)) return await toWebAuthn(guard, status, true);
+          // helper holds never registers, so it is not affected. The flag is set before the WebAuthn path asks the API: a
+          // connection problem there (for example lost login options) is a screen of this step as well, names the
+          // outdated helper and waits for "Try again" instead of running the helper path again by itself.
+          if (isHelperOutdated(e)) {
+            update({ helperOutdated: true });
+            return await toWebAuthn(guard, status, true);
+          }
           throw e;
         }
       } catch (e) {

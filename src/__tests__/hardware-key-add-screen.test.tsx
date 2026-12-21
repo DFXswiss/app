@@ -897,6 +897,32 @@ describe('HardwareKeyAddScreen', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
+    // the sign-in runs out by time alone, while the status read is out: no new token and no other render tells the page,
+    // its timer does, and the late answer moves nothing
+    it('asks to sign in again when the sign-in runs out while the status read of a registration is out, and ignores its answer', async () => {
+      jest.useFakeTimers();
+      const answer = deferred<unknown>();
+      mockApi.getStatus.mockReturnValueOnce(answer.promise);
+      renderPage(jwt({ role: 'Account', hardwareKeyUser: 7, exp: inSeconds(60) }));
+      await click('Add this YubiKey');
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(1));
+      expect(await heading('Adding your YubiKey')).toBeInTheDocument();
+
+      await act(async () => {
+        jest.advanceTimersByTime(61_000);
+      });
+      expect(await heading('Please sign in again')).toBeInTheDocument();
+
+      // the status read of the ended attempt answers late: it moves nothing
+      await act(async () =>
+        answer.resolve({ required: true, approvalRequired: false, nextStep: 'Login', paths: ['Piv'] }),
+      );
+      expect(screen.getByRole('heading', { name: 'Please sign in again' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Your YubiKey is added' })).not.toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
     it('without the helper: a registration answered without a token is added and waits, without a sign-in', async () => {
       withoutHelper();
       mockApi.registerWebAuthn.mockResolvedValueOnce({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });

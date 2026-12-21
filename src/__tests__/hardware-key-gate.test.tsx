@@ -3182,6 +3182,77 @@ describe('HardwareKeyGate', () => {
       expect(screen.queryByTestId('hardware-key-helper-outdated')).not.toBeInTheDocument();
     });
 
+    // The same "Check again" after the helper was quit, whose status read gets no answer: the probe's answer (no helper)
+    // still counts, so the connection problem and the touch screen after the approval name no outdated helper.
+    it('"Check again" without the helper whose status read gets no answer forgets the outdated helper: no hint after the approval', async () => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
+      mockApi.registerWebAuthn.mockImplementationOnce(() => {
+        mockApi.getStatus.mockResolvedValue(waiting);
+        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+      });
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading(WAITS)).toBeInTheDocument();
+
+      // the helper is quit; "Check again" asks for it, finds none, and the status read gets no answer
+      withoutHelper();
+      const probes = mockHelper.getHelperStatus.mock.calls.length;
+      mockApi.getStatus.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await click('Check again');
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes + 1);
+      expect(screen.queryByTestId('hardware-key-helper-outdated')).not.toBeInTheDocument();
+
+      // the admin approved the browser credential: the next look by itself asks for the helper again, and the touch
+      // screen names no outdated helper
+      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+      await poll();
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes + 2);
+      expect(screen.queryByTestId('hardware-key-helper-outdated')).not.toBeInTheDocument();
+    });
+
+    // An outdated helper's step whose WebAuthn path gets no answer of the login options: the connection problem names the
+    // outdated helper and waits for "Try again", as the other connection problems of that step; no look by itself runs
+    // the helper path (login challenge, signature, verification, attestation, registration challenge) again.
+    it('lost login options after the helper turned out outdated show the hint and wait for "Try again"', async () => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['Piv'] }));
+      mockApi.verifyLogin.mockRejectedValue(apiError(403, 'HardwareKeyPending'));
+      mockApi.createWebAuthnLoginOptions.mockRejectedValue(new TypeError('Failed to fetch'));
+      renderGate();
+
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-key-helper-outdated')).toBeInTheDocument();
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+      expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(1);
+      expect(mockApi.createEnrollmentChallenge).toHaveBeenCalledTimes(1);
+      expect(mockHelper.getHelperAttestation).toHaveBeenCalledTimes(1);
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+      const probes = mockHelper.getHelperStatus.mock.calls.length;
+      const reads = mockApi.getStatus.mock.calls.length;
+
+      // no look by itself
+      await poll(2);
+      expect(screen.getByRole('heading', { name: 'Connection problem' })).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-key-helper-outdated')).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes);
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(reads);
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+      expect(mockApi.createEnrollmentChallenge).toHaveBeenCalledTimes(1);
+
+      // "Try again" runs the step once more, on the person's click; the login options answer now: the wait
+      mockApi.createWebAuthnLoginOptions.mockRejectedValue(approvalPending());
+      await click('Try again');
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2);
+    });
+
     // A re-check by itself of the wait an outdated helper's step reached that gets no answer keeps the wait, which looks
     // again by itself: a connection error of that step would wait for a click.
     it.each([
@@ -3351,6 +3422,45 @@ describe('HardwareKeyGate', () => {
       expect(mockApi.getStatus).toHaveBeenCalledTimes(looks);
       expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes);
       expect(mockApi.createWebAuthnRegistrationOptions).toHaveBeenCalledTimes(2);
+    });
+
+    // A request of a replaced attempt that fails late moves nothing: the gate's guard turns its failure into the answer of
+    // a replaced attempt, so the newer attempt's screen stays instead of a connection problem.
+    it('a request of a replaced attempt that gets no answer late leaves the newer attempt’s screen', async () => {
+      withoutHelper();
+      mockApi.getStatus.mockResolvedValue(noKey);
+      let failLate: (error: unknown) => void = () => undefined;
+      mockApi.createWebAuthnRegistrationOptions.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            failLate = reject;
+          }),
+      );
+      const gate = (proofFor?: string[]) => (
+        <Harness initialToken={pendingToken()}>
+          <HardwareKeyGate proofFor={proofFor}>
+            <Tool />
+          </HardwareKeyGate>
+        </Harness>
+      );
+      const { rerender } = render(gate());
+
+      // the touch of the registration waits for its options
+      await click('Add this YubiKey');
+      await waitFor(() => expect(mockApi.createWebAuthnRegistrationOptions).toHaveBeenCalledTimes(1));
+
+      // a newer attempt: the gate checks again for another proofFor and shows the registration again
+      rerender(gate(['Compliance']));
+      expect(await screen.findByRole('button', { name: 'Add this YubiKey' })).toBeInTheDocument();
+      const reads = mockApi.getStatus.mock.calls.length;
+
+      await act(async () => {
+        failLate(new TypeError('Failed to fetch'));
+      });
+      expect(screen.getByRole('button', { name: 'Add this YubiKey' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Connection problem' })).not.toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(reads);
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
     });
 
     // A re-check by itself of that wait whose login options are refused with the state of a key (the keys of the account
