@@ -183,6 +183,7 @@ function Page(): JSX.Element | null {
     <PasskeySparkSend
       destination={spark.wallet.destination.destination}
       currency="CHF"
+      networks={{ Spark: true, Lightning: true }}
       onBack={() => undefined}
       onDone={() => undefined}
     />

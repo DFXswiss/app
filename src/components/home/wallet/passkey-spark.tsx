@@ -57,8 +57,8 @@ export function sparkOn(config: SparkSessionConfig | undefined): boolean {
 }
 
 // The network a destination of the Spark family is paid on: a Spark address on Spark, a Lightning invoice, LNURL-pay or
-// Lightning address on Lightning.
-export function sparkNetworkFor(destination: Pick<WalletDestination, 'kind'>): 'Spark' | 'Lightning' {
+// Lightning address on Lightning. The same holds for an unfinished send wallet-api lists, by the kind it stored.
+export function sparkNetworkFor(destination: { kind: WalletDestination['kind'] | string }): 'Spark' | 'Lightning' {
   return destination.kind === 'sparkAddress' ? 'Spark' : 'Lightning';
 }
 

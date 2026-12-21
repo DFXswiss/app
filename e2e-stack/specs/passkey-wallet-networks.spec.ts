@@ -18,11 +18,28 @@
  * Owns no route: /wallet is claimed by auth.spec.ts (registry/auth-account.ts).
  */
 
-import type { Page, Request } from '@playwright/test';
+import type { Browser, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { testnetRow } from './fixtures/expert-mode';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { backToDesk, installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import {
+  backToDesk as sparkBackToDesk,
+  clearCamera,
+  createSparkInvoice,
+  leaveReceive,
+  newSparkWallet,
+  openSparkAddress,
+  openSparkWallet,
+  scan,
+  showOnCamera,
+  sparkBrowserArgs,
+  sparkConfig,
+  sparkPage,
+  sparkSends,
+  SPARK_ENV,
+  type SparkWalletPage,
+} from './fixtures/spark';
 import {
   walletAccountOfCredential,
   waystoneAddresses,
@@ -145,12 +162,14 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
   });
 });
 
-// scripts/test-wallet-network-profiles.sh selects a case in the Playwright process only. Both cases run the
+// scripts/test-wallet-network-profiles.sh selects a case in the Playwright process only. The none and waystone cases run the
 // identical hosted build, with the harness's normal Expert mode setting (off). The disposable wallet-api
 // process behind wallet-link-dev reads its own loc.ts. The browser must see exactly that set of networks.
 const profile = process.env.E2E_WALLET_NETWORK_PROFILE;
-if (profile) {
-  if (profile !== 'none' && profile !== 'waystone') throw new Error('Unknown wallet-api test profile');
+if (profile && !['none', 'waystone', 'lightning', 'spark'].includes(profile)) {
+  throw new Error('Unknown wallet-api test profile');
+}
+if (profile === 'none' || profile === 'waystone') {
   test.describe('Isolated wallet-api network profile', () => {
     test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
@@ -221,6 +240,158 @@ if (profile) {
           expect(requests).toEqual([]);
         }),
       );
+    });
+  });
+}
+
+// The profiles `lightning` and `spark` (scripts/test-wallet-network-profiles.sh): the disposable wallet-api behind
+// wallet-link-dev offers Bitcoin and exactly one of Lightning and Spark. It shares DEV's database and sync service, whose
+// Spark simulator serves the one Spark session (e2e-stack/README.md, "Spark in DEV"; nothing leaves the sandbox, no real
+// provider is asked, nothing is paid). The receiver R is made first on the regular wallet-api in DEV, which offers both
+// networks, so its invoice and its Spark address exist; the wallet A of the profile then receives only on its network and
+// pays a scanned destination only on that network's own network, as DFXswiss/app#2322 says. Bitcoin stays offered,
+// because the scan to pay is part of Bitcoin's send page.
+if (profile === 'lightning' || profile === 'spark') {
+  const on = profile === 'lightning' ? 'Lightning' : 'Spark';
+  const off = profile === 'lightning' ? 'Spark' : 'Lightning';
+
+  test.describe('Isolated wallet-api network profile: Lightning or Spark alone', () => {
+    test.use({ launchOptions: { args: sparkBrowserArgs() } });
+
+    /** A new wallet of the DEV build and the `networks` of the config answer it loads, as newWallet reads them. */
+    async function newProfileWallet(browser: Browser, name: string): Promise<SparkWalletPage & { networks: Networks }> {
+      const { context, page, requests, lnurlServer } = await sparkPage(browser);
+      const device = await installPrfAuthenticator(page);
+      const config = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/v1/wallet/config'),
+        { timeout: 120_000 },
+      );
+      await openSparkWallet(page);
+      await registerWallet(page, name);
+      const answer = (await (await config).json()) as { networks?: Record<string, unknown> };
+      expect(answer.networks, 'wallet-api answers `networks` (DFXswiss/wallet-api#233)').toBeTruthy();
+      expect(Object.keys(answer.networks!).sort()).toEqual([...NETWORK_IDS].sort());
+      // The Lightning row of the desk: the one Spark session is open.
+      await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+      const [passkey] = await device.passkeys();
+      const account = await walletAccountOfCredential(passkey.credentialId, SPARK_ENV);
+      if (!account) throw new Error(`wallet-api ${SPARK_ENV} keeps no account for the passkey of the wallet ${name}`);
+      return {
+        context,
+        page,
+        device,
+        accountId: account.wallet_account_id,
+        requests,
+        lnurlServer,
+        networks: answer.networks as Networks,
+      };
+    }
+
+    test(`offers ${on} alone: receives only on it and pays a scanned destination only on its own network`, async ({
+      browser,
+    }) => {
+      test.setTimeout(900_000);
+      const config = (await sparkConfig()) as {
+        families?: Record<string, unknown>;
+        features?: Record<string, unknown>;
+      };
+      expect(config.families?.spark, `wallet-api in ${SPARK_ENV} has the spark family on`).toBe(true);
+      expect(config.features?.destinationCheck, `wallet-api in ${SPARK_ENV} checks scanned destinations`).toBe(true);
+      const opened: SparkWalletPage[] = [];
+      try {
+        // R on the regular wallet-api in DEV (Spark and Lightning both offered): one invoice and its Spark address.
+        const r = await newSparkWallet(browser, `E2E profile ${profile} R`);
+        opened.push(r);
+        const { invoice } = await createSparkInvoice(r.page, '1000', 'sats', `profile ${profile}`);
+        expect(invoice).toMatch(/^lnbc/);
+        await leaveReceive(r.page);
+        const sparkAddress = await openSparkAddress(r.page);
+        expect(sparkAddress).toMatch(/^spark1/);
+        await leaveReceive(r.page);
+        const destinations = { Lightning: invoice, Spark: sparkAddress };
+
+        await whileWalletApiDevWaystone(async () => {
+          const a = await newProfileWallet(browser, `E2E profile ${profile} A`);
+          opened.push(a);
+          const page = a.page;
+          expect(NETWORK_IDS.filter((key) => a.networks[key])).toEqual(['Bitcoin', on]);
+
+          // Receive: the Spark family's choice is named by the one network, and only its way to receive is there.
+          const actions = page.getByRole('navigation', { name: 'Actions' });
+          await actions.getByRole('button', { name: 'Receive', exact: true }).click();
+          await page.getByRole('button', { name: on, exact: true }).click();
+          const receive = page.getByTestId('passkey-spark-receive');
+          await expect(receive).toBeVisible({ timeout: 60_000 });
+          for (const method of ['Lightning invoice', 'Spark address']) {
+            await expect(receive.getByRole('button', { name: method, exact: true })).toHaveCount(0);
+          }
+          if (profile === 'lightning') {
+            // The invoice form at once, no Spark address; the invoice is made on Lightning.
+            const form = receive.getByTestId('passkey-spark-invoice-form');
+            await expect(form).toBeVisible();
+            await form.getByRole('textbox').first().fill('700');
+            await form.getByRole('button', { name: 'Create invoice', exact: true }).click();
+            await expect(receive.getByTestId('passkey-spark-receive-ready')).toBeVisible({ timeout: 120_000 });
+            await expect(receive.getByTestId('passkey-spark-receive-request')).toHaveAttribute('aria-label', /^lnbc/);
+          } else {
+            // The Spark address at once, no invoice form and no choice.
+            await expect(receive.getByTestId('passkey-spark-receive-request')).toHaveAttribute(
+              'aria-label',
+              /^spark1/,
+              { timeout: 120_000 },
+            );
+            await expect(receive.getByTestId('passkey-spark-invoice-form')).toHaveCount(0);
+          }
+          await leaveReceive(page);
+
+          // A link to the network that is not offered says so and opens nothing in its place.
+          await inApp(page, `/wallet/receive?network=${off.toLowerCase()}`);
+          await expect(page.getByTestId('passkey-link-unavailable')).toHaveText(
+            `${off} is not available for this wallet right now.`,
+            { timeout: 30_000 },
+          );
+          await expect(page.getByTestId('passkey-spark-receive')).toHaveCount(0);
+          await inApp(page, '/wallet');
+          await sparkBackToDesk(page);
+
+          // Send: a scanned destination of the network that is off is refused and nothing is prepared. wallet-api's
+          // destination check refuses it itself (400 DestinationUnsupported: the network is not effective), and the send
+          // page says so; the app's own gate of the same rule (passkey-spark-destination-unavailable), which never asks
+          // for a send either, is proved by Jest (passkey-desk.test.tsx).
+          const sendsBefore = (await sparkSends(a.accountId)).length;
+          const since = a.requests.length;
+          await showOnCamera(destinations[off]);
+          await scan(page);
+          await expect(
+            page.getByTestId('passkey-spark-destination-unavailable').or(page.getByRole('alert')).first(),
+          ).toBeVisible({ timeout: 90_000 });
+          const checks = a.requests.slice(since).filter((entry) => entry.path === '/v1/wallet/destination');
+          expect(checks.length).toBeGreaterThan(0);
+          expect(checks.every((entry) => entry.status === 400)).toBe(true);
+          await expect(page.getByTestId(/^passkey-spark-(send|merchant)-confirm$/)).toHaveCount(0);
+          expect(
+            a.requests.filter((entry) => entry.method === 'POST' && entry.path === '/v1/wallet/spark/send'),
+          ).toEqual([]);
+          expect(await sparkSends(a.accountId)).toHaveLength(sendsBefore);
+          await sparkBackToDesk(page);
+
+          // A scanned destination of the offered network opens the Lightning payment (not confirmed here).
+          await showOnCamera(destinations[on]);
+          await scan(page);
+          await expect(
+            page
+              .getByTestId('passkey-spark-send-entry')
+              .or(page.getByTestId(/^passkey-spark-send-(confirm|failed|done)$/))
+              .first(),
+          ).toBeVisible({ timeout: 90_000 });
+          await expect(page.getByTestId('passkey-spark-destination-unavailable')).toHaveCount(0);
+          await sparkBackToDesk(page);
+        });
+      } finally {
+        clearCamera();
+        for (const wallet of opened) await wallet.context.close().catch(() => undefined);
+      }
     });
   });
 }

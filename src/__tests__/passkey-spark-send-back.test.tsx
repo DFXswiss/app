@@ -17,6 +17,7 @@ jest.mock('@dfx.swiss/react', () => ({
 jest.mock('../components/home/wallet/passkey-spark', () => ({
   usePasskeySpark: () => mockSpark.current,
   sparkStatusText: () => undefined,
+  sparkNetworkFor: (send: { kind: string }) => (send.kind === 'sparkAddress' ? 'Spark' : 'Lightning'),
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -184,6 +185,7 @@ function Page({ store, onCamera }: { store: SparkWalletStore; onCamera: () => vo
             key={destination.normalized}
             destination={destination}
             currency="CHF"
+            networks={{ Spark: true, Lightning: true }}
             onBack={camera}
             onDone={() => undefined}
           />

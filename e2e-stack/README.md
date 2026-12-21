@@ -394,8 +394,8 @@ the harness" there).
 GET /v1/wallet/config from the answer the app loads and check the desk, Receive, Send and links against it. They need
 a wallet-api that serves `networks` (DFXswiss/wallet-api#233).
 
-The cases "Isolated wallet-api network profile" of the first spec (zero networks, and Waystone as the only network)
-run only by hand, never in `full-stack-e2e.yml`, from a full-stack checkout with a wallet-api checkout at the revision
+The cases "Isolated wallet-api network profile" of the first spec (zero networks, Waystone as the only network, and
+Bitcoin with Lightning alone or with Spark alone, on the Spark simulator of `wallet-sync-dev`) run only by hand, never in `full-stack-e2e.yml`, from a full-stack checkout with a wallet-api checkout at the revision
 to test:
 
 ```

@@ -2379,6 +2379,7 @@ export default function PasskeyDesk({
                     destination={target}
                     currency={currentSymbol}
                     fiat={sendFiat}
+                    networks={{ Spark: networkPolicy?.Spark === true, Lightning: networkPolicy?.Lightning === true }}
                     onBack={back}
                     onDone={() => navigate(WALLET_PATHS.home)}
                   />

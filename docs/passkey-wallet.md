@@ -814,6 +814,12 @@ je Zahlung (Ziel, Betrag wie eingegeben, Beginn) und genau dem, was das Wallet-P
 - Eine Zahlung, von der dieses Gerät schon ein Paket signiert hat, die wallet-api aber noch als nicht signiert nennt:
   **This device already signed this payment, and it may still complete. Do not pay it again. Scan the code again only
   if you want to make a new payment: the earlier one may still complete as well.** Sie wird nie erneut signiert.
+- Eine noch nicht signierte Zahlung, deren Netz wallet-api nicht (mehr) anbietet (`networks`: eine Spark-Adresse
+  braucht `Spark`, jede andere Zahlung `Lightning`; auch in einer Liste, die vor dem Umschalten gelesen wurde): **Spark
+  is not available for this wallet right now.** bzw. **Lightning is not available for this wallet right now.** ohne
+  **Continue this payment**; **Decline this payment** bleibt bei einer vorbereiteten Zahlung. Dasselbe gilt am Ende
+  einer Zahlung, die offen blieb: ohne ihr Netz steht nur **Check again**. wallet-api lehnt Signatur, Erneuerung und
+  Bestätigung einer solchen Zahlung ohnehin ab (403).
 
 **Decline this payment** steht nur bei einer vorbereiteten, nicht signierten Zahlung: wallet-api lehnt nur eine
 vorbereitete ab, eine erst angefragte nicht. Lehnt wallet-api das Ablehnen ab oder lässt sich die Liste nicht lesen,
