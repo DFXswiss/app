@@ -410,7 +410,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   (an unsigned token), `GET /v2/user` with a synthetic user, `PUT /v2/user/mail` (saved, or 409 merge request sent),
   `GET` and `POST /v1/support/issue`, `GET /v1/support/issue/:uid` and a refused `POST …/message` with fixtures, some
   held open or answered 500/404 for the loading and failure states (`GET /v2/user` too, for the account that could
-  not be read). A green run proves how the wallet's support pages render those answers, not that the DFX API gives
+  not be read); the calls the desk makes around them get fixtures as well (`POST /v1/historyGrant`, `GET /v1/asset`,
+  `GET /v1/fiat`, and `POST /v1/log/clientError` with 204). A green run proves how the wallet's support pages render those answers, not that the DFX API gives
   them; `e2e-stack/specs/wallet-support.spec.ts` runs them against the real API.
 - **The wallet support full-stack spec answers as staff through the harness's Support login.**
   `e2e-stack/specs/wallet-support.spec.ts` writes one starting state: for the merge path of the first e-mail address,

@@ -93,7 +93,7 @@ export function SupportBadge({
 export const SUPPORT_CARD = 'overflow-hidden rounded-[16px] bg-dfxGray-300';
 // A row of a card; the rows after the first carry a line on top.
 export const SUPPORT_ROW =
-  'flex min-h-[60px] w-full items-center gap-3 border-0 border-dfxGray-400 bg-transparent px-4 py-3 text-left text-dfxBlue-800 no-underline [&+*]:border-t focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-dfxBlue-800 disabled:cursor-not-allowed';
+  'flex min-h-[60px] w-full items-center gap-3 border-0 border-dfxGray-400 px-4 py-3 text-left text-dfxBlue-800 no-underline [&+*]:border-t focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-dfxBlue-800 disabled:cursor-not-allowed';
 export const SUPPORT_ROW_TEXT = 'min-w-0 flex-1 text-base font-medium leading-[1.5]';
 export const SUPPORT_ROW_SUB = 'block text-sm font-normal leading-[1.43] text-dfxBlue-400';
 export const SUPPORT_SECTION = 'mb-[10px] mt-7 text-[20px] font-bold leading-[1.3]';
@@ -115,7 +115,7 @@ export const SUPPORT_BUTTON_BUSY = 'disabled:!bg-[#1e6ef7] disabled:!text-white'
 export const SUPPORT_BUTTON_SECOND =
   'flex min-h-[52px] w-full items-center justify-center rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800 disabled:cursor-not-allowed disabled:text-dfxGray-800';
 export const SUPPORT_ICON_BUTTON =
-  'grid h-11 w-11 shrink-0 place-items-center rounded-[12px] border-0 bg-transparent text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:cursor-not-allowed disabled:text-dfxGray-800';
+  'grid h-11 w-11 shrink-0 place-items-center rounded-[12px] border-0 text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:cursor-not-allowed disabled:text-dfxGray-800';
 
 // The frame of a support page below the wallet's page bar: the content scrolls, the foot (the main button, the chat's
 // input line) stays visible below it on every screen height, also while the on-screen keyboard takes a part of it.

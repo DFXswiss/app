@@ -354,7 +354,7 @@ function SupportAttachment({
   const t = (key: string) => translate('screens/home', key);
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const look =
-    'mb-[6px] flex min-h-11 w-full min-w-0 items-center gap-2 rounded-[12px] text-left font-semibold text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-current';
+    'mb-[6px] flex min-h-11 w-full min-w-0 items-center gap-2 rounded-[12px] text-left font-semibold no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-current';
   const name = <span className="min-w-0 flex-1 truncate">{message.fileName}</span>;
   // At rest the attachment shows its symbol and name only, as in the design; a screen reader still hears the action.
   const status = 'shrink-0 text-xs font-normal opacity-80';
@@ -370,7 +370,7 @@ function SupportAttachment({
   return (
     <button
       type="button"
-      className={`${look} border-0 bg-transparent p-0`}
+      className={`${look} border-0 p-0`}
       disabled={state === 'loading'}
       onClick={() => {
         setState('loading');
