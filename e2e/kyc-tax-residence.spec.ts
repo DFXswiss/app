@@ -162,9 +162,11 @@ async function installSyntheticApi(page: Page, options: Options = {}): Promise<v
   });
 }
 
-async function openStep(page: Page, options: Options = {}): Promise<void> {
+// A full-page screenshot of these screens ends at the edge of the viewport: a case whose form is longer than 900 px
+// names a taller viewport, so that its resting view shows the whole form with its buttons.
+async function openStep(page: Page, options: Options = {}, height = 900): Promise<void> {
   await installSyntheticApi(page, options);
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1280, height });
   await page.goto(`/kyc?code=${KYC_CODE}&step=TaxResidence&lang=en`);
 }
 
@@ -198,7 +200,7 @@ test.describe('KYC step TaxResidence', () => {
   });
 
   test('foreign country with its TIN and a format finding', async ({ page }) => {
-    await openStep(page, { findings: [FINDINGS[0]] });
+    await openStep(page, { findings: [FINDINGS[0]] }, 1100);
     await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
 
     await chooseCountry(page, 0, 'Switzerland');
@@ -217,7 +219,7 @@ test.describe('KYC step TaxResidence', () => {
   });
 
   test('passive entity with a controlling person', async ({ page }) => {
-    await openStep(page, { accountType: 'Organization' });
+    await openStep(page, { accountType: 'Organization' }, 1800);
     await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
 
     await chooseCountry(page, 0, 'Switzerland');
@@ -282,12 +284,15 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page).toHaveScreenshot('kyc-tax-residence-07-excluded-person.png', { fullPage: true });
   });
 
-  for (const [index, mode, path, ready] of [
-    [8, 'buy', '/buy?asset-in=CHF&asset-out=ETH&amount-in=200&blockchain=Ethereum', 'You spend'],
-    [9, 'sell', '/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1&blockchain=Ethereum', 'You get about'],
-    [10, 'swap', '/swap?asset-in=ETH&asset-out=USDC&amount-in=0.1&blockchain=Ethereum', 'You get about'],
+  // the swap form is the longest (its info banner and the target address): at the default 720 px its button
+  // "Declare tax residence" lies below the edge, so that case takes a taller viewport
+  for (const [index, mode, path, ready, height] of [
+    [8, 'buy', '/buy?asset-in=CHF&asset-out=ETH&amount-in=200&blockchain=Ethereum', 'You spend', undefined],
+    [9, 'sell', '/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1&blockchain=Ethereum', 'You get about', undefined],
+    [10, 'swap', '/swap?asset-in=ETH&asset-out=USDC&amount-in=0.1&blockchain=Ethereum', 'You get about', 900],
   ] as const) {
     test(`quote hint on ${mode}`, async ({ page }) => {
+      if (height) await page.setViewportSize({ width: 1280, height });
       await installTradeApi(page, mode);
       await page.goto(`${path}&session=${encodeURIComponent(tradeJwt())}&lang=en`);
 
