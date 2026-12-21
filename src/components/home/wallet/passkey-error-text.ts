@@ -267,7 +267,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 2.0.0-beta.0). `null`: known, but the person can do nothing specific, so
+// test checks the installed 2.0.0-beta.1). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -554,7 +554,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 2.0.0-beta.0 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.2 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).

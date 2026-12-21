@@ -1914,10 +1914,11 @@ fiat amount of the bound invoice text ("Amount in the invoice text") and the hos
 merchant name, fiat amount or host of wallet-api's offer.
 
 **Release note: the package versions.** This code needs the `@dfx.swiss/core`, `@dfx.swiss/react` and
-`@dfx.swiss/wallet` of DFXswiss/packages#380, which is not released yet. `package.json` still
-pins the versions published from the develop branch of DFXswiss/packages without that pull request. Once a person has
-released DFXswiss/packages#380, the pins of this app are bumped to exactly the versions of that release, in this pull
-request, before it is merged. Nothing is published from a feature branch.
+`@dfx.swiss/wallet` of DFXswiss/packages#380. `package.json` pins exactly the versions published from the develop
+branch of DFXswiss/packages after that pull request was merged: `@dfx.swiss/core` `2.0.0-beta.1`, `@dfx.swiss/react`
+`2.0.0-beta.1` and `@dfx.swiss/wallet` `2.0.0-beta.2` (with its dependency `@dfx.swiss/waystone` `0.2.0-beta.4`), whose
+`gitHead` is the publish commit `6b57230` directly on the merge `2993317` of DFXswiss/packages#380. Nothing is published
+from a feature branch.
 
 The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
 [docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md) on its
