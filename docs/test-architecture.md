@@ -2041,9 +2041,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   replaces `window.location` with a copy that only changes `hostname`, `host` and `search`
   (`app.dfx.swiss` for PRD, `stg-app.dfx.swiss` for a test network host). A green run proves that every
   route in `WALLET_ROUTES` (the transaction page with a sample txid) opens the passkey stub on the PRD
-  host without `?feature=Passkey`, with an unrelated query and with the flag; that on PRD without the
-  flag the home Wallet tile, the DFX Wallet tile of the wallet selection and the passkey login tile stay
-  hidden; that the home Wallet tile stays hidden on the STG host without the flag; and that the home tile
+  host without `?feature=Passkey`, with an unrelated query and with the flag; that on the PRD host with
+  `walletEntryPoints` off (set by the test) and without the flag the home Wallet tile, the DFX Wallet tile of the
+  wallet selection and the passkey login tile stay hidden (every case sets `loginWalletChoiceWithoutPasskey` off, so
+  that switch hides nothing there); that the home Wallet tile stays hidden on the STG host without the flag; and that the home tile
   and the selection tile navigate to `/wallet` with the query kept (`?feature=Passkey…`) or with no query
   at all on the STG host, where the passkey stub then opens. It does not prove a real browser address bar,
   a real session, the real passkey form or ceremony, the published SDK, or the menu entry (covered by
@@ -2208,9 +2209,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   TRON sub-page shows Trust Wallet, TronLink and the command-line wallet, with each local logo path present and
   decoding, and that clicking `DFX Bitcoin Wallet` on `/connect` opens `/wallet` with the `feature` parameter kept and
   the idle passkey card. It does not prove a build with the switch `loginWalletChoiceWithoutPasskey` off (only the
-  runtime override), nor the PRD rule (no tile
-  without `?feature=Passkey` on a production host; the unit test `src/__tests__/wallet-ungated.test.tsx` covers it
-  with a replaced page host), a real API, a real browser passkey report, a passkey ceremony, or that a logo file shows
+  runtime override), nor the rule of a host that is no test network host while `walletEntryPoints` is off (no tile
+  without `?feature=Passkey`; the unit test `src/__tests__/wallet-ungated.test.tsx` covers it with a replaced page host
+  and that switch set by the test; in the login's selection `loginWalletChoiceWithoutPasskey` hides the tile in any
+  case while it is on), a real API, a real browser passkey report, a passkey ceremony, or that a logo file shows
   the brand named by its path (the screenshots cover the rendered appearance).
 - **The embedded-title visual spec answers the API itself and stores a synthetic account token.**
   `e2e/embedded-title.spec.ts` first opens the app origin in the top page and then loads the home and account routes

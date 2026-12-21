@@ -5,7 +5,7 @@ import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixt
 // The suite builds with the test switch set test.json, so the switch loginWalletChoiceWithoutPasskey is on: the login's
 // wallet selection (/login -> Crypto wallet, /login/wallet) offers no DFX Bitcoin Wallet. The cases of its position off
 // set the runtime switch-off window.__dfxLoginWalletChoiceWithoutPasskeyOff; both positions are photographed, in the
-// wallet card and in the older tile grid (?borderless=1). The link of the DFX Bitcoin Wallet tile to /wallet is checked
+// wallet card and in the older tile grid (?borderless=1 and ?headless=true). The link of the DFX Bitcoin Wallet tile to /wallet is checked
 // on /connect, which keeps the tile in both positions.
 // DFX Bitcoin Wallet keeps develop's fallback wallet icon: its feature-tree tile is not a wallet tile (no `wallet` field), so the choice does not render the tile image.
 // The suite runs on localhost, a test network host, which replaces only the gate of walletEntryPoints and the URL flag
@@ -56,6 +56,26 @@ async function switchLoginChoiceHidingOff(page: Page): Promise<void> {
       window as unknown as { __dfxLoginWalletChoiceWithoutPasskeyOff?: boolean }
     ).__dfxLoginWalletChoiceWithoutPasskeyOff = true;
   });
+}
+
+// The app scrolls inside its layout's scroll box, not the document, so even a full-page screenshot shows only its
+// visible part (as e2e/partner-customer-overview.spec.ts says): the viewport grows by the hidden part, width unchanged,
+// until the box shows the whole grid. The last tile of the grid (Command line) must then lie inside the picture.
+async function showWholeGrid(page: Page): Promise<void> {
+  const box = page.locator('.dfx-wallet-scroll');
+  for (let round = 0; round < 3; round += 1) {
+    const hidden = await box.evaluate((node) => node.scrollHeight - node.clientHeight);
+    if (hidden <= 0) break;
+    const viewport = page.viewportSize();
+    if (viewport === null) throw new Error('viewport is missing before the grid screenshot');
+    await page.setViewportSize({ width: viewport.width, height: viewport.height + hidden });
+  }
+  await box.evaluate((node) => node.scrollTo(0, 0));
+  expect(await box.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(0);
+  const viewport = page.viewportSize();
+  const last = await page.locator('img[data-dfx-tile="cli"]').boundingBox();
+  if (viewport === null || last === null) throw new Error('the Command line tile is not rendered');
+  expect(last.y + last.height).toBeLessThanOrEqual(viewport.height);
 }
 
 async function stubPasskeyPlatform(page: Page): Promise<void> {
@@ -310,45 +330,55 @@ test.describe('Login wallet selection', () => {
     });
   }
 
-  // The older tile grid of the login's wallet selection (?borderless=1: no wallet card, src/components/layout.tsx), in
-  // both positions of loginWalletChoiceWithoutPasskey, both entries, on desktop and on a phone.
-  for (const position of [
-    { name: 'on', off: false, suffix: '' },
-    { name: 'off', off: true, suffix: '-switch-off' },
+  // The older tile grid of the login's wallet selection, which a standalone visitor gets without the wallet card
+  // (src/components/layout.tsx, usesWalletDesign): ?borderless=1 (no padding) and ?headless=true (in a tab of its own
+  // with the header and the content padding). Each in both positions of loginWalletChoiceWithoutPasskey, both entries,
+  // on desktop and on a phone, with the whole grid in the picture.
+  for (const layout of [
+    { name: 'borderless', query: 'borderless=1' },
+    { name: 'headless', query: 'headless=true' },
   ]) {
-    for (const size of [
-      { name: 'desktop', width: 1280, height: 1040, suffix: '' },
-      { name: 'phone', width: 390, height: 844, suffix: '-phone' },
+    for (const position of [
+      { name: 'on', off: false, suffix: '' },
+      { name: 'off', off: true, suffix: '-switch-off' },
     ]) {
-      test(`shows the login wallet selection as a tile grid with ?borderless=1, switch ${position.name} (${size.name})`, async ({
-        page,
-      }) => {
-        await page.setViewportSize({ width: size.width, height: size.height });
-        if (position.off) await switchLoginChoiceHidingOff(page);
-        await installRoutes(page);
-        const dfxWallet = page.locator('img[data-dfx-tile="dfx-passkey-wallet"]');
+      for (const size of [
+        { name: 'desktop', width: 1280, height: 1040, suffix: '' },
+        { name: 'phone', width: 390, height: 844, suffix: '-phone' },
+      ]) {
+        test(`shows the login wallet selection as a tile grid with ?${layout.query}, switch ${position.name} (${size.name})`, async ({
+          page,
+        }) => {
+          await page.setViewportSize({ width: size.width, height: size.height });
+          if (position.off) await switchLoginChoiceHidingOff(page);
+          await installRoutes(page);
+          const dfxWallet = page.locator('img[data-dfx-tile="dfx-passkey-wallet"]');
 
-        await page.goto('/login?lang=en&borderless=1');
-        await page.locator('img[data-dfx-tile="login-with-crypto-wallet"]').click();
-        await expect(page.locator('img[data-dfx-tile="metamask"]')).toBeVisible();
-        await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
-        await expect(dfxWallet).toHaveCount(position.off ? 1 : 0);
-        await imagesLoaded(page);
-        await expect(page).toHaveScreenshot(
-          `login-wallets-borderless-login-crypto-wallet${position.suffix}${size.suffix}.png`,
-          { fullPage: true, animations: 'disabled' },
-        );
+          await page.goto(`/login?lang=en&${layout.query}`);
+          await page.locator('img[data-dfx-tile="login-with-crypto-wallet"]').click();
+          await expect(page.locator('img[data-dfx-tile="metamask"]')).toBeVisible();
+          await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+          await expect(dfxWallet).toHaveCount(position.off ? 1 : 0);
+          await imagesLoaded(page);
+          await showWholeGrid(page);
+          await expect(page).toHaveScreenshot(
+            `login-wallets-${layout.name}-login-crypto-wallet${position.suffix}${size.suffix}.png`,
+            { fullPage: true, animations: 'disabled' },
+          );
 
-        await page.goto('/login/wallet?lang=en&borderless=1');
-        await expect(page.locator('img[data-dfx-tile="metamask"]')).toBeVisible();
-        await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
-        await expect(dfxWallet).toHaveCount(position.off ? 1 : 0);
-        await imagesLoaded(page);
-        await expect(page).toHaveScreenshot(`login-wallets-borderless${position.suffix}${size.suffix}.png`, {
-          fullPage: true,
-          animations: 'disabled',
+          await page.setViewportSize({ width: size.width, height: size.height });
+          await page.goto(`/login/wallet?lang=en&${layout.query}`);
+          await expect(page.locator('img[data-dfx-tile="metamask"]')).toBeVisible();
+          await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+          await expect(dfxWallet).toHaveCount(position.off ? 1 : 0);
+          await imagesLoaded(page);
+          await showWholeGrid(page);
+          await expect(page).toHaveScreenshot(`login-wallets-${layout.name}${position.suffix}${size.suffix}.png`, {
+            fullPage: true,
+            animations: 'disabled',
+          });
         });
-      });
+      }
     }
   }
 

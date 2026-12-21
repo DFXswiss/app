@@ -764,7 +764,7 @@ describe('HomeScreen', () => {
 
     // With the switch loginWalletChoiceWithoutPasskey off the login's wallet choice still offers the DFX Bitcoin Wallet;
     // with it on, /connect does (the block of that switch below).
-    it('signs in with the DFX Bitcoin Wallet of the wallet choice in place too', () => {
+    it('hands the waiting page to the passkey wallet from the DFX Bitcoin Wallet of the login choice without navigating, switch off', () => {
       const switchConfigured = FeatureFlags.loginWalletChoiceWithoutPasskey;
       FeatureFlags.loginWalletChoiceWithoutPasskey = false;
       try {
@@ -784,13 +784,15 @@ describe('HomeScreen', () => {
         fireEvent.click(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' }));
 
         expect(mockNavigate).not.toHaveBeenCalled();
+        expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
         expect(screen.getByText('auto:yes')).toBeInTheDocument();
+        expect(screen.getByText(`return:${PAGE}`)).toBeInTheDocument();
       } finally {
         FeatureFlags.loginWalletChoiceWithoutPasskey = switchConfigured;
       }
     });
 
-    it('signs in with the DFX Bitcoin Wallet of the /connect wallet choice in place with the switch on', () => {
+    it('hands the waiting page to the passkey wallet from the DFX Bitcoin Wallet of /connect without navigating, switch on', () => {
       const switchConfigured = FeatureFlags.loginWalletChoiceWithoutPasskey;
       FeatureFlags.loginWalletChoiceWithoutPasskey = true;
       try {
@@ -807,7 +809,9 @@ describe('HomeScreen', () => {
         fireEvent.click(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' }));
 
         expect(mockNavigate).not.toHaveBeenCalled();
+        expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
         expect(screen.getByText('auto:yes')).toBeInTheDocument();
+        expect(screen.getByText(`return:${PAGE}`)).toBeInTheDocument();
       } finally {
         FeatureFlags.loginWalletChoiceWithoutPasskey = switchConfigured;
       }
