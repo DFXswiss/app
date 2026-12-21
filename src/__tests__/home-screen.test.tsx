@@ -1701,6 +1701,8 @@ describe('HomeScreen with the switch loginWalletChoiceWithoutPasskey', () => {
     ['/login/wallet/', SpecialMode.LOGIN_WALLET],
     ['/Login/Wallet', SpecialMode.LOGIN_WALLET],
     ['/login/', SpecialMode.LOGIN],
+    ['/login/%77allet', SpecialMode.LOGIN_WALLET],
+    ['/%6Cogin', SpecialMode.LOGIN],
   ])('compares %s the way the router matches it only for a standalone visitor while the switch is on', (path, mode) => {
     FeatureFlags.loginWalletChoiceWithoutPasskey = true;
     expect(getMode(path, true)).toBe(mode);
@@ -1715,6 +1717,19 @@ describe('HomeScreen with the switch loginWalletChoiceWithoutPasskey', () => {
     FeatureFlags.loginWalletChoiceWithoutPasskey = true;
     window.__dfxLoginWalletChoiceWithoutPasskeyOff = true;
     expect(getMode(path, true)).toBeUndefined();
+  });
+
+  it('keeps a path with a malformed escape as it is, without throwing', () => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = true;
+    expect(() => getMode('/login/%E0%A4%A', true)).not.toThrow();
+    expect(getMode('/login/%E0%A4%A', true)).toBeUndefined();
+  });
+
+  it('shows /login/%77allet as the login wallet choice without the DFX Bitcoin Wallet with the switch on', () => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = true;
+    const root = setup('/login/%77allet', true);
+
+    expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
   });
 
   it.each([

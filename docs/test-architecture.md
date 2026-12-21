@@ -3311,8 +3311,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   case checks the login's selection (`/login` → Crypto wallet, `/login/wallet`) with its tiles in order as test.json
   holds the switch `loginWalletChoiceWithoutPasskey`, and two cases use the tile with it switched off by the runtime
   override: the tile of `/login` → Crypto wallet creates a wallet, the tile of `/login/wallet` opens `/wallet`. Further
-  cases open other spellings of the login's URLs (standalone, framed by another site, with a redirect-uri) and the
-  wallets allowlist `Passkey,MetaMask` in both positions of that switch; they check the view and the tiles only.
+  cases check the view and the tiles only: other spellings of the login's URLs for a standalone visitor (`/login/`,
+  `/login/wallet/`, `/Login/Wallet`, `/login/%77allet`) and the wallets allowlist `Passkey,MetaMask` run in both
+  positions of that switch; `/login/wallet/` framed by another site and with a redirect-uri runs with it as test.json
+  holds it. Every one of these cases runs in both positions of `walletEntryPoints`.
 - **The widget mail-code test forces the closed shadow root open.** `forceOpenShadowRoots`
   (`e2e-stack/specs/fixtures/shadow-root.ts`) patches `Element.prototype.attachShadow` in the test
   browser so every root is attached open; `e2e-stack/specs/widget.spec.ts` (mail login by code)
