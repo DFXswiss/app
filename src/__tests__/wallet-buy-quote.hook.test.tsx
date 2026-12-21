@@ -440,10 +440,18 @@ describe('useWalletBuyQuote', () => {
   });
 
   it('gives the exact price a deadline of its own and drops its late answer', async () => {
+    const first = deferred<unknown>();
     const exact = deferred<unknown>();
-    mockReceiveFor.mockResolvedValueOnce(quoteOf()).mockReturnValueOnce(exact.promise);
+    mockReceiveFor.mockReturnValueOnce(first.promise).mockReturnValueOnce(exact.promise);
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
+    // The first answer comes late, most of its deadline used up: the exact price starts a full deadline of its own, so a
+    // deadline taken over from the first request would end it too early.
+    await act(async () => {
+      jest.advanceTimersByTime(QUOTE_TIMEOUT_MS - 10);
+    });
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await act(async () => first.resolve(quoteOf()));
     expect(result.current.state).toMatchObject({ kind: 'quote', final: false });
     await act(async () => {
       jest.advanceTimersByTime(QUOTE_TIMEOUT_MS - 1);
@@ -552,6 +560,37 @@ describe('useWalletBuyQuote', () => {
       message: undefined,
       estimate: { estimatedAmount: 0.002 },
     });
+  });
+
+  // The estimate has the deadline of every quote request: a later answer changes nothing, and the verification notice
+  // stays, without a price.
+  it('gives the estimate the quote deadline and keeps the notice without a price after it', async () => {
+    const estimate = deferred<unknown>();
+    mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'KycRequired' }));
+    mockReceiveEstimate.mockReturnValueOnce(estimate.promise);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    const notice = { kind: 'kyc', error: 'KycRequired', message: undefined };
+    expect(result.current.state).toEqual(notice);
+    await act(async () => {
+      jest.advanceTimersByTime(QUOTE_TIMEOUT_MS);
+    });
+    expect(result.current.state).toEqual(notice);
+    await act(async () => estimate.resolve({ estimatedAmount: 0.002 }));
+    expect(result.current.state).toEqual(notice);
+  });
+
+  it('shows an estimate that comes just within the deadline', async () => {
+    const estimate = deferred<unknown>();
+    mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'KycRequired' }));
+    mockReceiveEstimate.mockReturnValueOnce(estimate.promise);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    await act(async () => {
+      jest.advanceTimersByTime(QUOTE_TIMEOUT_MS - 1);
+    });
+    await act(async () => estimate.resolve({ estimatedAmount: 0.002 }));
+    expect(result.current.state).toMatchObject({ kind: 'kyc', estimate: { estimatedAmount: 0.002 } });
   });
 
   it('loads no estimate with the switch off, for a restriction, after a failure or for an older amount', async () => {
@@ -870,11 +909,39 @@ describe('useWalletBuyQuote', () => {
       });
       expect(outcome).toBe('failed');
       expect(result.current.confirmError).toBe('Unknown error');
+      // The error belongs to the quote it came for.
+      expect(result.current.confirmErrorQuoteId).toBe(42);
       mockConfirmFor.mockRejectedValueOnce(apiError('Bad request', 400));
       await act(async () => {
         outcome = await result.current.confirm(buy);
       });
       expect(result.current.confirmError).toBe('Bad request');
+      // A confirmation of another quote clears it and names its own id.
+      mockConfirmFor.mockRejectedValueOnce(apiError('Other', 400));
+      await act(async () => {
+        await result.current.confirm(quoteOf({ id: 43 }) as never);
+      });
+      expect(result.current.confirmError).toBe('Other');
+      expect(result.current.confirmErrorQuoteId).toBe(43);
+    });
+
+    // A gateway in front of the API answered (502, 503, 504): the API may have stored the confirmation, so the result
+    // is unknown and Check again confirms the same quote id. Other server errors stay failures.
+    it.each([502, 503, 504])('calls a confirmation answered %s by a gateway unknown', async (status) => {
+      const { result } = await ready();
+      mockConfirmFor.mockRejectedValueOnce(apiError('Bad Gateway', status));
+      let outcome: string | undefined;
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(outcome).toBe('unknown');
+      expect(result.current.confirmError).toBeUndefined();
+      mockConfirmFor.mockRejectedValueOnce(apiError('Transaction request is already confirmed', 409));
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(outcome).toBe('earlier');
+      expect(mockConfirmFor).toHaveBeenNthCalledWith(2, 42);
     });
 
     // A confirmation whose request got no answer at all may have reached the server and confirmed the quote: its result

@@ -690,6 +690,32 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     await shot(page, 'wallet-buy-incomplete-390.png');
     await fitsEverywhere(page, 'incomplete bank details');
   });
+
+  // The two acknowledgements of the personal IBAN (wallet-buy-personal-iban): the selector of the link names a personal
+  // IBAN, but the chosen currency (GBP) has none; and the automatic Bank Frick request is answered by an account the
+  // wallet cannot verify as Bank Frick. Each keeps "Continue to transfer" off until the customer goes on without.
+  test('step 1 when the personal IBAN of the link is not offered for the currency', async ({ page }) => {
+    await holdLoosest(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletBuy(page, 'mismatch', { search: '?personal-iban=frick' });
+    await page.getByRole('group', { name: 'Pay with' }).getByRole('button', { name: 'GBP', exact: true }).click();
+    const notice = page.getByTestId('wallet-buy-personal-iban');
+    await expect(notice).toContainText('so it was not used for this offer', { timeout: 30_000 });
+    await expect(notice.getByRole('button', { name: 'Continue without personal IBAN' })).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await shot(page, 'wallet-buy-personal-iban-mismatch-390.png');
+    await fitsEverywhere(page, 'personal IBAN not offered for the currency');
+  });
+
+  test('step 1 when the answer to the personal IBAN cannot be verified', async ({ page }) => {
+    await openForm(page, 'unverified');
+    const notice = page.getByTestId('wallet-buy-personal-iban');
+    await expect(notice).toContainText('could not be verified for this offer', { timeout: 30_000 });
+    await expect(notice.getByRole('button', { name: 'Continue without personal IBAN' })).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await shot(page, 'wallet-buy-personal-iban-unverified-390.png');
+    await fitsEverywhere(page, 'personal IBAN answer not verified');
+  });
 });
 
 // The sizes of SIZES held across with two columns (wallet-trade-kit.css: at most 500px high, at least 4:3 and 480px
@@ -824,12 +850,9 @@ test.describe('wallet buy flow: where even the compact step does not fit, the co
     await quoted(page);
     const scrolled: string[] = [];
     if (await reachableWhenScrolling(page, 'form')) scrolled.push('form');
-    for (const size of [
-      ...MAY_SCROLL_SIZES,
-      { width: 360, height: 300 },
-      { width: 400, height: 300 },
-    ]) {
-      if (await reachableWhenScrolling(page, `form ${size.width}x${size.height}`, size)) scrolled.push(`form ${size.width}`);
+    for (const size of [...MAY_SCROLL_SIZES, { width: 360, height: 300 }, { width: 400, height: 300 }]) {
+      if (await reachableWhenScrolling(page, `form ${size.width}x${size.height}`, size))
+        scrolled.push(`form ${size.width}`);
     }
     await page.getByRole('button', { name: /Exchange rate/ }).click();
     if (await reachableWhenScrolling(page, 'form with fees')) scrolled.push('form with fees');
@@ -841,11 +864,7 @@ test.describe('wallet buy flow: where even the compact step does not fit, the co
     await openTransfer(page);
     if (await reachableWhenScrolling(page, 'transfer')) scrolled.push('transfer');
     // A phone held across narrower than 4:3 (one column, not two) scrolls the same way when it must.
-    for (const size of [
-      ...MAY_SCROLL_SIZES,
-      { width: 360, height: 300 },
-      { width: 400, height: 300 },
-    ]) {
+    for (const size of [...MAY_SCROLL_SIZES, { width: 360, height: 300 }, { width: 400, height: 300 }]) {
       if (await reachableWhenScrolling(page, `transfer ${size.width}x${size.height}`, size))
         scrolled.push(`transfer ${size.width}`);
     }

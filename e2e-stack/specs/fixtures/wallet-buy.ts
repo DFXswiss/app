@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, type Response } from '@playwright/test';
+import { expect, type Locator, type Page, type Response, type Route } from '@playwright/test';
 import { apiPut } from './api-client';
 import { loginAs } from './auth';
 import { queryRows, waitForRow } from './db';
@@ -12,6 +12,9 @@ import { backToDesk, bitcoinReceiveAddress, expectDesk, walletPage } from './pas
  * the confirmation of that quote.
  */
 
+// How long the wallet waits for the answer to a confirmation (CONFIRM_TIMEOUT_MS of wallet-buy-quote.hook.ts).
+const CONFIRM_TIMEOUT_MS = 20_000;
+
 /** The answer of PUT /v1/buy/paymentInfos as the cases read it. */
 export interface BuyOffer {
   id: number;
@@ -20,6 +23,12 @@ export interface BuyOffer {
   currency: { name: string };
   iban: string;
   bic?: string;
+  name?: string;
+  street?: string;
+  number?: string;
+  zip?: string;
+  city?: string;
+  country?: string;
   remittanceInfo?: string;
   paymentRequest?: string;
   estimatedAmount: number;
@@ -135,13 +144,15 @@ export async function quoteInWallet(
  * Step 2 and the confirmation of `offer`: the transfer shows its amount, IBAN and remittance info (each required),
  * "I have transferred" confirms exactly that quote (PUT /v1/buy/paymentInfos/<id>/confirm), and the API keeps it
  * waiting for the payment on the route of the quote itself (its `routeId`), for the wallet's login address on its
- * chain. Ends on the confirmation.
+ * chain. Ends on the confirmation. With `lateFirstAnswer` the answer to the first confirmation comes after the
+ * wallet's deadline: the result is unknown, and "Check again" gets the real 409 of a quote confirmed already.
  */
 export async function transferAndConfirm(
   page: Page,
   offer: BuyOffer,
   address: string,
   onTransfer?: () => Promise<void>,
+  { lateFirstAnswer = false }: { lateFirstAnswer?: boolean } = {},
 ): Promise<void> {
   const quoted = walletPage(page, 'Buy');
   await expect(quoted.getByTestId('wallet-buy-received')).toHaveText(shownCrypto(offer.estimatedAmount));
@@ -156,17 +167,45 @@ export async function transferAndConfirm(
   await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(offer.remittanceInfo as string);
   if (onTransfer) await onTransfer();
 
-  const confirmed = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === `/v1/buy/paymentInfos/${offer.id}/confirm` &&
-      response.request().method() === 'PUT',
-    { timeout: 30_000 },
-  );
-  await transfer.getByRole('button', { name: 'I have transferred' }).click();
-  expect((await confirmed).ok(), 'the confirmation of the quote shown').toBe(true);
+  const confirmPath = `/v1/buy/paymentInfos/${offer.id}/confirm`;
+  const isConfirm = (response: Response) =>
+    new URL(response.url()).pathname === confirmPath && response.request().method() === 'PUT';
   const done = walletPage(page, 'Buy');
-  await expect(done.getByText('Purchase confirmed', { exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(done.getByText('Waiting for the payment')).toBeVisible();
+  if (lateFirstAnswer) {
+    // The one intervention of the case: the first confirmation goes through to the real API unchanged
+    // (route.fetch), only its answer reaches the page after the wallet's deadline (CONFIRM_TIMEOUT_MS of
+    // wallet-buy-quote.hook.ts, 20 s). The wallet then says the result is unknown; "Check again" confirms the same quote
+    // id once more, and the real API answers that it is confirmed already (409).
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let held = false;
+    const hold = async (route: Route) => {
+      if (held || route.request().method() !== 'PUT') return route.fallback();
+      held = true;
+      const response = await route.fetch();
+      await released;
+      await route.fulfill({ response });
+    };
+    const confirmUrl = (url: URL) => url.pathname === confirmPath;
+    await page.route(confirmUrl, hold);
+    await transfer.getByRole('button', { name: 'I have transferred' }).click();
+    await expect(transfer.getByTestId('wallet-buy-unknown')).toBeVisible({ timeout: CONFIRM_TIMEOUT_MS + 20_000 });
+    expect(held, 'the first confirmation reached the API').toBe(true);
+    const again = page.waitForResponse(isConfirm, { timeout: 30_000 });
+    await transfer.getByRole('button', { name: 'Check again' }).click();
+    const answer = await again;
+    expect(answer.status(), 'the real answer to a quote confirmed already').toBe(409);
+    expect(((await answer.json()) as { message?: string }).message).toBe('Transaction request is already confirmed');
+    await expect(done.getByText('Purchase confirmed before')).toBeVisible({ timeout: 30_000 });
+    release();
+    await page.unroute(confirmUrl, hold);
+  } else {
+    const confirmed = page.waitForResponse(isConfirm, { timeout: 30_000 });
+    await transfer.getByRole('button', { name: 'I have transferred' }).click();
+    expect((await confirmed).ok(), 'the confirmation of the quote shown').toBe(true);
+    await expect(done.getByText('Purchase confirmed', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(done.getByText('Waiting for the payment')).toBeVisible();
+  }
 
   // The confirmed request is the quote's own, on the quote's own route: no "newest buy" of the user.
   const request = await waitForRow<{ status: string; routeId: number; asset: string; address: string }>(
@@ -185,6 +224,38 @@ export async function transferAndConfirm(
 }
 
 /**
+ * Step 2 of `offer` on the details: each copy button of the transfer (amount, remittance info, IBAN, BIC and the five
+ * recipient lines, each line the quote names) is pressed as a visitor does, says "Copied", and the browser's clipboard
+ * then holds exactly the value of that line of the API's answer. Needs the clipboard permissions of the page's origin.
+ */
+export async function expectCopies(page: Page, offer: BuyOffer): Promise<void> {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+  const transfer = walletPage(page, 'Transfer');
+  const value = (text: string | undefined) => (text ?? '').trim();
+  const lines: [string, string][] = [
+    [`Amount in ${offer.currency.name}`, Number(offer.amount).toFixed(2)],
+    ['Remittance info', value(offer.remittanceInfo)],
+    ['IBAN', value(offer.iban)],
+    ['BIC', value(offer.bic)],
+    ['Recipient', value(offer.name)],
+    ['Address', `${offer.street ?? ''} ${offer.number ?? ''}`.trim()],
+    ['Postal code', value(offer.zip)],
+    ['City', value(offer.city)],
+    ['Country', value(offer.country)],
+  ];
+  const copied: string[] = [];
+  for (const [label, expected] of lines) {
+    if (!expected) continue;
+    await transfer.getByRole('button', { name: `${label}: Copy` }).click();
+    await expect(transfer.getByRole('button', { name: `${label}: Copied` })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText()), `the clipboard after ${label}`).toBe(expected);
+    copied.push(label);
+  }
+  // At least the four bank details and the recipient: a quote of the API always names them.
+  expect(copied).toEqual(expect.arrayContaining(['IBAN', 'BIC', 'Recipient', `Amount in ${offer.currency.name}`]));
+}
+
+/**
  * The cases of the wallet's bank purchase that every session kind runs alike (a PRF wallet in passkey-wallet.spec.ts,
  * a password wallet in passkey-password-wallet.spec.ts), on a new account whose wallet is open:
  * - verification first: the new account's quote asks for KYC; the page explains it without a way into the app (no
@@ -192,8 +263,9 @@ export async function transferAndConfirm(
  *   2026-12-17;
  * - with the account made ready for a purchase (makeBuyReady, `reopen` per session kind): EUR, its fees in the details,
  *   and its transfer as a GiroCode the app draws; the API's own minimum and the account's limit in CHF (walletAmountLimitCases);
- *   then CHF, its transfer with the Swiss QR bill of the API's answer, and the confirmation of exactly that quote
- *   (transferAndConfirm).
+ *   then CHF, its transfer with the Swiss QR bill of the API's answer, every copy button read back from the clipboard
+ *   (expectCopies), and the confirmation of exactly that quote with its first answer held past the wallet's deadline:
+ *   the result unknown, Check again and the real 409 (transferAndConfirm with `lateFirstAnswer`).
  * `openReceive` opens the Receive page from the desk; `reopen` reloads, signs in and ends on the desk
  * (deskAfterReload).
  */
@@ -241,14 +313,22 @@ export async function walletBuyCases(
   // The amount limits of the real API in CHF, read from its own answers, never guessed.
   await walletAmountLimitCases(page);
 
-  // CHF: the Swiss QR bill exactly as the API answered it, then the confirmation of exactly that quote.
+  // CHF: the Swiss QR bill exactly as the API answered it, every copy button against the clipboard, then the
+  // confirmation of exactly that quote, whose first answer comes after the wallet's deadline (Check again, the real 409).
   const chf = await quoteInWallet(page, { currency: 'CHF' });
-  await transferAndConfirm(page, chf, address, async () => {
-    const qrTransfer = walletPage(page, 'Transfer');
-    await qrTransfer.getByRole('button', { name: 'QR Code' }).click();
-    await expectSwissQrBill(qrTransfer.getByTestId('wallet-buy-qr'), chf);
-    await qrTransfer.getByRole('button', { name: 'Details' }).click();
-  });
+  await transferAndConfirm(
+    page,
+    chf,
+    address,
+    async () => {
+      const qrTransfer = walletPage(page, 'Transfer');
+      await qrTransfer.getByRole('button', { name: 'QR Code' }).click();
+      await expectSwissQrBill(qrTransfer.getByTestId('wallet-buy-qr'), chf);
+      await qrTransfer.getByRole('button', { name: 'Details' }).click();
+      await expectCopies(page, chf);
+    },
+    { lateFirstAnswer: true },
+  );
   expect(exits, 'the wallet opens no page of the app').toEqual([]);
 }
 
@@ -553,7 +633,8 @@ export async function walletProviderSwitchCase(
   await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toHaveCount(0);
 
-  // Without the personal IBAN: a new quote without a selector, its transfer and its confirmation.
+  // "Continue without personal IBAN": a new quote asked without a provider selector, which the API answers with the
+  // planted personal IBAN; its transfer and its confirmation.
   const plainQuote = waitForExactQuote(page, (body) => chfOnly(body) && body.personalIbanProvider === undefined);
   await buy.getByRole('button', { name: 'Continue without personal IBAN' }).click();
   const plain = await plainQuote;

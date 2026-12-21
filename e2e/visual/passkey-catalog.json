@@ -3160,6 +3160,18 @@
       "description": "The wallet buy when the currencies or assets of the DFX API did not come: the notice and Try again"
     },
     {
+      "id": "wallet-buy-personal-iban-mismatch-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-personal-iban-mismatch-390",
+      "description": "Step 1 when the personal IBAN of the link is not offered for the chosen currency: the notice and Continue without personal IBAN, no transfer"
+    },
+    {
+      "id": "wallet-buy-personal-iban-unverified-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-personal-iban-unverified-390",
+      "description": "Step 1 when the answer to the automatic Bank Frick request cannot be verified: the notice and Continue without personal IBAN, no transfer"
+    },
+    {
       "id": "wallet-buy-updating-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-updating-390",

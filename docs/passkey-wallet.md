@@ -1005,9 +1005,9 @@ Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Kaufen bzw. Verkaufe
 Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into this wallet is not available yet.** bzw.
 **Selling from this wallet is not available yet.**
 
-Für **Buy** gilt dieser Abschnitt, solange der Schalter `walletBuyFlow` aus ist (so in Staging und Produktion). Ist er
-an (dev, loc, test), ist /wallet/buy der eigene Ablauf der Wallet, beschrieben unter
-[Buy mit dem Schalter walletBuyFlow](#buy-mit-dem-schalter-walletbuyflow).
+Für **Buy** gilt dieser Abschnitt, solange der Schalter `walletBuyFlow` aus ist. Ist er an, ist /wallet/buy der eigene
+Ablauf der Wallet, beschrieben unter [Buy mit dem Schalter walletBuyFlow](#buy-mit-dem-schalter-walletbuyflow). Seine
+Stellung je Umgebung steht in `src/config/features/`.
 
 - **Buy** bietet nur die Assets der Blockchain des Wallet-Netzes an (Bitcoin; auf einem Regtest-Host Bitcoin Regtest). Die
   Wallet meldet sich mit ihrer eigenen

@@ -332,16 +332,23 @@ function BuyForm({
   if (state.kind === 'kyc') {
     // No way into the app's verification from the wallet: the notice explains, the button stays off.
     const action = quoteErrorAction(state.error, isComplete);
+    // TradingNotAllowed takes the classifier's default (limit or verification), but the app's buy form names it with its
+    // own verification sentence (useQuoteErrorText): the wallet shows that same sentence.
+    const appSentence = action === 'none' || state.error === TransactionError.TRADING_NOT_ALLOWED;
     const hint =
       state.message !== undefined
         ? translate('screens/payment', state.message)
-        : action === 'none'
+        : appSentence
           ? errorText(state.error)
-          : t(WALLET_KYC_TEXTS[action]);
+          : t(WALLET_KYC_TEXTS[action as Exclude<QuoteErrorAction, 'none'>]);
     side = (
       <>
-        <TradeNotice title={action === 'kyc' ? t('Verify identity') : undefined} testId="wallet-buy-kyc">
-          {hint ? <span>{hint}</span> : null}
+        <TradeNotice
+          title={action === 'kyc' && !appSentence ? t('Verify identity') : undefined}
+          testId="wallet-buy-kyc"
+        >
+          {/* Every reason the buy knows has a sentence (the real classifier's restrictions and TradingNotAllowed). */}
+          <span>{hint}</span>
         </TradeNotice>
         {state.estimate ? rate : null}
       </>
@@ -562,6 +569,16 @@ function BuyTransfer({
   const p = (text: string, values?: Record<string, string | number>) => translate('screens/payment', text, values);
 
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
+  // When the shown bank details change (another quote, the collection IBAN) and when the transfer leaves, no copy still
+  // running counts as the latest any more: a refusal that comes late shows nothing and puts no older value back on the
+  // clipboard by selection.
+  const shownDetails = buy === undefined ? undefined : `${buy.id}|${showCollectionIban}`;
+  useEffect(
+    () => () => {
+      latestCopy.current += 1;
+    },
+    [shownDetails],
+  );
 
   // While the details change (another provider), the old ones are gone and nothing is confirmed.
   if (!buy) {
@@ -664,7 +681,9 @@ function BuyTransfer({
               className="wtk-copy"
               aria-label={ibanSwitchLabel}
               title={ibanSwitchLabel}
-              disabled={confirming}
+              // Held while a confirmation runs, and while the result of this quote is unknown: after a possible payment
+              // no other transfer details may show (the collection IBAN or another provider).
+              disabled={confirming || unknown}
               onClick={() => applyIbanSwitchTarget(ibanSwitch, setShowCollectionIban)}
             >
               <SwapIcon />
@@ -796,7 +815,8 @@ function BuyTransfer({
               ))}
             </TradeNotice>
           )}
-          {quote.confirmError ? (
+          {/* The error of a confirmation shows only with the quote it came for. */}
+          {quote.confirmError && quote.confirmErrorQuoteId === buy.id ? (
             <TradeNotice tone="danger" testId="wallet-buy-confirm-error">
               <span>{quote.confirmError}</span>
             </TradeNotice>
@@ -886,9 +906,7 @@ function BuyDone({ done, onDone }: { done: Done; onDone: () => void }): JSX.Elem
               </p>
             </>
           ) : (
-            <p className="wtk-done-text">
-              {t('This purchase was confirmed before.')}
-            </p>
+            <p className="wtk-done-text">{t('This purchase was confirmed before.')}</p>
           )}
         </div>
       }

@@ -17,15 +17,25 @@ const LOGIN_TEXT =
 
 export const BTC_REGTEST = { ...BTC, id: 334, uniqueName: 'BitcoinRegtest/BTC', blockchain: 'BitcoinRegtest' };
 
+// A currency the buy offers in the `mismatch` scenario and no personal IBAN serves.
+export const GBP = { ...CHF, id: 3, name: 'GBP', description: 'Pound Sterling' };
+
+type QuoteCurrency = 'CHF' | 'EUR' | 'GBP';
+
 // What the DFX API answers (an amount below 10 or above 50 000 is refused with its limit in every scenario; `min` and
 // `max` name the cases that type such an amount): an offer, a verification first, DFX
 // unreachable, no answer, a provisional approval, a refused login, or an offer whose confirmation fails
 // (`confirm-error`), was confirmed before (`earlier`) or is no longer valid (`dead`); `personal` is a verified account
 // with its Yapeal IBAN, which gets Bank Frick by default and may switch back (`switch-wait`: the same, but the quote
 // of the Yapeal IBAN never answers); `catalog`: the asset list fails; `confirm-hang`: the confirmation never answers;
-// `incomplete`: the quote names no IBAN.
+// `incomplete`: the quote names no IBAN. The two acknowledgements of the personal IBAN: `mismatch` offers GBP besides
+// CHF and EUR, which no personal IBAN serves (the case opens the page with the link's selector and chooses GBP), and
+// `unverified` answers the automatic Bank Frick request of a verified account with its Yapeal IBAN by the collection
+// account, which the wallet cannot verify as Bank Frick.
 export type BuyScenario =
   | 'ok'
+  | 'mismatch'
+  | 'unverified'
   | 'min'
   | 'max'
   | 'kyc'
@@ -153,13 +163,14 @@ const YAPEAL_ROW = {
 const FEES = { rate: 0.0099, fixed: 0, min: 0, dfx: 0.99, bank: 0, network: 0.45, total: 1.44, platform: 0 };
 
 // A buy quote of `amount` in `currency` for regtest BTC, its bank details placeholders of zeros.
-export function buyQuote(amount: number, currency: 'CHF' | 'EUR', overrides: Record<string, unknown> = {}) {
-  const fiat = currency === 'CHF' ? CHF : EUR;
-  const exchangeRate = currency === 'CHF' ? 86420.5 : 92150;
+export function buyQuote(amount: number, currency: QuoteCurrency, overrides: Record<string, unknown> = {}) {
+  const fiat = currency === 'CHF' ? CHF : currency === 'EUR' ? EUR : GBP;
+  const exchangeRate = currency === 'CHF' ? 86420.5 : currency === 'EUR' ? 92150 : 78300;
   const estimatedAmount = Math.max(amount - FEES.total, 0) / exchangeRate;
   const iban =
     (overrides.iban as string | undefined) ?? (currency === 'CHF' ? 'CH0000000000000000000' : 'LI0000000000000000000');
-  const text = paymentText(amount, currency, iban, '8A6F-2C1D-94B7');
+  // GBP is paid as a SEPA-like transfer text in the picture; only CHF carries the Swiss QR bill.
+  const text = paymentText(amount, currency === 'CHF' ? 'CHF' : 'EUR', iban, '8A6F-2C1D-94B7');
   return {
     id: 4711,
     uid: 'Q0000000000000000',
@@ -228,10 +239,13 @@ export async function installBuyRoutes(
       if (scenario === 'catalog') return;
       return fulfillJson(route, [BTC_REGTEST]);
     }
-    if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
+    if (method === 'GET' && path === '/v1/fiat') {
+      return fulfillJson(route, scenario === 'mismatch' ? [CHF, EUR, GBP] : [CHF, EUR]);
+    }
     if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
     if (method === 'GET' && path === '/v1/buy/personalIban') {
-      return fulfillJson(route, scenario === 'personal' || scenario === 'switch-wait' ? [YAPEAL_ROW] : []);
+      const withYapeal = scenario === 'personal' || scenario === 'switch-wait' || scenario === 'unverified';
+      return fulfillJson(route, withYapeal ? [YAPEAL_ROW] : []);
     }
     if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
     if (method === 'PUT' && path === '/v1/buy/paymentInfos') {
@@ -240,8 +254,13 @@ export async function installBuyRoutes(
         currency?: { name?: string };
         personalIbanProvider?: string;
       };
-      const currency = body.currency?.name === 'EUR' ? 'EUR' : 'CHF';
+      const currency: QuoteCurrency =
+        body.currency?.name === 'EUR' ? 'EUR' : body.currency?.name === 'GBP' ? 'GBP' : 'CHF';
       const amount = body.amount ?? 100;
+      // `unverified`: the automatic Bank Frick request is answered with the collection account (no personal IBAN).
+      if (scenario === 'unverified' && body.personalIbanProvider === 'Frick') {
+        return fulfillJson(route, buyQuote(amount, currency, { isPersonalIban: false, bank: 'Bank Frick' }));
+      }
       if (scenario === 'loading') return; // never answered: the offer keeps loading
       if (scenario === 'dfx') return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
       if (scenario === 'expired') return fulfillJson(route, { statusCode: 401, message: 'Unauthorized' }, 401);
@@ -311,17 +330,18 @@ export async function installBuyRoutes(
 export async function openWalletBuy(
   page: Page,
   scenario: BuyScenario,
-  options: { kycLevel?: number; form?: boolean } = {},
+  options: { kycLevel?: number; form?: boolean; search?: string } = {},
 ): Promise<string[]> {
-  // The app loads its currencies at the start: the buy offers CHF and EUR.
-  await openDesk(page, 'unlocked', true, {}, [CHF, EUR]);
+  // The app loads its currencies at the start: the buy offers CHF and EUR (and GBP in the `mismatch` scenario).
+  await openDesk(page, 'unlocked', true, {}, scenario === 'mismatch' ? [CHF, EUR, GBP] : [CHF, EUR]);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   const unexpected = await installBuyRoutes(page, scenario, options);
-  await page.evaluate(() => {
-    window.history.pushState({}, '', '/wallet/buy');
+  // `search`: the query of the link the page opens with (the personal IBAN selector of the `mismatch` case).
+  await page.evaluate((search) => {
+    window.history.pushState({}, '', `/wallet/buy${search}`);
     window.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  }, options.search ?? '');
   // `form: false`: a state before the form (the catalog that does not come).
   if (options.form !== false) await expect(page.getByTestId('wallet-buy-form')).toBeVisible({ timeout: 30_000 });
   return unexpected;

@@ -23,7 +23,15 @@ jest.mock('@dfx.swiss/react', () => ({
     VIDEO_IDENT_REQUIRED: 'VideoIdentRequired',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
     EMAIL_REQUIRED: 'EmailRequired',
+    TRADING_NOT_ALLOWED: 'TradingNotAllowed',
+    KYC_REQUIRED_INSTANT: 'KycRequiredInstant',
+    BANK_TRANSACTION_MISSING: 'BankTransactionMissing',
+    BANK_TRANSACTION_OR_VIDEO_MISSING: 'BankTransactionOrVideoMissing',
+    IBAN_CURRENCY_MISMATCH: 'IbanCurrencyMismatch',
+    PAYMENT_METHOD_NOT_ALLOWED: 'PaymentMethodNotAllowed',
   },
+  KycStepName: { RECOMMENDATION: 'Recommendation', CONTACT_DATA: 'ContactData', IDENT: 'Ident' },
+  KycStepType: { SUMSUB_VIDEO: 'SumsubVideo' },
   TransactionType: { BUY: 'Buy', SELL: 'Sell', SWAP: 'Swap' },
   Utils: {
     formatAmount: (value: number) => value.toFixed(2),
@@ -56,25 +64,21 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
-jest.mock('../hooks/kyc-helper.hook', () => ({ useKycHelper: () => ({ isComplete: mockIsComplete }) }));
-
-jest.mock('../components/quote-error-hint', () => ({
-  quoteErrorAction: (error: string, complete: boolean) =>
-    error === 'NationalityNotAllowed' || error === 'TradingNotAllowed'
-      ? 'none'
-      : error === 'KycDataRequired'
-        ? 'userData'
-        : error === 'VideoIdentRequired'
-          ? 'video'
-          : error === 'RecommendationRequired'
-            ? 'recommendation'
-            : error === 'EmailRequired'
-              ? 'email'
-              : complete
-                ? 'limit'
-                : 'kyc',
-  useQuoteErrorText: () => (error: string) => (error === 'TradingNotAllowed' ? '' : `hint ${error}`),
+jest.mock('../hooks/kyc-helper.hook', () => ({
+  useKycHelper: () => ({
+    isComplete: mockIsComplete,
+    limit: '50 000 CHF',
+    defaultLimit: '1 000 CHF',
+    limitToString: (limit: string) => limit,
+  }),
 }));
+
+// The real classifier and sentences of the app's quote errors (quote-error-hint.tsx), not a stand-in that takes another
+// branch; only the modules around them that render or navigate are stood in.
+jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: jest.fn() }) }));
+jest.mock('../hooks/report-displayed-error.hook', () => ({ useReportDisplayedError: jest.fn() }));
+jest.mock('../contexts/wallet-design.context', () => ({ useWalletDesign: () => true }));
+jest.mock('../components/already-verified-link', () => ({ AlreadyVerifiedLink: () => null }));
 
 jest.mock('../components/home/wallet/passkey-copy', () => ({
   COPY_FAILED: 'Clipboard is not available.',
@@ -356,7 +360,11 @@ describe('WalletBuyFlow', () => {
     ['VideoIdentRequired', false, WALLET_KYC_TEXTS.video],
     ['RecommendationRequired', false, WALLET_KYC_TEXTS.recommendation],
     ['EmailRequired', false, WALLET_KYC_TEXTS.email],
-    ['NationalityNotAllowed', false, 'hint NationalityNotAllowed'],
+    [
+      'NationalityNotAllowed',
+      false,
+      'We are unable to process this transaction due to restrictions based on your nationality.',
+    ],
   ])('explains %s without a button', (error, complete, text) => {
     mockIsComplete = complete;
     show(quote({ state: { kind: 'kyc', error } }));
@@ -366,9 +374,19 @@ describe('WalletBuyFlow', () => {
     expect(primary()).toBeDisabled();
   });
 
-  it('shows an empty notice for a restriction without a hint', () => {
+  // TradingNotAllowed: the app's buy form shows its verification sentence (buy.screen.tsx sets the quote error,
+  // QuoteErrorHint of quote-error-hint.tsx names it with KycRequired), for a complete account as for one that is not.
+  // The wallet shows the same sentence without a button, never the limit text the classifier's default would take.
+  it.each([true, false])('shows the app sentence of TradingNotAllowed without a button (complete %p)', (complete) => {
+    mockIsComplete = complete;
     show(quote({ state: { kind: 'kyc', error: 'TradingNotAllowed' } }));
-    expect(screen.getByTestId('wallet-buy-kyc').querySelector('span')).toBeNull();
+    const notice = screen.getByTestId('wallet-buy-kyc');
+    expect(notice).toHaveTextContent(
+      'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
+    );
+    expect(notice).not.toHaveTextContent(WALLET_KYC_TEXTS.limit);
+    expect(notice).not.toHaveTextContent('Verify identity');
+    expect(notice.querySelector('button')).toBeNull();
     expect(primary()).toBeDisabled();
   });
 
@@ -586,6 +604,35 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByRole('button', { name: 'IBAN: Copy' })).toBeInTheDocument();
   });
 
+  // A copy still running when the shown bank details change or the transfer leaves is no longer the latest: a late
+  // refusal may put no older IBAN back on the clipboard by selection (writeClipboard's isCurrent) and shows nothing.
+  it('makes no running copy current any more once the shown details change or the transfer leaves', async () => {
+    const view = show(quote(personalFrick()));
+    fireEvent.click(primary());
+    let answer!: (ok: boolean) => void;
+    mockWriteClipboard.mockImplementationOnce(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'IBAN: Copy' }));
+    });
+    const [running] = mockCopyIsCurrent;
+    expect(running?.()).toBe(true);
+    // The collection IBAN instead: other details.
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(running?.()).toBe(false);
+    await act(async () => answer(true));
+    expect(screen.queryByRole('button', { name: /Copied/ })).not.toBeInTheDocument();
+
+    // The transfer leaves while a copy runs.
+    mockWriteClipboard.mockImplementationOnce(() => new Promise<boolean>(() => undefined));
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'BIC: Copy' }));
+    });
+    const leaving = mockCopyIsCurrent[mockCopyIsCurrent.length - 1];
+    expect(leaving?.()).toBe(true);
+    view.unmount();
+    expect(leaving?.()).toBe(false);
+  });
+
   it('copies each of the five recipient lines with exactly its own value', async () => {
     show(quote());
     fireEvent.click(primary());
@@ -657,7 +704,11 @@ describe('WalletBuyFlow', () => {
     };
     // Details, QR code and a failed confirmation.
     const failing = show(
-      quote({ confirm: jest.fn().mockResolvedValue('failed'), confirmError: 'Internal server error' }),
+      quote({
+        confirm: jest.fn().mockResolvedValue('failed'),
+        confirmError: 'Internal server error',
+        confirmErrorQuoteId: 4711,
+      }),
     );
     fireEvent.click(primary());
     noBack();
@@ -885,7 +936,13 @@ describe('WalletBuyFlow', () => {
 
   it.each(['failed', 'busy'])('keeps the unknown result when Check again ends %s', async (result) => {
     const confirm = jest.fn().mockResolvedValueOnce('unknown').mockResolvedValueOnce(result);
-    show(quote({ confirm, confirmError: result === 'failed' ? 'Internal server error' : undefined }));
+    show(
+      quote({
+        confirm,
+        confirmError: result === 'failed' ? 'Internal server error' : undefined,
+        confirmErrorQuoteId: result === 'failed' ? 4711 : undefined,
+      }),
+    );
     fireEvent.click(primary());
     await transferred();
     await transferred();
@@ -945,8 +1002,9 @@ describe('WalletBuyFlow', () => {
     const value = quote({
       confirm: jest.fn().mockResolvedValue('failed'),
       confirmError: 'Bad request',
+      confirmErrorQuoteId: 4711,
     });
-    show(value);
+    const { update } = show(value);
     fireEvent.click(primary());
     expect(screen.getByTestId('wallet-buy-confirm-error')).toHaveTextContent('Bad request');
     await transferred();
@@ -955,6 +1013,33 @@ describe('WalletBuyFlow', () => {
     const back = mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void;
     act(() => back());
     expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+
+    // Continue with a new quote (another id): the error of the earlier quote does not show there.
+    update(
+      quote({
+        state: { kind: 'quote', buy: buy({ id: 4712 }), final: true, key: 'k2' },
+        confirmError: 'Bad request',
+        confirmErrorQuoteId: 4711,
+      }),
+    );
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-confirm-error')).not.toBeInTheDocument();
+  });
+
+  // After a confirmation without a known result, no other transfer details may show: the switch of the IBAN (collection
+  // IBAN or another provider) is held until a definite result.
+  it('holds the switch of the IBAN while the result of the quote is unknown', async () => {
+    const confirm = jest.fn().mockResolvedValueOnce('unknown');
+    show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal', confirm }));
+    fireEvent.click(primary());
+    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeEnabled();
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
   });
 
   it('shows a quote confirmed before as such, without claiming it waits for the payment', async () => {

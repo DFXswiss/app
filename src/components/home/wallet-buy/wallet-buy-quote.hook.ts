@@ -123,6 +123,8 @@ interface PersonalIbanChoices {
 export type ConfirmResult = 'confirmed' | 'earlier' | 'dead' | 'failed' | 'busy' | 'unknown';
 
 const ALREADY_CONFIRMED = 'Transaction request is already confirmed';
+// The answers of a gateway in front of the API, after which the API may still have stored a confirmation.
+const GATEWAY_STATUSES: readonly number[] = [502, 503, 504];
 // The refusals of a confirmation that end a quote for good (400 of the DFX API).
 export const DEAD_QUOTE_MESSAGES: readonly string[] = [
   'Transaction request is expired',
@@ -158,6 +160,8 @@ export interface WalletBuyQuote {
   // the API called dead is never confirmed again.
   confirm: (buy: Buy) => Promise<ConfirmResult>;
   confirmError?: string;
+  // The quote id the confirmation error came for: the page shows the error only with exactly that quote.
+  confirmErrorQuoteId?: number;
   deadQuotes: number[];
 }
 
@@ -211,7 +215,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const [retryToken, setRetryToken] = useState(0);
   const [stored, setState] = useState<WalletBuyQuoteState>({ kind: 'idle' });
   const [choicesState, setChoices] = useState<PersonalIbanChoices>({ scope: '' });
-  const [confirmError, setConfirmError] = useState<string>();
+  const [confirmFailure, setConfirmFailure] = useState<{ quoteId: number; message: string }>();
   const [deadQuotes, setDeadQuotes] = useState<number[]>([]);
   const [ownCurrencies, setOwnCurrencies] = useState<Fiat[]>();
   const [ownAssets, setOwnAssets] = useState<Asset[]>();
@@ -349,15 +353,20 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       ...(requestProvider !== undefined ? { personalIbanProvider: requestProvider } : {}),
     };
 
-    // A quote refused until verification still shows its price (switch buyPriceEstimate): display only.
+    // A quote refused until verification still shows its price (switch buyPriceEstimate): display only. The estimate has
+    // QUOTE_TIMEOUT_MS like every quote request: a later answer changes nothing, and the notice stays without a price.
+    let estimateTimer: ReturnType<typeof setTimeout> | undefined;
     const kycState = (error: TransactionError, message?: string) => {
       setState({ kind: 'kyc', error, message });
       if (!FeatureFlags.buyPriceEstimate || !isEstimateQuoteError(error)) return;
+      let inTime = true;
+      estimateTimer = setTimeout(() => (inTime = false), QUOTE_TIMEOUT_MS);
       receiveEstimate({ currency, asset, amount: parsed.value, paymentMethod: FiatPaymentMethod.BANK })
         .then((estimate) => {
-          if (current()) setState({ kind: 'kyc', error, message, estimate });
+          if (inTime && current()) setState({ kind: 'kyc', error, message, estimate });
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => clearTimeout(estimateTimer));
     };
 
     // Shows an answer as the buy reads it; true when it is an offer.
@@ -382,6 +391,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     let deadline = arm();
     const cleanupWithDeadline = () => {
       clearTimeout(deadline);
+      clearTimeout(estimateTimer);
       cleanup();
     };
 
@@ -472,7 +482,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       if (confirming.current === quote.id) return 'busy';
       if (deadQuotes.includes(quote.id)) return 'dead';
       confirming.current = quote.id;
-      setConfirmError(undefined);
+      setConfirmFailure(undefined);
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         // Without an answer within CONFIRM_TIMEOUT_MS the result is unknown: the quote may be confirmed or not. The
@@ -487,6 +497,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
         // No answer reached the browser (a network error: no status, or status 0): the request may have reached the
         // server and confirmed the quote, so its result is unknown, never a plain failure.
         if (error?.statusCode === undefined || error.statusCode === 0) return 'unknown';
+        // A gateway answered instead of the API (502, 503, 504): the API may have stored the confirmation behind it,
+        // so the result is unknown too; Check again confirms the same quote id.
+        if (GATEWAY_STATUSES.includes(error.statusCode)) return 'unknown';
         // The API answers 409 when the quote was confirmed already (a lost first answer); it does not say whether the
         // order still waits for the payment or is complete.
         if (error.statusCode === 409 && error.message === ALREADY_CONFIRMED) return 'earlier';
@@ -499,7 +512,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
           setDeadQuotes((list) => [...list, quote.id]);
           return 'dead';
         }
-        setConfirmError(error.message ?? 'Unknown error');
+        setConfirmFailure({ quoteId: quote.id, message: error.message ?? 'Unknown error' });
         return 'failed';
       } finally {
         clearTimeout(timer);
@@ -556,7 +569,8 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     switchProvider: (provider) =>
       updateChoices({ providerOverride: provider, automaticFrickSuppressed: undefined, frickFallbackHint: undefined }),
     confirm,
-    confirmError,
+    confirmError: confirmFailure?.message,
+    confirmErrorQuoteId: confirmFailure?.quoteId,
     deadQuotes,
   };
 }

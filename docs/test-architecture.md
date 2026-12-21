@@ -2504,16 +2504,27 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `GET /v1/fiat`, `GET /v1/asset` (or no answer at all for the case of the catalog that does not come),
   `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, or one Yapeal IBAN for the personal IBAN cases),
   `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
-  `AmountTooHigh` above 50 000, or `KycRequired`, a provisional approval, a personal Bank Frick or Yapeal IBAN, a quote
+  `AmountTooHigh` above 50 000, or `KycRequired`, a provisional approval, a personal Bank Frick or Yapeal IBAN, the
+  collection account for the automatic Bank Frick request, a GBP quote for a currency no personal IBAN serves, a quote
   without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
   `QUOTE_TIMEOUT_MS` of 30 s the page says DFX could not be reached and offers to try again, which the spec drives with
   Playwright's clock), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
   already confirmed, `400` expired, or no answer) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
   `404`. The payment request of a CHF quote is an SVG of the Swiss QR code of its SPC text, drawn by the fixture with
-  the app's own QR encoder (`qr.js`), that of a EUR quote a GiroCode text. A green run proves that every step and state
-  of the flow fits the ten sizes of `SIZES` without scrolling (320×568 to 1440×900), that on the sizes of
+  the app's own QR encoder (`qr.js`), that of a EUR quote a GiroCode text. The sizes are measured for exactly these
+  states: step 1 with an offer (details closed, open, and open in EUR), while the offer loads (details closed and open),
+  below the minimum (details closed and open), above the maximum, an amount the buy does not take, verification first,
+  DFX not reachable, the catalogue that does not come, incomplete bank details, the two acknowledgements of the personal
+  IBAN (the link's selector not offered for GBP, the Bank Frick answer not verified); step 2 as details, as the CHF QR
+  bill and as the EUR GiroCode, of a provisionally approved and unverified account, with the personal IBAN and with the
+  legacy Yapeal IBAN, while the switched provider answers, after a failed confirmation, with the result unknown, and of
+  an offer no longer valid; the confirmation and the purchase confirmed before. Each of them has a screenshot at 390×844
+  (some also at 320×568 or held across at 844×390). The exceptions: the refused DFX login (`401`) has a single screenshot
+  and no size check, because the app locks the wallet and shows its login card instead of the buy; the two deadline
+  cases check their notice and button only. A green run proves that each of these states fits the ten sizes of `SIZES`
+  without scrolling (320×568 to 1440×900), that on the sizes of
   `MAY_SCROLL_SIZES` (568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360, 480×360, 568×321 and
-  640×360, for every state) everything either fits or only the content area scrolls, where even the compact step does
+  640×360) everything either fits or only the content area scrolls, where even the compact step does
   not fit (owner decision of 2026-12-21: the limit is measured, not a fixed height), the document does not, nothing is
   cut off, every element can be reached and the title bar and the main button stay in sight, that in the QR view the
   amount and its currency show on every size, that nothing sticks out of the window, no amount is cut off, and how the screens look. It
@@ -2529,7 +2540,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   deposit limit; it adds an IBAN through the API (`TEST_IBAN`, invented per run) and starts the DFX session again with
   a reload and the sign-in of the session kind. Each quote the cases read is the exact-price answer of
   `PUT /v1/buy/paymentInfos` picked by its own request (amount, currency, `exactPrice`), and the confirmed request is
-  checked on the quote's own route (`routeId`), never as the newest buy of the user. Further planted starting states of
+  checked on the quote's own route (`routeId`), never as the newest buy of the user. In the CHF case every copy button
+  of the transfer is pressed and the browser's clipboard (permissions `clipboard-read` and `clipboard-write` of the
+  page's origin) read back against the API's answer. Its confirmation carries the one intervention of these cases: the
+  first `PUT /v1/buy/paymentInfos/<id>/confirm` goes to the real API unchanged (`route.fetch`), only its answer is held
+  past the wallet's deadline (`CONFIRM_TIMEOUT_MS`, 20 s), so the wallet shows the result as unknown; "Check again" then
+  confirms the same quote id, and the real API answers `409` "Transaction request is already confirmed". This proves
+  that the wallet reads a late answer as unknown, offers no second transfer, checks the same quote again and takes the
+  API's real 409 as confirmed before, and that the first request did confirm the quote (`WaitingForPayment` on its own
+  route). It does not prove a slow API or a lost network answer as such: the delay is made in the browser, after the
+  API answered. Further planted starting states of
   `passkey-wallet.spec.ts`: a provisional approval (KYC level 30, no trade approval, the approval set through the API's
   own support endpoint `support/<userDataId>/provisionalApproval`, as `buy.spec.ts` does); a quote confirmed through the
   API before the wallet confirms it (the real 409); a quote made older than the API's waiting days by SQL (the real 400

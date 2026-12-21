@@ -2737,9 +2737,11 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await walletConfirmedBeforeAndDeadCase(page, wallet);
   });
 
-  // PW-TR-016: the Bank Frick default against the real API, with planted personal IBANs that feed only the wallet's
-  // choice; the stack answers with its collection account, which the wallet asks to acknowledge (walletProviderSwitchCase).
-  test("the wallet buy with the Bank Frick default: the stack's collection-account answer is acknowledged, then the quote without a personal IBAN is confirmed", async ({
+  // PW-TR-016: the Bank Frick default against the real API, with planted personal IBANs that feed the wallet's choice and
+  // the quote without a provider selector. The stack answers the Frick request with its collection account, which the
+  // wallet asks to acknowledge; the quote asked without a provider selector then names the planted Bank Frick IBAN with
+  // isPersonalIban true and is confirmed (walletProviderSwitchCase).
+  test("the wallet buy with the Bank Frick default: the stack's collection-account answer is acknowledged, then the quote without a provider selector is confirmed to the planted personal IBAN", async ({
     page,
   }) => {
     test.setTimeout(420_000);
