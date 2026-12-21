@@ -7,6 +7,7 @@ import {
   SEND_DESTINATION,
   SEND_FIAT_VALUE,
   SEND_PREPARE_FIAT,
+  deskConfig,
   deskOutgoing,
   fulfillJson,
   installDeskRoutes,
@@ -4743,6 +4744,40 @@ test.describe('Passkey unfinished Lightning payment states', () => {
     await expect(entry.getByRole('button', { name: 'Continue this payment', exact: true })).toHaveCount(0);
     await expect(entry.getByRole('button', { name: 'Decline this payment', exact: true })).toBeVisible();
     await shot(page, 'passkey-lightning-open-refused-desktop.png');
+  });
+
+  // A payment taken up from the list (no destination, so the send view stays whatever the networks say) ends open: the
+  // invoice already has a send on its way, and following it reads it as not signed yet. Then wallet-api switches
+  // Lightning off; the refresh on focus of the live updates (switch walletLiveUpdates, passkey-live.ts) reads the config
+  // again in the background, and the end of the send no longer offers to continue it. Desktop.
+  test('says that Lightning is not available at the end of a payment that stayed open once Lightning was switched off', async ({
+    page,
+  }) => {
+    const list = await openList(
+      page,
+      { ...SPARK_RUNNING, send: 'open', follow: 'open', openSends: [openSend()] },
+      { config: sparkNetworks(...GATE_BITCOIN, 'Spark', 'Lightning') },
+    );
+    await page.setViewportSize(DESKTOP);
+    await list.getByRole('button', { name: 'Continue this payment', exact: true }).click();
+    await page.getByRole('button', { name: 'Show the payment that is on its way', exact: true }).click();
+    const done = page.getByTestId('passkey-spark-send-done');
+    await expect(done).toHaveAttribute('data-outcome', 'open');
+    await expect(done.getByRole('button', { name: 'Continue this payment', exact: true })).toBeVisible();
+
+    await page.route(
+      (url) => url.pathname.endsWith('/wallet/config'),
+      (route) =>
+        route.request().method() === 'GET'
+          ? fulfillJson(route, deskConfig(sparkNetworks(...GATE_BITCOIN, 'Spark')))
+          : route.fallback(),
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(done).toHaveAttribute('data-refused', 'Lightning');
+    await expect(done.getByRole('status')).toHaveText('Lightning is not available for this wallet right now.');
+    await expect(done.getByRole('button', { name: 'Check again', exact: true })).toBeVisible();
+    await expect(done.getByRole('button', { name: 'Continue this payment', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-lightning-open-send-refused-desktop.png');
   });
 });
 

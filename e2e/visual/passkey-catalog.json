@@ -2871,6 +2871,12 @@
       "description": "An unfinished Lightning payment while wallet-api offers Spark without Lightning: Lightning is not available, decline only (desktop)"
     },
     {
+      "id": "lightning-open-send-refused",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-send-refused-desktop",
+      "description": "A Lightning payment taken up from the unfinished list that stayed open, after wallet-api switched Lightning off and the wallet read its config again: Lightning is not available, Check again, no Continue (desktop)"
+    },
+    {
       "id": "lightning-empty",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "unreachable": "The send page opens the kept-payment view only while this tab holds a payment of the account; the view without one (Back only) shows only if the record disappears between the page's check and the view's own read",
