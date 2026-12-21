@@ -1682,7 +1682,7 @@ describe('HomeScreen with the switch loginWalletChoiceWithoutPasskey', () => {
       mockState.appParams = { mode: 'wallets' };
       const root = setup(path, true);
 
-      expect(getMode(path)).toBe(SpecialMode.LOGIN_WALLET);
+      expect(getMode(path, true)).toBe(SpecialMode.LOGIN_WALLET);
       expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
     },
   );
@@ -1692,7 +1692,7 @@ describe('HomeScreen with the switch loginWalletChoiceWithoutPasskey', () => {
     mockState.appParams = { mode: 'login' };
     const root = setup('/login/', true);
 
-    expect(getMode('/login/')).toBe(SpecialMode.LOGIN);
+    expect(getMode('/login/', true)).toBe(SpecialMode.LOGIN);
     fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
     expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
   });
@@ -1701,17 +1701,40 @@ describe('HomeScreen with the switch loginWalletChoiceWithoutPasskey', () => {
     ['/login/wallet/', SpecialMode.LOGIN_WALLET],
     ['/Login/Wallet', SpecialMode.LOGIN_WALLET],
     ['/login/', SpecialMode.LOGIN],
-  ])('compares %s the way the router matches it only while the switch is on', (path, mode) => {
+  ])('compares %s the way the router matches it only for a standalone visitor while the switch is on', (path, mode) => {
     FeatureFlags.loginWalletChoiceWithoutPasskey = true;
-    expect(getMode(path)).toBe(mode);
+    expect(getMode(path, true)).toBe(mode);
+    // Embedded, or with an integrator's redirect-uri, and for every caller that does not say standalone: exactly.
+    expect(getMode(path, false)).toBeUndefined();
+    expect(getMode(path)).toBeUndefined();
 
     FeatureFlags.loginWalletChoiceWithoutPasskey = false;
-    expect(getMode(path)).toBeUndefined();
+    expect(getMode(path, true)).toBeUndefined();
 
     // The runtime switch-off counts as off.
     FeatureFlags.loginWalletChoiceWithoutPasskey = true;
     window.__dfxLoginWalletChoiceWithoutPasskeyOff = true;
-    expect(getMode(path)).toBeUndefined();
+    expect(getMode(path, true)).toBeUndefined();
+  });
+
+  it.each([
+    ['embedded', { isEmbedded: true, canClose: false }],
+    ["with an integrator's redirect-uri", { isEmbedded: false, canClose: true }],
+  ])('shows /login/wallet/ %s with the switch on as on the base: the start view', (_label, context) => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = true;
+    mockState.isEmbedded = context.isEmbedded;
+    mockState.canClose = context.canClose;
+    mockState.homeFallback = true;
+    const root = setup('/login/wallet/', true);
+
+    expect(screen.getByText('Home description')).toBeInTheDocument();
+    expect(screen.queryByText('Choose a wallet to continue')).not.toBeInTheDocument();
+    expect(root.container.querySelector('[data-dfx-tile="metamask"]')).toBeNull();
+
+    // The exact /login/wallet keeps its wallet choice there, as on the base.
+    root.unmount();
+    const exact = setup('/login/wallet', true);
+    expect(exact.container.querySelector('[data-dfx-tile="metamask"]')).not.toBeNull();
   });
 
   it('shows /login/wallet/ with the switch off as on the base: the start view, not the wallet choice', () => {

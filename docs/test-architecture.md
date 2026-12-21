@@ -3286,14 +3286,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `takeTabMark` removes it.
 
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
-  `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
+  `frontend.e2e.test`, and creates its wallets on `localhost`.** Of the hosts this spec uses, only `localhost` is a
+  relying party (the simulated DEV and STG hosts of `passkey-wallet-hosted.spec.ts` are others the spec does not use),
   and there the tile shows in either position of `walletEntryPoints` (a local page host) in every selection but the
   login's, which shows it there only with `loginWalletChoiceWithoutPasskey` switched off; `frontend.e2e.test` is no
   test network host but
   runs no passkey ceremony. A green run does not prove a wallet created from that tile on a production host. One
   case checks the login's selection (`/login` → Crypto wallet, `/login/wallet`) with its tiles in order as test.json
-  holds the switch `loginWalletChoiceWithoutPasskey`, and two cases run it switched off by the runtime override: the
-  tile of `/login` → Crypto wallet creates a wallet, the tile of `/login/wallet` opens `/wallet`.
+  holds the switch `loginWalletChoiceWithoutPasskey`, and two cases use the tile with it switched off by the runtime
+  override: the tile of `/login` → Crypto wallet creates a wallet, the tile of `/login/wallet` opens `/wallet`. Further
+  cases open other spellings of the login's URLs (standalone, framed by another site, with a redirect-uri) and the
+  wallets allowlist `Passkey,MetaMask` in both positions of that switch; they check the view and the tiles only.
 - **The widget mail-code test forces the closed shadow root open.** `forceOpenShadowRoots`
   (`e2e-stack/specs/fixtures/shadow-root.ts`) patches `Element.prototype.attachShadow` in the test
   browser so every root is attached open; `e2e-stack/specs/widget.spec.ts` (mail login by code)

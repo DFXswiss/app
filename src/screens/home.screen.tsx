@@ -68,12 +68,13 @@ const SpecialModes: { [m in SpecialMode]: string } = {
 };
 
 // The passkey wallet routes (WALLET_ROUTES in passkey-wallet-routes.ts, including /wallet/tx/:txid) run
-// the wallet unlock flow; any other /wallet/... path is no special mode. Only while the switch
+// the wallet unlock flow; any other /wallet/... path is no special mode. Only for a standalone visitor (neither embedded
+// nor with an integrator's redirect-uri, which the home screen passes as `standalone`) and only while the switch
 // loginWalletChoiceWithoutPasskey is on are the two entries of the login's wallet choice, /login and /login/wallet,
-// compared the way the router matches them (any case, trailing slashes), so it hides the tile there too; with it off,
-// and always for /login/mail and /connect, the routes are compared exactly.
-export function getMode(pathName: string): SpecialMode | undefined {
-  switch (loginWalletChoiceWithoutPasskeyOn() ? normalizeRoute(pathName) : pathName) {
+// compared the way the router matches them (any case, trailing slashes), so it hides the tile there too. Otherwise, and
+// always for /login/mail and /connect, the routes are compared exactly.
+export function getMode(pathName: string, standalone = false): SpecialMode | undefined {
+  switch (standalone && loginWalletChoiceWithoutPasskeyOn() ? normalizeRoute(pathName) : pathName) {
     case '/login':
       return SpecialMode.LOGIN;
     case '/login/wallet':
@@ -167,13 +168,15 @@ function HomeScreenContent(): JSX.Element {
   // Embedded in another site (a frame or the widget) the passkey wallet never opens: no form, no desk, no
   // entry tiles.
   const framed = isEmbedded;
+  // getMode compares the login's URLs the way the router matches them only for a standalone visitor.
+  const standalone = !isEmbedded && !canClose;
   const walletDesign = useWalletDesign();
 
   const [connectTo, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
   // Starts on the route's page already in the first render: an empty stack would show the fallback page
   // of the feature tree (the home service grid) for that render.
-  const [pages, setPages] = useState(() => startPages(getMode(pathname), appParams.mode));
+  const [pages, setPages] = useState(() => startPages(getMode(pathname, standalone), appParams.mode));
   const connectToRef = useRef<Wallet | undefined>(undefined);
   // Counts the restarts of the wallet on a wallet page: Cancel and Back start the passkey wallet over
   // instead of leaving it.
@@ -192,7 +195,7 @@ function HomeScreenContent(): JSX.Element {
   const unfilteredCurrentPage = getPage(currentPageId);
 
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
-  const specialMode = getMode(pathname);
+  const specialMode = getMode(pathname, standalone);
   const framedWallet = specialMode === SpecialMode.WALLET && framed;
   // A wallet page of the standalone app: it shows only the passkey wallet, never a way into the main app.
   const walletOnly = specialMode === SpecialMode.WALLET && !framed;
