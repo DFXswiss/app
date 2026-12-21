@@ -12,8 +12,9 @@
  * the gate's text and nothing is signed or submitted; while it is off the device signs, wallet-api refuses the submit
  * (410 PrepareExpired) and the review says that the cancellation has expired (confirmEndedCancellation).
  *
- * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), with the Chromium virtual authenticator; the chain is the regtest chain
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest) on
+ * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml,
+ * "The isolated loc build on DEV's wallet-api profile"), with the Chromium virtual authenticator; the chain is the regtest chain
  * of the harness (Bitcoin Core with full RBF). The home screen
  * offers no Cancel payment: the payment's history row (there is no list of outgoing payments of its own) opens its
  * transaction page, which offers it while wallet-api says the payment can be cancelled (fixtures/passkey-send-flow.ts,

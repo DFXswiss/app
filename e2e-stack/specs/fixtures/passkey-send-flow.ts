@@ -24,7 +24,8 @@ import {
 } from './wallet-api';
 
 /**
- * The send flow of the passkey wallet on the DEV build (http://localhost:3003) against wallet-api in DEV, whose features
+ * The send flow of the passkey wallet on the isolated loc build of the app (compose.yml frontend-locdev,
+ * http://localhost:3005, BitcoinRegtest) against wallet-api of DEV's profile (wallet-api-locdev), whose features
  * `fiatValues`, `customFeeRate`, `bitcoinCancel`, `passwordWallet` and `transactionPasskeyConfirmation` the cases need;
  * their positions are those of its GET /v1/wallet/config (walletApiFeatureOn), and those of the app's switches come
  * from src/config/features/ (followAppSwitch). While `transactionPasskeyConfirmation` is on, every payment and
@@ -39,8 +40,8 @@ import {
  * block that confirms it. Everything else runs through the screen.
  */
 
-/** The wallet-api of the DEV build. */
-export const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build. */
+export const ENV = 'locdev';
 
 /** The password of the password accounts of these specs. Regtest play money, not a credential. */
 export const WALLET_PASSWORD = 'e2e send flow password 7';
@@ -70,15 +71,15 @@ export async function walletApiFeatureOn(name: string): Promise<boolean> {
   return value === true;
 }
 
-/** wallet-api of the DEV build itself, past front-api (fixtures/wallet-api.ts, the service `wallet-api-dev`). */
-const WALLET_API_DEV = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
+/** wallet-api of DEV's profile itself, past front-api (fixtures/wallet-api.ts, the service `wallet-api-locdev`). */
+const WALLET_API_LOCDEV = process.env.E2E_WALLET_API_LOCDEV_URL ?? 'http://wallet-api-locdev:3000';
 
 /**
  * wallet-api refuses a route of a feature that is off with 403 `WalletFeatureDisabled` (its WalletFeatureGuard runs
  * before the session and the validation, so a request without a session gets that refusal). Asks wallet-api itself.
  */
 export async function expectWalletFeatureDisabled(method: 'GET' | 'POST', path: string): Promise<void> {
-  const response = await fetch(`${WALLET_API_DEV}${path}`, {
+  const response = await fetch(`${WALLET_API_LOCDEV}${path}`, {
     method,
     headers: method === 'POST' ? { 'content-type': 'application/json' } : undefined,
     body: method === 'POST' ? '{}' : undefined,
@@ -216,7 +217,7 @@ export type FundedWallet = {
 export type AccountKind = 'prf' | 'password';
 
 /**
- * Creates a wallet on the DEV build as a visitor does: with a PRF passkey (`prf`), or with a passkey without PRF, which
+ * Creates a wallet on the isolated loc build as a visitor does: with a PRF passkey (`prf`), or with a passkey without PRF, which
  * asks for a password and keeps the wallet unlocked on this device (`password`; the password wallet's own helper,
  * fixtures/password-wallet.ts, registerPasswordWallet, with WALLET_PASSWORD). A case of a password account asks
  * passwordWalletOn first and ends there while the password wallet is off.
@@ -235,7 +236,7 @@ export async function createWallet(
     await registerWallet(page, name);
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'wallet-api in DEV to store the passkey',
+      "wallet-api of DEV's profile to store the passkey",
       () => walletAccountOfCredential(credentialId, ENV),
       (row) => row !== undefined,
     );
@@ -255,7 +256,7 @@ export async function createWallet(
 
 /**
  * Pays `sats` (one output each) from the funding wallet to the wallet's receive address, mines a block, waits until
- * wallet-api in DEV has read it and the desk shows the balance (`balance`, the accessible name of the total balance
+ * wallet-api of DEV's profile has read it and the desk shows the balance (`balance`, the accessible name of the total balance
  * button, for example /^Total balance 145 \.03 CHF/), and until every address the desk asked about is synced.
  */
 export async function fund(page: Page, accountId: string, sats: number[], balance: RegExp): Promise<void> {

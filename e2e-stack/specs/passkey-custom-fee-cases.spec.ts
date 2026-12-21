@@ -9,8 +9,9 @@
  * without PRF). What the field takes (empty, 0, rates in steps of 0.1, finer fractions, signs, letters) is
  * passkey-custom-fee-entry.spec.ts.
  *
- * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"). The positions of the switches come from src/config/features/ (the set of
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest) on
+ * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml,
+ * "The isolated loc build on DEV's wallet-api profile"). The positions of the switches come from src/config/features/ (the set of
  * the run) and that of wallet-api's feature `customFeeRate` from its GET /v1/wallet/config; each case reads them at run
  * time (followAppSwitch, customFeeOn) and asserts no position of its own. The cases read the
  * rates and the bounds from the review (fixtures/passkey-send-flow.ts): wallet-api's fallback rates while the regtest

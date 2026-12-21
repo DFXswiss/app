@@ -14,8 +14,9 @@
  * while `walletCustomFee` and `customFeeRate` are on; while either is off it proves the review takes no custom rate
  * (customFeeOn) and ends there.
  *
- * The case runs on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), whose GET /v1/wallet/config names its features, with a PRF passkey
+ * The case runs on the isolated loc build of the app (compose.yml frontend-locdev) on http://localhost:3005 against
+ * wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml, "The isolated loc build on DEV's
+ * wallet-api profile"), whose GET /v1/wallet/config names its features, with a PRF passkey
  * of the Chromium virtual authenticator. The field needs no key and no login state, so a password account gets the same
  * field. The bounds are read from the review: wallet-api derives them from its fallback rates while the regtest node
  * has no fee estimates, and from the node's estimates once enough payments were mined.

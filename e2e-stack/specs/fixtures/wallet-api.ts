@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Client } from 'pg';
 
 /**
@@ -17,8 +18,12 @@ import { Client } from 'pg';
 
 const PRICE_MOCK_CONTROL_URL = process.env.E2E_PRICE_MOCK_CONTROL_URL ?? 'http://price-mock:8081';
 
-/** The wallet-api of the loc app, or the one in DEV. */
-export type WalletApiEnv = 'loc' | 'dev';
+/**
+ * The wallet-api of the loc app, the one of DEV's profile behind the DEV build, or the process of DEV's profile behind
+ * the isolated loc build (`locdev`, compose.yml wallet-api-locdev): it shares DEV's database and sync service, so its
+ * database, chain tip and sync are DEV's; only its API and its link are its own.
+ */
+export type WalletApiEnv = 'loc' | 'dev' | 'locdev';
 
 type WalletApiServices = {
   /** wallet-api itself, past front-api. */
@@ -42,6 +47,12 @@ const SERVICES: Readonly<Record<WalletApiEnv, WalletApiServices>> = Object.freez
     api: process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000',
     sync: process.env.E2E_WALLET_SYNC_DEV_URL ?? 'http://wallet-sync-dev:3001',
     linkControl: process.env.E2E_WALLET_LINK_DEV_CONTROL_URL ?? 'http://wallet-link-dev:3999',
+    pg: process.env.E2E_WALLET_PG_DEV_URL ?? 'postgres://wallet:wallet@wallet-db-dev:5432/wallet',
+  },
+  locdev: {
+    api: process.env.E2E_WALLET_API_LOCDEV_URL ?? 'http://wallet-api-locdev:3000',
+    sync: process.env.E2E_WALLET_SYNC_DEV_URL ?? 'http://wallet-sync-dev:3001',
+    linkControl: process.env.E2E_WALLET_LINK_LOCDEV_CONTROL_URL ?? 'http://wallet-link-locdev:3999',
     pg: process.env.E2E_WALLET_PG_DEV_URL ?? 'postgres://wallet:wallet@wallet-db-dev:5432/wallet',
   },
 });
@@ -290,16 +301,16 @@ export function countPaymentConfirmations(page: import('@playwright/test').Page)
 }
 
 /**
- * Runs `run` while the link between front-api-dev and wallet-api in DEV passes every request to the second wallet-api
- * process in DEV, the one without the DFX link key (wallet-api-dev-unlinked, compose.yml), on the same database and
- * session secret; always switches back to wallet-api-dev.
+ * Runs `run` while the link in front of wallet-api of DEV's profile passes every request to the process of that profile
+ * without the DFX link key, on the same database and session secret: wallet-api-dev-unlinked behind wallet-link-dev, or
+ * wallet-api-locdev-unlinked behind wallet-link-locdev for the isolated loc build (compose.yml); always switches back.
  */
-export async function whileWalletApiDevUnlinked<T>(run: () => Promise<T>): Promise<T> {
-  await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'alternate' });
+export async function whileWalletApiDevUnlinked<T>(run: () => Promise<T>, env: 'dev' | 'locdev' = 'dev'): Promise<T> {
+  await control(`${SERVICES[env].linkControl}/wallet-api`, { upstream: 'alternate' });
   try {
     return await run();
   } finally {
-    await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'primary' });
+    await control(`${SERVICES[env].linkControl}/wallet-api`, { upstream: 'primary' });
   }
 }
 
@@ -424,6 +435,67 @@ export async function waystoneAddresses(
 ): Promise<{ address: string; stable: boolean; key_type: string }[]> {
   return walletDb(
     `SELECT "address", "stable", "key_type" FROM "waystone_live_address" WHERE "wallet_account_id" = $1`,
+    [walletAccountId],
+    'dev',
+  );
+}
+
+/** An earlier stable Waystone address of an account and its grant, as `withEarlierWaystoneAddress` wrote them. */
+export interface EarlierWaystoneAddress {
+  address: string;
+  scriptPubKey: string;
+  grantTxid: string;
+}
+
+/** The 32 characters of bech32 (BIP-173). */
+const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+
+/** `n` random bytes as lower-case hex. */
+function randomHex(n: number): string {
+  return randomBytes(n).toString('hex');
+}
+
+/**
+ * Writes the starting state of an account from before the hard cut of the DFX test network v2 (DFXswiss/wallet-api#231):
+ * a stable Waystone address of the earlier single-key type `secp521r1` in `waystone_live_address`, and its welcome grant,
+ * paid and confirmed, in `waystone_grant`. That is what such an account holds in DEV after the earlier wallet registered
+ * its address and got its grant (wallet-api#224); the harness has no node, so the grant's payment is a row too. It is the
+ * visitor's starting state (CONTRIBUTING.md, "Real tests"), never the outcome: what the visitor's next opening does with
+ * it (the triple address, the archived earlier address, the grant kept and no second one) is written by wallet-api. The
+ * values are random per call, in the shapes wallet-api stores; nothing is ever signed for them.
+ */
+export async function withEarlierWaystoneAddress(walletAccountId: string): Promise<EarlierWaystoneAddress> {
+  const program = randomHex(32);
+  const earlier: EarlierWaystoneAddress = {
+    // A regtest P2MR address in form only (bech32 characters): wallet-api stores the address it was given and never
+    // decodes a stored one.
+    address: `bcrt1z${[...randomBytes(56)].map((byte) => BECH32_CHARSET[byte % 32]).join('')}`,
+    scriptPubKey: `5220${program}`,
+    grantTxid: randomHex(32),
+  };
+  await walletDb(
+    `INSERT INTO "waystone_live_address" ("wallet_account_id", "key_type", "public_key", "address", "script_pubkey",
+       "leaf_script", "control_block", "key_version", "stable")
+     VALUES ($1, 'secp521r1', $2, $3, $4, $5, 'c1', 161, true)`,
+    [walletAccountId, randomHex(66), earlier.address, earlier.scriptPubKey, `4c42a1${randomHex(66)}ac`],
+    'dev',
+  );
+  await walletDb(
+    `INSERT INTO "waystone_grant" ("id", "wallet_account_id", "address", "script_pubkey", "status", "txid", "signed_tx",
+       "fee_sats", "block_hash", "height", "signed_at", "submitted_at", "submit_count")
+     VALUES (gen_random_uuid(), $1, $2, $3, 'confirmed', $4, $5, 1000, $6, 150, now(), now(), 1)`,
+    [walletAccountId, earlier.address, earlier.scriptPubKey, earlier.grantTxid, randomHex(120), randomHex(32)],
+    'dev',
+  );
+  return earlier;
+}
+
+/** The earlier addresses wallet-api archived for an account at the hard cut (DFXswiss/wallet-api#231). */
+export async function waystoneRetiredAddresses(
+  walletAccountId: string,
+): Promise<{ address: string; key_type: string; stable: boolean; funded: boolean }[]> {
+  return walletDb(
+    `SELECT "address", "key_type", "stable", "funded" FROM "waystone_retired_address" WHERE "wallet_account_id" = $1`,
     [walletAccountId],
     'dev',
   );

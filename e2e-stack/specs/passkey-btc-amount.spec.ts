@@ -10,8 +10,9 @@
  * coins of the one before (wallet-api#135, wallet-api#94). With walletFiatAmount the unit chip also offers
  * the display currencies; the way back to BTC keeps the sats (their own case: passkey-fiat-values.spec.ts).
  *
- * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), with a PRF passkey of the Chromium virtual authenticator and, where
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest) on
+ * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml,
+ * "The isolated loc build on DEV's wallet-api profile"), with a PRF passkey of the Chromium virtual authenticator and, where
  * named, a passkey without PRF (a password account). The browser's language is en-US (test.use below), so in English
  * only '.' separates decimals.
  *

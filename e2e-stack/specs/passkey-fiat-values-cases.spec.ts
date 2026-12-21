@@ -6,8 +6,9 @@
  * then USD (Settings › Display) on a phone-wide screen; and a wallet-api without a stored price (503 PricesNotSynced),
  * which shows no value and still sends.
  *
- * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"). The positions of the switches come from src/config/features/ (the set of
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest) on
+ * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml,
+ * "The isolated loc build on DEV's wallet-api profile"). The positions of the switches come from src/config/features/ (the set of
  * the run) and that of wallet-api's feature `fiatValues` from its GET /v1/wallet/config; each case reads them at run
  * time (followAppSwitch, walletApiFeatureOn) and asserts no position of its own. The prices are the
  * price mock's (images/price-mock/server.mjs: 72 514.31 CHF, 77 810.20 EUR, 90 233.50 USD per BTC), stored by the sync
@@ -16,8 +17,8 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: a payment from the funding wallet of the regtest chain to the wallet's receive address, and the
- * block that confirms it. For the case without a stored price the test deletes the stored prices of wallet-api in DEV
- * (`price_quote`) while the price source fails, and the sync service stores them again once the source answers: no
+ * block that confirms it. For the case without a stored price the test deletes the stored prices of wallet-api of DEV's
+ * profile (`price_quote`) while the price source fails, and the sync service stores them again once the source answers: no
  * screen of a visitor can empty them (README, "Writing passkey wallet tests"). Outcomes are checked on the screen first,
  * then where they land: wallet-api's value route, its outbox (`btc_outgoing_transaction`) and the mempool.
  *
@@ -75,7 +76,7 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60
 
 const chfOf = (sats: number) => fiatOf(sats, 'chf');
 
-/** wallet-api's public value route in DEV for regtest coins. */
+/** wallet-api's public value route of DEV's profile for regtest coins. */
 function valueRoute(sats: number) {
   return walletApiGet(`/v1/wallet/prices/btc/value?sats=${sats}&currency=chf&blockchain=BitcoinRegtest`, ENV);
 }
@@ -263,7 +264,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       [],
       ENV,
     );
-    expect(stored.length, 'wallet-api in DEV holds prices').toBeGreaterThan(0);
+    expect(stored.length, "wallet-api of DEV's profile holds prices").toBeGreaterThan(0);
     // While the source fails, the sync service cannot store a price again; whilePriceSource switches it back after, and
     // the finally below waits until the sync service stored the prices anew, also when an assertion failed, so the next
     // case does not start without prices.
