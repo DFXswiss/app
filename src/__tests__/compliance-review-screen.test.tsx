@@ -1237,6 +1237,75 @@ describe('review save across an account change', () => {
     expect(errorShown()).toBe(false);
   });
 
+  // A clear row of the AML tab reloads the account when its request answers, also during a save on another tab: the
+  // save's reload and that load overlap. Once the step update resolved, the panel shows the step decided, whatever the
+  // later load answers.
+  it.each([
+    [
+      'answers',
+      (load: PendingLoad) => load.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] })),
+    ],
+    ['fails', (load: PendingLoad) => load.reject(new Error('load failed'))],
+  ])('keeps the step decided when a clear row reloads during the save and that load %s', async (_name, settle) => {
+    mockTabParam = 'amlPending';
+    await renderLoaded(undecided());
+    const clearReload = mockAmlProps?.onRefUserKycCleared as () => Promise<void>;
+    fireEvent.click(tab('Nationalität'));
+    const loads = mockGetUserData.mock.calls.length;
+
+    const saveReload = deferred<ComplianceUserData>();
+    const clearLoad = deferred<ComplianceUserData>();
+    mockGetUserData.mockReturnValueOnce(saveReload.promise).mockReturnValueOnce(clearLoad.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
+    let clearing!: Promise<void>;
+    act(() => {
+      clearing = clearReload();
+    });
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads + 2);
+
+    await act(async () => {
+      saveReload.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
+      await saving;
+    });
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(mockReviewProps?.isSaving).toBe(false);
+
+    await act(async () => {
+      settle(clearLoad);
+      await clearing;
+    });
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+  });
+
+  it('shows the step decided and says the decision is saved when the reload after a save fails', async () => {
+    await renderReview();
+    mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
+
+    await invoke(() => mockReviewProps?.onSave(7, 'Failed', 'Clerk', 'Review') ?? Promise.resolve());
+
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(
+      screen.getByText('error:The decision was saved, but the data refresh failed: load failed'),
+    ).toBeInTheDocument();
+    expect(mockReviewProps?.isSaving).toBe(false);
+  });
+
+  it('shows the step decided when the KYC log and then the reload fail after the step update', async () => {
+    await renderReview();
+    mockCreateKycLog.mockRejectedValueOnce(new Error('Internal server error'));
+    mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
+
+    await invoke(() => mockReviewProps?.onSave(7, 'Failed', 'Clerk', 'Review') ?? Promise.resolve());
+
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(
+      screen.getByText(
+        'error:The decision was saved, but the KYC log entry failed: Internal server error. Data refresh failed: load failed',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('shows no error and reloads nothing when the step update is refused after A -> B -> A', async () => {
     const view = await renderReview();
     const update = deferred<void>();

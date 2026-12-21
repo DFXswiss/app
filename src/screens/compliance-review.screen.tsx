@@ -77,10 +77,13 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // Raised on every account switch. A bank data decision whose answer arrives after a switch (also A → B → A) must
   // not show its error on the account now open.
   const accountSwitchRef = useRef(0);
-  // Raised on every load. Only the newest load of the open account applies its answer, its error and the end of
-  // loading, so an older load of the same account (e.g. the one started by the return to it) never overwrites the
-  // reload after a save.
+  // Raised on every load. A load applies its answer only when it is newer than the data shown (appliedLoadRef), so an
+  // older answer never replaces a newer one; the error and the end of loading belong to the newest load alone. A saved
+  // decision raises appliedLoadRef to the newest load started so far (handleSave), so no load that may have read the
+  // step before it was decided applies afterwards. Both count across accounts and are never reset: an answer of
+  // another account is dropped by its route, and a load started before a switch stays older than every load after it.
   const loadRequestRef = useRef(0);
+  const appliedLoadRef = useRef(0);
   if (userDataId !== shownId) {
     setShownId(userDataId);
     setData(undefined);
@@ -97,7 +100,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     async (options?: { throwOnError?: boolean }): Promise<void> => {
       const id = routeIdRef.current;
       const request = ++loadRequestRef.current;
-      const isCurrent = (): boolean => routeIdRef.current === id && loadRequestRef.current === request;
+      const isNewest = (): boolean => routeIdRef.current === id && loadRequestRef.current === request;
       if (!id) {
         setError('No ID provided');
         setIsLoading(false);
@@ -108,14 +111,16 @@ export default function ComplianceReviewScreen(): JSX.Element {
       setError(undefined);
       try {
         const fresh = await getUserData(+id);
-        if (!isCurrent()) return;
-        setData(fresh);
+        if (routeIdRef.current === id && request > appliedLoadRef.current) {
+          appliedLoadRef.current = request;
+          setData(fresh);
+        }
       } catch (e: unknown) {
-        if (!isCurrent()) return;
+        if (!isNewest()) return;
         setError(e instanceof Error ? e.message : 'Unknown error');
         if (options?.throwOnError) throw e;
       } finally {
-        if (isCurrent()) setIsLoading(false);
+        if (isNewest()) setIsLoading(false);
       }
     },
     [getUserData],
@@ -252,6 +257,25 @@ export default function ComplianceReviewScreen(): JSX.Element {
     const startedOn = routeIdRef.current;
     const isSameAccount = (): boolean => accountSwitchRef.current === attempt;
     const isOnSavedAccount = (): boolean => routeIdRef.current === startedOn;
+    // Once the step update resolved, the open account shows the step decided, whatever the loads do: its status and
+    // comment as the API writes them (KycStep.update: the status, the comment added to the stored one), and no load
+    // started before applies afterwards (appliedLoadRef), as it may have read the step undecided. A load started later
+    // reads the decided step.
+    const markSaved = (): void => {
+      if (!isOnSavedAccount()) return;
+      appliedLoadRef.current = loadRequestRef.current;
+      setData(
+        (current) =>
+          current && {
+            ...current,
+            kycSteps: current.kycSteps.map((s) =>
+              s.id === stepId
+                ? { ...s, status, comment: comment ? [s.comment, comment].filter(Boolean).join(';') : s.comment }
+                : s,
+            ),
+          },
+      );
+    };
     setIsSaving(true);
     setError(undefined);
     // What failed after the step update succeeded: the decision is saved then, so the screen reloads the step and the
@@ -260,6 +284,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     let failedAfterSave: string | undefined;
     try {
       await updateKycStep(stepId, { status, comment, result });
+      markSaved();
 
       const results: KycLogResult[] = [{ table: 'kycStep', column: 'status', value: status }];
 
@@ -283,7 +308,15 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
       failedAfterSave = undefined;
       // reload only the account the decision was made on, also when the clerk came back to it (A → B → A)
-      if (isOnSavedAccount()) await loadData();
+      if (isOnSavedAccount()) {
+        await loadData();
+        // loadData shows its own error when the reload fails; the clerk also learns that the decision is saved
+        if (isSameAccount()) {
+          setError((reloadError) =>
+            reloadError ? `The decision was saved, but the data refresh failed: ${reloadError}` : reloadError,
+          );
+        }
+      }
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : 'Error saving';
       // the step update was refused: nothing is saved, and the error shows only on the account it was made on
