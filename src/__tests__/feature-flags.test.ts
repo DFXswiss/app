@@ -260,6 +260,7 @@ describe('checkedFeatureFlags', () => {
       walletNewEntry: true,
       walletLoginCreate: false,
       walletExpertMode: false,
+      loginWalletChoiceWithoutPasskey: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -307,6 +308,7 @@ describe('checkedFeatureFlags', () => {
       walletNewEntry: true,
       walletLoginCreate: false,
       walletExpertMode: false,
+      loginWalletChoiceWithoutPasskey: true,
     });
     expect(flags).not.toBe(config);
   });

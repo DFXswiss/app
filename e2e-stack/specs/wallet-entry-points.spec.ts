@@ -13,7 +13,12 @@
  * with the runtime override `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test
  * switch set read (src/hooks/feature-flag.hook.ts).
  *
- * Owns no route: /, /login, /login/wallet and /wallet are claimed by auth.spec.ts (registry/auth-account.ts).
+ * The switch `loginWalletChoiceWithoutPasskey` (on in test.json, no runtime override) takes the DFX Wallet tile out of
+ * the login's wallet selection (/login -> Crypto wallet, /login/wallet) only: the cases that use the tile go through
+ * /connect, which keeps it, and one case checks the login's selection as test.json holds that switch. Its position off
+ * is covered by src/__tests__/home-screen.test.tsx.
+ *
+ * Owns no route: /, /login, /login/wallet, /connect and /wallet are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * The page host decides one thing here: on `localhost` (the loc relying party, the only host of the harness where a
  * passkey ceremony runs) the DFX Wallet tile of the wallet selection shows anyway (`openOnTestNetwork`), so its
@@ -174,6 +179,29 @@ test.describe('Passkey wallet entry points', () => {
         await expect(menu.getByText('Wallet', { exact: true })).toHaveCount(0);
       });
 
+      test('the login wallet selection offers the DFX Wallet as loginWalletChoiceWithoutPasskey says', async ({
+        page,
+      }) => {
+        await setPosition(page, position);
+        // The tile in the login's wallet selection with that switch off, none with it on (test.json holds it).
+        const expected = testSwitch('loginWalletChoiceWithoutPasskey') ? 0 : 1;
+
+        // /login -> "crypto wallet" -> the wallet selection, as a visitor gets there.
+        await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
+        await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+        await expect(page.getByText('Choose a wallet to continue', { exact: true })).toBeVisible({ timeout: 15000 });
+        await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible();
+        await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(expected);
+        // Back to the choice of methods: its Passkey tile stays.
+        await page.getByRole('button', { name: 'Back', exact: true }).click();
+        await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toBeVisible({ timeout: 15000 });
+
+        // /login/wallet, the same selection by its own address.
+        await page.goto(`${FRONTEND}/login/wallet${entryQuery(position)}`);
+        await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
+        await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(expected);
+      });
+
       test('the DFX Wallet tile of the wallet selection opens /wallet and a wallet is created there', async ({
         page,
       }) => {
@@ -181,9 +209,8 @@ test.describe('Passkey wallet entry points', () => {
         await setPosition(page, position);
         const device = await installPrfAuthenticator(page);
 
-        // /login -> "crypto wallet" -> the wallet selection, as a visitor gets there.
-        await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
-        await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+        // /connect, the wallet selection that keeps the DFX Wallet with the switch loginWalletChoiceWithoutPasskey on.
+        await page.goto(`${PASSKEY_PAGE_ORIGIN}/connect${entryQuery(position)}`);
         const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });
         await expect(dfxWallet).toBeVisible({ timeout: 15000 });
         await expect(dfxWallet).toHaveAttribute('data-dfx-tile', 'dfx-passkey-wallet');
@@ -199,11 +226,11 @@ test.describe('Passkey wallet entry points', () => {
         { lang: 'fr', label: 'Portefeuille Bitcoin DFX' },
         { lang: 'it', label: 'Portafoglio Bitcoin DFX' },
       ]) {
-        test(`on a production-like host the wallet selection offers the DFX Wallet first and it opens /wallet (${lang})`, async ({
+        test(`on a production-like host the wallet selection of /connect offers the DFX Wallet first and it opens /wallet (${lang})`, async ({
           page,
         }) => {
           await setPosition(page, position);
-          await page.goto(`${FRONTEND}/login/wallet${entryQuery(position, lang)}`);
+          await page.goto(`${FRONTEND}/connect${entryQuery(position, lang)}`);
           const dfxWallet = page.getByRole('button', { name: label, exact: true });
           await expect(dfxWallet).toBeVisible({ timeout: 20000 });
           await expect(page.locator('[data-dfx-tile]').first()).toHaveAttribute('data-dfx-tile', 'dfx-passkey-wallet');

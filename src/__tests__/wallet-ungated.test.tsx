@@ -127,9 +127,17 @@ const walletPaths = WALLET_ROUTES.map((route) => (route === WALLET_TX_ROUTE ? '/
 
 // Every case of the entry points sets the switch walletEntryPoints itself, whatever src/config/features/ holds.
 const configuredEntryPoints = FeatureFlags.walletEntryPoints;
+// The DFX Wallet tile of the wallet selection is checked on /login/wallet, so the switch loginWalletChoiceWithoutPasskey,
+// which takes it out of the login's selection, is off in every case (home-screen.test.tsx tests both positions).
+const configuredLoginWalletChoice = FeatureFlags.loginWalletChoiceWithoutPasskey;
+
+beforeEach(() => {
+  FeatureFlags.loginWalletChoiceWithoutPasskey = false;
+});
 
 afterAll(() => {
   FeatureFlags.walletEntryPoints = configuredEntryPoints;
+  FeatureFlags.loginWalletChoiceWithoutPasskey = configuredLoginWalletChoice;
   Object.defineProperty(window, 'location', { writable: true, configurable: true, value: originalLocation });
 });
 

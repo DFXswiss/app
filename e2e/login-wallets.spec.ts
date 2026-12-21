@@ -2,6 +2,10 @@ import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixt
 
 // The wallet selection on /login/wallet (page id 'wallets'). Bootstrap calls are mocked so the signed-out
 // selection renders without a live API; branded wallet logos are the app's own files under public/images/wallets/.
+// The suite builds with the test switch set test.json, so the switch loginWalletChoiceWithoutPasskey is on: the login's
+// wallet selection (/login -> Crypto wallet, /login/wallet) offers no DFX Bitcoin Wallet. The suite has no runtime
+// switch-off for it; src/__tests__/home-screen.test.tsx covers both positions. The DFX Bitcoin Wallet tile of the
+// selection is checked on /connect, which keeps it in both positions.
 // DFX Bitcoin Wallet keeps develop's fallback wallet icon: its feature-tree tile is not a wallet tile (no `wallet` field), so the choice does not render the tile image.
 // The suite runs on localhost, a test network host, so the DFX Wallet tile shows without
 // ?feature=Passkey. A green run does not prove the rule on other hosts (the tile with the switch walletEntryPoints,
@@ -79,15 +83,16 @@ async function expectChoices(page: Page, names: string[]): Promise<void> {
 }
 
 test.describe('Login wallet selection', () => {
-  test('starts with the DFX Wallet, followed by MetaMask and hardware wallets, without Alby', async ({ page }) => {
+  test('starts with MetaMask and hardware wallets, without the DFX Wallet and Alby', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1040 });
     await installRoutes(page);
     await page.goto('/login/wallet?lang=en');
 
     const options = page.locator('.dfx-wallet-auth-choices').getByRole('button');
-    await expect(options.nth(0)).toHaveAccessibleName('DFX Bitcoin Wallet');
-    await expect(options.nth(1)).toHaveAccessibleName('MetaMask or Rabby');
-    await expect(options.nth(2)).toHaveAccessibleName('Hardware wallet');
+    // Switch loginWalletChoiceWithoutPasskey (on in test.json): no DFX Bitcoin Wallet in the login's selection.
+    await expect(options.nth(0)).toHaveAccessibleName('MetaMask or Rabby');
+    await expect(options.nth(1)).toHaveAccessibleName('Hardware wallet');
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
     await expect(options.filter({ hasText: 'Alby' })).toHaveCount(0);
     await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
 
@@ -99,8 +104,9 @@ test.describe('Login wallet selection', () => {
       'tronlink.png',
       'walletconnect.svg',
     ]);
-    await expect(options.nth(0).locator('img')).toHaveCount(0);
-    await expect(options.nth(0).locator('.dfx-wallet-auth-choice-fallback-icon svg')).toBeVisible();
+    // Hardware wallet has no logo of its own: the fallback wallet icon.
+    await expect(options.nth(1).locator('img')).toHaveCount(0);
+    await expect(options.nth(1).locator('.dfx-wallet-auth-choice-fallback-icon svg')).toBeVisible();
     const metamaskOrRabby = page.getByRole('button', { name: 'MetaMask or Rabby', exact: true }).locator('img');
     await expect(metamaskOrRabby).toHaveCount(2);
     await expect(metamaskOrRabby.nth(0)).toHaveAttribute('src', '/images/wallets/metamask.svg');
@@ -116,6 +122,10 @@ test.describe('Login wallet selection', () => {
     await installRoutes(page);
     await page.goto('/login/wallet?lang=en');
 
+    await expect(page.locator('.dfx-wallet-auth-choices').getByRole('button').nth(0)).toHaveAccessibleName(
+      'MetaMask or Rabby',
+    );
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
     await expectLocalWalletLogos(page, [
       'metamask.svg',
       'rabby.svg',
@@ -210,10 +220,29 @@ test.describe('Login wallet selection', () => {
     // No screenshot: the screen after Back is / itself, whose grid other handbook baselines show.
   });
 
-  test('opens the passkey wallet on /wallet from the DFX Wallet tile and keeps the query', async ({ page }) => {
+  test('offers no DFX Wallet in the wallet selection of /login -> Crypto wallet', async ({ page }) => {
+    await installRoutes(page);
+    await page.goto('/login?feature=Passkey&lang=en');
+
+    await page.getByRole('button', { name: 'Crypto wallet', exact: true }).click();
+
+    // The view of /login with the wallet selection stacked on it: the login's title over the wallets.
+    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeVisible();
+    await expect(page.getByText('Choose a wallet to continue', { exact: true })).toBeVisible();
+    const options = page.locator('.dfx-wallet-auth-choices').getByRole('button');
+    await expect(options.nth(0)).toHaveAccessibleName('MetaMask or Rabby');
+    await expect(options.nth(1)).toHaveAccessibleName('Hardware wallet');
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
+    // No screenshot: the selection is the one of /login/wallet above, only under the login's title.
+  });
+
+  test('opens the passkey wallet on /wallet from the DFX Wallet tile of /connect and keeps the query', async ({
+    page,
+  }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
-    await page.goto('/login/wallet?feature=Passkey&lang=en');
+    // /connect keeps the DFX Wallet tile with the switch loginWalletChoiceWithoutPasskey on.
+    await page.goto('/connect?feature=Passkey&lang=en');
 
     await page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true }).click();
 

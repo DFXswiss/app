@@ -95,6 +95,9 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
 // as the signs of its neighbours; the older layout without the card keeps its picture (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
 
+// The DFX Bitcoin Wallet tile of the wallet choice (page `wallets`), a link to /wallet.
+const PASSKEY_WALLET_TILE = 'dfx-passkey-wallet';
+
 const AuthTileLabelOverrides: Record<string, string> = {
   'login-with-crypto-wallet': 'Crypto wallet',
   'login-with-mail': 'Email',
@@ -350,6 +353,10 @@ function HomeScreenContent(): JSX.Element {
   const hasBackButton =
     (canClose && !isEmbedded) || connectTo != null || (currentPageId != null && currentPageId !== appParams.mode);
 
+  // The wallet choice of the login: the page `wallets` on /login (stacked by Crypto wallet) or on /login/wallet.
+  const loginWalletChoice =
+    currentPageId === 'wallets' && (specialMode === SpecialMode.LOGIN || specialMode === SpecialMode.LOGIN_WALLET);
+
   const visibleTiles = (currentPage?.tiles ?? [])
     // A tile that links to the open route would only reload it (e.g. Wallet on /wallet).
     .filter((tile) => tile.link !== pathname)
@@ -358,6 +365,11 @@ function HomeScreenContent(): JSX.Element {
     // The passkey wallet never returns to an integrator's redirect-uri: with one, no entry into it is offered (Wallet,
     // DFX Wallet of the wallet selection, passkey login).
     .filter((tile) => !canClose || tile.feature !== PASSKEY_FLAG)
+    // Switch loginWalletChoiceWithoutPasskey: the wallet choice of the login (/login -> Crypto wallet, /login/wallet)
+    // offers no DFX Bitcoin Wallet; the passkey keeps its own tile on /login. Every other wallet choice keeps it.
+    .filter(
+      (tile) => !(loginWalletChoice && FeatureFlags.loginWalletChoiceWithoutPasskey && tile.id === PASSKEY_WALLET_TILE),
+    )
     .filter(
       (tile) =>
         !isWallet(tile) ||

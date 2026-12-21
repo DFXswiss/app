@@ -1842,16 +1842,19 @@ test.describe('Auth area e2e', () => {
     await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
     await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
     // The DFX Wallet tile shows with the switch walletEntryPoints (test.json), and without it only with the flag or on
-    // a DEV/STG/local page host.
+    // a DEV/STG/local page host. The switch loginWalletChoiceWithoutPasskey (test.json) takes it out of the login's
+    // wallet selection in every case.
     const testHost = ['localhost', '127.0.0.1', 'dev-app.dfx.swiss', 'stg-app.dfx.swiss'].includes(
       new URL(page.url()).hostname,
     );
     await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(
-      testHost || testSwitch('walletEntryPoints') ? 1 : 0,
+      (testHost || testSwitch('walletEntryPoints')) && !testSwitch('loginWalletChoiceWithoutPasskey') ? 1 : 0,
     );
   });
 
-  test('/login/wallet?feature=Passkey offers the DFX Wallet tile, which opens /wallet', async ({ page }) => {
+  test('/login/wallet?feature=Passkey offers the DFX Wallet tile as loginWalletChoiceWithoutPasskey says, /connect?feature=Passkey offers it and it opens /wallet', async ({
+    page,
+  }) => {
     // The switch walletEntryPoints (on in test.json) would show the tile without the flag; switched off, only
     // ?feature=Passkey can, because the harness's page host frontend.e2e.test is no test host (a test host shows
     // this tile anyway, openOnTestNetwork).
@@ -1859,6 +1862,16 @@ test.describe('Auth area e2e', () => {
       (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
     });
     await page.goto('/login/wallet?feature=Passkey');
+    await page.waitForLoadState('networkidle');
+
+    // The login's wallet selection: without the tile while the switch loginWalletChoiceWithoutPasskey is on.
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(
+      testSwitch('loginWalletChoiceWithoutPasskey') ? 0 : 1,
+    );
+
+    // The wallet selection of /connect keeps it in both positions of that switch.
+    await page.goto('/connect?feature=Passkey');
     await page.waitForLoadState('networkidle');
 
     const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });

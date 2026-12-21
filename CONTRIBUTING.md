@@ -702,7 +702,16 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   in both positions (off with `window.__dfxWalletEntryPointsOff`): it opens `/wallet` by a direct link and uses each
   entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
   from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
-  entries and nothing else.
+  entries and nothing else. The switch `loginWalletChoiceWithoutPasskey` (below) takes the DFX Wallet tile out of the
+  login's wallet selection in both positions of this one.
+- `loginWalletChoiceWithoutPasskey`: when it is on, the wallet selection of the login (`/login` -> Crypto wallet, and
+  `/login/wallet`) offers no DFX Bitcoin Wallet tile (`dfx-passkey-wallet`); its other tiles keep their order. Every
+  other wallet selection (`/connect`, Buy and Sell -> Bitcoin, the Bitcoin pages of WalletPartners, `?mode=wallets`),
+  the passkey login tile of `/login`, the home Wallet tile and the menu entry Wallet stay as `walletEntryPoints` says.
+  When it is off, the login's selection shows the tile as before. It has no route, menu entry or backend request of
+  its own: the tile is a link to `/wallet`, which every position opens. `src/__tests__/home-screen.test.tsx` tests
+  both positions; `e2e/login-wallets.spec.ts` and `e2e-stack/specs/wallet-entry-points.spec.ts` run the position on
+  as `test.json` holds it (no runtime switch-off).
 - `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
@@ -794,7 +803,8 @@ are open bugs. Each is fixed in a pull request of its own, and changing what a p
   subpages open the passkey wallet on every host without them. Recommendation: once `walletEntryPoints` is on in every
   file, remove the URL flag, so that the entry points follow the switch alone.
 - Points 4, 5, 6 and 7, the page host: outside a frame and while `walletEntryPoints` is off, the DFX Wallet tile of
-  the wallet selection shows without the URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in
+  the wallet selection (outside the login's selection while `loginWalletChoiceWithoutPasskey` is on) shows without
+  the URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in
   `src/hooks/feature-tree.hook.ts`, host list
   in `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
   bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host

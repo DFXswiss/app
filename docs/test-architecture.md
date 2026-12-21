@@ -2182,26 +2182,31 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `e2e/login-wallets.spec.ts` fulfils geolocation-db with `CH`, the bootstrap GETs with fixtures
   and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test
   replaces `window.PublicKeyCredential` with a class that reports passkeys as available. The suite
-  runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. The
-  image-backed wallet choices use the app's own files under `public/images/wallets/`; the passkey-backed
-  `DFX Bitcoin Wallet` keeps develop's `DfxIcon` wallet fallback: its feature-tree tile is not a wallet tile (it has no
-  `wallet` field), so the choice does not render the tile image,
+  runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. It builds with the test switch
+  set `test.json`, so the switch `loginWalletChoiceWithoutPasskey` is on there and the login's selection
+  (`/login` → Crypto wallet and `/login/wallet`) offers no `DFX Bitcoin Wallet`; the suite has no runtime switch-off
+  for it, so its position off is covered only by `src/__tests__/home-screen.test.tsx`. The image-backed wallet
+  choices use the app's own files under `public/images/wallets/`; the passkey-backed `DFX Bitcoin Wallet`, which the
+  spec opens on `/connect`, keeps develop's `DfxIcon` wallet fallback: its feature-tree tile is not a wallet tile (it
+  has no `wallet` field), so the choice does not render the tile image,
   the hardware-wallet choice shows the same fallback, and the command-line choice shows `>_`. The phone case opens
   `/login/wallet` at 390×844. The
   Monero and TRON cases start on `/?lang=en` and click the feature-tree paths Buy → Monero and Buy → TRON → TRX,
   so the final choice lists inherit the wallet design. Remote tile pictures on those unphotographed intermediate
   pages are served by the shared visual fixture from each picture's own committed copy under
-  `e2e/fixtures/external/dfx.swiss/images/app/`. A green run proves that the first three buttons have the accessible
-  names `DFX Bitcoin Wallet`, `MetaMask or Rabby` and `Hardware wallet` in that order, that no button contains `Alby`,
-  that no `dfx-wallet` tile is rendered, that `DFX Bitcoin Wallet` has no image and shows the wallet fallback icon,
+  `e2e/fixtures/external/dfx.swiss/images/app/`. A green run proves that on `/login/wallet` the first two buttons have
+  the accessible names `MetaMask or Rabby` and `Hardware wallet` in that order, that neither `/login/wallet` nor
+  `/login` → Crypto wallet renders a `dfx-passkey-wallet` tile, that no button contains `Alby`,
+  that no `dfx-wallet` tile is rendered, that `Hardware wallet` has no image and shows the wallet fallback icon,
   that exactly six images use `/images/wallets/` and decode with non-zero
   dimensions, that `MetaMask or Rabby` contains exactly `metamask.svg` and `rabby.svg`, that no image uses
   `dfx.swiss/images/app/`, and that at phone width the combined MetaMask/Rabby logo and each of its images measure
   32 and 20 px respectively. It also proves that the hardware sub-page shows
   BitBox, Ledger and Trezor, the Monero sub-page shows Cake Wallet, Monero Wallet and the command-line wallet, and the
   TRON sub-page shows Trust Wallet, TronLink and the command-line wallet, with each local logo path present and
-  decoding, and that clicking `DFX Bitcoin Wallet` opens `/wallet` with the `feature` parameter kept and the idle
-  passkey card. It does not prove the PRD rule (no tile
+  decoding, and that clicking `DFX Bitcoin Wallet` on `/connect` opens `/wallet` with the `feature` parameter kept and
+  the idle passkey card. It does not prove the login's selection with the switch `loginWalletChoiceWithoutPasskey`
+  off, nor the PRD rule (no tile
   without `?feature=Passkey` on a production host; the unit test `src/__tests__/wallet-ungated.test.tsx` covers it
   with a replaced page host), a real API, a real browser passkey report, a passkey ceremony, or that a logo file shows
   the brand named by its path (the screenshots cover the rendered appearance).
@@ -2224,10 +2229,14 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
 - **The full-stack wallet selection case runs on the stack hostname.**
   In `e2e-stack/specs/auth.spec.ts`, `/login/wallet` opens on the stack frontend host (default
   `frontend.e2e.test`), which is not a test network host, so the host does not show the DFX Wallet tile by itself.
-  Without `?feature=Passkey` the case runs with the switch `walletEntryPoints` on (test.json) and expects the tile;
-  with `?feature=Passkey` the case switches `walletEntryPoints` off, so only the flag can show it. A green run proves
-  on that hostname that the switch shows the tile, that the flag shows it with the switch off, that neither the DFX
-  Bitcoin app nor Alby is offered, and that the tile opens `/wallet` with `feature` kept. Its absence without flag
+  Without `?feature=Passkey` the case runs with the switch `walletEntryPoints` on (test.json) and expects the tile
+  unless the switch `loginWalletChoiceWithoutPasskey` (test.json) takes it out of the login's selection;
+  with `?feature=Passkey` the case switches `walletEntryPoints` off, so only the flag can show it, and then opens the
+  tile on `/connect`, which keeps it. A green run proves on that hostname that `/login/wallet` follows
+  `loginWalletChoiceWithoutPasskey` as test.json holds it, that the flag shows the tile on `/connect` with
+  `walletEntryPoints` off, that neither the DFX Bitcoin app nor Alby is offered, and that the tile opens `/wallet`
+  with `feature` kept. It does not prove `loginWalletChoiceWithoutPasskey` off, which has no runtime switch-off; the
+  unit test `src/__tests__/home-screen.test.tsx` covers it. Its absence without flag
   and switch is the case "with the switch off a normal visitor sees no entry point" of
   `e2e-stack/specs/wallet-entry-points.spec.ts`. It does not prove the DEV/STG hosts, which only the unit test with a
   replaced `isTestNetwork` covers, or a passkey ceremony behind `/wallet`.
@@ -3272,7 +3281,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
   and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but
-  runs no passkey ceremony. A green run does not prove a wallet created from that tile on a production host.
+  runs no passkey ceremony. A green run does not prove a wallet created from that tile on a production host. Its
+  cases that use the tile go through `/connect`, and one case checks the login's selection (`/login` → Crypto wallet,
+  `/login/wallet`) as test.json holds the switch `loginWalletChoiceWithoutPasskey`; a green run does not prove that
+  switch off.
 - **The widget mail-code test forces the closed shadow root open.** `forceOpenShadowRoots`
   (`e2e-stack/specs/fixtures/shadow-root.ts`) patches `Element.prototype.attachShadow` in the test
   browser so every root is attached open; `e2e-stack/specs/widget.spec.ts` (mail login by code)
