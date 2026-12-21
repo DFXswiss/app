@@ -434,7 +434,11 @@ test.describe('KYC step TaxResidence', () => {
     await page.getByText(/^Pending Reviews \(\d+\)$/).click();
     await expect(page.getByRole('cell', { name: 'TaxResidence', exact: true })).toBeVisible({ timeout: 20000 });
     await page.getByRole('cell', { name: 'TaxResidence', exact: true }).click();
-    await expect(page.getByRole('cell', { name: String(PENDING_TAX_RESIDENCE_ITEMS[1].userDataId) })).toBeVisible();
+    // exact: the expanded row is one cell around the items table, and its name holds the text of every item
+    for (const item of PENDING_TAX_RESIDENCE_ITEMS) {
+      await expect(page.getByRole('cell', { name: String(item.userDataId), exact: true })).toBeVisible();
+      await expect(page.getByRole('cell', { name: item.userName, exact: true })).toBeVisible();
+    }
     await expect(page).toHaveScreenshot('kyc-tax-residence-18-pending-reviews.png', { fullPage: true });
     expect(unexpectedRequests).toEqual([]);
   });
