@@ -681,6 +681,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   writes `user_data.verifiedName`. The decision itself runs through the screen and `PUT /v1/bankData/:id`. A green run
   does **not** prove that the API leaves a customer-entered row in exactly that state, nor that an approved row then
   assigns an incoming bank transfer to the customer (no bank transfer runs in these cases).
+- **The full-stack staff assignment specs of unassigned credits SQL-write the credit and the clerk name.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/bank-tx/unassigned suggests the route of the sender IBAN and
+Compliance assigns it` and `… searches the customer of an unknown sender and assigns a picked route`) books the credit
+  with the `createBankTx` factory and sets `senderAccount`, `remittanceInfo`, `txAmount` and `txCurrency` with SQL, and
+  writes the Compliance account's `user_data.verifiedName` by SQL, because no identification runs in the stack. The
+  customer search, the route list and the assignment run through the screen, `GET /v1/support`, `GET /v1/support/:id`
+  and `PUT /v1/bankTx/:id/assign`. A green run does **not** prove that a bank statement import books such a credit with
+  that sender account, nor that an identification sets the clerk name.
 - **Full-stack buy specs SQL-write `user_data.depositLimit`.**
   `e2e-stack/specs/buy.spec.ts` (`openQuoteCapableBuy` and older quote cases) updates the limit
   directly so `LIMIT_EXCEEDED` does not hide payment info. A green run does **not** prove that a
