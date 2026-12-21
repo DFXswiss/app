@@ -507,7 +507,7 @@ describe('WalletBuyFlow', () => {
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
 
     await transferred();
-    expect(value.confirm).toHaveBeenCalledWith(value.state.buy);
+    expect(value.confirm).toHaveBeenCalledWith(value.state.buy, expect.any(Function));
     expect(onBusy).toHaveBeenNthCalledWith(1, true);
     expect(onBusy).toHaveBeenNthCalledWith(2, false);
 
@@ -906,7 +906,7 @@ describe('WalletBuyFlow', () => {
     // A way back stays: Back of the page returns to the amount.
     expect(mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0]).toEqual(expect.any(Function));
     await transferred();
-    expect(confirm).toHaveBeenNthCalledWith(2, value.state.buy);
+    expect(confirm).toHaveBeenNthCalledWith(2, value.state.buy, expect.any(Function));
     expect(screen.getByText('Purchase confirmed before')).toBeInTheDocument();
   });
 
@@ -956,7 +956,28 @@ describe('WalletBuyFlow', () => {
     fireEvent.click(primary());
     expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI75 0881');
     expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
-    expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeDisabled();
+    // The switch shows, held while the result is unknown. From the collection IBAN it leads back to the personal one;
+    // the other provider is offered only while the live quote is the held one (here it is B), so it is not among them.
+    expect(screen.getByRole('button', { name: 'Show personal IBAN' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Show legacy Yapeal IBAN' })).not.toBeInTheDocument();
+  });
+
+  // The choice of the collection IBAN belongs to the held quote: the customer's provider switch ends it, so the next
+  // held quote begins with the personal IBAN, also when the answer leads back to the amount and the same quote is
+  // held again.
+  it('begins a quote held again after a provider switch with the personal IBAN', () => {
+    const value = quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' });
+    const { update } = show(value);
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI75 0881');
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    update(quote({ state: { kind: 'error', message: 'down', providerUnavailable: false, unreachable: true } }));
+    expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+    update(value);
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-iban')).not.toHaveTextContent('LI75 0881');
+    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeEnabled();
   });
 
   // The confirmation's late answer (after its deadline) settles its own quote only.
@@ -1020,6 +1041,33 @@ describe('WalletBuyFlow', () => {
       expect(onBusy).toHaveBeenLastCalledWith(false);
       expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
       void late;
+    });
+
+    // While A's result is unknown, Continue reopens A, so B can show only once A is no longer unknown. A late 200 of A
+    // that comes while A's transfer is not shown (step 1 after Back, B payable meanwhile) settles A without leaving the
+    // page: A is no longer unknown, and Continue now opens B, whose confirmation is B's own.
+    it('settles a transfer that is not shown without leaving the page, so Continue opens the next quote', async () => {
+      const { confirm, late } = lateConfirm();
+      const value = quote({ confirm });
+      const { update } = show(value);
+      fireEvent.click(primary());
+      await transferred();
+      expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+      act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
+      update(quote({ ...value, state: { kind: 'quote', buy: buy({ id: 4712 }), final: true, key: 'b' } }));
+      expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+
+      act(() => late('confirmed'));
+      expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+      expect(screen.queryByText('Purchase confirmed')).not.toBeInTheDocument();
+
+      fireEvent.click(primary());
+      expect(screen.queryByTestId('wallet-buy-unknown')).not.toBeInTheDocument();
+      expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('I have transferred');
+      confirm.mockImplementationOnce(() => Promise.resolve('confirmed'));
+      await transferred();
+      expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ id: 4712 }), expect.any(Function));
+      expect(screen.getByText('Purchase confirmed')).toBeInTheDocument();
     });
 
     it('never overwrites a result that is settled already', async () => {

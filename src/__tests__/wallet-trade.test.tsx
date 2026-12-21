@@ -29,9 +29,65 @@ jest.mock('../components/home/wallet-buy/wallet-buy-flow', () => ({
   },
 }));
 
-import { render, screen } from '@testing-library/react';
-import { WalletTrade } from '../components/home/wallet-trade';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { WalletTrade, walletTradeFrame } from '../components/home/wallet-trade';
 import { FeatureFlags } from '../config/feature-flags';
+
+// The frame of the sign-in states of /wallet/buy (WalletTradeFrameSlot of passkey-desk.tsx): the FitScreen of the
+// wallet's own bank purchase, the content on top and Try again pinned as the main button; nothing for another page or
+// with walletBuyFlow off.
+describe('walletTradeFrame', () => {
+  const original = FeatureFlags.walletBuyFlow;
+
+  afterAll(() => {
+    FeatureFlags.walletBuyFlow = original;
+  });
+
+  it('frames the sign-in states of the bank purchase in its fitted screen, the content on top', () => {
+    FeatureFlags.walletBuyFlow = true;
+    const onClick = jest.fn();
+    const failed = walletTradeFrame('buy', {
+      content: <p>DFX could not be reached</p>,
+      action: { label: 'Try again', disabled: false, onClick },
+      testId: 'passkey-trade-dfx',
+    });
+    const view = render(<>{failed}</>);
+    const fit = screen.getByTestId('passkey-trade-dfx');
+    expect(fit).toHaveClass('wtk-fit');
+    expect(fit).toHaveAttribute('data-top', 'true');
+    expect(fit.querySelector('.wtk-body')).toContainElement(screen.getByText('DFX could not be reached'));
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    expect(retry).toHaveClass('wtk-primary');
+    expect(fit.querySelector('.wtk-actions')).toContainElement(retry);
+    fireEvent.click(retry);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    // Waiting and locked: the content on top, no button.
+    render(<>{walletTradeFrame('buy', { content: <p>Connecting</p>, testId: 'pending' })}</>);
+    expect(screen.getByTestId('pending')).toHaveAttribute('data-top', 'true');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('pending').querySelector('.wtk-actions')).toBeEmptyDOMElement();
+  });
+
+  it('keeps a disabled Try again disabled', () => {
+    FeatureFlags.walletBuyFlow = true;
+    const onClick = jest.fn();
+    render(
+      <>{walletTradeFrame('buy', { content: <p>x</p>, action: { label: 'Try again', disabled: true, onClick } })}</>,
+    );
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled();
+  });
+
+  it.each([
+    ['sell', true],
+    ['referral', true],
+    ['buy', false],
+  ] as const)('frames nothing for %s with walletBuyFlow %p', (page, on) => {
+    FeatureFlags.walletBuyFlow = on;
+    expect(walletTradeFrame(page, { content: <p>x</p> })).toBeUndefined();
+  });
+});
 
 describe('WalletTrade', () => {
   const original = FeatureFlags.walletBuyFlow;

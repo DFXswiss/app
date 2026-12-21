@@ -217,6 +217,7 @@ import PasskeyDesk, {
   ADDRESS_REUSE_HINT,
   enabledFamilies,
   followPortfolio,
+  type WalletTradeFrameSlot,
 } from '../components/home/wallet/passkey-desk';
 import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
@@ -3180,33 +3181,68 @@ describe('PasskeyDesk', () => {
       expect(page('Sell').closest('main')).not.toHaveClass('passkey-fit-main');
     });
 
-    // The DFX sign-in of the bank purchase, waiting and failed, stands in the same fitted screen as the buy (content in
-    // the area that may scroll, Try again pinned as the primary action), never in the clipped frame around it.
-    it('puts the sign-in states of the bank purchase in the fitted screen when it is on', async () => {
-      FeatureFlags.walletBuyFlow = true;
+    // The DFX sign-in states of a trade page (waiting, failed with Try again, locked) go through the frame slot
+    // (tradeFrame, WalletTradeFrameSlot), which comes from outside the wallet folder (walletTradeFrame of
+    // wallet-trade.tsx, whose own test checks that it is the FitScreen of the buy). A page the slot does not frame shows
+    // them as they are.
+    it('hands the sign-in states of a trade page to the frame slot, and shows them as they are where it frames none', async () => {
+      const tradeFrame = jest.fn<ReturnType<WalletTradeFrameSlot>, Parameters<WalletTradeFrameSlot>>((kind, frame) =>
+        kind === 'buy' ? (
+          <div data-testid="trade-frame" data-frame-id={frame.testId}>
+            {frame.content}
+            {frame.action ? (
+              <button type="button" disabled={frame.action.disabled} onClick={frame.action.onClick}>
+                {frame.action.label}
+              </button>
+            ) : null}
+          </div>
+        ) : undefined,
+      );
       mockOwnSession = false;
-      mockConnect.mockReturnValueOnce(new Promise(() => undefined));
+      let fail: (error: Error) => void = () => undefined;
+      mockConnect.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
       open();
-      await renderDesk({}, '/wallet/buy');
+      await renderDesk({ tradeFrame }, '/wallet/buy');
       await act(async () => undefined);
-      const waiting = within(page('Buy')).getByTestId('passkey-trade-pending');
-      expect(waiting.closest('.wtk-fit .wtk-body')).not.toBeNull();
 
-      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
-      await browse('/wallet');
-      await browse('/wallet/buy');
-      const failed = within(page('Buy')).getByTestId('passkey-trade-dfx');
-      expect(failed).toHaveClass('wtk-fit');
-      const retry = within(failed).getByRole('button', { name: 'Try again' });
-      expect(retry).toHaveClass('wtk-primary');
-      expect(retry.closest('.wtk-actions')).not.toBeNull();
-      expect(within(failed).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      // Waiting: the status inside the frame.
+      expect(tradeFrame).toHaveBeenLastCalledWith('buy', {
+        content: expect.anything(),
+        testId: 'passkey-trade-pending-fit',
+      });
+      const framed = () => within(page('Buy')).getByTestId('trade-frame');
+      expect(framed()).toHaveAttribute('data-frame-id', 'passkey-trade-pending-fit');
+      expect(within(framed()).getByTestId('passkey-trade-pending')).toHaveTextContent(
+        'Connecting to your DFX account…',
+      );
 
-      // Sell keeps its frame.
-      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
-      await browse('/wallet');
+      // Failed: the notice inside the frame and Try again as its action, which signs in once more.
+      await act(async () => fail(new Error('Signature rejected')));
+      expect(tradeFrame).toHaveBeenLastCalledWith('buy', {
+        content: expect.anything(),
+        action: { label: 'Try again', disabled: false, onClick: expect.any(Function) },
+        testId: 'passkey-trade-dfx',
+      });
+      expect(framed()).toHaveAttribute('data-frame-id', 'passkey-trade-dfx');
+      expect(within(framed()).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      expect(screen.queryByTestId('passkey-trade-dfx')).not.toBeInTheDocument();
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      mockConnect.mockImplementationOnce(() => new Promise<void>(() => undefined));
+      await click('Try again', framed());
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+
+      // Locked: the note inside the frame, without an action.
+      act(() => setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined }));
+      expect(tradeFrame).toHaveBeenLastCalledWith('buy', { content: expect.anything() });
+      expect(within(framed()).getByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
+
+      // Sell: the slot frames nothing, the note shows as it is.
       await browse('/wallet/sell');
-      expect(within(page('Sell')).getByTestId('passkey-trade-dfx')).not.toHaveClass('wtk-fit');
+      expect(tradeFrame).toHaveBeenLastCalledWith('sell', { content: expect.anything() });
+      expect(screen.queryByTestId('trade-frame')).not.toBeInTheDocument();
+      expect(within(page('Sell')).getByTestId('passkey-trade-locked')).toHaveTextContent(
+        'Open your passkey wallet first.',
+      );
     });
 
     it('frames the bank purchase as before when it is off', async () => {

@@ -126,13 +126,16 @@ interface FitScreenProps {
   actions: ReactNode;
   // The QR code takes the room of the spacing.
   qr?: boolean;
+  // The content stands on top, under the title bar, not in the optical middle (the sign-in states of a trade page,
+  // walletTradeFrame of wallet-trade.tsx); the buttons stay pinned at the bottom.
+  top?: boolean;
   testId?: string;
 }
 
 // A trade screen that never scrolls: the content in the optical middle between the title bar and the buttons, two
 // parts of free space above it and three below, which give way first; then the screen gets denser in steps
 // (fitScreen) after every render and every change of its size.
-export function FitScreen({ main, side, actions, qr = false, testId }: FitScreenProps): JSX.Element {
+export function FitScreen({ main, side, actions, qr = false, top = false, testId }: FitScreenProps): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   const sizes = useRef<ResizeObserver | undefined>(undefined);
   // The parts the observer watches already (watchParts).
@@ -197,7 +200,14 @@ export function FitScreen({ main, side, actions, qr = false, testId }: FitScreen
   }, []);
 
   return (
-    <div ref={root} className="wtk-fit" data-density="0" data-qr={qr || undefined} data-testid={testId}>
+    <div
+      ref={root}
+      className="wtk-fit"
+      data-density="0"
+      data-qr={qr || undefined}
+      data-top={top || undefined}
+      data-testid={testId}
+    >
       <div className="wtk-body">
         <div className="wtk-col">
           <div className="wtk-space-top" />

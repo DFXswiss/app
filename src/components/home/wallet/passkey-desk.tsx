@@ -5,7 +5,6 @@ import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformRep
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
-import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
@@ -203,6 +202,18 @@ export interface WalletTradeActions {
 }
 export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => JSX.Element;
 
+// The frame of the sign-in states of a trade page (waiting, failed with Try again, locked), handed in from outside the
+// wallet folder like the form (`tradeFrame`, wallet-trade.tsx): the wallet's own bank purchase (switch walletBuyFlow)
+// frames them like its own screen, the content on top and Try again pinned as the main button at the bottom. It answers
+// undefined for a page it does not frame; the wallet then shows the states as they are.
+// `testId` names the framed state as a whole.
+export interface WalletTradeFrame {
+  content: JSX.Element;
+  action?: { label: string; disabled: boolean; onClick: () => void };
+  testId?: string;
+}
+export type WalletTradeFrameSlot = (page: TradePage | 'referral', frame: WalletTradeFrame) => JSX.Element | undefined;
+
 // /wallet/referral (switch walletReferral): the DFX referral link and invitations of the account page, framed like the
 // trade forms and handed in from outside the wallet folder (`referral`), because they are data of the DFX account on
 // the DFX API. It shows once the DFX session is the wallet's own, like a trade page, so it never shows another account.
@@ -364,6 +375,8 @@ export interface PasskeyDeskProps {
   returnTo?: string;
   // The DFX buy or sell form of /wallet/buy and /wallet/sell (connect-wrapper.tsx). Without it those pages stay empty.
   trade?: WalletTradeSlot;
+  // The frame of the sign-in states of /wallet/buy and /wallet/sell (connect-wrapper.tsx). Without it they show as they are.
+  tradeFrame?: WalletTradeFrameSlot;
   // The referral link and invitations of /wallet/referral (connect-wrapper.tsx). Without it that page stays empty.
   referral?: WalletReferralSlot;
   onCancel: () => void;
@@ -469,6 +482,7 @@ export default function PasskeyDesk({
   receiveError,
   send: handbookSend,
   trade,
+  tradeFrame,
   referral,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
@@ -1891,10 +1905,9 @@ export default function PasskeyDesk({
         <></>
       );
     }
-    // On the wallet's own bank purchase (switch walletBuyFlow) the page fills the screen and never scrolls
-    // (passkey-fit-main): its states before the form stand in the same FitScreen as the buy, the content in the area
-    // that may scroll, the button pinned at the bottom.
-    const fitTrade = current === 'buy' && FeatureFlags.walletBuyFlow;
+    // The sign-in states of a trade page in the frame of the page (tradeFrame, see WalletTradeFrameSlot): the wallet's
+    // own bank purchase frames them like its screen; any other page, or no frame, shows them as they are.
+    const framed = (frame: WalletTradeFrame) => tradeFrame?.(current, frame);
     // A passkey without keys cannot sign in to DFX: the page says so instead of waiting.
     if (!open || !canUseKeys(open)) {
       const locked = (
@@ -1902,7 +1915,7 @@ export default function PasskeyDesk({
           {t(PASSKEY_LOCKED)}
         </p>
       );
-      return fitTrade ? <FitScreen main={locked} actions={null} /> : locked;
+      return framed({ content: locked }) ?? locked;
     }
     const failed = !dfxPending && noteKind === 'dfx' && note !== undefined;
     if (!failed) {
@@ -1916,7 +1929,7 @@ export default function PasskeyDesk({
           <p className="text-base leading-[1.5] text-dfxGray-800">{t(DFX_CONNECTING)}</p>
         </div>
       );
-      return fitTrade ? <FitScreen main={pending} actions={null} testId="passkey-trade-pending-fit" /> : pending;
+      return framed({ content: pending, testId: 'passkey-trade-pending-fit' }) ?? pending;
     }
     const notice = (
       <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
@@ -1926,24 +1939,12 @@ export default function PasskeyDesk({
         </p>
       </div>
     );
-    if (fitTrade) {
-      return (
-        <FitScreen
-          testId="passkey-trade-dfx"
-          main={notice}
-          actions={
-            <button
-              type="button"
-              className="wtk-primary"
-              disabled={busy || submissionPending}
-              onClick={() => startDfx(current, 'page')}
-            >
-              {t('Try again')}
-            </button>
-          }
-        />
-      );
-    }
+    const retry = framed({
+      content: notice,
+      action: { label: t('Try again'), disabled: busy || submissionPending, onClick: () => startDfx(current, 'page') },
+      testId: 'passkey-trade-dfx',
+    });
+    if (retry) return retry;
     return (
       <div className="grid gap-4 px-4 pt-4" data-testid="passkey-trade-dfx">
         {notice}

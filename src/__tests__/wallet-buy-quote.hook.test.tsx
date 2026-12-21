@@ -951,6 +951,31 @@ describe('useWalletBuyQuote', () => {
       if (expected === 'dead') expect(result.current.deadQuotes).toEqual([42]);
     });
 
+    // The first attempt gets no answer in time, Check again finds the quote dead in time, then the first attempt's 400
+    // comes late: the quote is named dead once, never twice.
+    it('names a quote dead once when the late 400 of an earlier attempt follows a 400 in time', async () => {
+      const { result } = await ready();
+      const first = deferred<void>();
+      mockConfirmFor.mockReturnValueOnce(first.promise);
+      const onLate = jest.fn();
+      let pending: Promise<string> | undefined;
+      act(() => {
+        pending = result.current.confirm(buy, onLate);
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(CONFIRM_TIMEOUT_MS);
+      });
+      await expect(pending).resolves.toBe('unknown');
+      mockConfirmFor.mockRejectedValueOnce(apiError('Transaction request is expired', 400));
+      await act(async () => {
+        await expect(result.current.confirm(buy)).resolves.toBe('dead');
+      });
+      expect(result.current.deadQuotes).toEqual([42]);
+      await act(async () => first.reject(apiError('Transaction request is expired', 400)));
+      expect(onLate).toHaveBeenCalledWith('dead');
+      expect(result.current.deadQuotes).toEqual([42]);
+    });
+
     it('passes no late answer that is no definite result, nor one that came in time', async () => {
       const { result } = await ready();
       const answer = deferred<void>();

@@ -227,6 +227,12 @@
   display: none;
 }
 
+/* Content on top (the sign-in states of a trade page): no space above it; the space below takes the room, so the
+   buttons stay pinned at the bottom. */
+.wtk-fit[data-top] .wtk-space-top {
+  display: none;
+}
+
 @media (min-height: 501px), (max-aspect-ratio: 4/3), (max-width: 479.98px) {
   .wtk-fit[data-qr] .wtk-space-bottom {
     flex: 0 0 0;

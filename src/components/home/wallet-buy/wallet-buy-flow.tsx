@@ -89,7 +89,8 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
   const [unknownQuotes, setUnknownQuotes] = useState<number[]>([]);
   // The transfer as it was shown belongs to the held quote: with the IBAN the customer chose for it (the collection IBAN
   // instead of the personal one), bound to its quote id, so the transfer shows the same details when it is built again
-  // (Back and Continue).
+  // (Back and Continue). The customer's provider switch ends the choice: the next held quote begins with the personal
+  // IBAN.
   const [collectionFor, setCollectionFor] = useState<number>();
   // The quotes whose result is definite (confirmed, confirmed before, dead): a later answer never overwrites it.
   const settled = useRef(new Set<number>());
@@ -187,11 +188,12 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
   // A late answer settles its quote; it leads to the confirmation only while that quote's transfer is the one shown.
   const shown = useRef<{ step: Step; id?: number }>({ step });
   shown.current = { step, id: held?.buy.id };
-  function settleLate(buy: Buy, late: ConfirmResult): void {
+  function settleLate(buy: Buy, late: 'confirmed' | 'earlier' | 'dead'): void {
     if (late === 'dead') return settle(buy, late);
     if (shown.current.step === 'pay' && shown.current.id === buy.id) return settle(buy, late);
-    // Not shown: the quote is settled and its unknown result ends, the page stays where it is.
-    if (settled.current.has(buy.id) || (late !== 'confirmed' && late !== 'earlier')) return;
+    // Not shown (step 1 after Back, or another transfer): the quote is settled and its unknown result ends, so Continue
+    // no longer reopens it; the page stays where it is.
+    if (settled.current.has(buy.id)) return;
     settled.current.add(buy.id);
     setUnknownQuotes((list) => list.filter((id) => id !== buy.id));
   }
@@ -219,6 +221,8 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
         showCollectionIban={collectionFor === held.buy.id}
         onShowCollectionIban={(show) => setCollectionFor(show ? held.buy.id : undefined)}
         onSwitchProvider={(provider) => {
+          // The choice of the collection IBAN ends with the held quote: the next held quote begins with the personal IBAN.
+          setCollectionFor(undefined);
           setSwitching(true);
           quote.switchProvider(provider);
         }}
