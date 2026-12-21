@@ -41,6 +41,16 @@ async function installRoutes(page: Page, holdUser?: Promise<void>): Promise<void
     // wallet-api launch configuration behind front-api: Bitcoin on-chain only, with its feature portfolioHistory on.
     if (request.method() === 'GET' && path === '/v1/wallet/config') {
       return fulfillJson(route, {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
         families: { bitcoin: true, evm: false, spark: false },
         features: { portfolioHistory: true },
       });

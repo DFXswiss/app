@@ -474,7 +474,20 @@ describe('PasskeySettingsSheet', () => {
   // the settings have no Experiments group, no Waystone entry and no way to /wallet/waystone or an offline demo.
   describe('no Waystone entry', () => {
     it('shows no Experiments group and reads no config for it, also while the switch waystoneRegtest is on', async () => {
-      mockWalletConfig.mockResolvedValue({ families: {}, features: { waystoneRegtest: true } });
+      mockWalletConfig.mockResolvedValue({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: {},
+        features: { waystoneRegtest: true },
+      });
       renderSheet();
 
       await act(async () => undefined);

@@ -256,7 +256,21 @@ test.describe('Passkey wallet home states', () => {
     // wallet account id and wallet-api's identity challenge. These fixtures answer neither (DESK_SESSION has no
     // accountId), so the sync failed with `spark-account-missing` and its toast covered History whenever it came
     // before the shot (the baseline of run 50620334006 of DFXswiss/app#2314).
-    await openWallet(page, { config: { families: { bitcoin: false, evm: true, spark: false } } });
+    await openWallet(page, {
+      config: {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: false, evm: true, spark: false },
+      },
+    });
     await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
     await expect(page.getByTestId('passkey-asset-row')).toBeVisible();
     // No toast of a failed load or sync covers the home in this state.
@@ -566,7 +580,21 @@ test.describe('Passkey trade page states', () => {
 
 test.describe('Passkey receive and send states', () => {
   test('shows the receive page with several families before and after a choice', async ({ page }) => {
-    await openWallet(page, { config: { families: { bitcoin: true, evm: true, spark: false } } });
+    await openWallet(page, {
+      config: {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true, evm: true, spark: false },
+      },
+    });
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
     const receive = region(page, 'Receive');
     await expect(receive.getByRole('button', { name: 'EVM', exact: true })).toBeVisible();
@@ -618,7 +646,21 @@ test.describe('Passkey receive and send states', () => {
   });
 
   test('shows that sending is not available without Bitcoin', async ({ page }) => {
-    await openWallet(page, { config: { families: { bitcoin: false, evm: true, spark: false } } });
+    await openWallet(page, {
+      config: {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: false, evm: true, spark: false },
+      },
+    });
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByText('Sending is not available for this wallet yet.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-unavailable.png');
@@ -739,7 +781,22 @@ test.describe('Passkey receive and send states', () => {
     // wallet-api refuses the signed submit without a confirmation with its sentence.
     [
       'passkey-send-confirmation-required.png',
-      { config: { families: { bitcoin: true, evm: false, spark: false } }, submit: 'confirmation-required' },
+      {
+        config: {
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: { bitcoin: true, evm: false, spark: false },
+        },
+        submit: 'confirmation-required',
+      },
       'Please confirm this payment. Nothing was sent.',
     ],
   ] as const) {

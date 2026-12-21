@@ -123,7 +123,20 @@ import type {
 
 const KEYS = { wiped: false } as unknown as NonNullable<OpenPasskey['keys']>;
 const SESSION: OpenPasskey = { token: 'token-1', credentialId: 'cred', bitcoinNetwork: 'regtest', keys: KEYS };
-const CONFIG = { families: {}, features: { waystoneRegtest: true } };
+const CONFIG = {
+  networks: {
+    Bitcoin: true,
+    BitcoinMutinynet: true,
+    BitcoinTestnet4: true,
+    BitcoinRegtest: true,
+    Spark: true,
+    Lightning: true,
+    Ethereum: true,
+    Waystone: true,
+  },
+  families: {},
+  features: { waystoneRegtest: true },
+};
 const API = { client: 'useWalletApi' };
 const OWN = 'bcrt1zqpzry9x8gf2tvdw0s3jn54khce6mua7l';
 // Only characters of the bech32 alphabet after the prefix (no b, i, o or 1).

@@ -41,9 +41,11 @@ const keys = {
   sparkIdentity: () => ({ publicKey: new Uint8Array(33), address: 'spark1device' }),
 } as unknown as NonNullable<OpenPasskey['keys']>;
 const open: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', keys, bitcoinNetwork: 'regtest' };
-const SPARK_ON = { families: { spark: true }, sparkNetwork: 'regtest' };
+const SPARK_ON = { families: { spark: true }, sparkNetwork: 'regtest', networks: { Spark: true, Lightning: true } };
 
-function desk(config: { families: { spark?: boolean }; sparkNetwork?: unknown } | undefined): JSX.Element {
+function desk(
+  config: { families: { spark?: boolean }; sparkNetwork?: unknown; networks?: object } | undefined,
+): JSX.Element {
   return (
     <spark.PasskeySparkScope open={open} config={config}>
       <span data-testid="desk">desk</span>
@@ -107,8 +109,16 @@ describe('a Spark network named by wallet-api that this build does not take', ()
     (require('../components/home/wallet/wallet-client') as Client).createWalletClient();
 
   it.each([
-    ['an unknown network', { families: { spark: true }, sparkNetwork: 'signet' }, 'invalid-network'],
-    ['no text', { families: { spark: true }, sparkNetwork: 7 }, 'invalid-network'],
+    [
+      'an unknown network',
+      { families: { spark: true }, sparkNetwork: 'signet', networks: { Spark: true, Lightning: true } },
+      'invalid-network',
+    ],
+    [
+      'no text',
+      { families: { spark: true }, sparkNetwork: 7, networks: { Spark: true, Lightning: true } },
+      'invalid-network',
+    ],
   ])(
     'is refused for %s: Lightning is unavailable, no Breez WebAssembly is loaded and no request is sent',
     async (_name, config, code) => {
