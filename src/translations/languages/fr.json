@@ -1672,7 +1672,9 @@
     "Your Bitcoin Testnet address could not be loaded.": "Votre adresse Bitcoin Testnet n’a pas pu être chargée.",
     "Buying and selling with your bank is only available on Mainnet.": "L’achat et la vente avec votre banque ne sont disponibles que sur Mainnet.",
     "Expert mode was turned off on another device. Your wallet is on Mainnet.": "Le mode expert a été désactivé sur un autre appareil. Votre wallet est sur Mainnet.",
-    "Too many changes. Please try again in a minute.": "Trop de modifications. Veuillez réessayer dans une minute."
+    "Too many changes. Please try again in a minute.": "Trop de modifications. Veuillez réessayer dans une minute.",
+    "Recommendations": "Recommandations",
+    "Referral link and invitations": "Lien de parrainage et invitations"
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'achat dans ce wallet n'est pas encore disponible.",
@@ -2150,7 +2152,17 @@
     "Pending": "En attente",
     "Expired": "Expiré",
     "Completed": "Terminé",
-    "Rejected": "Rejeté"
+    "Rejected": "Rejeté",
+    "Invitations and your referral link are available once your account is verified.": "Les invitations et votre lien de parrainage sont disponibles dès que votre compte est vérifié.",
+    "Copy referral link": "Copier le lien de parrainage",
+    "Copy code": "Copier le code",
+    "For an invitation, your account must be verified first.": "Pour une invitation, votre compte doit d’abord être vérifié.",
+    "For an invitation, your account must be approved for trading first.": "Pour une invitation, votre compte doit d’abord être autorisé à négocier.",
+    "For an invitation, you first need a purchase or sale with DFX.": "Pour une invitation, vous devez d’abord effectuer un achat ou une vente chez DFX.",
+    "This account is already approved.": "Ce compte est déjà autorisé.",
+    "There is already an active invitation for this account.": "Il existe déjà une invitation active pour ce compte.",
+    "There is already an active invitation for this e-mail address.": "Il existe déjà une invitation active pour cette adresse e-mail.",
+    "This e-mail address has reached the maximum number of invitations.": "Cette adresse e-mail a atteint le nombre maximal d’invitations."
   },
   "screens/settings": {
     "Settings": "Paramètres",

@@ -1,4 +1,4 @@
-import { lazy, type JSX } from 'react';
+import { lazy, Suspense, type JSX } from 'react';
 import { useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useAppParams } from '../../hooks/app-params.hook';
 import { useLayoutContext } from '../../contexts/layout.context';
@@ -7,6 +7,7 @@ import { isInviteDelivered } from '../../util/invite-delivery';
 import { isPendingInviteOn } from '../../util/invite-switches';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
+import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 import { WalletSupport } from './wallet-support';
 import { WalletTrade, type WalletTradeKind } from './wallet-trade';
 import type { SupportPage, WalletSupportActions } from './wallet/passkey-desk';
@@ -42,6 +43,18 @@ export function walletTrade(
 // DFX API (the support exception of the wallet client rule).
 export function walletSupport(page: SupportPage, actions: WalletSupportActions): JSX.Element {
   return <WalletSupport page={page} actions={actions} />;
+}
+
+// The referral link and invitations of the passkey wallet's own page /wallet/referral, handed to the wallet from here
+// for the same reason: they are data of the DFX account on the DFX API.
+const WalletReferral = lazy(() => import('./wallet-referral'));
+
+export function walletReferral(): JSX.Element {
+  return (
+    <Suspense fallback={<WalletReferralSkeleton />}>
+      <WalletReferral />
+    </Suspense>
+  );
 }
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
@@ -121,6 +134,7 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
           invitation={invitation}
           invite={invite}
           trade={walletTrade}
+          referral={walletReferral}
           support={walletSupport}
         />
       );

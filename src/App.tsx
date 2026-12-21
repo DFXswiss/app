@@ -237,6 +237,13 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // The DFX referral link and invitations inside the wallet. With the switch `walletReferral` off it answers like an
+        // unknown path.
+        path: 'wallet/referral',
+        loader: () => featureRoute('walletReferral'),
+        element: <HomeScreen />,
+      },
+      {
         // Support tickets of the wallet's DFX account. With the switch `walletSupport` off they answer like an
         // unknown path.
         path: 'wallet/support',

@@ -42,5 +42,6 @@
   "walletNewEntry": true,
   "walletLoginCreate": true,
   "walletExpertMode": true,
+  "walletReferral": true,
   "walletSupport": true
 }

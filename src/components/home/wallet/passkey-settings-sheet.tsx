@@ -38,6 +38,9 @@ interface PasskeySettingsSheetProps {
   onSignOut: () => void;
   // DFX Ultra; without it (switch `ultra` off) the entry is not shown.
   onUltra?: () => void;
+  // The referral link and invitations (/wallet/referral); without it (switch `walletReferral` off) the entry is not
+  // shown.
+  onReferral?: () => void;
   // The wallet's support pages (switch walletSupport); without it the entry is not shown, and the group Support keeps
   // the FAQ row of the switch walletSettingsGroups.
   onSupport?: () => void;
@@ -80,6 +83,7 @@ const icons = {
   ultra: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
   hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
   support: 'M12 3a9 9 0 110 18 9 9 0 010-18zM9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.5M12 17h.01',
+  referral: 'M9 11a4 4 0 100-8 4 4 0 000 8zM3 21v-1a6 6 0 0112 0v1M16 3.13a4 4 0 010 7.75M21 21v-1a6 6 0 00-4-5.65',
   chat: 'M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5',
 };
 
@@ -342,7 +346,9 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   }, [alertText]);
   return (
     <PasskeySheet title={t('Settings')} onClose={props.onClose} busy={props.busy}>
-      <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4">
+      <div
+        className={`${props.onReferral ? 'mb-3' : 'mb-5'} flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4`}
+      >
         <Icon path={icons.key} />
         <div>
           <b className="block text-base font-semibold">
@@ -353,6 +359,20 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
         </div>
       </div>
+      {/* Switch walletReferral: the DFX referral link and invitations, a box of its own right below the tile, without a
+          group heading, for every kind of account. Without it there is no entry, as there is no route. */}
+      {props.onReferral && (
+        <div className={`${card} mb-5`}>
+          <button className={row} disabled={props.busy} onClick={props.onReferral}>
+            <Icon path={icons.referral} />
+            <span className={text}>
+              {t('Recommendations')}
+              <small className={sub}>{t('Referral link and invitations')}</small>
+            </span>
+            <Chevron />
+          </button>
+        </div>
+      )}
       {alertText && (
         <p ref={alertRef} role="alert" className="my-3 scroll-mt-[84px] break-words text-dfxRedBlue-400">
           {t(alertText)}

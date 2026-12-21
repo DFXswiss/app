@@ -152,6 +152,16 @@
     }
   }
 
+  /* Distance of a wallet page's title bar from the top edge on a phone, where the frame cancels the page padding: the
+     same rule as the bank purchase page (main.passkey-fit-main). The safe area keeps the bar clear of a notch or
+     Dynamic Island once the browser reports one; today the safe areas stay with the browser and only the clamp counts.
+     A page takes it with the class passkey-page-top on its frame. */
+  @media (max-width: 639px) {
+    main.passkey-page-top {
+      padding-top: calc(env(safe-area-inset-top, 0px) + clamp(8px, 2.6dvh, 28px));
+    }
+  }
+
   .passkey-receive-stage {
     display: flex;
     flex: 1 1 auto;

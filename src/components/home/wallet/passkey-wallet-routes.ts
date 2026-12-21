@@ -10,6 +10,7 @@ export type WalletPage =
   | 'send-address'
   | 'sell'
   | 'ultra'
+  | 'referral'
   | 'support'
   | 'support-new'
   | 'support-ticket';
@@ -28,6 +29,9 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   sell: `${WALLET_ROOT}/sell`,
   // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
   ultra: `${WALLET_ROOT}/ultra`,
+  // The DFX referral link and invitations (the referral and recommendation system of /account), behind the switch
+  // `walletReferral`: App.tsx answers 404 for it when the switch is off.
+  referral: `${WALLET_ROOT}/referral`,
   // Support tickets, behind the switch `walletSupport` (src/config/features/): App.tsx answers 404 for them when the
   // switch is off. The chat names no ticket: the chosen ticket lives only in the memory of the page.
   support: `${WALLET_ROOT}/support`,
@@ -45,6 +49,7 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   'send-address': 'send',
   sell: 'send',
   ultra: 'home',
+  referral: 'home',
   support: 'home',
   'support-new': 'support',
   'support-ticket': 'support',
@@ -59,6 +64,7 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   'send-address': 'Send Bitcoin to an address',
   sell: 'Sell',
   ultra: 'DFX Ultra',
+  referral: 'Recommendations',
   support: 'Support',
   'support-new': 'Create ticket',
   // The chat names its ticket's type in the bar once it is loaded (the page reports it); until then this.
