@@ -9024,6 +9024,24 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(mockConnect).not.toHaveBeenCalled();
     });
 
+    it('a failed config read on the Testnet home of an account that stored Testnet: Try again, no endless loading', async () => {
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      offer(...DEV);
+      mockGetWalletSettings.mockResolvedValue(TESTNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet');
+      await act(async () => undefined);
+      expect(screen.getByTestId('passkey-config-failed')).toHaveTextContent(
+        'This wallet could not be loaded. Please try again.',
+      );
+      expect(screen.queryByTestId('passkey-mode-loading')).toBeNull();
+      await act(async () => {
+        fireEvent.click(within(screen.getByTestId('passkey-config-failed')).getByRole('button', { name: 'Try again' }));
+      });
+      await waitFor(() => expect(screen.queryByTestId('passkey-config-failed')).toBeNull());
+      expect(testnetRows()).toEqual(['waystone']);
+    });
+
     it('a failed config read: Receive and Send say the wallet could not be loaded, and Try again reads it again', async () => {
       mockGetConfig.mockRejectedValueOnce(new Error('server error'));
       offer(...DEV);

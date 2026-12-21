@@ -2097,7 +2097,11 @@ export default function PasskeyDesk({
   // (the reload of Reload data), instead of the loading state without end. Nothing of a network opens on a guess.
   const configFailedNow = configFailed !== undefined && configFailed === open?.token && families === undefined;
   const configFailedView = (
-    <div role="status" data-testid="passkey-config-failed" className="grid justify-items-center gap-3 px-4 pt-8 text-center">
+    <div
+      role="status"
+      data-testid="passkey-config-failed"
+      className="grid justify-items-center gap-3 px-4 pt-8 text-center"
+    >
       <p className="text-base text-dfxGray-800">{t('This wallet could not be loaded. Please try again.')}</p>
       <button
         type="button"
@@ -2423,7 +2427,7 @@ export default function PasskeyDesk({
         focused={leftPage && PAGE_ACTION[leftPage]}
         onAction={onAction}
       />
-      {(mode === undefined || (mode === 'testnet' && networkPolicy === undefined)) && modeLoadingView}
+      {(mode === undefined || (mode === 'testnet' && networkPolicy === undefined)) && waitingView}
       {mode === 'testnet' && networkPolicy !== undefined && (
         <PasskeyTestnetAssets
           open={open}

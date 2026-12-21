@@ -277,7 +277,11 @@ export interface MutinynetAccount {
 // Where wallet-api does not answer Mutinynet (404 EsploraNotConfigured, a wallet-api before DFXswiss/wallet-api#232) or
 // has the Bitcoin family off (403 WalletFamilyDisabled) or the network BitcoinMutinynet off (403 WalletNetworkDisabled,
 // DFXswiss/wallet-api#233): Mutinynet is not available for this wallet.
-const MUTINYNET_UNAVAILABLE: readonly string[] = ['EsploraNotConfigured', 'WalletFamilyDisabled', 'WalletNetworkDisabled'];
+const MUTINYNET_UNAVAILABLE: readonly string[] = [
+  'EsploraNotConfigured',
+  'WalletFamilyDisabled',
+  'WalletNetworkDisabled',
+];
 
 export function createWalletClient() {
   const env = walletEnvForHost(window.location.hostname);
