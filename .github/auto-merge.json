@@ -18,6 +18,8 @@
         "e2e/screenshots/**",
         "e2e/wallet-login/metrics.spec.ts",
         "e2e-stack/specs/route-coverage.spec.ts",
+        "e2e-stack/specs/wallet-link.unit.spec.ts",
+        "e2e-stack/specs/waystone-dev-run.unit.spec.ts",
         "e2e-stack/specs/registry/**",
         "e2e-stack/specs/fixtures/index.ts",
         "e2e-stack/specs/fixtures/routes.ts",
