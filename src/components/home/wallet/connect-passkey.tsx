@@ -1044,18 +1044,19 @@ export default function ConnectPasskey(
   }
   const platformPending = passkeyPlatformView(report) === 'pending';
   const offlineShown = offlineDisplay !== undefined && !busy;
+  const passwordShown = !busy && (view === 'password-set' || view === 'password-unlock');
   useEffect(() => {
     if (!loginStart) return;
-    // The open wallet and the offline view of the kept wallet render before the platform check is in (the render below
-    // returns them first), so they end the request at once: a lock or a sign-out while the check still runs then leaves
-    // the login card, never the tile's prompt.
-    if (open || offlineShown) {
+    // The open wallet, the offline view of the kept wallet and the password step of a kept session render before the
+    // platform check is in (the render below returns them first), so they end the request at once: a lock, a sign-out
+    // or Cancel of the password step while the check still runs then leaves the login card, never the tile's prompt.
+    if (open || offlineShown || passwordShown) {
       setLoginStart(false);
       return;
     }
     if (busy || restoring || platformPending) return;
     setLoginStart(false);
-  }, [loginStart, busy, restoring, platformPending, open, offlineShown]);
+  }, [loginStart, busy, restoring, platformPending, open, offlineShown, passwordShown]);
 
   function startAuthenticate(): void {
     void run('authenticate', async (initialSession, step) =>

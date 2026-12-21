@@ -4882,6 +4882,25 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
   });
 
+  // The password step of a kept session also shows before the platform check is in: its Back before the check leaves
+  // the login card, not the tile's prompt.
+  it('opens no prompt when the password step is left while the platform check still runs', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(lockedSession());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password' });
+    const check = deferred<unknown>();
+    mockCheckPasskeyPlatform.mockReturnValue(check.promise);
+    renderPasskey();
+    await act(async () => undefined);
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+
+    await flowBack();
+    expect(mockLogin).not.toHaveBeenCalled();
+    await act(async () => check.resolve(READY));
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
+  });
+
   it('opens no prompt for the e-mail account of this tab, and still takes the request out of the history', async () => {
     rememberEmailAccount({ address: 'customer@example.com' });
     await renderReady();

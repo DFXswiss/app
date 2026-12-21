@@ -1794,6 +1794,11 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      open the prompt, and a mark outside the history entry (`sessionStorage`, a module variable) is not bound to this
      navigation, so another opening of `/wallet` in the tab (the menu entry, a typed URL) could find it; the history
      state belongs to exactly the entry the click created.
+   - The history state `payment` of `/wallet/tx/<id>` (written by `openPayment` of `passkey-desk.tsx` for a payment that
+     wallet-api still sends or could not send): only `true`, the mark that the page is the Bitcoin transaction page; no
+     wallet datum. `connect-passkey.tsx` reads it once and replaces the entry without it, so Back, Forward or a reload
+     find none. Required, because the page must know from its first render that the row was a payment of this wallet,
+     and the id alone (the opaque id of the merged history) does not say so.
 
 5. The wallet works offline with the last state it received from wallet-api, as a display cache only: one entry for
    the open wallet in the IndexedDB store `dfx-wallet`, with exactly what the wallet shows from wallet-api answers and
