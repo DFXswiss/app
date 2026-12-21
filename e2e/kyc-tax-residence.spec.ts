@@ -713,6 +713,86 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByRole('button', { name: /^(Continue|Start)$/ })).toBeInViewport({ ratio: 1 });
     await expect(page).toHaveScreenshot('kyc-tax-residence-34-kyc-overview.png', { fullPage: true });
   });
+
+  // The editor of the panel without a verified name (src/components/compliance/staff-identity.tsx): the hint above the
+  // editor's "—", and Save stays disabled although a decision is chosen, so such a save never reaches the API.
+  for (const [index, name, options, hint] of [
+    [
+      35,
+      'without a verified name',
+      { clerkName: '' },
+      'Staff identification requires a verified name on this account.',
+    ],
+    [
+      36,
+      'whose verified name cannot be loaded',
+      { clerkError: LOAD_FAILURE },
+      'Could not load your verified name: Internal server error',
+    ],
+  ] as const) {
+    test(`staff review tab of a staff account ${name}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.saveError });
+      await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch', options);
+      await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+      await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText(hint, { exact: true })).toBeVisible();
+      await decisionSelect(page).selectOption('Akzeptiert');
+      await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
+      await expectWholeStaffPanel(page, '—');
+      await expect(page).toHaveScreenshot(
+        `kyc-tax-residence-${index}-staff-${index === 35 ? 'no-verified-name' : 'verified-name-error'}.png`,
+        { fullPage: true },
+      );
+    });
+  }
+
+  // Saves that fail after the clerk pressed Save, each with the API's exact answer, shown above the account like case 21:
+  // the KYC log entry refused after the step update succeeded (the step is decided, the log of its checks is not
+  // written), and the step moved to another account by a merge while the clerk had it open.
+  for (const [index, name, options, message] of [
+    [37, 'log-error', { logError: LOAD_FAILURE }, 'Internal server error'],
+    [38, 'step-moved', { saveError: SAVE_MOVED }, SAVE_MOVED.message],
+  ] as const) {
+    test(`staff review tab with a save that fails: ${name}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.saveError });
+      await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch', options);
+      await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+      await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+      await decisionSelect(page).selectOption('Akzeptiert');
+      await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+      await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+
+      await expect(page.getByText(message, { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+      await expectWholeStaffPanel(page);
+      await expect(page).toHaveScreenshot(`kyc-tax-residence-${index}-staff-save-${name}.png`, { fullPage: true });
+    });
+  }
+
+  // twenty controlling persons (MaxControllingPersons): the form offers no further person. A full-page screenshot of
+  // this screen ends at the viewport, so the case scrolls to Next, as case 16 does, and shows person 20 above it.
+  test('twenty controlling persons', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization' }, 1200);
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Switzerland');
+    await buttonAfter(page, 'Classification of the organisation').click();
+    await page.getByRole('button', { name: /^Passive entity/ }).click();
+    await expect(page.getByText('Controlling person 1', { exact: true })).toBeVisible();
+    for (let person = 2; person <= 20; person++) {
+      await page.getByRole('button', { name: 'Add another controlling person' }).click();
+      await expect(page.getByText(`Controlling person ${person}`, { exact: true })).toBeVisible();
+    }
+
+    await expect(page.getByRole('button', { name: 'Add another controlling person' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(20);
+    await page.getByRole('button', { name: 'Next' }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText('Controlling person 20', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-39-twenty-controlling-persons.png', { fullPage: true });
+  });
 });
 
 // --- QUOTE HINT --- //
@@ -1010,6 +1090,14 @@ const SAVE_REFUSED = {
   error: 'Bad Request',
 };
 
+// the API's refusal of a staff action on a step that a merge moved to another account after the clerk opened it
+// (DFXswiss/backend, KycTaxResidenceService), as it sends it
+const SAVE_MOVED = {
+  statusCode: 400,
+  message: 'The TaxResidence step moved to another account, reload it',
+  error: 'Bad Request',
+};
+
 // The viewport of each staff case, from the content height of the tab (header table, tab bar, Selbstauskunft, the
 // status, the checks, the decision, the editor and Save, plus about 100 px): an organization has two more header
 // rows and a third row of tabs; a passive entity its controlling person; a rejection the comment; a refused save the
@@ -1049,6 +1137,10 @@ interface ComplianceOptions {
   saveError?: { statusCode: number; message: string; error?: string };
   // the verified name of the staff account (the editor of the panel)
   clerkName?: string;
+  // the verified name of the staff account cannot be loaded: its clerk route and its account answer this error
+  clerkError?: { statusCode: number; message: string };
+  // the API's answer to the KYC log entry the screen writes after a successful save; without it the log is written
+  logError?: { statusCode: number; message: string };
 }
 
 async function installComplianceApi(
@@ -1119,10 +1211,17 @@ async function installComplianceApi(
 
     if (method === 'GET' && path === `/v1/support/${USER_DATA_ID}`) return fulfillJson(route, fixture);
     if (method === 'GET' && path === '/v1/support/issue/clerk') {
+      if (options.clerkError) return fulfillJson(route, options.clerkError, options.clerkError.statusCode);
       return fulfillJson(route, { clerk: options.clerkName ?? 'Test Operator' });
     }
     if (method === 'GET' && /^\/v1\/support\/\d+$/.test(path)) {
+      if (options.clerkError) return fulfillJson(route, options.clerkError, options.clerkError.statusCode);
       return fulfillJson(route, { userData: { verifiedName: options.clerkName ?? 'Test Operator' } });
+    }
+    if (method === 'POST' && path === '/v1/kyc/admin/log') {
+      return options.logError
+        ? fulfillJson(route, options.logError, options.logError.statusCode)
+        : fulfillJson(route, null, 201);
     }
     if (
       method === 'GET' &&
