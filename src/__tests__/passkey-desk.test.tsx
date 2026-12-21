@@ -9029,6 +9029,44 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(mockConnect).not.toHaveBeenCalled();
     });
 
+    it('offers no Bank purchase on Receive while Bitcoin Onchain is not offered, so no DFX sign-in starts', async () => {
+      offer('Spark', 'Lightning');
+      await home(MAINNET);
+      await browse('/wallet/receive?network=spark');
+      await waitFor(() => expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Spark'));
+      expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('offers Bank purchase on Receive where Bitcoin Onchain is offered on Mainnet', async () => {
+      offer('Bitcoin', 'Spark');
+      await home(MAINNET);
+      await browse('/wallet/receive?network=spark');
+      await waitFor(() => expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Spark'));
+      expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeInTheDocument();
+    });
+
+    it('with the switch walletExpertMode off and Bitcoin off: the receive panel gets no bank purchase', async () => {
+      FeatureFlags.walletExpertMode = false;
+      offer('Spark', 'Ethereum');
+      await home(OFF);
+      await click('Receive');
+      expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
+      const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { onBuy?: unknown };
+      expect(props.onBuy).toBeUndefined();
+    });
+
+    it('with the switch walletExpertMode off: a Send link to an offered network other than Bitcoin never opens the Bitcoin send form', async () => {
+      FeatureFlags.walletExpertMode = false;
+      offer(...DEV);
+      await home(OFF);
+      await browse('/wallet/send?network=spark');
+      expect(screen.queryByTestId('send-panel')).toBeNull();
+      expect(screen.getByTestId('passkey-send-networks')).toHaveAttribute('data-network', 'spark');
+      await browse('/wallet/send');
+      expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+    });
+
     it('Bitcoin switched off on a reload: its total, account and history are gone, bank pages and links open nothing', async () => {
       offer(...DEV);
       await home(MAINNET);

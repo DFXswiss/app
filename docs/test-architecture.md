@@ -1513,6 +1513,16 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   authenticator of its own runs them. So a cancelled ceremony is the last ceremony of its case (`CANCELLED_LAST` in the
   spec), each in a case of its own after the payments it does not stop, and no passkey is moved; a green run does not
   prove that a person who closed the prompt once can confirm the next payment in the same browser.
+- **Isolated wallet-api network profiles: a rebuilt wallet-api with changed `loc.ts` network booleans.**
+  The cases "Isolated wallet-api network profile" of `e2e-stack/specs/passkey-wallet-networks.spec.ts` (zero networks,
+  and Waystone as the only network) run only through `e2e-stack/scripts/test-wallet-network-profiles.sh`, never
+  through `full-stack-e2e.yml`: the spec defines them only while `E2E_WALLET_NETWORK_PROFILE` is set. The script
+  builds a disposable wallet-api image from the given wallet-api revision in which only the `walletNetworks` booleans
+  of `src/config/environments/loc.ts` are rewritten (all false, or only `Waystone` true), and runs it as
+  `wallet-api-dev-waystone` behind the real front-api, wallet-link-dev and its own database, with the hosted DEV build
+  of the app; nothing of the config is stubbed, and the case reads `networks` from the answer the app loads. A green
+  run does not prove that any shipped wallet-api profile (`dev`, `stg`, `prd`) serves those values, nor any other
+  combination of networks.
 - **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
   `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
   the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.
@@ -1675,6 +1685,11 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` and the visual state `passkey-home-fiat`
   of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
   real test.
+  `e2e-stack/specs/passkey-wallet-networks-dev.spec.ts` runs on the DEV build against wallet-api with its `dev`
+  profile, where several networks per mode are offered, and checks the network choice, the stored mode and links to
+  the other mode's networks against `networks` of the config answer the app loads; its loc counterpart
+  `e2e-stack/specs/passkey-wallet-networks.spec.ts` checks one network on Mainnet, and its isolated cases are described
+  under "Isolated wallet-api network profiles".
   `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) the same
   way, on the DEV build against wallet-api in its `dev` environment, because wallet-api's `loc` environment keeps
   `opaqueHistoryIds` off and has no switch to turn it on; its first case checks both environments. The cases read the

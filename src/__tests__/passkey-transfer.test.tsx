@@ -270,6 +270,19 @@ describe('PasskeyReceivePanel', () => {
     expect(mockWriteText).toHaveBeenCalledWith(addresses[1]);
   });
 
+  it('shows no Bank purchase without a purchase to start (Bitcoin Onchain not offered)', () => {
+    render(
+      <PasskeyReceivePanel
+        families={['evm']}
+        bitcoinLabel="Bitcoin"
+        readReceive={() => '0xaddress'}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', '0xaddress');
+    expect(screen.queryByRole('button', { name: 'Bank purchase' })).not.toBeInTheDocument();
+  });
+
   it('keeps Bank purchase visible and disabled while no family is loaded', () => {
     render(
       <PasskeyReceivePanel
@@ -277,6 +290,7 @@ describe('PasskeyReceivePanel', () => {
         bitcoinLabel="Bitcoin"
         readReceive={() => 'bcrt1qunused'}
         onReceiveError={jest.fn()}
+        onBuy={jest.fn()}
       />,
     );
     expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
@@ -292,6 +306,7 @@ describe('PasskeyReceivePanel', () => {
         bitcoinLabel="Bitcoin"
         readReceive={() => ''}
         onReceiveError={jest.fn()}
+        onBuy={jest.fn()}
       />,
     );
     expect(screen.getByTestId('passkey-receive-address')).toBeEmptyDOMElement();
@@ -308,6 +323,7 @@ describe('PasskeyReceivePanel', () => {
         bitcoinLabel="Bitcoin"
         readReceive={() => 'bc1qshare'}
         onReceiveError={jest.fn()}
+        onBuy={jest.fn()}
       />,
     );
     const shareButton = screen.getByRole('button', { name: 'Share' });
@@ -340,6 +356,7 @@ describe('PasskeyReceivePanel', () => {
         readReceive={readReceive}
         onReceiveError={onReceiveError}
         dfxUnreachable
+        onBuy={jest.fn()}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'EVM' }));

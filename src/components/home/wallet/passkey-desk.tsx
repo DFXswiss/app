@@ -2092,6 +2092,10 @@ export default function PasskeyDesk({
   // The history (the wallet's Bitcoin rows and the business rows of its Bitcoin) needs the session chain's network
   // offered by a config answer of this session (`networks`); the Bitcoin family off alone keeps it, as before.
   const bitcoinValues = bitcoinHome && bitcoinNetworkOffered(open);
+  // The bank purchase of Receive pays out to Bitcoin Onchain: offered only where the trade page could open (Mainnet
+  // shown, Bitcoin Onchain offered by a config answer, no hosted test chain), so it never starts a DFX sign-in for a
+  // trade the page then refuses.
+  const bankBuy = mode === 'mainnet' && bitcoinOn && !hostedChain ? () => onBank('buy') : undefined;
   // Expert mode's network page (Receive or Send), new for each mode, so nothing of a form or an address of the other mode
   // stays; while the mode is read, the loading state.
   function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
@@ -2111,7 +2115,7 @@ export default function PasskeyDesk({
         linked={linked}
         sources={networkSources}
         scrollRef={scrollRef}
-        onBuy={() => onBank('buy')}
+        onBuy={bankBuy}
         buyDisabled={busy || submissionPending}
         dfxUnreachable={noteKind === 'dfx'}
         bitcoinNote={reuseHint('passkey-receive-reuse')}
@@ -2188,7 +2192,7 @@ export default function PasskeyDesk({
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);
             }}
-            onBuy={() => onBank('buy')}
+            onBuy={bankBuy}
             buyDisabled={busy || submissionPending}
             dfxUnreachable={noteKind === 'dfx'}
           />
@@ -2198,7 +2202,9 @@ export default function PasskeyDesk({
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
     const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
-    if (networkPages || unavailableLink) {
+    // On Send every link that names a network (`?network=`, offered or not) is the network page: the family path has
+    // only Bitcoin's send form, which must never stand in for another network.
+    if (networkPages || linked !== undefined) {
       return (
         <>
           {pageAlert()}

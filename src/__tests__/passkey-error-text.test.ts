@@ -33,10 +33,12 @@ import {
   PASSKEY_ERROR_WALLET_NAME,
   PASSKEY_ERROR_WRONG_HOST,
   PASSKEY_ERROR_WRONG_NETWORK,
+  isFeeRateRefusal,
   passkeyErrorCode,
   passkeyErrorMessage,
   passkeyErrorText,
   passkeyLoginErrorText,
+  passkeyPasswordWrong,
   resetUnshownErrorCode,
   WALLET_API_ERROR_TEXTS,
   WALLET_PACKAGE_ERROR_TEXTS,
@@ -56,6 +58,27 @@ import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
 
 beforeEach(() => resetUnshownErrorCode());
+
+describe('isFeeRateRefusal', () => {
+  it("is wallet-api's FeeRateOutOfRange or the package's invalid-fee-rate, also wrapped, and nothing else", () => {
+    expect(isFeeRateRefusal(Object.assign(new Error('x'), { code: 'FeeRateOutOfRange' }))).toBe(true);
+    expect(isFeeRateRefusal(Object.assign(new Error('x'), { code: 'invalid-fee-rate' }))).toBe(true);
+    const inner = Object.assign(new Error('inner'), { code: 'FeeRateOutOfRange' });
+    expect(isFeeRateRefusal(Object.assign(new Error('outer'), { code: 'submit-refused', cause: inner }))).toBe(true);
+    expect(isFeeRateRefusal(Object.assign(new Error('x'), { code: 'InsufficientFunds' }))).toBe(false);
+    expect(isFeeRateRefusal(new Error('no code'))).toBe(false);
+  });
+});
+
+describe('passkeyPasswordWrong', () => {
+  it('is only the encrypted secret that the password could not open', () => {
+    expect(passkeyPasswordWrong({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' })).toBe(true);
+    expect(passkeyPasswordWrong({ code: 'encrypted-secret-unreadable', reason: 'corrupt' })).toBe(false);
+    expect(passkeyPasswordWrong({ code: 'other', reason: 'slot-auth-failed' })).toBe(false);
+    expect(passkeyPasswordWrong(null)).toBe(false);
+    expect(passkeyPasswordWrong('slot-auth-failed')).toBe(false);
+  });
+});
 
 // The shapes the packages throw, as in their sources: @dfx.swiss/core's ApiException (statusCode, message, code;
 // packages/core/src/definitions/error.ts) and @dfx.swiss/wallet's WalletError (code, message, cause;

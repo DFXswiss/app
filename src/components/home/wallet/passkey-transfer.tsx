@@ -907,7 +907,7 @@ export function PasskeyReceivePanel({
             {dfxUnreachable ? <ReceiveDfxNotice /> : null}
           </>
         }
-        buy={{ onClick: () => onBuy?.(), disabled: buyDisabled || address === undefined }}
+        buy={onBuy ? { onClick: onBuy, disabled: buyDisabled || address === undefined } : undefined}
       />
     </div>
   );

@@ -387,6 +387,26 @@ the harness" in `docs/test-architecture.md`); and the Waystone registration case
 puts the earlier row back, and adds a constraint to `waystone_live_address` for a while (see "Waystone registration in
 the harness" there).
 
+### The wallet networks wallet-api offers
+
+`specs/passkey-wallet-networks.spec.ts` (loc build, wallet-api's `loc` profile: one network on Mainnet) and
+`specs/passkey-wallet-networks-dev.spec.ts` (DEV build: several networks per mode) read `networks` of
+GET /v1/wallet/config from the answer the app loads and check the desk, Receive, Send and links against it. They need
+a wallet-api that serves `networks` (DFXswiss/wallet-api#233).
+
+The cases "Isolated wallet-api network profile" of the first spec (zero networks, and Waystone as the only network)
+run only by hand, never in `full-stack-e2e.yml`, from a full-stack checkout with a wallet-api checkout at the revision
+to test:
+
+```
+E2E_WALLET_API_REPO=../wallet-api bash e2e-stack/scripts/test-wallet-network-profiles.sh
+```
+
+The script starts the stack, builds one disposable wallet-api image per profile from that revision with only the
+`walletNetworks` booleans of its `loc.ts` rewritten, runs it as `wallet-api-dev-waystone`, runs the matching case
+with `E2E_WALLET_NETWORK_PROFILE`, and removes the stack and the images at the end. See the reality declaration
+"Isolated wallet-api network profiles" in `docs/test-architecture.md` for what a green run does not prove.
+
 ### The Waystone acceptance on DEV (opt-in only)
 
 `specs/waystone-dev.acceptance.ts` accepts the Waystone network of the passkey wallet with two real wallets on the

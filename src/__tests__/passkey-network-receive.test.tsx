@@ -949,6 +949,40 @@ describe('PasskeyMainnetOnly', () => {
     expect(screen.queryByText('A transaction of Mainnet')).toBeNull();
   });
 
+  it.each([
+    [
+      'answers',
+      (settle: { resolve: (value: unknown) => void; reject: (error: unknown) => void }) =>
+        settle.resolve({ families: { evm: false }, networks: { Bitcoin: true } }),
+    ],
+    [
+      'fails',
+      (settle: { resolve: (value: unknown) => void; reject: (error: unknown) => void }) =>
+        settle.reject(new Error('offline')),
+    ],
+  ])('ignores a config read that %s after the page is gone', async (_name, finish) => {
+    FeatureFlags.walletExpertMode = false;
+    const settle = { resolve: (_value: unknown) => undefined, reject: (_error: unknown) => undefined } as {
+      resolve: (value: unknown) => void;
+      reject: (error: unknown) => void;
+    };
+    mockGetConfig.mockReturnValue(
+      new Promise((resolve, reject) => {
+        settle.resolve = resolve;
+        settle.reject = reject;
+      }),
+    );
+    const leave = jest.fn();
+    const { unmount } = render(
+      <PasskeyMainnetOnly token="token-1" network="mainnet" read={jest.fn()} onLeave={leave}>
+        <p>A transaction of Mainnet</p>
+      </PasskeyMainnetOnly>,
+    );
+    unmount();
+    await act(async () => finish(settle));
+    expect(leave).not.toHaveBeenCalled();
+  });
+
   it('does not show a transaction if the policy read fails', async () => {
     FeatureFlags.walletExpertMode = false;
     mockGetConfig.mockRejectedValue(new Error('offline'));

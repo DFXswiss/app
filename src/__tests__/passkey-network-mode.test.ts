@@ -22,6 +22,7 @@ import {
   networkInMode,
   networksOf,
   offeredMode,
+  offersMode,
   resetModeState,
   saveMode,
   savedModeSettings,
@@ -155,6 +156,20 @@ describe('offeredMode', () => {
     expect(offeredMode('mainnet', offers([]))).toBe('mainnet');
     expect(offeredMode('testnet', offers([]))).toBe('testnet');
     expect(offeredMode(undefined, offers(['testnet']))).toBeUndefined();
+  });
+});
+
+describe('offersMode', () => {
+  it('Mainnet offers something with a network of its choice or with the EVM address alone', () => {
+    expect(offersMode('mainnet', only('Bitcoin'), 'mainnet', false)).toBe(true);
+    expect(offersMode('mainnet', only(), 'mainnet', true)).toBe(true);
+    expect(offersMode('mainnet', only('Waystone'), 'mainnet', false)).toBe(false);
+  });
+
+  it('Testnet offers only its own networks; the EVM address counts for Mainnet alone', () => {
+    expect(offersMode('testnet', only('Waystone'), 'mainnet', false)).toBe(true);
+    expect(offersMode('testnet', only('Bitcoin'), 'mainnet', true)).toBe(false);
+    expect(offersMode('testnet', undefined, 'mainnet', true)).toBe(false);
   });
 });
 

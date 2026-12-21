@@ -435,7 +435,8 @@ export function PasskeyNetworkReceive({
   linked?: WalletNetwork;
   sources: NetworkSources;
   scrollRef?: RefObject<HTMLDivElement | null>;
-  onBuy: () => void;
+  // The bank purchase, only where it can pay out (Bitcoin Onchain offered on Mainnet); absent: no Bank purchase.
+  onBuy?: () => void;
   buyDisabled?: boolean;
   dfxUnreachable?: boolean;
   // A note of Bitcoin Onchain under its deposit view (every receive address used), only while Bitcoin shows.
@@ -451,7 +452,7 @@ export function PasskeyNetworkReceive({
     <PasskeyDepositView
       label={label(network)}
       state={state}
-      buy={mode === 'mainnet' ? { onClick: onBuy, disabled: buyDisabled } : undefined}
+      buy={mode === 'mainnet' && onBuy ? { onClick: onBuy, disabled: buyDisabled } : undefined}
       dfxUnreachable={mode === 'mainnet' && dfxUnreachable}
     />
   );
