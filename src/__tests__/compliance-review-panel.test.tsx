@@ -194,7 +194,7 @@ describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a 
     decide('Die Selbstauskunft wird:', 'Abgelehnt');
     // the tab shows the label and keeps the code as the value of the option
     fireEvent.change(rejectionSelect(), { target: { value: code } });
-    expect(rejectionSelect().selectedOptions[0].textContent).toBe(label);
+    expect(rejectionSelect().options[rejectionSelect().selectedIndex].textContent).toBe(label);
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     expect(onSave.mock.calls[0].slice(0, 6)).toEqual([
