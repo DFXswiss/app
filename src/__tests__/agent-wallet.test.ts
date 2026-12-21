@@ -59,12 +59,21 @@ describe('agent key pair', () => {
     await expect(createAgentFile('short')).rejects.toThrow('16 characters');
   });
 
+  it('signs nothing for an attempt that ended while the sign-in request was loading', async () => {
+    let checks = 0;
+    const endsAfterRequest = () => ++checks < 2;
+    const read = jest.fn(async () => ({ message: text(address) }));
+    await expect(agentAccount(file(json), password, read, endsAfterRequest)).rejects.toThrow('Could not verify');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(checks).toBe(2);
+  }, 15000);
+
   it.each(['stg', 'prd'] as const)('never opens the key file or asks for a login in a %s build', async (env) => {
     const read = jest.fn();
     const text = jest.fn(async () => json);
-    await expect(
-      agentAccount({ size: json.length, text }, password, read, current, undefined, env),
-    ).rejects.toThrow('Could not verify');
+    await expect(agentAccount({ size: json.length, text }, password, read, current, undefined, env)).rejects.toThrow(
+      'Could not verify',
+    );
     expect(text).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
     expect(agentLoginAllowed(env)).toBe(false);

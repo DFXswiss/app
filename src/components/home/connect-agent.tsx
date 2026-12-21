@@ -1,5 +1,5 @@
 import { Blockchain } from '@dfx.swiss/react';
-import { useEffect, useRef, useState, type FormEvent, type JSX } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type JSX, type RefObject } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { useSignInChallenge } from '../../hooks/sign-in-challenge.hook';
@@ -40,18 +40,24 @@ export default function ConnectAgent(props: ConnectProps): JSX.Element {
     [],
   );
 
-  function takePassword() {
-    const value = password.current?.value ?? '';
-    if (password.current) password.current.value = '';
+  // Reads a password field and clears it at once. Both forms always render the password field, and the creation form
+  // the confirmation field, while their handlers can run, so the ref is set.
+  function take(field: RefObject<HTMLInputElement | null>): string {
+    const input = field.current as HTMLInputElement;
+    const value = input.value;
+    input.value = '';
     return value;
+  }
+
+  function takePassword() {
+    return take(password);
   }
 
   async function create(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
     const value = takePassword();
-    const matches = value === confirmation.current?.value;
-    if (confirmation.current) confirmation.current.value = '';
+    const matches = value === take(confirmation);
     if (!matches || value.trim().length < 16) {
       setFailure('Use at least 16 characters and enter the same password twice.');
       return;

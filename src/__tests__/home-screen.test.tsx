@@ -851,6 +851,23 @@ describe('HomeScreen', () => {
       expect(mockSetRedirectPath).not.toHaveBeenCalled();
     });
 
+    // A switch request of the passkey wallet on its own page never opens a sign-in of the main app.
+    it('keeps the passkey wallet of /wallet when it asks to switch to another wallet', () => {
+      mockState.isSessionInitialized = true;
+      mockState.homeFallback = true;
+      mockState.redirectPath = PAGE;
+      setup('/wallet');
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('switch-wallet'));
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+      expect(screen.queryByText('agent login')).toBeNull();
+      // Its Cancel starts the passkey wallet over instead of leaving it.
+      const mounts = mockWrapperMounts;
+      fireEvent.click(screen.getByText('cancel-connect'));
+      expect(mockWrapperMounts).toBe(mounts + 1);
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+    });
+
     it('shows every sign-in method of the real login page while the target waits', () => {
       const login = FeatureTree.find((candidate) => candidate.id === 'login');
       if (login == null) throw new Error('real login page missing');
@@ -1010,6 +1027,11 @@ describe('HomeScreen', () => {
       fireEvent.click(screen.getByText('switch-wallet'));
       expect(screen.queryByText('agent login')).toBeNull();
       pressBack();
+      expect(screen.getByRole('button', { name: 'AI agent' })).toBeInTheDocument();
+      // Cancel of the agent connector returns to the sign-in choices.
+      fireEvent.click(screen.getByRole('button', { name: 'AI agent' }));
+      fireEvent.click(screen.getByText('cancel-connect'));
+      expect(screen.queryByText('agent login')).toBeNull();
       expect(screen.getByRole('button', { name: 'AI agent' })).toBeInTheDocument();
     });
 

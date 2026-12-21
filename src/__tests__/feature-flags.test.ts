@@ -258,6 +258,7 @@ describe('checkedFeatureFlags', () => {
       walletLoginResilience: true,
       walletLoginMetrics: false,
       walletNewEntry: true,
+      agentWalletLogin: false,
       walletLoginCreate: false,
       walletExpertMode: false,
     };
@@ -305,6 +306,7 @@ describe('checkedFeatureFlags', () => {
       walletLoginResilience: true,
       walletLoginMetrics: false,
       walletNewEntry: true,
+      agentWalletLogin: false,
       walletLoginCreate: false,
       walletExpertMode: false,
     });

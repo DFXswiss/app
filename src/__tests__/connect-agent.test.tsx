@@ -19,6 +19,13 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'lg' },
+  StyledButtonColor: { GRAY_OUTLINE: 'gray' },
+  StyledButtonWidth: { MIN: 'min' },
+  StyledButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
+    <button type="button" onClick={onClick}>
+      {label}
+    </button>
+  ),
   StyledLoadingSpinner: () => <div>loading</div>,
 }));
 jest.mock('../components/home/install-hint', () => ({ InstallHint: () => null }));
@@ -198,5 +205,68 @@ describe('agent sign-in form', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Connection failed!'));
     expect(screen.queryByText(/server detail/)).toBeNull();
     expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it('keeps only the newest sign-in attempt current and ends it on Cancel', async () => {
+    await open();
+    mockRead.mockRejectedValueOnce(new Error('Check the key file and its password.'));
+    submitFile();
+    await screen.findByRole('alert');
+    const first = mockRead.mock.calls[0][3] as () => boolean;
+    expect(first()).toBe(true);
+    submitFile();
+    await waitFor(() => expect(mockLogin).toHaveBeenCalledTimes(1));
+    const second = mockRead.mock.calls[1][3] as () => boolean;
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(second()).toBe(false);
+  });
+
+  it('never signs anything itself when the key file gave no signature', async () => {
+    await open();
+    mockRead.mockResolvedValueOnce({ address: 'fixture', signInfo: { message: 'text' } });
+    mockAuth.mockImplementationOnce(
+      (_type: string, address: string, _chain: string, sign: (a: string, m: string) => Promise<string>) =>
+        sign(address, 'text'),
+    );
+    submitFile();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Connection failed!'));
+    expect(screen.queryByText(/Missing agent signature/)).toBeNull();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it('shows no error of a creation that ended after Cancel', async () => {
+    await open();
+    let fail!: (error: Error) => void;
+    mockCreate.mockReturnValueOnce(
+      new Promise((_done, reject) => {
+        fail = reject;
+      }),
+    );
+    fireEvent.click(screen.getByText('Create an agent wallet'));
+    enterPassword();
+    fireEvent.click(screen.getByText('Cancel'));
+    await act(async () => fail(new Error('late')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(mockDownload).not.toHaveBeenCalled();
+  });
+
+  it('starts one sign-in only while a sign-in is running', async () => {
+    await open();
+    let finish!: (account: object) => void;
+    mockRead.mockReturnValueOnce(
+      new Promise((done) => {
+        finish = done;
+      }),
+    );
+    submitFile();
+    await waitFor(() => expect(mockRead).toHaveBeenCalledTimes(1));
+    const form = screen.getByLabelText('Encrypted key file').closest('form');
+    if (!form) throw new Error('Missing agent form');
+    fireEvent.submit(form);
+    expect(mockRead).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ address: 'fixture', signature: 'proof', signInfo: { message: 'text' } }));
+    await waitFor(() => expect(mockLogin).toHaveBeenCalledTimes(1));
   });
 });
