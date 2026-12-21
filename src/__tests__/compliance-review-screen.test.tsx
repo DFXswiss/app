@@ -1080,9 +1080,15 @@ describe('review save across an account change', () => {
     expect(await screen.findByText('account-42')).toBeInTheDocument();
   }
 
+  type PendingLoad = { resolve: (data: ComplianceUserData) => void; reject: (reason: unknown) => void };
+
+  function undecided(): ComplianceUserData {
+    return mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] });
+  }
+
   async function renderReview(): Promise<RenderResult> {
     mockTabParam = 'nationalityData';
-    return renderLoaded(mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] }));
+    return renderLoaded(undecided());
   }
 
   function startSave(): Promise<void> {
@@ -1190,6 +1196,63 @@ describe('review save across an account change', () => {
     expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String));
     expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
     expect(mockGetUserData).toHaveBeenLastCalledWith(42);
+    expect(errorShown()).toBe(false);
+    expect(mockReviewProps?.isSaving).toBe(false);
+  });
+
+  // Two loads of A run at once after A -> B -> A: the one started by the return to A and the save's reload. Only the
+  // newest applies its answer, so the older one, answering last, neither shows the step undecided nor its error.
+  it.each([
+    ['answers', (load: PendingLoad) => load.resolve(undecided())],
+    ['fails', (load: PendingLoad) => load.reject(new Error('stale load failed'))],
+  ])("keeps A decided when the load of the return to A %s after the save's reload", async (_name, settleReturnLoad) => {
+    const view = await renderReview();
+    const update = deferred<void>();
+    mockUpdateKycStep.mockReturnValueOnce(update.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalled());
+
+    await openAccount43(view);
+    const returnLoad = deferred<ComplianceUserData>();
+    mockRouteId = '42';
+    mockGetUserData.mockReturnValueOnce(returnLoad.promise);
+    view.rerender(<ComplianceReviewScreen />);
+    await waitFor(() => expect(mockGetUserData).toHaveBeenLastCalledWith(42));
+
+    mockGetUserData.mockResolvedValueOnce(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
+    await act(async () => {
+      update.resolve();
+      await saving;
+    });
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+
+    await act(async () => {
+      settleReturnLoad(returnLoad);
+      await returnLoad.promise.catch(() => undefined);
+    });
+
+    expect(screen.getByText('account-42')).toBeInTheDocument();
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(mockReviewProps?.isSaving).toBe(false);
+    expect(errorShown()).toBe(false);
+  });
+
+  it('shows no error and reloads nothing when the step update is refused after A -> B -> A', async () => {
+    const view = await renderReview();
+    const update = deferred<void>();
+    mockUpdateKycStep.mockReturnValueOnce(update.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalled());
+
+    await openAccount42Again(view);
+    const loads = mockGetUserData.mock.calls.length;
+    await act(async () => {
+      update.reject(new Error('review failed'));
+      await saving;
+    });
+
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
     expect(errorShown()).toBe(false);
     expect(mockReviewProps?.isSaving).toBe(false);
   });

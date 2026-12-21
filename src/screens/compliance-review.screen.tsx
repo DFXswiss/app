@@ -77,6 +77,10 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // Raised on every account switch. A bank data decision whose answer arrives after a switch (also A → B → A) must
   // not show its error on the account now open.
   const accountSwitchRef = useRef(0);
+  // Raised on every load. Only the newest load of the open account applies its answer, its error and the end of
+  // loading, so an older load of the same account (e.g. the one started by the return to it) never overwrites the
+  // reload after a save.
+  const loadRequestRef = useRef(0);
   if (userDataId !== shownId) {
     setShownId(userDataId);
     setData(undefined);
@@ -92,6 +96,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
   const loadData = useCallback(
     async (options?: { throwOnError?: boolean }): Promise<void> => {
       const id = routeIdRef.current;
+      const request = ++loadRequestRef.current;
+      const isCurrent = (): boolean => routeIdRef.current === id && loadRequestRef.current === request;
       if (!id) {
         setError('No ID provided');
         setIsLoading(false);
@@ -102,14 +108,14 @@ export default function ComplianceReviewScreen(): JSX.Element {
       setError(undefined);
       try {
         const fresh = await getUserData(+id);
-        if (routeIdRef.current !== id) return;
+        if (!isCurrent()) return;
         setData(fresh);
       } catch (e: unknown) {
-        if (routeIdRef.current !== id) return;
+        if (!isCurrent()) return;
         setError(e instanceof Error ? e.message : 'Unknown error');
         if (options?.throwOnError) throw e;
       } finally {
-        if (routeIdRef.current === id) setIsLoading(false);
+        if (isCurrent()) setIsLoading(false);
       }
     },
     [getUserData],
