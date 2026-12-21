@@ -22,7 +22,8 @@
     "/wallet/sell": "trade-sell-dfx-error",
     "/wallet/ultra": "ultra-intro",
     "/wallet/new": "new-entry-welcome",
-    "/wallet/tx/:txid": "tx-received"
+    "/wallet/tx/:txid": "tx-received",
+    "/wallet/referral": "referral-page"
   },
   "states": [
     {
@@ -4188,6 +4189,270 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.2 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
+    },
+    {
+      "id": "referral-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-settings",
+      "description": "Settings with the row Recommendations (switch walletReferral) right below the passkey tile, before Display (390 px)"
+    },
+    {
+      "id": "referral-settings-desktop",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-settings-desktop",
+      "description": "Settings with the row Recommendations (switch walletReferral) right below the passkey tile, before Display (desktop)"
+    },
+    {
+      "id": "referral-page",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-page",
+      "description": "/wallet/referral: referral link, commission, stats (closed), pending requests and the invitations with their status, Create Invitation (390 px)"
+    },
+    {
+      "id": "referral-page-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-page-desktop",
+      "description": "/wallet/referral: referral link, commission, stats (closed), pending requests and the invitations with their status, Create Invitation (desktop)"
+    },
+    {
+      "id": "referral-stats",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-stats",
+      "description": "/wallet/referral with the referral stats open (390 px)"
+    },
+    {
+      "id": "referral-stats-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-stats-desktop",
+      "description": "/wallet/referral with the referral stats open (desktop)"
+    },
+    {
+      "id": "referral-invitation",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invitation",
+      "description": "/wallet/referral with one invitation open: e-mail, code and link with copy, expiry date (390 px)"
+    },
+    {
+      "id": "referral-invitation-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invitation-desktop",
+      "description": "/wallet/referral with one invitation open: e-mail, code and link with copy, expiry date (desktop)"
+    },
+    {
+      "id": "referral-empty",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-empty",
+      "description": "/wallet/referral without requests and invitations: the groups are left out, the button stays (390 px)"
+    },
+    {
+      "id": "referral-empty-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-empty-desktop",
+      "description": "/wallet/referral without requests and invitations: the groups are left out, the button stays (desktop)"
+    },
+    {
+      "id": "referral-not-verified",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-not-verified",
+      "description": "/wallet/referral of an account without ref code below KYC level 50: only the hint (390 px)"
+    },
+    {
+      "id": "referral-not-verified-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-not-verified-desktop",
+      "description": "/wallet/referral of an account without ref code below KYC level 50: only the hint (desktop)"
+    },
+    {
+      "id": "referral-load-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-load-error",
+      "description": "/wallet/referral after its data could not be loaded: DFX could not be reached with Try again (390 px)"
+    },
+    {
+      "id": "referral-load-error-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-load-error-desktop",
+      "description": "/wallet/referral after its data could not be loaded: DFX could not be reached with Try again (desktop)"
+    },
+    {
+      "id": "referral-invite",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite",
+      "description": "The sheet Create Invitation: name and e-mail, the X at the top left, no Cancel (390 px)"
+    },
+    {
+      "id": "referral-invite-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-desktop",
+      "description": "The sheet Create Invitation: name and e-mail, the X at the top left, no Cancel (desktop)"
+    },
+    {
+      "id": "referral-invite-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-error",
+      "description": "The sheet Create Invitation with a refusal of the DFX API, translated (Trade history required) (390 px)"
+    },
+    {
+      "id": "referral-invite-error-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-error-desktop",
+      "description": "The sheet Create Invitation with a refusal of the DFX API, translated (Trade history required) (desktop)"
+    },
+    {
+      "id": "referral-no-code",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code",
+      "description": "/wallet/referral without ref code and requests: Create Invitation first, at the distance of a first group, then the invitations (390 px)"
+    },
+    {
+      "id": "referral-no-code-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code-desktop",
+      "description": "/wallet/referral without ref code and requests: Create Invitation first, at the distance of a first group, then the invitations (desktop)"
+    },
+    {
+      "id": "referral-no-requests",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-requests",
+      "description": "/wallet/referral with a ref code and invitations but no requests: Referral, Create Invitation, then the invitations (390 px)"
+    },
+    {
+      "id": "referral-no-requests-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-requests-desktop",
+      "description": "/wallet/referral with a ref code and invitations but no requests: Referral, Create Invitation, then the invitations (desktop)"
+    },
+    {
+      "id": "referral-no-code-requests",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code-requests",
+      "description": "/wallet/referral without ref code, with requests: Pending Requests first at the distance of a first group, then Create Invitation and the invitations (390 px)"
+    },
+    {
+      "id": "referral-no-code-requests-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code-requests-desktop",
+      "description": "/wallet/referral without ref code, with requests: Pending Requests first at the distance of a first group, then Create Invitation and the invitations (desktop)"
+    },
+    {
+      "id": "referral-code-only",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-code-only",
+      "description": "/wallet/referral of an account with a ref code below KYC level 50: the referral group alone (390 px)"
+    },
+    {
+      "id": "referral-code-only-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-code-only-desktop",
+      "description": "/wallet/referral of an account with a ref code below KYC level 50: the referral group alone (desktop)"
+    },
+    {
+      "id": "referral-request-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-error",
+      "description": "/wallet/referral with a Confirm refused by the DFX API, translated at its request (Missing KYC) (390 px)"
+    },
+    {
+      "id": "referral-request-error-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-error-desktop",
+      "description": "/wallet/referral with a Confirm refused by the DFX API, translated at its request (Missing KYC) (desktop)"
+    },
+    {
+      "id": "referral-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-loading",
+      "description": "/wallet/referral while its data load: the outline in the order of the page (390 px)"
+    },
+    {
+      "id": "referral-loading-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-loading-desktop",
+      "description": "/wallet/referral while its data load: the outline in the order of the page (desktop)"
+    },
+    {
+      "id": "referral-connecting",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-connecting",
+      "description": "/wallet/referral while the wallet signs in to DFX: Connecting to your DFX account…, in the page's frame (390 px)"
+    },
+    {
+      "id": "referral-connecting-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-connecting-desktop",
+      "description": "/wallet/referral while the wallet signs in to DFX: Connecting to your DFX account…, in the page's frame (desktop)"
+    },
+    {
+      "id": "referral-signin-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-signin-error",
+      "description": "/wallet/referral after the DFX sign-in failed: DFX could not be reached with Try again, in the page's frame (390 px)"
+    },
+    {
+      "id": "referral-signin-error-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-signin-error-desktop",
+      "description": "/wallet/referral after the DFX sign-in failed: DFX could not be reached with Try again, in the page's frame (desktop)"
+    },
+    {
+      "id": "referral-request-busy",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-busy",
+      "description": "/wallet/referral while a Confirm waits for the DFX API: it keeps its label, every request and Create Invitation held (390 px)"
+    },
+    {
+      "id": "referral-request-busy-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-busy-desktop",
+      "description": "/wallet/referral while a Confirm waits for the DFX API: it keeps its label, every request and Create Invitation held (desktop)"
+    },
+    {
+      "id": "referral-copied",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-copied",
+      "description": "/wallet/referral after the referral link was copied: the copy control says Copied (390 px)"
+    },
+    {
+      "id": "referral-copied-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-copied-desktop",
+      "description": "/wallet/referral after the referral link was copied: the copy control says Copied (desktop)"
+    },
+    {
+      "id": "referral-no-clipboard",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-clipboard",
+      "description": "/wallet/referral when the referral link could not be copied: Clipboard is not available. (390 px)"
+    },
+    {
+      "id": "referral-no-clipboard-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-clipboard-desktop",
+      "description": "/wallet/referral when the referral link could not be copied: Clipboard is not available. (desktop)"
+    },
+    {
+      "id": "referral-invite-fields",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-fields",
+      "description": "The sheet Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (390 px)"
+    },
+    {
+      "id": "referral-invite-fields-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-fields-desktop",
+      "description": "The sheet Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (desktop)"
+    },
+    {
+      "id": "referral-invite-busy",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy",
+      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button keeps its label, held with the X (390 px)"
+    },
+    {
+      "id": "referral-invite-busy-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy-desktop",
+      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button keeps its label, held with the X (desktop)"
     }
   ]
 }
