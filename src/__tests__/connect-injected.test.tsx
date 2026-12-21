@@ -101,7 +101,14 @@ jest.mock('../hooks/web3.hook', () => ({
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
-import ConnectInjected, { WALLET_HINT_DELAY, errorText } from '../components/home/wallet/connect-injected';
+import ConnectInjected, {
+  OPEN_SIGNATURE_TEXT,
+  WALLET_HINT_DELAY,
+  errorText,
+} from '../components/home/wallet/connect-injected';
+import de from '../translations/languages/de.json';
+import fr from '../translations/languages/fr.json';
+import itLang from '../translations/languages/it.json';
 import { FeatureFlags } from '../config/feature-flags';
 import { WalletType } from '../contexts/wallet.context';
 import type { LoginSteps } from '../contexts/wallet.context';
@@ -263,6 +270,8 @@ beforeEach(() => {
   mockCall.mockResolvedValue(undefined);
   loginRunsSteps();
   delete win.ethereum;
+  // every test is a fresh tab: no signature request of another test is still open
+  sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -674,11 +683,14 @@ describe('deadlines, errors and retry', () => {
     await advance(120_000);
     await advance(0);
 
+    // #2225: the wallet is unlocked and holds the signature request, so the text asks for an answer to it
     expect(
       screen.getByText(
-        'Rabby Wallet did not answer in time. Open Rabby Wallet, check that it is unlocked, then try again.',
+        'Rabby Wallet did not answer in time. Open Rabby Wallet and confirm or reject the signature request, then try again.',
       ),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/check that it is unlocked/)).not.toBeInTheDocument();
+    expect(metrics()[0]).toMatchObject({ outcome: K.TIMEOUT, phase: P.SIGNING });
     await advance(600_000);
     expect(rabby.methods().filter((m) => m === 'personal_sign')).toHaveLength(1);
     expect(mockLogin).toHaveBeenCalledTimes(1);
@@ -918,6 +930,435 @@ describe('without any wallet and without metrics', () => {
   });
 });
 
+// #2225, API blocked during login: a request that reached no server while the browser is online is no offline browser.
+describe('the DFX API cannot be reached while the browser is online', () => {
+  it.each([
+    ['before the signature', P.CHALLENGE],
+    ['after the signature', P.AUTH],
+  ])(
+    'says DFX cannot be reached %s, never offline, records an API failure and Try again signs in',
+    async (_, phase) => {
+      const unreachable = () => Promise.reject({ statusCode: 0, message: 'Network error' });
+      mockLogin.mockImplementation(async (...args: unknown[]) => {
+        const steps = args[7] as LoginSteps;
+        await steps.run(P.CHALLENGE, () => (phase === P.CHALLENGE ? unreachable() : Promise.resolve({ message: 'm' })));
+        await steps.run(P.SIGNING, () => (args[3] as (a: string, m: string) => Promise<string>)(ADDRESS, 'm'));
+        await steps.run(P.AUTH, () => (phase === P.AUTH ? unreachable() : Promise.resolve('token')));
+      });
+      announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: simulatedWallet() });
+
+      renderScreen();
+
+      expect(
+        await screen.findByText('DFX cannot be reached right now. Please try again in a moment.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/offline|internet connection/)).not.toBeInTheDocument();
+      expect(metrics()).toEqual([expect.objectContaining({ outcome: K.API, phase })]);
+      expect(metrics()[0]).not.toHaveProperty('apiCode');
+
+      loginRunsSteps();
+      fireEvent.click(screen.getByText('Try again'));
+      await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+      expect(metrics().map((m) => [m.outcome, m.retry])).toEqual([
+        [K.API, 0],
+        ['success', 1],
+      ]);
+    },
+  );
+});
+
+// #2225, test 6B: a signature request of the page before a reload may still be open in the wallet.
+describe('a signature request of the page before a reload', () => {
+  const NOTE = 'dfx.walletLogin.openSignatures';
+  const STALE_TEXT =
+    'Before the page was reloaded, a signature request was sent to Rabby Wallet. It may still be open there. Close it in Rabby Wallet, then continue here.';
+
+  const FAMILIES: Record<string, string> = {
+    'io.rabby': 'rabby',
+    rabby: 'rabby',
+    'io.metamask': 'metamask',
+    metamask: 'metamask',
+  };
+  const RELOAD_TEXT = (wallet: string) =>
+    `Before the page was reloaded, a signature request was sent to ${wallet}. It may still be open there. Close it in ${wallet}, then continue here.`;
+  const THIS_LOAD_TEXT = (wallet: string) =>
+    `A signature request sent to ${wallet} earlier was not answered yet. It may still be open there. Close it in ${wallet}, then continue here.`;
+
+  // notes a request of an earlier page load for each wallet, as the page before the reload left them; each call is a
+  // page load of its own, so a note decided on in one test is never the note of another one
+  let earlierLoads = 0;
+  function earlierRequest(wallet = 'io.rabby', at = Date.now() - 5_000, ...more: string[]): void {
+    const load = `an-earlier-page-load-${++earlierLoads}`;
+    const all = Object.fromEntries([wallet, ...more].map((w) => [w, { load, at, family: FAMILIES[w] }]));
+    sessionStorage.setItem(NOTE, JSON.stringify(all));
+  }
+
+  function notes(): Record<string, { load: string; at: number; family: string }> {
+    return JSON.parse(sessionStorage.getItem(NOTE) ?? '{}');
+  }
+
+  beforeEach(() => sessionStorage.removeItem(NOTE));
+  afterEach(() => sessionStorage.removeItem(NOTE));
+
+  it('asks to close it first, sends no second request until the visitor goes on, then signs in once', async () => {
+    mockLoggedIn = true;
+    earlierRequest();
+    const rabby = simulatedWallet();
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
+
+    renderScreen();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Signature request still open');
+    expect(screen.getByText(STALE_TEXT)).toBeInTheDocument();
+    expect(rabby.methods()).toEqual(['eth_requestAccounts', 'eth_chainId']);
+    // nothing is signed and the live session is not logged out before the visitor decided
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(metrics()).toEqual([expect.objectContaining({ outcome: K.PENDING, phase: P.CHAIN_READ, retry: 0 })]);
+
+    fireEvent.click(screen.getByText('Continue'));
+
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(rabby.methods().filter((m) => m === 'personal_sign')).toHaveLength(1);
+    expect(mockLogin.mock.calls[0][6]).toBe(true);
+    expect(metrics().map((m) => [m.outcome, m.retry])).toEqual([
+      [K.PENDING, 0],
+      ['success', 1],
+    ]);
+    // the note of the earlier page load is gone; the answered request of this load left none
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+  });
+
+  it('keeps going on after Continue even when the note cannot be removed', async () => {
+    earlierRequest();
+    const rabby = simulatedWallet();
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
+    renderScreen();
+    await screen.findByText(STALE_TEXT);
+
+    const remove = jest.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => undefined);
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => undefined);
+    try {
+      fireEvent.click(screen.getByText('Continue'));
+      await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    } finally {
+      remove.mockRestore();
+      setItem.mockRestore();
+    }
+    expect(screen.queryByText(STALE_TEXT)).not.toBeInTheDocument();
+  });
+
+  it('offers Back and Change wallet, and asks nothing of a wallet that holds no request of the earlier page', async () => {
+    earlierRequest();
+    const metaMask = simulatedWallet();
+    const rabby = simulatedWallet();
+    announce(
+      { uuid: 'mm', name: 'MetaMask', rdns: 'io.metamask', provider: metaMask },
+      { uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby },
+    );
+
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: /Rabby Wallet/ }));
+    await screen.findByText(STALE_TEXT);
+
+    fireEvent.click(screen.getByText('Change wallet'));
+    fireEvent.click(await screen.findByRole('button', { name: /MetaMask/ }));
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(rabby.methods()).not.toContain('personal_sign');
+    expect(metaMask.methods()).toContain('personal_sign');
+    // the request of the earlier page is still Rabby's: its note stays, and MetaMask's answered request left none
+    expect(Object.keys(notes())).toEqual(['io.rabby']);
+  });
+
+  it('asks for a legacy wallet without rdns and icon by its family', async () => {
+    earlierRequest('rabby');
+    win.ethereum = simulatedWallet('0x1', { isRabby: true });
+
+    renderScreen();
+
+    expect(
+      await screen.findByText(
+        'Before the page was reloaded, a signature request was sent to Rabby. It may still be open there. Close it in Rabby, then continue here.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('alert').querySelector('img')).toBeNull();
+  });
+
+  it('goes back with Back and asks again on the next visit of the screen', async () => {
+    earlierRequest();
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: simulatedWallet() });
+
+    const { unmount } = renderScreen();
+    await screen.findByText(STALE_TEXT);
+    fireEvent.click(screen.getByText('Back'));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(mockLogin).not.toHaveBeenCalled();
+    unmount();
+
+    renderScreen();
+    expect(await screen.findByText(STALE_TEXT)).toBeInTheDocument();
+  });
+
+  it('does not ask for a note that is too old, of another wallet, or while only the chain of the session changes', async () => {
+    earlierRequest('io.rabby', Date.now() - 11 * 60_000);
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: simulatedWallet() });
+    const first = renderScreen();
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    earlierRequest('io.metamask');
+    act(() => setLoggedIn(false));
+    const second = renderScreen();
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(2));
+    second.unmount();
+
+    earlierRequest();
+    mockActiveWallet = WalletType.META_MASK;
+    mockSession = { address: ADDRESS.toLowerCase() };
+    renderScreen();
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(3));
+    expect(mockSwitchBlockchain).toHaveBeenCalledWith('Ethereum');
+    expect(screen.queryByText(STALE_TEXT)).not.toBeInTheDocument();
+  });
+
+  it('notes a signature request while it is open and removes the note with its answer, also a rejection', async () => {
+    const rabby = simulatedWallet();
+    const signature = deferred<string>();
+    rabby.answer('personal_sign', () => signature.promise);
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
+
+    renderScreen();
+    await screen.findByText('Please sign the message in Rabby Wallet.');
+    expect(notes()).toEqual({
+      'io.rabby': { load: expect.stringMatching(/^[0-9a-f]{16}$/), at: expect.any(Number), family: 'rabby' },
+    });
+    expect(sessionStorage.getItem(NOTE)).not.toMatch(/0x|sign this/i);
+
+    signature.reject({ code: 4001, message: 'User rejected the request.' });
+    await waitFor(() => expect(mockOnCancel).toHaveBeenCalledTimes(1));
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+  });
+
+  it('keeps the note of a signature that ran out of time, without asking again on a retry of the same page', async () => {
+    jest.useFakeTimers();
+    const rabby = simulatedWallet();
+    let answersSignature = false;
+    rabby.answer('personal_sign', () => (answersSignature ? '0xsignature' : new Promise(() => undefined)));
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
+
+    renderScreen();
+    await advance(400);
+    await advance(0);
+    expect(screen.getByText('Please sign the message in Rabby Wallet.')).toBeInTheDocument();
+    await advance(120_000);
+    await advance(0);
+    expect(
+      screen.getByText(
+        'Rabby Wallet did not answer in time. Open Rabby Wallet and confirm or reject the signature request, then try again.',
+      ),
+    ).toBeInTheDocument();
+    // the request may still be open in the wallet: the note stays for a reload
+    expect(sessionStorage.getItem(NOTE)).not.toBeNull();
+
+    answersSignature = true;
+    fireEvent.click(screen.getByText('Try again'));
+    await advance(0);
+    await advance(0);
+    expect(mockOnLogin).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(STALE_TEXT)).not.toBeInTheDocument();
+  });
+
+  function twoWallets() {
+    const metaMask = simulatedWallet();
+    const rabby = simulatedWallet();
+    announce(
+      { uuid: 'mm', name: 'MetaMask', rdns: 'io.metamask', provider: metaMask },
+      { uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby },
+    );
+    return { metaMask, rabby };
+  }
+
+  const signs = (wallet: Wallet) => wallet.methods().filter((m) => m === 'personal_sign').length;
+
+  it('decides per wallet: Continue for one wallet never skips the request still open in another one', async () => {
+    earlierRequest('io.rabby', Date.now() - 5_000, 'io.metamask');
+    const { metaMask, rabby } = twoWallets();
+    // the sign-in with Rabby fails after its signature, so the visitor changes the wallet
+    loginRunsSteps(() => Promise.reject({ statusCode: 500, message: 'Server error' }));
+
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: /Rabby Wallet/ }));
+    await screen.findByText(RELOAD_TEXT('Rabby Wallet'));
+    fireEvent.click(screen.getByText('Continue'));
+    await screen.findByText('Server error');
+    expect(signs(rabby)).toBe(1);
+    expect(Object.keys(notes())).toEqual(['io.metamask']);
+
+    loginRunsSteps();
+    fireEvent.click(screen.getByText('Change wallet'));
+    fireEvent.click(await screen.findByRole('button', { name: /MetaMask/ }));
+
+    // MetaMask's own request of the earlier page is still named, and nothing is sent to it yet
+    expect(await screen.findByText(RELOAD_TEXT('MetaMask'))).toBeInTheDocument();
+    expect(signs(metaMask)).toBe(0);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText('Continue'));
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(signs(metaMask)).toBe(1);
+    expect(signs(rabby)).toBe(1);
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+    expect(metrics().map((m) => [m.outcome, m.walletFamily])).toEqual([
+      [K.PENDING, 'rabby'],
+      [K.API, 'rabby'],
+      [K.PENDING, 'metamask'],
+      ['success', 'metamask'],
+    ]);
+  });
+
+  it('goes on after Continue with exactly the wallet it named, never the pinned or another one', async () => {
+    earlierRequest('io.rabby', Date.now() - 5_000, 'io.metamask');
+    const { metaMask, rabby } = twoWallets();
+
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: /Rabby Wallet/ }));
+    await screen.findByText(RELOAD_TEXT('Rabby Wallet'));
+    // another wallet is pinned meanwhile (another screen of the page): the decision still holds for Rabby alone
+    act(() =>
+      pinInjectedWallet({
+        key: 'mm',
+        name: 'MetaMask',
+        rdns: 'io.metamask',
+        family: WalletFamily.METAMASK,
+        source: WalletSource.EIP6963,
+        provider: metaMask as never,
+      }),
+    );
+    fireEvent.click(screen.getByText('Continue'));
+
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(metaMask.request).not.toHaveBeenCalled();
+    expect(signs(rabby)).toBe(1);
+    expect(pinnedInjectedWallet()?.provider).toBe(rabby);
+    // MetaMask's note stays for its own decision
+    expect(Object.keys(notes())).toEqual(['io.metamask']);
+  });
+
+  it('keeps the request of a legacy isMetaMask wallet named after Continue for the announced MetaMask', async () => {
+    earlierRequest('io.metamask', Date.now() - 5_000, 'metamask');
+    const announcedMetaMask = simulatedWallet();
+    const legacy = simulatedWallet('0x1', { isMetaMask: true });
+    win.ethereum = legacy;
+    announce({ uuid: 'mm', name: 'MetaMask', rdns: 'io.metamask', provider: announcedMetaMask });
+    loginRunsSteps(() => Promise.reject({ statusCode: 500, message: 'Server error' }));
+
+    renderScreen();
+    // the wallet list keeps both: isMetaMask alone proves nothing
+    const [announcedEntry] = await screen.findAllByRole('button', { name: /MetaMask/ });
+    fireEvent.click(announcedEntry);
+    await screen.findByText(RELOAD_TEXT('MetaMask'));
+    fireEvent.click(screen.getByText('Continue'));
+    await screen.findByText('Server error');
+    expect(signs(announcedMetaMask)).toBe(1);
+    expect(Object.keys(notes())).toEqual(['metamask']);
+
+    loginRunsSteps();
+    fireEvent.click(screen.getByText('Change wallet'));
+    const entries = await screen.findAllByRole('button', { name: /MetaMask/ });
+    expect(entries).toHaveLength(2);
+    fireEvent.click(entries[1]);
+
+    expect(await screen.findByText(RELOAD_TEXT('MetaMask'))).toBeInTheDocument();
+    expect(legacy.methods()).not.toContain('personal_sign');
+    fireEvent.click(screen.getByText('Continue'));
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(signs(legacy)).toBe(1);
+    expect(signs(announcedMetaMask)).toBe(1);
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+  });
+
+  it('names the request when the reload finds the wallet the legacy way instead of by its announcement', async () => {
+    earlierRequest('io.rabby');
+    const rabby = simulatedWallet('0x1', { isRabby: true });
+    win.ethereum = rabby;
+
+    renderScreen();
+
+    expect(await screen.findByText(RELOAD_TEXT('Rabby'))).toBeInTheDocument();
+    expect(signs(rabby)).toBe(0);
+    fireEvent.click(screen.getByText('Continue'));
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(signs(rabby)).toBe(1);
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+  });
+
+  it('names the request when the reload finds the wallet by its announcement instead of the legacy way', async () => {
+    earlierRequest('rabby');
+    const rabby = simulatedWallet('0x1', { isRabby: true });
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
+
+    renderScreen();
+
+    expect(await screen.findByText(RELOAD_TEXT('Rabby Wallet'))).toBeInTheDocument();
+    expect(signs(rabby)).toBe(0);
+  });
+
+  it('names a request of this page that is still open after Cancel, before a second one goes to the wallet', async () => {
+    const rabby = simulatedWallet();
+    rabby.answer('personal_sign', () => new Promise(() => undefined));
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
+
+    const first = renderScreen();
+    await screen.findByText('Please sign the message in Rabby Wallet.');
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    renderScreen();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Signature request still open');
+    expect(screen.getByText(THIS_LOAD_TEXT('Rabby Wallet'))).toBeInTheDocument();
+    expect(signs(rabby)).toBe(1);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+
+    rabby.answer('personal_sign', () => '0xsignature');
+    fireEvent.click(screen.getByText('Continue'));
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(signs(rabby)).toBe(2);
+  });
+
+  it('names a request of this page still open after a change of wallet back to the same wallet', async () => {
+    const { metaMask, rabby } = twoWallets();
+    rabby.answer('personal_sign', () => new Promise(() => undefined));
+
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: /Rabby Wallet/ }));
+    await screen.findByText('Please sign the message in Rabby Wallet.');
+    fireEvent.click(screen.getByText('Change wallet'));
+    fireEvent.click(await screen.findByRole('button', { name: /Rabby Wallet/ }));
+
+    expect(await screen.findByText(THIS_LOAD_TEXT('Rabby Wallet'))).toBeInTheDocument();
+    expect(signs(rabby)).toBe(1);
+
+    // the other wallet holds nothing and signs at once
+    fireEvent.click(screen.getByText('Change wallet'));
+    fireEvent.click(await screen.findByRole('button', { name: /MetaMask/ }));
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(signs(metaMask)).toBe(1);
+    expect(signs(rabby)).toBe(1);
+    expect(Object.keys(notes())).toEqual(['io.rabby']);
+  });
+
+  it('has its texts in every catalog', () => {
+    for (const catalog of [de, fr, itLang]) {
+      const home = (catalog as Record<string, Record<string, string>>)['screens/home'];
+      for (const text of [...Object.values(OPEN_SIGNATURE_TEXT), 'Signature request still open']) {
+        expect(home[text]).toBeTruthy();
+        expect(home[text].match(/{{\w+}}/g)?.sort()).toEqual(text.match(/{{\w+}}/g)?.sort());
+      }
+    }
+  });
+});
+
 describe('errorText', () => {
   const text = (kind: WalletLoginErrorKind, phase: WalletLoginPhase) => errorText(new WalletLoginError(kind, phase));
 
@@ -926,13 +1367,213 @@ describe('errorText', () => {
     expect(text(K.REJECTED, P.CHAIN_ADD)).toBeUndefined();
     expect(text(K.PENDING, P.PERMISSION)).toBeUndefined();
     expect(text(K.TIMEOUT, P.DISCOVERY)).toBe('No wallet answered. Check that your wallet extension is on.');
-    expect(text(K.TIMEOUT, P.CHAIN_SWITCH)).toContain('did not answer in time');
+    expect(text(K.TIMEOUT, P.PERMISSION)).toBe(
+      '{{wallet}} did not answer in time. Open {{wallet}}, check that it is unlocked, then try again.',
+    );
+    expect(text(K.TIMEOUT, P.CHAIN_SWITCH)).toBe(
+      '{{wallet}} did not answer in time. Open {{wallet}} and confirm or reject the network change, then try again.',
+    );
+    expect(text(K.TIMEOUT, P.SIGNING)).toBe(
+      '{{wallet}} did not answer in time. Open {{wallet}} and confirm or reject the signature request, then try again.',
+    );
     expect(text(K.TIMEOUT, P.LOGOUT)).toBe('DFX did not answer in time. Please try again.');
     expect(text(K.OFFLINE, P.CHALLENGE)).toContain('offline');
+    expect(text(K.UNREACHABLE, P.CHALLENGE)).toBe('DFX cannot be reached right now. Please try again in a moment.');
     expect(text(K.EXPIRED, P.AUTH)).toContain('expired');
     expect(text(K.API, P.AUTH)).toBeUndefined();
     expect(text(K.UNKNOWN, P.AUTH)).toBeUndefined();
     expect(text(K.CANCELLED, P.AUTH)).toBeUndefined();
     expect(text(K.NO_WALLET, P.DISCOVERY)).toBeUndefined();
+    expect(text(K.UNAUTHORIZED, P.SIGNING)).toBe(UNAUTHORIZED_TEXT);
+  });
+});
+
+const UNAUTHORIZED_TEXT =
+  '{{wallet}} has not allowed DFX to use your account on {{network}}. Connect {{wallet}} again and confirm your account, then sign the message.';
+
+// #2225 follow-up, MetaMask 13.61 measured on DEV: a network the wallet adds for the site (wallet_addEthereumChain) is
+// granted without the site's account, so personal_sign on it fails at once with 4100 and no window. The simulated
+// wallet keeps MetaMask's permission per network: wallet_requestPermissions grants the confirmed account on every
+// network of the site.
+describe('a wallet that has not authorized the account on a network it just added', () => {
+  const MM_UNAUTHORIZED = {
+    code: 4100,
+    message: 'The requested account and/or method has not been authorized by the user.',
+  };
+  const NOTE = 'dfx.walletLogin.openSignatures';
+
+  function metaMask13({ confirms = [ADDRESS] as string[] | (() => never), keepsRefusing = false } = {}) {
+    const wallet = simulatedWallet('0x1');
+    let chain = '0x1';
+    const known = new Set(['0x1']);
+    // the accounts the site may use, per network (MetaMask's CAIP-25 scopes)
+    const permitted = new Map<string, string[]>([['0x1', [ADDRESS]]]);
+    let account = ADDRESS;
+
+    wallet.answer('eth_chainId', () => chain);
+    wallet.answer('eth_requestAccounts', () => [account]);
+    wallet.answer('wallet_switchEthereumChain', (params) => {
+      const target = (params as [{ chainId: string }])[0].chainId;
+      if (!known.has(target)) throw { code: 4902, message: `Unrecognized chain ID "${target}".` };
+      chain = target;
+      return null;
+    });
+    wallet.answer('wallet_addEthereumChain', (params) => {
+      const target = (params as [{ chainId: string }])[0].chainId;
+      known.add(target);
+      // granted automatically with the new network, but with no account
+      if (!permitted.has(target)) permitted.set(target, []);
+      chain = target;
+      return null;
+    });
+    wallet.answer('wallet_requestPermissions', () => {
+      if (typeof confirms === 'function') confirms();
+      account = (confirms as string[])[0];
+      if (!keepsRefusing) for (const network of permitted.keys()) permitted.set(network, [...(confirms as string[])]);
+      return [{ parentCapability: 'eth_accounts' }];
+    });
+    wallet.answer('personal_sign', (params) => {
+      const from = String((params as unknown[])[1]).toLowerCase();
+      if (!(permitted.get(chain) ?? []).some((a) => a.toLowerCase() === from)) throw MM_UNAUTHORIZED;
+      return '0xsignature';
+    });
+    return wallet;
+  }
+
+  const count = (wallet: Wallet, method: string) => wallet.methods().filter((m) => m === method).length;
+
+  async function refusedAfterAdd(wallet: Wallet): Promise<void> {
+    announce({ uuid: 'mm', name: 'MetaMask', rdns: 'io.metamask', provider: wallet });
+    renderScreen({ blockchain: 'Polygon' });
+    expect(
+      await screen.findByText(
+        'MetaMask has not allowed DFX to use your account on Polygon. Connect MetaMask again and confirm your account, then sign the message.',
+      ),
+    ).toBeInTheDocument();
+  }
+
+  it('explains the refusal instead of the raw wallet text, asks nothing on its own, then signs in once after Connect again', async () => {
+    const wallet = metaMask13();
+    await refusedAfterAdd(wallet);
+
+    expect(screen.queryByText(/has not been authorized/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Try again')).not.toBeInTheDocument();
+    expect(wallet.methods()).toEqual([
+      'eth_requestAccounts',
+      'eth_chainId',
+      'wallet_switchEthereumChain',
+      'wallet_addEthereumChain',
+      'eth_chainId',
+      'personal_sign',
+    ]);
+    // the refused request opened nothing in the wallet, so no open signature request is noted
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    expect(metrics()).toEqual([expect.objectContaining({ outcome: 'unknown', phase: P.SIGNING, retry: 0 })]);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(count(wallet, 'wallet_requestPermissions')).toBe(1);
+    expect(count(wallet, 'personal_sign')).toBe(2);
+    // the wallet is on the added network already: it is neither added nor switched again
+    expect(count(wallet, 'wallet_addEthereumChain')).toBe(1);
+    expect(count(wallet, 'wallet_switchEthereumChain')).toBe(1);
+    expect(signed).toBe('0xsignature');
+    expect(mockLogin).toHaveBeenCalledTimes(2);
+    expect(mockLogin.mock.calls[1].slice(1, 3)).toEqual([ADDRESS, 'Polygon']);
+    expect(metrics().map((m) => [m.outcome, m.phase, m.retry])).toEqual([
+      ['unknown', P.SIGNING, 0],
+      ['success', P.SESSION, 1],
+    ]);
+  });
+
+  it('signs in with the account the visitor confirms in the wallet, and asks only that one to sign', async () => {
+    const wallet = metaMask13({ confirms: [OTHER] });
+    await refusedAfterAdd(wallet);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(mockLogin.mock.calls[1][1]).toBe(OTHER);
+    const signers = wallet.request.mock.calls
+      .filter(([args]) => args.method === 'personal_sign')
+      .map(([args]) => String(args.params[1]).toLowerCase());
+    expect(signers).toEqual([ADDRESS.toLowerCase(), OTHER.toLowerCase()]);
+  });
+
+  it('goes back without a signature when the visitor rejects the confirmation in the wallet', async () => {
+    const wallet = metaMask13({
+      confirms: () => {
+        throw { code: 4001, message: 'User rejected the request.' };
+      },
+    });
+    await refusedAfterAdd(wallet);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+
+    await waitFor(() => expect(mockOnCancel).toHaveBeenCalledTimes(1));
+    expect(count(wallet, 'personal_sign')).toBe(1);
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    expect(metrics().map((m) => [m.outcome, m.phase, m.retry])).toEqual([
+      ['unknown', P.SIGNING, 0],
+      [K.REJECTED, P.PERMISSION, 1],
+    ]);
+  });
+
+  it('explains it again when the wallet still refuses after the confirmation, and never retries on its own', async () => {
+    const wallet = metaMask13({ keepsRefusing: true });
+    await refusedAfterAdd(wallet);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+
+    await waitFor(() => expect(metrics()).toHaveLength(2));
+    expect(screen.getByText('Connect MetaMask again')).toBeInTheDocument();
+    expect(count(wallet, 'personal_sign')).toBe(2);
+    expect(count(wallet, 'wallet_requestPermissions')).toBe(1);
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    // Back and another wallet stay offered: the visitor is never held on the error
+    expect(screen.getByText('Back')).toBeInTheDocument();
+  });
+
+  it('stops the reconfirmed attempt when the network changes before the signature is answered', async () => {
+    const wallet = metaMask13();
+    await refusedAfterAdd(wallet);
+    const signature = deferred<string>();
+    wallet.answer('personal_sign', () => signature.promise);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+    await waitFor(() => expect(count(wallet, 'personal_sign')).toBe(2));
+    act(() => wallet.emit('chainChanged', '0x1'));
+    signature.resolve('0xlate');
+
+    expect(await screen.findByText('The network in MetaMask is not Polygon. Please try again.')).toBeInTheDocument();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+  });
+
+  it('asks again for the account the wallet shares with a wallet without wallet_requestPermissions', async () => {
+    const wallet = metaMask13();
+    wallet.answer('wallet_requestPermissions', () => {
+      throw { code: -32601, message: 'The method "wallet_requestPermissions" does not exist / is not available.' };
+    });
+    await refusedAfterAdd(wallet);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+
+    // such a wallet keeps refusing: the same explanation comes back, after exactly one more request of each kind
+    await waitFor(() => expect(metrics()).toHaveLength(2));
+    expect(count(wallet, 'eth_requestAccounts')).toBe(2);
+    expect(count(wallet, 'personal_sign')).toBe(2);
+    expect(screen.getByText('Connect MetaMask again')).toBeInTheDocument();
+  });
+
+  it('has its texts in every catalog with the same placeholders', () => {
+    for (const catalog of [de, fr, itLang]) {
+      const home = (catalog as Record<string, Record<string, string>>)['screens/home'];
+      for (const key of [UNAUTHORIZED_TEXT, 'Connect {{wallet}} again']) {
+        expect(home[key]).toBeTruthy();
+        expect(new Set(home[key].match(/{{\w+}}/g))).toEqual(new Set(key.match(/{{\w+}}/g)));
+      }
+    }
   });
 });

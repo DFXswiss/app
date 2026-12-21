@@ -258,6 +258,8 @@ describe('checkedFeatureFlags', () => {
       walletLoginResilience: true,
       walletLoginMetrics: false,
       walletNewEntry: true,
+      walletLoginCreate: false,
+      walletExpertMode: false,
       walletReferral: true,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -304,6 +306,8 @@ describe('checkedFeatureFlags', () => {
       walletLoginResilience: true,
       walletLoginMetrics: false,
       walletNewEntry: true,
+      walletLoginCreate: false,
+      walletExpertMode: false,
       walletReferral: true,
     });
     expect(flags).not.toBe(config);

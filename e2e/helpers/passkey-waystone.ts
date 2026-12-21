@@ -1,0 +1,434 @@
+import { createHash } from 'node:crypto';
+import type { Page, Route } from '@playwright/test';
+import {
+  bytesToHex,
+  decodeP2mrAddress,
+  hexToBytes,
+  p2mrAddress,
+  p2mrScriptPubKey,
+  serializeRawTx,
+  waystoneTripleOutput,
+  WAYSTONE_TRIPLE_FLAG,
+  WAYSTONE_TRIPLE_HASH_TYPE,
+  WAYSTONE_TRIPLE_KEY_TYPE,
+  type RawTx,
+} from '@dfx.swiss/waystone';
+import { BITCOIN_ONLY, fulfillJson, type WalletConfigFixture } from './passkey-wallet';
+
+// The Waystone network of Testnet in the visual gate (passkey-expert-mode.spec.ts).
+//
+// The app offers Waystone only on the DEV host itself (src/util/waystone-wallet.ts, waystoneEnvironmentAllowed: a DEV
+// or test build on dev-app.dfx.swiss), a strict rule this test keeps: the page is opened on https://dev-app.dfx.swiss,
+// and serveDevHost answers every request to that origin from the gate's own dev server (localhost:3001), so the page
+// runs the local test build under the DEV host name. Nothing reaches a deployed environment: the gate's proxy refuses
+// every host outside localhost (playwright.config.ts), the DEV origin never leaves the test, and the wallet-api routes
+// are answered here as everywhere in the gate.
+//
+// The Waystone routes of wallet-api (DFXswiss/wallet-api#224, #231) are answered from the address the device registers:
+// the device derives its triple identity (secp256k1 + P-521 + SHRINCS, DFXswiss/packages#392) from the desk's fixed
+// seed (WaystoneTripleWallet of @dfx.swiss/wallet), so the address is the same in every run, and these fixtures build
+// every answer from its 146-byte public key with @dfx.swiss/waystone, the package the wallet checks with. A prepared
+// payment is a real unsigned transaction of the device's own coins, so the package's check passes, it signs on the
+// device with all three keys (the SHRINCS signature in the page's WASM) and checks every witness; the submit answers
+// its txid. wallet-api's
+// payment confirmation (transactionPasskeyConfirmation) is off in this config, so the gate answers no confirmation
+// without a ceremony; the unit tests of passkey-waystone.tsx cover the gate.
+
+/** The DEV host, as the app and its wallet package name it. */
+export const DEV_ORIGIN = 'https://dev-app.dfx.swiss';
+/** The gate's dev server (playwright.config.ts, webServer). */
+const LOCAL_ORIGIN = 'http://localhost:3001';
+
+// How often a GET of a static asset of the dev server is tried again after its connection broke (ECONNRESET under the
+// load of the gate's runner, seen for a lazy chunk in /static/js/). Only these reads: they change nothing on the server.
+const STATIC_ASSET_RETRIES = 2;
+
+/** A read of a static asset the dev server builds (the bundle and its lazy chunks, media, the manifest). */
+function isStaticAssetGet(method: string, path: string): boolean {
+  return (
+    method === 'GET' && (path.startsWith('/static/') || /^\/[^/]+\.(?:js|css|json|ico|png|svg|webmanifest)$/.test(path))
+  );
+}
+
+/**
+ * Serves the page of the DEV host from the gate's own dev server: every request to DEV_ORIGIN is fetched from
+ * localhost:3001 with the same path and query and answered with that response. Only the dev server is reached: the app's
+ * API calls go to their own address, which the specs answer, never to this origin. A GET of a static asset is tried up
+ * to STATIC_ASSET_RETRIES more times when its connection broke; nothing else is tried again, and the timeouts are
+ * Playwright's own. No redirect is followed, and a redirect answer fails the request, so the page never leaves
+ * localhost through it. The dev server's live-reload socket on the DEV host is answered in the page and never connected.
+ */
+export async function serveDevHost(page: Page): Promise<void> {
+  await page.route(
+    (url) => url.origin === DEV_ORIGIN,
+    async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const headers = { ...request.headers() };
+      delete headers.host;
+      delete headers.origin;
+      delete headers.referer;
+      const response = await route.fetch({
+        url: `${LOCAL_ORIGIN}${url.pathname}${url.search}`,
+        headers,
+        maxRedirects: 0,
+        maxRetries: isStaticAssetGet(request.method(), url.pathname) ? STATIC_ASSET_RETRIES : 0,
+      });
+      // A redirect names its target in Location; a 304 of a cached asset names none and is answered as it is.
+      if (response.headers().location !== undefined) {
+        throw new Error(`the dev server redirected ${url.pathname}; the DEV host serves only the local dev server`);
+      }
+      await route.fulfill({ response });
+    },
+  );
+  await page.routeWebSocket(
+    (url) => url.host === new URL(DEV_ORIGIN).host,
+    () => undefined,
+  );
+}
+
+/** wallet-api's config for these tests: Bitcoin only, its Waystone switch on, the payment confirmation off. */
+export const WAYSTONE_CONFIG: WalletConfigFixture = { ...BITCOIN_ONLY, features: { waystoneRegtest: true } };
+
+// Fixed transaction IDs of the history (64 hexadecimal characters, as wallet-api's node answers them).
+const GRANT_TXID = '4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b';
+const RECEIVED_TXID = '0e3e2357e806b6cdb1f70b54c3a3a17b6714ee1f0e68bebb44a74b1efd512098';
+const PAYMENT_TXID = '9b0fc92260312ce44e74ef369f5c66bbb85848f2eddd5a7a1cde251e54ccfdd5';
+const QUEUED_TXID = '999e1c837c76a1b7fbb7e57baf87b309960f5ffefbf2a9b95dd890602272f644';
+
+/** The stable address of the device, as the fixtures computed it from its registration. */
+interface OwnOutput {
+  address: string;
+  scriptPubKey: string;
+  leafScript: string;
+  controlBlock: string;
+}
+
+/**
+ * The device's P2MR output of its triple key, from the 146 bytes it registers (x-only secp256k1 32, x-only P-521 66,
+ * SHRINCS 48, without the flag): the address, its scriptPubKey and the single leaf with its control block `c3`. Any
+ * other key (also the earlier single P-521 key) is refused, as wallet-api refuses it.
+ */
+function ownOutput(publicKey: string): OwnOutput {
+  const key = hexToBytes(publicKey);
+  if (key.length !== 146) throw new Error(`the device registered a key of ${key.length} bytes, not the triple key`);
+  const output = waystoneTripleOutput({
+    secp256k1: key.slice(0, 32),
+    secp521r1: key.slice(32, 98),
+    shrincs: key.slice(98, 146),
+  });
+  return {
+    address: output.address,
+    scriptPubKey: bytesToHex(output.scriptPubKey),
+    leafScript: bytesToHex(output.leaf.script),
+    controlBlock: bytesToHex(output.leaf.controlBlock),
+  };
+}
+
+/**
+ * The fee wallet-api#231 sets for a payment of the triple key with `inputs` inputs (live-keys.ts `tripleFeeSats(inputs,
+ * 2, LIVE_FEE_SATS)`): the exact virtual size of the signed payment with two P2MR outputs at 1 sat/vB, every witness
+ * exactly [signature 5973, leaf script 150, control block 1], at least the 1000 sats of the older key types. 1670 sats
+ * for one input.
+ */
+export function tripleFeeSats(inputs: number): number {
+  const compactSize = (value: number) => (value < 0xfd ? 1 : 3);
+  const outputs = 2;
+  const base = 4 + compactSize(inputs) + inputs * 41 + compactSize(outputs) + outputs * (8 + 1 + 34) + 4;
+  const witnessPerInput = compactSize(3) + compactSize(5973) + 5973 + compactSize(150) + 150 + compactSize(1) + 1;
+  const vsize = Math.ceil((base * 4 + 2 + inputs * witnessPerInput) / 4);
+  return Math.max(1000, vsize);
+}
+
+/** The txid of a transaction: double SHA-256 of its serialization without witnesses, in display order. */
+function txidOf(tx: RawTx): string {
+  const once = createHash('sha256').update(serializeRawTx(tx, false)).digest();
+  return Buffer.from(createHash('sha256').update(once).digest()).reverse().toString('hex');
+}
+
+export type WaystoneGrantFixture = 'confirmed' | 'pending' | 'failed' | 'retired';
+
+/** The earlier single-key stable address of an account from before the hard cut, the address of a retired grant. */
+const EARLIER_ADDRESS = p2mrAddress(hexToBytes('33'.repeat(32)), 'regtest');
+
+/** How the Waystone routes answer; the test may change it between two steps (the next answer follows it). */
+export interface WaystoneFixture {
+  // `shared` (default) or another mode of wallet-api's account answer.
+  mode: 'shared' | 'isolated';
+  // The welcome grant of the account: confirmed with two coins and a history (default), pending (a new wallet without
+  // coins), failed, or retired (paid to the account's earlier single-key address before the hard cut,
+  // DFXswiss/wallet-api#231: the triple address has no coins and nothing received).
+  grant: WaystoneGrantFixture;
+  // The node of wallet-api's account answer.
+  node: 'ok' | 'unavailable';
+  // How the account read answers: as above, a 500 (the server does not answer), or no answer at all.
+  account: 'ok' | 'error' | 'hold';
+  // How the registration answers: as wallet-api does, 409 WaystoneStableAddressLocked, 400 WaystoneKeyTypeRetired
+  // (wallet-api#231 refuses the key of the wallet), or no answer at all.
+  address: 'ok' | 'locked' | 'key-refused' | 'hold';
+  // How prepare answers: a payment of the own coins, or 422 WaystoneInsufficientFunds.
+  prepare: 'ok' | 'insufficient';
+  // How submit answers: queued with the txid of the signed payment, 409 WaystonePrepareStale (wallet-api#231: the
+  // prepare was not made from the account's current triple key), or no answer until `release` is called.
+  submit: 'ok' | 'stale' | 'hold';
+}
+
+export interface WaystoneRoutes {
+  fixture: WaystoneFixture;
+  /** The address the device registered, once it did. */
+  own: () => string | undefined;
+  /** Answers a held submit. */
+  release: () => void;
+}
+
+/**
+ * Answers wallet-api's Waystone routes (`/v1/wallet/waystone/regtest/live/*`) before the desk routes. Called after
+ * openDesk, so these routes take precedence over the desk's (Playwright tries the newest route first).
+ */
+export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneFixture> = {}): Promise<WaystoneRoutes> {
+  const fixture: WaystoneFixture = {
+    mode: 'shared',
+    grant: 'confirmed',
+    node: 'ok',
+    account: 'ok',
+    address: 'ok',
+    prepare: 'ok',
+    submit: 'ok',
+    ...patch,
+  };
+  let own: OwnOutput | undefined;
+  let prepared: { prepareId: string; txid: string } | undefined;
+  let releaseSubmit: () => void = () => undefined;
+  const submitHeld = new Promise<void>((resolve) => (releaseSubmit = resolve));
+  const never = new Promise<void>(() => undefined);
+
+  const grantOf = (address: string): Record<string, unknown> => {
+    if (fixture.grant === 'pending') {
+      return {
+        status: 'pending',
+        amountSats: 10000,
+        address,
+        txid: null,
+        height: null,
+        confirmations: 0,
+        reason: null,
+      };
+    }
+    if (fixture.grant === 'retired') {
+      return {
+        status: 'confirmed',
+        amountSats: 10000,
+        address: EARLIER_ADDRESS,
+        txid: GRANT_TXID,
+        height: 101,
+        confirmations: 6,
+        reason: null,
+        retired: true,
+      };
+    }
+    if (fixture.grant === 'failed') {
+      return {
+        status: 'failed',
+        amountSats: 10000,
+        address,
+        txid: null,
+        height: null,
+        confirmations: null,
+        reason: 'The operator reserve is empty.',
+      };
+    }
+    return {
+      status: 'confirmed',
+      amountSats: 10000,
+      address,
+      txid: GRANT_TXID,
+      height: 101,
+      confirmations: 6,
+      reason: null,
+    };
+  };
+
+  const coins = (): { txid: string; vout: number; amountSats: number; height: number; confirmations: number }[] =>
+    fixture.grant === 'confirmed'
+      ? [
+          { txid: GRANT_TXID, vout: 0, amountSats: 10000, height: 101, confirmations: 6 },
+          { txid: RECEIVED_TXID, vout: 1, amountSats: 3000, height: 105, confirmations: 2 },
+        ]
+      : [];
+
+  const account = (address: string): Record<string, unknown> => {
+    const confirmed = fixture.grant === 'confirmed';
+    const utxos = coins();
+    return {
+      address,
+      keyType: WAYSTONE_TRIPLE_KEY_TYPE,
+      balanceSats: utxos.reduce((sum, coin) => sum + coin.amountSats, 0),
+      utxos,
+      faucet: { remaining: 0, nextAt: null, requests: [] },
+      payments: confirmed
+        ? [
+            {
+              id: 'payment-1',
+              txid: PAYMENT_TXID,
+              status: 'confirmed',
+              blockHash: 'ab'.repeat(32),
+              height: 104,
+              reason: null,
+              createdAt: '2026-12-18T10:00:00.000Z',
+            },
+            {
+              id: 'payment-2',
+              txid: QUEUED_TXID,
+              status: 'queued',
+              blockHash: null,
+              height: null,
+              reason: null,
+              createdAt: '2026-12-18T11:00:00.000Z',
+            },
+          ]
+        : [],
+      node: { status: fixture.node, height: fixture.node === 'ok' ? 106 : null },
+      explorerUrl: 'https://waystone.info/',
+      mode: fixture.mode,
+      welcomeGrant: grantOf(address),
+      incoming: confirmed
+        ? [
+            { txid: RECEIVED_TXID, vout: 1, amountSats: 3000, height: 105, confirmations: 2, kind: 'received' },
+            { txid: GRANT_TXID, vout: 0, amountSats: 10000, height: 101, confirmations: 6, kind: 'welcomeGrant' },
+          ]
+        : [],
+    };
+  };
+
+  await page.route('**/v1/wallet/waystone/regtest/live/**', async (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+    const body = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
+
+    if (method === 'POST' && path.endsWith('/address')) {
+      if (fixture.address === 'hold') return never;
+      if (fixture.address === 'key-refused') {
+        return fulfillJson(
+          route,
+          { statusCode: 400, code: 'WaystoneKeyTypeRetired', message: 'WaystoneKeyTypeRetired' },
+          400,
+        );
+      }
+      if (fixture.address === 'locked') {
+        return fulfillJson(
+          route,
+          { statusCode: 409, code: 'WaystoneStableAddressLocked', message: 'WaystoneStableAddressLocked' },
+          409,
+        );
+      }
+      own = ownOutput(String(body.publicKey));
+      if (own.address !== body.address) throw new Error('the device registered another address than its key gives');
+      return fulfillJson(route, {
+        address: own.address,
+        scriptPubKey: own.scriptPubKey,
+        keyType: WAYSTONE_TRIPLE_KEY_TYPE,
+        welcomeGrant: grantOf(own.address),
+      });
+    }
+
+    if (method === 'GET' && path.endsWith('/account')) {
+      if (fixture.account === 'hold') return never;
+      if (fixture.account === 'error') {
+        return fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500);
+      }
+      // Before a registration wallet-api names no address (the device registers its stable one first).
+      if (!own) {
+        return fulfillJson(route, {
+          ...account(''),
+          address: null,
+          keyType: null,
+          balanceSats: 0,
+          utxos: [],
+          payments: [],
+          incoming: [],
+          welcomeGrant: null,
+        });
+      }
+      return fulfillJson(route, account(own.address));
+    }
+
+    if (method === 'POST' && path.endsWith('/prepare')) {
+      if (!own) throw new Error('prepare before the registration');
+      const amountSats = Number(body.amountSats);
+      // As wallet-api#231 prepares a payment of the triple key: the largest coins first, at most eight, until the amount
+      // and the fee of the inputs taken so far are covered; the fee is that of the chosen inputs, the change the rest.
+      const spent: ReturnType<typeof coins> = [];
+      let sum = 0;
+      for (const coin of [...coins()].sort((a, b) => b.amountSats - a.amountSats)) {
+        if ((spent.length > 0 && sum >= amountSats + tripleFeeSats(spent.length)) || spent.length === 8) break;
+        spent.push(coin);
+        sum += coin.amountSats;
+      }
+      const feeSats = tripleFeeSats(Math.max(spent.length, 1));
+      if (fixture.prepare === 'insufficient' || sum < amountSats + feeSats) {
+        return fulfillJson(
+          route,
+          { statusCode: 422, code: 'WaystoneInsufficientFunds', message: 'WaystoneInsufficientFunds' },
+          422,
+        );
+      }
+      const changeSats = sum - amountSats - feeSats;
+      const destination = p2mrScriptPubKey(decodeP2mrAddress(String(body.destination)).merkleRoot);
+      const tx: RawTx = {
+        version: 2,
+        inputs: spent.map((coin) => ({
+          txid: hexToBytes(coin.txid).reverse(),
+          vout: coin.vout,
+          scriptSig: new Uint8Array(0),
+          sequence: 0xfffffffd,
+          witness: [],
+        })),
+        outputs: [
+          { amount: BigInt(amountSats), script: destination },
+          ...(changeSats > 0 ? [{ amount: BigInt(changeSats), script: hexToBytes(own.scriptPubKey) }] : []),
+        ],
+        lockTime: 0,
+      };
+      prepared = { prepareId: 'waystone-prepare-1', txid: txidOf(tx) };
+      return fulfillJson(route, {
+        prepareId: prepared.prepareId,
+        unsignedTx: bytesToHex(serializeRawTx(tx, false)),
+        prevouts: spent.map((coin) => ({ amountSats: coin.amountSats, scriptPubKey: own?.scriptPubKey })),
+        inputs: spent.map((_, index) => ({
+          index,
+          leafScript: own?.leafScript,
+          controlBlock: own?.controlBlock,
+        })),
+        hashType: WAYSTONE_TRIPLE_HASH_TYPE,
+        keyVersion: WAYSTONE_TRIPLE_FLAG,
+        feeSats,
+        changeSats,
+        expiresAt: '2026-12-18T12:10:00.000Z',
+      });
+    }
+
+    if (method === 'POST' && path.endsWith('/submit')) {
+      if (!prepared) throw new Error('submit before prepare');
+      if (fixture.submit === 'stale') {
+        return fulfillJson(
+          route,
+          { statusCode: 409, code: 'WaystonePrepareStale', message: 'WaystonePrepareStale' },
+          409,
+        );
+      }
+      if (fixture.submit === 'hold') await submitHeld;
+      return fulfillJson(route, { paymentId: 'payment-3', txid: prepared.txid, status: 'queued' });
+    }
+
+    return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);
+  });
+
+  return { fixture, own: () => own?.address, release: () => releaseSubmit() };
+}
+
+/**
+ * A Waystone address of another wallet, the destination of the payments: a regtest P2MR address of a fixed merkle root.
+ * Only its address is used; nothing is ever signed for it.
+ */
+export const WAYSTONE_DESTINATION = p2mrAddress(hexToBytes('22'.repeat(32)), 'regtest');

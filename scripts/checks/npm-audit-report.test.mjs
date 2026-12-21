@@ -80,8 +80,8 @@ function lintStep(name) {
   const start = workflow.indexOf(`      - name: ${name}\n`);
   assert.ok(start >= 0, `pr.yml has the step "${name}"`);
   const lint = workflow.indexOf('\n  lint:\n');
-  const testJob = workflow.indexOf('\n  test:\n');
-  assert.ok(lint < start && start < testJob, 'the step belongs to the lint job, which every pull request runs');
+  const build = workflow.indexOf('\n  build:\n');
+  assert.ok(lint < start && start < build, 'the step belongs to the lint job, which every pull request runs');
   return workflow.slice(start, workflow.indexOf('\n      - name:', start + 1));
 }
 

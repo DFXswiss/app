@@ -10,6 +10,7 @@ src/__tests__/connect-wrapper.test.tsx
 src/__tests__/css-layer-order.test.ts
 src/__tests__/custody-assets.test.ts
 src/__tests__/feature-flags.test.ts
+src/__tests__/link-preview.test.ts
 src/__tests__/maplibre-url.test.ts
 src/__tests__/navigation-rule.test.ts
 src/__tests__/overlay-contract.test.ts
@@ -23,3 +24,5 @@ src/__tests__/security-headers.test.ts
 src/__tests__/security-txt.test.ts
 src/__tests__/wallet-html.test.ts
 src/__tests__/wallet-no-main-app-links.test.ts
+src/__tests__/waystone-hard-cut.test.ts
+src/__tests__/waystone-package-pins.test.ts

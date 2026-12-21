@@ -28,6 +28,7 @@ export const SUITE_NAMES = {
   'codeql.yml': 'CodeQL Advanced',
   'pr-review-bot.yml': 'PR Review Bot',
   'handbook-check.yaml': 'Handbook Build Check',
+  'pr.yml': 'PR CI full',
 };
 export const KIND_NAMES = {
   'release-review': 'release review',
@@ -46,7 +47,14 @@ const runUrl = (id) => `https://github.com/${REPO}/actions/runs/${id}`;
 const SAFE_TEXT = /^[A-Za-z0-9 .,:;()/=_-]*$/;
 const CREATED = '2026-12-12T10:00:00Z';
 const EDITED = '2026-12-12T10:05:00Z';
-export const HEAVY = ['full-stack-e2e.yml', 'visual.yml', 'codeql.yml', 'pr-review-bot.yml', 'handbook-check.yaml'];
+export const HEAVY = [
+  'full-stack-e2e.yml',
+  'visual.yml',
+  'codeql.yml',
+  'pr-review-bot.yml',
+  'handbook-check.yaml',
+  'pr.yml',
+];
 const LIST = `repos/${REPO}/pulls?state=open&base=main&per_page=100`;
 
 // The stub: `gh api [-X POST] [-f k=v ...] [--paginate] <path>`. Every request goes to $GH_LOG; a GET answers the file
@@ -111,7 +119,7 @@ export const stackTitle = ({ branch = 'staging', app = '-', walletApi = '-', fro
 export const stackJob = ({ branch = 'staging', app = HEAD, api = 'a'.repeat(40) } = {}) =>
   `Full-stack E2E (branch ${branch}, app ${app}, api ${api}, wallet-api ${'b'.repeat(40)}, front-api ${'e'.repeat(40)})`;
 export const botTitle = (number = PR, base = 'main') => `PR Review Bot #${number} into ${base}`;
-const TITLES = { 'full-stack-e2e.yml': stackTitle(), 'pr-review-bot.yml': botTitle() };
+const TITLES = { 'full-stack-e2e.yml': stackTitle(), 'pr-review-bot.yml': botTitle(), 'pr.yml': 'PR CI full' };
 
 // A world in which the gate passes; each case changes one part.
 export function passingWorld() {
@@ -127,6 +135,7 @@ export function passingWorld() {
       102: [job('Analyze (actions)'), job('Analyze (javascript-typescript)')],
       103: [job('review')],
       104: [job('Build handbook image + container smoke')],
+      105: [job('Lint and Markdown format'), job('Build and test')],
     },
     comments: [
       comment('alice', `The release review of ${HEAD} found no defect.\n${record('release-review')}`),
@@ -289,8 +298,11 @@ const RECORDED_TEXT = 'recorded as passed';
 const NOT_RECORDED_TEXT = 'not recorded yet';
 const startText = (file) =>
   `not started - start by hand: gh workflow run ${file} --ref staging${
-    { 'full-stack-e2e.yml': ' -f branch=staging', 'pr-review-bot.yml': ` -f pr_number=${PR} -f base_ref=main` }[file] ??
-    ''
+    {
+      'full-stack-e2e.yml': ' -f branch=staging',
+      'pr-review-bot.yml': ` -f pr_number=${PR} -f base_ref=main`,
+      'pr.yml': ` -f head=${HEAD}`,
+    }[file] ?? ''
   }`;
 // The statuses a run of the passing world sets, as the combined status of the commit lists them afterwards.
 const passingStatuses = () => [

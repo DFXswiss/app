@@ -33,6 +33,7 @@ import PasskeyPassword, {
   passkeyPasswordRateLimited,
 } from './passkey-password';
 import PasskeyTxDetail from './passkey-tx-detail';
+import { PasskeyMainnetOnly } from './passkey-network-receive';
 import { usePasskeyLiveUpdates } from './passkey-live';
 import type { ReceiveFamily, SendPayment } from './passkey-transfer';
 import {
@@ -112,7 +113,7 @@ import { walletTxPath } from './passkey-bitcoin';
 type EmailEntry = 'email-login' | 'email-create';
 type SheetView =
   'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock' | EmailEntry;
-type WelcomeOrigin = 'choice' | 'unknown' | 'error';
+type WelcomeOrigin = 'idle' | 'choice' | 'unknown' | 'error';
 type CeremonyEntry = 'login' | 'authenticate' | 'register' | EmailEntry;
 
 function isEmailEntry(value: string): value is EmailEntry {
@@ -1219,13 +1220,21 @@ export default function ConnectPasskey(
         onUnknown={() => navigate(WALLET_ROOT, { replace: true })}
       />
     );
+    // Switch walletExpertMode: a transaction of Mainnet never shows on Testnet (passkey-network-receive.tsx).
     return (
       <StyledVerticalStack gap={2} center full>
-        {payment || paymentTxid === txid ? (
-          bitcoinPage
-        ) : (
-          <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />
-        )}
+        <PasskeyMainnetOnly
+          token={open.token}
+          network={open.bitcoinNetwork}
+          read={() => createWalletClient().walletSettings(open)}
+          onLeave={() => navigate(WALLET_ROOT, { replace: true })}
+        >
+          {payment || paymentTxid === txid ? (
+            bitcoinPage
+          ) : (
+            <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />
+          )}
+        </PasskeyMainnetOnly>
       </StyledVerticalStack>
     );
   }
@@ -1543,6 +1552,13 @@ export default function ConnectPasskey(
     );
   }
 
+  // Switch walletLoginCreate: the login card also offers a new wallet, so a visitor without a passkey never has to start
+  // with a passkey prompt that cannot succeed (#2225). The card is the same for every account type (PRF, password and
+  // e-mail): it reads nothing on the device. Only a lock of this tab for inactivity or by another tab, or a sign-out,
+  // keeps the single Unlock or Log in, because that tab's wallet waits for its own factor; a lock without a reason (the
+  // back/forward cache, a DFX logout) shows the button. Log in opens the passkey prompt at once in every case.
+  const offerNewWallet = FeatureFlags.walletLoginCreate && lockReason === undefined;
+
   return (
     <PasskeyFlowFrame
       variant="start"
@@ -1555,6 +1571,13 @@ export default function ConnectPasskey(
             label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
             onClick={() => startLogin()}
           />
+          {offerNewWallet ? (
+            <PasskeyFlowButton
+              tone="secondary"
+              label={translate('screens/home', PASSKEY_CREATE)}
+              onClick={() => openWelcome('idle')}
+            />
+          ) : null}
           {/* wallet-api feature emailPasswordLogin (with the app's passwordWallet), read from its config: the wallet of an e-mail address and a password, no passkey.
               Off, nothing of it shows and no request goes to wallet-api's e-mail routes. */}
           {emailOffered ? (

@@ -126,6 +126,21 @@ function announced(detail: AnnounceDetail | undefined): InjectedWallet | undefin
   };
 }
 
+/**
+ * Whether a legacy provider is a second way into a wallet that announced itself. The same object is always the same
+ * wallet (MetaMask announces `window.ethereum` itself). Another object is the same wallet when its flags name the same
+ * vendor family as the announcement's rdns: Rabby announces one provider and puts another object with its flags on
+ * `window.ethereum` (#2225, test 1). `isMetaMask` alone proves nothing, because other wallets set it to look like
+ * MetaMask, and a wallet of no known family is never merged: two different wallets always stay two entries.
+ */
+function isAnnouncedWallet(provider: Eip1193Provider, announcedWallets: InjectedWallet[]): boolean {
+  if (announcedWallets.some((w) => w.provider === provider)) return true;
+
+  const family = walletFamily(undefined, provider);
+  if (family === WalletFamily.OTHER || family === WalletFamily.METAMASK) return false;
+  return announcedWallets.some((w) => w.family === family);
+}
+
 function legacyProviders(win: Window): Eip1193Provider[] {
   const ethereum = (win as unknown as { ethereum?: unknown }).ethereum;
   if (!isProvider(ethereum)) return [];
@@ -164,7 +179,7 @@ export function discoverInjectedWallets({
 
     const all = (): InjectedWallet[] => {
       const legacy = legacyProviders(win)
-        .filter((provider) => !found.some((w) => w.provider === provider))
+        .filter((provider) => !isAnnouncedWallet(provider, found))
         .map((provider, i): InjectedWallet => {
           const family = walletFamily(undefined, provider);
           return { key: `legacy-${i}`, name: familyName(family), family, source: WalletSource.LEGACY, provider };

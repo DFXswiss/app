@@ -25,21 +25,16 @@ jest.mock('../components/home/wallet/passkey-business', () => ({
   saveFile: (...args: unknown[]) => mockSaveFile(...args),
 }));
 
-// The Waystone experiment: whether this app version can offer it (the adapter; tested in waystone-experiment.test.ts)
-// and wallet-api's config, read by the one reader of wallet-api's switches.
-const mockWaystoneAvailable = jest.fn();
-jest.mock('../util/waystone-experiment', () => ({
-  WAYSTONE_FEATURE: 'waystoneRegtest',
-  waystoneAvailable: () => mockWaystoneAvailable(),
-}));
+// wallet-api's config, read by the one reader of wallet-api's switches.
 const mockWalletConfig = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
   ...jest.requireActual('../components/home/wallet/wallet-client'),
   createWalletClient: () => ({ walletConfig: () => mockWalletConfig() }),
 }));
 
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { EXPORT_SCOPE_HINT } from '../components/home/wallet/passkey-business-history';
+import type { ModeState } from '../components/home/wallet/passkey-network-mode';
 import { resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
 import { FeatureFlags } from '../config/feature-flags';
@@ -53,7 +48,6 @@ beforeEach(() => {
   FeatureFlags.walletSeedImport = true;
   FeatureFlags.hardwareWallets = true;
   mockNavigate.mockClear();
-  mockWaystoneAvailable.mockReturnValue(false);
   mockWalletConfig.mockReset();
   resetWalletFeatures();
 });
@@ -177,9 +171,11 @@ describe('PasskeySettingsSheet', () => {
       renderSheet();
       fireEvent.click(screen.getByRole('button', { name: 'Export' }));
       const group = document.getElementById('passkey-settings-export') as HTMLElement;
-      expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual([
-        'Export recovery phrase',
-      ]);
+      expect(
+        within(group)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      ).toEqual(['Export recovery phrase']);
       expect(screen.queryByText('Open your wallet outside DFX')).not.toBeInTheDocument();
       expect(screen.queryByText(EXPORT_SCOPE_HINT)).not.toBeInTheDocument();
     });
@@ -465,80 +461,19 @@ describe('PasskeySettingsSheet', () => {
     });
   });
 
-  // wallet-api's switch waystoneRegtest (no switch of this app): the entry shows only while this app version can offer
-  // the experiment and wallet-api's config names the switch as on.
-  describe('Waystone experiment (wallet-api switch waystoneRegtest)', () => {
-    const ENTRY = /Waystone experiment \(regtest\)/;
-
-    it('opens the experiment from its own group while the switch is on', async () => {
-      mockWaystoneAvailable.mockReturnValue(true);
+  // Waystone is a network of the main wallet (passkey-waystone.tsx), no page of its own (owner decision of 2026-12-18):
+  // the settings have no Experiments group, no Waystone entry and no way to /wallet/waystone or an offline demo.
+  describe('no Waystone entry', () => {
+    it('shows no Experiments group and reads no config for it, also while the switch waystoneRegtest is on', async () => {
       mockWalletConfig.mockResolvedValue({ families: {}, features: { waystoneRegtest: true } });
       renderSheet();
 
-      const entry = await screen.findByRole('button', { name: ENTRY });
-      expect(entry).toHaveTextContent('P2MR test with a disposable key, no real coins');
-      expect(screen.getByRole('heading', { level: 3, name: 'Experiments' })).toBeInTheDocument();
-      // Below Security, above Export.
-      const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
-      expect(headings.indexOf('Experiments')).toBe(headings.indexOf('Security') + 1);
-      expect(headings.indexOf('Export')).toBe(headings.indexOf('Experiments') + 1);
-
-      fireEvent.click(entry);
-      expect(mockNavigate).toHaveBeenCalledWith('/wallet/waystone');
-      expect(mockWalletConfig).toHaveBeenCalledTimes(1);
-    });
-
-    it.each([
-      ['an e-mail account', { emailAccount: true }],
-      ['a password account', { onPassword: jest.fn() }],
-    ])('shows the entry alike for %s, which needs no key for it', async (_case, overrides) => {
-      mockWaystoneAvailable.mockReturnValue(true);
-      mockWalletConfig.mockResolvedValue({ features: { waystoneRegtest: true } });
-      renderSheet(overrides);
-
-      expect(await screen.findByRole('button', { name: ENTRY })).toBeEnabled();
-    });
-
-    it('keeps the entry disabled while the sheet is busy', async () => {
-      mockWaystoneAvailable.mockReturnValue(true);
-      mockWalletConfig.mockResolvedValue({ features: { waystoneRegtest: true } });
-      renderSheet({ busy: true });
-
-      expect(await screen.findByRole('button', { name: ENTRY })).toBeDisabled();
-    });
-
-    it.each([
-      ['off', { features: { waystoneRegtest: false } }],
-      ['absent', { families: {}, features: { liveUpdates: true } }],
-      ['absent from an older wallet-api without features', { families: {} }],
-    ])('shows no entry while the switch is %s', async (_case, config) => {
-      mockWaystoneAvailable.mockReturnValue(true);
-      mockWalletConfig.mockResolvedValue(config);
-      renderSheet();
-
       await act(async () => undefined);
-      expect(mockWalletConfig).toHaveBeenCalledTimes(1);
-      expect(screen.queryByRole('button', { name: ENTRY })).not.toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Experiments' })).not.toBeInTheDocument();
-    });
-
-    it('shows no entry while the config cannot be loaded', async () => {
-      mockWaystoneAvailable.mockReturnValue(true);
-      mockWalletConfig.mockRejectedValue(new Error('offline'));
-      const { view } = renderSheet();
-
-      await act(async () => undefined);
-      expect(screen.queryByRole('button', { name: ENTRY })).not.toBeInTheDocument();
-      view.unmount();
-    });
-
-    it('neither shows the entry nor reads the config where this app version cannot offer the experiment', async () => {
-      mockWalletConfig.mockResolvedValue({ features: { waystoneRegtest: true } });
-      renderSheet();
-
-      await act(async () => undefined);
-      expect(screen.queryByRole('button', { name: ENTRY })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Waystone/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/offline demo/i)).not.toBeInTheDocument();
       expect(mockWalletConfig).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalledWith('/wallet/waystone');
     });
   });
 
@@ -607,5 +542,122 @@ describe('PasskeySettingsSheet', () => {
       expect(screen.queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
     });
+  });
+});
+
+// Switch walletExpertMode: Expert mode in the Display group, with the choice of Mainnet or Testnet while it is on.
+describe('PasskeySettingsSheet with Expert mode', () => {
+  const ready = (expertMode: boolean, networkMode: 'mainnet' | 'testnet' = 'mainnet', patch = {}) => ({
+    token: 't',
+    status: 'ready' as const,
+    settings: { expertMode, networkMode },
+    ...patch,
+  });
+
+  function renderExpert(state: ModeState | undefined, busy = false) {
+    const expert = { state, onExpertMode: jest.fn(), onNetworkMode: jest.fn(), onRetry: jest.fn() };
+    renderSheet({ expert, busy });
+    return expert;
+  }
+
+  function group(name: string): HTMLElement {
+    return screen.getByRole('group', { name });
+  }
+
+  it('shows no Expert mode without the switch (no expert settings)', () => {
+    renderSheet();
+    expect(screen.queryByTestId('passkey-settings-expert')).toBeNull();
+    expect(screen.queryByText('Expert mode')).toBeNull();
+  });
+
+  it('is off by default: Off pressed and no network choice; On asks to switch it on', () => {
+    const expert = renderExpert(ready(false));
+    const buttons = within(group('Expert mode')).getAllByRole('button');
+    expect(buttons.map((button) => button.textContent)).toEqual(['Off', 'On']);
+    expect(within(group('Expert mode')).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    fireEvent.click(within(group('Expert mode')).getByRole('button', { name: 'Off' }));
+    expect(expert.onExpertMode).not.toHaveBeenCalled();
+    fireEvent.click(within(group('Expert mode')).getByRole('button', { name: 'On' }));
+    expect(expert.onExpertMode).toHaveBeenCalledWith(true);
+  });
+
+  it('offers Mainnet and Testnet while it is on, and switches it off again', () => {
+    const expert = renderExpert(ready(true, 'testnet'));
+    const network = group('Network');
+    expect(
+      within(network)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Mainnet', 'Testnet']);
+    expect(within(network).getByRole('button', { name: 'Testnet' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(network).getByRole('button', { name: 'Testnet' }));
+    expect(expert.onNetworkMode).not.toHaveBeenCalled();
+    fireEvent.click(within(network).getByRole('button', { name: 'Mainnet' }));
+    expect(expert.onNetworkMode).toHaveBeenCalledWith('mainnet');
+    fireEvent.click(within(group('Expert mode')).getByRole('button', { name: 'On' }));
+    expect(expert.onExpertMode).not.toHaveBeenCalled();
+    fireEvent.click(within(group('Expert mode')).getByRole('button', { name: 'Off' }));
+    expect(expert.onExpertMode).toHaveBeenCalledWith(false);
+  });
+
+  it('waits while a choice is saved or the wallet is busy, and says when a save failed', () => {
+    const view = renderExpert(ready(true, 'mainnet', { saving: 'networkMode' }));
+    for (const button of [
+      ...within(group('Expert mode')).getAllByRole('button'),
+      ...within(group('Network')).getAllByRole('button'),
+    ]) {
+      expect(button).toBeDisabled();
+    }
+    expect(view.onExpertMode).not.toHaveBeenCalled();
+    cleanup();
+    renderExpert(ready(true, 'mainnet', { error: 'Your choice could not be saved. Please try again.' }), true);
+    expect(within(group('Expert mode')).getByRole('button', { name: 'On' })).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Your choice could not be saved. Please try again.');
+  });
+
+  it.each([undefined, { token: 't', status: 'loading' as const }])(
+    'shows the loading line and no choice as made while the mode is read (%j)',
+    (state) => {
+      renderExpert(state);
+      expect(screen.getByRole('status')).toHaveTextContent('Loading your network setting …');
+      for (const button of within(group('Expert mode')).getAllByRole('button')) {
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute('aria-pressed', 'false');
+      }
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    },
+  );
+
+  it('shows Expert mode disabled with the reason where wallet-api cannot store it', () => {
+    renderExpert({ token: 't', status: 'unavailable' });
+    expect(screen.getByTestId('passkey-settings-expert-unavailable')).toHaveTextContent(
+      'Expert mode cannot be saved for this wallet yet, so it stays off.',
+    );
+    for (const button of within(group('Expert mode')).getAllByRole('button')) expect(button).toBeDisabled();
+    // It is off: Off shows as the choice, described by the reason.
+    expect(within(group('Expert mode')).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group('Expert mode')).getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'false');
+    expect(group('Expert mode')).toHaveAccessibleDescription(
+      'Expert mode cannot be saved for this wallet yet, so it stays off.',
+    );
+  });
+
+  it('offers Try again after a failed read', () => {
+    const expert = renderExpert({ token: 't', status: 'failed' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Your network setting could not be loaded.');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(expert.onRetry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PasskeySettingsSheet of an e-mail account', () => {
+  it('names the e-mail and password and offers no passkey entries', () => {
+    renderSheet({ emailAccount: true });
+    expect(screen.getByText('E-mail and password')).toBeInTheDocument();
+    expect(screen.getByText('Locks the wallet. Your e-mail address and password open it again.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check passkey status' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use another passkey' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Danger zone' })).toBeNull();
   });
 });
