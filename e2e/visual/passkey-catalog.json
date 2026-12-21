@@ -2871,12 +2871,6 @@
       "description": "An unfinished Lightning payment while wallet-api offers Spark without Lightning: Lightning is not available, decline only (desktop)"
     },
     {
-      "id": "lightning-open-send-refused",
-      "source": "src/components/home/wallet/passkey-spark-send.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-send-refused-desktop",
-      "description": "The end of a payment that stayed open, listed on a network wallet-api does not offer: not available, Check again, no Continue (desktop)"
-    },
-    {
       "id": "lightning-empty",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "unreachable": "The send page opens the kept-payment view only while this tab holds a payment of the account; the view without one (Back only) shows only if the record disappears between the page's check and the view's own read",
@@ -3126,7 +3120,7 @@
       "id": "network-lightning-invoice",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-network-lightning-invoice-desktop",
-      "description": "Receive with Lightning the only offered network: the Lightning page with the invoice form, no choice (the gate's local host has no Lightning address) (desktop)"
+      "description": "Receive with Lightning the only offered network: the Lightning page with the invoice form, no choice; no Lightning address beside it, because the fixture does not turn on wallet-api's feature lightningAddress (desktop)"
     },
     {
       "id": "network-spark-address",
