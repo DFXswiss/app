@@ -1,4 +1,5 @@
 import { CHF, ETH, USDC, quoteFixture, type TradeMode } from './helpers/handbook-api-fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 import { expect, Locator, Page, Route, test } from './visual/fixtures';
 
 /**
@@ -8,7 +9,9 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * submission, the hint when the step is not available, the criterion of an active entity and of an excluded person,
  * the quote hint TaxResidenceRequired with "Declare tax residence" on buy, sell and swap, the staff review tab
  * Steuerlicher Wohnsitz of an individual (with a row declared "no TIN received") and of a passive entity, and a row of a country
- * whose TIN is optional, declared as not received. The spec answers the API itself and only brings each screen
+ * whose TIN is optional, declared as not received; then the error hint of a submission the API refuses without findings,
+ * the error hint of a form info that cannot be loaded, the messages of the fields, the optional TIN before its tick, and
+ * the row TaxResidence of the pending reviews of the compliance overview. The spec answers the API itself and only brings each screen
  * into its state; what a submission does is the real test's job in e2e-stack/.
  */
 
@@ -78,11 +81,17 @@ const FINDINGS = [
   'birthday is required',
 ];
 
+// the answers of the API to a submission that fails without findings, and to a form info it cannot give (other than
+// the 404 of a step that is not available), as the API sends them
+const SUBMIT_CONFLICT = { statusCode: 409, message: 'Step is not in progress', error: 'Conflict' };
+const LOAD_FAILURE = { statusCode: 500, message: 'Internal server error' };
+
 interface Options {
   accountType?: string;
   birthdayRequired?: boolean;
   formStatus?: number;
   findings?: string[];
+  submitError?: { statusCode: number; message: string; error?: string };
 }
 
 async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
@@ -147,6 +156,10 @@ async function installSyntheticApi(page: Page, options: Options = {}): Promise<v
         await fulfillJson(route, { statusCode: 404, message: 'Not Found' }, 404);
         return;
       }
+      if (options.formStatus === 500) {
+        await fulfillJson(route, LOAD_FAILURE, 500);
+        return;
+      }
       await fulfillJson(route, {
         accountType: options.accountType ?? 'Personal',
         birthdayRequired: options.birthdayRequired ?? false,
@@ -154,6 +167,10 @@ async function installSyntheticApi(page: Page, options: Options = {}): Promise<v
       return;
     }
     if (method === 'PUT' && path === STEP_URL_PATH) {
+      if (options.submitError) {
+        await fulfillJson(route, options.submitError, options.submitError.statusCode);
+        return;
+      }
       await fulfillJson(route, { statusCode: 400, message: options.findings ?? FINDINGS, error: 'Bad Request' }, 400);
       return;
     }
@@ -339,6 +356,81 @@ test.describe('KYC step TaxResidence', () => {
     await expect(inputAfter(page, 'Tax identification number (TIN)')).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
     await expect(page).toHaveScreenshot('kyc-tax-residence-13-optional-no-tin.png', { fullPage: true });
+  });
+
+  test('submission that fails without findings', async ({ page }) => {
+    await openStep(page, { submitError: SUBMIT_CONFLICT });
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Switzerland');
+    await page.getByText(/^I confirm that the information in this self-certification/).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    // an answer without findings is no list to correct: the form shows the shared error hint with the API's message
+    await expect(page.getByText('Step is not in progress', { exact: true })).toBeVisible();
+    await expect(page.getByText('Please correct the following:')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-14-submit-error.png', { fullPage: true });
+  });
+
+  test('form info that cannot be loaded', async ({ page }) => {
+    await openStep(page, { formStatus: 500 });
+
+    await expect(page.getByText('Internal server error', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('This step is currently not available. Please try again later.')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back' }).last()).toBeVisible();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-15-load-error.png', { fullPage: true });
+  });
+
+  test('messages of the fields', async ({ page }) => {
+    await openStep(page, { birthdayRequired: true }, 1200);
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    // a country that requires the TIN, its field touched and left empty
+    await chooseCountry(page, 0, 'Germany');
+    await inputAfter(page, 'Tax identification number (TIN)').focus();
+    await inputAfter(page, 'Tax identification number (TIN)').blur();
+    // a country whose TIN is optional, with neither a TIN nor the tick
+    await page.getByRole('button', { name: 'Add another country of tax residence' }).click();
+    await chooseCountry(page, 1, 'Example country (TIN optional)');
+    await inputAfter(page, 'Tax identification number (TIN)', 1).focus();
+    await inputAfter(page, 'Tax identification number (TIN)', 1).blur();
+    // a date of birth that is not YYYY-MM-DD
+    await inputAfter(page, 'Birthday').fill('31.01.1980');
+    await inputAfter(page, 'Birthday').blur();
+
+    await expect(page.getByText('Enter the TIN or confirm that you have not received one.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Next' }).scrollIntoViewIfNeeded();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-16-field-messages.png', { fullPage: true });
+  });
+
+  test('optional TIN before the tick', async ({ page }) => {
+    await openStep(page);
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Example country (TIN optional)');
+
+    await expect(inputAfter(page, 'Tax identification number (TIN)')).toBeEnabled();
+    await expect(inputAfter(page, 'Tax identification number (TIN)')).toHaveAttribute('placeholder', '9 digits');
+    await expect(page.getByText('Format: 9 digits', { exact: true })).toBeVisible();
+    await expect(page.getByText('I have not received a TIN from this country', { exact: true })).toBeVisible();
+    await expect(page.getByText('A declaration without a TIN is reviewed by DFX.')).toBeVisible();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-17-optional-before-tick.png', { fullPage: true });
+  });
+
+  test('pending reviews of the compliance overview', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    const unexpectedRequests = await installPendingReviewsApi(page);
+    await page.goto(`/compliance?session=${staffJwt()}`);
+
+    // the row of TaxResidence shows only because the API's summary names the step
+    await page.getByText(/^Pending Reviews \(\d+\)$/).click();
+    await expect(page.getByRole('cell', { name: 'TaxResidence', exact: true })).toBeVisible({ timeout: 20000 });
+    await page.getByRole('cell', { name: 'TaxResidence', exact: true }).click();
+    await expect(page.getByRole('cell', { name: String(PENDING_TAX_RESIDENCE_ITEMS[1].userDataId) })).toBeVisible();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-18-pending-reviews.png', { fullPage: true });
+    expect(unexpectedRequests).toEqual([]);
   });
 });
 
@@ -564,4 +656,89 @@ async function installComplianceApi(page: Page, result: object, accountType: str
 
     await fulfillJson(route, { error: `Unexpected ${request.method()} ${path}` }, 501);
   });
+}
+
+// --- PENDING REVIEWS --- //
+
+// the summary of the compliance overview as the API sends it: the step TaxResidence is named, so its row shows
+const PENDING_REVIEWS = [
+  { type: 'BankData', name: 'BankData', manualReview: 1, internalReview: 0 },
+  { type: 'KycStep', name: 'Ident', manualReview: 3, internalReview: 1 },
+  { type: 'KycStep', name: 'TaxResidence', manualReview: 2, internalReview: 1 },
+];
+
+// the items of the row TaxResidence in manual review; synthetic customers
+const PENDING_TAX_RESIDENCE_ITEMS = [
+  {
+    id: 900011,
+    userDataId: 322190,
+    userName: 'Test Customer',
+    accountType: 'Personal',
+    kycLevel: 30,
+    date: '2026-12-14T09:30:00.000Z',
+  },
+  {
+    id: 900012,
+    userDataId: 322191,
+    userName: 'Example AG',
+    accountType: 'Organization',
+    kycLevel: 30,
+    date: '2026-12-15T14:05:00.000Z',
+  },
+];
+
+// The compliance overview of a staff session. Every request is answered here; one the spec does not know is collected
+// and fails the test.
+async function installPendingReviewsApi(page: Page): Promise<string[]> {
+  const unexpectedRequests: string[] = [];
+
+  await page.route('**/v1/**', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+
+    if (method === 'GET' && path === '/v1/support/pending-reviews') return fulfillJson(route, PENDING_REVIEWS);
+    if (method === 'GET' && path === '/v1/support/pending-reviews/items') {
+      const query = Object.fromEntries(url.searchParams);
+      if (query.type === 'KycStep' && query.status === 'ManualReview' && query.name === 'TaxResidence') {
+        return fulfillJson(route, PENDING_TAX_RESIDENCE_ITEMS);
+      }
+    }
+    if (method === 'GET' && ['/v1/support/pending-transactions', '/v1/support/call-queues'].includes(path)) {
+      return fulfillJson(route, []);
+    }
+    if (
+      method === 'GET' &&
+      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(path)
+    ) {
+      return fulfillJson(route, []);
+    }
+    if (method === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+    if (method === 'POST' && path === '/v1/log/clientError') return fulfillJson(route, {});
+
+    unexpectedRequests.push(`${method} ${path}${url.search}`);
+    await fulfillJson(route, { error: `Unexpected ${method} ${path}` }, 501);
+  });
+
+  await page.route('**/v2/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+
+    if (request.method() === 'GET' && path === '/v2/user') {
+      return fulfillJson(route, {
+        id: 1,
+        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+        addresses: [],
+        kyc: { level: 50, status: 'Completed' },
+        language: { id: 2, name: 'English', symbol: 'EN' },
+      });
+    }
+
+    unexpectedRequests.push(`${request.method()} ${path}`);
+    await fulfillJson(route, { error: `Unexpected ${request.method()} ${path}` }, 501);
+  });
+
+  return unexpectedRequests;
 }
