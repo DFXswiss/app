@@ -114,14 +114,6 @@ describe('walletTradeFits', () => {
     // The frame of the sign-in states follows the same predicate.
     expect(walletTradeFrame('buy', { content: <p>x</p> }) !== undefined).toBe(fits);
   });
-
-  it('shows the app buy form with walletTradePages off and walletBuyFlow on', async () => {
-    FeatureFlags.walletTradePages = false;
-    FeatureFlags.walletBuyFlow = true;
-    render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={jest.fn()} onBusy={jest.fn()} />);
-    expect(await screen.findByTestId('buy-screen')).toBeInTheDocument();
-    expect(mockFlowProps).not.toHaveBeenCalled();
-  });
 });
 
 describe('WalletTrade', () => {
@@ -145,6 +137,20 @@ describe('WalletTrade', () => {
     expect(mockBuyProps).toHaveBeenLastCalledWith({ wallet: { blockchain: 'BitcoinRegtest', onDone, onBusy } });
     expect(mockSellProps).not.toHaveBeenCalled();
     expect(mockFlowProps).not.toHaveBeenCalled();
+  });
+
+  // After the spinner case: React.lazy keeps the module it loaded, so a buy rendered before would show no spinner there.
+  it('shows the app buy form with walletTradePages off and walletBuyFlow on', async () => {
+    const pages = FeatureFlags.walletTradePages;
+    FeatureFlags.walletTradePages = false;
+    FeatureFlags.walletBuyFlow = true;
+    try {
+      render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={jest.fn()} onBusy={jest.fn()} />);
+      expect(await screen.findByTestId('buy-screen')).toBeInTheDocument();
+      expect(mockFlowProps).not.toHaveBeenCalled();
+    } finally {
+      FeatureFlags.walletTradePages = pages;
+    }
   });
 
   it("shows the wallet's own two-step bank purchase on the chain it is given (switch walletBuyFlow on)", async () => {

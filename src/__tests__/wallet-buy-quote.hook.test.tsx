@@ -301,6 +301,31 @@ describe('useWalletBuyQuote', () => {
     await settle();
   });
 
+  // The currencies of an older retry that come after a newer one started are not taken; the newer one's are.
+  it('takes the currencies of the newer retry, not those of an older one that come later', async () => {
+    mockBuyCurrencies = undefined;
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await act(async () => {
+      jest.advanceTimersByTime(CATALOG_TIMEOUT_MS);
+    });
+    expect(result.current.catalog).toBe('failed');
+
+    const older = deferred<unknown[]>();
+    const newer = deferred<unknown[]>();
+    mockGetCurrencies.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    await act(async () => result.current.retryCatalog());
+    await act(async () => result.current.retryCatalog());
+
+    await act(async () => older.resolve([EUR]));
+    expect(result.current.catalog).toBe('loading');
+    expect(result.current.currencies).toEqual([]);
+
+    await act(async () => newer.resolve([CHF]));
+    expect(result.current.catalog).toBe('ready');
+    expect(result.current.currencies).toEqual([CHF]);
+    await settle();
+  });
+
   it('loads only the currencies again when only they failed', async () => {
     mockBuyCurrencies = undefined;
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));

@@ -1142,7 +1142,8 @@ describe('WalletBuyFlow', () => {
       act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
       update(quote({ ...value, asset: ETH }));
       // The asset shows as text, not as a choice.
-      expect(screen.queryByRole('button', { name: /change/ })).not.toBeInTheDocument();
+      // No unit choice ('{{name}}, change'); the "Exchange rate" button is no unit choice.
+      expect(screen.queryByRole('button', { name: /, change$/ })).not.toBeInTheDocument();
       expect(screen.getAllByTestId('wallet-trade-unit')[1]).toHaveAccessibleName('Bitcoin');
     });
 
