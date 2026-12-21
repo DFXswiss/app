@@ -600,6 +600,19 @@ describe('a new ticket (/wallet/support/new)', () => {
       expect(onBack).toHaveBeenCalledTimes(1);
     });
 
+    it('holds the way back while the address is saved, and shows the answer on the step', async () => {
+      const saved = deferred();
+      mockUserContext.updateMail = jest.fn(() => saved.promise);
+      await show('support-new');
+      await toCheck();
+      await click('Confirm');
+      expect(backButton()).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Change' })).toBeDisabled();
+      await act(async () => saved.reject({ statusCode: 400, message: 'Invalid' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
+      expect(backButton()).toBeEnabled();
+    });
+
     // The account has another address already: the page reads it, and the chat names that one.
     it('reads the account again and goes on with its address when it has one already', async () => {
       mockUserContext.updateMail = jest.fn().mockRejectedValue({ statusCode: 403, code: 'TFA_REQUIRED' });
@@ -674,6 +687,23 @@ describe('a new ticket (/wallet/support/new)', () => {
         await waitFor(() =>
           expect(chosenTicket('account-1')).toEqual({ uid: 'uid-merged', sentTo: 'name@example.com' }),
         );
+      });
+
+      it('holds the way back while the merge mail is checked', async () => {
+        const signedIn = deferred();
+        const given = actions();
+        given.renewSignIn = jest.fn(() => signedIn.promise);
+        await show('support-new', given);
+        await toMerge();
+        expect(backButton()).toBeEnabled();
+        await click('I have confirmed');
+        expect(backButton()).toBeDisabled();
+        mockGetUser.mockResolvedValueOnce({});
+        await act(async () => signedIn.resolve());
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'Your e-mail address is not confirmed yet. Please click the link in our e-mail.',
+        );
+        expect(backButton()).toBeEnabled();
       });
 
       it('offers to try again when the new sign-in fails', async () => {

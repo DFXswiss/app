@@ -59,8 +59,15 @@ export default function SupportMail({
       mounted.current = false;
       pageStep?.name(undefined);
       pageStep?.setBack(undefined);
+      pageStep?.setBusy?.(false);
     };
   }, []);
+
+  // While the address is saved or the merge mail is checked, the page holds its way back, so the answer of the step
+  // (a refusal, the form, "not confirmed yet") is never left behind.
+  useEffect(() => {
+    pageStep?.setBusy?.(busy);
+  }, [busy]);
 
   useEffect(() => {
     pageStep?.name(t(step === 'merge' ? 'Confirm e-mail' : 'E-mail address'));
