@@ -59,8 +59,8 @@ services:
       # specs/passkey-tx-links.spec.ts, the password case of specs/passkey-spark-identity-proof.spec.ts,
       # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts, specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts, specs/passkey-offline-kept.spec.ts,
       # specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts, specs/passkey-email.spec.ts,
-      # specs/passkey-transaction-confirmation.spec.ts and the password wallet cases of specs/passkey-last-passkey.spec.ts
-      # and specs/passkey-exit.spec.ts; the isolated loc build of DEV's profile in both sets for
+      # specs/passkey-transaction-confirmation.spec.ts and the password wallet cases of specs/passkey-last-passkey.spec.ts,
+      # specs/passkey-exit.spec.ts and specs/passkey-referral.spec.ts; the isolated loc build of DEV's profile in both sets for
       # specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts and the link case of
       # specs/passkey-fiat-balances.spec.ts): tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
