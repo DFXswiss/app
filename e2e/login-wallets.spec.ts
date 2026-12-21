@@ -3,9 +3,9 @@ import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixt
 // The wallet selection on /login/wallet (page id 'wallets'). Bootstrap calls are mocked so the signed-out
 // selection renders without a live API; branded wallet logos are the app's own files under public/images/wallets/.
 // The suite builds with the test switch set test.json, so the switch loginWalletChoiceWithoutPasskey is on: the login's
-// wallet selection (/login -> Crypto wallet, /login/wallet) offers no DFX Bitcoin Wallet. The suite has no runtime
-// switch-off for it; src/__tests__/home-screen.test.tsx covers both positions. The DFX Bitcoin Wallet tile of the
-// selection is checked on /connect, which keeps it in both positions.
+// wallet selection (/login -> Crypto wallet, /login/wallet) offers no DFX Bitcoin Wallet. The cases of its position off
+// set the runtime switch-off window.__dfxLoginWalletChoiceWithoutPasskeyOff; both positions are photographed. The link
+// of the DFX Bitcoin Wallet tile to /wallet is checked on /connect, which keeps the tile in both positions.
 // DFX Bitcoin Wallet keeps develop's fallback wallet icon: its feature-tree tile is not a wallet tile (no `wallet` field), so the choice does not render the tile image.
 // The suite runs on localhost, a test network host, so the DFX Wallet tile shows without
 // ?feature=Passkey. A green run does not prove the rule on other hosts (the tile with the switch walletEntryPoints,
@@ -44,6 +44,15 @@ async function installRoutes(page: Page): Promise<void> {
       contentType: 'application/json',
       body: JSON.stringify({ message: 'Unauthorized' }),
     });
+  });
+}
+
+// Switches loginWalletChoiceWithoutPasskey off for every document of the page (the runtime switch-off; never on).
+async function switchLoginChoiceHidingOff(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (
+      window as unknown as { __dfxLoginWalletChoiceWithoutPasskeyOff?: boolean }
+    ).__dfxLoginWalletChoiceWithoutPasskeyOff = true;
   });
 }
 
@@ -254,27 +263,50 @@ test.describe('Login wallet selection', () => {
     });
   }
 
-  test('offers the DFX Wallet again in the login wallet selection with the runtime switch-off', async ({ page }) => {
-    // window.__dfxLoginWalletChoiceWithoutPasskeyOff switches loginWalletChoiceWithoutPasskey off (never on).
-    await page.addInitScript(() => {
-      (
-        window as unknown as { __dfxLoginWalletChoiceWithoutPasskeyOff?: boolean }
-      ).__dfxLoginWalletChoiceWithoutPasskeyOff = true;
+  // The switch loginWalletChoiceWithoutPasskey off, through its runtime switch-off: the login's selection starts with the
+  // DFX Bitcoin Wallet again. Both entries on desktop and on a phone: the handbook baselines of that position.
+  for (const size of [
+    {
+      name: 'desktop',
+      width: 1280,
+      height: 1040,
+      loginShot: 'login-wallets-login-crypto-wallet-switch-off.png',
+      shot: 'login-wallets-switch-off.png',
+    },
+    {
+      name: 'phone',
+      width: 390,
+      height: 844,
+      loginShot: 'login-wallets-login-crypto-wallet-switch-off-phone.png',
+      shot: 'login-wallets-switch-off-phone.png',
+    },
+  ]) {
+    test(`offers the DFX Wallet again in the login wallet selection with the runtime switch-off (${size.name})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await switchLoginChoiceHidingOff(page);
+      await installRoutes(page);
+      await page.goto('/login?lang=en');
+
+      await page.getByRole('button', { name: 'Crypto wallet', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeVisible();
+      const options = page.locator('.dfx-wallet-auth-choices').getByRole('button');
+      await expect(options.nth(0)).toHaveAccessibleName('DFX Bitcoin Wallet');
+      await expect(options.nth(1)).toHaveAccessibleName('MetaMask or Rabby');
+      await expect(options).toHaveCount(8);
+      await imagesLoaded(page);
+      await expect(page).toHaveScreenshot(size.loginShot, { fullPage: true, animations: 'disabled' });
+
+      await page.goto('/login/wallet?lang=en');
+      const walletOptions = page.locator('.dfx-wallet-auth-choices').getByRole('button');
+      await expect(walletOptions.nth(0)).toHaveAccessibleName('DFX Bitcoin Wallet');
+      await expect(walletOptions.nth(1)).toHaveAccessibleName('MetaMask or Rabby');
+      await expect(walletOptions).toHaveCount(8);
+      await imagesLoaded(page);
+      await expect(page).toHaveScreenshot(size.shot, { fullPage: true, animations: 'disabled' });
     });
-    await installRoutes(page);
-    await page.goto('/login?lang=en');
-
-    await page.getByRole('button', { name: 'Crypto wallet', exact: true }).click();
-    const options = page.locator('.dfx-wallet-auth-choices').getByRole('button');
-    await expect(options.nth(0)).toHaveAccessibleName('DFX Bitcoin Wallet');
-    await expect(options.nth(1)).toHaveAccessibleName('MetaMask or Rabby');
-
-    await page.goto('/login/wallet?lang=en');
-    await expect(page.locator('.dfx-wallet-auth-choices').getByRole('button').nth(0)).toHaveAccessibleName(
-      'DFX Bitcoin Wallet',
-    );
-    // No screenshot: the selection is the one of develop before this switch.
-  });
+  }
 
   test('opens the passkey wallet on /wallet from the DFX Wallet tile of /connect and keeps the query', async ({
     page,
@@ -307,6 +339,9 @@ test.describe('Login wallet selection', () => {
   });
 
   test('offers no entry into the passkey wallet to an integrator sign-in with a redirect-uri', async ({ page }) => {
+    // The hiding of loginWalletChoiceWithoutPasskey is switched off, so only the redirect-uri rule hides the DFX Bitcoin
+    // Wallet in the wallet selection below.
+    await switchLoginChoiceHidingOff(page);
     await installRoutes(page);
     // A return target the app accepts (a local page; an https target must be a known partner page).
     const redirect = encodeURIComponent('http://localhost:4000/return');
@@ -317,7 +352,8 @@ test.describe('Login wallet selection', () => {
     await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
 
-    // "Crypto wallet" of the same sign-in leads to the wallet selection, which offers no DFX Bitcoin Wallet either.
+    // "Crypto wallet" of the same sign-in leads to the wallet selection, which offers no DFX Bitcoin Wallet either: with
+    // the hiding off, its absence is the redirect-uri rule's.
     await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
     await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);

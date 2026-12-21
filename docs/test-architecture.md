@@ -2184,9 +2184,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   replaces `window.PublicKeyCredential` with a class that reports passkeys as available. The suite
   runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. It builds with the test switch
   set `test.json`, so the switch `loginWalletChoiceWithoutPasskey` is on there and the login's selection
-  (`/login` → Crypto wallet and `/login/wallet`) offers no `DFX Bitcoin Wallet`; one case sets the runtime override
-  `window.__dfxLoginWalletChoiceWithoutPasskeyOff` and finds the tile first again in both login entries. The
-  `/login` → Crypto wallet view is photographed on the desktop and at 390×844. The image-backed wallet
+  (`/login` → Crypto wallet and `/login/wallet`) offers no `DFX Bitcoin Wallet`; the cases of its position off set the runtime
+  override `window.__dfxLoginWalletChoiceWithoutPasskeyOff` and find the tile first again among eight in both login
+  entries. Both entries are photographed in both positions on the desktop and at 390×844, and the redirect-uri case
+  sets the override too, so only the redirect-uri rule hides the tile there. The image-backed wallet
   choices use the app's own files under `public/images/wallets/`; the passkey-backed `DFX Bitcoin Wallet`, which the
   spec opens on `/connect`, keeps develop's `DfxIcon` wallet fallback: its feature-tree tile is not a wallet tile (it
   has no `wallet` field), so the choice does not render the tile image,
@@ -3284,7 +3285,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
-  and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but
+  and there the tile shows in either position of `walletEntryPoints` (a local page host) in every selection but the
+  login's, which shows it there only with `loginWalletChoiceWithoutPasskey` switched off; `frontend.e2e.test` is no
+  test network host but
   runs no passkey ceremony. A green run does not prove a wallet created from that tile on a production host. One
   case checks the login's selection (`/login` → Crypto wallet, `/login/wallet`) with its tiles in order as test.json
   holds the switch `loginWalletChoiceWithoutPasskey`, and two cases run it switched off by the runtime override: the

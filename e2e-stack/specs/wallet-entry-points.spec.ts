@@ -23,7 +23,8 @@
  * Owns no route: /, /login, /login/wallet, /connect and /wallet are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * The page host decides one thing here: on `localhost` (the loc relying party, the only host of the harness where a
- * passkey ceremony runs) the DFX Wallet tile of the wallet selection shows anyway (`openOnTestNetwork`), so its
+ * passkey ceremony runs) the DFX Wallet tile of the wallet selection shows anyway (`openOnTestNetwork`) in every
+ * selection but the login's, and in the login's only with `loginWalletChoiceWithoutPasskey` switched off, so its
  * position of the switch is checked on `frontend.e2e.test`, which the app treats like the production host. The
  * framed and widget cases are auth.spec.ts ("a third-party page that frames the app never gets the passkey wallet")
  * and the unit tests: an embedded app shows no entry point in either position.

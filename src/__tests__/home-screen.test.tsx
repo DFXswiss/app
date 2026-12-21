@@ -1693,9 +1693,11 @@ describe('HomeScreen with the switch loginWalletChoiceWithoutPasskey', () => {
     expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
   });
 
-  it('compares the other sign-in routes the way the router matches them', () => {
-    expect(getMode('/Login/Mail/')).toBe(SpecialMode.LOGIN_MAIL);
-    expect(getMode('/CONNECT/')).toBe(SpecialMode.CONNECT);
+  it('compares /login/mail and /connect exactly, as on the base', () => {
+    expect(getMode('/login/mail')).toBe(SpecialMode.LOGIN_MAIL);
+    expect(getMode('/connect')).toBe(SpecialMode.CONNECT);
+    expect(getMode('/Login/Mail/')).toBeUndefined();
+    expect(getMode('/CONNECT/')).toBeUndefined();
     expect(getMode('/')).toBeUndefined();
     expect(getMode('/login/other')).toBeUndefined();
   });
