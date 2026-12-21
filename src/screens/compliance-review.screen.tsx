@@ -109,18 +109,24 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
       setIsLoading(true);
       setError(undefined);
+      // A newest load whose answer a saved decision dropped (appliedLoadRef) leaves loading on: the save's own reload,
+      // or the load of the route the clerk opened instead, always follows and ends it, so the screen never shows
+      // "No data" in between.
+      let dropped = false;
       try {
         const fresh = await getUserData(+id);
         if (routeIdRef.current === id && request > appliedLoadRef.current) {
           appliedLoadRef.current = request;
           setData(fresh);
+        } else {
+          dropped = true;
         }
       } catch (e: unknown) {
         if (!isNewest()) return;
         setError(e instanceof Error ? e.message : 'Unknown error');
         if (options?.throwOnError) throw e;
       } finally {
-        if (isNewest()) setIsLoading(false);
+        if (isNewest() && !dropped) setIsLoading(false);
       }
     },
     [getUserData],
@@ -257,10 +263,13 @@ export default function ComplianceReviewScreen(): JSX.Element {
     const startedOn = routeIdRef.current;
     const isSameAccount = (): boolean => accountSwitchRef.current === attempt;
     const isOnSavedAccount = (): boolean => routeIdRef.current === startedOn;
-    // Once the step update resolved, the open account shows the step decided, whatever the loads do: its status and
-    // comment as the API writes them (KycStep.update: the status, the comment added to the stored one), and no load
-    // started before applies afterwards (appliedLoadRef), as it may have read the step undecided. A load started later
-    // reads the decided step.
+    // the message loadData shows for the same failure
+    const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : 'Unknown error');
+    // Once the step update resolved, the open account shows the step decided, whatever the loads do: the status sent
+    // and the comment added to the stored one as KycStep.addComment does, and no load started before applies afterwards
+    // (appliedLoadRef), as it may have read the step undecided. A load started later reads the decided step. One
+    // exception, corrected by the reload: the API writes an accepted entity step without an organization as
+    // ManualReview (OrganizationMissing), which the mark shows as the status sent.
     const markSaved = (): void => {
       if (!isOnSavedAccount()) return;
       appliedLoadRef.current = loadRequestRef.current;
@@ -309,12 +318,14 @@ export default function ComplianceReviewScreen(): JSX.Element {
       failedAfterSave = undefined;
       // reload only the account the decision was made on, also when the clerk came back to it (A → B → A)
       if (isOnSavedAccount()) {
-        await loadData();
-        // loadData shows its own error when the reload fails; the clerk also learns that the decision is saved
-        if (isSameAccount()) {
-          setError((reloadError) =>
-            reloadError ? `The decision was saved, but the data refresh failed: ${reloadError}` : reloadError,
-          );
+        // only this reload's own failure is reported (a superseded load throws nothing), and the clerk also learns that
+        // the decision is saved; another error shown meanwhile (a file request) stays as it is
+        try {
+          await loadData({ throwOnError: true });
+        } catch (reloadError: unknown) {
+          if (isSameAccount()) {
+            setError(`The decision was saved, but the data refresh failed: ${errorMessage(reloadError)}`);
+          }
         }
       }
     } catch (e: unknown) {
@@ -326,14 +337,16 @@ export default function ComplianceReviewScreen(): JSX.Element {
       }
 
       // the step is saved: reload the account it was made on while it is open (also after A → B → A), so the panel shows
-      // it decided; loadData clears the error and sets its own when the reload fails, the warning is set after it and
-      // only without a switch
+      // it decided; the warning is set after the reload and only without a switch, with the reload's own failure only
       if (!isOnSavedAccount()) return;
       const warning = `The decision was saved, but ${failedAfterSave}: ${message}`;
-      await loadData();
-      if (isSameAccount()) {
-        setError((reloadError) => (reloadError ? `${warning}. Data refresh failed: ${reloadError}` : warning));
+      let reloadFailure: string | undefined;
+      try {
+        await loadData({ throwOnError: true });
+      } catch (reloadError: unknown) {
+        reloadFailure = errorMessage(reloadError);
       }
+      if (isSameAccount()) setError(reloadFailure ? `${warning}. Data refresh failed: ${reloadFailure}` : warning);
     } finally {
       setIsSaving(false);
     }

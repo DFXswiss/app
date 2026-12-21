@@ -1306,6 +1306,167 @@ describe('review save across an account change', () => {
     ).toBeInTheDocument();
   });
 
+  // After A -> B -> A the load of the return to A is still pending when the step update resolves: the mark drops its
+  // answer, and no data is shown yet. The screen keeps loading until the save's reload answers, never "No data".
+  it.each([
+    ['is written', (log: { resolve: () => void; reject: (reason: unknown) => void }) => log.resolve()],
+    ['fails', (log: { resolve: () => void; reject: (reason: unknown) => void }) => log.reject(new Error('log failed'))],
+  ])("keeps loading, never 'No data', when the return load is dropped and the KYC log %s", async (_name, settleLog) => {
+    const view = await renderReview();
+    const update = deferred<void>();
+    mockUpdateKycStep.mockReturnValueOnce(update.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalled());
+
+    await openAccount43(view);
+    const returnLoad = deferred<ComplianceUserData>();
+    mockRouteId = '42';
+    mockGetUserData.mockReturnValueOnce(returnLoad.promise);
+    view.rerender(<ComplianceReviewScreen />);
+    await waitFor(() => expect(mockGetUserData).toHaveBeenLastCalledWith(42));
+    const loads = mockGetUserData.mock.calls.length;
+
+    const log = deferred<void>();
+    mockCreateKycLog.mockReturnValueOnce(log.promise);
+    const saveReload = deferred<ComplianceUserData>();
+    mockGetUserData.mockReturnValueOnce(saveReload.promise);
+    await act(async () => {
+      update.resolve();
+    });
+    await waitFor(() => expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String)));
+
+    await act(async () => {
+      returnLoad.resolve(undecided());
+      await returnLoad.promise;
+    });
+    expect(screen.getByText('loading')).toBeInTheDocument();
+    expect(screen.queryByText('error:No data')).not.toBeInTheDocument();
+
+    await act(async () => {
+      settleLog(log);
+    });
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
+    expect(screen.getByText('loading')).toBeInTheDocument();
+    expect(screen.queryByText('error:No data')).not.toBeInTheDocument();
+
+    await act(async () => {
+      saveReload.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
+      await saving;
+    });
+    expect(screen.getByText('account-42')).toBeInTheDocument();
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(mockReviewProps?.isSaving).toBe(false);
+    expect(errorShown()).toBe(false);
+  });
+
+  // An error shown during the save's reload that is not the reload's own (a file request) is never reported as a
+  // failed refresh.
+  it('shows the error of a file request that fails during the reload after a save as it is', async () => {
+    await renderReview();
+    const loads = mockGetUserData.mock.calls.length;
+    const saveReload = deferred<ComplianceUserData>();
+    mockGetUserData.mockReturnValueOnce(saveReload.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
+
+    mockGetKycFile.mockRejectedValueOnce(new Error('file failed'));
+    await invoke(() => mockReviewProps?.onOpenFile(mockFile()) ?? Promise.resolve());
+    await act(async () => {
+      saveReload.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
+      await saving;
+    });
+
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(screen.getByText('error:file failed')).toBeInTheDocument();
+    expect(screen.queryByText(/data refresh failed/i)).not.toBeInTheDocument();
+  });
+
+  it('shows only the warning of a failed KYC log when a file request fails during the reload after it', async () => {
+    await renderReview();
+    const loads = mockGetUserData.mock.calls.length;
+    mockCreateKycLog.mockRejectedValueOnce(new Error('Internal server error'));
+    const saveReload = deferred<ComplianceUserData>();
+    mockGetUserData.mockReturnValueOnce(saveReload.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
+
+    mockGetKycFile.mockRejectedValueOnce(new Error('file failed'));
+    await invoke(() => mockReviewProps?.onOpenFile(mockFile()) ?? Promise.resolve());
+    await act(async () => {
+      saveReload.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
+      await saving;
+    });
+
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(
+      screen.getByText('error:The decision was saved, but the KYC log entry failed: Internal server error'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Data refresh failed/)).not.toBeInTheDocument();
+  });
+
+  it("shows a clear row's failed load as it is when the save's reload, started before it, succeeds", async () => {
+    mockTabParam = 'amlPending';
+    await renderLoaded(undecided());
+    const clearReload = mockAmlProps?.onRefUserKycCleared as () => Promise<void>;
+    fireEvent.click(tab('Nationalität'));
+    const loads = mockGetUserData.mock.calls.length;
+
+    const saveReload = deferred<ComplianceUserData>();
+    const clearLoad = deferred<ComplianceUserData>();
+    mockGetUserData.mockReturnValueOnce(saveReload.promise).mockReturnValueOnce(clearLoad.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
+    let clearing!: Promise<void>;
+    act(() => {
+      clearing = clearReload();
+    });
+
+    await act(async () => {
+      clearLoad.reject(new Error('load failed'));
+      await clearing;
+    });
+    await act(async () => {
+      saveReload.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
+      await saving;
+    });
+
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(screen.getByText('error:load failed')).toBeInTheDocument();
+    expect(screen.queryByText(/data refresh failed/i)).not.toBeInTheDocument();
+  });
+
+  it('names an unknown error when the reload after a save rejects without an Error', async () => {
+    await renderReview();
+    mockGetUserData.mockRejectedValueOnce('refused');
+
+    await invoke(() => mockReviewProps?.onSave(7, 'Failed', 'Clerk', 'Review') ?? Promise.resolve());
+
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(
+      screen.getByText('error:The decision was saved, but the data refresh failed: Unknown error'),
+    ).toBeInTheDocument();
+  });
+
+  it("shows only the load's own error when the save's reload fails after A -> B -> A", async () => {
+    const view = await renderReview();
+    const update = deferred<void>();
+    mockUpdateKycStep.mockReturnValueOnce(update.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalled());
+
+    await openAccount42Again(view);
+    mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
+    await act(async () => {
+      update.resolve();
+      await saving;
+    });
+
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(screen.getByText('error:load failed')).toBeInTheDocument();
+    expect(screen.queryByText(/The decision was saved/)).not.toBeInTheDocument();
+    expect(mockReviewProps?.isSaving).toBe(false);
+  });
+
   it('shows no error and reloads nothing when the step update is refused after A -> B -> A', async () => {
     const view = await renderReview();
     const update = deferred<void>();
