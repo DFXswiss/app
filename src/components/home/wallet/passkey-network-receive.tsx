@@ -27,7 +27,7 @@ import { useSendPageStep } from './passkey-wallet-page';
 import { WaystoneDepositSource, WaystoneSendPanel, type WaystoneDeposit } from './passkey-waystone';
 import type { MutinynetAccount } from './wallet-client';
 
-// The one Receive flow and the network choice of Send for every network of the wallet (switch walletExpertMode, owner
+// The one Receive flow and the one Send of every network of the wallet (switch walletExpertMode, owner
 // order of 2026-12-20): /wallet, Receive, the choice of the networks of the account's mode (Mainnet: Bitcoin Onchain,
 // Spark, Lightning; Testnet: Bitcoin Testnet (Mutinynet), Waystone; passkey-network-mode.ts), then the same deposit view
 // for each: the network's name, the QR code of exactly what Copy and Share hand over, that text, Copy, Share and the way
@@ -36,10 +36,8 @@ import type { MutinynetAccount } from './wallet-client';
 // unavailable state, never another network in its place. Testnet has no Bank purchase.
 
 export const NETWORK_UNAVAILABLE = '{{network}} is not available for this wallet right now.';
-export const SEND_UNAVAILABLE = 'Sending is not available on {{network}} yet.';
 export const ADDRESS_LOADING = 'Loading address …';
 export const CHOOSE_RECEIVE = 'Choose the network to receive on.';
-export const CHOOSE_SEND = 'Choose the network to send on.';
 export const LIGHTNING_READ_FAILED = 'Your Lightning address could not be loaded.';
 export const MUTINYNET_READ_FAILED = 'Your Bitcoin Testnet address could not be loaded.';
 // The bank purchase and sale of /wallet/buy and /wallet/sell belong to Mainnet: a link to them on Testnet shows this.
@@ -463,20 +461,19 @@ export function PasskeyNetworkReceive({
   );
 }
 
-// The Send page: the same choice. Mainnet starts on Bitcoin Onchain, the network that sends (`bitcoin`, the send panel
-// of the page); Spark and Lightning say that sending is not available there yet. Testnet starts without a choice;
-// Waystone shows its steps (recipient, amount, review, confirmation, result) on the page itself, and the same
-// unavailable state as every network where it cannot send; Mutinynet says that sending is not available yet. A form of
-// one network is gone once another network or mode shows.
+// The Send page: one destination field, no network choice (owner decision of 2026-12-21). Mainnet shows the send panel
+// of Bitcoin Onchain (`bitcoin`), whose destination field also takes a Lightning invoice, a Lightning address or a Spark
+// address where wallet-api checks destinations (checkDestination) and pays it through Spark. Testnet shows Waystone, the
+// one network of Testnet that sends, with its steps (recipient, amount, review, confirmation, result) on the page
+// itself, and the same unavailable state as every network where it cannot send. A form of one mode is gone once the
+// other mode shows.
 export function PasskeyNetworkSend({
   mode,
-  preselected,
   sources,
   bitcoin,
   onDone,
 }: {
   mode: NetworkMode;
-  preselected?: WalletNetwork;
   sources: NetworkSources;
   // The send panel of Bitcoin Onchain.
   bitcoin: ReactNode;
@@ -484,11 +481,11 @@ export function PasskeyNetworkSend({
   onDone?: () => void;
 }): JSX.Element {
   const t = useT();
-  const [chosen, setChosen] = useState<WalletNetwork | undefined>(
-    preselected ?? (mode === 'mainnet' ? 'bitcoin' : undefined),
-  );
-  // Once the payment of the chosen network is past its camera step (amount, review, result), its network is fixed: the
-  // choice steps aside, as the page's other controls do, and the fitted stage keeps its height.
+  const chosen: WalletNetwork = mode === 'mainnet' ? 'bitcoin' : 'waystone';
+  // Without a way back of the page, a finished Waystone payment starts a new one.
+  const [round, setRound] = useState(0);
+  // Once the payment is past its camera step (amount, review, result), the Testnet notice steps aside, as the page's
+  // other controls do, and the fitted stage keeps its height.
   const pageStep = useSendPageStep();
   const formShown = pageStep?.formShown === true;
   const barHidden = pageStep?.barHidden === true;
@@ -499,9 +496,10 @@ export function PasskeyNetworkSend({
   } else if (chosen === 'waystone') {
     body = (
       <WaystoneSendPanel
+        key={round}
         open={sources.waystone.open}
         walletApi={sources.waystone.walletApi}
-        onDone={onDone ?? (() => setChosen(undefined))}
+        onDone={onDone ?? (() => setRound((count) => count + 1))}
         unavailable={(state) =>
           state.status === 'loading' ? (
             <p role="status" data-testid="passkey-send-loading" className={sendNoteBox}>
@@ -531,26 +529,20 @@ export function PasskeyNetworkSend({
         }
       />
     );
-  } else if (chosen) {
+  } else {
     body = (
       <div role="status" data-testid="passkey-send-unavailable" className={sendNoteBox}>
         <strong className="block text-base font-semibold leading-[24px]">
-          {t(chosen === 'bitcoin' ? NETWORK_UNAVAILABLE : SEND_UNAVAILABLE, { network: label(chosen) })}
+          {t(NETWORK_UNAVAILABLE, { network: label(chosen) })}
         </strong>
       </div>
-    );
-  } else {
-    body = (
-      <p data-testid="passkey-network-hint" className="px-5 pt-2 text-center text-sm text-dfxGray-800">
-        {t(CHOOSE_SEND)}
-      </p>
     );
   }
   return (
     <div data-testid="passkey-send-networks" data-mode={mode} data-network={chosen} className="contents">
       {mode === 'testnet' && !formShown && <PasskeyTestnetNotice className="px-5 pb-2" />}
-      {!formShown && <PasskeyNetworkChoice mode={mode} chosen={chosen} label={label} onChoose={setChosen} />}
-      {chosen && mode === 'testnet' && <NetworkIdentity network={chosen} label={label(chosen)} top={barHidden} />}
+      {/* Waystone's field takes only a Waystone address, so Testnet still names its network. */}
+      {mode === 'testnet' && <NetworkIdentity network={chosen} label={label(chosen)} top={barHidden} />}
       {body}
     </div>
   );

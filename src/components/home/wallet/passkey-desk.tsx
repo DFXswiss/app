@@ -2029,7 +2029,6 @@ export default function PasskeyDesk({
       <PasskeyNetworkSend
         key={`${open?.token}:${mode}`}
         mode={mode}
-        preselected={linkedNetwork(mode, current)}
         sources={networkSources}
         bitcoin={sendPanel}
         onDone={() => navigate(WALLET_PATHS.home)}

@@ -804,7 +804,7 @@ function WaystoneNetworkReader({
 }
 
 /**
- * Waystone on the wallet's one Send page (Expert mode, network choice Waystone): the steps of #2314 (recipient by
+ * Waystone on the wallet's one Send page (Expert mode, Testnet, without a network choice): the steps of #2314 (recipient by
  * camera, paste or typing, amount, the review the package checked, the wallet's confirmation, the result) on the page
  * itself; `unavailable` renders the page's generic unavailable state where Waystone is not ready, with Try again while a
  * start can still end ready.

@@ -272,14 +272,15 @@ async function receiveAddress(wallet: Wallet): Promise<string> {
   return checkDeposit(page);
 }
 
-/** The desk's own Send, the Network choice Waystone: its steps on the Send page itself (no sheet over it). */
+/** The desk's own Send of Testnet, Waystone without a network choice: its steps on the Send page itself (no sheet). */
 async function openSend(wallet: Wallet): Promise<Locator> {
   const page = await front(wallet);
   await deskAction(page, 'Send').click();
   await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
-  const network = page.getByRole('group', { name: 'Network' });
-  await expect(network).toBeVisible({ timeout: 120_000 });
-  await network.getByRole('button', { name: 'Waystone' }).click();
+  await expect(page.getByTestId('passkey-send-networks')).toHaveAttribute('data-network', 'waystone', {
+    timeout: 120_000,
+  });
+  await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   return page.getByTestId('waystone-send-inline');
 }
