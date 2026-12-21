@@ -1735,6 +1735,16 @@ test.describe('Passkey wallet design', () => {
     // Registered after the desk routes, so it answers GET /v1/wallet/config first.
     await page.route('**/v1/wallet/config', (route) =>
       fulfillJson(route, {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
         families: { bitcoin: true, evm: true, spark: false },
         features: { portfolioHistory: true },
       }),

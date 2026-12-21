@@ -281,6 +281,19 @@ describe('PasskeyReceivePanel', () => {
     expect(mockWriteText).toHaveBeenCalledWith(addresses[1]);
   });
 
+  it('shows no Bank purchase without a purchase to start (Bitcoin Onchain not offered)', () => {
+    render(
+      <PasskeyReceivePanel
+        families={['evm']}
+        bitcoinLabel="Bitcoin"
+        readReceive={() => '0xaddress'}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', '0xaddress');
+    expect(screen.queryByRole('button', { name: 'Bank purchase' })).not.toBeInTheDocument();
+  });
+
   it('keeps Bank purchase visible and disabled while no family is loaded', () => {
     render(
       <PasskeyReceivePanel
@@ -288,6 +301,7 @@ describe('PasskeyReceivePanel', () => {
         bitcoinLabel="Bitcoin"
         readReceive={() => 'bcrt1qunused'}
         onReceiveError={jest.fn()}
+        onBuy={jest.fn()}
       />,
     );
     expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
@@ -303,6 +317,7 @@ describe('PasskeyReceivePanel', () => {
         bitcoinLabel="Bitcoin"
         readReceive={() => ''}
         onReceiveError={jest.fn()}
+        onBuy={jest.fn()}
       />,
     );
     expect(screen.getByTestId('passkey-receive-address')).toBeEmptyDOMElement();
@@ -319,6 +334,7 @@ describe('PasskeyReceivePanel', () => {
         bitcoinLabel="Bitcoin"
         readReceive={() => 'bc1qshare'}
         onReceiveError={jest.fn()}
+        onBuy={jest.fn()}
       />,
     );
     const shareButton = screen.getByRole('button', { name: 'Share' });
@@ -351,6 +367,7 @@ describe('PasskeyReceivePanel', () => {
         readReceive={readReceive}
         onReceiveError={onReceiveError}
         dfxUnreachable
+        onBuy={jest.fn()}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
@@ -390,6 +407,7 @@ describe('PasskeyReceivePanel', () => {
         readReceive={readReceive}
         onReceiveError={onReceiveError}
         spark={<div data-testid="spark-receive">invoice or address of wallet-api</div>}
+        onBuy={jest.fn()}
       />,
     );
     // Nothing of Spark shows before the family is chosen.
@@ -410,6 +428,24 @@ describe('PasskeyReceivePanel', () => {
     expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
   });
 
+  it('names the Spark family Spark where wallet-api offers only the network Spark', () => {
+    render(
+      <PasskeyReceivePanel
+        families={['bitcoin', 'spark']}
+        bitcoinLabel="Bitcoin"
+        readReceive={() => 'bcrt1qaddress'}
+        onReceiveError={jest.fn()}
+        spark={<div data-testid="spark-receive">address of wallet-api</div>}
+        sparkLabel="Spark"
+      />,
+    );
+    expect(screen.getAllByRole('button', { pressed: false }).map((button) => button.textContent)).toEqual([
+      'Bitcoin',
+      'Spark',
+    ]);
+    expect(screen.queryByRole('button', { name: 'Lightning' })).toBeNull();
+  });
+
   it('shows no Spark receive when the wallet gave none', () => {
     render(
       <PasskeyReceivePanel
@@ -417,6 +453,7 @@ describe('PasskeyReceivePanel', () => {
         bitcoinLabel="Bitcoin"
         readReceive={() => 'never'}
         onReceiveError={jest.fn()}
+        onBuy={jest.fn()}
       />,
     );
     expect(screen.queryByTestId('passkey-receive-card')).not.toBeInTheDocument();

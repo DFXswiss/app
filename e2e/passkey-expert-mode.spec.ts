@@ -46,6 +46,16 @@ const TESTNET_CHOICES = ['Bitcoin Testnet (Mutinynet)', 'Waystone'];
 // (LIGHTNING_ADDRESS_DOMAINS of @dfx.swiss/wallet names none for it), so its choice shows the unavailable state.
 const BITCOIN_AND_SPARK: WalletConfigFixture = {
   ...BITCOIN_ONLY,
+  networks: {
+    Bitcoin: true,
+    BitcoinMutinynet: true,
+    BitcoinTestnet4: true,
+    BitcoinRegtest: true,
+    Spark: true,
+    Lightning: true,
+    Ethereum: true,
+    Waystone: true,
+  },
   families: { bitcoin: true, evm: false, spark: true },
 };
 

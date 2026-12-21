@@ -230,7 +230,19 @@ describe('the passkey wallet asks before its DFX sign-in replaces another accoun
       getFiatBalances: () =>
         Promise.reject(Object.assign(new Error('off'), { statusCode: 403, code: 'WalletFeatureDisabled' })),
     }));
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     mockGetAccount.mockResolvedValue({
       balance: { confirmed: 0, unconfirmed: 0, total: 0 },
       addresses: RECEIVE_ADDRESSES.slice(0, 5).map((address) => ({ address, used: false })),

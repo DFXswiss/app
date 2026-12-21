@@ -38,7 +38,20 @@ import {
 } from '../util/waystone-wallet';
 
 // wallet-api's config answer, as far as the adapter reads it (the families do not matter here).
-const CONFIG = { families: {}, features: { waystoneRegtest: true } } as unknown as WaystoneConfig;
+const CONFIG = {
+  networks: {
+    Bitcoin: true,
+    BitcoinMutinynet: true,
+    BitcoinTestnet4: true,
+    BitcoinRegtest: true,
+    Spark: true,
+    Lightning: true,
+    Ethereum: true,
+    Waystone: true,
+  },
+  families: {},
+  features: { waystoneRegtest: true },
+} as unknown as WaystoneConfig;
 const KEYS = { wiped: false } as unknown as KeyRing;
 const PAYMENT: WaystoneConfirmable = {
   blockchain: 'BitcoinRegtest',
@@ -159,7 +172,23 @@ describe('where Waystone runs', () => {
     ['off', { features: { waystoneRegtest: false } }, false],
     ['as text', { features: { waystoneRegtest: 'true' } }, false],
     ['absent', { features: {} }, false],
-    ['without features', { families: {} }, false],
+    [
+      'without features',
+      {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: {},
+      },
+      false,
+    ],
     ['with features null', { features: null }, false],
     ['not loaded', undefined, false],
     // The wallet's one switch reader counts only a switch wallet-api names itself.
@@ -183,6 +212,13 @@ describe('openWaystoneWallet', () => {
   it.each([
     ['environment', () => mockEnv.mockReturnValue('stg'), {}],
     ['switch-off', () => undefined, { config: { features: {} } as unknown as WaystoneConfig }],
+    // The function on, but wallet-api does not offer the network Waystone (`networks`), or names no networks at all.
+    [
+      'switch-off',
+      () => undefined,
+      { config: { features: { waystoneRegtest: true }, networks: { Waystone: false } } as unknown as WaystoneConfig },
+    ],
+    ['switch-off', () => undefined, { config: { features: { waystoneRegtest: true } } as unknown as WaystoneConfig }],
     ['locked', () => undefined, { keys: undefined }],
     ['locked', () => undefined, { keys: { wiped: true } as unknown as KeyRing }],
     ['client', () => undefined, { api: { waystoneLiveAddress: jest.fn() } }],
