@@ -798,6 +798,7 @@ describe('createWalletClient', () => {
     it.each([
       ['404 EsploraNotConfigured (no Mutinynet on this wallet-api)', { statusCode: 404, code: 'EsploraNotConfigured' }],
       ['403 WalletFamilyDisabled (Bitcoin off)', { statusCode: 403, code: 'WalletFamilyDisabled' }],
+      ['403 WalletNetworkDisabled (BitcoinMutinynet off)', { statusCode: 403, code: 'WalletNetworkDisabled' }],
     ])('answers not available on %s', async (_case, refusal) => {
       const { parent } = rings();
       mockAuth.syncAddresses.mockResolvedValue([]);

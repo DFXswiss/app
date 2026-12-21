@@ -1160,7 +1160,12 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   Seiten für Kaufen und Verkaufen mit der Bank sagen, dass Bitcoin Onchain nicht verfügbar ist. Summe und Diagramm des
   Portfolios bleiben, wie wallet-api sie für seine wirksamen Netze antwortet (DFXswiss/wallet-api#233: nur deren
   Bestände und ihre Summe, keine Punkte des Diagramms, solange ein Bestand zurückgehalten wird), und die Anlagenliste
-  zeigt nur Zeilen der angebotenen Netze.
+  zeigt nur Zeilen der angebotenen Netze. Schlägt das Lesen von `GET /v1/wallet/config` fehl, öffnen Receive, Send und
+  die Seiten für Kaufen und Verkaufen kein Netz, sondern sagen **This wallet could not be loaded. Please try again.** mit
+  **Try again**, das die Daten der Wallet neu lädt wie «Reload data». Lehnt wallet-api eine Anfrage an ein abgeschaltetes
+  Netz mit 403 `WalletNetworkDisabled` ab (etwa, weil es nach der letzten Antwort abgeschaltet wurde), gilt das Netz als
+  nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
+  verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
   **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
   Kennzeichnung eigener Art.
@@ -1169,7 +1174,8 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   jedes Netz: der Name des Netzes, der QR-Code genau des Textes, den
   **Copy** und **Share** weitergeben, dieser Text (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück),
   Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
-  gleich aus. Mainnet bietet zusätzlich **Bank purchase**, Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
+  gleich aus. Mainnet bietet zusätzlich **Bank purchase**, wo wallet-api Bitcoin Onchain anbietet (nicht auf einer
+  Testkette eines ausgelieferten Builds), Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
   aber nur, wenn wallet-api es im gezeigten Modus anbietet; sonst sagt die Seite, dass es nicht verfügbar ist. **Send**
   zeigt dieselbe Wahl: Mainnet beginnt mit Bitcoin Onchain (wo angeboten) und seinem
   Sendefenster, Spark und Lightning senden noch nicht; auf Testnet zeigt Waystone seine Schritte auf der Seite selbst,

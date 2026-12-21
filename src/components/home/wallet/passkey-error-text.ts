@@ -256,6 +256,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   TransactionNotSigned: null,
   WalletDataNotFound: null,
   WalletFamilyDisabled: PASSKEY_ERROR_UNAVAILABLE,
+  // A route of a network wallet-api switched off (`networks`, DFXswiss/wallet-api#233): not available, as a family off.
+  WalletNetworkDisabled: PASSKEY_ERROR_UNAVAILABLE,
   WalletListNotFound: null,
   // The cancel route (wallet-api feature bitcoinCancel, DFXswiss/packages#327); PaymentCancelled also answers a repeat
   // submit of a payment whose cancellation is in a block.

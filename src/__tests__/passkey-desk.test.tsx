@@ -9002,18 +9002,47 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     });
 
     it.each([
-      ['before the config answered', () => mockGetConfig.mockReturnValue(new Promise(() => undefined))],
-      ['when the config read failed', () => mockGetConfig.mockRejectedValue(new Error('server error'))],
-    ])('opens no bank page %s: the chain it pays to is not known as offered', async (_name, arrange) => {
+      [
+        'before the config answered',
+        () => mockGetConfig.mockReturnValue(new Promise(() => undefined)),
+        'passkey-mode-loading',
+      ],
+      [
+        'when the config read failed',
+        () => mockGetConfig.mockRejectedValue(new Error('server error')),
+        'passkey-config-failed',
+      ],
+    ])('opens no bank page %s: the chain it pays to is not known as offered', async (_name, arrange, shown) => {
       offer(...DEV);
       arrange();
       mockGetWalletSettings.mockResolvedValue(MAINNET);
       open(ring(), { bitcoinNetwork: 'mainnet' });
       await renderDesk({}, '/wallet/buy');
       await act(async () => undefined);
-      expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
+      expect(screen.getByTestId(shown)).toBeInTheDocument();
       expect(mockTradeCalls).not.toHaveBeenCalled();
       expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('a failed config read: Receive and Send say the wallet could not be loaded, and Try again reads it again', async () => {
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      offer(...DEV);
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/receive');
+      await act(async () => undefined);
+      const failed = screen.getByTestId('passkey-config-failed');
+      expect(failed).toHaveTextContent('This wallet could not be loaded. Please try again.');
+      expect(screen.queryByTestId('passkey-mode-loading')).toBeNull();
+      expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
+      await browse('/wallet/send');
+      expect(screen.getByTestId('passkey-config-failed')).toBeInTheDocument();
+      expect(screen.queryByTestId('send-panel')).toBeNull();
+      await act(async () => {
+        fireEvent.click(within(screen.getByTestId('passkey-config-failed')).getByRole('button', { name: 'Try again' }));
+      });
+      await waitFor(() => expect(screen.queryByTestId('passkey-config-failed')).toBeNull());
+      expect(screen.getByRole('group', { name: 'Network' })).toBeInTheDocument();
     });
 
     it('uses the effective mode for trade sign-in when only Mainnet is available', async () => {

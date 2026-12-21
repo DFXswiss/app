@@ -79,6 +79,8 @@ describe('readLightningAddress', () => {
     expect(feature.sparkLightningAddress).toHaveBeenCalledWith('wallet-token');
     const family = source(() => Promise.reject(coded('WalletFamilyDisabled')));
     await expect(readLightningAddress(family, 'wallet-token', keys)).resolves.toEqual({ status: 'off' });
+    const network = source(() => Promise.reject(coded('WalletNetworkDisabled')));
+    await expect(readLightningAddress(network, 'wallet-token', keys)).resolves.toEqual({ status: 'off' });
   });
 
   it('throws every other failure', async () => {

@@ -592,6 +592,8 @@ export default function PasskeyDesk({
   // The public exit data, derived once when its sheet opens.
   const [exit, setExit] = useState<ExitDetails>();
   const [families, setFamilies] = useState<ReceiveFamily[]>();
+  // The session (token) whose last config read failed, until a read answers: its network and bank pages offer Try again.
+  const [configFailed, setConfigFailed] = useState<string>();
   // The networks wallet-api offers (`networks` of the same config answer), and whether its Bitcoin family is on (the
   // capability Mutinynet's addresses need); unknown until that answer.
   const [networkPolicy, setNetworkPolicy] = useState<WalletNetworkAvailability>();
@@ -871,11 +873,19 @@ export default function PasskeyDesk({
     background: boolean,
   ): Promise<void> {
     const api = walletApiRef.current;
-    const config = await api.getConfig();
+    let config: Awaited<ReturnType<typeof api.getConfig>>;
+    try {
+      config = await api.getConfig();
+    } catch (caught) {
+      // No config answer: the network and bank pages say so with Try again instead of loading without end.
+      if (newest() && isLive(session)) setConfigFailed(session.token);
+      throw caught;
+    }
     // The passkey gate of the next payment follows wallet-api's transactionPasskeyConfirmation of this answer, without a
     // request of its own (passkey-transaction-gate.ts).
     rememberWalletConfig(session.token, config);
     if (!newest() || !isLive(session)) return;
+    setConfigFailed(undefined);
     const enabled = enabledFamilies(config, session.bitcoinNetwork);
     setFamilies(enabled);
     setNetworkPolicy(walletNetworkAvailability(config));
@@ -1112,6 +1122,7 @@ export default function PasskeyDesk({
     const session = getOpenPasskey();
     if (!session) return;
     setFamilies(undefined);
+    setConfigFailed(undefined);
     setNetworkPolicy(undefined);
     setBitcoinFamily(false);
     setAccount(undefined);
@@ -2082,6 +2093,23 @@ export default function PasskeyDesk({
       <span className="sr-only">{t(MODE_LOADING)}</span>
     </div>
   );
+  // The config read of this session failed: nothing loads by itself any more, so the page says so and offers Try again
+  // (the reload of Reload data), instead of the loading state without end. Nothing of a network opens on a guess.
+  const configFailedNow = configFailed !== undefined && configFailed === open?.token && families === undefined;
+  const configFailedView = (
+    <div role="status" data-testid="passkey-config-failed" className="grid justify-items-center gap-3 px-4 pt-8 text-center">
+      <p className="text-base text-dfxGray-800">{t('This wallet could not be loaded. Please try again.')}</p>
+      <button
+        type="button"
+        disabled={busy || refreshing}
+        onClick={refreshHome}
+        className="min-h-[44px] rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-dfxGray-500 disabled:text-dfxGray-800"
+      >
+        {t('Try again')}
+      </button>
+    </div>
+  );
+  const waitingView = configFailedNow ? configFailedView : modeLoadingView;
   // A test chain of a hosted build under Mainnet (passkey-network-mode.ts): its coins, chart, assets and history never
   // show under the name of Mainnet; the home page says that Bitcoin Onchain is not available.
   const hostedChain = hostedTestChain(network);
@@ -2103,7 +2131,7 @@ export default function PasskeyDesk({
   // stays; while the mode is read, the loading state.
   function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
     // Nothing of a network before wallet-api named the networks it offers.
-    if (mode === undefined || networkPolicy === undefined) return modeLoadingView;
+    if (mode === undefined || networkPolicy === undefined) return waitingView;
     const networks = modeNetworks(mode);
     // A new page for each mode, each set of offered networks and each linked network: nothing of another mode or network
     // stays, and a link that changes on the same page (`?network=`) starts the page again, so the page never shows
@@ -2156,7 +2184,7 @@ export default function PasskeyDesk({
       // Before a config answer (also after a failed read), a payment of this session that a trade page holds or kept
       // keeps its page (as offline): it was started on an offered chain, and its result or its resubmission must stay
       // reachable. Once a config answer says that Bitcoin Onchain is not offered, the page says so, held payment or not.
-      if (families === undefined && !tradeBusy && !tradeOutcomeShown) return modeLoadingView;
+      if (families === undefined && !tradeBusy && !tradeOutcomeShown) return waitingView;
       if (hostedChain || (families !== undefined && !bitcoinOn)) {
         return (
           <p role="status" data-testid="passkey-trade-unavailable" className="px-4 pt-4 text-base text-dfxGray-800">
