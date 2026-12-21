@@ -351,8 +351,10 @@ function reset(): void {
   mockSetOptions.mockReset();
   mockCloseServices.mockReset();
   mockSetRedirectPath.mockClear();
+  // Like the real context: every new target also replaces the stored sign-in target (rememberLoginReturn).
   mockSetRedirectPath.mockImplementation((path: string | undefined) => {
     mockState.redirectPath = path;
+    rememberLoginReturn(path);
   });
   mockRedraw = undefined;
   mockWrapperMounts = 0;

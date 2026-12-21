@@ -318,11 +318,13 @@ function HomeScreenContent(): JSX.Element {
     // The page of LOGIN_RETURN_PATHS that sent the visitor to sign in opens directly, in place of the sign-in in the
     // history and without the start page in between, while the target is fresh (passkeyLoginReturn: at most 30
     // minutes); its target is consumed here. A stale target is dropped, and the sign-in continues as a plain one.
+    // Freshness is read before the target is cleared: clearing it also removes the stored target.
     const waiting = loginReturnPath(redirectPath);
+    const fresh = passkeyLoginReturn();
     const target = waiting === undefined ? redirectPath : undefined;
     if (waiting !== undefined) {
       setRedirectPath(undefined);
-      if (waiting === passkeyLoginReturn()) {
+      if (waiting === fresh) {
         navigate(waiting, { replace: true });
         return;
       }
