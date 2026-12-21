@@ -124,6 +124,12 @@ jest.mock('../App', () => ({
   Service: { BUY: 'buy', SELL: 'sell', SWAP: 'swap', CONNECT: 'connect' },
 }));
 
+// The build environment of the agent login (agent-environment.ts): a DEV or local build unless a test says otherwise.
+let mockAgentLoginAllowed = true;
+jest.mock('../components/home/agent-environment', () => ({
+  agentLoginAllowed: () => mockAgentLoginAllowed,
+}));
+
 jest.mock('../components/home/connect-wrapper', () => ({
   ConnectWrapper: (props: {
     wallet: string;
@@ -988,6 +994,7 @@ describe('HomeScreen', () => {
     });
     afterEach(() => {
       FeatureFlags.agentWalletLogin = original;
+      mockAgentLoginAllowed = true;
     });
 
     it('adds the robot after Passkey and opens the agent connector without a redirect', () => {
@@ -1006,10 +1013,11 @@ describe('HomeScreen', () => {
       expect(screen.getByRole('button', { name: 'AI agent' })).toBeInTheDocument();
     });
 
-    it.each(['off', 'embedded', 'redirect', 'blockchain', 'wallets'])(
+    it.each(['off', 'staging', 'embedded', 'redirect', 'blockchain', 'wallets'])(
       'hides the agent when constrained by %s',
       (mode) => {
         FeatureFlags.agentWalletLogin = mode !== 'off';
+        mockAgentLoginAllowed = mode !== 'staging';
         mockState.isEmbedded = mode === 'embedded';
         mockState.canClose = mode === 'redirect';
         if (mode === 'blockchain') mockState.appParams.blockchain = 'Bitcoin';

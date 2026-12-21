@@ -1019,7 +1019,7 @@
     "Open an existing wallet": "Ouvrir un portefeuille existant",
     "Save the encrypted Ethereum key file. You need the file and its password for every login. DFX cannot recover them.": "Enregistre le fichier de clé Ethereum chiffré. Tu auras besoin du fichier et du mot de passe à chaque connexion. DFX ne peut pas les récupérer.",
     "Open the file you just saved to complete your first login.": "Ouvre le fichier que tu viens d’enregistrer pour terminer ta première connexion.",
-    "Open your agent’s Ethereum key file on this device. Only the address and login proof go to DFX.": "Ouvre le fichier de clé Ethereum de ton agent sur cet appareil. DFX reçoit l’adresse et la preuve de connexion.",
+    "Open your agent’s Ethereum key file on this device. Only the address and login proof go to DFX.": "Ouvre le fichier de clé Ethereum de ton agent sur cet appareil. Seules l’adresse et la preuve de connexion sont envoyées à DFX.",
     "Encrypted key file": "Fichier de clé chiffré",
     "Key file password": "Mot de passe du fichier de clé",
     "New password (at least 16 characters)": "Nouveau mot de passe (16 caractères minimum)",

@@ -1,5 +1,6 @@
 import { decryptKeystoreJson, hexlify, randomBytes, Wallet } from 'ethers';
-import { FEATURE_ENVIRONMENT } from '../../config/feature-flags';
+import { FEATURE_ENVIRONMENT, type FeatureEnvironment } from '../../config/feature-flags';
+import { agentLoginAllowed, agentLoginPrefixes } from './agent-environment';
 import type { SignInfo } from '../../hooks/sign-in-challenge.hook';
 import type { Account } from './connect-shared';
 
@@ -24,8 +25,8 @@ function hex(value: unknown, length: number): string {
 async function readAgentFile(file: KeyFile, password: string): Promise<Wallet> {
   if (!password || file.size > 8192) throw new Error('Invalid key file');
   const data = JSON.parse(await file.text());
-  const crypto = data.Crypto ?? data.crypto;
-  const { cipher, kdf, kdfparams, ciphertext, cipherparams, mac } = crypto;
+  // Only the key name ethers writes; a lowercase `crypto` file is refused like every other foreign shape.
+  const { cipher, kdf, kdfparams, ciphertext, cipherparams, mac } = data.Crypto;
   const { n, r, p, dklen, salt } = kdfparams;
   if (
     data.version !== 3 ||
@@ -53,15 +54,16 @@ async function readAgentFile(file: KeyFile, password: string): Promise<Wallet> {
   return new Wallet(account.privateKey);
 }
 
-// This unattended signer is a DEV login only. Never sign arbitrary text, a production request, a different
-// address or a malformed challenge. A server issuing only the legacy sign-in text follows SEC-084.
-function loginText(address: string, info: SignInfo): string {
-  const local = (FEATURE_ENVIRONMENT === 'loc' || FEATURE_ENVIRONMENT === 'test') && info.message.startsWith('[loc]_');
-  const expected =
-    (local ? '[loc]_' : '[dev]_') +
-    'By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_' +
-    address;
-  if (info.message !== expected) throw new Error('Invalid sign-in request');
+const LOGIN_TEXT =
+  'By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
+
+// This unattended signer is a DEV login only (agent-environment.ts). Never sign arbitrary text, a Staging or Production
+// request, a different address or a malformed challenge. A server issuing only the legacy sign-in text follows SEC-084.
+function loginText(address: string, info: SignInfo, environment: FeatureEnvironment): string {
+  const expected = agentLoginPrefixes(environment)
+    .map((prefix) => prefix + LOGIN_TEXT + address)
+    .find((text) => text === info.message);
+  if (expected === undefined) throw new Error('Invalid sign-in request');
   const { challenge, challengeExpiryDate } = info;
   if (challenge === undefined && challengeExpiryDate === undefined) return expected;
   if (challenge && challengeExpiryDate && Date.parse(challengeExpiryDate) > Date.now()) {
@@ -77,7 +79,10 @@ export async function agentAccount(
   getSignInfo: (address: string) => Promise<SignInfo>,
   current: () => boolean,
   expectedAddress?: string,
+  environment: FeatureEnvironment = FEATURE_ENVIRONMENT,
 ): Promise<Account> {
+  // Outside DEV and local builds the key file is never opened.
+  if (!agentLoginAllowed(environment)) throw new Error('Could not verify the DFX sign-in request. Try again.');
   // Never send a parsing, decryption, signing or HTTP error with its original input to the displayed-error reporter.
   let wallet: Wallet;
   try {
@@ -91,7 +96,7 @@ export async function agentAccount(
     const { address } = wallet;
     const signInfo = await getSignInfo(address);
     if (!current()) throw new Error();
-    const signature = await wallet.signMessage(loginText(address, signInfo));
+    const signature = await wallet.signMessage(loginText(address, signInfo, environment));
     return { address, signature, signInfo };
   } catch {
     throw new Error('Could not verify the DFX sign-in request. Try again.');

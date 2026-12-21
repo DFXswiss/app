@@ -157,4 +157,46 @@ describe('agent sign-in form', () => {
     expect(screen.getByLabelText('Key file password')).toHaveValue('');
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('creates one wallet only while a creation is still running', async () => {
+    await open();
+    let finish!: (result: object) => void;
+    mockCreate.mockReturnValueOnce(
+      new Promise((done) => {
+        finish = done;
+      }),
+    );
+    fireEvent.click(screen.getByText('Create an agent wallet'));
+    enterPassword();
+    const form = screen.getByLabelText('Repeat the key file password').closest('form');
+    if (!form) throw new Error('Missing agent form');
+    fireEvent.submit(form);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ json: '{}', address: 'fixture' }));
+    expect(mockDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the key file without reading or sending anything when none is chosen', async () => {
+    await open();
+    fill('Key file password', sample);
+    const form = screen.getByLabelText('Encrypted key file').closest('form');
+    if (!form) throw new Error('Missing agent form');
+    fireEvent.submit(form);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check the key file and its password.');
+    expect(screen.getByLabelText('Key file password')).toHaveValue('');
+    expect(mockRead).not.toHaveBeenCalled();
+    expect(mockAuth).not.toHaveBeenCalled();
+  });
+
+  it('shows the refused sign-in request as it is and hides every other login error', async () => {
+    await open();
+    mockRead.mockRejectedValueOnce(new Error('Could not verify the DFX sign-in request. Try again.'));
+    submitFile();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify the DFX sign-in request. Try again.');
+    mockAuth.mockRejectedValueOnce(new Error('server detail 0xabc'));
+    submitFile();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Connection failed!'));
+    expect(screen.queryByText(/server detail/)).toBeNull();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
 });

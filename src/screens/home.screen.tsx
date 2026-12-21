@@ -23,6 +23,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Service } from '../App';
 import { FeatureFlags } from '../config/feature-flags';
 import { ConnectWrapper } from '../components/home/connect-wrapper';
+import { agentLoginAllowed } from '../components/home/agent-environment';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { supportsBlockchain, useWalletContext, WalletType } from '../contexts/wallet.context';
@@ -354,6 +355,8 @@ function HomeScreenContent(): JSX.Element {
 
   const allowAgentLogin =
     FeatureFlags.agentWalletLogin &&
+    // DEV only: a Staging or Production build never shows the agent login, whatever its switch says.
+    agentLoginAllowed() &&
     currentPage?.id === 'login' &&
     !framed &&
     !canClose &&

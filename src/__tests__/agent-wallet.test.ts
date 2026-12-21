@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { hexlify, randomBytes, verifyMessage } from 'ethers';
+import { agentLoginAllowed, agentLoginPrefixes } from '../components/home/agent-environment';
 import { agentAccount, createAgentFile } from '../components/home/agent-wallet';
 import type { SignInfo } from '../hooks/sign-in-challenge.hook';
 
@@ -48,12 +49,47 @@ describe('agent key pair', () => {
       ' '.repeat(8193),
       json.replace('"n":131072', '"n":1073741824'),
       json.replace('"mac":"', '"mac":"x'),
+      // only the key name ethers writes
+      json.replace('"Crypto":', '"crypto":'),
     ]) {
       await expect(agentAccount(file(value), password, read, current)).rejects.toThrow('Check the key file');
     }
+    await expect(agentAccount(file(json), '', read, current)).rejects.toThrow('Check the key file');
     expect(read).not.toHaveBeenCalled();
     await expect(createAgentFile('short')).rejects.toThrow('16 characters');
   });
+
+  it.each(['stg', 'prd'] as const)('never opens the key file or asks for a login in a %s build', async (env) => {
+    const read = jest.fn();
+    const text = jest.fn(async () => json);
+    await expect(
+      agentAccount({ size: json.length, text }, password, read, current, undefined, env),
+    ).rejects.toThrow('Could not verify');
+    expect(text).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(agentLoginAllowed(env)).toBe(false);
+    expect(agentLoginPrefixes(env)).toEqual([]);
+  });
+
+  it('signs the local API text only in local builds and never the text of another environment', async () => {
+    const local = { message: '[loc]_' + text(address).slice('[dev]_'.length) };
+    const proof = await agentAccount(file(json), password, async () => local, current, undefined, 'loc');
+    if (!('signature' in proof) || !proof.signature) throw new Error('No proof');
+    expect(verifyMessage(local.message, proof.signature)).toBe(address);
+    await expect(agentAccount(file(json), password, async () => local, current, undefined, 'dev')).rejects.toThrow(
+      'Could not verify',
+    );
+    // Jest builds with the local switch set
+    expect(agentLoginAllowed()).toBe(true);
+    expect(agentLoginPrefixes()).toEqual(['[loc]_', '[dev]_']);
+    const staging = { message: '[stg]_' + text(address).slice('[dev]_'.length) };
+    for (const env of ['dev', 'loc', 'test'] as const) {
+      expect(agentLoginAllowed(env)).toBe(true);
+      await expect(agentAccount(file(json), password, async () => staging, current, undefined, env)).rejects.toThrow(
+        'Could not verify',
+      );
+    }
+  }, 60000);
 
   it('never asks for a login on a wrong password, different first wallet or cancellation', async () => {
     const read = jest.fn();
