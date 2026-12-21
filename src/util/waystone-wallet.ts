@@ -51,6 +51,9 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 /** wallet-api's switch of the Waystone network, in `features` of `GET /v1/wallet/config`. */
 export const WAYSTONE_FEATURE = 'waystoneRegtest';
 
+// The environments in which the Waystone wallet may open its regtest network: DEV only (waystoneEnvironmentAllowed).
+export const WAYSTONE_REGTEST_ENVS: readonly WalletEnv[] = Object.freeze(['dev'] as const);
+
 // The package's own types of the triple wallet (DFXswiss/packages#392), under the names the wallet files use.
 export type WaystonePayment = WaystoneLivePayment;
 export type WaystoneUtxo = WaystoneLiveUtxo;
@@ -304,6 +307,9 @@ export function openWaystoneWallet(options: {
           api: calls,
           keys,
           env: pageEnv(),
+          // Waystone's own test network: the package admits regtest only on LOC by default (DFXswiss/packages#393), so the
+          // Waystone wallet alone names DEV. The wallet's onchain ring never gets this list (no hosted Regtest).
+          regtestEnvs: WAYSTONE_REGTEST_ENVS,
           config: options.config,
           confirmPayment: (payment) => options.confirm(payment),
         },

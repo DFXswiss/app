@@ -5,13 +5,13 @@
  * once a block holds the replacement the payment is gone and the coins are back. The device is a Chromium virtual
  * authenticator with the PRF extension; the chain is the regtest chain of the harness (Bitcoin Core with full RBF).
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), the one wallet-api of the harness with
  * `bitcoinCancel` on. A run needs a wallet-api with the route `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`
  * (DFXswiss/wallet-api#134, on wallet-api's develop). The first case checks that `bitcoinCancel` is on before any
  * screen.
  *
- * The transaction links follow the app switches of test.json the DEV build uses (fixtures/feature-switches.ts,
+ * The transaction links follow the app switches of test.json the isolated loc build uses (fixtures/feature-switches.ts,
  * src/config/features/test.json) and wallet-api's config; the cases assert no position of their own. While the app's
  * `walletOpaqueTxIds` and wallet-api's `opaqueHistoryIds` (DFXswiss/wallet-api#146) are on, the payment's transaction
  * page, the only place of Cancel payment, opens as /wallet/tx/<historyId>, wallet-api's opaque id of the payment's
@@ -65,8 +65,8 @@ import {
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `bitcoinCancel` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `bitcoinCancel` on. */
+const ENV = 'locdev';
 
 /** wallet-api's opaque id of a history entry: h- and 22 base64url characters. */
 const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;
@@ -78,7 +78,7 @@ function lastSegment(page: Page): string {
 }
 
 /**
- * Whether the DEV build links a transaction under wallet-api's opaque id: while the app's switch `walletOpaqueTxIds`
+ * Whether the isolated loc build links a transaction under wallet-api's opaque id: while the app's switch `walletOpaqueTxIds`
  * (test.json) and wallet-api's `opaqueHistoryIds` (its config) are on. Otherwise under the txid.
  */
 async function opaqueLinks(): Promise<boolean> {
@@ -157,7 +157,7 @@ const outbox = (accountId: string) =>
     ENV,
   );
 
-/** A funded wallet on the DEV build that sent 15 000 sats, unconfirmed: its account and the payment's txid. */
+/** A funded wallet on the isolated loc build that sent 15 000 sats, unconfirmed: its account and the payment's txid. */
 async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{ accountId: string; txid: string }> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page);
