@@ -8570,6 +8570,94 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.queryByTestId('send-panel')).toBeNull();
     });
 
+    // The switch walletExpertMode only decides whether the account can choose a mode in the settings; which networks
+    // show decides wallet-api alone.
+    it('with the switch walletExpertMode off: a sole Waystone shows at once for an account that stored Mainnet', async () => {
+      FeatureFlags.walletExpertMode = false;
+      offer('Waystone');
+      await home(MAINNET);
+      await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
+      expect(testnetRows()).toEqual(['waystone']);
+      expect(totalButton()).not.toHaveTextContent('CHF');
+      expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+      await click('Receive');
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+      expect(screen.queryByTestId('receive-panel')).toBeNull();
+      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1zwaystoneaddress');
+      await browse('/wallet');
+      await click('Send');
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+      expect(screen.getByTestId('waystone-send-panel-stub')).toBeInTheDocument();
+      expect(screen.queryByTestId('send-panel')).toBeNull();
+      // No settings of a mode appear by it.
+      await browse('/wallet');
+      await click('Settings');
+      expect(within(settingsDialog()).queryByRole('group', { name: 'Expert mode' })).toBeNull();
+    });
+
+    it('with the switch walletExpertMode off: a sole Lightning without Spark opens at once, no picker', async () => {
+      FeatureFlags.walletExpertMode = false;
+      offer('Lightning');
+      mockClient.lightningAddress.mockResolvedValue({ status: 'registered', address: 'satoshi@dfx.swiss' });
+      await home(OFF);
+      await click('Receive');
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+      expect(screen.queryByTestId('receive-panel')).toBeNull();
+      await waitFor(() =>
+        expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'satoshi@dfx.swiss'),
+      );
+      expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+    });
+
+    it('with the switch walletExpertMode off and several Mainnet networks: the receive panel and Bitcoin send panel as before', async () => {
+      FeatureFlags.walletExpertMode = false;
+      offer(...DEV);
+      await home(OFF);
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      await click('Receive');
+      expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
+      await browse('/wallet/send');
+      expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+    });
+
+    it('with the switch walletExpertMode off and only the EVM address: its receive panel, no network page, no Bitcoin', async () => {
+      FeatureFlags.walletExpertMode = false;
+      offer('Ethereum');
+      await home(OFF);
+      await click('Receive');
+      expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-no-network')).toBeNull();
+      const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { families: string[] };
+      expect(props.families).toEqual(['evm']);
+      expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+    });
+
+    it('Bitcoin switched off on a reload: its total, account and history are gone, bank pages and links open nothing', async () => {
+      offer(...DEV);
+      await home(MAINNET);
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      expect(mockClient.bitcoinSend).toHaveBeenCalled();
+      mockClient.bitcoinSend.mockClear();
+      offer('Spark', 'Lightning', 'Ethereum', 'Waystone');
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(totalButton()).not.toHaveTextContent('12.00 CHF'));
+      expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+      expect(screen.queryByRole('region', { name: 'History' })).toBeNull();
+      for (const page of ['/wallet/buy', '/wallet/sell']) {
+        await browse(page);
+        expect(screen.getByTestId('passkey-trade-unavailable')).toHaveTextContent(
+          'Bitcoin Onchain is not available for this wallet right now.',
+        );
+        expect(mockTradeCalls).not.toHaveBeenCalled();
+      }
+      await browse('/wallet/send');
+      expect(networkButtons()).toEqual(['Spark', 'Lightning']);
+      expect(screen.queryByTestId('send-panel')).toBeNull();
+      await browse('/wallet/receive/address');
+      expect(screen.getByTestId('passkey-link-unavailable')).toHaveTextContent('Bitcoin Onchain is not available');
+      expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
+    });
+
     it('Lightning without the network Spark: Lightning alone, opened at once', async () => {
       offer('Lightning');
       mockClient.lightningAddress.mockResolvedValue({ status: 'registered', address: 'satoshi@dfx.swiss' });

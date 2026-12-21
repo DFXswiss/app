@@ -1128,7 +1128,13 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   andere Modus Netze an, zeigt die Wallet diesen, auch einem Konto ohne Expertenmodus; der gespeicherte Modus des
   Kontos bleibt dabei unverändert, und bieten beide Modi Netze an, gilt er. Ein Link (`?network=`, die
   Bitcoin-Adressseiten) auf ein Netz, das nicht angeboten wird, sagt, dass es nicht verfügbar ist, und öffnet nie ein
-  anderes Netz an seiner Stelle.
+  anderes Netz an seiner Stelle. Der Schalter `walletExpertMode` entscheidet nur, ob das Konto in den Einstellungen
+  einen Modus wählen kann: auch ohne ihn zeigt die Wallet ein einziges angebotenes Netz sofort und ohne Wahl (etwa nur
+  Waystone, nur Lightning ohne Spark), und Receive und Send sind die Netzseiten, sobald wallet-api dem gezeigten Modus
+  höchstens ein Netz lässt oder Testnet zeigt. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen
+  oder einem Live-Ereignis, verschwinden Konto, Zahlungen, Diagramm und Summe; Summe und Diagramm des Portfolios und der
+  Verlauf erscheinen dann nicht, die Seiten für Kaufen und Verkaufen mit der Bank sagen, dass Bitcoin Onchain nicht
+  verfügbar ist, und die Anlagenliste zeigt nur die Bestände der angebotenen Netze.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
   **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
   Kennzeichnung eigener Art.

@@ -864,7 +864,15 @@ export default function PasskeyDesk({
       fiat.pending = false;
       void loadFiat(session, isWalletFeatureEnabled(config, 'fiatBalances'));
     }
-    if (!enabled.includes('bitcoin') || !canUseKeys(session)) return;
+    if (!enabled.includes('bitcoin')) {
+      // Bitcoin Onchain not (or no longer) offered: nothing of an earlier load stays - no account, payments, balance or
+      // chart of it, also when a reload or a live event finds it switched off.
+      setAccount(undefined);
+      setChartSource(undefined);
+      setChart(undefined);
+      return;
+    }
+    if (!canUseKeys(session)) return;
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
     const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
     if (!newest()) return;
@@ -1539,12 +1547,22 @@ export default function PasskeyDesk({
   // which has no choice of its own.
   const modeOffers = (shown: NetworkMode) =>
     modeNetworks(shown).length > 0 || (shown === 'mainnet' && shownFamilies.includes('evm'));
-  // The mode the wallet shows (switch walletExpertMode; Mainnet without it), undefined while the account's mode is read:
-  // the account's mode, or, once wallet-api named its networks, the other mode where only that one offers any
-  // (offeredMode). The account's stored mode itself never changes by it.
+  // The mode the wallet shows, undefined while the account's mode is read: the account's mode (switch walletExpertMode;
+  // Mainnet without it), or, once wallet-api named its networks, the other mode where only that one offers any
+  // (offeredMode) - also with the switch off, which only decides whether the account can choose a mode in the settings.
+  // The account's stored mode itself never changes by it.
   const chosenMode = shownMode(modeState, open.token);
-  const mode = expertModeOn() && networkPolicy !== undefined ? offeredMode(chosenMode, modeOffers) : chosenMode;
+  const mode = networkPolicy !== undefined ? offeredMode(chosenMode, modeOffers) : chosenMode;
   const mainnetShown = mode === 'mainnet';
+  // Receive and Send as the pages of the networks wallet-api offers (networkPage): always in Expert mode; without it
+  // wherever wallet-api's networks decide the page - Testnet, or a Mainnet with one network or none (one opens at once,
+  // none says so). A Mainnet with several networks keeps the receive panel of the families and the Bitcoin send panel,
+  // and with only the EVM address (no network of its own) the receive panel as well.
+  const mainnetCount = modeNetworks('mainnet').length;
+  const networkPages =
+    expertModeOn() ||
+    (networkPolicy !== undefined &&
+      (mode === 'testnet' || (mainnetCount < 2 && !(mainnetCount === 0 && shownFamilies.includes('evm')))));
   const openSheet = (next: typeof sheet) => {
     if (sheetRef.current === undefined) sheetOrigin.current = document.activeElement as HTMLElement | null;
     sheetGeneration.current += 1;
@@ -1993,8 +2011,17 @@ export default function PasskeyDesk({
   // A test chain of a hosted build under Mainnet (passkey-network-mode.ts): its coins, chart, assets and history never
   // show under the name of Mainnet; the home page says that Bitcoin Onchain is not available.
   const hostedChain = hostedTestChain(network);
-  // Mainnet's Bitcoin on the home page: its total, chart, assets and history.
+  // Whether Bitcoin Onchain is offered (its family and the session chain's entry of `networks`); unknown until the config
+  // answered, when the desk shows its loading states as before.
+  const bitcoinOn = families === undefined || families.includes('bitcoin');
+  // Mainnet's home page: its card, chart, assets and history.
   const bitcoinHome = mainnetShown && !hostedChain;
+  // The asset list holds only the registry networks wallet-api offers (assetRows).
+  const mainnetAssets = bitcoinHome;
+  // What can carry Bitcoin's coins needs Bitcoin Onchain offered: the portfolio's total and chart (wallet-api sums every
+  // holding) and the history (the wallet's Bitcoin and business rows). Without it the card says that no total is
+  // available yet, as for a wallet without the Bitcoin family.
+  const bitcoinValues = bitcoinHome && bitcoinOn;
   // Expert mode's network page (Receive or Send), new for each mode, so nothing of a form or an address of the other mode
   // stays; while the mode is read, the loading state.
   function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
@@ -2042,8 +2069,9 @@ export default function PasskeyDesk({
           </p>
         );
       }
-      // A bank purchase pays out to the wallet's chain and a sale is paid from it: never on a hosted test chain.
-      if (hostedChain) {
+      // A bank purchase pays out to the wallet's chain and a sale is paid from it: never on a hosted test chain, and never
+      // where wallet-api does not offer Bitcoin Onchain (a link to the page then says so; it opens nothing else).
+      if (hostedChain || !bitcoinOn) {
         return (
           <p role="status" data-testid="passkey-trade-unavailable" className="px-4 pt-4 text-base text-dfxGray-800">
             {translate('screens/home', NETWORK_UNAVAILABLE, { network: t('Bitcoin Onchain') })}
@@ -2052,7 +2080,7 @@ export default function PasskeyDesk({
       }
       return tradePage(current);
     }
-    if (expertModeOn() && (current === 'receive' || current === 'receive-address')) {
+    if (networkPages && (current === 'receive' || current === 'receive-address')) {
       return (
         <>
           {pageAlert()}
@@ -2085,7 +2113,7 @@ export default function PasskeyDesk({
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
     const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
-    if (expertModeOn()) {
+    if (networkPages) {
       return (
         <>
           {pageAlert()}
@@ -2226,16 +2254,16 @@ export default function PasskeyDesk({
         onHome={onHome}
         // Mainnet's total and chart only while the wallet shows Mainnet (switch walletExpertMode): not on Testnet, and not
         // while the mode is read.
-        total={bitcoinHome ? total : undefined}
+        total={bitcoinValues ? total : undefined}
         busy={busy || submissionPending}
         currency={currentSymbol}
         testValue={
-          bitcoinHome ? (portfolioOn ? shownPortfolio?.data?.testValue : shownChart?.data?.testValue) : undefined
+          bitcoinValues ? (portfolioOn ? shownPortfolio?.data?.testValue : shownChart?.data?.testValue) : undefined
         }
-        syncing={bitcoinHome && portfolioOn && shownPortfolio?.data?.state === 'syncing'}
-        chartAlways={portfolioOn}
+        syncing={bitcoinValues && portfolioOn && shownPortfolio?.data?.state === 'syncing'}
+        chartAlways={portfolioOn && bitcoinValues}
         chart={
-          !bitcoinHome ? undefined : portfolioOn ? (
+          !bitcoinValues ? undefined : portfolioOn ? (
             <PasskeyPortfolioChart
               history={shownPortfolioHistory?.data}
               failed={shownPortfolioHistory?.failed}
@@ -2296,7 +2324,7 @@ export default function PasskeyDesk({
       )}
       {mainnetShown && (
         <>
-          {bitcoinHome && assetListShown && (
+          {mainnetAssets && assetListShown && (
             <PasskeyAssetList
               rows={
                 shownPortfolio?.data && registry?.data && networkPolicy
@@ -2395,7 +2423,7 @@ export default function PasskeyDesk({
               </div>
             </section>
           )}
-          {bitcoinHome && (
+          {bitcoinValues && (
             <PasskeyBusinessHistory
               onOpen={openHistoryRow}
               reload={historyReload}
