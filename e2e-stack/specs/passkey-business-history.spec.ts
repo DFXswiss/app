@@ -7,7 +7,7 @@
  * CoinTracking exports (GET /v1/wallet/history/export/cointracking, scope all and withoutDfxExport). The DFX login of a
  * buy links the DFX account (GET /v1/wallet/dfx-link, POST /v1/historyGrant of the DFX API, PUT /v1/wallet/dfx-link).
  *
- * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV, which holds the link key
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev) on http://localhost:3005 against wallet-api in DEV, which holds the link key
  * pair of the run (compose.yml, scripts/up.sh). They depend on the wallet-api features dfxHistory, businessReceipts,
  * chainReceipts and opaqueHistoryIds, set in DFXswiss/wallet-api src/config/environments/<env>.ts, and read the
  * positions that wallet-api runs with from GET /v1/wallet/config (fixtures/business-history.ts). More cases of the same function (the single link, the refusal of a wallet-api without the link key, the chain
@@ -72,10 +72,10 @@ import { pdfText, pdfTexts } from './fixtures/pdf-text';
 import { openSettingsGroup, reloadUntilShown } from './fixtures/passkey-wallet';
 import { resetWalletLink, setPriceMockMode, waitForSyncJobSuccess } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** A new wallet on the DEV build that received 100 000 sats, on the desk with the payment in the merged history. */
+/** A new wallet on the isolated loc build that received 100 000 sats, on the desk with the payment in the merged history. */
 async function walletWithPayment(page: Page, name: string) {
   const wallet = await newDevWallet(page, name);
   const payment = await receivePayment(page, 100_000);

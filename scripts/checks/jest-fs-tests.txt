@@ -24,4 +24,5 @@ src/__tests__/security-headers.test.ts
 src/__tests__/security-txt.test.ts
 src/__tests__/wallet-html.test.ts
 src/__tests__/wallet-no-main-app-links.test.ts
+src/__tests__/waystone-hard-cut.test.ts
 src/__tests__/waystone-package-pins.test.ts
