@@ -1786,6 +1786,7 @@
     "Lightning": "Lightning",
     "Bitcoin Testnet (Mutinynet)": "Bitcoin Testnet (Mutinynet)",
     "{{network}} is not available for this wallet right now.": "{{network}} ist für diese Wallet gerade nicht verfügbar.",
+    "No network is available for this wallet right now.": "Für diese Wallet ist zurzeit kein Netz verfügbar.",
     "Loading address …": "Adresse wird geladen …",
     "Choose the network to receive on.": "Wähle das Netzwerk, auf dem du empfangen möchtest.",
     "Your Lightning address could not be loaded.": "Deine Lightning-Adresse konnte nicht geladen werden.",

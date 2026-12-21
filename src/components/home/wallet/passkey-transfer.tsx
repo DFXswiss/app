@@ -847,6 +847,7 @@ export function PasskeyReceivePanel({
   buyDisabled = false,
   dfxUnreachable = false,
   spark,
+  sparkLabel = 'Lightning',
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   // Only the families GET /v1/wallet/config enables.
@@ -862,6 +863,9 @@ export function PasskeyReceivePanel({
   dfxUnreachable?: boolean;
   // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address.
   spark?: ReactNode;
+  // The name of the Spark family's choice: Lightning where wallet-api offers the network Lightning, Spark where it
+  // offers only Spark.
+  sparkLabel?: 'Lightning' | 'Spark';
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const [family, setFamily] = useState<ReceiveFamily>();
@@ -916,7 +920,7 @@ export function PasskeyReceivePanel({
   const familyLabel: Record<ReceiveFamily, string> = {
     evm: 'EVM',
     bitcoin: bitcoinLabel,
-    spark: 'Lightning',
+    spark: sparkLabel,
   };
   useEffect(() => {
     if (family !== undefined && families.includes(family)) return;
@@ -946,7 +950,7 @@ export function PasskeyReceivePanel({
           ))}
         </div>
       ) : null}
-      {lightningAddress !== undefined ? (
+      {lightningAddress !== undefined && family === 'spark' ? (
         <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
       ) : null}
       <ReceiveDeposit
@@ -958,7 +962,7 @@ export function PasskeyReceivePanel({
             {dfxUnreachable ? <ReceiveDfxNotice /> : null}
           </>
         }
-        buy={{ onClick: () => onBuy?.(), disabled: buyDisabled || address === undefined }}
+        buy={onBuy ? { onClick: onBuy, disabled: buyDisabled || address === undefined } : undefined}
         lead={family === 'spark' && !shownLightning ? spark : undefined}
       />
     </div>

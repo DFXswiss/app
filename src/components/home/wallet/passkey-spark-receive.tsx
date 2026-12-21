@@ -120,12 +120,37 @@ export const SPARK_RECEIVE_PAID = 'Payment received';
 export const SPARK_RECEIVE_PAID_AT = 'Received {{time}}';
 export const SPARK_RECEIVE_EXPIRED = 'This invoice has expired.';
 
-export default function PasskeySparkReceive({ currency }: { currency: WalletCurrency }): JSX.Element | null {
+// The methods wallet-api offers (`networks` of GET /v1/wallet/config): a Lightning invoice needs the network Lightning,
+// the Spark address the network Spark. Only the offered ones show; with one there is no choice.
+export function sparkReceiveMethods(lightning: boolean, spark: boolean): SparkReceiveMethod[] {
+  return METHODS.filter((method) => (method === 'bolt11' ? lightning : spark));
+}
+
+export default function PasskeySparkReceive({
+  currency,
+  methods,
+}: {
+  currency: WalletCurrency;
+  // The offered methods (sparkReceiveMethods); none offers nothing.
+  methods: SparkReceiveMethod[];
+}): JSX.Element | null {
   const { translate, locale } = useSettingsContext();
   const { copy, isCopying } = useClipboard();
   const spark = usePasskeySpark();
   const { getPrices } = useWalletApi();
-  const [method, setMethod] = useState<SparkReceiveMethod>('bolt11');
+  const [picked, setMethod] = useState<SparkReceiveMethod | undefined>(methods[0]);
+  // The method on screen is always one of the offered ones: a pick that a new answer of wallet-api no longer offers
+  // (for example the invoice after Lightning was switched off) falls back to the first offered method.
+  const method: SparkReceiveMethod | undefined = picked !== undefined && methods.includes(picked) ? picked : methods[0];
+  const sole = methods.length === 1 ? methods[0] : undefined;
+  // The wallet of a running session only: without one the device cannot sign a receive (the balance row says why).
+  const open = spark?.status === 'open' && sparkStatusText(spark) === undefined ? spark.wallet : undefined;
+  // The Spark address as the only method has nothing to enter: it is asked for at once, as choosing it does.
+  useEffect(() => {
+    if (sole !== 'sparkAddress' || !open) return;
+    if (open.receiving.status !== 'idle' && open.receiving.request.method === 'sparkAddress') return;
+    void open.receive('sparkAddress');
+  }, [sole, open]);
   const [unit, setUnit] = useState<SparkReceiveUnit>('sats');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
@@ -145,7 +170,8 @@ export default function PasskeySparkReceive({ currency }: { currency: WalletCurr
     };
   }, [currency]);
 
-  if (!spark) return null;
+  // Spark off, or no method offered: nothing of it renders.
+  if (!spark || method === undefined) return null;
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
   const time = (iso: string) => new Date(iso).toLocaleString(locale);
   // Without a running session the device cannot sign a receive: the balance row says why.
@@ -363,19 +389,21 @@ export default function PasskeySparkReceive({ currency }: { currency: WalletCurr
 
   return (
     <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto" data-testid="passkey-spark-receive">
-      <div className="flex shrink-0 items-center justify-center gap-2">
-        {METHODS.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={method === item}
-            onClick={() => choose(item)}
-            className={method === item ? PILL_ON : PILL_OFF}
-          >
-            {t(SPARK_RECEIVE_TEXTS[item].label)}
-          </button>
-        ))}
-      </div>
+      {methods.length > 1 ? (
+        <div className="flex shrink-0 items-center justify-center gap-2">
+          {methods.map((item) => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={method === item}
+              onClick={() => choose(item)}
+              className={method === item ? PILL_ON : PILL_OFF}
+            >
+              {t(SPARK_RECEIVE_TEXTS[item].label)}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <PasskeySparkBalance currency={currency} />
       {body}
     </div>

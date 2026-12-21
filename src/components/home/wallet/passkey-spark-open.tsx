@@ -5,7 +5,8 @@ import { useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { shortMiddle } from './passkey-bitcoin';
 import { PASSKEY_ERROR_SEND_SIGNED } from './passkey-error-text';
-import { usePasskeySpark } from './passkey-spark';
+import { NETWORK_UNAVAILABLE } from './passkey-network-receive';
+import { sparkNetworkFor, usePasskeySpark } from './passkey-spark';
 import { PRIMARY, QUIET } from './passkey-spark-receive';
 import { DangerNotice } from './passkey-transfer';
 
@@ -56,10 +57,11 @@ export function sparkOpenSendsAsked(): boolean {
 }
 
 // Whether the list names the send and the package answers `takeUp` for its row: it is unsigned and carries its
-// request id, so `resumeSend` asks wallet-api for the same send again.
-export function sparkSendCanBeTakenUp(open: WalletSparkSend[], sendId: string): boolean {
+// request id, so `resumeSend` asks wallet-api for the same send again. Only while wallet-api offers the network the send
+// pays on (`networks`, sparkNetworkFor).
+export function sparkSendCanBeTakenUp(open: WalletSparkSend[], sendId: string, networks: SparkSendNetworks): boolean {
   const listed = open.find((send) => send.id === sendId);
-  return listed !== undefined && sparkSendResume(listed) === 'takeUp';
+  return listed !== undefined && sparkSendResume(listed) === 'takeUp' && networks[sparkNetworkFor(listed)] === true;
 }
 
 // Whether the list names the send as one this device can only decline (no code of it held here, or signed before).
@@ -103,12 +105,20 @@ function amountOf(send: WalletSparkSend, sats: string): string | undefined {
   return send.amountSats === null ? undefined : `${send.amountSats} ${sats}`;
 }
 
-// The list itself: the send view shows it when it has no destination to pay.
+// The networks of wallet-api's `networks` that the Spark session may pay on (sparkNetworkFor): a Spark address needs
+// Spark, every other send Lightning.
+export type SparkSendNetworks = Readonly<Record<'Spark' | 'Lightning', boolean>>;
+
+// The list itself: the send view shows it when it has no destination to pay. A send whose network wallet-api no
+// longer offers (`networks`, also a list read before the switch changed) is never taken up again here: the row says
+// that network is not available, and only checking a signed send and declining a prepared one stay.
 export function PasskeySparkOpenSends({
   wallet,
+  networks,
   onBack,
 }: {
   wallet: SparkWalletInterface;
+  networks: SparkSendNetworks;
   onBack: () => void;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
@@ -136,12 +146,15 @@ export function PasskeySparkOpenSends({
             const resume = sparkSendResume(send);
             const amount = amountOf(send, t('sats'));
             const busy = declining !== undefined;
+            const network = sparkNetworkFor(send);
+            const refused = resume === 'takeUp' && networks[network] !== true;
             return (
               <li
                 key={send.id}
                 data-testid="passkey-spark-open-send"
                 data-resume={resume}
                 data-device-signed={send.deviceSigned === true ? 'true' : undefined}
+                data-refused={refused ? network : undefined}
                 className="grid gap-2 rounded-[16px] bg-dfxGray-300 p-4"
               >
                 <p className="break-words font-semibold text-dfxBlue-800">
@@ -149,8 +162,12 @@ export function PasskeySparkOpenSends({
                   {amount === undefined ? '' : ` · ${amount}`}
                 </p>
                 <p className="text-sm text-dfxBlue-400">{new Date(send.createdAt).toLocaleString(locale)}</p>
-                <p className="text-sm leading-[1.43] text-dfxBlue-800">{t(resumeText(send, resume))}</p>
-                {resume === 'declineOnly' ? null : (
+                <p className="text-sm leading-[1.43] text-dfxBlue-800">
+                  {refused
+                    ? translate('screens/home', NETWORK_UNAVAILABLE, { network: t(network) })
+                    : t(resumeText(send, resume))}
+                </p>
+                {resume === 'declineOnly' || refused ? null : (
                   <button
                     type="button"
                     className={PRIMARY}

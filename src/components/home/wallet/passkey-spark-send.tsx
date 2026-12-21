@@ -23,7 +23,8 @@ import {
 } from './passkey-error-text';
 import { formatFiatValue, useFiatValue, type SendFiat } from './passkey-fiat-value';
 import { fiatKey, type WalletCurrency } from './passkey-price';
-import { sparkStatusText, usePasskeySpark } from './passkey-spark';
+import { NETWORK_UNAVAILABLE } from './passkey-network-receive';
+import { sparkNetworkFor, sparkStatusText, usePasskeySpark } from './passkey-spark';
 import { bindScannedDestination, DESTINATION_NOT_SCANNED, scannedReceiver } from './passkey-scanned-destination';
 import PasskeySparkDeviceLnurl, { type SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import PasskeySparkLookup, { SPARK_LOOKUP_LOOKING, sparkLookupKind, type SparkLookups } from './passkey-spark-lookup';
@@ -36,6 +37,7 @@ import {
   SPARK_OPEN_SCAN_AGAIN,
   SPARK_OPEN_SIGNED,
   SPARK_OPEN_UNBOUND,
+  type SparkSendNetworks,
 } from './passkey-spark-open';
 import { FIELD, LABEL, PILL_OFF, PILL_ON, PRIMARY, QUIET } from './passkey-spark-receive';
 import { useLightningBack } from './passkey-send-back';
@@ -273,6 +275,8 @@ interface SparkSendProps {
   currency: WalletCurrency;
   // Values in the display currency (switch walletFiatValues), from wallet-api's value route; absent, none are shown.
   fiat?: SendFiat;
+  // The networks wallet-api offers now (`networks`): the unfinished payments take up a send only on its own network.
+  networks: SparkSendNetworks;
   onBack: () => void;
   onDone: () => void;
 }
@@ -462,6 +466,7 @@ function SparkSendFlow({
   destination,
   currency,
   fiat,
+  networks,
   onBack,
   onDone,
   wallet,
@@ -677,7 +682,7 @@ function SparkSendFlow({
 
   if (sending.stage === 'idle') {
     // No destination to pay: the unfinished payments of the account, as wallet-api lists them.
-    if (!destination) return <PasskeySparkOpenSends wallet={wallet} onBack={leave} />;
+    if (!destination) return <PasskeySparkOpenSends wallet={wallet} networks={networks} onBack={leave} />;
     // `sendDestination` pays the destination the Spark wallet checked last: the payment is offered only while that
     // is the answer this page shows.
     const checked = wallet.destination.status === 'ready' && wallet.destination.destination === destination;
@@ -980,7 +985,8 @@ function SparkSendFlow({
     // `open`: the send is not signed yet. It can be taken up again when wallet-api lists it and the package says so
     // for its row (`takeUp`: it carries its request id); the package then asks wallet-api for the same send.
     // `unknown`, `pending` and anything the package adds later: not known yet, read again, never paid again.
-    const open = result.outcome === 'open' && sparkSendCanBeTakenUp(wallet.sends.open, sending.sendId);
+    // A send whose network wallet-api no longer offers (`networks` changed meanwhile) is not taken up again here.
+    const open = result.outcome === 'open' && sparkSendCanBeTakenUp(wallet.sends.open, sending.sendId, networks);
     // An open send this device holds no code of (`declineOnly` in the list): declined, or paid by a new scan.
     // One of which this device signed a package before (`deviceSigned`): the warning that it may still complete.
     if (result.outcome === 'open' && sparkSendDeclineOnly(wallet.sends.open, sending.sendId)) {
@@ -1006,10 +1012,26 @@ function SparkSendFlow({
         </div>
       );
     }
+    // A send the list would take up but whose network wallet-api no longer offers: the page names that network.
+    const listed = wallet.sends.open.find((send) => send.id === sending.sendId);
+    const refused =
+      result.outcome === 'open' &&
+      !open &&
+      listed !== undefined &&
+      sparkSendCanBeTakenUp(wallet.sends.open, sending.sendId, { Spark: true, Lightning: true })
+        ? sparkNetworkFor(listed)
+        : undefined;
     return (
-      <div className="grid gap-3" data-testid="passkey-spark-send-done" data-outcome={result.outcome}>
+      <div
+        className="grid gap-3"
+        data-testid="passkey-spark-send-done"
+        data-outcome={result.outcome}
+        data-refused={refused}
+      >
         <p role="status" className="rounded-[16px] bg-[#fcf6e1] p-3 text-sm text-dfxBlue-800">
-          {t(open ? 'This payment was started but not confirmed yet.' : SPARK_SEND_UNKNOWN)}
+          {refused !== undefined
+            ? t(NETWORK_UNAVAILABLE, { network: t(refused) })
+            : t(open ? 'This payment was started but not confirmed yet.' : SPARK_SEND_UNKNOWN)}
         </p>
         {open ? (
           <button type="button" className={PRIMARY} onClick={() => void wallet.resumeSend(sending.sendId)}>
