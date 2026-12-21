@@ -4,8 +4,7 @@
 # repository has passed, started by hand, and a release review and a Cloudflare security review are recorded as passed.
 # This workflow judges that and sets commit statuses on the head of the release pull request, one per item and one
 # overall, so a person sees each suite's own state there, and no name of the gate (its workflow, jobs and statuses)
-# carries the protocol's code name (the workflow `a38 pr event` still shows on the release pull request, outside this
-# gate; renaming it changes the pinned guard and needs a decision of its own):
+# carries the protocol's code name:
 # - `release gate / <suite>` for each heavy suite (its workflow name: Full-stack E2E, Visual regression, CodeQL
 #   Advanced, PR Review Bot, Handbook Build Check), linked to the run that decides it: `pending` "not started - start by
 #   hand: gh workflow run <file> --ref staging ..." while no counted run exists, `pending` "running (attempt N)" while a
@@ -36,8 +35,7 @@
 #   gate fails, when the pull request is closed, not into main or no release pull request (compared case-sensitively),
 #   and when its head moved since the event; a run that stops on an error fails as well. Its jobs take at most 9
 #   minutes one after another (resolve 2, evaluate 7), the limit of every run a pull request or a comment starts.
-# - No other workflow file on develop but the pinned guard (its own status) may write commit statuses
-#   (scripts/checks/ci-start-rule.test.mjs).
+# - No other workflow file on develop may write commit statuses (scripts/checks/ci-start-rule.test.mjs).
 #
 # Forged statuses, stated plainly: any account that can push a branch to this repository can add a workflow on that
 # branch (for example with a pull_request or push trigger) that posts the status `release gate` = success with the
@@ -60,7 +58,10 @@
 #   `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <sha>`), and its summary job
 #   `Full-stack E2E (branch staging, app <sha>, api ...` (`-f branch=staging`, or also `-f app=<sha>`). The review bot
 #   must have reviewed this pull request into main: its run name is `PR Review Bot #<number> into main`
-#   (`-f pr_number=<number> -f base_ref=main`). Of the counted runs at that SHA (by hand, this repository, that run
+#   (`-f pr_number=<number> -f base_ref=main`). The full run of the light checks (pr.yml started by hand without base,
+#   run name `PR CI full`: every light check, the whole Jest suite, both builds and the long CI tooling tests, which
+#   the automatic runs leave out by the Default CI budget, CONTRIBUTING.md) counts as one more suite here
+#   (`-f head=<sha>`). Of the counted runs at that SHA (by hand, this repository, that run
 #   name) only the newest decides, by the start of its latest attempt, then by id: a failed or cancelled newest run
 #   fails the suite, an older success does not count, and while any counted run (also a re-run) is queued or running
 #   the suite is pending until it ends; a new successful run, or a successful re-run, at the head replaces a failed one;
@@ -109,7 +110,7 @@ on:
   issue_comment:
     types: [created, edited, deleted]
   workflow_run:
-    workflows: [Full-stack E2E, Visual regression, CodeQL Advanced, PR Review Bot, Handbook Build Check]
+    workflows: [Full-stack E2E, Visual regression, CodeQL Advanced, PR Review Bot, Handbook Build Check, PR CI]
     types: [completed]
   schedule:
     - cron: '4,19,34,49 * * * *'
@@ -199,7 +200,7 @@ jobs:
           set -euo pipefail
           context='release gate'
           # The heavy suites of this repository's row of the test and review protocol, by workflow file.
-          heavy='full-stack-e2e.yml visual.yml codeql.yml pr-review-bot.yml handbook-check.yaml'
+          heavy='full-stack-e2e.yml visual.yml codeql.yml pr-review-bot.yml handbook-check.yaml pr.yml'
           kinds='release-review cloudflare-security-review'
           login_re='^[A-Za-z0-9-]{1,39}$'
           # The name of an item in its status context `release gate / <name>`: a heavy suite by its workflow name.
@@ -210,6 +211,7 @@ jobs:
               codeql.yml) echo 'CodeQL Advanced' ;;
               pr-review-bot.yml) echo 'PR Review Bot' ;;
               handbook-check.yaml) echo 'Handbook Build Check' ;;
+              pr.yml) echo 'PR CI full' ;;
               release-review) echo 'release review' ;;
               cloudflare-security-review) echo 'Cloudflare security review' ;;
               *) return 1 ;;
@@ -341,6 +343,10 @@ jobs:
               pr-review-bot.yml)
                 titles="$(jq -cn --arg number "$NUMBER" '["PR Review Bot #\($number) into main"]')"
                 start="${start} -f pr_number=${NUMBER} -f base_ref=main"
+                ;;
+              pr.yml)
+                titles='["PR CI full"]'
+                start="${start} -f head=${head}"
                 ;;
               *) titles='null' ;;
             esac

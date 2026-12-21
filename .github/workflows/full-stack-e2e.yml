@@ -292,6 +292,8 @@ jobs:
             repository: wallet-api
             context: src
             file: src/Dockerfile
+            # The test-only build target with the start command `sync-hermetic` of wallet-sync-dev (e2e-stack/compose.yml).
+            target: e2e
             tag: dfx-wallet-api:e2e
           # A Rust build of several minutes when its Dockerfile changed; otherwise it comes from the cache.
           - image: electrs
@@ -324,6 +326,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
+          target: ${{ matrix.target || '' }}
           tags: ${{ matrix.tag }}
           outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.image }}.tar
           cache-from: type=gha,scope=e2e-${{ matrix.image }}

@@ -59,8 +59,6 @@ const HEADER_EXCEPTIONS: Record<string, string> = {
     'The start page / has nothing before it; every other route of this screen keeps its way back (backButton is true off /), and the wallet pages it opens (noHeader) bring their own.',
   'screens/hardware-wallet.screen.tsx':
     'A passkey wallet page: the wallet shows no app header, its page bar (passkey-wallet-page.tsx) has the way back at the top left.',
-  'screens/waystone-experiment.screen.tsx':
-    'A passkey wallet page: the wallet shows no app header, its page bar (passkey-wallet-page.tsx) has the way back at the top left.',
   'screens/payment-link.screen.tsx':
     'The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.',
   'screens/payment-link-assign.screen.tsx':

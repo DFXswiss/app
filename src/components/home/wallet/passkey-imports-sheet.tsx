@@ -760,10 +760,17 @@ function ImportDetail(props: {
   const reviewRef = useRef<(ok: boolean) => void>();
   const busyRef = useRef(false);
   const closed = useRef(false);
+  const removeConfirmation = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     props.onBusy(busy);
   }, [busy]);
+
+  // The remove question and both of its buttons stay in view when they open at the end of the sheet, also when the
+  // balances and history above arrive while it is open and push it down.
+  useEffect(() => {
+    if (confirmRemove) removeConfirmation.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [confirmRemove, balances, history]);
 
   // Records the payment for this wallet outside the screen; this screen shows it while it is open. A sent payment is
   // kept for the next screen only when this one was closed before it was sent.
@@ -1159,7 +1166,7 @@ function ImportDetail(props: {
       <h4 className="mt-5 text-sm font-semibold">{t('Remove')}</h4>
       {/* A kept payment keeps the wallet: removing it would drop the payment and allow a second one. */}
       {confirmRemove && !locked ? (
-        <div className="mt-2 text-sm">
+        <div ref={removeConfirmation} className="mt-2 text-sm">
           <p>{t('To add this wallet again later, you need its recovery words. Remove it now?')}</p>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button className={button} onClick={() => setConfirmRemove(false)}>

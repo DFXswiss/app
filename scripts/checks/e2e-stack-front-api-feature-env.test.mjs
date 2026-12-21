@@ -7,6 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+// The app builds of the same harness (batches of at most two), run by the same step of .github/workflows/pr.yml.
+import './e2e-stack-app-builds.test.mjs';
+// The --no-deps starts of the same harness (every dependency started and healthy before), run by the same step.
+import './e2e-stack-no-deps-starts.test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
@@ -124,6 +128,104 @@ test('every front-api service starts with the selected FEATURE_ENV, not a fixed 
   ]);
   assert.match(compose, /\n {2}front-api-stg:\n(?:.*\n){0,4} {4}environment: &front-api-hosted-env\n/);
   assert.match(compose, /\n {2}front-api-dev:\n(?:.*\n){0,4} {4}environment:\n {6}<<: \*front-api-hosted-env\n/);
+});
+
+// The other start-up configuration of the harness that follows a switch of a service it runs (in this file because the
+// workflow runs it as the check of the harness's start configuration): wallet-api switched Spark and the Lightning
+// address on in DEV (DFXswiss/wallet-api#216), and run 50381241895 stopped in every shard at wallet-sync-dev with
+// `SPARK_BREEZ_API_KEY is required`. Deployed DEV, STG and PRD run Spark on mainnet; this isolated harness runs the sync
+// service of its DEV pair on wallet-api's Spark simulator, which exists for isolated automated tests only.
+function serviceBlock(compose, name) {
+  const start = compose.indexOf(`\n  ${name}:\n`);
+  assert.ok(start > -1, `compose.yml has the service ${name}`);
+  const rest = compose.slice(start + 1);
+  const end = rest.slice(1).search(/\n {2}\S/);
+  return end === -1 ? rest : rest.slice(0, end + 1);
+}
+
+const PRIVATE_IPV4 =
+  /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})$/;
+
+test('wallet-sync-dev runs the test-only simulator entrypoint with its own storage and no Breez key', () => {
+  const compose = read('e2e-stack/compose.yml');
+  const block = serviceBlock(compose, 'wallet-sync-dev');
+
+  // loc with DEV's test profile (DFXswiss/wallet-api#232): no hosted environment answers regtest.
+  assert.match(block, /\n {6}ENVIRONMENT: loc\n {6}WALLET_LOC_PROFILE: dev\n/);
+  assert.match(block, /\n {4}command: \["sync-hermetic"\]\n/, 'the test-only entrypoint, never the deployed `sync`');
+  // The backend is the entrypoint's, not a variable: no service of the harness chooses one.
+  assert.doesNotMatch(compose, /^\s*(-\s*)?SPARK_BACKEND\s*[:=]/m, 'compose.yml sets no SPARK_BACKEND');
+  const storage = block.match(/\n {6}SPARK_STORAGE: (\S+)\n/)?.[1];
+  assert.ok(storage, 'wallet-sync-dev sets SPARK_STORAGE');
+  assert.doesNotMatch(storage, /^postgres/, 'the ledger is not the database of wallet-api or of the sync service');
+  // No Breez key anywhere in the harness: the harness is isolated and holds no secret, and a key would reach mainnet Spark.
+  const breezKey = /^\s*(-\s*)?SPARK_BREEZ_API_KEY\s*[:=]/m;
+  assert.equal(breezKey.test(compose), false, 'compose.yml sets no SPARK_BREEZ_API_KEY');
+  for (const file of fs.readdirSync(new URL('e2e-stack/env/', root))) {
+    assert.equal(breezKey.test(read(`e2e-stack/env/${file}`)), false, `env/${file} sets no SPARK_BREEZ_API_KEY`);
+  }
+});
+
+test('the Lightning address domain of wallet-sync-dev resolves only in its container, to a private address', () => {
+  const block = serviceBlock(read('e2e-stack/compose.yml'), 'wallet-sync-dev');
+  const domain = block.match(/\n {6}SPARK_LIGHTNING_ADDRESS_DOMAIN: (\S+)\n/)?.[1];
+  const address = block.match(/\n {6}SPARK_LNURL_SERVER_ADDRESS: (\S+)\n/)?.[1];
+
+  assert.ok(domain && address, 'wallet-sync-dev sets the domain and the LNURL server address');
+  assert.match(domain, /\.invalid$/, 'a reserved name that never resolves outside the container');
+  assert.match(address, PRIVATE_IPV4);
+  assert.ok(
+    block.includes(`\n    extra_hosts:\n      - "${domain}:${address}"\n`),
+    'the host entry maps the domain there',
+  );
+});
+
+test('only wallet-sync-dev configures Spark: the STG and loc sync services run with Spark off', () => {
+  const compose = read('e2e-stack/compose.yml');
+
+  for (const name of ['wallet-sync', 'wallet-sync-stg']) {
+    assert.doesNotMatch(serviceBlock(compose, name), /SPARK_/, `${name} sets no Spark variable`);
+  }
+  // Only wallet-sync-dev starts the simulator entrypoint; every other sync service keeps the deployed command.
+  assert.deepEqual(compose.match(/^\s+command: \["sync-hermetic"\]$/gm)?.length, 1);
+});
+
+// Owner decision of 2026-12-20, no hosted Regtest: wallet-api refuses BitcoinRegtest in dev, stg and prd
+// (DFXswiss/wallet-api#232), so every wallet-api and sync process of the harness runs ENVIRONMENT=loc; the hosted pairs
+// and the isolated loc builds take the relying parties and switches of STG or DEV through the loc-only test profile.
+test('every wallet-api process of the harness runs loc; the STG and DEV ones with that profile', () => {
+  const compose = read('e2e-stack/compose.yml');
+  assert.doesNotMatch(compose, /^\s+ENVIRONMENT: (dev|stg|prd)$/m, 'no hosted ENVIRONMENT in the harness');
+  const profiles = {
+    'wallet-api-stg': 'stg',
+    'wallet-sync-stg': 'stg',
+    'wallet-api-locstg': 'stg',
+    'wallet-api-dev': 'dev',
+    'wallet-api-dev-unlinked': 'dev',
+    'wallet-api-dev-waystone': 'dev',
+    'wallet-api-locdev': 'dev',
+    'wallet-api-locdev-unlinked': 'dev',
+    'wallet-sync-dev': 'dev',
+  };
+  for (const [name, profile] of Object.entries(profiles)) {
+    const block = serviceBlock(compose, name);
+    assert.match(block, /\n {6}ENVIRONMENT: loc\n/, `${name} runs loc`);
+    assert.match(block, new RegExp(`\\n {6}WALLET_LOC_PROFILE: ${profile}\\n`), `${name} takes the ${profile} profile`);
+  }
+  for (const name of ['wallet-api', 'wallet-sync']) {
+    assert.doesNotMatch(serviceBlock(compose, name), /WALLET_LOC_PROFILE/, `${name} is the plain loc pair`);
+  }
+});
+
+test('the wallet-api image of the harness is built with the test-only target e2e, locally and in CI', () => {
+  const up = read('e2e-stack/scripts/up.sh');
+  const builds = up.match(/^\s*docker build .*"dfx-wallet-api:\$\{E2E_PROJECT\}".*$/gm) ?? [];
+  assert.equal(builds.length, 1, 'up.sh builds the wallet-api image once');
+  assert.match(builds[0], /\s--target e2e\s/);
+
+  const workflow = read('.github/workflows/full-stack-e2e.yml');
+  assert.match(workflow, /\n {10}- image: wallet-api\n(?: {12}.*\n)*? {12}target: e2e\n/);
+  assert.match(workflow, /\n {10}target: \$\{\{ matrix\.target \|\| '' \}\}\n/);
 });
 
 test('up.sh chooses the set from the front-api image once it is known and records it for every compose call', () => {

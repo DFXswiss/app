@@ -6,8 +6,8 @@
  * WALLET_LOGIN_RABBY_EXTENSION and WALLET_LOGIN_METAMASK_EXTENSION (fetch-extensions.sh fetches the pinned, checksum
  * verified release builds). No wallet is created or imported, no seed or key exists, and no request is approved: the
  * cases read what the extensions inject and what the app's wallet choice shows, then close the profile and delete it.
- * The DFX API is the same double as in the other specs. Facts about the extensions are plain cases; the expectations
- * of #2225 are tagged @strict.
+ * The DFX API is the same double as in the other specs. Facts about the extensions are plain cases, and so are the
+ * expectations of #2225 (#2225-F1a, #2225-F1b), strict cases until the duplicate Rabby entry was fixed.
  */
 // The plain test object: each case starts its own browser with the extensions, so no default browser is needed.
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
@@ -58,7 +58,7 @@ interface Injected {
 
 async function withExtensions(
   extensions: Extension[],
-  run: (page: Page, context: BrowserContext) => Promise<void>,
+  run: (page: Page, context: BrowserContext, api: ApiDouble) => Promise<void>,
   baseURL: string,
 ): Promise<void> {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'wallet-login-profile-'));
@@ -77,7 +77,8 @@ async function withExtensions(
     ],
   });
   try {
-    await new ApiDouble({ delays: {}, blocked: new Set() }).install(context);
+    const api = new ApiDouble({ delays: {}, blocked: new Set() });
+    await api.install(context);
     // With Rabby and MetaMask together the page gets uncaught rejections ("[object Object]") that the dev server's error
     // overlay (an element of `npm start` only, not of the app) lays over the page, where it takes every click. The
     // overlay is hidden here, and each page error is kept as an annotation of the case instead.
@@ -103,7 +104,7 @@ async function withExtensions(
     const page = await context.newPage();
     try {
       await injecting(page);
-      await run(page, context);
+      await run(page, context, api);
     } catch (e) {
       // the persistent context is no fixture, so Playwright keeps no screenshot of it by itself
       const info = test.info();
@@ -165,8 +166,14 @@ async function injected(page: Page): Promise<Injected> {
   });
 }
 
+// The metrics record of a login attempt that asked a wallet: it ended after the wallet search, so no picker stood
+// between the search and the wallet.
+function askedRecord(api: ApiDouble): Record<string, unknown> | undefined {
+  return api.metrics.map((m) => m.record).find((r) => r.phase !== 'discovery');
+}
+
 /** The wallet choice the app shows for the browser wallet tile, or undefined when it asks one wallet directly. */
-async function choice(page: Page): Promise<string[] | undefined> {
+async function choice(page: Page, api: ApiDouble): Promise<string[] | undefined> {
   // the login page, opened again until the extensions injected into it (a run showed a page without Rabby's provider
   // even after an earlier page had it), then the visitor's two clicks
   await injecting(page);
@@ -178,10 +185,14 @@ async function choice(page: Page): Promise<string[] | undefined> {
       async () =>
         (await walletPicker(page).count()) > 0 ||
         // allInnerTexts does not wait: innerText would wait for a status element the picker view does not have
-        /confirm the connection/i.test((await status.allInnerTexts()).join(' ')),
+        /confirm the connection/i.test((await status.allInnerTexts()).join(' ')) ||
+        // a wallet without an account (a fresh profile) refuses the connection at once (Rabby 0.94.20 measured: 4001
+        // "wallet must has at least one account"), and the screen goes back before its connection step can be read;
+        // the attempt's metrics record still shows that the app asked the wallet
+        askedRecord(api) !== undefined,
       {
         timeout: 30_000,
-        message: 'neither the wallet picker nor the connection step appeared',
+        message: 'neither the wallet picker nor the connection step appeared, and no wallet was asked',
       },
     )
     .toBe(true);
@@ -204,17 +215,20 @@ test.describe('real extensions in a fresh profile', () => {
     );
   });
 
-  test('@strict #2225-F1a real Rabby alone shows no wallet picker', async ({ baseURL }, info) => {
+  test('#2225-F1a real Rabby alone shows no wallet picker', async ({ baseURL }, info) => {
     const ext = rabby();
     info.annotations.push({ type: 'extension', description: `Rabby ${ext.version}` });
     await withExtensions(
       [ext],
-      async (page) => {
-        const picker = await choice(page);
+      async (page, _context, api) => {
+        const picker = await choice(page, api);
         expect(
           picker,
           `#2225-F1a: real Rabby ${ext.version} alone is offered as ${JSON.stringify(picker)}`,
         ).toBeUndefined();
+        // the attempt that asked Rabby found exactly one wallet: Rabby's two objects are one entry
+        await expect.poll(() => askedRecord(api), { timeout: 30_000 }).toBeDefined();
+        expect(askedRecord(api)).toMatchObject({ walletFamily: 'rabby', walletSource: 'eip6963', walletCount: 1 });
       },
       baseURL as string,
     );
@@ -227,11 +241,11 @@ test.describe('real extensions in a fresh profile', () => {
     info.annotations.push({ type: 'extension', description: `MetaMask ${ext.version}` });
     await withExtensions(
       [ext],
-      async (page) => {
+      async (page, _context, api) => {
         const seen = await injected(page);
         expect(seen.windowEthereum).toMatchObject({ isMetaMask: true });
         expect(seen.announced).toEqual([{ name: 'MetaMask', rdns: 'io.metamask', isWindowEthereum: true }]);
-        expect(await choice(page)).toBeUndefined();
+        expect(await choice(page, api)).toBeUndefined();
         await expect(page.getByRole('status')).toContainText('MetaMask');
       },
       baseURL as string,
@@ -251,15 +265,13 @@ test.describe('real extensions in a fresh profile', () => {
     );
   });
 
-  test('@strict #2225-F1b real Rabby and MetaMask together: the picker lists each wallet once', async ({
-    baseURL,
-  }, info) => {
+  test('#2225-F1b real Rabby and MetaMask together: the picker lists each wallet once', async ({ baseURL }, info) => {
     const exts = [rabby(), metaMask()];
     info.annotations.push({ type: 'extension', description: exts.map((e) => `${e.label} ${e.version}`).join(', ') });
     await withExtensions(
       exts,
-      async (page) => {
-        const picker = await choice(page);
+      async (page, _context, api) => {
+        const picker = await choice(page, api);
         // two wallets always show the picker; its absence is no #2225 finding and fails on the first line
         expect(picker, 'two real wallets show the wallet picker').toBeDefined();
         expect(

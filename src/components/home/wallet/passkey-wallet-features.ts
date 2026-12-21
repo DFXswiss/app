@@ -1,14 +1,10 @@
+import type { WalletConfig } from '@dfx.swiss/core';
 import { useEffect, useSyncExternalStore } from 'react';
+import { isWalletFeatureEnabled } from './passkey-wallet-feature-switch';
 
-// The switches of wallet-api, as GET /v1/wallet/config reports them in `features`. A feature that spans wallet-api and
-// this app has its switch only in wallet-api: the app reads it here and has no switch of its own for it. The installed
-// WalletConfig of @dfx.swiss/core does not name `features` yet; the answer carries it. An older wallet-api answers
-// without `features`, and a switch it does not report counts as off.
-export function isWalletFeatureEnabled(config: unknown, name: string): boolean {
-  const features = (config as { features?: unknown } | null | undefined)?.features;
-  if (typeof features !== 'object' || features === null || !Object.hasOwn(features, name)) return false;
-  return (features as Record<string, unknown>)[name] === true;
-}
+// The switches of wallet-api, as GET /v1/wallet/config reports them in `features`, read by the one reader
+// isWalletFeatureEnabled (passkey-wallet-feature-switch.ts), which this module passes on.
+export { isWalletFeatureEnabled };
 
 // A screen that has no config of its own at hand (the sign-in screens, before a wallet is open) reads the switches
 // from the config this module loads: once per page load, held in this tab's memory only. Until that answer is in,
@@ -25,9 +21,11 @@ export const EMAIL_LOGIN_FEATURE = 'emailPasswordLogin';
 // The waits before the next try after the first, second, ... failed load; the last one repeats.
 export const RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
 
-let loaded: unknown;
+let loaded: WalletConfig | undefined;
 let answered = false;
 let loading: Promise<void> | undefined;
+// The refresh under way (refreshWalletFeatures): a second call hands it out instead of reading again.
+let refreshing: Promise<void> | undefined;
 let failures = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
@@ -64,9 +62,9 @@ export function isLoadedWalletFeatureEnabled(name: string): boolean {
 
 /**
  * The config this module loaded (`GET /v1/wallet/config`), for a package call that checks a switch itself (the Waystone
- * offline demo); undefined before it is loaded and after `resetWalletFeatures`.
+ * wallet); undefined before it is loaded and after `resetWalletFeatures`.
  */
-export function loadedWalletConfig(): unknown {
+export function loadedWalletConfig(): WalletConfig | undefined {
   return loaded;
 }
 
@@ -90,6 +88,21 @@ export function loadWalletFeatures(): Promise<void> {
       scheduleRetry();
     });
   return loading;
+}
+
+/**
+ * Reads `GET /v1/wallet/config` again, for a caller that found the loaded config stale (the Waystone wallet, whose
+ * package and the payment gate disagreed on the confirmation). The answer replaces the loaded config and tells every
+ * screen; until it is in, and after a failure, the loaded config stays. A load under way is not started twice.
+ */
+export function refreshWalletFeatures(): Promise<void> {
+  if (!refreshing) {
+    if (answered) loading = undefined;
+    refreshing = loadWalletFeatures().finally(() => {
+      refreshing = undefined;
+    });
+  }
+  return refreshing;
 }
 
 export function subscribeWalletFeatures(listener: () => void): () => void {
@@ -119,6 +132,7 @@ export function resetWalletFeatures(): void {
   loaded = undefined;
   answered = false;
   loading = undefined;
+  refreshing = undefined;
   failures = 0;
   clearRetry();
   publish();

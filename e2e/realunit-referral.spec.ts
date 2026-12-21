@@ -1,4 +1,5 @@
 import { expect, Page, Route, test } from './visual/fixtures';
+import { realunitStaffCapabilities } from './visual/realunit-staff';
 
 /**
  * E2E Visual Regression Tests: RealUnit staff Referral-admin dashboard
@@ -208,6 +209,7 @@ async function mockReferralApi(page: Page, promo: unknown[] = [], { german = fal
         language: german
           ? { id: 3, name: 'German', foreignName: 'Deutsch', symbol: 'DE', enable: true }
           : { id: 1, name: 'English', symbol: 'EN' },
+        capabilities: realunitStaffCapabilities('Admin'),
       });
     }
     await route.continue();

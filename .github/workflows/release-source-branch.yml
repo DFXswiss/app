@@ -18,7 +18,7 @@
 # from this repository); any other pull request into staging or main gets a
 # skipped job (no runner), and GitHub counts a skipped check as passing. Such a
 # pull request is not allowed (every pull request targets develop) and gets no
-# CI from the gate (ci-after-review-1.yml dispatches only for develop); neither
+# CI from the Hub's gate (it dispatches only for develop); neither
 # staging nor main requires this check today (CONTRIBUTING.md, "Branches and
 # environments"). The step below keeps its own head check as a second line.
 
@@ -113,6 +113,27 @@ jobs:
           set -euo pipefail
           git fetch --quiet origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
           bash scripts/release-ancestry.sh "$BASE_REF" "origin/${BASE_REF}" "$HEAD_SHA"
+
+      # Default CI budget (CONTRIBUTING.md): PR CI does not run on a release pull request; it shows the
+      # checks of the push run of its head (DEV CI/CD for develop, STG CI/CD for staging). Those checks
+      # tested the head's tree, so the merge GitHub would make must have exactly that tree: any other
+      # tree (the base carries a change the head lacks) fails here, and the release waits until the
+      # base's change is on the head.
+      - name: Require the merge to have the tree of the head
+        env:
+          MERGE_SHA: ${{ github.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet --no-tags origin "$MERGE_SHA"
+          merge_tree=$(git rev-parse "${MERGE_SHA}^{tree}")
+          head_tree=$(git rev-parse "${HEAD_SHA}^{tree}")
+          if [ "$merge_tree" != "$head_tree" ]; then
+            echo "::error::The merge ${MERGE_SHA} has the tree ${merge_tree}, the head ${HEAD_SHA} the tree ${head_tree}: the base carries a change that is not on the head, so the checks of the head do not cover the merge. Bring the base's change onto the head (through develop) first."
+            git diff --stat "$HEAD_SHA" "$MERGE_SHA"
+            exit 1
+          fi
+          echo "The merge ${MERGE_SHA} has the tree of the head ${HEAD_SHA} (${head_tree})."
 
       # staging may only carry what came from develop. A non-merge commit on the
       # head that is neither on main nor on develop (a commit made on staging, or

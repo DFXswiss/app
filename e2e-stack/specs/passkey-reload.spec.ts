@@ -9,11 +9,11 @@
  * read-only with "Last synchronized on", the next load once wallet-api answers opens the wallet, and signing out (also
  * from the offline view) removes the entry and the copy.
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
- * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
- * relying parties"). Each reload case of a PRF wallet follows the app switch `walletReload` of the switch set the
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * http://localhost:3005, whose relying party is `localhost`, against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev on http://localhost:3015 (compose.yml, "The isolated loc build on
+ * DEV's wallet-api profile"). Each reload case of a PRF wallet follows the app switch `walletReload` of the switch set the
  * harness builds with (switchOn of fixtures/password-wallet.ts) and wallet-api's feature `sessionReloadSecret` as the
- * GET /v1/wallet/config of the wallet-api behind front-api-dev names it (walletApiFeatureOn; its value is in
+ * GET /v1/wallet/config of the wallet-api-locdev behind front-api-locdev names it (walletApiFeatureOn; its value is in
  * wallet-api's configuration), each recorded on the case (annotation `switch`). While both are on, the case runs the
  * reload; while one is off, it proves that a reload keeps nothing: no kept entry, wallet-api refuses the reload secret
  * itself while `sessionReloadSecret` is off (403 `WalletFeatureDisabled`), and a reload shows only the login form. The
@@ -95,11 +95,11 @@ import {
 import { expectWalletApiRefuses, passwordWalletOn, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { setWalletApiReachable, waitFor, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build, which these cases run against and whose `sessionReloadSecret` they follow. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build, which these cases run against and whose `sessionReloadSecret` they follow. */
+const ENV = 'locdev';
 
 /** That wallet-api itself, past front-api-dev (compose.yml), as walletApiFeatureOn reads it. */
 const WALLET_API_DEV_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
@@ -188,7 +188,7 @@ function recordReloadSecrets(page: Page): { status: number; secret?: string }[] 
   return answers;
 }
 
-/** Registers a new PRF wallet on the DEV build and returns its origin, its account and its receive address. */
+/** Registers a new PRF wallet on the isolated loc build and returns its origin, its account and its receive address. */
 async function newWallet(page: Page, name: string): Promise<{ origin: string; accountId: string; address: string }> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page);
@@ -231,7 +231,7 @@ async function expectReloadKeepsNothing(page: Page, reload: boolean, secret: boo
 }
 
 /**
- * A new PRF wallet on the DEV build (newWallet), once the reload is followed: the app switch `walletReload` (switchOn)
+ * A new PRF wallet on the isolated loc build (newWallet), once the reload is followed: the app switch `walletReload` (switchOn)
  * and wallet-api's feature `sessionReloadSecret` (walletApiFeatureOn), both recorded on the case. While both are on it
  * returns the wallet and the case runs the reload; while one is off the wallet opens, expectReloadKeepsNothing proves
  * that a reload keeps nothing, and the result is undefined, so the case ends there.
@@ -266,7 +266,7 @@ async function expectNoOfflineView(page: Page): Promise<void> {
   }
 }
 
-/** Registers a new password wallet kept unlocked on this device ("Keep the wallet unlocked") on the DEV build. */
+/** Registers a new password wallet kept unlocked on this device ("Keep the wallet unlocked") on the isolated loc build. */
 async function newPasswordWallet(page: Page, name: string): Promise<{ accountId: string }> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: false });

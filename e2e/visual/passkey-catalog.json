@@ -10,7 +10,8 @@
     "passkey-imports.spec.ts",
     "passkey-email.spec.ts",
     "wallet-buy-flow.spec.ts",
-    "passkey-new-entry.spec.ts"
+    "passkey-new-entry.spec.ts",
+    "passkey-expert-mode.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -822,6 +823,24 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "unreachable": "The receive page derives the address from the unlocked key ring; it fails only for a locked ring, and a locked ring never opens the wallet pages.",
       "description": "Receive page with a derivation error"
+    },
+    {
+      "id": "receive-lightning-address",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the choice never shows.",
+      "description": "Spark family: choice between the Spark address and the registered Lightning address"
+    },
+    {
+      "id": "receive-lightning-address-pending",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is being set up"
+    },
+    {
+      "id": "receive-lightning-address-failed",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is not available right now"
     },
     {
       "id": "send-unavailable",
@@ -2948,12 +2967,6 @@
       "description": "Settings of an e-mail account: Change password and Sign out, no passkey entry"
     },
     {
-      "id": "settings-waystone-entry",
-      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "Settings with the Experiments group and its Waystone experiment entry (wallet-api switch waystoneRegtest on)"
-    },
-    {
       "id": "email-password-change",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-password-change",
@@ -3176,322 +3189,484 @@
       "description": "Step 2 as the QR code held across (844×390): the card ends level with the main button, the amount on the right above the notice"
     },
     {
-      "id": "waystone-limits",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone with the open wallet: the limits of the experiment and Run the experiment"
+      "id": "expert-desk-settings-off",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-off",
+      "description": "Settings: Expert mode off in the Display group (switch walletExpertMode), no network choice"
     },
     {
-      "id": "waystone-closed",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone before the wallet is open: the limits and the way to open the wallet"
+      "id": "expert-desk-settings-testnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-testnet",
+      "description": "Settings: Expert mode on with Testnet chosen, as wallet-api stored it"
     },
     {
-      "id": "waystone-running",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone while the experiment runs"
+      "id": "expert-desk-testnet-home",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home",
+      "description": "/wallet on Testnet: the one asset list with Bitcoin Testnet (Mutinynet) and Waystone as rows, both unavailable on the local host, and the one Testnet notice"
     },
     {
-      "id": "waystone-report",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after a run: P2MR address, Merkle root, both checks, the tampered signature rejected by both and the parts not implemented"
+      "id": "expert-desk-receive-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mainnet",
+      "description": "/wallet/receive on Mainnet: the three equal choices Bitcoin, Spark and Lightning, none chosen"
     },
     {
-      "id": "waystone-report-failed-checks",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after a run whose checks failed or accepted the tampered signature (red lines)"
+      "id": "expert-desk-receive-bitcoin",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-bitcoin",
+      "description": "/wallet/receive on Mainnet: the deposit view of Bitcoin (the regtest chain of the test build, named by its chain)"
     },
     {
-      "id": "waystone-error-regtest-unavailable",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after the refusal waystone-regtest-unavailable"
+      "id": "expert-desk-receive-spark",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-spark",
+      "description": "/wallet/receive on Mainnet: the deposit view of Spark"
     },
     {
-      "id": "waystone-error-feature-disabled",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after the refusal waystone-feature-disabled"
+      "id": "expert-desk-receive-lightning-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-lightning-unavailable",
+      "description": "/wallet/receive on Mainnet: Lightning in the unavailable state every network shares (no address domain on this host)"
     },
     {
-      "id": "waystone-error-prepare-mismatch",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after the error waystone-prepare-mismatch"
+      "id": "expert-desk-testnet-home-mutinynet",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-mutinynet",
+      "description": "/wallet on Testnet: the Mutinynet row of the one asset list with its balance"
     },
     {
-      "id": "waystone-error-request-failed",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after the error waystone-request-failed"
+      "id": "expert-desk-testnet-home-loading",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-loading",
+      "description": "/wallet on Testnet: the Mutinynet row while its account is read (the loading row every network shares)"
     },
     {
-      "id": "waystone-error-unavailable-in-app",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after a run this app version cannot start"
+      "id": "expert-desk-testnet-home-error",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-error",
+      "description": "/wallet on Testnet: the Mutinynet row after its read failed, the sentence and Try again on a line of their own under the name"
     },
     {
-      "id": "waystone-error-failed",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after any other error of the run"
+      "id": "expert-desk-receive-mutinynet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet",
+      "description": "/wallet/receive on Testnet, Mutinynet chosen: the deposit view, the one Testnet notice, no Bank purchase"
     },
     {
-      "id": "waystone-unavailable",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone in an app version without the experiment or its wallet-api calls"
+      "id": "expert-desk-send-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-testnet",
+      "description": "/wallet/send on Testnet: the choice of Mutinynet and Waystone, no Mainnet send panel"
     },
     {
-      "id": "waystone-switched-off",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone rendered while the loaded config reads the switch waystoneRegtest off: only the switched-off sentence"
+      "id": "expert-phone-settings-off",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-off",
+      "description": "Settings: Expert mode off in the Display group (switch walletExpertMode), no network choice (phone)"
     },
     {
-      "id": "waystone-demo-idle",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone: the separate offline demo section with its warning, the key type choice, Run the offline demo and the assumptions block"
+      "id": "expert-phone-settings-testnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-testnet",
+      "description": "Settings: Expert mode on with Testnet chosen, as wallet-api stored it (phone)"
     },
     {
-      "id": "waystone-demo-report-secp521r1",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after an offline demo run with secp521r1: address, sizes, own check and each negative refused"
+      "id": "expert-phone-testnet-home",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home",
+      "description": "/wallet on Testnet: the one asset list with Bitcoin Testnet (Mutinynet) and Waystone as rows, both unavailable on the local host, and the one Testnet notice (phone)"
     },
     {
-      "id": "waystone-demo-report-hybrid",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after an offline demo run with secp256k1+secp521r1: address, sizes, own check and each negative refused"
+      "id": "expert-phone-receive-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mainnet",
+      "description": "/wallet/receive on Mainnet: the three equal choices Bitcoin, Spark and Lightning, none chosen (phone)"
     },
     {
-      "id": "waystone-demo-report-failed",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after an offline demo run whose own check failed or which accepted a negative (red lines)"
+      "id": "expert-phone-receive-bitcoin",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-bitcoin",
+      "description": "/wallet/receive on Mainnet: the deposit view of Bitcoin (the regtest chain of the test build, named by its chain) (phone)"
     },
     {
-      "id": "waystone-demo-error-regtest-unavailable",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after the demo error waystone-regtest-unavailable"
+      "id": "expert-phone-receive-spark",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-spark",
+      "description": "/wallet/receive on Mainnet: the deposit view of Spark (phone)"
     },
     {
-      "id": "waystone-demo-error-invalid-key-type",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after the demo error waystone-demo-invalid-key-type"
+      "id": "expert-phone-receive-lightning-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-lightning-unavailable",
+      "description": "/wallet/receive on Mainnet: Lightning in the unavailable state every network shares (no address domain on this host) (phone)"
     },
     {
-      "id": "waystone-demo-error-demo-failed",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after the demo error waystone-demo-failed"
+      "id": "expert-phone-testnet-home-mutinynet",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-mutinynet",
+      "description": "/wallet on Testnet: the Mutinynet row of the one asset list with its balance (phone)"
     },
     {
-      "id": "waystone-demo-error-feature-disabled",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after the demo refused for the loaded config (waystone-feature-disabled)"
+      "id": "expert-phone-testnet-home-loading",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-loading",
+      "description": "/wallet on Testnet: the Mutinynet row while its account is read (the loading row every network shares) (phone)"
     },
     {
-      "id": "waystone-demo-error-unavailable-in-app",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after a demo run this app version cannot start"
+      "id": "expert-phone-testnet-home-error",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-error",
+      "description": "/wallet on Testnet: the Mutinynet row after its read failed, the sentence and Try again on a line of their own under the name (phone)"
     },
     {
-      "id": "waystone-demo-error-failed",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after any other error of the demo"
+      "id": "expert-phone-receive-mutinynet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet",
+      "description": "/wallet/receive on Testnet, Mutinynet chosen: the deposit view, the one Testnet notice, no Bank purchase (phone)"
     },
     {
-      "id": "waystone-demo-unavailable",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone in an app version with the experiment but without the offline demo"
+      "id": "expert-phone-send-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-testnet",
+      "description": "/wallet/send on Testnet: the choice of Mutinynet and Waystone, no Mainnet send panel (phone)"
     },
     {
-      "id": "waystone-experiment-unavailable-demo-only",
-      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone in an app version with the offline demo but without the experiment or its wallet-api calls"
+      "id": "expert-desk-testnet-home-waystone",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone",
+      "description": "/wallet on Testnet on the DEV host: the Waystone row ready with its balance, Mutinynet unavailable, no Waystone section"
     },
     {
-      "id": "waystone-live-closed",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section before the wallet is open"
+      "id": "expert-desk-receive-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-waystone",
+      "description": "/wallet/receive on Testnet, Waystone chosen: the same deposit view as every network"
     },
     {
-      "id": "waystone-live-unavailable",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section in an app version whose client or package lacks the live wallet"
+      "id": "expert-desk-send-waystone",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone",
+      "description": "/wallet/send on Testnet, Waystone chosen: its recipient step on the page itself, no sheet over it"
     },
     {
-      "id": "waystone-live-registering",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section while the test address is registered (copy, faucet and send disabled)"
+      "id": "expert-phone-testnet-home-waystone",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone",
+      "description": "/wallet on Testnet on the DEV host: the Waystone row ready with its balance, Mutinynet unavailable, no Waystone section (phone)"
     },
     {
-      "id": "waystone-live-account",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section with address, copy, balance, coins, faucet payments and payments confirmed, rejected (reason) and queued with explorer links"
+      "id": "expert-phone-receive-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-waystone",
+      "description": "/wallet/receive on Testnet, Waystone chosen: the same deposit view as every network (phone)"
     },
     {
-      "id": "waystone-live-account-no-explorer",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section whose account names no explorer of this machine: no links"
+      "id": "expert-phone-send-waystone",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone",
+      "description": "/wallet/send on Testnet, Waystone chosen: its recipient step on the page itself, no sheet over it (phone)"
     },
     {
-      "id": "waystone-live-faucet-queued",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after a faucet request: queued"
+      "id": "expert-desk-testnet-history",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history",
+      "description": "/wallet on Testnet on the DEV host: the common history with Waystone rows linking waystone.info"
     },
     {
-      "id": "waystone-live-faucet-exhausted",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section with no faucet payment left and the time of the next"
+      "id": "expert-desk-receive-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-testnet",
+      "description": "/wallet/receive on Testnet: the choice of Bitcoin Testnet (Mutinynet) and Waystone, the one Testnet notice"
     },
     {
-      "id": "waystone-live-node-unavailable",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section while the regtest node cannot be reached, with Try again"
+      "id": "expert-desk-send-waystone-review",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-review",
+      "description": "/wallet/send on Testnet, Waystone: the review of the payment with fee and change on the page itself"
     },
     {
-      "id": "waystone-live-stopped",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section stopped by a refusal no retry changes (switch off, no regtest, wallet closed, address mismatch): keys wiped, faucet, send and key type disabled, the message kept"
+      "id": "expert-phone-testnet-history",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history",
+      "description": "/wallet on Testnet on the DEV host: the common history with Waystone rows linking waystone.info (phone)"
     },
     {
-      "id": "waystone-live-send-invalid-field",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section with a refused destination or amount: the field marked invalid and described by the message"
+      "id": "expert-phone-receive-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-testnet",
+      "description": "/wallet/receive on Testnet: the choice of Bitcoin Testnet (Mutinynet) and Waystone, the one Testnet notice (phone)"
     },
     {
-      "id": "waystone-live-address-error",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the address could not be registered, with Try again"
+      "id": "expert-phone-send-waystone-review",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-review",
+      "description": "/wallet/send on Testnet, Waystone: the review of the payment with fee and change on the page itself (phone)"
     },
     {
-      "id": "waystone-live-send-queued",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after a payment was sent: queued, form cleared"
+      "id": "expert-desk-testnet-waystone-expanded",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-waystone-expanded",
+      "description": "/wallet on Testnet on the DEV host: the Waystone row expanded to the wallet's Waystone address with Copy, as every asset row"
     },
     {
-      "id": "waystone-live-error-waystone-feature-disabled",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-feature-disabled"
+      "id": "expert-desk-send-waystone-done",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-done",
+      "description": "/wallet/send on Testnet, Waystone: the result of the payment in the same structure as every network's Send"
     },
     {
-      "id": "waystone-live-error-waystone-regtest-unavailable",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-regtest-unavailable"
+      "id": "expert-phone-testnet-waystone-expanded",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-waystone-expanded",
+      "description": "/wallet on Testnet on the DEV host: the Waystone row expanded to the wallet's Waystone address with Copy, as every asset row (phone)"
     },
     {
-      "id": "waystone-live-error-waystone-faucet-limited",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-faucet-limited"
+      "id": "expert-phone-send-waystone-done",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-done",
+      "description": "/wallet/send on Testnet, Waystone: the result of the payment in the same structure as every network's Send (phone)"
     },
     {
-      "id": "waystone-live-error-waystone-live-address-mismatch",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-live-address-mismatch"
+      "id": "expert-desk-send-waystone-amount",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-amount",
+      "description": "/wallet/send on Testnet on the DEV host, Waystone: the amount step on the page itself with the recipient and the confirmed balance"
     },
     {
-      "id": "waystone-live-error-waystone-live-no-address",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-live-no-address"
+      "id": "expert-desk-send-waystone-insufficient",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-insufficient",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses to prepare the payment, the balance is too low for the amount and the fee"
     },
     {
-      "id": "waystone-live-error-waystone-live-destination-invalid",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-live-destination-invalid"
+      "id": "expert-desk-send-waystone-stale",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-stale",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses the payment prepared for an earlier address of this wallet, nothing was sent"
     },
     {
-      "id": "waystone-live-error-waystone-live-amount-invalid",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-live-amount-invalid"
+      "id": "expert-desk-send-waystone-confirming",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-confirming",
+      "description": "/wallet/send on Testnet, Waystone: the payment while it is confirmed, Sending… and Back disabled"
     },
     {
-      "id": "waystone-live-error-waystone-live-insufficient-funds",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-live-insufficient-funds"
+      "id": "expert-desk-testnet-history-grant-pending",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history-grant-pending",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone in the common history while it is prepared, without a link"
     },
     {
-      "id": "waystone-live-error-waystone-live-utxo-locked",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-live-utxo-locked"
+      "id": "expert-desk-testnet-history-grant-failed",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history-grant-failed",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone that could not be sent, as an error in the common history (error icon, its sentence as an alert), without amount and without a link"
     },
     {
-      "id": "waystone-live-error-waystone-live-prepare-expired",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-live-prepare-expired"
+      "id": "expert-desk-testnet-history-grant-retired",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history-grant-retired",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone linked to an earlier address, no amount and no link"
     },
     {
-      "id": "waystone-live-error-waystone-live-prepare-used",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-live-prepare-used"
+      "id": "expert-desk-send-waystone-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-loading",
+      "description": "/wallet/send on Testnet, Waystone chosen while its account loads: Loading … inset on the page"
     },
     {
-      "id": "waystone-live-error-waystone-live-submit-refused",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-live-submit-refused"
+      "id": "expert-desk-send-waystone-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-error",
+      "description": "/wallet/send on Testnet, Waystone chosen after its account read failed: not available, the reason and Try again"
     },
     {
-      "id": "waystone-live-error-waystone-live-prepare-mismatch",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-live-prepare-mismatch"
+      "id": "expert-desk-send-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-mainnet",
+      "description": "/wallet/send on Mainnet: the choice of Bitcoin, Spark and Lightning with Bitcoin chosen above its send panel"
     },
     {
-      "id": "waystone-live-error-waystone-live-disposed",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-live-disposed"
+      "id": "expert-desk-send-spark-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-spark-unavailable",
+      "description": "/wallet/send on Mainnet, Spark chosen: Sending is not available on Spark yet."
     },
     {
-      "id": "waystone-live-error-waystone-request-failed",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal waystone-request-failed"
+      "id": "expert-desk-send-mutinynet-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-mutinynet-unavailable",
+      "description": "/wallet/send on Testnet, Bitcoin Testnet (Mutinynet) chosen: Sending is not available on it yet, with the Testnet notice"
     },
     {
-      "id": "waystone-live-error-failed",
-      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
-      "description": "/wallet/waystone live section after the refusal failed"
+      "id": "expert-desk-receive-mutinynet-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet-loading",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen while its address loads: Loading address …, no Copy"
+    },
+    {
+      "id": "expert-desk-receive-mutinynet-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet-error",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen after its address read failed: the alert with Try again"
+    },
+    {
+      "id": "expert-desk-settings-unavailable",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-unavailable",
+      "description": "Settings: Expert mode where wallet-api cannot store it (no expertMode in its answer), Off chosen and disabled with the reason"
+    },
+    {
+      "id": "expert-desk-mode-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-mode-loading",
+      "description": "/wallet while the network setting is read from wallet-api: the card and the buttons, no asset list and no history yet"
+    },
+    {
+      "id": "expert-desk-settings-read-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-read-failed",
+      "description": "Settings: Expert mode after the network setting could not be read, Off and On disabled, the alert with Try again"
+    },
+    {
+      "id": "expert-desk-settings-save-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-save-failed",
+      "description": "Settings: Expert mode after wallet-api refused to store the choice, the choice unchanged and the alert"
+    },
+    {
+      "id": "expert-desk-trade-testnet",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-trade-testnet",
+      "description": "/wallet/buy on Testnet: buying and selling with the bank only on Mainnet, no form"
+    },
+    {
+      "id": "expert-phone-send-waystone-amount",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-amount",
+      "description": "/wallet/send on Testnet on the DEV host, Waystone: the amount step on the page itself with the recipient and the confirmed balance (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-insufficient",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-insufficient",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses to prepare the payment, the balance is too low for the amount and the fee (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-stale",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-stale",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses the payment prepared for an earlier address of this wallet, nothing was sent (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-confirming",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-confirming",
+      "description": "/wallet/send on Testnet, Waystone: the payment while it is confirmed, Sending… and Back disabled (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-history-grant-pending",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-pending",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone in the common history while it is prepared, without a link (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-history-grant-failed",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-failed",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone that could not be sent, as an error in the common history (error icon, its sentence as an alert), without amount and without a link (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-history-grant-retired",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-retired",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone linked to an earlier address, no amount and no link (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-loading",
+      "description": "/wallet/send on Testnet, Waystone chosen while its account loads: Loading … inset on the page (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-error",
+      "description": "/wallet/send on Testnet, Waystone chosen after its account read failed: not available, the reason and Try again (phone)"
+    },
+    {
+      "id": "expert-phone-send-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-mainnet",
+      "description": "/wallet/send on Mainnet: the choice of Bitcoin, Spark and Lightning with Bitcoin chosen above its send panel (phone)"
+    },
+    {
+      "id": "expert-phone-send-spark-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-spark-unavailable",
+      "description": "/wallet/send on Mainnet, Spark chosen: Sending is not available on Spark yet. (phone)"
+    },
+    {
+      "id": "expert-phone-send-mutinynet-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-mutinynet-unavailable",
+      "description": "/wallet/send on Testnet, Bitcoin Testnet (Mutinynet) chosen: Sending is not available on it yet, with the Testnet notice (phone)"
+    },
+    {
+      "id": "expert-phone-receive-mutinynet-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet-loading",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen while its address loads: Loading address …, no Copy (phone)"
+    },
+    {
+      "id": "expert-phone-receive-mutinynet-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet-error",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen after its address read failed: the alert with Try again (phone)"
+    },
+    {
+      "id": "expert-phone-settings-unavailable",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-unavailable",
+      "description": "Settings: Expert mode where wallet-api cannot store it (no expertMode in its answer), Off chosen and disabled with the reason (phone)"
+    },
+    {
+      "id": "expert-phone-mode-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-mode-loading",
+      "description": "/wallet while the network setting is read from wallet-api: the card and the buttons, no asset list and no history yet (phone)"
+    },
+    {
+      "id": "expert-phone-settings-read-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-read-failed",
+      "description": "Settings: Expert mode after the network setting could not be read, Off and On disabled, the alert with Try again (phone)"
+    },
+    {
+      "id": "expert-phone-settings-save-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-save-failed",
+      "description": "Settings: Expert mode after wallet-api refused to store the choice, the choice unchanged and the alert (phone)"
+    },
+    {
+      "id": "expert-phone-trade-testnet",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-trade-testnet",
+      "description": "/wallet/buy on Testnet: buying and selling with the bank only on Mainnet, no form (phone)"
+    },
+    {
+      "id": "expert-mainnet-unavailable",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.0 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
+    },
+    {
+      "id": "expert-trade-unavailable",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.0 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     }
   ]
 }

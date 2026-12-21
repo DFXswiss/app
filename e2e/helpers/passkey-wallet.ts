@@ -529,6 +529,22 @@ export interface DeskRouteOptions {
   // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
   // wallet-api does while the feature is off.
   fiat?: boolean;
+  // The origin the page is opened on (default the dev server, `localhost`). A passkey challenge names the page host as
+  // its RP ID, as wallet-api does for its relying party (helpers/passkey-waystone.ts opens the DEV host this way).
+  origin?: string;
+  // The account's settings of GET and POST /v1/wallet/settings with Expert mode and the network mode (switch
+  // walletExpertMode, DFXswiss/wallet-api#232): a POST changes only the fields it names and answers the settings after
+  // it. Without it the route is not answered, as before (passkey-expert-mode.spec.ts names it).
+  settings?: Record<string, unknown>;
+  // Bitcoin Testnet (Mutinynet) of the Testnet (switch walletExpertMode, DFXswiss/wallet-api#232): POST
+  // bitcoin/BitcoinMutinynet/account answers the receive scan of the addresses the device sends, with this balance on
+  // the first one. Without it the route answers 404 EsploraNotConfigured, as a wallet-api without Mutinynet does.
+  mutinynet?: { balanceSats: number };
+}
+
+/** The passkey challenge of wallet-api for the page's origin: its host is the RP ID (localhost by default). */
+function deskChallenge(options: DeskRouteOptions): typeof DESK_CHALLENGE {
+  return options.origin ? { ...DESK_CHALLENGE, rpId: new URL(options.origin).hostname } : DESK_CHALLENGE;
 }
 
 // Placeholder values in the display currency (CHF by default), not real prices: the amount step shows
@@ -574,19 +590,24 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
   let cancelPrepared: { txid: string; replaces: string; refund: number } | undefined;
   let cancelled: { txid: string; replaces: string; refund: number } | undefined;
   const session = options.slotKey ? { ...DESK_SESSION, accountId: DESK_ACCOUNT_ID } : DESK_SESSION;
+  const settings = options.settings && { ...options.settings };
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
     if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, walletConfig(options));
+    if (settings && path.endsWith('/wallet/settings')) {
+      if (method === 'POST') Object.assign(settings, parseBody(request.postData()));
+      return fulfillJson(route, settings);
+    }
     const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
-    if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, deskChallenge(options));
     if (method === 'POST' && path.endsWith('/register/finish')) return fulfillJson(route, session);
-    if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, deskChallenge(options));
     if (method === 'POST' && path.endsWith('/authenticate/finish')) return fulfillJson(route, session);
-    if (method === 'POST' && path.endsWith('/revoke/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/revoke/begin')) return fulfillJson(route, deskChallenge(options));
     if (method === 'POST' && path.endsWith('/revoke/finish')) return fulfillJson(route, {});
     if (method === 'GET' && path.endsWith('/credentials')) {
       // wallet-api's answer for an account with one active passkey: it marks that one as the last active passkey.
@@ -607,7 +628,22 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       return fulfillJson(route, options.foreignAddress ? [{ chain: 'bitcoin', address: SEND_DESTINATION }] : []);
     }
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
-    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinMutinynet/account')) {
+      if (!options.mutinynet) {
+        return fulfillJson(route, { statusCode: 404, code: 'EsploraNotConfigured', message: 'Not configured' }, 404);
+      }
+      const answer = deskAccountAnswer(request.postData(), { empty: true });
+      const sats = options.mutinynet.balanceSats;
+      return fulfillJson(route, {
+        ...answer,
+        blockchain: 'BitcoinMutinynet',
+        balance: { confirmed: sats, unconfirmed: 0, total: sats },
+      });
+    }
+    // The desk's own Bitcoin account: BitcoinRegtest on the gate's local host, Bitcoin on the DEV host (DFXswiss/packages#393:
+    // a hosted build is Bitcoin mainnet), answered alike and named by the chain it was asked for.
+    const deskChain = /\/bitcoin\/(BitcoinRegtest|Bitcoin)\/account$/.exec(path)?.[1];
+    if (method === 'POST' && deskChain) {
       firstReceive = postedReceiveAddresses(request.postData())?.[0] ?? firstReceive;
       // A cancellation with a signed payment replaces the payment of cancelledPayment: the outgoing payments, and their
       // rows in the history, carry its txid.
@@ -647,7 +683,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
               ),
             }
           : listed;
-      return fulfillJson(route, deskAccountAnswer(request.postData(), account));
+      return fulfillJson(route, { ...deskAccountAnswer(request.postData(), account), blockchain: deskChain });
     }
     const cancel = /\/bitcoin\/BitcoinRegtest\/outgoing\/([0-9a-f]{64})\/cancel$/.exec(path);
     if (method === 'POST' && cancel && options.cancel) {
@@ -804,7 +840,7 @@ export async function openDesk(
   );
   await installLoginRoutes(page, loginFiat);
   await installDeskRoutes(page, options);
-  await page.goto('/login?feature=Passkey&lang=en');
+  await page.goto(`${options.origin ?? ''}/login?feature=Passkey&lang=en`);
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
   await page.locator('[data-dfx-tile="login-with-passkey"]').click();
   await waitForPlatform(page);
@@ -818,4 +854,33 @@ export async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
+}
+
+// The first line of the Spark identity proof (SPARK_IDENTITY_PROOF_TITLE of @dfx.swiss/wallet, which Playwright's Node
+// cannot import); a device that finds another title refuses the challenge, so a change of the package shows here.
+const SPARK_IDENTITY_PROOF_TITLE = 'DFX wallet: prove Spark identity';
+
+/**
+ * wallet-api's challenge of the Spark identity proof (`POST /v1/wallet/spark/identity-challenge`), which the device
+ * signs before it stores its Spark address: the message of the session's account, as wallet-api builds it
+ * (sparkIdentityProofMessage of @dfx.swiss/wallet), so the address sync of a wallet with Spark ends without a refusal (whose toast would otherwise race the
+ * screenshot). The session must name its account (`slotKey`), and the route is installed after installDeskRoutes,
+ * whose answers it then precedes.
+ */
+export async function answerSparkChallenge(page: Page): Promise<void> {
+  await page.route('**/v1/wallet/spark/identity-challenge', (route) => {
+    const { identityPublicKey, purpose } = JSON.parse(route.request().postData() ?? '{}') as {
+      identityPublicKey: string;
+      purpose: string;
+    };
+    const challenge = 'c'.repeat(64);
+    const message = [
+      SPARK_IDENTITY_PROOF_TITLE,
+      `purpose: ${purpose}`,
+      `account: ${DESK_ACCOUNT_ID}`,
+      `identity: ${identityPublicKey}`,
+      `challenge: ${challenge}`,
+    ].join('\n');
+    return fulfillJson(route, { challenge, message, purpose, identityPublicKey });
+  });
 }
