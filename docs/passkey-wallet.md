@@ -1118,8 +1118,9 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   Netz der Registry mit seinem Bezeichner (`Bitcoin`, `BitcoinMutinynet`, `BitcoinTestnet4`, `BitcoinRegtest`, `Spark`,
   `Lightning`, `Ethereum`, `Waystone`) und seinem wirksamen Zustand; die App liest ihn nur mit den Prüfungen von
   `@dfx.swiss/core` (`walletNetworkAvailability`, `isWalletNetworkEnabled`, DFXswiss/packages#398), und
-  `@dfx.swiss/wallet` meldet bei wallet-api Adressen nur für die Netze an, deren Eintrag `true` ist. Die App hat dafür
-  keinen Schalter, keine Liste und keinen Vorgabewert: ein fehlender, ungültiger, unbekannter oder falscher Eintrag gibt
+  `@dfx.swiss/wallet` meldet bei wallet-api Adressen nur für die Netze an, deren Eintrag `true` ist, sobald die Antwort
+  `networks` enthält; ohne Tabelle (eine wallet-api vor DFXswiss/wallet-api#233) meldet das Paket wie zuvor nach
+  `families` an, und die App bietet trotzdem kein Netz an. Die App hat dafür keinen Schalter, keine Liste und keinen Vorgabewert: ein fehlender, ungültiger, unbekannter oder falscher Eintrag gibt
   keinen Zugang, und eine wallet-api ohne `networks` bietet kein Netz an. Bitcoin Onchain gilt mit dem Eintrag der Kette,
   auf der die Sitzung läuft (`Bitcoin`, auf einer Regtest-Sitzung `BitcoinRegtest`), Spark und Lightning je mit ihrem
   eigenen Eintrag, die EVM-Adresse mit `Ethereum`, Waystone mit `Waystone` (zusätzlich zu `waystoneRegtest` und dem

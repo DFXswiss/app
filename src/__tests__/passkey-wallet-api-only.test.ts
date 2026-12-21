@@ -1109,7 +1109,8 @@ function onlyAdapterNames(node: ts.Node, module: string): boolean {
   if (!names || !ts.isImportDeclaration(node)) return false;
   const clause = node.importClause;
   if (!clause || clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) return false;
-  return clause.namedBindings.elements.every((element) => names.has((element.propertyName ?? element.name).text));
+  const { elements } = clause.namedBindings;
+  return elements.length > 0 && elements.every((element) => names.has((element.propertyName ?? element.name).text));
 }
 
 /** What the Waystone adapter loads beyond WAYSTONE_ADAPTER_MODULES, and every network global or code from a string. */
@@ -1127,6 +1128,8 @@ export function waystoneAdapterViolations(file: string, text: string): string[] 
   const visit = (node: ts.Node) => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       if (node.moduleSpecifier) check(node, node.moduleSpecifier);
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      check(node, node.moduleReference.expression);
     } else if (
       ts.isCallExpression(node) &&
       (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
@@ -1186,9 +1189,12 @@ describe('wallet client rule: the adapter of the Waystone network', () => {
 
   it("accepts core's typed network check alone, never core's client", () => {
     expect(waystoneAdapterViolations('a.ts', "import { isWalletNetworkEnabled } from '@dfx.swiss/core';")).toEqual([]);
-    expect.assertions(5);
+    expect.assertions(8);
     for (const text of [
       "import { isWalletNetworkEnabled, WalletApi } from '@dfx.swiss/core';",
+      "import { WalletApi as isWalletNetworkEnabled } from '@dfx.swiss/core';",
+      "import {} from '@dfx.swiss/core';",
+      "import core = require('@dfx.swiss/core');",
       "import * as core from '@dfx.swiss/core';",
       "import core from '@dfx.swiss/core';",
       "const core = await import('@dfx.swiss/core');",
