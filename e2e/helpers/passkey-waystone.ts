@@ -15,7 +15,7 @@ import {
 } from '@dfx.swiss/waystone';
 import { BITCOIN_ONLY, fulfillJson, type WalletConfigFixture } from './passkey-wallet';
 
-// The Waystone network of the passkey wallet in the visual gate (passkey-waystone.spec.ts).
+// The Waystone network of Testnet in the visual gate (passkey-expert-mode.spec.ts).
 //
 // The app offers Waystone only on the DEV host itself (src/util/waystone-wallet.ts, waystoneEnvironmentAllowed: a DEV
 // or test build on dev-app.dfx.swiss), a strict rule this test keeps: the page is opened on https://dev-app.dfx.swiss,
