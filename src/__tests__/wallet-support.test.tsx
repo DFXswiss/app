@@ -862,6 +862,42 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(screen.getByText('Completed')).toBeInTheDocument();
   });
 
+  // The DFX API opens a closed ticket again when the customer writes; the SDK's sync reads only the messages, so the chat
+  // takes the reopening from the customer's message that the API took, not from a message still on its way or refused.
+  it('shows a closed ticket as open once the DFX API took a new message of the customer', async () => {
+    chooseTicket('account-1', 'a');
+    const old = { id: 1, author: 'Customer', message: 'Before', created: new Date(2026, 11, 16, 9, 0) };
+    mockChat.supportIssue = ticket({ state: 'Completed', messages: [old] });
+    await show('support-ticket');
+    const note = 'This ticket is closed. Just keep writing and it will open again.';
+    expect(screen.getByText(note)).toBeInTheDocument();
+    const onWay = { id: -2, message: 'On its way', status: 'Sent', created: new Date(2026, 11, 17, 9, 0) };
+    const refused = { id: -3, message: 'Refused', status: 'Failed', created: new Date(2026, 11, 17, 9, 1) };
+    const support = { id: 5, author: 'Anna', message: 'From the support', created: new Date(2026, 11, 17, 9, 2) };
+    await update({ supportIssue: ticket({ state: 'Completed', messages: [old, onWay, refused, support] }) });
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.getByText('Completed')).toBeInTheDocument();
+    const taken = { id: 7, author: 'Customer', message: 'On its way', status: 'Received', created: onWay.created };
+    await update({ supportIssue: ticket({ state: 'Completed', messages: [old, taken, refused, support] }) });
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    expect(screen.getByText('Open')).toBeInTheDocument();
+    expect(screen.queryByText('Completed')).not.toBeInTheDocument();
+    // It stays open with the next sync.
+    const more = { id: 8, author: 'Anna', message: 'Thanks', created: new Date(2026, 11, 17, 9, 5) };
+    await update({ supportIssue: ticket({ state: 'Completed', messages: [old, taken, refused, support, more] }) });
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it('keeps an open ticket open when a message arrives', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    await show('support-ticket');
+    const mine = { id: 3, author: 'Customer', message: 'Hello', status: 'Received', created: new Date(2026, 11, 17) };
+    await update({ supportIssue: ticket({ messages: [mine] }) });
+    expect(screen.getByText('Open')).toBeInTheDocument();
+    expect(screen.queryByText(/This ticket is closed/)).not.toBeInTheDocument();
+  });
+
   it('says when the ticket could not be loaded and loads it again', async () => {
     chooseTicket('account-1', 'a');
     mockChat.loadSupportIssue = jest.fn().mockRejectedValueOnce(new Error('404')).mockResolvedValue(undefined);

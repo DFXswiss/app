@@ -230,6 +230,8 @@ test.describe('Passkey wallet support', () => {
       [issue.id],
       20000,
     );
+    // The chat itself no longer calls the ticket closed.
+    await expect(closed.getByText(/This ticket is closed/)).toHaveCount(0, { timeout: 30_000 });
     await closed.getByRole('button', { name: 'Back' }).click();
     await expect(list.getByRole('button', { name: /Bug report/ })).toContainText('Open', { timeout: 30_000 });
 

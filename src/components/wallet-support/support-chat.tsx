@@ -71,11 +71,15 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
   const sending = useRef(false);
   // The messages shown before: a new one from the support is announced to a screen reader.
   const known = useRef<Set<number> | undefined>(undefined);
+  // The messages of the ticket as it was loaded. A message of the customer that the DFX API took after that opens a
+  // closed ticket again (the API sets it back to pending); the SDK's sync reads only messages, never the state.
+  const loaded = useRef<Set<number> | undefined>(undefined);
+  const [reopened, setReopened] = useState(false);
 
   // Only the chosen ticket shows: an issue the SDK still holds from an earlier visit (another uid) never does.
   const issue = supportIssue?.uid === uid ? supportIssue : undefined;
   const shown = load === 'loaded' && issue !== undefined;
-  const closed = issue !== undefined && isClosedTicket(issue.state);
+  const closed = issue !== undefined && isClosedTicket(issue.state) && !reopened;
 
   // Try again shows only after an answer, so no two loads of one chat overlap; an answer after the chat was left changes
   // nothing (React drops the state of an unmounted page).
@@ -117,6 +121,24 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
     const reply = [...messages].reverse().find((message) => !before.has(message.id) && !fromCustomer(message));
     if (reply) setAnnouncement(`${t('New message from support')}: ${reply.message ?? reply.fileName ?? ''}`);
   }, [shown, messages.length]);
+
+  useEffect(() => {
+    if (!shown) return;
+    if (!loaded.current) {
+      loaded.current = new Set(messages.map((message) => message.id));
+      return;
+    }
+    if (!closed) return;
+    const before = loaded.current;
+    const taken = messages.some(
+      (message) =>
+        fromCustomer(message) &&
+        !before.has(message.id) &&
+        message.status !== SupportMessageStatus.SENT &&
+        message.status !== SupportMessageStatus.FAILED,
+    );
+    if (taken) setReopened(true);
+  }, [shown, messages.map((message) => `${message.id}:${message.status ?? ''}`).join(',')]);
 
   // A new message scrolls to the end, unless the customer reads further up.
   useLayoutEffect(() => {
