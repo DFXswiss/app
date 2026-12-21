@@ -2150,6 +2150,8 @@ export default function PasskeyDesk({
             receiveIndex={receiveIndex}
             readReceive={readReceive}
             readLightningAddress={lightningFeature ? readLightningAddress : undefined}
+            // Lightning offered without the network Spark: its address is a choice of its own (no Spark address).
+            lightningAlone={lightningFeature && !shownFamilies.includes('spark')}
             onReceiveError={(message) => {
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);

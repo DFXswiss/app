@@ -8703,6 +8703,24 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       },
     );
 
+    it('with the switch walletExpertMode off, Bitcoin off: Lightning and the EVM address both stay on the receive panel', async () => {
+      FeatureFlags.walletExpertMode = false;
+      offer('Lightning', 'Ethereum');
+      await home(OFF);
+      await click('Receive');
+      expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
+      const props = mockReceivePanel.mock.calls.at(-1)?.[0] as {
+        families: string[];
+        lightningAlone?: boolean;
+        readLightningAddress?: unknown;
+      };
+      // The EVM address as its family, and Lightning as a choice of its own; no Spark and no Bitcoin.
+      expect(props.families).toEqual(['evm']);
+      expect(props.lightningAlone).toBe(true);
+      expect(props.readLightningAddress).toEqual(expect.any(Function));
+      expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['before the config answered', () => mockGetConfig.mockReturnValue(new Promise(() => undefined))],
       ['when the config read failed', () => mockGetConfig.mockRejectedValue(new Error('server error'))],

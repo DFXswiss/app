@@ -778,6 +778,10 @@ function addressGroups(address: string): string[] {
   return address.match(/.{1,4}/g) ?? [];
 }
 
+// A choice of the receive panel: a family, or the Lightning address on its own where wallet-api offers the network
+// Lightning but not Spark (`lightningAlone`).
+type ReceiveChoice = ReceiveFamily | 'lightning';
+
 export function PasskeyReceivePanel({
   scrollRef,
   families,
@@ -785,6 +789,7 @@ export function PasskeyReceivePanel({
   receiveIndex,
   readReceive,
   readLightningAddress,
+  lightningAlone = false,
   onReceiveError,
   onBuy,
   buyDisabled = false,
@@ -798,17 +803,21 @@ export function PasskeyReceivePanel({
   readReceive: (family: ReceiveFamily) => string;
   // The wallet's Lightning address, read while the Spark family is open (passkey-lightning-address.tsx).
   readLightningAddress?: () => Promise<LightningAddressState>;
+  // wallet-api offers the network Lightning without the network Spark (`networks` of GET /v1/wallet/config): the
+  // Lightning address is a choice of its own, and no Spark address is read or shown.
+  lightningAlone?: boolean;
   onReceiveError: (message?: string) => void;
   onBuy?: () => void;
   buyDisabled?: boolean;
   dfxUnreachable?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const [family, setFamily] = useState<ReceiveFamily>();
+  const choices: ReceiveChoice[] = lightningAlone && readLightningAddress ? [...families, 'lightning'] : families;
+  const [family, setFamily] = useState<ReceiveChoice>();
   // The address is only shown for the family and index that produced it. A new index renders
   // nothing until this effect stores that pair, so the previous address never paints.
   const [received, setReceived] = useState<
-    { family: ReceiveFamily; index: number | undefined; address: string } | undefined
+    { family: ReceiveChoice; index: number | undefined; address: string } | undefined
   >();
   const readReceiveRef = useRef(readReceive);
   const onReceiveErrorRef = useRef(onReceiveError);
@@ -817,7 +826,8 @@ export function PasskeyReceivePanel({
   onReceiveErrorRef.current = onReceiveError;
 
   useEffect(() => {
-    if (family === undefined) {
+    // The Lightning address alone derives no address of a family.
+    if (family === undefined || family === 'lightning') {
       setReceived(undefined);
       return;
     }
@@ -837,33 +847,38 @@ export function PasskeyReceivePanel({
 
   // The Spark family also offers the wallet's Lightning address once wallet-api answers it registered; the card then
   // shows the one the user chose, with its QR code, copy and share.
-  const lightning = useLightningAddress(family === 'spark' ? readLightningAddress : undefined);
+  const lightning = useLightningAddress(
+    family === 'spark' || family === 'lightning' ? readLightningAddress : undefined,
+  );
   const [lightningChosen, setLightningChosen] = useState(false);
   // Every change of the open family, by a button or by a new list of families, starts again on the Spark address.
   useEffect(() => {
     setLightningChosen(false);
   }, [family]);
   const lightningAddress = lightning?.status === 'registered' ? lightning.address : undefined;
-  const shownLightning = lightningChosen && lightningAddress !== undefined;
+  // The Lightning address alone shows it at once; with Spark it is the switch's choice.
+  const shownLightning = (lightningChosen || family === 'lightning') && lightningAddress !== undefined;
   const shown = shownLightning ? lightningAddress : address;
 
-  const familyLabel: Record<ReceiveFamily, string> = {
+  const familyLabel: Record<ReceiveChoice, string> = {
     evm: 'EVM',
     bitcoin: bitcoinLabel,
     spark: 'Spark',
+    lightning: 'Lightning',
   };
+  const choiceKey = choices.join(',');
   useEffect(() => {
-    if (family !== undefined && families.includes(family)) return;
-    setFamily(families.length === 1 ? families[0] : undefined);
-  }, [families, family]);
+    if (family !== undefined && choices.includes(family)) return;
+    setFamily(choices.length === 1 ? choices[0] : undefined);
+  }, [choiceKey, family]);
 
   useReceiveMain(stageRef, scrollRef);
 
   return (
     <div ref={stageRef} className="passkey-receive-stage" data-testid="passkey-receive-stage">
-      {families.length > 1 ? (
+      {choices.length > 1 ? (
         <div className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3">
-          {families.map((item) => (
+          {choices.map((item) => (
             <button
               key={item}
               type="button"
@@ -880,7 +895,7 @@ export function PasskeyReceivePanel({
           ))}
         </div>
       ) : null}
-      {lightningAddress !== undefined ? (
+      {lightningAddress !== undefined && family === 'spark' ? (
         <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
       ) : null}
       <ReceiveDeposit

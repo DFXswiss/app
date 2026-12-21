@@ -325,3 +325,49 @@ describe('Receive screen with the Lightning address', () => {
     expect(document.body).not.toHaveTextContent('Lightning');
   });
 });
+
+// wallet-api offers the network Lightning without the network Spark (`networks` of GET /v1/wallet/config): the receive
+// panel of the families offers the Lightning address as a choice of its own and reads or shows no Spark address.
+describe('Receive screen with the Lightning address alone', () => {
+  function renderAlone(families: ReceiveFamily[]) {
+    const mocked = source(async () => ({ status: 'registered', address: OWN }));
+    const read = jest.fn(() => readLightningAddress(mocked, 'wallet-token', keys));
+    const readReceive = jest.fn((family: ReceiveFamily) => (family === 'evm' ? '0xevmaddress' : 'bcrt1qreceive'));
+    render(
+      <PasskeyReceivePanel
+        families={families}
+        bitcoinLabel="Bitcoin"
+        readReceive={readReceive}
+        readLightningAddress={read}
+        lightningAlone
+        onReceiveError={jest.fn()}
+      />,
+    );
+    return { read, readReceive };
+  }
+
+  it('offers Lightning beside the EVM address, and shows its address alone when chosen', async () => {
+    const { read, readReceive } = renderAlone(['evm']);
+    expect(screen.getAllByRole('button', { pressed: false }).map((button) => button.textContent)).toEqual([
+      'EVM',
+      'Lightning',
+    ]);
+    expect(read).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Lightning' })));
+    await waitFor(() => expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', OWN));
+    // No switch to a Spark address, and no Spark address is derived.
+    expect(screen.queryByRole('button', { name: 'Spark address' })).not.toBeInTheDocument();
+    expect(readReceive).not.toHaveBeenCalledWith('spark');
+    expect(readReceive).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'EVM' })));
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', '0xevmaddress');
+  });
+
+  it('opens the Lightning address at once where it is the only choice', async () => {
+    const { read, readReceive } = renderAlone([]);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', OWN));
+    expect(screen.queryByRole('button', { name: 'Lightning' })).not.toBeInTheDocument();
+    expect(readReceive).not.toHaveBeenCalled();
+  });
+});
