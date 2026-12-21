@@ -509,6 +509,22 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(opened).toHaveBeenCalled();
   });
 
+  it('holds the way back while the ticket is sent, and shows the refusal on the form', async () => {
+    const created = deferred<string>();
+    mockSupportChat.createIssue = jest.fn(() => created.promise);
+    await show('support-new');
+    const back = () => screen.getByRole('button', { name: 'Back' });
+    expect(back()).toBeEnabled();
+    fireEvent.change(textarea(), { target: { value: 'Hello' } });
+    await click('Send');
+    expect(back()).toBeDisabled();
+    await act(async () => created.reject(new Error('refused')));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That did not work. Your message is still here, please try again.',
+    );
+    expect(back()).toBeEnabled();
+  });
+
   it.each([
     ['an answer', 'resolve'],
     ['a refusal', 'reject'],

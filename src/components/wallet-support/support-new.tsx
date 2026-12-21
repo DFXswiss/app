@@ -126,8 +126,15 @@ function SupportForm({ actions, mail }: { actions: WalletSupportActions; mail: s
     );
     return () => {
       mounted.current = false;
+      pageStep?.setBusy?.(false);
     };
   }, []);
+
+  // While the ticket is sent, the page holds its way back, so the chat of the new ticket or the refusal is never left
+  // behind (and the same message is not sent a second time from a list that does not show it yet).
+  useEffect(() => {
+    pageStep?.setBusy?.(sending);
+  }, [sending]);
 
   const joins = ticketsLoaded && ticketJoinedBy(tickets, type, SupportIssueReason.OTHER) !== undefined;
   const canSend = text.trim().length > 0 && !sending;
