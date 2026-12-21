@@ -14,7 +14,9 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * the row TaxResidence of the pending reviews of the compliance overview. Then the staff tab of an active entity (row
  * Kriterium), of an excluded person rejected with a reason, with the error of a save the API refuses, and of a decided
  * step; the form with a second controlling person; the quote hint on /buy/info, in the Safe (deposit, withdrawal and
- * swap) and on /buy outside the wallet design (the hint on /sell/info is in sell-info.spec.ts). The staff tabs show
+ * swap) and on /buy outside the wallet design (the hint on /sell/info is in sell-info.spec.ts); the open lists of the
+ * classifications, of the criteria of an active entity and of an excluded person and of the roles, each whole; ten tax
+ * residences without a further row; and the KYC overview with the step in its list. The staff tabs show
  * the whole panel down to Save. The spec answers the API itself and only brings each screen into its state; what a
  * submission does is the real test's job in e2e-stack/.
  */
@@ -100,7 +102,18 @@ interface Options {
   formStatus?: number;
   findings?: string[];
   submitError?: { statusCode: number; message: string; error?: string };
+  // the country list of the API (default: Germany, Switzerland, Austria and the optional country)
+  countries?: object[];
 }
+
+// nine synthetic countries that issue no TIN, so that ten rows fit the form with Switzerland: each country once
+const NO_TIN_COUNTRIES = Array.from({ length: 9 }, (_, i) => ({
+  ...COUNTRY,
+  id: 11 + i,
+  symbol: `X${String.fromCharCode(65 + i)}`,
+  name: `Example country ${i + 2}`,
+  foreignName: `Example country ${i + 2}`,
+}));
 
 async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -121,7 +134,7 @@ async function installSyntheticApi(page: Page, options: Options = {}): Promise<v
       return;
     }
     if (method === 'GET' && path === '/v1/country') {
-      await fulfillJson(route, [COUNTRY_DE, COUNTRY_CH, COUNTRY_AT, COUNTRY_OPTIONAL]);
+      await fulfillJson(route, options.countries ?? [COUNTRY_DE, COUNTRY_CH, COUNTRY_AT, COUNTRY_OPTIONAL]);
       return;
     }
     if (method === 'GET' && path === '/v1/setting/infoBanner') {
@@ -605,6 +618,98 @@ test.describe('KYC step TaxResidence', () => {
     await page.getByText(QUOTE_HINT).scrollIntoViewIfNeeded();
     await expect(page.getByRole('button', { name: 'Declare tax residence' })).toBeInViewport({ ratio: 1 });
     await expect(page).toHaveScreenshot('kyc-tax-residence-28-quote-buy-headless.png', { fullPage: true });
+  });
+
+  // The open lists of the form, each whole: the three classifications with their explanations, the six criteria of an
+  // active entity (case 06 ends inside that list), the six criteria of an excluded person and the thirteen roles of a
+  // controlling person. Each viewport holds the list down to its last item, and the case checks it.
+  test('classifications of an organisation', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization' }, 1100);
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Switzerland');
+    await buttonAfter(page, 'Classification of the organisation').click();
+
+    await expect(page.getByRole('button', { name: /^Active entity/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Passive entity/ })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-29-classifications.png', { fullPage: true });
+  });
+
+  test('all criteria of an active entity', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization' }, 1300);
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Switzerland');
+    await buttonAfter(page, 'Classification of the organisation').click();
+    await page.getByRole('button', { name: /^Active entity/ }).click();
+    await buttonAfter(page, 'Criterion the organisation meets').click();
+
+    await expect(page.getByRole('button', { name: /^Start-up in its first 24 months/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Non-profit organisation exempt from income tax/ })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-30-active-entity-all-criteria.png', { fullPage: true });
+  });
+
+  test('criteria of an excluded person', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization' }, 1300);
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Switzerland');
+    await buttonAfter(page, 'Classification of the organisation').click();
+    await page.getByRole('button', { name: /^Excluded person/ }).click();
+    await buttonAfter(page, 'Criterion the organisation meets').click();
+
+    await expect(page.getByRole('button', { name: /^Its shares are regularly traded/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Financial institution', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-31-excluded-person-criteria.png', { fullPage: true });
+  });
+
+  test('roles of a controlling person', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization' }, 1900);
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Switzerland');
+    await buttonAfter(page, 'Classification of the organisation').click();
+    await page.getByRole('button', { name: /^Passive entity/ }).click();
+    await expect(page.getByText('Controlling person 1', { exact: true })).toBeVisible();
+    await buttonAfter(page, 'Role').click();
+
+    await expect(page.getByText('Controls the legal person by ownership', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Other controlling person of another legal arrangement', { exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-32-controlling-person-roles.png', { fullPage: true });
+  });
+
+  // the tenth tax residence: the form offers no further row (MaxTaxResidences)
+  test('ten tax residences', async ({ page }) => {
+    await openStep(page, { countries: [COUNTRY_CH, ...NO_TIN_COUNTRIES] }, 2100);
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Switzerland');
+    for (const [i, country] of NO_TIN_COUNTRIES.entries()) {
+      await page.getByRole('button', { name: 'Add another country of tax residence' }).click();
+      await chooseCountry(page, i + 1, country.name);
+    }
+
+    await expect(page.getByText('Tax residence 10', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add another country of tax residence' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(10);
+    await expect(page.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-33-ten-tax-residences.png', { fullPage: true });
+  });
+
+  // the KYC overview with the step in its list, where the way back of the step leads
+  test('KYC overview with the step', async ({ page }) => {
+    await installSyntheticApi(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/kyc?code=${KYC_CODE}&lang=en`);
+
+    await expect(page.getByText('Tax residence', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('In progress', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(Continue|Start)$/ })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-34-kyc-overview.png', { fullPage: true });
   });
 });
 
