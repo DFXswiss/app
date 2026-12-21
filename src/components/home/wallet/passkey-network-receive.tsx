@@ -37,10 +37,11 @@ import type { MutinynetAccount } from './wallet-client';
 // Spark, Lightning; Testnet: Bitcoin Testnet (Mutinynet), Waystone; passkey-network-mode.ts), then the same deposit view
 // for each: the network's name, the QR code of exactly what Copy and Share hand over, that text, Copy, Share and the way
 // back at the top left of the page. The same steps, components and states (loading, unavailable, failed with Try again)
-// for every network, on the phone and on the desktop. A network the wallet cannot offer here shows the same
-// unavailable state, never another network in its place. Testnet has no Bank purchase. The networks are those wallet-api
-// offers (`networks` of GET /v1/wallet/config, networksOf): with one, Receive and Send show no choice and open its usual
-// view at once (soleNetwork); with none they say that no network is available.
+// for every network, on the phone and on the desktop. On Receive, a network the wallet cannot offer here
+// shows the same unavailable state, never another network in its place. Testnet has no Bank purchase. The networks are
+// those wallet-api offers (`networks` of GET /v1/wallet/config, networksOf): with one, Receive shows no choice and opens
+// its usual view at once (soleNetwork); with none Receive and Send say that no network is available. Send shows no
+// choice at all: the network that sends in the mode, as the comment of PasskeyNetworkSend says.
 
 export const NETWORK_UNAVAILABLE = '{{network}} is not available for this wallet right now.';
 export const ADDRESS_LOADING = 'Loading address …';

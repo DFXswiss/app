@@ -9,8 +9,8 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * wallet of @dfx.swiss/wallet (DFXswiss/packages#392: secp256k1 + P-521 + SHRINCS stateless, key version 0xa7, the only
  * identity since the hard cut of 2026-12-20). Nothing is stubbed: the browser registers two new passkey wallets with real
  * WebAuthn ceremonies, wallet-api pays each its welcome grant on the chain, and the two wallets pay each other through
- * the wallet's own screens (the Waystone row of the one asset list of /wallet, the Network choice of /wallet/receive and
- * /wallet/send and the common history of Testnet) with the established payment confirmation.
+ * the wallet's own screens (the Waystone row of the one asset list of /wallet, the Network choice of /wallet/receive, the one
+ * Send of /wallet/send and the common history of Testnet) with the established payment confirmation.
  *
  * The chain's own record: each grant and each payment is read back from the public explorer's API
  * (https://waystone.info/api/tx/<txid>), not from the app, and checked by fixtures/waystone-triple-witness.ts: every
@@ -25,9 +25,9 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * Settings -> Expert mode and chooses Testnet, as a visitor does; wallet-api stores the choice (GET and POST
  * /v1/wallet/settings), and each reload checks that the wallet opens on Testnet again. Testnet is the wallet's one desk
  * (DFXswiss/app#2315, owner feedback of 2026-12-20): Waystone is a row of the same asset list as every network, Receive
- * and Send are the desk's own buttons, followed by the standard Network choice of Testnet (Bitcoin Testnet (Mutinynet),
- * Waystone), or, where DEV's wallet-api offers Waystone as Testnet's one network (`networks`), no choice, and the same
- * deposit view and Send page, and Waystone's grant, transfers and payments are rows of the one
+ * and Send are the desk's own buttons; Receive is followed by the standard Network choice of Testnet (Bitcoin Testnet
+ * (Mutinynet), Waystone), or, where DEV's wallet-api offers Waystone as Testnet's one network (`networks`), no choice,
+ * and the same deposit view; Send opens Waystone at once, without a choice, and Waystone's grant, transfers and payments are rows of the one
  * common history with their links to waystone.info. There is no Waystone section of its own. The coins a payment needs
  * are read from the public explorer (its UTXOs of the address), not from the app, which lists no coins.
  *
@@ -183,7 +183,7 @@ async function expectTestnet(page: Page): Promise<void> {
 }
 
 /**
- * The Network choice of Testnet on Receive or Send, where Testnet offers more than one network: it names them in order
+ * The Network choice of Testnet on Receive (Send has none), where Testnet offers more than one network: it names them in order
  * and Waystone is chosen. Where Waystone is Testnet's only network the page shows no choice and opens it at once.
  */
 async function chooseWaystone(page: Page): Promise<void> {

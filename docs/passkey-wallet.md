@@ -1176,9 +1176,9 @@ ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waysto
   (**Received**, auch nach dem Ausgeben) und die eigenen Zahlungen mit ihrem Status. Links gehen nur zum Explorer
   https://waystone.info/.
 - **Empfangen und Senden:** **Receive** führt über die Wahl der Netze zur Einzahlungsansicht jedes Netzes mit
-  QR-Code, Adresse, **Copy** und **Share**. **Send** führt über dieselbe Wahl zu den Schritten von Waystone auf der
-  Seite selbst: der Empfänger getippt, eingefügt oder gescannt, dann der Betrag. Ab dem Betrag stehen die Netzwahl und
-  der Hinweis nicht mehr da, und solange die Zahlung geprüft oder bestätigt wird, hält die Seite ihren Weg zurück an.
+  QR-Code, Adresse, **Copy** und **Share**. **Send** zeigt keine Wahl, sondern gleich die Schritte von Waystone auf
+  der Seite selbst: der Empfänger getippt, eingefügt oder gescannt, dann der Betrag. Ab dem Betrag steht der Hinweis
+  nicht mehr da, und solange die Zahlung geprüft oder bestätigt wird, hält die Seite ihren Weg zurück an.
   Das Paket prüft die vorbereitete Zahlung, die Wallet zeigt sie im Aufbau jeder Prüfung (wie Bitcoin) mit Betrag,
   Netzwerkgebühr, Summe, Wechselgeld und Transaktions-ID, und **Confirm and send** bestätigt sie mit der
   gewohnten Zahlungsbestätigung (Passkey, beim E-Mail-Konto das Passwort) für `BitcoinRegtest`, bevor etwas signiert
@@ -1448,8 +1448,8 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   DEV-Host). `families` und `features` behalten ihre Bedeutung: ein Netz braucht seinen Eintrag zusätzlich. Ein Netz,
   das nicht angeboten wird, hat keine Wahl, keine Zeile, kein Guthaben, keinen Verlauf, kein Linkziel und keine Anfrage
   (kein Konto von Bitcoin beim Start und bei jedem Neuladen, kein Mutinynet-Konto, kein Waystone-Konto, keine
-  Transaktionsseite). Bleibt einem Modus genau ein Netz, zeigen Receive und Send keine Wahl, sondern gleich dessen
-  gewöhnliche Ansicht; ohne Netz sagen sie **No network is available for this wallet right now.** Bietet nur der
+  Transaktionsseite). Bleibt einem Modus genau ein Netz, zeigt Receive keine Wahl, sondern gleich dessen gewöhnliche
+  Ansicht (Send zeigt nie eine Wahl, siehe unten); ohne Netz sagen beide **No network is available for this wallet right now.** Bietet nur der
   andere Modus Netze an, zeigt die Wallet diesen, auch einem Konto ohne Expertenmodus; der gespeicherte Modus des
   Kontos bleibt dabei unverändert, und bieten beide Modi Netze an, gilt er. Ein Link (`?network=`, die
   Bitcoin-Adressseiten) auf ein Netz, das nicht angeboten wird, sagt, dass es nicht verfügbar ist, und öffnet nie ein
@@ -1478,12 +1478,13 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   gleich aus. Mainnet bietet zusätzlich **Bank purchase**, wo wallet-api Bitcoin Onchain anbietet (nicht auf einer
   Testkette eines ausgelieferten Builds), Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
   aber nur, wenn wallet-api es im gezeigten Modus anbietet; sonst sagt die Seite, dass es nicht verfügbar ist. **Send**
-  zeigt dieselbe Wahl: Mainnet beginnt mit Bitcoin Onchain (wo angeboten) und seinem
-  Sendefenster, das auch eine Lightning-Rechnung, einen Zahlungscode oder eine Spark-Adresse annimmt und über die
+  zeigt keine Wahl, sondern das Netz, das im Modus sendet: auf Mainnet Bitcoin Onchain mit seinem Sendefenster (bietet
+  wallet-api Bitcoin Onchain nicht an, steht **Bitcoin Onchain is not available for this wallet right now.**), das auch eine Lightning-Rechnung, einen Zahlungscode oder eine Spark-Adresse annimmt und über die
   Spark-Sitzung bezahlt, solange wallet-api die Familie `spark` und das Netz des Ziels anbietet (eine Spark-Adresse
   braucht `Spark`, eine Rechnung, LNURL oder Lightning-Adresse `Lightning`; sonst sagt die Seite, dass dieses Netz
-  nicht verfügbar ist, und bezahlt nichts); die Wahlen Spark und Lightning senden noch nicht; auf Testnet zeigt Waystone seine Schritte auf der Seite selbst,
-  mit derselben Prüfung und demselben Ergebnis wie Bitcoin, Mutinynet sendet noch nicht.
+  nicht verfügbar ist, und bezahlt nichts); auf Testnet zeigt Waystone seine Schritte auf der Seite selbst, mit
+  derselben Prüfung und demselben Ergebnis wie Bitcoin. Ein Link zu einem Netz, das wallet-api im Modus nicht anbietet,
+  sagt, dass es nicht verfügbar ist; ein Link zu einem angebotenen Netz öffnet dasselbe Feld.
 - **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet dieselbe Anlagenliste und denselben Verlauf wie Mainnet,
   mit einer Zeile je angebotenem Netz, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit
   ihrer Adresse zum Aufklappen; während ihr Konto gelesen wird, die Ladezeile; schlägt das Lesen fehl, steht der Satz

@@ -468,7 +468,7 @@ What the run does:
 2. It waits for each wallet's welcome grant of 10,000 sats on the chain, then reloads both (waiting for the desk or the
    login, whichever comes) and checks that the address, the balance and the single grant are unchanged.
 3. It checks Receive with the QR code and Copy through the Network choice of `/wallet/receive` (Waystone's deposit view).
-4. It sends 4000 sats from A to B and 4000 sats from B to A through the Network choice of `/wallet/send` (the same
+4. It sends 4000 sats from A to B and 4000 sats from B to A on `/wallet/send`, which opens Waystone without a network choice (the same
    review and result as every network), each confirmed with the wallet's passkey. It reads each fee from the device's review and derives the
    change and the confirmed balances from it, and checks the payments, the received transfers and the explorer links.
 5. It checks the refusal of an address of another network and of an amount above the balance.
