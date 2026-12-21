@@ -7,9 +7,10 @@
  *
  * Every case runs in both positions of the switch. Real tests: the real frontend (built with the test switch set
  * test.json, where the switch is on), front-api, wallet-api with its own Postgres and a Chromium virtual authenticator
- * with the PRF extension (fixtures/passkey-wallet.ts). Each case starts where a visitor starts, uses the entry point
- * the visitor has in that position and creates a wallet from there with a real WebAuthn ceremony; the outcome is
- * checked on the screen and in wallet-api's table of passkeys. The position off is switched off by each case itself
+ * with the PRF extension (fixtures/passkey-wallet.ts). Each case starts where a visitor starts and uses the entry point
+ * the visitor has in that position. The cases that call `createWalletHere` create a wallet from there with a real
+ * WebAuthn ceremony, and the outcome is checked on the screen and in wallet-api's table of passkeys; the other cases
+ * check which tiles the screen offers (their order, Back) or that the entry reaches /wallet. The position off is switched off by each case itself
  * with the runtime override `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test
  * switch set read (src/hooks/feature-flag.hook.ts).
  *

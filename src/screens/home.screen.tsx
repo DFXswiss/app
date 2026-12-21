@@ -68,11 +68,12 @@ const SpecialModes: { [m in SpecialMode]: string } = {
 };
 
 // The passkey wallet routes (WALLET_ROUTES in passkey-wallet-routes.ts, including /wallet/tx/:txid) run
-// the wallet unlock flow; any other /wallet/... path is no special mode. The two entries of the login's wallet choice,
-// /login and /login/wallet, are compared the way the router matches them (any case, trailing slashes), so the switch
-// loginWalletChoiceWithoutPasskey hides the tile there too; /login/mail and /connect are compared exactly.
+// the wallet unlock flow; any other /wallet/... path is no special mode. Only while the switch
+// loginWalletChoiceWithoutPasskey is on are the two entries of the login's wallet choice, /login and /login/wallet,
+// compared the way the router matches them (any case, trailing slashes), so it hides the tile there too; with it off,
+// and always for /login/mail and /connect, the routes are compared exactly.
 export function getMode(pathName: string): SpecialMode | undefined {
-  switch (normalizeRoute(pathName)) {
+  switch (loginWalletChoiceWithoutPasskeyOn() ? normalizeRoute(pathName) : pathName) {
     case '/login':
       return SpecialMode.LOGIN;
     case '/login/wallet':

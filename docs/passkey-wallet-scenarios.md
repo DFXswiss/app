@@ -108,7 +108,8 @@ Harness facts the E2E column depends on:
 - The password wallet cases (`walletApiFeatureOn` of `fixtures/password-wallet.ts`) and the business history cases
   (`fixtures/business-history.ts`) read the wallet-api features they depend on from `GET /v1/wallet/config` and follow
   that answer.
-- The wallet selection tile shows without the URL flag on the test hosts of `src/util/test-network.ts`; a scenario about
+- On the test hosts of `src/util/test-network.ts` the wallet selection tile needs neither `walletEntryPoints` nor the
+  URL flag; in the login's selection the switch `loginWalletChoiceWithoutPasskey` still hides it there. A scenario about
   any other host needs a page host outside that list. The harness has one: `frontend.e2e.test`, which the app treats
   like the production host (`wallet-entry-points.spec.ts`).
 

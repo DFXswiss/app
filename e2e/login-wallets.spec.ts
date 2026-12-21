@@ -4,11 +4,13 @@ import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixt
 // selection renders without a live API; branded wallet logos are the app's own files under public/images/wallets/.
 // The suite builds with the test switch set test.json, so the switch loginWalletChoiceWithoutPasskey is on: the login's
 // wallet selection (/login -> Crypto wallet, /login/wallet) offers no DFX Bitcoin Wallet. The cases of its position off
-// set the runtime switch-off window.__dfxLoginWalletChoiceWithoutPasskeyOff; both positions are photographed. The link
-// of the DFX Bitcoin Wallet tile to /wallet is checked on /connect, which keeps the tile in both positions.
+// set the runtime switch-off window.__dfxLoginWalletChoiceWithoutPasskeyOff; both positions are photographed, in the
+// wallet card and in the older tile grid (?borderless=1). The link of the DFX Bitcoin Wallet tile to /wallet is checked
+// on /connect, which keeps the tile in both positions.
 // DFX Bitcoin Wallet keeps develop's fallback wallet icon: its feature-tree tile is not a wallet tile (no `wallet` field), so the choice does not render the tile image.
-// The suite runs on localhost, a test network host, so the DFX Wallet tile shows without
-// ?feature=Passkey. A green run does not prove the rule on other hosts (the tile with the switch walletEntryPoints,
+// The suite runs on localhost, a test network host, which replaces only the gate of walletEntryPoints and the URL flag
+// ?feature=Passkey for the DFX Wallet tile; in the login's selection the switch loginWalletChoiceWithoutPasskey still
+// hides it. A green run does not prove the rule on other hosts (the tile with the switch walletEntryPoints,
 // otherwise only with ?feature=Passkey); the Jest suites feature-tree.test.tsx and wallet-ungated.test.tsx cover that,
 // and e2e-stack/specs/auth.spec.ts and wallet-entry-points.spec.ts run on a non-test host.
 
@@ -306,6 +308,48 @@ test.describe('Login wallet selection', () => {
       await imagesLoaded(page);
       await expect(page).toHaveScreenshot(size.shot, { fullPage: true, animations: 'disabled' });
     });
+  }
+
+  // The older tile grid of the login's wallet selection (?borderless=1: no wallet card, src/components/layout.tsx), in
+  // both positions of loginWalletChoiceWithoutPasskey, both entries, on desktop and on a phone.
+  for (const position of [
+    { name: 'on', off: false, suffix: '' },
+    { name: 'off', off: true, suffix: '-switch-off' },
+  ]) {
+    for (const size of [
+      { name: 'desktop', width: 1280, height: 1040, suffix: '' },
+      { name: 'phone', width: 390, height: 844, suffix: '-phone' },
+    ]) {
+      test(`shows the login wallet selection as a tile grid with ?borderless=1, switch ${position.name} (${size.name})`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: size.width, height: size.height });
+        if (position.off) await switchLoginChoiceHidingOff(page);
+        await installRoutes(page);
+        const dfxWallet = page.locator('img[data-dfx-tile="dfx-passkey-wallet"]');
+
+        await page.goto('/login?lang=en&borderless=1');
+        await page.locator('img[data-dfx-tile="login-with-crypto-wallet"]').click();
+        await expect(page.locator('img[data-dfx-tile="metamask"]')).toBeVisible();
+        await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+        await expect(dfxWallet).toHaveCount(position.off ? 1 : 0);
+        await imagesLoaded(page);
+        await expect(page).toHaveScreenshot(
+          `login-wallets-borderless-login-crypto-wallet${position.suffix}${size.suffix}.png`,
+          { fullPage: true, animations: 'disabled' },
+        );
+
+        await page.goto('/login/wallet?lang=en&borderless=1');
+        await expect(page.locator('img[data-dfx-tile="metamask"]')).toBeVisible();
+        await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+        await expect(dfxWallet).toHaveCount(position.off ? 1 : 0);
+        await imagesLoaded(page);
+        await expect(page).toHaveScreenshot(`login-wallets-borderless${position.suffix}${size.suffix}.png`, {
+          fullPage: true,
+          animations: 'disabled',
+        });
+      });
+    }
   }
 
   test('opens the passkey wallet on /wallet from the DFX Wallet tile of /connect and keeps the query', async ({
