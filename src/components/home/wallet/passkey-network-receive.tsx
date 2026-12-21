@@ -200,7 +200,7 @@ export function PasskeyDepositView({
   );
 }
 
-// The address of a network the device derives itself (Bitcoin Onchain, Spark): read when the view opens and again when
+// The address of the network the device derives itself (Bitcoin Onchain): read when the view opens and again when
 // wallet-api names another Bitcoin receive index. Before wallet-api named one, the Bitcoin address loads.
 function useDerivedAddress(read: () => string, version: unknown): DepositState {
   const [state, setState] = useState<DepositState>({ status: 'loading' });
@@ -344,7 +344,9 @@ export interface NetworkSources {
   // Bitcoin Onchain only where the session's chain is Bitcoin itself (or a local chain of development), never a test
   // chain of a hosted environment under a Mainnet name.
   bitcoin?: { read: () => string; receiveIndex: number | undefined };
-  spark?: { read: () => string };
+  // Spark is wallet-api's: its invoice and its Spark address come from wallet-api's receive answer, on the network
+  // wallet-api runs on (passkey-spark-receive.tsx). The device derives no Spark address.
+  spark?: { view: ReactNode };
   lightning?: () => Promise<LightningAddressState>;
   // Bitcoin Testnet (Mutinynet) of the session's seed, while the wallet is unlocked and Bitcoin is on.
   mutinynet?: MutinynetRead;
@@ -402,7 +404,13 @@ export function PasskeyNetworkReceive({
       );
     }
     if (network === 'spark') {
-      return sources.spark ? <DerivedDeposit read={sources.spark.read} render={view(network)} /> : unavailable(network);
+      return sources.spark ? (
+        <div className="passkey-receive-fit" data-testid="passkey-network-spark">
+          {sources.spark.view}
+        </div>
+      ) : (
+        unavailable(network)
+      );
     }
     if (network === 'lightning') {
       return sources.lightning ? (

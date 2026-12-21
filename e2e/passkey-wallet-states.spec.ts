@@ -19,6 +19,8 @@ import {
   type DeskRouteOptions,
 } from './helpers/passkey-wallet';
 import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
+import { DESK_ACCOUNT_ID } from './helpers/passkey-wallet';
+import { openCameraFixture } from './helpers/passkey-spec';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
@@ -194,6 +196,19 @@ test.describe('Passkey entry states', () => {
     await shot(page, 'passkey-entry-seed-mismatch.png');
   });
 
+  test('shows the refused network of a wallet-api whose Spark network this app does not accept', async ({ page }) => {
+    // The wallet package fails the sign-in closed for a Spark network it does not know, also with the family off.
+    await openDesk(page, 'unlocked', false, {
+      config: { families: { bitcoin: true, evm: false, spark: false }, sparkNetwork: 'signet' },
+    });
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByRole('alert')).toHaveText(
+      'The wallet service runs on a network this app does not accept. The wallet was not opened.',
+    );
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await shot(page, 'passkey-entry-network-refused.png');
+  });
+
   test('shows the frame note when the wallet is framed by another page', async ({ page }) => {
     await installLoginRoutes(page);
     await page.goto('/wallet?lang=en');
@@ -236,10 +251,11 @@ test.describe('Passkey wallet home states', () => {
   });
 
   test('shows the portfolio chart also when Bitcoin is off', async ({ page }) => {
-    // Bitcoin off with another family on (EVM). Not Spark: with Spark on, the desk's address sync proves the Spark
-    // identity, which needs the session's wallet account id and wallet-api's identity challenge. These fixtures answer
-    // neither (DESK_SESSION has no accountId), so the sync failed with `spark-account-missing` and its toast covered
-    // History whenever it came before the shot (the baseline of run 50620334006 of DFXswiss/app#2314).
+    // Bitcoin off with another family on (EVM). Not Spark: with Spark on, the home would also show the Lightning row
+    // (see "Passkey Spark states"), and the desk's address sync proves the Spark identity, which needs the session's
+    // wallet account id and wallet-api's identity challenge. These fixtures answer neither (DESK_SESSION has no
+    // accountId), so the sync failed with `spark-account-missing` and its toast covered History whenever it came
+    // before the shot (the baseline of run 50620334006 of DFXswiss/app#2314).
     await openWallet(page, { config: { families: { bitcoin: false, evm: true, spark: false } } });
     await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
     await expect(page.getByTestId('passkey-asset-row')).toBeVisible();
@@ -1347,8 +1363,39 @@ async function installBusinessHistory(
         chainTxIds: [{ networkId: 'bitcoin', txId: 'b'.repeat(64) }],
         dfxReference: null,
       },
+      {
+        // A Lightning payment of the Spark wallet: wallet-api lists it in the same history (`s-…`, BTC on Spark).
+        id: 's-bGlnaHRuaW5nLTE',
+        kind: 'receive',
+        state: 'completed',
+        time: '2026-11-24T18:45:00.000Z',
+        legs: [{ assetId: 'Spark:BTC', amount: '0.00021', direction: 'in' }],
+        fiatLegs: [],
+        chainTxIds: [],
+        dfxReference: null,
+      },
     ];
     const details: Record<string, unknown> = {
+      's-bGlnaHRuaW5nLTE': {
+        ...entries[entries.length - 1],
+        fees: [],
+        rates: [],
+        paymentMethod: null,
+        times: {
+          created: '2026-11-24T18:45:00.000Z',
+          updated: '2026-11-24T18:45:00.000Z',
+          completed: '2026-11-24T18:45:00.000Z',
+        },
+        chainTransactions: [],
+        dfx: null,
+        spark: {
+          paymentId: 'lightning-1',
+          method: 'lightning',
+          invoice: `lnbc210u1p${'5qqqsyqcyq5rqwzqfqqqsyqcyq'.repeat(3)}`,
+          address: null,
+          description: 'Coffee',
+        },
+      },
       'h-swap': {
         ...entries[0],
         fees: [
@@ -1575,6 +1622,21 @@ test.describe('Passkey business history', () => {
     // The CoinTracking exports are in the wallet settings, not under the list.
     await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
     await shot(page, 'passkey-business-history.png');
+  });
+
+  test('lists a Lightning payment in the same history and shows what wallet-api names of it', async ({ page }) => {
+    await openBusinessWallet(page);
+    const row = page.getByRole('button', { name: /Received/ }).filter({ hasText: '0.00021' });
+    // The home shows the newest entries first; the Lightning payment is older and comes with "Show more".
+    const more = page.getByRole('button', { name: 'Show more', exact: true });
+    while ((await row.count()) === 0 && (await more.count()) > 0) await more.click();
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeVisible();
+    await shot(page, 'passkey-business-history-lightning.png');
+    await row.click();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByText('Lightning invoice', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-detail-lightning.png');
   });
 
   test('shows the chain transactions only while the DFX account was never linked, without a hint about the link', async ({
@@ -2944,6 +3006,1601 @@ test.describe('Passkey wallet list', () => {
     await add.getByRole('button', { name: 'Paste' }).click();
     await expect(add.getByRole('alert')).toContainText('Nothing to paste');
     await shot(page, 'passkey-wallets-add-paste-empty.png');
+  });
+});
+
+// Spark (Lightning), the spark family on in the config fixture. The session is the handbook's (window.__dfxHandbookSpark, see passkey-spark.tsx): an object of the
+// shape the package's hook takes, with a fixed session state, balance and receive answer. No device session runs, so
+// these shots prove neither a signature nor an answer of wallet-api.
+interface SparkFixture {
+  status: 'starting' | 'running' | 'paused' | 'retrying' | 'stopped';
+  stopReason?: string;
+  // The balance wallet-api holds; null while its sync service has none yet.
+  sats?: number | null;
+  syncedAt?: string | null;
+  // The value of the balance as wallet-api names it (`wallet.balanceFiat`); absent, it names none.
+  fiat?: { chf: string | null; eur: string | null; usd: string | null; priceTime: string | null; stale: boolean };
+  // The balance read fails.
+  stateFails?: boolean;
+  // How a receive answers: with the payment request, never, with a refusal that may be repeated, or a final one.
+  receive?: 'ready' | 'hold' | 'retryable' | 'final';
+  // What following a ready invoice reads: wallet-api stored its payment ('paid') or it ran out unpaid ('expired');
+  // absent, it stays unpaid.
+  invoice?: 'paid' | 'expired';
+  // How a send goes: it stays in preparation ('hold'), wallet-api refuses it ('retryable', 'final'), the invoice
+  // already has a send on its way ('open'), or it is prepared and waits for the confirmation; after that it ends
+  // with `outcome` (or stays at the signature without one).
+  // `passkey`: "passkey before every payment" is on, so after the confirmation the passkey is asked; the prompt
+  // stays open ('hold') or gives nothing ('declined').
+  // 'swap-cap': the payment needs a leaf swap above the cap, which the device refuses before the user is asked.
+  // 'lookup-expired': a send of a scan-to-pay lookup that wallet-api refuses with 410 SparkInvoiceExpired.
+  // 'signed-before': the same payment intent again after the device signed a package of it (security review A1): the
+  // package refuses it with spark-send-signed before anything is created.
+  send?:
+    | 'hold'
+    | 'retryable'
+    | 'final'
+    | 'open'
+    | 'swap-cap'
+    | 'lookup-expired'
+    | 'signed-before'
+    | {
+        // 'incomplete': the prepared send names no fee and no total. 'swap': it needs a leaf swap first.
+        prepared: 'sats' | 'fiat' | 'renewed' | 'incomplete' | 'swap';
+        outcome?: string;
+        // wallet-api's code of a send that ended without a payment.
+        errorCode?: string;
+        passkey?: 'hold' | 'declined' | 'not-verified';
+        // After the yes to a swap: it runs ('hold'), or the package after it is not the confirmed one ('changed').
+        swap?: 'hold' | 'changed';
+        // After the yes, the device's direct check of the scanned link gets no answer (owner decision D1).
+        unreachable?: boolean;
+        // The send of an invoice the device fetched itself from a third-party server (owner decision D2): no fiat
+        // amount, no name, no lookup.
+        address?: boolean;
+        // After the signature the send waits until the case ends it (window.__dfxSparkSettle), then ends with
+        // `outcome`, or throws `ends` (a code of the package or wallet-api).
+        later?: boolean;
+        ends?: string;
+      };
+  // The device's own requests of a third-party Lightning address (owner decision D2, window.__dfxHandbookSparkLnurl):
+  // the pay request answers and the invoice of the entered amount follows ('answers'), or the server cannot be asked
+  // from the browser ('unreachable').
+  lnurl?: 'answers' | 'unreachable';
+  // A followed send reads as not signed yet ('open'); absent, following it never ends.
+  follow?: 'open';
+  // The sends wallet-api lists as not final (GET /v1/wallet/spark/sends), as it answers them.
+  openSends?: Record<string, unknown>[];
+  // How a decline of a listed send answers: wallet-api closes it ('closes': the list is empty afterwards) or
+  // refuses ('refused', 409 SparkRequestClosed).
+  decline?: 'closes' | 'refused';
+  // The Lightning payments wallet-api lists (GET /v1/wallet/spark/payments): three of them ('list'), a full page so
+  // that older ones may follow, whose next page never answers ('more'), a read that never answers ('hold') or fails
+  // ('fails'); absent, wallet-api lists none.
+  payments?: 'list' | 'more' | 'hold' | 'fails';
+}
+
+const SPARK_FAMILIES = { families: { bitcoin: true, evm: false, spark: true }, sparkNetwork: 'regtest' };
+const SPARK_SYNCED_AT = '2026-12-01T10:00:00.000Z';
+const SPARK_RUNNING: SparkFixture = { status: 'running', sats: 21000, syncedAt: SPARK_SYNCED_AT };
+
+async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
+  await page.addInitScript((spark: SparkFixture) => {
+    const invoice = `lnbcrt210u1p${'5qqqsyqcyq5rqwzqfqqqsyqcyq'.repeat(9)}`;
+    const address = `sparkrt1pgss${'9qxpqysgqumsaedlu'.repeat(3)}xk7sz8`;
+    const refusal = (retryable: boolean) =>
+      Object.assign(new Error(retryable ? 'SparkTooManyOpenRequests' : 'AmountInvalid'), {
+        statusCode: retryable ? 429 : 400,
+        code: retryable ? 'SparkTooManyOpenRequests' : 'AmountInvalid',
+        userMessage: retryable
+          ? 'Too many receive requests are open. Please try again in a moment.'
+          : 'This amount cannot be received.',
+        retryable,
+      });
+    // A listed send was declined: wallet-api closed it, so it lists none any more.
+    let declined = false;
+    // The receive wallet-api answered last, for the read that follows it.
+    let lastReceive: Record<string, unknown> = {};
+    const session = {
+      sessionState: { status: spark.status, attempt: 0, ...(spark.stopReason ? { error: spark.stopReason } : {}) },
+      on: () => () => undefined,
+      state: () =>
+        spark.stateFails
+          ? Promise.reject(Object.assign(new Error('unavailable'), { statusCode: 503, code: 'ServiceUnavailable' }))
+          : Promise.resolve({
+              session: null,
+              wallet: {
+                status: 'idle',
+                errorCode: null,
+                balanceSats: spark.sats ?? null,
+                ...(spark.fiat ? { balanceFiat: spark.fiat } : {}),
+                syncedAt: spark.syncedAt ?? null,
+              },
+            }),
+      payments: (query: { offset?: number; limit?: number } = {}) => {
+        if (spark.payments === undefined) return Promise.resolve({ payments: [] });
+        if (spark.payments === 'hold') return new Promise(() => undefined);
+        if (spark.payments === 'fails') {
+          return Promise.reject(
+            Object.assign(new Error('unavailable'), { statusCode: 503, code: 'ServiceUnavailable' }),
+          );
+        }
+        // As wallet-api answers a payment: every field is always present.
+        const received = {
+          id: '0b7c2d1e-3a4f-4b5c-8d6e-7f8091a2b3c4',
+          direction: 'in',
+          kind: 'lightning',
+          status: 'completed',
+          amountSats: 21000,
+          feeSats: 0,
+          time: '2026-12-01T10:07:30.000Z',
+          invoice,
+          address: null,
+          description: 'Coffee',
+        };
+        const sent = {
+          ...received,
+          id: '1c8d3e2f-4b5a-4c6d-9e7f-8091a2b3c4d5',
+          direction: 'out',
+          status: 'pending',
+          amountSats: 1500,
+          feeSats: 12,
+          time: '2026-12-01T09:00:00.000Z',
+          description: null,
+        };
+        const toSpark = {
+          ...sent,
+          id: '2d9e4f30-5c6b-4d7e-8f80-91a2b3c4d5e6',
+          kind: 'spark',
+          status: 'failed',
+          amountSats: 700,
+          feeSats: 3,
+          time: '2026-11-30T08:00:00.000Z',
+          invoice: null,
+          address,
+        };
+        if (spark.payments === 'list')
+          return Promise.resolve({ payments: query.offset ? [] : [received, sent, toSpark] });
+        // 'more': the first page is full, so older payments may follow; the read of the next page never answers.
+        if (query.offset) return new Promise(() => undefined);
+        return Promise.resolve({
+          payments: Array.from({ length: query.limit ?? 20 }, (_, index) => ({
+            ...received,
+            id: `3e0f5a41-6d7c-4e8f-9a91-${String(index).padStart(12, '0')}`,
+            amountSats: 21000 + index,
+            description: `Coffee ${index + 1}`,
+          })),
+        });
+      },
+      sends: () => Promise.resolve({ sends: declined ? [] : (spark.openSends ?? []) }),
+      declineSend: (id: string) => {
+        if (spark.decline === 'refused') {
+          return Promise.reject(
+            Object.assign(new Error('SparkRequestClosed'), { statusCode: 409, code: 'SparkRequestClosed' }),
+          );
+        }
+        declined = true;
+        return Promise.resolve({ id, status: 'refused' });
+      },
+      followSend: (id: string) =>
+        spark.follow === 'open'
+          ? Promise.resolve({
+              send: { id, amountSat: null, feeSat: null },
+              outcome: 'open',
+              final: false,
+              mayPayAgain: false,
+            })
+          : new Promise(() => undefined),
+      send: async (
+        request: {
+          destination?: string;
+          lookupId?: string;
+          lnurlInvoice?: { bolt11: string; amountSats: number; address?: string; host: string };
+          amountSats?: number;
+          amountFiat?: { amount: string; currency: string };
+        },
+        // The package hands every confirmation its approval (`WalletPaymentApproval`): whether the click asks the
+        // passkey, and `approve()`, which the hook calls in the confirming click. No ceremony runs here.
+        confirm: (prepared: unknown, approval: { passkeyRequired: boolean; approve: () => void }) => Promise<unknown>,
+        options: { onProgress: (progress: unknown) => void },
+      ) => {
+        const mode = spark.send;
+        const clientRequestId = '3f2b0c9e-6d55-4c57-9a55-0d1f6f1f2a01';
+        const sendId = '8a1e4c0d-5b7f-4f43-b1de-6c2a9d7e0b22';
+        if (mode === 'retryable' || mode === 'final') throw refusal(mode === 'retryable');
+        if (mode === 'open') {
+          throw Object.assign(new Error('open'), { code: 'spark-send-open', sendId });
+        }
+        if (mode === 'lookup-expired') {
+          throw Object.assign(new Error('SparkInvoiceExpired'), {
+            statusCode: 410,
+            code: 'SparkInvoiceExpired',
+            retryable: false,
+          });
+        }
+        // A send of a lookup, or of an invoice the device fetched itself (owner decision D2): the device decoded the
+        // invoice and shows what it checked (`lnurl`).
+        const fetched = request.lnurlInvoice;
+        const lnurl = fetched
+          ? {
+              lookupId: '',
+              kind: 'lightningAddress',
+              address: fetched.address,
+              description: 'Tips for Alice',
+              merchant: null,
+              fiat: null,
+              host: fetched.host,
+              amountSats: fetched.amountSats,
+              paymentHash: '8f'.repeat(32),
+              expiresAt: '2026-12-01T10:10:00.000Z',
+            }
+          : request.lookupId === undefined
+            ? null
+            : {
+                lookupId: request.lookupId,
+                kind: 'openCryptoPay',
+                description: 'Café Paradeplatz - CHF 15.00',
+                merchant: { displayName: 'Café Paradeplatz' },
+                fiat: { asset: 'CHF', amount: 15 },
+                host: 'dev.api.dfx.swiss',
+                amountSats: 21000,
+                paymentHash: '8f'.repeat(32),
+                expiresAt: '2026-12-01T10:10:00.000Z',
+              };
+        options.onProgress({ stage: 'preparing', clientRequestId, sendId });
+        if (mode === undefined || mode === 'hold') return new Promise(() => undefined);
+        if (mode === 'signed-before') {
+          throw Object.assign(new Error('This device already signed this payment'), { code: 'spark-send-signed' });
+        }
+        if (mode === 'swap-cap') {
+          throw Object.assign(new Error('swap too large'), {
+            code: 'spark-swap-too-large',
+            sendId,
+            swapSats: 2097152,
+            maxSwapSats: 1000000,
+          });
+        }
+        const fiat = mode.prepared === 'fiat';
+        const amountSat = fiat ? 14481 : (request.amountSats ?? fetched?.amountSats ?? 21000);
+        const feeSat = mode.prepared === 'renewed' ? 15 : 12;
+        await confirm(
+          {
+            id: sendId,
+            clientRequestId,
+            destination: { kind: 'bolt11', invoice: request.destination ?? fetched?.bolt11 ?? invoice },
+            amountSat,
+            ...(mode.prepared === 'incomplete' ? {} : { feeSat, totalSat: amountSat + feeSat }),
+            swapSats: mode.prepared === 'swap' ? 32768 : null,
+            amountFiat: fiat ? { amount: '10.50', currency: 'chf' } : null,
+            rate: fiat ? { currency: 'chf', price: 72514.31, time: '2026-12-01T10:00:00.000Z' } : null,
+            invoiceExpiresAt: '2026-12-01T11:00:00.000Z',
+            expiresAt: '2026-12-01T10:05:00.000Z',
+            renewals: mode.prepared === 'renewed' ? 1 : 0,
+            lnurl,
+          },
+          { passkeyRequired: mode.passkey !== undefined, approve: () => undefined },
+        );
+        if (mode.unreachable) {
+          throw Object.assign(new Error('The device could not ask the server of the payment request itself'), {
+            code: 'spark-lnurl-unreachable',
+          });
+        }
+        if (mode.passkey) {
+          options.onProgress({ stage: 'verifying', clientRequestId, sendId });
+          if (mode.passkey === 'hold') return new Promise(() => undefined);
+          // wallet-api could not verify the assertion (another key under this credential id): 400 ChallengeInvalid.
+          if (mode.passkey === 'not-verified') {
+            throw Object.assign(new Error('ChallengeInvalid'), { statusCode: 400, code: 'ChallengeInvalid' });
+          }
+          throw Object.assign(new Error('The passkey did not confirm'), { code: 'passkey-declined' });
+        }
+        if (mode.swap) {
+          options.onProgress({ stage: 'swapping', clientRequestId, sendId });
+          if (mode.swap === 'hold') return new Promise(() => undefined);
+          throw Object.assign(new Error('changed'), { code: 'spark-swap-changed', sendId });
+        }
+        options.onProgress({ stage: 'signing', clientRequestId, sendId });
+        if (mode.later) {
+          await new Promise<void>((resolve) => {
+            (window as unknown as { __dfxSparkSettle?: () => void }).__dfxSparkSettle = resolve;
+          });
+          if (mode.ends) throw Object.assign(new Error(mode.ends), { code: mode.ends });
+        }
+        const outcome = mode.outcome;
+        if (outcome === undefined) return new Promise(() => undefined);
+        const notPaid = outcome === 'failed' || outcome === 'refused' || outcome === 'expired';
+        return {
+          send: { id: sendId, amountSat, feeSat, errorCode: mode.errorCode ?? null },
+          outcome,
+          final: notPaid || outcome === 'published',
+          mayPayAgain: notPaid,
+        };
+      },
+      receive: (request: {
+        method: string;
+        amountSats?: number;
+        amountFiat?: { amount: string; currency: string };
+        description?: string;
+      }) => {
+        if (spark.receive === 'hold') return new Promise(() => undefined);
+        if (spark.receive === 'retryable' || spark.receive === 'final') {
+          return Promise.reject(refusal(spark.receive === 'retryable'));
+        }
+        const bolt11 = request.method === 'bolt11';
+        // An invoice asked for in fiat: wallet-api's converted sats (10.50 CHF at the placeholder price, rounded up),
+        // the amount as entered and the price.
+        const fiat = request.amountFiat;
+        lastReceive = {
+          id: '5d0c7a52-7a0f-4a0e-9c53-2f1d8e3b6a11',
+          method: request.method,
+          amountSats: fiat ? 14480 : (request.amountSats ?? null),
+          amountFiat: fiat ? { amount: '10.50', currency: fiat.currency } : null,
+          rate: fiat ? { currency: fiat.currency, price: 72514.31, time: '2026-12-01T10:00:00.000Z' } : null,
+          description: request.description ?? null,
+          status: 'ready',
+          paymentRequest: bolt11 ? invoice : address,
+          errorCode: null,
+          // An invoice names its expiry and is unpaid at first; a Spark address is not paid once.
+          invoiceExpiresAt: bolt11 ? '2026-12-01T11:00:00.000Z' : null,
+          paid: bolt11 ? false : null,
+          paidAt: null,
+          paymentId: null,
+          createdAt: '2026-12-01T10:00:00.000Z',
+          updatedAt: '2026-12-01T10:00:01.000Z',
+        };
+        return Promise.resolve(lastReceive);
+      },
+      // The package follows an unpaid invoice (GET /v1/wallet/spark/receive/:id) until it is paid or has run out.
+      followReceive: (_id: string, options: { onUpdate?: (receive: unknown) => void } = {}) => {
+        if (spark.invoice === 'paid') {
+          const paid = {
+            ...lastReceive,
+            paid: true,
+            paidAt: '2026-12-01T10:07:30.000Z',
+            paymentId: '0b7c2d1e-3a4f-4b5c-8d6e-7f8091a2b3c4',
+          };
+          options.onUpdate?.(paid);
+          return Promise.resolve({ receive: paid, outcome: 'paid' });
+        }
+        if (spark.invoice === 'expired') return Promise.resolve({ receive: lastReceive, outcome: 'expired' });
+        return new Promise(() => undefined);
+      },
+    };
+    (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = session;
+    // The device's own requests of a third-party Lightning address (owner decision D2): scripted, no request leaves.
+    if (spark.lnurl) {
+      const payRequest = {
+        kind: 'lightningAddress',
+        address: 'alice@pay.example.com',
+        link: 'https://pay.example.com/.well-known/lnurlp/alice',
+        host: 'pay.example.com',
+        metadata: '[["text/plain","Tips for Alice"]]',
+        description: 'Tips for Alice',
+        minSats: 1,
+        maxSats: 100000,
+        callback: 'https://pay.example.com/lnurlp/cb/alice',
+      };
+      (window as unknown as { __dfxHandbookSparkLnurl?: unknown }).__dfxHandbookSparkLnurl = {
+        payRequest: () =>
+          spark.lnurl === 'unreachable'
+            ? Promise.reject(
+                Object.assign(new Error('The device could not ask the server of the payment request itself'), {
+                  code: 'spark-lnurl-unreachable',
+                }),
+              )
+            : Promise.resolve(payRequest),
+        invoice: (asked: typeof payRequest, amountSats: number) =>
+          Promise.resolve({
+            kind: asked.kind,
+            address: asked.address,
+            link: asked.link,
+            host: asked.host,
+            metadata: asked.metadata,
+            bolt11: invoice,
+            amountSats,
+          }),
+      };
+    }
+  }, fixture);
+}
+
+async function openSparkWallet(page: Page, fixture: SparkFixture, options: DeskRouteOptions = {}): Promise<Locator> {
+  await installSpark(page, fixture);
+  // With the spark family on, the wallet stores its Spark address with the proof of its identity when it opens; the
+  // fixture answers that challenge. The shot waits until the address was stored, so no toast of a late answer of it
+  // can fall into the picture.
+  let sparkAddressStored = 0;
+  page.on('requestfinished', (request) => {
+    if (request.method() !== 'PUT' || !new URL(request.url()).pathname.endsWith('/wallet/addresses')) return;
+    if ((request.postData() ?? '').includes('"spark"')) sparkAddressStored += 1;
+  });
+  await openLoadedWallet(page, { config: SPARK_FAMILIES, sparkAccount: true, ...options });
+  const balance = page.getByTestId('passkey-spark-balance');
+  await expect(balance).toBeVisible();
+  // Once by the sign-in of the package, once by the desk's own address sync.
+  await expect.poll(() => sparkAddressStored, { timeout: 30000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole('status').filter({ hasText: 'wallet account' })).toHaveCount(0);
+  return balance;
+}
+
+// Receive, then the Lightning family: the Spark receive view with its two methods.
+async function openSparkReceive(page: Page, fixture: SparkFixture, options: DeskRouteOptions = {}): Promise<Locator> {
+  await openSparkWallet(page, fixture, options);
+  await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  await region(page, 'Receive').getByRole('button', { name: 'Lightning', exact: true }).click();
+  const receive = page.getByTestId('passkey-spark-receive');
+  await expect(receive).toBeVisible();
+  return receive;
+}
+
+test.describe('Passkey Spark states', () => {
+  test('shows the Lightning balance with the time of its last sync', async ({ page }) => {
+    const balance = await openSparkWallet(page, SPARK_RUNNING);
+    await expect(balance.getByTestId('passkey-spark-sats')).toHaveText('21000 sats');
+    await expect(balance.getByRole('status')).toContainText('Updated');
+    await shot(page, 'passkey-spark-home-balance.png');
+  });
+
+  test('counts the Lightning wallet in the total and lists it among the assets', async ({ page }) => {
+    await openSparkWallet(page, SPARK_RUNNING, { portfolio: 'lightning' });
+    // wallet-api's holding of the Spark wallet (source spark), shown as any registry asset; the total is wallet-api's.
+    await expect(page.getByText('0.00021 BTC').first()).toBeVisible();
+    await shot(page, 'passkey-spark-home-portfolio.png');
+  });
+
+  const SPARK_FIAT = { chf: '15.23', eur: '16.31', usd: '19.08', priceTime: '2026-12-01T09:59:30.000Z', stale: false };
+
+  test("shows wallet-api's value of the Lightning balance in the display currency", async ({ page }) => {
+    const balance = await openSparkWallet(page, { ...SPARK_RUNNING, fiat: SPARK_FIAT });
+    await expect(balance.getByTestId('passkey-spark-fiat')).toHaveText('CHF 15.23');
+    await expect(balance.getByTestId('passkey-spark-fiat-stale')).toHaveCount(0);
+    await shot(page, 'passkey-spark-home-balance-fiat.png');
+  });
+
+  test('marks the value of the Lightning balance while not every price is current', async ({ page }) => {
+    const balance = await openSparkWallet(page, {
+      ...SPARK_RUNNING,
+      fiat: { ...SPARK_FIAT, usd: null, stale: true },
+    });
+    await expect(balance.getByTestId('passkey-spark-fiat')).toHaveText('CHF 15.23');
+    await expect(balance.getByTestId('passkey-spark-fiat-stale')).toHaveText('Not every price is current.');
+    await shot(page, 'passkey-spark-home-balance-fiat-stale.png');
+  });
+
+  test('says syncing until wallet-api names a Lightning balance', async ({ page }) => {
+    const balance = await openSparkWallet(page, { status: 'running', sats: null, syncedAt: null });
+    await expect(balance.getByRole('status')).toHaveText('Syncing…');
+    await shot(page, 'passkey-spark-home-syncing.png');
+  });
+
+  test('says that the Lightning balance could not be updated', async ({ page }) => {
+    const balance = await openSparkWallet(page, { status: 'running', stateFails: true });
+    await expect(balance.getByRole('status')).toHaveText('The Lightning balance could not be updated.');
+    await shot(page, 'passkey-spark-home-balance-failed.png');
+  });
+
+  const sessionStates: [string, SparkFixture, string][] = [
+    ['connecting', { status: 'starting' }, 'Connecting to Lightning…'],
+    [
+      'paused',
+      { ...SPARK_RUNNING, status: 'paused' },
+      'Lightning is paused while this page is in the background or offline.',
+    ],
+    ['retrying', { ...SPARK_RUNNING, status: 'retrying' }, 'Lightning is not reachable right now. Trying again…'],
+    [
+      'stopped-in-use',
+      { ...SPARK_RUNNING, status: 'stopped', stopReason: 'identity-in-use' },
+      'Lightning of this wallet is open in another account. Close it there first.',
+    ],
+    ['stopped-off', { status: 'stopped', stopReason: 'family-disabled' }, 'Lightning is switched off.'],
+    [
+      'stopped-locked',
+      { ...SPARK_RUNNING, status: 'stopped', stopReason: 'locked' },
+      'The wallet is locked. Open it again to use Lightning.',
+    ],
+    [
+      'stopped-unauthorized',
+      { ...SPARK_RUNNING, status: 'stopped', stopReason: 'unauthorized' },
+      'Your wallet session has ended. Open the wallet again to use Lightning.',
+    ],
+    [
+      'unavailable',
+      { status: 'stopped', stopReason: 'address-missing' },
+      'Lightning could not be started for this wallet.',
+    ],
+  ];
+  for (const [name, fixture, sentence] of sessionStates) {
+    test(`shows the Lightning session state ${name}`, async ({ page }) => {
+      const balance = await openSparkWallet(page, fixture);
+      await expect(balance.getByRole('status')).toHaveText(sentence);
+      await shot(page, `passkey-spark-home-${name}.png`);
+    });
+  }
+
+  // The Lightning payments of the History view (passkey-spark-history.tsx): the list wallet-api answers, as it is.
+  async function openSparkHistory(page: Page, fixture: SparkFixture): Promise<Locator> {
+    await openSparkWallet(page, fixture);
+    const history = page.getByTestId('passkey-spark-history');
+    await history.scrollIntoViewIfNeeded();
+    await expect(history.getByRole('heading', { name: 'Lightning payments', exact: true })).toBeVisible();
+    return history;
+  }
+
+  test('says that the Lightning payments are loading', async ({ page }) => {
+    const history = await openSparkHistory(page, { status: 'running', payments: 'hold' });
+    await expect(history.getByTestId('passkey-spark-history-loading')).toHaveText('Loading the Lightning payments…');
+    await shot(page, 'passkey-spark-history-loading.png');
+  });
+
+  test('says that there are no Lightning payments yet', async ({ page }) => {
+    const history = await openSparkHistory(page, SPARK_RUNNING);
+    await expect(history.getByTestId('passkey-spark-history-empty')).toHaveText('No Lightning payments yet.');
+    await shot(page, 'passkey-spark-history-empty.png');
+  });
+
+  test('says that the Lightning payments could not be updated', async ({ page }) => {
+    const history = await openSparkHistory(page, { ...SPARK_RUNNING, payments: 'fails' });
+    await expect(history.getByRole('alert')).toContainText('The Lightning payments could not be updated.');
+    await expect(history.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+    await shot(page, 'passkey-spark-history-failed.png');
+  });
+
+  test('lists the received and sent Lightning payments and opens their detail view', async ({ page }) => {
+    const history = await openSparkHistory(page, { ...SPARK_RUNNING, payments: 'list' });
+    const rows = history.getByTestId('passkey-spark-payment');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText('Received');
+    await expect(rows.nth(0)).toContainText('Coffee');
+    await expect(rows.nth(0)).toContainText('21000 sats');
+    await expect(rows.nth(1)).toContainText('Pending');
+    await expect(rows.nth(2)).toContainText('Failed');
+    await expect(history.getByTestId('passkey-spark-history-more')).toHaveCount(0);
+    await shot(page, 'passkey-spark-history-list.png');
+
+    await rows.nth(0).click();
+    const detail = page.getByTestId('passkey-spark-payment-detail');
+    await expect(detail).toContainText('Completed');
+    await expect(detail.getByRole('button', { name: 'Copy invoice', exact: true })).toBeVisible();
+    await shot(page, 'passkey-spark-history-detail-received.png');
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(detail).toHaveCount(0);
+
+    await rows.nth(2).click();
+    await expect(detail).toContainText('Spark address');
+    await expect(detail.getByRole('button', { name: 'Copy address', exact: true })).toBeVisible();
+    await shot(page, 'passkey-spark-history-detail-sent-spark.png');
+  });
+
+  test('offers older Lightning payments and says that they are loading', async ({ page }) => {
+    const history = await openSparkHistory(page, { ...SPARK_RUNNING, payments: 'more' });
+    await expect(history.getByTestId('passkey-spark-payment')).toHaveCount(20);
+    const more = history.getByTestId('passkey-spark-history-more');
+    await more.scrollIntoViewIfNeeded();
+    await expect(more).toHaveText('Show more');
+    await shot(page, 'passkey-spark-history-more.png');
+
+    await more.click();
+    await expect(more).toHaveText('Loading…');
+    await expect(more).toBeDisabled();
+    await shot(page, 'passkey-spark-history-more-loading.png');
+  });
+
+  test('shows the invoice form of the Lightning family', async ({ page }) => {
+    const receive = await openSparkReceive(page, SPARK_RUNNING);
+    await expect(receive.getByRole('button', { name: 'Create invoice', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-spark-receive-form.png');
+    await receive.getByLabel('Amount (sats)').fill('1.5');
+    await expect(receive.getByRole('button', { name: 'Create invoice', exact: true })).toBeDisabled();
+    await shot(page, 'passkey-spark-receive-amount-invalid.png');
+  });
+
+  test('says that the invoice is being created', async ({ page }) => {
+    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'hold' });
+    await receive.getByRole('button', { name: 'Create invoice', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-receive-pending')).toHaveText('Creating the invoice…');
+    await shot(page, 'passkey-spark-receive-invoice-pending.png');
+  });
+
+  test('shows the invoice with its QR code, amount and description', async ({ page }) => {
+    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'ready' });
+    await receive.getByLabel('Amount (sats)').fill('21000');
+    await receive.getByLabel('Description').fill('Coffee');
+    await receive.getByRole('button', { name: 'Create invoice', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-receive-request')).toHaveAttribute('aria-label', /^lnbcrt/);
+    await expect(page.getByTestId('passkey-spark-receive-amount')).toHaveText('21000 sats');
+    await expect(page.getByTestId('passkey-spark-receive-expiry')).toContainText('Expires');
+    await shot(page, 'passkey-spark-receive-invoice-ready.png');
+  });
+
+  test('asks for the invoice in fiat and shows its sats with the amount and the price', async ({ page }) => {
+    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'ready' }, { prices: true });
+    await receive.getByRole('button', { name: 'CHF', exact: true }).click();
+    await receive.getByLabel('Amount (CHF)').fill('10.50');
+    await receive.getByLabel('Description').fill('Coffee');
+    await shot(page, 'passkey-spark-receive-form-fiat.png');
+    await receive.getByRole('button', { name: 'Create invoice', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-receive-amount')).toHaveText('14480 sats');
+    await expect(page.getByTestId('passkey-spark-receive-fiat')).toHaveText('10.50 CHF');
+    await expect(page.getByTestId('passkey-spark-receive-rate')).toHaveText('1 BTC = 72,514.31 CHF');
+    await shot(page, 'passkey-spark-receive-invoice-fiat-ready.png');
+  });
+
+  test('shows the paid invoice with the time of its payment, without its QR code', async ({ page }) => {
+    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'ready', invoice: 'paid' });
+    await receive.getByLabel('Amount (sats)').fill('21000');
+    await receive.getByLabel('Description').fill('Coffee');
+    await receive.getByRole('button', { name: 'Create invoice', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-receive-paid')).toContainText('Payment received');
+    await expect(page.getByTestId('passkey-spark-receive-paid-at')).toContainText('Received');
+    await expect(page.getByTestId('passkey-spark-receive-request')).toHaveCount(0);
+    await shot(page, 'passkey-spark-receive-invoice-paid.png');
+  });
+
+  test('says that the invoice has expired, without its QR code', async ({ page }) => {
+    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'ready', invoice: 'expired' });
+    await receive.getByLabel('Amount (sats)').fill('21000');
+    await receive.getByRole('button', { name: 'Create invoice', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-receive-expired')).toContainText('This invoice has expired.');
+    await expect(page.getByTestId('passkey-spark-receive-request')).toHaveCount(0);
+    await shot(page, 'passkey-spark-receive-invoice-expired.png');
+  });
+
+  test('shows the refusal of an invoice with Try again', async ({ page }) => {
+    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'retryable' });
+    await receive.getByRole('button', { name: 'Create invoice', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-receive-failed')).toContainText(
+      'Too many receive requests are open. Please try again in a moment.',
+    );
+    await expect(receive.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+    await shot(page, 'passkey-spark-receive-invoice-failed.png');
+  });
+
+  test('shows a final refusal of an invoice without Try again', async ({ page }) => {
+    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'final' });
+    await receive.getByLabel('Amount (sats)').fill('0');
+    await receive.getByRole('button', { name: 'Create invoice', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-receive-failed')).toContainText('This amount cannot be received.');
+    await expect(receive.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-spark-receive-invoice-refused.png');
+  });
+
+  test('says that the Spark address is being loaded', async ({ page }) => {
+    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'hold' });
+    await receive.getByRole('button', { name: 'Spark address', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-receive-pending')).toHaveText('Loading the Spark address…');
+    await shot(page, 'passkey-spark-receive-address-pending.png');
+  });
+
+  test("shows the Spark address of wallet-api's answer", async ({ page }) => {
+    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'ready' });
+    await receive.getByRole('button', { name: 'Spark address', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-receive-request')).toHaveAttribute('aria-label', /^sparkrt1/);
+    await shot(page, 'passkey-spark-receive-address-ready.png');
+  });
+
+  test('shows a Spark address that could not be loaded', async ({ page }) => {
+    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'retryable' });
+    await receive.getByRole('button', { name: 'Spark address', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-receive-failed')).toContainText(
+      'The Spark address could not be loaded',
+    );
+    await shot(page, 'passkey-spark-receive-address-failed.png');
+  });
+
+  test('offers no receive while the Lightning session does not run', async ({ page }) => {
+    const receive = await openSparkReceive(page, {
+      ...SPARK_RUNNING,
+      status: 'stopped',
+      stopReason: 'identity-in-use',
+    });
+    await expect(receive.getByRole('status')).toHaveText(
+      'Lightning of this wallet is open in another account. Close it there first.',
+    );
+    await expect(receive.getByRole('button', { name: 'Create invoice', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-spark-receive-not-running.png');
+  });
+});
+
+// The send page with wallet-api's destination check (config feature destinationCheck on in the fixture): the typed
+// text goes to POST /v1/wallet/destination, whose answer is a fixture. The Lightning payments run in the handbook's
+// Spark session above. These shots prove neither an answer of wallet-api nor a payment.
+const CHECK_ON = { families: { bitcoin: true, evm: false, spark: false }, features: { destinationCheck: true } };
+const SPARK_CHECK_ON = { ...SPARK_FAMILIES, features: { destinationCheck: true } };
+// Checksum-valid invoices and a Spark address of regtest: the device reads the scanned text itself and pays only
+// what it read (passkey-scanned-destination.ts), so the text and the fixture answer must name the same destination.
+const LN_INVOICE =
+  'lnbcrt210u1pvjluezpp5378clru0378clru0378clru0378clru0378clru0378clru0378sdq2gdhkven9v5xqrqpuqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq4r3u7v';
+const LN_INVOICE_OPEN =
+  'lnbcrt1pvjluezpp5378clru0378clru0378clru0378clru0378clru0378clru0378sdq2gdhkven9v5xqrqpuqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqmexmcr';
+const LN_FIXED = {
+  kind: 'bolt11',
+  family: 'spark',
+  normalized: LN_INVOICE,
+  amountSats: 21000,
+  amountSource: 'invoice',
+  expiresAt: '2026-12-01T11:00:00.000Z',
+};
+const LN_OPEN = {
+  kind: 'bolt11',
+  family: 'spark',
+  normalized: LN_INVOICE_OPEN,
+  expiresAt: '2026-12-01T11:00:00.000Z',
+};
+const LN_ADDRESS = {
+  kind: 'sparkAddress',
+  family: 'spark',
+  normalized: 'sparkrt1pgss9x56n2df4x56n2df4x56n2df4x56n2df4x56n2df4x56n2df4x56ft8ssd',
+};
+
+// What was scanned for a destination answer of the fixtures: the text the device reads (a payment link's page link, a
+// Lightning address); for every other answer the destination itself.
+function scannedTextOf(destination: Record<string, unknown>): string {
+  if (destination.normalized === SCAN_PAY_LINK.normalized) return SCAN_LINK;
+  if (typeof destination.address === 'string') return destination.address;
+  return String(destination.normalized);
+}
+
+// Send, "Enter", the text, Continue: the page asks wallet-api what it is.
+async function enterDestination(page: Page, text: string, label: string): Promise<void> {
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await region(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Enter address' });
+  await dialog.getByRole('textbox', { name: label }).fill(text);
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+}
+
+// The wallet with Lightning, and a text wallet-api answers as `destination`: the Lightning payment view.
+async function openLightning(
+  page: Page,
+  fixture: SparkFixture,
+  destination: Record<string, unknown>,
+  options: DeskRouteOptions = {},
+  // The text entered; by default what was scanned for the destination. The device reads it and pays only what it
+  // names (passkey-scanned-destination.ts).
+  text = scannedTextOf(destination),
+): Promise<Locator> {
+  await openSparkWallet(page, fixture, { config: SPARK_CHECK_ON, destination, ...options });
+  await enterDestination(page, text, 'Address or invoice');
+  const view = page.getByTestId('passkey-send-lightning');
+  await expect(view).toBeVisible();
+  return view;
+}
+
+// The invoice with its own amount, Continue: the send is handed to the Spark session.
+async function startLightning(page: Page, fixture: SparkFixture): Promise<Locator> {
+  const view = await openLightning(page, fixture, LN_FIXED);
+  await view.getByRole('button', { name: 'Continue', exact: true }).click();
+  return view;
+}
+
+test.describe('Passkey send destination states', () => {
+  test('says that the destination is being checked', async ({ page }) => {
+    await openLoadedWallet(page, { config: CHECK_ON, destination: 'hold' });
+    await enterDestination(page, SEND_DESTINATION, 'Bitcoin address');
+    await expect(page.getByTestId('passkey-send-checking')).toHaveText('Checking the destination…');
+    await shot(page, 'passkey-send-destination-checking.png');
+  });
+
+  test("shows wallet-api's sentence for a destination it refuses", async ({ page }) => {
+    await openLoadedWallet(page, {
+      config: CHECK_ON,
+      destination: {
+        statusCode: 400,
+        code: 'DestinationUnrecognized',
+        message: 'DestinationUnrecognized',
+        userMessage: 'This is neither a Bitcoin address nor a Lightning invoice.',
+        retryable: false,
+      },
+    });
+    await enterDestination(page, 'hello', 'Bitcoin address');
+    await expect(page.getByTestId('passkey-send-destination-error')).toContainText(
+      'This is neither a Bitcoin address nor a Lightning invoice.',
+    );
+    await shot(page, 'passkey-send-destination-refused.png');
+  });
+
+  // The device reads the scanned text itself (passkey-scanned-destination.ts): an answer that names another address
+  // than the code is refused and nothing is offered (security review, finding #1).
+  test('refuses an answer that names another destination than the code', async ({ page }) => {
+    await openLoadedWallet(page, {
+      config: CHECK_ON,
+      destination: {
+        kind: 'bitcoinAddress',
+        family: 'bitcoin',
+        normalized: 'bcrt1qd7spv5q28348xl4myc8zmh983w5jx32cs707jh',
+        blockchain: 'BitcoinRegtest',
+      },
+    });
+    await enterDestination(page, 'bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk', 'Bitcoin address');
+    await expect(page.getByTestId('passkey-send-destination-error')).toContainText(
+      'The server named another destination than the code you scanned. Nothing was paid.',
+    );
+    await shot(page, 'passkey-send-destination-not-scanned.png');
+  });
+
+  test('shows a Lightning destination as unsupported in a wallet without Lightning', async ({ page }) => {
+    await openLoadedWallet(page, { config: CHECK_ON, destination: LN_FIXED });
+    await enterDestination(page, LN_INVOICE, 'Bitcoin address');
+    await expect(page.getByTestId('passkey-send-destination-error')).toContainText(
+      'This destination cannot be paid from this wallet.',
+    );
+    await shot(page, 'passkey-send-destination-unsupported.png');
+  });
+
+  test('prefills the amount wallet-api read from the code', async ({ page }) => {
+    await openLoadedWallet(page, {
+      config: CHECK_ON,
+      destination: {
+        kind: 'bitcoinAddress',
+        family: 'bitcoin',
+        normalized: SEND_DESTINATION,
+        blockchain: 'BitcoinRegtest',
+        amountSats: 10000,
+      },
+    });
+    await enterDestination(page, `bitcoin:${SEND_DESTINATION}?amount=0.0001`, 'Bitcoin address');
+    const amount = page.getByTestId('passkey-send-amount');
+    // The amount opens in BTC (walletBtcAmount, on in test.json): the 10000 sats of the code are 0.0001 BTC.
+    await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.0001');
+    await expect(page.getByTestId('passkey-send-amount-from-code')).toBeVisible();
+    await shot(page, 'passkey-send-amount-from-code.png');
+  });
+
+  test('names no family on the camera page while both can be paid', async ({ page }) => {
+    await openCameraFixture(page);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { readText: () => Promise.resolve('   ') },
+      });
+    });
+    await openSparkWallet(page, SPARK_RUNNING, { config: SPARK_CHECK_ON });
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const send = region(page, 'Send');
+    await expect(send.getByText('Point the camera at a QR code', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-send-camera-any.png');
+    await send.getByRole('button', { name: 'Paste', exact: true }).click();
+    await expect(page.getByTestId('passkey-send-paste-invalid')).toContainText('Nothing to paste');
+    await shot(page, 'passkey-send-paste-empty-any.png');
+    await send.getByRole('button', { name: 'Enter', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Enter address' }).getByLabel('Address or invoice')).toBeVisible();
+    await shot(page, 'passkey-send-manual-any.png');
+  });
+
+  test('labels a plain Bitcoin address as on-chain while Lightning can be paid as well', async ({ page }) => {
+    await openSparkWallet(page, SPARK_RUNNING, {
+      config: SPARK_CHECK_ON,
+      destination: {
+        kind: 'bitcoinAddress',
+        family: 'bitcoin',
+        normalized: SEND_DESTINATION,
+        blockchain: 'BitcoinRegtest',
+      },
+    });
+    await enterDestination(page, SEND_DESTINATION, 'Address or invoice');
+    // The amount opens in BTC (walletBtcAmount, on in test.json).
+    await expect(page.getByTestId('passkey-send-amount').getByLabel('Amount (BTC)')).toBeVisible();
+    await expect(page.getByTestId('passkey-send-on-chain')).toHaveText(
+      'Bitcoin (on-chain) This payment goes to the Bitcoin network, not over Lightning.',
+    );
+    await shot(page, 'passkey-send-on-chain.png');
+  });
+
+  // G1 (owner decision of 2026-12-17): a BIP-21 code whose Lightning part the wallet does not pay is paid to its
+  // Bitcoin address only with this labelled on-chain confirmation, never silently; wallet-api names the reason.
+  test('labels the fallback to the Bitcoin address of a code with its reason, on the amount and on the review', async ({
+    page,
+  }) => {
+    const code = `bitcoin:${SEND_DESTINATION}?lightning=lnbc1expired`;
+    await openSparkWallet(page, SPARK_RUNNING, {
+      config: SPARK_CHECK_ON,
+      prepare: true,
+      destination: {
+        kind: 'bitcoinAddress',
+        family: 'bitcoin',
+        normalized: SEND_DESTINATION,
+        blockchain: 'BitcoinRegtest',
+        fallback: { from: 'lightning', reason: 'expired' },
+      },
+    });
+    await enterDestination(page, code, 'Address or invoice');
+    const amount = page.getByTestId('passkey-send-amount');
+    await expect(amount.getByLabel(/Amount/)).toBeVisible();
+    const note = page.getByTestId('passkey-send-fallback');
+    await expect(note).toHaveAttribute('data-reason', 'expired');
+    await expect(note).toHaveText(
+      'On-chain, not Lightning' +
+        'The Lightning invoice of this code has expired.' +
+        'This payment goes to the Bitcoin address of the code, on-chain. Check the on-chain network fee before you confirm.',
+    );
+    await expect(page.getByTestId('passkey-send-on-chain')).toHaveCount(0);
+    await shot(page, 'passkey-send-fallback-amount.png');
+
+    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await amount.getByLabel('Amount (sats)').fill(String(SEND_AMOUNT));
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const review = page.getByTestId('passkey-send-review');
+    await expect(review).toBeVisible();
+    await expect(page.getByTestId('passkey-send-review-fallback')).toHaveText(
+      'On-chain, not Lightning The Lightning invoice of this code has expired.',
+    );
+    await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+    await shot(page, 'passkey-send-fallback-review.png');
+  });
+});
+
+test.describe('Passkey Lightning payment states', () => {
+  test('shows an invoice with its amount and expiry and asks for nothing', async ({ page }) => {
+    const view = await openLightning(page, SPARK_RUNNING, LN_FIXED);
+    await expect(view.getByText('21000 sats', { exact: true })).toBeVisible();
+    await expect(view.getByRole('textbox')).toHaveCount(0);
+    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-lightning-invoice.png');
+  });
+
+  test('shows the amount of the code around an invoice without one as coming from the code', async ({ page }) => {
+    // wallet-api read the amount from the BIP-21 URI (`amountSource` uri): it is shown, not asked for, and paid.
+    const view = await openLightning(
+      page,
+      SPARK_RUNNING,
+      { ...LN_OPEN, amountSats: 4200, amountSource: 'uri' },
+      {},
+      `bitcoin:?amount=0.000042&lightning=${LN_INVOICE_OPEN}`,
+    );
+    await expect(view.getByTestId('passkey-spark-send-amount-from-code')).toBeVisible();
+    await expect(view.getByRole('textbox')).toHaveCount(0);
+    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-lightning-amount-from-code.png');
+  });
+
+  test('notes an amount of the code that contradicts the invoice', async ({ page }) => {
+    const view = await openLightning(
+      page,
+      SPARK_RUNNING,
+      { ...LN_FIXED, uriAmountSats: 99000 },
+      {},
+      `bitcoin:?amount=0.00099&lightning=${LN_INVOICE}`,
+    );
+    await expect(view.getByRole('note')).toHaveText(
+      'The code names another amount (99000 sats). The amount of the invoice is paid.',
+    );
+    await shot(page, 'passkey-lightning-amount-other.png');
+  });
+
+  test('asks for the amount of an invoice without one, in sats or in the display currency', async ({ page }) => {
+    const view = await openLightning(page, SPARK_RUNNING, LN_OPEN, { prices: true });
+    await expect(view.getByRole('button', { name: 'CHF', exact: true })).toBeVisible();
+    await view.getByLabel('Amount (sats)').fill('1000');
+    await shot(page, 'passkey-lightning-amount.png');
+    await view.getByRole('button', { name: 'CHF', exact: true }).click();
+    await view.getByLabel('Amount (CHF)').fill('10.50');
+    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-lightning-amount-fiat.png');
+  });
+
+  test('requires the amount for a Spark address, in sats only without prices', async ({ page }) => {
+    const view = await openLightning(page, SPARK_RUNNING, LN_ADDRESS);
+    await expect(view.getByText('Spark address', { exact: true })).toBeVisible();
+    await expect(view.getByLabel('Amount (sats)')).toBeVisible();
+    await expect(view.getByRole('button', { name: 'CHF', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-lightning-address.png');
+  });
+
+  test('says that the payment is being prepared', async ({ page }) => {
+    await startLightning(page, { ...SPARK_RUNNING, send: 'hold' });
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
+    await shot(page, 'passkey-lightning-preparing.png');
+  });
+
+  test('shows amount, fee and total of the prepared payment', async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats' } });
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeVisible();
+    await shot(page, 'passkey-lightning-confirm.png');
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-sending')).toHaveText('Sending…');
+    await shot(page, 'passkey-lightning-sending.png');
+  });
+
+  test("shows the fiat amount and wallet-api's price of a payment entered in fiat", async ({ page }) => {
+    const view = await openLightning(page, { ...SPARK_RUNNING, send: { prepared: 'fiat' } }, LN_OPEN, {
+      prices: true,
+    });
+    await view.getByRole('button', { name: 'CHF', exact: true }).click();
+    await view.getByLabel('Amount (CHF)').fill('10.50');
+    await view.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(view.getByText('10.50 CHF', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-lightning-confirm-fiat.png');
+  });
+
+  test('cannot be confirmed while the prepared payment names no fee and no total', async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'incomplete' } });
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeDisabled();
+    await expect(view.getByRole('alert')).toContainText(
+      'This payment cannot be confirmed: its amount, fee or total is missing.',
+    );
+    await shot(page, 'passkey-lightning-confirm-incomplete.png');
+  });
+
+  test('says that amount or fee changed after a renewal', async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'renewed' } });
+    await expect(view.getByRole('status')).toHaveText(
+      'The amount or the fee has changed. Please check the payment again.',
+    );
+    await shot(page, 'passkey-lightning-confirm-renewed.png');
+  });
+
+  // A payment that needs a leaf swap first: its value, what it means and the limit of one confirmation (1,000,000
+  // sats) stand on the confirm step; after the yes the swap runs.
+  test('shows the leaf swap a payment needs before the confirmation, then the swap that runs', async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'swap', swap: 'hold' } });
+    const swap = page.getByTestId('passkey-spark-send-swap');
+    await expect(swap.getByText('32768 sats', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-spark-send-swap-limit')).toContainText('1,000,000 sats');
+    await expect(page.getByTestId('passkey-spark-send-fee-binding')).toBeVisible();
+    await shot(page, 'passkey-lightning-confirm-swap.png');
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-swapping')).toHaveText(
+      'Exchanging sats with the service provider…',
+    );
+    await shot(page, 'passkey-lightning-swapping.png');
+  });
+
+  // The header Back leaves a payment that is still under way, and the next code is entered: wallet-api answers it as
+  // a Spark address. Its view pays nothing while the earlier payment is not over.
+  async function enterNextCode(page: Page): Promise<void> {
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.route('**/v1/wallet/destination', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LN_ADDRESS) }),
+    );
+    await region(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Enter address' });
+    await dialog.getByRole('textbox', { name: 'Address or invoice' }).fill(String(LN_ADDRESS.normalized));
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+  }
+
+  test('says that the earlier payment is being closed while it was not confirmed', async ({ page }) => {
+    await startLightning(page, { ...SPARK_RUNNING, send: 'hold' });
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
+    await enterNextCode(page);
+    await expect(page.getByTestId('passkey-spark-send-earlier')).toHaveText('The earlier payment is being closed.');
+    await shot(page, 'passkey-lightning-earlier.png');
+  });
+
+  test('says that the earlier payment the user confirmed is on its way', async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'swap', swap: 'hold' } });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-swapping')).toBeVisible();
+    await enterNextCode(page);
+    await expect(page.getByTestId('passkey-spark-send-earlier-on-way')).toHaveText(
+      'The earlier payment is on its way.',
+    );
+    await shot(page, 'passkey-lightning-earlier-on-way.png');
+  });
+
+  // How an earlier payment the user confirmed ended, shown by the view of the next code before its own payment: sent,
+  // not paid, not known yet, failed with its sentence, or ended by wallet-api for a new confirmation (never started
+  // again from this view). Continue starts the next payment, Back leaves.
+  for (const [name, ending, sentence] of [
+    ['sent', { outcome: 'published' }, 'The earlier payment was sent.'],
+    ['not-paid', { outcome: 'failed' }, 'The payment failed. Nothing was sent.'],
+    ['unknown', { outcome: 'unknown' }, 'The result of this payment is not known yet. Do not pay it again.'],
+    ['failed', { ends: 'spark-signer-timeout' }, 'The payment could not be completed'],
+    [
+      'restart',
+      { ends: 'transaction-confirmation-restart' },
+      'The earlier payment was not sent: it needs a new confirmation. Scan its code again to pay it.',
+    ],
+  ] as const) {
+    test(`shows how the earlier payment the user confirmed ended (${name})`, async ({ page }) => {
+      const view = await startLightning(page, {
+        ...SPARK_RUNNING,
+        send: { prepared: 'sats', later: true, ...ending },
+      });
+      await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+      await expect(page.getByTestId('passkey-spark-send-sending')).toBeVisible();
+      await enterNextCode(page);
+      await expect(page.getByTestId('passkey-spark-send-earlier-on-way')).toBeVisible();
+      await page.evaluate(() => (window as unknown as { __dfxSparkSettle?: () => void }).__dfxSparkSettle?.());
+      const ended = page.getByTestId('passkey-spark-send-earlier-end');
+      await expect(ended).toContainText(sentence);
+      await expect(ended.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
+      await expect(ended.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+      await shot(page, `passkey-lightning-earlier-end-${name}.png`);
+    });
+  }
+
+  test('says that a payment needing a swap above the cap cannot be made, before anything is asked', async ({
+    page,
+  }) => {
+    await startLightning(page, { ...SPARK_RUNNING, send: 'swap-cap' });
+    await expect(page.getByTestId('passkey-spark-send-failed')).toContainText(
+      'the wallet would have to exchange more than 1,000,000 sats with the service provider in one step',
+    );
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-lightning-swap-cap.png');
+  });
+
+  // Security review A1: a payment this device signed before is never signed again; only a new scan, with the warning
+  // that the earlier payment may still complete.
+  test('says that the device already signed the payment, and offers only a new scan', async ({ page }) => {
+    await startLightning(page, { ...SPARK_RUNNING, send: 'signed-before' });
+    const failed = page.getByTestId('passkey-spark-send-failed');
+    await expect(failed).toHaveAttribute('data-code', 'spark-send-signed');
+    await expect(failed).toContainText('This device already signed this payment, and it may still complete.');
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Scan the code again', exact: true })).toBeVisible();
+    await shot(page, 'passkey-lightning-signed-before.png');
+  });
+
+  test('says that the package after the swap is not the confirmed payment, with a new offer', async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'swap', swap: 'changed' } });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-failed')).toContainText(
+      'The payment no longer matches what you confirmed.',
+    );
+    await expect(page.getByRole('button', { name: 'Show the new offer', exact: true })).toBeVisible();
+    await shot(page, 'passkey-lightning-swap-changed.png');
+  });
+
+  test('says why a send ended when its swap was interrupted', async ({ page }) => {
+    const view = await startLightning(page, {
+      ...SPARK_RUNNING,
+      send: { prepared: 'sats', outcome: 'failed', errorCode: 'swap-interrupted' },
+    });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-done')).toContainText(
+      'The exchange with the service provider was interrupted.',
+    );
+    await shot(page, 'passkey-lightning-swap-interrupted.png');
+  });
+
+  const outcomes: [string, string][] = [
+    ['published', 'Payment sent'],
+    ['unknown', 'The result of this payment is not known yet. Do not pay it again.'],
+    ['failed', 'The payment failed. Nothing was sent.'],
+    ['refused', 'The payment was refused. Nothing was sent.'],
+    ['expired', 'The payment expired. Nothing was sent.'],
+  ];
+  for (const [outcome, sentence] of outcomes) {
+    test(`shows the final status ${outcome}`, async ({ page }) => {
+      const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats', outcome } });
+      await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+      await expect(page.getByTestId('passkey-spark-send-done')).toContainText(sentence);
+      await shot(page, `passkey-lightning-${outcome}.png`);
+    });
+  }
+
+  test("shows wallet-api's sentence for a payment it refuses, with Try again", async ({ page }) => {
+    await startLightning(page, { ...SPARK_RUNNING, send: 'retryable' });
+    await expect(page.getByTestId('passkey-spark-send-failed')).toContainText('The payment could not be completed');
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+    await shot(page, 'passkey-lightning-request-failed.png');
+  });
+
+  test('offers no Try again for a payment wallet-api refuses for good', async ({ page }) => {
+    await startLightning(page, { ...SPARK_RUNNING, send: 'final' });
+    await expect(page.getByTestId('passkey-spark-send-failed')).toContainText('This amount cannot be received.');
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-lightning-request-failed-final.png');
+  });
+
+  test('offers to follow the payment that is already on its way to this invoice', async ({ page }) => {
+    await startLightning(page, { ...SPARK_RUNNING, send: 'open' });
+    await expect(page.getByRole('button', { name: 'Show the payment that is on its way', exact: true })).toBeVisible();
+    await shot(page, 'passkey-lightning-open-send.png');
+  });
+
+  test('shows a Lightning destination as unsupported while the session does not run', async ({ page }) => {
+    const view = await openLightning(
+      page,
+      { ...SPARK_RUNNING, status: 'stopped', stopReason: 'identity-in-use' },
+      LN_FIXED,
+    );
+    await expect(view.getByTestId('passkey-spark-send-off')).toContainText(
+      'This destination cannot be paid from this wallet.',
+    );
+    await shot(page, 'passkey-lightning-off.png');
+  });
+});
+
+// Scan to pay: wallet-api answers a payment link, an LNURL-pay or a Lightning address of a listed host as `lnurlPay` or
+// `lightningAddress` (here the destination fixture), and its lookup (/v1/wallet/lnurl/lookups, here the lookup
+// fixture) answers what the merchant's server offers. The payment is the handbook's fixed Spark session.
+// The payment page's link with the LNURL of a payment link of the local DFX API (the handbook runs as `loc`, whose
+// DFX API the device asks itself, D1); wallet-api answers the pay request URL in it.
+const SCAN_LINK =
+  'https://dev.app.dfx.swiss/pl?lightning=LNURL1DP68GUP69UHKCMMRV9KXSMMNWSARXVPSXQHHVVF0D3H82UNVWQHHQMZLXA3RZEPEVVDDJ77J';
+const SCAN_PAY_LINK = { kind: 'lnurlPay', family: 'spark', normalized: 'http://localhost:3000/v1/lnurlp/pl_7b1d9c' };
+// A Lightning address of a third-party server: wallet-api only classifies it (`resolver` `device`, owner decision D2).
+const SCAN_ADDRESS = {
+  kind: 'lightningAddress',
+  family: 'spark',
+  normalized: 'https://pay.example.com/.well-known/lnurlp/alice',
+  resolver: 'device',
+  address: 'alice@pay.example.com',
+};
+const SCAN_OFFER = {
+  kind: 'openCryptoPay',
+  link: 'https://dev.api.dfx.swiss/v1/lnurlp/pl_7b1d9c',
+  host: 'dev.api.dfx.swiss',
+  linkId: 'pl_7b1d9c',
+  callback: 'https://dev.api.dfx.swiss/v1/lnurlp/cb/pl_7b1d9c',
+  metadata: '[["text/plain","Café Paradeplatz - CHF 15.00"]]',
+  description: 'Café Paradeplatz - CHF 15.00',
+  merchant: { displayName: 'Café Paradeplatz' },
+  minSendableMsat: 21000000,
+  maxSendableMsat: 21000000,
+  fiat: { asset: 'CHF', amount: 15 },
+};
+
+function scanLookup(patch: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: '6c1f2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
+    kind: 'lnurlPay',
+    target: SCAN_OFFER.link,
+    address: null,
+    amountSats: null,
+    seenAmountSats: null,
+    status: 'pending',
+    errorCode: null,
+    offer: null,
+    requestedAt: '2026-12-01T10:00:00.000Z',
+    resolvedAt: null,
+    ...patch,
+  };
+}
+
+function scanFailed(errorCode: string, offer: Record<string, unknown> | null = SCAN_OFFER): Record<string, unknown> {
+  return scanLookup({ status: 'failed', errorCode, offer, resolvedAt: '2026-12-01T10:00:02.000Z' });
+}
+
+test.describe('Passkey scan to pay states', () => {
+  test('shows the progress while the merchant is asked for the invoice', async ({ page }) => {
+    const view = await openLightning(page, SPARK_RUNNING, SCAN_PAY_LINK, { lnurl: { create: 'hold' } });
+    await expect(view.getByTestId('passkey-spark-lookup-looking').getByRole('status')).toHaveText(
+      'Looking up the payment request…',
+    );
+    await shot(page, 'passkey-scan-looking.png');
+  });
+
+  test('says when the merchant has not answered yet, with Keep waiting', async ({ page }) => {
+    const view = await openLightning(page, SPARK_RUNNING, SCAN_PAY_LINK, { lnurl: { create: scanLookup() } });
+    await expect(view.getByTestId('passkey-spark-lookup-slow')).toContainText(
+      "The merchant's server has not answered yet.",
+    );
+    await expect(view.getByRole('button', { name: 'Keep waiting', exact: true })).toBeVisible();
+    await shot(page, 'passkey-scan-slow.png');
+  });
+
+  test('asks the amount only for an LNURL-pay of the DFX API that leaves it open', async ({ page }) => {
+    const open = scanLookup({
+      status: 'amountRequired',
+      offer: {
+        ...SCAN_OFFER,
+        kind: 'lnurlPay',
+        description: 'Donation to Café Paradeplatz',
+        minSendableMsat: 1000,
+        maxSendableMsat: 100000000,
+        fiat: undefined,
+      },
+    });
+    const view = await openLightning(page, SPARK_RUNNING, SCAN_PAY_LINK, { lnurl: { create: open } });
+    const amount = view.getByTestId('passkey-spark-lookup-amount');
+    await expect(amount).toContainText('Donation to Café Paradeplatz');
+    await expect(amount).toContainText('dev.api.dfx.swiss');
+    await amount.getByLabel('Amount (sats)').fill('1000');
+    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-scan-amount.png');
+  });
+
+  test('says that a payment link without Lightning is not supported', async ({ page }) => {
+    const view = await openLightning(page, SPARK_RUNNING, SCAN_PAY_LINK, {
+      lnurl: { create: scanFailed('noLightning') },
+    });
+    await expect(view.getByRole('alert')).toContainText('This payment request is not supported');
+    await expect(view.getByRole('alert')).toContainText('This payment link offers no Lightning payment.');
+    await shot(page, 'passkey-scan-no-lightning.png');
+  });
+
+  test('says that a voucher to withdraw is not supported', async ({ page }) => {
+    const view = await openLightning(page, SPARK_RUNNING, SCAN_PAY_LINK, {
+      lnurl: { create: scanFailed('notPayRequest', null) },
+    });
+    await expect(view.getByRole('alert')).toContainText('This code is not a payment request');
+    await shot(page, 'passkey-scan-withdraw.png');
+  });
+
+  const refusals: [string, string, string][] = [
+    ['hostNotAllowed', 'passkey-scan-host-not-allowed.png', 'leads to a server the wallet does not pay'],
+    ['expired', 'passkey-scan-expired.png', 'This payment link has expired.'],
+  ];
+  for (const [code, name, sentence] of refusals) {
+    test(`refuses a lookup that ended with ${code}`, async ({ page }) => {
+      const view = await openLightning(page, SPARK_RUNNING, SCAN_PAY_LINK, { lnurl: { create: scanFailed(code) } });
+      await expect(view.getByTestId('passkey-spark-lookup-failed')).toHaveAttribute('data-code', code);
+      await expect(view.getByRole('alert')).toContainText(sentence);
+      await shot(page, name);
+    });
+  }
+
+  test("shows wallet-api's sentence when the lookup is refused, with Try again", async ({ page }) => {
+    const view = await openLightning(page, SPARK_RUNNING, SCAN_PAY_LINK, {
+      lnurl: {
+        create: {
+          statusCode: 429,
+          code: 'LnurlLookupTooMany',
+          message: 'LnurlLookupTooMany',
+          userMessage: 'Other payment requests are still being looked up. Please wait a moment and try again.',
+          retryable: true,
+        },
+      },
+    });
+    await expect(view.getByTestId('passkey-spark-lookup-error')).toContainText('Other payment requests');
+    await shot(page, 'passkey-scan-refused.png');
+  });
+
+  test('gets a new invoice after the invoice ran out, and shows when the merchant changed the amount', async ({
+    page,
+  }) => {
+    const invoiceLookup = scanLookup({ status: 'invoice', offer: SCAN_OFFER, resolvedAt: '2026-12-01T10:00:02.000Z' });
+    const view = await openLightning(page, { ...SPARK_RUNNING, send: 'lookup-expired' }, SCAN_PAY_LINK, {
+      lnurl: { create: invoiceLookup, renew: scanFailed('amountChanged') },
+    });
+    await expect(page.getByTestId('passkey-spark-send-failed')).toHaveAttribute('data-code', 'SparkInvoiceExpired');
+    await expect(view.getByRole('button', { name: 'Get a new invoice', exact: true })).toBeVisible();
+    await shot(page, 'passkey-scan-invoice-expired.png');
+    await view.getByRole('button', { name: 'Get a new invoice', exact: true }).click();
+    await expect(view.getByRole('alert')).toContainText('The receiver changed the amount since you saw it.');
+    await expect(view.getByRole('button', { name: 'Show the new amount', exact: true })).toBeVisible();
+    await shot(page, 'passkey-scan-amount-changed.png');
+  });
+
+  // The merchant confirmation of what the device checked (`lnurl` of the prepared send of the handbook's session): the
+  // bound description, the fiat amount and the sats, fee, total, server and the time left. The page's clock stands
+  // still, so the countdown of the picture does not move.
+  const confirmLookup = scanLookup({ status: 'invoice', offer: SCAN_OFFER, resolvedAt: '2026-12-01T10:00:02.000Z' });
+
+  test('shows the merchant confirmation with the time left, and pays in the click', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-01T10:05:55.000Z'));
+    const view = await openLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats' } }, SCAN_PAY_LINK, {
+      lnurl: { create: confirmLookup },
+    });
+    await expect(view.getByTestId('passkey-spark-merchant')).toHaveText('Café Paradeplatz - CHF 15.00');
+    await expect(view.getByRole('timer')).toHaveText('Valid for 4:05');
+    // Security review A2: the sats first, then the fiat amount the bound invoice text names, then the scanned server.
+    await expect(view.locator('dt')).toHaveText([
+      'Amount (sats)',
+      'Fee',
+      'Total',
+      'Amount in the invoice text',
+      'Server',
+    ]);
+    await shot(page, 'passkey-scan-confirm.png');
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-merchant-paying')).toContainText('Paying Café Paradeplatz');
+    await shot(page, 'passkey-scan-paying.png');
+  });
+
+  test('offers only a new invoice once the invoice of the confirmation has run out', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-01T10:10:30.000Z'));
+    const view = await openLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats' } }, SCAN_PAY_LINK, {
+      lnurl: { create: confirmLookup },
+    });
+    await expect(view.getByTestId('passkey-spark-merchant-expired')).toContainText('This invoice has run out.');
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-scan-confirm-expired.png');
+  });
+
+  test('says to whom the payment was paid', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-01T10:05:55.000Z'));
+    const view = await openLightning(
+      page,
+      { ...SPARK_RUNNING, send: { prepared: 'sats', outcome: 'published' } },
+      SCAN_PAY_LINK,
+      { lnurl: { create: confirmLookup } },
+    );
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-merchant-paid')).toContainText('Paid to Café Paradeplatz');
+    await shot(page, 'passkey-scan-paid.png');
+  });
+
+  // Owner decision D1: after the yes the device asks the DFX API itself for the invoice; without an answer (offline,
+  // CORS) nothing is signed and the page says so.
+  test('says that the device could not check the invoice itself, and signs nothing', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-01T10:05:55.000Z'));
+    const view = await openLightning(
+      page,
+      { ...SPARK_RUNNING, send: { prepared: 'sats', unreachable: true } },
+      SCAN_PAY_LINK,
+      { lnurl: { create: confirmLookup } },
+    );
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-failed')).toHaveAttribute('data-code', 'spark-lnurl-unreachable');
+    await expect(page.getByTestId('passkey-spark-send-failed')).toContainText(
+      "The wallet could not check the invoice with the receiver's server itself.",
+    );
+    await shot(page, 'passkey-scan-unreachable.png');
+  });
+
+  // Owner decision D2, reversed flow: a Lightning address of a third-party server. wallet-api only classifies it; the
+  // device fetches the pay request and the invoice of the entered amount itself (here scripted), and the send pays
+  // exactly that invoice. The confirmation names the server; there is no fiat amount and no given name.
+  test('shows the pay request the device fetched from a third-party server and asks the amount', async ({ page }) => {
+    const view = await openLightning(page, { ...SPARK_RUNNING, lnurl: 'answers' }, SCAN_ADDRESS);
+    const amount = view.getByTestId('passkey-spark-device-amount');
+    await expect(amount).toContainText('Tips for Alice');
+    await expect(amount).toContainText('alice@pay.example.com');
+    await expect(amount).toContainText('pay.example.com');
+    await expect(amount).toContainText('It accepts 1 to 100000 sats.');
+    await amount.getByLabel('Amount (sats)').fill('21000');
+    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-scan-address-amount.png');
+  });
+
+  test('confirms a Lightning address of a third-party server with its server and without a fiat amount', async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date('2026-12-01T10:05:55.000Z'));
+    const view = await openLightning(
+      page,
+      { ...SPARK_RUNNING, lnurl: 'answers', send: { prepared: 'sats', address: true } },
+      SCAN_ADDRESS,
+    );
+    const amount = view.getByTestId('passkey-spark-device-amount');
+    await amount.getByLabel('Amount (sats)').fill('21000');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(view.getByTestId('passkey-spark-merchant')).toHaveText('Tips for Alice');
+    await expect(view.getByText('pay.example.com', { exact: true })).toBeVisible();
+    await expect(view.getByTestId('passkey-spark-merchant-name')).toHaveCount(0);
+    await shot(page, 'passkey-scan-confirm-address.png');
+  });
+
+  test('says that the device could not ask a third-party server that blocks the request of the browser', async ({
+    page,
+  }) => {
+    const view = await openLightning(page, { ...SPARK_RUNNING, lnurl: 'unreachable' }, SCAN_ADDRESS);
+    await expect(view.getByTestId('passkey-spark-device-error')).toContainText(
+      "The wallet could not reach the receiver's server.",
+    );
+    await shot(page, 'passkey-scan-address-unreachable.png');
+  });
+});
+
+// The unfinished Lightning payments are what wallet-api lists (GET /v1/wallet/spark/sends, here the list of the
+// handbook's fixed Spark session); nothing about a payment is read from the browser.
+test.describe('Passkey unfinished Lightning payment states', () => {
+  const openSend = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({
+    id: '8a1e4c0d-5b7f-4f43-b1de-6c2a9d7e0b22',
+    destination: LN_INVOICE,
+    kind: 'bolt11',
+    invoiceExpiresAt: '2026-12-01T11:00:00.000Z',
+    amountSats: 21000,
+    amountFiat: null,
+    rate: null,
+    clientRequestId: '3f2b0c9e-6d55-4c57-9a55-0d1f6f1f2a01',
+    status: 'prepared',
+    package: null,
+    amountSat: 21000,
+    feeSat: 12,
+    target: null,
+    paymentId: null,
+    errorCode: null,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    preparedAt: '2026-12-01T10:00:02.000Z',
+    signedAt: null,
+    publishedAt: null,
+    expiresAt: '2026-12-01T10:05:00.000Z',
+    updatedAt: '2026-12-01T10:00:02.000Z',
+    ...patch,
+  });
+  // One of each: a signed send (only checked), a prepared one with its request id (continue or decline) and a
+  // prepared one without a request id (decline or scan the code again: the package lists a send this device holds no
+  // code of without its request id).
+  const THREE = [
+    openSend({
+      id: 'a1e4c0d5-5b7f-4f43-b1de-6c2a9d7e0b01',
+      status: 'publishing',
+      signedAt: '2026-12-01T10:00:05.000Z',
+    }),
+    openSend({ amountSats: 14481, amountFiat: { amount: '10.50', currency: 'chf' } }),
+    openSend({ id: 'c1e4c0d5-5b7f-4f43-b1de-6c2a9d7e0b03', clientRequestId: null, amountSats: null }),
+  ];
+
+  async function openList(page: Page, fixture: SparkFixture): Promise<Locator> {
+    await openSparkWallet(page, fixture, { config: SPARK_CHECK_ON });
+    await page.getByTestId('passkey-spark-open-hint').getByRole('button', { name: 'Show', exact: true }).click();
+    const list = page.getByTestId('passkey-spark-open-sends');
+    await expect(list).toBeVisible();
+    return list;
+  }
+
+  test('says on the wallet home that a Lightning payment is unfinished', async ({ page }) => {
+    await openSparkWallet(page, { ...SPARK_RUNNING, openSends: [openSend()] }, { config: SPARK_CHECK_ON });
+    await expect(page.getByTestId('passkey-spark-open-hint')).toContainText('A Lightning payment is unfinished');
+    await shot(page, 'passkey-spark-home-unfinished.png');
+  });
+
+  test('says the same on the camera page of Send', async ({ page }) => {
+    await openSparkWallet(page, { ...SPARK_RUNNING, openSends: [openSend()] }, { config: SPARK_CHECK_ON });
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByTestId('passkey-send-scan-notice').getByTestId('passkey-spark-open-hint')).toContainText(
+      'A Lightning payment is unfinished',
+    );
+    await shot(page, 'passkey-lightning-open-hint.png');
+  });
+
+  test('lists the unfinished payments with what can be done with each', async ({ page }) => {
+    const list = await openList(page, { ...SPARK_RUNNING, openSends: THREE });
+    await expect(list.getByTestId('passkey-spark-open-send')).toHaveCount(3);
+    await expect(list.getByRole('button', { name: 'Check this payment', exact: true })).toHaveCount(1);
+    await expect(list.getByRole('button', { name: 'Continue this payment', exact: true })).toHaveCount(1);
+    await expect(list.getByRole('button', { name: 'Decline this payment', exact: true })).toHaveCount(2);
+    await expect(list.getByRole('button', { name: 'Scan the code again', exact: true })).toHaveCount(1);
+    await expect(list).toContainText('this device does not hold the code it was started with');
+    await shot(page, 'passkey-lightning-open-list.png');
+  });
+
+  // Security review A1: wallet-api lists a payment this device signed before as unsigned again; the package lists it
+  // decline-only with `deviceSigned`, and the page warns that the earlier payment may still complete.
+  test('warns for a payment this device signed before, and never offers to continue it', async ({ page }) => {
+    const list = await openList(page, {
+      ...SPARK_RUNNING,
+      openSends: [openSend({ clientRequestId: null, deviceSigned: true })],
+    });
+    const entry = list.getByTestId('passkey-spark-open-send');
+    await expect(entry).toHaveAttribute('data-device-signed', 'true');
+    await expect(entry).toContainText('This device already signed this payment, and it may still complete.');
+    await expect(entry.getByRole('button', { name: 'Continue this payment', exact: true })).toHaveCount(0);
+    await expect(entry.getByRole('button', { name: 'Scan the code again', exact: true })).toBeVisible();
+    await shot(page, 'passkey-lightning-open-signed.png');
+  });
+
+  test('shows the empty list after the last unfinished payment was declined', async ({ page }) => {
+    const list = await openList(page, {
+      ...SPARK_RUNNING,
+      openSends: [openSend({ clientRequestId: null })],
+      decline: 'closes',
+    });
+    await list.getByRole('button', { name: 'Decline this payment', exact: true }).click();
+    await expect(list.getByRole('status')).toHaveText('No Lightning payment is unfinished.');
+    await shot(page, 'passkey-lightning-open-none.png');
+  });
+
+  test('says that the list could not be updated when wallet-api refuses the decline', async ({ page }) => {
+    const list = await openList(page, { ...SPARK_RUNNING, openSends: [openSend()], decline: 'refused' });
+    await list.getByRole('button', { name: 'Decline this payment', exact: true }).click();
+    await expect(list.getByRole('alert')).toContainText('The unfinished payments could not be updated.');
+    await shot(page, 'passkey-lightning-open-failed.png');
+  });
+});
+
+// The passkey confirmation of a Lightning payment while wallet-api's transactionPasskeyConfirmation is on: the Spark
+// session of the handbook names it (`passkey` of its send), the click opens the prompt. These shots prove neither an
+// assertion wallet-api would accept nor a payment.
+test.describe('Passkey confirmation of a Lightning payment states', () => {
+  test('asks to confirm a Lightning payment with the passkey after Confirm and send', async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats', passkey: 'hold' } });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-verifying')).toHaveText('Confirm with your passkey…');
+    await shot(page, 'passkey-lightning-passkey-prompt.png');
+  });
+
+  test('says that the passkey was not confirmed for a Lightning payment, with Try again', async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats', passkey: 'declined' } });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-failed')).toContainText(
+      'The passkey was not confirmed. Nothing was sent.',
+    );
+    await shot(page, 'passkey-lightning-passkey-declined.png');
+  });
+
+  test('says that the passkey could not be verified when wallet-api refuses its answer', async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats', passkey: 'not-verified' } });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-failed')).toContainText(
+      'Your passkey could not be verified. Nothing was sent or changed.',
+    );
+    await shot(page, 'passkey-lightning-passkey-not-verified.png');
   });
 });
 
