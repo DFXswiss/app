@@ -2356,6 +2356,39 @@ describe('PasskeyDesk', () => {
       expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     });
 
+    it('opens the settings again after the DFX sign-in remounted the desk', async () => {
+      open(ring(), { accountId: 'account-1' });
+      const view = await renderDesk({ support: mockSupport });
+      await click('Settings');
+      await click(/Contact support/, screen.getByRole('dialog', { name: 'Settings' }));
+      expect(pathname()).toBe('/wallet/support');
+      // The sign-in shows the app's spinner in place of the desk, so a new desk mounts on the same route.
+      mockOwnSession = true;
+      view.rerender(
+        <MemoryRouter initialEntries={['/wallet']}>
+          <RouterProbe />
+          <PasskeyDesk key="after-sign-in" onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} support={mockSupport} />
+        </MemoryRouter>,
+      );
+      await act(async () => undefined);
+      expect(pathname()).toBe('/wallet/support');
+      await click('Back', page('Support'));
+      expect(pathname()).toBe('/wallet');
+      expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    });
+
+    it('does not open the settings of another wallet session after Back', async () => {
+      open(ring(), { accountId: 'account-1' });
+      await renderDesk({ support: mockSupport });
+      await click('Settings');
+      await click(/Contact support/, screen.getByRole('dialog', { name: 'Settings' }));
+      open(ring(), { token: 'another-wallet-token' });
+      mockOwnSession = true;
+      await click('Back', page('Support'));
+      expect(pathname()).toBe('/wallet');
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    });
+
     it('returns the list reached by a link to the wallet home in place, without the settings', async () => {
       mockOwnSession = true;
       open();
@@ -7869,6 +7902,49 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     );
     expect(mockConnect).not.toHaveBeenCalled();
     expect(mockTradeCalls).not.toHaveBeenCalled();
+  });
+
+  // The support pages are the DFX account's, which the wallet's login address names in every mode (switch walletSupport):
+  // unlike the bank purchase and sale they sign in while the mode is read, on Testnet and on a hosted test chain.
+  describe('support pages in every mode', () => {
+    const originalSupport = FeatureFlags.walletSupport;
+    const support = (current: SupportPage) => <div data-testid={`support-${current}`} />;
+
+    beforeEach(() => {
+      FeatureFlags.walletSupport = true;
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletSupport = originalSupport;
+    });
+
+    it('signs in while the mode is read and stays on Testnet, where a trade page signs in to nothing', async () => {
+      const settings = deferred<unknown>();
+      mockGetWalletSettings.mockReturnValue(settings.promise);
+      const session = open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ support }, '/wallet/support');
+      expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
+      expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
+      await act(async () => settings.resolve(TESTNET));
+      expect(screen.queryByTestId('passkey-trade-testnet')).toBeNull();
+      mockConnect.mockClear();
+      await browse('/wallet/sell');
+      expect(screen.getByTestId('passkey-trade-testnet')).toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('signs in and shows the support on a hosted test chain, where a trade page signs in to nothing', async () => {
+      (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+      mockGetWalletSettings.mockResolvedValue(OFF);
+      const session = open(ring(), { bitcoinNetwork: 'regtest' });
+      await renderDesk({ support }, '/wallet/support');
+      await act(async () => undefined);
+      expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
+      mockOwnSession = true;
+      await browse('/wallet/support/new');
+      expect(screen.getByTestId('support-support-new')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-trade-unavailable')).toBeNull();
+    });
   });
 
   it('shows the Bitcoin reuse hint only under Bitcoin Onchain', async () => {

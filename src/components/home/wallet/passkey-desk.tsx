@@ -429,6 +429,11 @@ function failureRecord(errorCode: string): DiagnosticPayload {
 // that session has seen its cash balances once more (#2149). It lives outside the desk: the DFX sign-in remounts the
 // desk, whose new first load reads the balances before the link is stored, and the link answers to the desk that
 // started the sign-in, which is gone by then.
+// The wallet session (its wallet-api token) whose support pages were opened from the settings, in page memory only:
+// Back from the support list opens the settings again. It lives outside the desk for the same reason: the DFX sign-in
+// of the support page remounts the desk.
+let supportFromSettings: string | undefined;
+
 let fiatAfterLink: string | undefined;
 let fiatAfterLinkVersion = 0;
 const fiatAfterLinkListeners = new Set<() => void>();
@@ -610,9 +615,7 @@ export default function PasskeyDesk({
   const [tradeBusy, setTradeBusy] = useState(false);
   // The trade page whose form held the wallet during this visit of it: it shows that payment's result until it is left.
   const [tradeRun, setTradeRun] = useState<WalletPage>();
-  // The support pages were opened from the settings (in this page's memory only): Back from the list opens the
-  // settings again. `reopenSettings` carries that to the wallet home.
-  const supportFromSettings = useRef(false);
+  // Back from the support list opened from the settings (supportFromSettings) carries that to the wallet home.
   const reopenSettings = useRef(false);
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
   const invitationAttempt = useRef<string | undefined>(undefined);
@@ -762,7 +765,7 @@ export default function PasskeyDesk({
     answerReplace(false);
     closeSheet();
     setTradeRun(undefined);
-    if (!isSupportPage(page)) supportFromSettings.current = false;
+    if (!isSupportPage(page)) supportFromSettings = undefined;
     if (page === 'home' && reopenSettings.current) openSheet('settings');
     reopenSettings.current = false;
   }, [page]);
@@ -1779,7 +1782,9 @@ export default function PasskeyDesk({
   };
   const leavePage = (current: WalletSubpage) => {
     // The support list opened from the settings leads back to the settings, open again over the wallet home.
-    if (current === 'support' && supportFromSettings.current) reopenSettings.current = true;
+    if (current === 'support' && supportFromSettings !== undefined && supportFromSettings === getOpenPasskey()?.token) {
+      reopenSettings.current = true;
+    }
     if (openedFromParent(location.state, current)) navigate(-1);
     else navigate(WALLET_PATHS[WALLET_PARENT[current]], { replace: true });
   };
@@ -1787,7 +1792,7 @@ export default function PasskeyDesk({
   const openSupport = () => {
     closeSheet();
     openPage('support');
-    supportFromSettings.current = true;
+    supportFromSettings = getOpenPasskey()?.token;
   };
 
   function onAction(action: WalletAction): void {
