@@ -147,7 +147,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 2.0.0-beta.0). `null`: known, but the person can do nothing specific, so
+// test checks the installed 2.0.0-beta.2). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -411,10 +411,22 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WaystoneTransactionMismatch: null,
   WaystoneUtxoLocked: null,
   WaystoneWitnessInvalid: null,
+  // Added in @dfx.swiss/core 2.0.0-beta.2 (DFXswiss/packages#398 release 7714be8c): the destination check
+  // (`POST wallet/destination`) and the device's Spark requests, which the app does not call yet; each reads the
+  // general text and goes to the diagnostic.
+  DestinationExpired: null,
+  DestinationOtherNetwork: null,
+  DestinationRateLimited: null,
+  DestinationUnrecognized: null,
+  DestinationUnsupported: null,
+  SparkAmountConflict: null,
+  SparkAmountInvalid: null,
+  SparkInvoiceExpired: null,
+  SparkRequestIdConflict: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 2.0.0-beta.0 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.3 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -626,6 +638,33 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // seed of another length. Only the Waystone network reaches it, through WaystoneTripleWallet, and shows its own
   // sentence; here it is the general one.
   'invalid-seed': null,
+  // Added in @dfx.swiss/wallet 2.0.0-beta.3 (DFXswiss/packages#398 release 7714be8c): the device's own Spark send and
+  // receive (SparkDeviceSession, its checks of what it signs, the passkey and e-mail confirmation of a Spark send). The
+  // app does not run these flows yet, so each reads the general text and goes to the diagnostic. The device's reasons
+  // under `spark-receive-mismatch`, `spark-lnurl-mismatch` and `spark-sighash-mismatch` are no codes of their own.
+  'passkey-challenge-expired': null,
+  'passkey-challenge-used': null,
+  'passkey-declined': null,
+  'passkey-not-started': null,
+  'spark-destination-mismatch': null,
+  'spark-fee-increased': null,
+  'spark-lnurl-mismatch': null,
+  'spark-lnurl-unreachable': null,
+  'spark-receive-mismatch': null,
+  'spark-request-id-invalid': null,
+  'spark-send-expired': null,
+  'spark-send-gone': null,
+  'spark-send-open': null,
+  'spark-send-rate-limited': null,
+  'spark-send-signed': null,
+  'spark-send-unbound': null,
+  'spark-send-unconfirmed': null,
+  'spark-sighash-mismatch': null,
+  'spark-signer-timeout': null,
+  'spark-swap-changed': null,
+  'spark-swap-too-large': null,
+  'spark-tx-invalid': null,
+  'transaction-confirmation-restart': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,

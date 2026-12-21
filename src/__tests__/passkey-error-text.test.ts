@@ -198,9 +198,21 @@ describe('wallet package codes', () => {
     // WalletError and every subclass with a code argument (for example ImportMnemonicError, which passes its code on),
     // and the factories that build one (signerError of the Spark device signer, proofError of the Spark identity
     // proof); the built-in errors and the subclasses that take a reason under a fixed code (SparkSendMismatchError,
-    // EncryptedSecretUnreadableError with `encrypted-secret-unreadable`) are left out.
+    // SparkReceiveMismatchError, SparkLnurlMismatchError, SparkSighashError, EncryptedSecretUnreadableError with
+    // `encrypted-secret-unreadable`; their fixed codes come through `super`) are left out.
     const pattern = /(?:new (\w*)Error|super|signerError|proofError)\(\s*'([a-z0-9-]+)'/g;
-    const notCodes = ['', 'Type', 'Range', 'Syntax', 'Reference', 'SparkSendMismatch', 'EncryptedSecretUnreadable'];
+    const notCodes = [
+      '',
+      'Type',
+      'Range',
+      'Syntax',
+      'Reference',
+      'SparkSendMismatch',
+      'SparkReceiveMismatch',
+      'SparkLnurlMismatch',
+      'SparkSighash',
+      'EncryptedSecretUnreadable',
+    ];
     const codes = new Set<string>();
     for (const file of files) {
       for (const match of readFileSync(file, 'utf8').matchAll(pattern)) {

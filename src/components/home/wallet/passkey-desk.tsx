@@ -1,3 +1,10 @@
+import {
+  isWalletNetworkEnabled,
+  isWalletNetworkId,
+  walletNetworkAvailability,
+  type WalletNetworkAvailability,
+  type WalletNetworkId,
+} from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import type { WalletAssetRegistry, WalletPortfolio, WalletPortfolioHistory } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
@@ -21,12 +28,6 @@ import {
   type PasskeyBitcoinBlockchain,
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
-import {
-  networkPolicyOf,
-  registryNetworkOn,
-  type WalletNetworkId,
-  type WalletNetworkPolicy,
-} from './passkey-wallet-networks';
 import {
   DISPLAY_VERSION,
   LAST_SYNCED,
@@ -378,19 +379,25 @@ export function familyNetwork(family: ReceiveFamily, bitcoinNetwork: PasskeyBitc
 }
 
 // The app offers exactly the families GET /v1/wallet/config enables and whose network it offers (`networks`,
-// passkey-wallet-networks.ts); none is assumed. A family off, or its network not offered, means no address, account
-// read, balance, chart, history or receive view of it.
+// `isWalletNetworkEnabled` of @dfx.swiss/core); none is assumed. A family off, or its network not offered, means no
+// address, account read, balance, chart, history or receive view of it.
 export function enabledFamilies(config: WalletConfig, bitcoinNetwork: PasskeyBitcoinNetwork): ReceiveFamily[] {
-  const policy = networkPolicyOf(config);
   return RECEIVE_FAMILIES.filter(
-    (family) => config.families[family] === true && policy[familyNetwork(family, bitcoinNetwork)],
+    (family) =>
+      config.families[family] === true && isWalletNetworkEnabled(config, familyNetwork(family, bitcoinNetwork)),
   );
 }
 
 // The Lightning address: wallet-api's feature lightningAddress and its own network Lightning (independent of the network
 // Spark). wallet-api refuses it itself where the Spark family it is made with is off (passkey-lightning-address.tsx).
 export function lightningOffered(config: WalletConfig): boolean {
-  return isWalletFeatureEnabled(config, 'lightningAddress') && networkPolicyOf(config).Lightning;
+  return isWalletFeatureEnabled(config, 'lightningAddress') && isWalletNetworkEnabled(config, 'Lightning');
+}
+
+// Whether wallet-api offers the registry network of a portfolio or registry row (its `network` text): never one the
+// packages do not know.
+function registryNetworkOffered(availability: WalletNetworkAvailability, network: string): boolean {
+  return isWalletNetworkId(network) && availability[network];
 }
 
 function diagnosticPrf(prf: PlatformReport['prf']): boolean | undefined {
@@ -571,7 +578,7 @@ export default function PasskeyDesk({
   const [families, setFamilies] = useState<ReceiveFamily[]>();
   // The networks wallet-api offers (`networks` of the same config answer), and whether its Bitcoin family is on (the
   // capability Mutinynet's addresses need); unknown until that answer.
-  const [networkPolicy, setNetworkPolicy] = useState<WalletNetworkPolicy>();
+  const [networkPolicy, setNetworkPolicy] = useState<WalletNetworkAvailability>();
   const [bitcoinFamily, setBitcoinFamily] = useState(false);
   // Whether transaction pages open with wallet-api's opaque history id (opaqueTxLinks), from the same config answer as
   // the families; the account rows it applies to come only after it.
@@ -855,7 +862,7 @@ export default function PasskeyDesk({
     if (!newest() || !isLive(session)) return;
     const enabled = enabledFamilies(config, session.bitcoinNetwork);
     setFamilies(enabled);
-    setNetworkPolicy(networkPolicyOf(config));
+    setNetworkPolicy(walletNetworkAvailability(config));
     setBitcoinFamily(config.families.bitcoin === true);
     setOpaqueIds(opaqueTxLinks(config));
     setPortfolioFeature(isWalletFeatureEnabled(config, 'portfolioHistory'));
@@ -1436,7 +1443,7 @@ export default function PasskeyDesk({
   // the registry networks it offers, and Bitcoin's account and history only while Bitcoin Onchain is offered.
   function deskDisplay(session: OpenPasskey, at: number): WalletDisplay {
     const portfolioData = portfolio?.key === currentSymbol ? portfolio.data : undefined;
-    const offered = (id: string) => networkPolicy !== undefined && registryNetworkOn(networkPolicy, id);
+    const offered = (id: string) => networkPolicy !== undefined && registryNetworkOffered(networkPolicy, id);
     const chartData =
       chartSource && chart?.key === chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period)
         ? chart.data
@@ -2380,7 +2387,7 @@ export default function PasskeyDesk({
             <PasskeyAssetList
               rows={
                 shownPortfolio?.data && registry?.data && networkPolicy
-                  ? assetRows(shownPortfolio.data, registry.data, (id) => registryNetworkOn(networkPolicy, id))
+                  ? assetRows(shownPortfolio.data, registry.data, (id) => registryNetworkOffered(networkPolicy, id))
                   : undefined
               }
               failed={shownPortfolio?.failed || registry?.failed}

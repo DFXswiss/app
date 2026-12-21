@@ -1,4 +1,8 @@
-import type { WalletBitcoinCancellationState, WalletBitcoinOutgoing } from '@dfx.swiss/core';
+import {
+  isWalletNetworkEnabled,
+  type WalletBitcoinCancellationState,
+  type WalletBitcoinOutgoing,
+} from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -13,7 +17,6 @@ import {
   opaqueTxLinks,
   type PasskeyBitcoinHistoryRow,
 } from './passkey-bitcoin';
-import { networkPolicyOf } from './passkey-wallet-networks';
 import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
 import { useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
@@ -272,7 +275,7 @@ export default function PasskeyTxDetail({
       // No transaction of a Bitcoin chain wallet-api does not offer (`networks`): nothing of it is read or shown.
       if (
         config.families.bitcoin !== true ||
-        !networkPolicyOf(config)[bitcoinBlockchain(session.bitcoinNetwork)] ||
+        !isWalletNetworkEnabled(config, bitcoinBlockchain(session.bitcoinNetwork)) ||
         !session.keys
       ) {
         setView({ status: 'missing' });

@@ -1,8 +1,8 @@
+import type { WalletNetworkAvailability, WalletNetworkId } from '@dfx.swiss/core';
 import { useSyncExternalStore } from 'react';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { bitcoinBlockchain, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { FEATURE_DISABLED, portfolioErrorCode } from './passkey-portfolio';
-import type { WalletNetworkId, WalletNetworkPolicy } from './passkey-wallet-networks';
 
 // Expert mode of the passkey wallet (switch walletExpertMode, owner order of 2026-12-20): an account in Expert mode
 // chooses Mainnet or Testnet in the settings, and the wallet then shows the networks of that mode and nothing of the
@@ -66,7 +66,8 @@ export const NETWORK_LABELS: Readonly<Record<WalletNetwork, string>> = {
 
 export const MODE_LABELS: Readonly<Record<NetworkMode, string>> = { mainnet: 'Mainnet', testnet: 'Testnet' };
 
-// The registry network of each network of the wallet (`networks` of GET /v1/wallet/config, passkey-wallet-networks.ts).
+// The registry network of each network of the wallet (`networks` of GET /v1/wallet/config, read by
+// `walletNetworkAvailability` of @dfx.swiss/core).
 // Bitcoin Onchain is the chain the session runs on: Bitcoin, or BitcoinRegtest (BitcoinTestnet4) where the session's
 // chain is that one; it is never another chain's entry.
 export function networkIdOf(network: WalletNetwork, bitcoinNetwork: PasskeyBitcoinNetwork): WalletNetworkId {
@@ -83,7 +84,7 @@ export function networkIdOf(network: WalletNetwork, bitcoinNetwork: PasskeyBitco
 // offer has no choice, row, view, history or request.
 export function networksOf(
   mode: NetworkMode,
-  policy: WalletNetworkPolicy | undefined,
+  policy: WalletNetworkAvailability | undefined,
   bitcoinNetwork: PasskeyBitcoinNetwork,
 ): readonly WalletNetwork[] {
   if (!policy) return [];

@@ -118,7 +118,14 @@ const NETWORK_MODULES: RegExp[] = [
  */
 const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.
-  '@dfx.swiss/core': new Set(['ApiException']),
+  // The typed network checks of DFXswiss/packages#398: pure functions of wallet-api's config answer (`networks`), no
+  // request; the wallet reads which network wallet-api offers only through them.
+  '@dfx.swiss/core': new Set([
+    'ApiException',
+    'isWalletNetworkEnabled',
+    'isWalletNetworkId',
+    'walletNetworkAvailability',
+  ]),
   '@dfx.swiss/react': new Set(['useWalletApi', 'Blockchain']),
   // Not the whole package: it also exports its own data paths (EsploraClient, DfxData, PricePolicy, Blocklists,
   // PasskeyAuth, Spark), which are known violations in DFXswiss/packages.
@@ -1077,16 +1084,33 @@ describe('wallet client rule: the device transport module of the hardware wallet
 
 /**
  * The modules the Waystone adapter (`src/util/waystone-wallet.ts`) may load: the wallet package, the wallet file that
- * names the page's environment, the wallet's one reader of wallet-api's switches and its one reader of wallet-api's
- * networks (modules without imports), and the name of the build's environment. Nothing that reaches a service.
+ * names the page's environment, the wallet's one reader of wallet-api's switches (a module without imports) and the
+ * name of the build's environment. Nothing that reaches a service.
  */
 const WAYSTONE_ADAPTER_MODULES = new Set([
   '@dfx.swiss/wallet',
   '../components/home/wallet/passkey-host',
   '../components/home/wallet/passkey-wallet-feature-switch',
-  '../components/home/wallet/passkey-wallet-networks',
   '../config/feature-flags',
 ]);
+
+/**
+ * The single names the adapter may import from a package it may not load as a whole: from @dfx.swiss/core only the
+ * typed network check of wallet-api's `networks` (DFXswiss/packages#398), a pure function of the config answer, and
+ * never its API client. @dfx.swiss/wallet loads @dfx.swiss/core itself, so this reaches nothing new.
+ */
+const WAYSTONE_ADAPTER_NAMES: Readonly<Record<string, ReadonlySet<string>>> = {
+  '@dfx.swiss/core': new Set(['isWalletNetworkEnabled']),
+};
+
+/** Whether `node` imports only names of WAYSTONE_ADAPTER_NAMES from `module` (`import { a, b } from 'module'`). */
+function onlyAdapterNames(node: ts.Node, module: string): boolean {
+  const names = WAYSTONE_ADAPTER_NAMES[module];
+  if (!names || !ts.isImportDeclaration(node)) return false;
+  const clause = node.importClause;
+  if (!clause || clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) return false;
+  return clause.namedBindings.elements.every((element) => names.has((element.propertyName ?? element.name).text));
+}
 
 /** What the Waystone adapter loads beyond WAYSTONE_ADAPTER_MODULES, and every network global or code from a string. */
 export function waystoneAdapterViolations(file: string, text: string): string[] {
@@ -1096,7 +1120,7 @@ export function waystoneAdapterViolations(file: string, text: string): string[] 
     const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
     if (!specifier || !ts.isStringLiteralLike(specifier)) {
       violations.push(`${file}:${line + 1}: loads a computed module`);
-    } else if (!WAYSTONE_ADAPTER_MODULES.has(specifier.text)) {
+    } else if (!WAYSTONE_ADAPTER_MODULES.has(specifier.text) && !onlyAdapterNames(node, specifier.text)) {
       violations.push(`${file}:${line + 1}: imports '${specifier.text}', which the Waystone adapter may not load`);
     }
   };
@@ -1158,6 +1182,21 @@ describe('wallet client rule: the adapter of the Waystone network', () => {
 
   it('accepts the wallet package as a whole', () => {
     expect(waystoneAdapterViolations('a.ts', "import * as walletPackage from '@dfx.swiss/wallet';")).toEqual([]);
+  });
+
+  it("accepts core's typed network check alone, never core's client", () => {
+    expect(waystoneAdapterViolations('a.ts', "import { isWalletNetworkEnabled } from '@dfx.swiss/core';")).toEqual([]);
+    expect.assertions(5);
+    for (const text of [
+      "import { isWalletNetworkEnabled, WalletApi } from '@dfx.swiss/core';",
+      "import * as core from '@dfx.swiss/core';",
+      "import core from '@dfx.swiss/core';",
+      "const core = await import('@dfx.swiss/core');",
+    ]) {
+      expect(waystoneAdapterViolations('a.ts', text)).toEqual([
+        "a.ts:1: imports '@dfx.swiss/core', which the Waystone adapter may not load",
+      ]);
+    }
   });
 
   // Dependency boundary (DFXswiss/packages#376): the P2MR logic lives in @dfx.swiss/waystone, which only

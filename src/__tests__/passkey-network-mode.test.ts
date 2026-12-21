@@ -1,3 +1,4 @@
+import { WALLET_NETWORK_IDS, walletNetworkAvailability, type WalletConfig } from '@dfx.swiss/core';
 import { act, renderHook } from '@testing-library/react';
 import {
   DEFAULT_MODE,
@@ -29,7 +30,6 @@ import {
   subscribeModeState,
   useModeState,
 } from '../components/home/wallet/passkey-network-mode';
-import { networkPolicyOf, WALLET_NETWORK_IDS } from '../components/home/wallet/passkey-wallet-networks';
 import { FeatureFlags } from '../config/feature-flags';
 
 // The account's Expert mode and network mode (switch walletExpertMode): what each settings answer means, which mode the
@@ -46,7 +46,12 @@ afterAll(() => {
 
 // A policy with exactly the named networks on.
 function only(...ids: string[]) {
-  return networkPolicyOf({ networks: Object.fromEntries(WALLET_NETWORK_IDS.map((id) => [id, ids.includes(id)])) });
+  return policyOf({ networks: Object.fromEntries(WALLET_NETWORK_IDS.map((id) => [id, ids.includes(id)])) });
+}
+
+// The availability @dfx.swiss/core reads from a config answer, also one without `networks`.
+function policyOf(value: unknown) {
+  return walletNetworkAvailability(value as WalletConfig);
 }
 const ALL = only(...WALLET_NETWORK_IDS);
 
@@ -82,7 +87,7 @@ describe('the networks of each mode', () => {
 
   it.each([
     ['nothing before the config answered', undefined, 'mainnet', [], []],
-    ['nothing from a wallet-api without networks', networkPolicyOf({ families: {} }), 'mainnet', [], []],
+    ['nothing from a wallet-api without networks', policyOf({ families: {} }), 'mainnet', [], []],
     [
       'DEV: Waystone alone on Testnet',
       only('Bitcoin', 'Spark', 'Lightning', 'Waystone'),

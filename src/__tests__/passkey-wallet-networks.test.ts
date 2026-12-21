@@ -1,15 +1,24 @@
-// `networks` of GET /v1/wallet/config (passkey-wallet-networks.ts): wallet-api is the only authority over each network
-// of the wallet; a missing, invalid, unknown or false entry grants no access.
+// `networks` of GET /v1/wallet/config, read by the typed checks of @dfx.swiss/core (DFXswiss/packages#398), which the
+// wallet uses (passkey-desk.tsx, passkey-network-mode.ts, passkey-tx-detail.tsx, util/waystone-wallet.ts): wallet-api is
+// the only authority over each network of the wallet; a missing, invalid, unknown or false entry grants no access. These
+// cases pin that contract of the installed package, so a release that changes it fails here.
 import {
+  enabledWalletNetworks,
+  isWalletNetworkEnabled,
   isWalletNetworkId,
-  networkPolicyOf,
-  registryNetworkOn,
   WALLET_NETWORK_IDS,
-} from '../components/home/wallet/passkey-wallet-networks';
+  walletNetworkAvailability,
+  type WalletConfig,
+} from '@dfx.swiss/core';
 
 const NONE = Object.fromEntries(WALLET_NETWORK_IDS.map((id) => [id, false]));
 
-describe('networkPolicyOf', () => {
+// A config answer as wallet-api may send it, also malformed.
+function config(value: unknown): WalletConfig | undefined {
+  return value as WalletConfig | undefined;
+}
+
+describe('walletNetworkAvailability of @dfx.swiss/core', () => {
   it('names exactly the eight networks of the registry', () => {
     expect(WALLET_NETWORK_IDS).toEqual([
       'Bitcoin',
@@ -31,60 +40,67 @@ describe('networkPolicyOf', () => {
     ['networks a list', { networks: ['Bitcoin', 'Waystone'] }],
     ['networks a text', { networks: 'Bitcoin' }],
     ['an empty object', { networks: {} }],
-  ])('offers no network for %s', (_name, config) => {
-    expect(networkPolicyOf(config)).toEqual(NONE);
+  ])('offers no network for %s', (_name, value) => {
+    expect(walletNetworkAvailability(config(value))).toEqual(NONE);
+    expect(enabledWalletNetworks(config(value))).toEqual([]);
   });
 
   it('offers a network only where its entry is exactly true', () => {
-    const policy = networkPolicyOf({
-      networks: {
-        Bitcoin: true,
-        BitcoinMutinynet: false,
-        BitcoinTestnet4: 'true',
-        BitcoinRegtest: 1,
-        Spark: null,
-        Lightning: true,
-        Waystone: true,
-        // Unknown identifiers are ignored and grant nothing.
-        Polygon: true,
-        waystone: true,
-      },
-    });
-    expect(policy).toEqual({ ...NONE, Bitcoin: true, Lightning: true, Waystone: true });
-    expect(Object.isFrozen(policy)).toBe(true);
+    const availability = walletNetworkAvailability(
+      config({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: false,
+          BitcoinTestnet4: 'true',
+          BitcoinRegtest: 1,
+          Spark: null,
+          Lightning: true,
+          Waystone: true,
+          // Unknown identifiers are ignored and grant nothing.
+          Polygon: true,
+          waystone: true,
+        },
+      }),
+    );
+    expect(availability).toEqual({ ...NONE, Bitcoin: true, Lightning: true, Waystone: true });
+    expect(Object.isFrozen(availability)).toBe(true);
   });
 
   it('reads the DEV contract: Waystone on Testnet, every Bitcoin test chain off', () => {
-    const policy = networkPolicyOf({
-      networks: {
-        Bitcoin: true,
-        BitcoinMutinynet: false,
-        BitcoinTestnet4: false,
-        BitcoinRegtest: false,
-        Spark: true,
-        Lightning: true,
-        Ethereum: true,
-        Waystone: true,
-      },
-    });
-    expect(policy.Waystone).toBe(true);
-    expect(policy.BitcoinMutinynet || policy.BitcoinTestnet4 || policy.BitcoinRegtest).toBe(false);
+    const availability = walletNetworkAvailability(
+      config({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: false,
+          BitcoinTestnet4: false,
+          BitcoinRegtest: false,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+      }),
+    );
+    expect(availability.Waystone).toBe(true);
+    expect(availability.BitcoinMutinynet || availability.BitcoinTestnet4 || availability.BitcoinRegtest).toBe(false);
   });
 
   it('takes no entry inherited from the prototype', () => {
     const networks = Object.create({ Bitcoin: true }) as Record<string, unknown>;
-    expect(networkPolicyOf({ networks }).Bitcoin).toBe(false);
+    expect(walletNetworkAvailability(config({ networks })).Bitcoin).toBe(false);
+    expect(isWalletNetworkEnabled(config({ networks }), 'Bitcoin')).toBe(false);
   });
 });
 
-describe('registryNetworkOn and isWalletNetworkId', () => {
+describe('isWalletNetworkEnabled and isWalletNetworkId of @dfx.swiss/core', () => {
   it('offers a registry network only where it is known and on', () => {
-    const policy = networkPolicyOf({ networks: { Ethereum: true, Spark: false } });
-    expect(registryNetworkOn(policy, 'Ethereum')).toBe(true);
-    expect(registryNetworkOn(policy, 'Spark')).toBe(false);
-    expect(registryNetworkOn(policy, 'Polygon')).toBe(false);
-    expect(registryNetworkOn(policy, undefined)).toBe(false);
+    const answer = config({ networks: { Ethereum: true, Spark: false, Polygon: true } });
+    expect(isWalletNetworkEnabled(answer, 'Ethereum')).toBe(true);
+    expect(isWalletNetworkEnabled(answer, 'Spark')).toBe(false);
+    expect(isWalletNetworkEnabled(answer, 'Polygon' as never)).toBe(false);
+    expect(isWalletNetworkEnabled(undefined, 'Ethereum')).toBe(false);
     expect(isWalletNetworkId('Waystone')).toBe(true);
     expect(isWalletNetworkId('waystone')).toBe(false);
+    expect(isWalletNetworkId(undefined)).toBe(false);
   });
 });
