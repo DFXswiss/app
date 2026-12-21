@@ -9034,7 +9034,9 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await renderDesk({}, '/wallet/receive');
       await act(async () => undefined);
       await waitFor(() =>
-        expect(screen.getByText('The receive address is not known yet. Please try again in a few seconds.')).toBeVisible(),
+        expect(
+          screen.getByText('The receive address is not known yet. Please try again in a few seconds.'),
+        ).toBeVisible(),
       );
       expect(screen.queryByTestId('passkey-deposit-loading')).toBeNull();
       expect(screen.queryByTestId('passkey-receive-address')).toBeNull();

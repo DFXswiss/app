@@ -918,11 +918,12 @@ export default function PasskeyDesk({
     }
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
     setAccountReading(true);
-    const answer = await Promise.resolve(createWalletClient().bitcoinSend(session, session.keys).receiveAccount()).finally(
-      () => {
-        // The read ended, answered or refused (AccountRateLimited, ...): Receive stops loading the address.
-        if (newest() && isLive(session)) setAccountReading(false);
-      });
+    const answer = await Promise.resolve(
+      createWalletClient().bitcoinSend(session, session.keys).receiveAccount(),
+    ).finally(() => {
+      // The read ended, answered or refused (AccountRateLimited, ...): Receive stops loading the address.
+      if (newest() && isLive(session)) setAccountReading(false);
+    });
     if (!newest()) return;
     const receiveIndex = answeredReceiveIndex(session.keys, answer);
     // Stored on the session even when this desk is gone, so a later payment still uses this receive index. An answer
