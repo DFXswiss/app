@@ -211,7 +211,7 @@ export function PasskeyDepositView({
   );
 }
 
-// The address of a network the device derives itself (Bitcoin Onchain, Spark): read when the view opens, again when
+// The address of the network the device derives itself (Bitcoin Onchain): read when the view opens, again when
 // wallet-api names another Bitcoin receive index and again when the account read starts or ends. Before wallet-api named
 // an index the Bitcoin address loads while its account read is in flight (`reading`); once that read ended without an
 // index (refused, failed), the view says that the receive address is not known yet, shows no address, and reads again
@@ -360,8 +360,13 @@ export interface NetworkSources {
   // `reading`: the account read that names the receive index is in flight; once it ended without an index, the deposit
   // view says that the receive address is not known yet instead of loading.
   bitcoin?: { read: () => string; receiveIndex: number | undefined; reading: boolean };
-  spark?: { read: () => string };
+  // Spark is wallet-api's: its invoice and its Spark address come from wallet-api's receive answer, on the network
+  // wallet-api runs on (passkey-spark-receive.tsx). The device derives no Spark address.
+  spark?: { view: ReactNode };
+  // The Lightning address of the wallet, and (`invoice`) the Lightning invoice of the Spark session, which the page of the
+  // network Lightning shows where wallet-api does not offer the network Spark (whose page shows it otherwise).
   lightning?: () => Promise<LightningAddressState>;
+  invoice?: ReactNode;
   // Bitcoin Testnet (Mutinynet) of the session's seed, while the wallet is unlocked and Bitcoin is on.
   mutinynet?: MutinynetRead;
   // The open session and its wallet-api client, for Waystone.
@@ -477,9 +482,24 @@ export function PasskeyNetworkReceive({
       );
     }
     if (network === 'spark') {
-      return sources.spark ? <DerivedDeposit read={sources.spark.read} render={view(network)} /> : unavailable(network);
+      return sources.spark ? (
+        <div className="passkey-receive-fit" data-testid="passkey-network-spark">
+          {sources.spark.view}
+        </div>
+      ) : (
+        unavailable(network)
+      );
     }
     if (network === 'lightning') {
+      // Without the network Spark the invoice of the Spark session belongs here (`invoice`), beside the address.
+      if (sources.invoice) {
+        return (
+          <div className="passkey-receive-fit" data-testid="passkey-network-lightning-invoice">
+            {sources.invoice}
+            {sources.lightning ? <LightningDeposit read={sources.lightning} render={view(network)} /> : null}
+          </div>
+        );
+      }
       return sources.lightning ? (
         <LightningDeposit read={sources.lightning} render={view(network)} />
       ) : (

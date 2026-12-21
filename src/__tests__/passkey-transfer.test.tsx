@@ -126,14 +126,25 @@ describe('receiveAddress', () => {
   it("derives each family from the ring and Bitcoin only at wallet-api's answered index", () => {
     const keys = {
       evm: () => ({ address: '0xevm' }),
-      sparkIdentity: () => ({ address: 'spark1x' }),
       bitcoinAddress: (_account: number, index: number) => ({ address: `bcrt1q${index}` }),
     } as unknown as KeyRing;
     expect(receiveAddress(keys, 'evm')).toBe('0xevm');
-    expect(receiveAddress(keys, 'spark')).toBe('spark1x');
     expect(() => receiveAddress(keys, 'bitcoin')).toThrow('The receive address is not known yet.');
     expect(receiveAddress(keys, 'bitcoin', 0)).toBe('bcrt1q0');
     expect(receiveAddress(keys, 'bitcoin', 4)).toBe('bcrt1q4');
+  });
+
+  // The Spark address comes from wallet-api's receive answer. A caller that still asks for the family (the type
+  // refuses it) gets no address of the Spark identity: the device-derived one is the mainnet form.
+  it('derives no Spark address on the device', () => {
+    const sparkIdentity = jest.fn(() => ({ address: 'spark1x' }));
+    const keys = {
+      evm: () => ({ address: '0xevm' }),
+      sparkIdentity,
+      bitcoinAddress: (_account: number, index: number) => ({ address: `bcrt1q${index}` }),
+    } as unknown as KeyRing;
+    expect(() => receiveAddress(keys, 'spark' as never)).toThrow('The receive address is not known yet.');
+    expect(sparkIdentity).not.toHaveBeenCalled();
   });
 });
 
@@ -346,12 +357,12 @@ describe('PasskeyReceivePanel', () => {
   it('lets the user choose among several families and reports a failed derivation', () => {
     const onReceiveError = jest.fn();
     const readReceive = jest.fn((family: string) => {
-      if (family === 'spark') throw new Error('No spark');
+      if (family === 'bitcoin') throw new Error('No bitcoin');
       return `${family}-address`;
     });
     render(
       <PasskeyReceivePanel
-        families={['evm', 'spark']}
+        families={['evm', 'bitcoin']}
         bitcoinLabel="Bitcoin"
         readReceive={readReceive}
         onReceiveError={onReceiveError}
@@ -370,7 +381,7 @@ describe('PasskeyReceivePanel', () => {
       screen.getByTestId('passkey-receive-card').compareDocumentPosition(reached) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByRole('button', { name: 'Bank purchase' })).toHaveTextContent('Bank purchase');
-    fireEvent.click(screen.getByRole('button', { name: 'Spark' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bitcoin' }));
     expect(onReceiveError).toHaveBeenLastCalledWith('Something went wrong. Your bitcoin is safe. Please try again.');
     expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
     const notice = screen.getByTestId('passkey-receive-dfx');
@@ -381,6 +392,54 @@ describe('PasskeyReceivePanel', () => {
     expect(notice.compareDocumentPosition(bank) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
+  });
+
+  it("shows wallet-api's Spark receive for the Spark family and derives no address for it", () => {
+    const onReceiveError = jest.fn();
+    const readReceive = jest.fn((family: string) => {
+      if (family === 'bitcoin') throw new Error('No bitcoin');
+      return `${family}-address`;
+    });
+    render(
+      <PasskeyReceivePanel
+        families={['bitcoin', 'spark']}
+        bitcoinLabel="Bitcoin"
+        readReceive={readReceive}
+        onReceiveError={onReceiveError}
+        spark={<div data-testid="spark-receive">invoice or address of wallet-api</div>}
+        onBuy={jest.fn()}
+      />,
+    );
+    // Nothing of Spark shows before the family is chosen.
+    expect(screen.queryByTestId('spark-receive')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bitcoin' }));
+    expect(onReceiveError).toHaveBeenLastCalledWith('Something went wrong. Your bitcoin is safe. Please try again.');
+    expect(screen.queryByTestId('spark-receive')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lightning' }));
+    expect(screen.getByTestId('spark-receive')).toHaveTextContent('invoice or address of wallet-api');
+    // The error of the family shown before does not stay, and the device was not asked for a Spark address.
+    expect(onReceiveError).toHaveBeenLastCalledWith(undefined);
+    expect(readReceive).toHaveBeenCalledTimes(1);
+    expect(readReceive).not.toHaveBeenCalledWith('spark');
+    expect(screen.queryByTestId('passkey-receive-card')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
+  });
+
+  it('shows no Spark receive when the wallet gave none', () => {
+    render(
+      <PasskeyReceivePanel
+        families={['spark']}
+        bitcoinLabel="Bitcoin"
+        readReceive={() => 'never'}
+        onReceiveError={jest.fn()}
+        onBuy={jest.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('passkey-receive-card')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
   });
 
   it('keeps the active family among several families, then clears it when removed', () => {

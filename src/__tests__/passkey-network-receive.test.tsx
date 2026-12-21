@@ -95,6 +95,8 @@ afterAll(() => {
 
 const BITCOIN = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 const SPARK = 'spark1pgssyuuuhnrrdjswal5c3s3rafw9w3y5dd4cjy3duxlf7hjzkp0rqx6dj6mrhu';
+// What wallet-api's Lightning receive of the Spark family shows (passkey-spark-receive.tsx), as the desk hands it.
+const SPARK_VIEW = 'Lightning receive of wallet-api';
 const LIGHTNING = 'satoshi@dfx.swiss';
 const MUTINYNET = 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx';
 const WAYSTONE = 'bcrt1zqpzry9x8gf2tvdw0s3jn54khce6mua7lqpzry9x8gf2tvdw0s3jn54kh';
@@ -110,7 +112,7 @@ function sources(patch: Partial<NetworkSources> = {}): NetworkSources {
   return {
     bitcoinLabel: 'Bitcoin Onchain',
     bitcoin: { read: () => BITCOIN, receiveIndex: 0, reading: false },
-    spark: { read: () => SPARK },
+    spark: { view: <p data-testid="spark-receive-view">{SPARK_VIEW}</p> },
     lightning: async () => ({ status: 'registered', address: LIGHTNING }),
     mutinynet: async () => ({ address: MUTINYNET, balanceSats: 0 }),
     waystone: { open: SESSION, walletApi: {} },
@@ -219,7 +221,6 @@ describe('PasskeyNetworkReceive', () => {
 
   it.each([
     ['mainnet', 'Bitcoin Onchain', BITCOIN],
-    ['mainnet', 'Spark', SPARK],
     ['mainnet', 'Lightning', LIGHTNING],
     ['testnet', 'Bitcoin Testnet (Mutinynet)', MUTINYNET],
     ['testnet', 'Waystone', WAYSTONE],
@@ -229,6 +230,14 @@ describe('PasskeyNetworkReceive', () => {
       expect(await receiveFlow(mode, label, expected)).toEqual(['choice', 'deposit', 'copy']);
     },
   );
+
+  it("shows wallet-api's Lightning receive under Spark, never an address the device derives", async () => {
+    await renderReceive('mainnet');
+    await choose('Spark');
+    expect(screen.getByTestId('passkey-network-spark')).toHaveTextContent(SPARK_VIEW);
+    expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
+    expect(screen.queryByText(SPARK)).toBeNull();
+  });
 
   it('shows a Lightning address whole and an address in groups of four', async () => {
     await renderReceive('mainnet');
@@ -242,7 +251,7 @@ describe('PasskeyNetworkReceive', () => {
 
   it('starts another network without the address and the copy feedback of the one before', async () => {
     await renderReceive('mainnet');
-    await choose('Spark');
+    await choose('Lightning');
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     });
@@ -263,7 +272,7 @@ describe('PasskeyNetworkReceive', () => {
     expect(first.onBuy).toHaveBeenCalledTimes(1);
     first.unmount();
     const second = await renderReceive('mainnet', {}, { buyDisabled: true });
-    await choose('Spark');
+    await choose('Lightning');
     expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
     second.unmount();
     await renderReceive('testnet', {}, { dfxUnreachable: true });
@@ -274,7 +283,7 @@ describe('PasskeyNetworkReceive', () => {
 
   it('says that DFX could not be reached on Mainnet', async () => {
     await renderReceive('mainnet', {}, { dfxUnreachable: true });
-    await choose('Spark');
+    await choose('Lightning');
     expect(screen.getByTestId('passkey-receive-dfx')).toBeInTheDocument();
   });
 
@@ -286,7 +295,7 @@ describe('PasskeyNetworkReceive', () => {
     expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(TESTNET_NOTICE);
     unmount();
     await renderReceive('mainnet');
-    await choose('Spark');
+    await choose('Lightning');
     expect(screen.queryByTestId('passkey-testnet-notice')).toBeNull();
   });
 
@@ -486,15 +495,15 @@ describe('PasskeyNetworkReceive', () => {
     let fail = true;
     const read = () => {
       if (fail) throw new Error('The wallet is locked.');
-      return SPARK;
+      return BITCOIN;
     };
-    await renderReceive('mainnet', { spark: { read } }, { linked: 'spark' });
+    await renderReceive('mainnet', { bitcoin: { read, receiveIndex: 0, reading: false } }, { linked: 'bitcoin' });
     expect(screen.getByRole('alert')).toHaveTextContent(passkeyMessage(new Error('The wallet is locked.')));
     fail = false;
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     });
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', SPARK);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', BITCOIN);
   });
 
   it.each([
@@ -544,32 +553,32 @@ describe('PasskeyNetworkReceive', () => {
     await act(async () => refuse(new Error('late')));
     expect(screen.queryByRole('alert')).toBeNull();
     // Leaving the view drops its answer as well.
-    await choose('Spark');
+    await choose('Bitcoin Onchain');
     await act(async () => answer({ status: 'registered', address: LIGHTNING }));
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', SPARK);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', BITCOIN);
   });
 
   it('drops a Lightning answer once the view was left', async () => {
     let answer: (value: unknown) => void = () => undefined;
     const lightning = (() => new Promise((resolve) => (answer = resolve))) as NetworkSources['lightning'];
     await renderReceive('mainnet', { lightning }, { linked: 'lightning' });
-    await choose('Spark');
+    await choose('Bitcoin Onchain');
     await act(async () => answer({ status: 'registered', address: LIGHTNING }));
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', SPARK);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', BITCOIN);
   });
 
   it('drops a failed Lightning read once the view was left', async () => {
     let refuse: (reason: unknown) => void = () => undefined;
     const lightning = (() => new Promise((_resolve, reject) => (refuse = reject))) as NetworkSources['lightning'];
     await renderReceive('mainnet', { lightning }, { linked: 'lightning' });
-    await choose('Spark');
+    await choose('Bitcoin Onchain');
     await act(async () => refuse(new Error('late')));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('offers no Share where the browser cannot share', async () => {
     Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
-    await renderReceive('mainnet', {}, { linked: 'spark' });
+    await renderReceive('mainnet', {}, { linked: 'bitcoin' });
     expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
   });

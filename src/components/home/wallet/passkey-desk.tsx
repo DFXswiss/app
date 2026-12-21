@@ -121,11 +121,23 @@ import { PasskeyPasswordSheet, passkeyPasswordError } from './passkey-password';
 import PasskeySettingsSheet from './passkey-settings-sheet';
 import { spendableSats } from './passkey-spendable';
 import {
+  PasskeySparkBalance,
+  PasskeySparkScope,
+  sparkNetworkFor,
+  sparkOn,
+  type SparkDestinationCheck,
+} from './passkey-spark';
+import PasskeySparkHistory from './passkey-spark-history';
+import { askSparkOpenSends, PasskeySparkOpenHint, sparkOpenSendsAsked } from './passkey-spark-open';
+import PasskeySparkReceive, { sparkReceiveMethods } from './passkey-spark-receive';
+import PasskeySparkSend from './passkey-spark-send';
+import {
   PasskeyReceivePanel,
   PasskeySendPanel,
   paymentErrorText,
   RECEIVE_FAMILIES,
   receiveAddress,
+  type DerivedReceiveFamily,
   type ReceiveFamily,
   type ResubmitPayment,
   type SendPayment,
@@ -160,8 +172,8 @@ import PasskeyImportsSheet, {
   importsOnlyThisPasskeyOpens,
   subscribeImportPayments,
 } from './passkey-imports-sheet';
-import { createWalletClient, type MutinynetAccount, type WalletClient } from './wallet-client';
 import type { LightningAddressState } from './passkey-lightning-address';
+import { createWalletClient, forgetSparkPayments, type MutinynetAccount, type WalletClient } from './wallet-client';
 import {
   expertModeOn,
   hostedTestChain,
@@ -386,20 +398,22 @@ function canUseKeys(open: OpenPasskey): open is OpenPasskey & { keys: KeyRing } 
   return open.keys !== undefined;
 }
 
-// The network a family's address belongs to on this session: Bitcoin on the chain the session runs on, Spark, and the
-// EVM address on Ethereum.
-export function familyNetwork(family: ReceiveFamily, bitcoinNetwork: PasskeyBitcoinNetwork): WalletNetworkId {
-  if (family === 'bitcoin') return bitcoinBlockchain(bitcoinNetwork);
-  return family === 'spark' ? 'Spark' : 'Ethereum';
+// The networks a family serves on this session: Bitcoin on the chain the session runs on, the EVM address on Ethereum,
+// and the Spark family (one wallet-api session and balance) both Spark and Lightning.
+export function familyNetworks(family: ReceiveFamily, bitcoinNetwork: PasskeyBitcoinNetwork): WalletNetworkId[] {
+  if (family === 'bitcoin') return [bitcoinBlockchain(bitcoinNetwork)];
+  return family === 'spark' ? ['Spark', 'Lightning'] : ['Ethereum'];
 }
 
-// The app offers exactly the families GET /v1/wallet/config enables and whose network it offers (`networks`,
-// `isWalletNetworkEnabled` of @dfx.swiss/core); none is assumed. A family off, or its network not offered, means no
-// address, account read, balance, chart, history or receive view of it.
+// The app offers exactly the families GET /v1/wallet/config enables and of which it offers a network (`networks`,
+// `isWalletNetworkEnabled` of @dfx.swiss/core); none is assumed. A family off, or none of its networks offered, means no
+// address, account read, balance, chart, history or receive view of it. Within the Spark family a Lightning invoice
+// needs the network Lightning and a Spark address the network Spark (sparkReceiveMethods, the send's destination).
 export function enabledFamilies(config: WalletConfig, bitcoinNetwork: PasskeyBitcoinNetwork): ReceiveFamily[] {
   return RECEIVE_FAMILIES.filter(
     (family) =>
-      config.families[family] === true && isWalletNetworkEnabled(config, familyNetwork(family, bitcoinNetwork)),
+      config.families[family] === true &&
+      familyNetworks(family, bitcoinNetwork).some((network) => isWalletNetworkEnabled(config, network)),
   );
 }
 
@@ -413,6 +427,11 @@ export function lightningOffered(config: WalletConfig): boolean {
 // packages do not know.
 function registryNetworkOffered(availability: WalletNetworkAvailability, network: string): boolean {
   return isWalletNetworkId(network) && availability[network];
+}
+
+// Spark has no address of this device: wallet-api answers it (see passkey-spark-receive.tsx).
+function derivedFamily(family: ReceiveFamily): family is DerivedReceiveFamily {
+  return family !== 'spark';
 }
 
 function diagnosticPrf(prf: PlatformReport['prf']): boolean | undefined {
@@ -604,6 +623,16 @@ export default function PasskeyDesk({
   // Whether transaction pages open with wallet-api's opaque history id (opaqueTxLinks), from the same config answer as
   // the families; the account rows it applies to come only after it.
   const [opaqueIds, setOpaqueIds] = useState(false);
+  // wallet-api's config of the open session: the Spark scope reads its spark family and its Spark network.
+  const [walletConfig, setWalletConfig] = useState<WalletConfig>();
+  // The hint of the wallet home ("a Lightning payment is unfinished") was followed: the send page opens on the list
+  // of wallet-api's unfinished payments. Only the memory of the running page (the desk mounts anew with the send
+  // page, so it is not a state of this component); it ends when the wallet is back on its home.
+  useEffect(() => {
+    if (page === 'home') askSparkOpenSends(false);
+  }, [page]);
+  // The destination check of the Spark wallet, set by the Spark scope while Lightning is on.
+  const sparkCheckRef = useRef<SparkDestinationCheck | undefined>(undefined);
   const [account, setAccount] = useState<BitcoinAccount>();
   // Whether wallet-api offers the EUR and CHF balances (its switch fiatBalances in GET /v1/wallet/config), from the same
   // config answer as the families; the app has no switch of its own for them.
@@ -897,6 +926,7 @@ export default function PasskeyDesk({
     setNetworkPolicy(walletNetworkAvailability(config));
     setBitcoinFamily(config.families.bitcoin === true);
     setOpaqueIds(opaqueTxLinks(config));
+    setWalletConfig(config);
     setPortfolioFeature(isWalletFeatureEnabled(config, 'portfolioHistory'));
     setLightningFeature(lightningOffered(config));
     if (fiat.pending) {
@@ -1142,6 +1172,7 @@ export default function PasskeyDesk({
     setAccountReading(true);
     setNetworkPolicy(undefined);
     setBitcoinFamily(false);
+    setWalletConfig(undefined);
     setAccount(undefined);
     setChartSource(undefined);
     setChart(undefined);
@@ -1726,6 +1757,8 @@ export default function PasskeyDesk({
         }
         // A revoked passkey's wallet does not stay unlocked on this device.
         await client.forgetOnDevice(session).catch(() => undefined);
+        // Nor do the device's records of its Lightning payments (security review A3).
+        await forgetSparkPayments();
         setWords(undefined);
         setSheet(undefined);
         if (sameSession(getOpenPasskey(), session)) {
@@ -1759,10 +1792,12 @@ export default function PasskeyDesk({
     dfxAccount.disconnect().catch(() => undefined);
   };
   // Sign out: locks the wallet, ends its wallet-api session and the DFX account session the passkey opened.
+  // The device's records of the Lightning payments go with it (security review A3).
   const signOut = () => {
     closeSheet();
     lockWallet('signed-out');
     dfxAccount.disconnect().catch(() => undefined);
+    void forgetSparkPayments();
   };
   const startAnother = () => {
     // A confirmed send still holds this passkey. Wiping the ring now would drop it before submission. The same holds for
@@ -1773,8 +1808,10 @@ export default function PasskeyDesk({
     setWords(undefined);
     setSheet(undefined);
     endSession();
+    // Another passkey on this device: the records of the Lightning payments of this wallet go (security review A3).
+    void forgetSparkPayments();
   };
-  const readReceive = (family: ReceiveFamily): string => {
+  const readReceive = (family: DerivedReceiveFamily): string => {
     const session = getOpenPasskey();
     if (!session?.keys) throw new Error('locked');
     return receiveAddress(session.keys, family, session.receiveIndex);
@@ -1919,13 +1956,12 @@ export default function PasskeyDesk({
     startDfx(target, 'tile');
   }
 
-  const receiveLabel: Record<ReceiveFamily, string> = {
+  const receiveLabel: Record<DerivedReceiveFamily, string> = {
     evm: t('Ethereum & EVM'),
     bitcoin: t(bitcoinLabel(network)),
-    spark: t('Lightning (Spark)'),
   };
   const sessionKeys = canUseKeys(open) ? open.keys : undefined;
-  const readAddress = (keys: KeyRing, family: ReceiveFamily): ShownReceive => {
+  const readAddress = (keys: KeyRing, family: DerivedReceiveFamily): ShownReceive => {
     const label = receiveLabel[family];
     try {
       if (receiveError === family) throw new Error();
@@ -1936,7 +1972,9 @@ export default function PasskeyDesk({
   };
   // The details of the account's own rows list every address; the asset list shows each in the rows of its family.
   const receiveRows: ShownReceive[] =
-    expanded && sessionKeys !== undefined ? shownFamilies.map((family) => readAddress(sessionKeys, family)) : [];
+    expanded && sessionKeys !== undefined
+      ? shownFamilies.filter(derivedFamily).map((family) => readAddress(sessionKeys, family))
+      : [];
   // The total is the fiat value of the last wallet-api balance point for the shown currency and
   // period; wallet-api marks a test network's value. The state of an older key is not shown.
   const shownKey = chartSource && chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
@@ -1984,10 +2022,12 @@ export default function PasskeyDesk({
   // Each asset row of a family the wallet offers expands to that family's receive address (a Bitcoin row only on the
   // wallet's own Bitcoin network); there is no address section of its own beside the asset list.
   const assetAddresses: AssetAddresses | undefined = sessionKeys && {
+    // Spark has no derived address: its row offers none (Receive shows wallet-api's invoice or Spark address).
     offers: (assetNetwork, family) =>
       (shownFamilies as string[]).includes(family) &&
+      derivedFamily(family as ReceiveFamily) &&
       (family !== 'bitcoin' || assetNetwork === bitcoinBlockchain(network)),
-    read: (family) => readAddress(sessionKeys, family as ReceiveFamily),
+    read: (family) => readAddress(sessionKeys, family as DerivedReceiveFamily),
     note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : null),
     onCopy: (address) => void copyAddress(address),
   };
@@ -2079,15 +2119,28 @@ export default function PasskeyDesk({
   // build (DEV, STG, PRD) never shows under the name of Mainnet.
   const build: string = FEATURE_ENVIRONMENT;
   const localChain = build === 'loc' || build === 'test';
+  // What the Spark session receives: a Lightning invoice where wallet-api offers the network Lightning, the Spark
+  // address where it offers the network Spark.
+  const sparkMethods = sparkReceiveMethods(networkPolicy?.Lightning === true, networkPolicy?.Spark === true);
   const networkSources: NetworkSources = {
     bitcoinLabel: network === 'mainnet' || !localChain ? 'Bitcoin Onchain' : bitcoinLabel(network),
     bitcoin:
       bitcoinEnabled && (network === 'mainnet' || localChain)
         ? { read: () => readReceive('bitcoin'), receiveIndex, reading: accountReading }
         : undefined,
-    spark: shownFamilies.includes('spark') ? { read: () => readReceive('spark') } : undefined,
+    // The device derives no Spark address (DerivedReceiveFamily): the page of the network Spark shows wallet-api's
+    // receive of the Spark session, its Spark address and, where the network Lightning is offered too, its invoice.
+    spark:
+      shownFamilies.includes('spark') && networkPolicy?.Spark === true
+        ? { view: <PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} /> }
+        : undefined,
     // Lightning by its own network entry (lightningOffered), also where wallet-api does not offer the network Spark.
-    lightning: lightningFeature ? readLightningAddress : undefined,
+    lightning: lightningFeature && shownFamilies.includes('spark') ? readLightningAddress : undefined,
+    // Without the network Spark (no Spark page), the Lightning page offers the Spark session's invoice itself.
+    invoice:
+      shownFamilies.includes('spark') && networkPolicy?.Lightning === true && networkPolicy.Spark !== true ? (
+        <PasskeySparkReceive currency={currentSymbol} methods={['bolt11']} />
+      ) : undefined,
     // Bitcoin Testnet (Mutinynet) of the open wallet's seed (wallet-client.ts mutinynetAccount), only while it is unlocked:
     // the reader holds the session and the ring it was built with (a lock builds the page again, without it). Only while
     // wallet-api offers BitcoinMutinynet and its Bitcoin family: otherwise nothing reads it.
@@ -2238,8 +2291,6 @@ export default function PasskeyDesk({
             receiveIndex={receiveIndex}
             readReceive={readReceive}
             readLightningAddress={lightningFeature ? readLightningAddress : undefined}
-            // Lightning offered without the network Spark: its address is a choice of its own (no Spark address).
-            lightningAlone={lightningFeature && !shownFamilies.includes('spark')}
             onReceiveError={(message) => {
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);
@@ -2247,6 +2298,7 @@ export default function PasskeyDesk({
             onBuy={bankBuy}
             buyDisabled={busy || submissionPending}
             dfxUnreachable={noteKind === 'dfx'}
+            spark={<PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} />}
           />
           <div className="shrink-0">{reuseHint('passkey-receive-reuse')}</div>
         </>
@@ -2281,6 +2333,15 @@ export default function PasskeyDesk({
   }
 
   function bitcoinSendPanel(): JSX.Element {
+    // Values in the display currency for the send flows (switch walletFiatValues), from wallet-api's value route.
+    const sendFiat = FeatureFlags.walletFiatValues
+      ? {
+          currency: currentSymbol,
+          load: walletApi.getBtcValue,
+          // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
+          blockchain: bitcoinBlockchain(network),
+        }
+      : undefined;
     return (
       <PasskeySendPanel
         scrollRef={scrollRef}
@@ -2294,16 +2355,52 @@ export default function PasskeyDesk({
         network={network}
         availableSats={account ? String(spendableSats(account)) : undefined}
         dfxUnreachable={noteKind === 'dfx'}
-        fiat={
-          FeatureFlags.walletFiatValues
-            ? {
-                currency: currentSymbol,
-                load: walletApi.getBtcValue,
-                // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
-                blockchain: bitcoinBlockchain(network),
-              }
+        fiat={sendFiat}
+        // The destination check runs only while wallet-api's config reports it (features.destinationCheck); off,
+        // the panel takes the text as the Bitcoin destination and asks nothing.
+        // While Lightning is on, the check runs through the Spark wallet of the scope (the same route), so that
+        // wallet pays exactly the answer it holds (`sendDestination`).
+        checkDestination={
+          walletConfig?.features?.destinationCheck === true
+            ? (input) =>
+                sparkCheckRef.current?.(input) ??
+                walletApiRef.current.checkDestination({ input, blockchain: bitcoinBlockchain(network) })
             : undefined
         }
+        // Lightning needs wallet-api's spark family with the network Spark or Lightning; without it a Spark answer is
+        // unsupported. A destination pays only on its own network (sparkNetworkFor): a Spark address needs Spark, an
+        // invoice or LNURL needs Lightning; otherwise the page says that network is not available and pays nothing.
+        lightning={
+          sparkOn(walletConfig)
+            ? (target, back) =>
+                target === undefined || networkPolicy?.[sparkNetworkFor(target)] === true ? (
+                  <PasskeySparkSend
+                    destination={target}
+                    currency={currentSymbol}
+                    fiat={sendFiat}
+                    onBack={back}
+                    onDone={() => navigate(WALLET_PATHS.home)}
+                  />
+                ) : (
+                  <div className="grid gap-3 px-4 pt-4" data-testid="passkey-spark-destination-unavailable">
+                    <p role="status" className="text-base text-dfxGray-800">
+                      {translate('screens/home', NETWORK_UNAVAILABLE, { network: t(sparkNetworkFor(target)) })}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={back}
+                      className="min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-semibold text-dfxBlue-800"
+                    >
+                      {t('Back')}
+                    </button>
+                  </div>
+                )
+            : undefined
+        }
+        // An unfinished Lightning payment is what wallet-api lists (the hint reads the list of the Spark session);
+        // the page opens on that list when the hint of the wallet home led here.
+        lightningResume={sparkOn(walletConfig) && sparkOpenSendsAsked()}
+        lightningOpen={(show) => <PasskeySparkOpenHint onShow={show} />}
         onDone={() => {
           clearDeskSendProgress(getOpenPasskey());
           navigate(WALLET_PATHS.home);
@@ -2331,6 +2428,13 @@ export default function PasskeyDesk({
       </>
     );
   }
+  // The Spark session of the open wallet lives around both views, so it survives a change of page; with wallet-api's
+  // spark family off the scope only renders the view.
+  const withSpark = (view: JSX.Element): JSX.Element => (
+    <PasskeySparkScope open={open} config={walletConfig} checkRef={sparkCheckRef}>
+      {view}
+    </PasskeySparkScope>
+  );
 
   if (page !== 'home') {
     const current = page;
@@ -2343,7 +2447,7 @@ export default function PasskeyDesk({
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
     const pageFont = current === 'referral' ? ' passkey-page-top [font-family:var(--passkey-font)]' : '';
-    return (
+    return withSpark(
       <main
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
           receiveStage ? 'passkey-receive-main' : 'mx-auto w-full max-w-[560px] pb-10'
@@ -2361,7 +2465,7 @@ export default function PasskeyDesk({
         </PasskeyWalletPage>
         {toastView}
         {replaceView}
-      </main>
+      </main>,
     );
   }
 
@@ -2393,7 +2497,7 @@ export default function PasskeyDesk({
     else navigate(walletTxPath(id));
   };
 
-  return (
+  return withSpark(
     <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:mt-[calc(8px_-_var(--dfx-page-padding-top,20px))] sm:mt-8 sm:[.p-5_&]:mt-[calc(32px_-_var(--dfx-page-padding-top,20px))] [font-family:var(--passkey-font)] [will-change:opacity]">
       {homeReload && <PasskeyPullIndicator pull={pull} reloading={refreshing} />}
       <PasskeyWalletCard
@@ -2496,6 +2600,15 @@ export default function PasskeyDesk({
               }}
             />
           )}
+          {/* Lightning (wallet-api's spark family, with the network Spark or Lightning) belongs to Mainnet. */}
+          <PasskeySparkBalance currency={currentSymbol} />
+          <PasskeySparkOpenHint
+            onShow={() => {
+              askSparkOpenSends(true);
+              navigate(WALLET_PATHS.send);
+            }}
+          />
+          {/* Waystone is only a network of Testnet (passkey-testnet-assets.tsx): Mainnet shows nothing of it. */}
           {bitcoinHome && expanded && !assetListShown && (
             <section id="passkey-wallet-details" className="mt-6">
               <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
@@ -2598,6 +2711,9 @@ export default function PasskeyDesk({
               }
             />
           )}
+          {/* The Lightning payments wallet-api lists (spark family of wallet-api), a section of their own only while the
+              History view shows no merged history: wallet-api's merged history lists them itself, in the one list. */}
+          {historyShown?.list === 'merged' ? null : <PasskeySparkHistory />}
         </>
       )}
       {toastView}
@@ -2785,7 +2901,7 @@ export default function PasskeyDesk({
           }
         />
       )}
-    </main>
+    </main>,
   );
 }
 

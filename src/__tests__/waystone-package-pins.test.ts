@@ -1,12 +1,14 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-// The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts) and the wallet's Bitcoin networks
-// run the published package bytes of @dfx.swiss/wallet 2.0.0-beta.3, @dfx.swiss/core 2.0.0-beta.2 and @dfx.swiss/react
-// 2.0.0-beta.3: the release of DFXswiss/packages#398 (the typed network availability of GET /v1/wallet/config,
-// `walletNetworkAvailability` and `isWalletNetworkEnabled` of core, and the wallet's address registration only for the
-// networks wallet-api enables), release commit 7714be8c, the `gitHead` of all three; it keeps Mutinynet, the hosted
-// network mapping, the KeyRing sibling and the typed wallet settings of DFXswiss/packages#393. The wallet's dependency
+// The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts), the wallet's Bitcoin networks
+// and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet 2.0.0-beta.3, @dfx.swiss/core
+// 2.0.0-beta.2 and @dfx.swiss/react 2.0.0-beta.3: the release of DFXswiss/packages#398 (the typed network availability
+// of GET /v1/wallet/config, `walletNetworkAvailability` and `isWalletNetworkEnabled` of core, and the wallet's address
+// registration only for the networks wallet-api enables), release commit 7714be8c, the `gitHead` of all three. It
+// follows the release 6b57230 (wallet 2.0.0-beta.2, core and react 2.0.0-beta.1) and so keeps DFXswiss/packages#380
+// (Lightning on Spark with scan to pay), and it keeps Mutinynet, the hosted network mapping, the KeyRing sibling and
+// the typed wallet settings of DFXswiss/packages#393. The wallet's dependency
 // @dfx.swiss/waystone 0.2.0-beta.4 is the release of 48e96ee. Waystone keeps the triple identity of DFX test network v2
 // (WaystoneTripleWallet, DFXswiss/packages#392). The lock file pins each to its registry tarball by its SHA-512 (npm ci
 // refuses a tarball with other bytes). The values below are the registry's `dist.integrity` of these versions, as npm

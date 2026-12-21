@@ -407,6 +407,19 @@ The script starts the stack, builds one disposable wallet-api image per profile 
 with `E2E_WALLET_NETWORK_PROFILE`, and removes the stack and the images at the end. See the reality declaration
 "Isolated wallet-api network profiles" in `docs/test-architecture.md` for what a green run does not prove.
 
+### Lightning and Spark on the Spark simulator
+
+`specs/spark-lightning.spec.ts` runs Lightning and Spark of the passkey wallet on the DEV pair, whose sync service runs
+wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://localhost:3003`, two wallets, the camera
+of Chromium playing a QR code rendered as an image, and play money from the simulator's faucet (an invoice the visitor
+describes `faucet`). The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
+route of the browser (`specs/fixtures/third-party.ts`), as the harness answers every external host. The spec is part of
+the default project, so every run of the suite runs it; alone:
+`npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV and is skipped with
+the reason while one it needs is off (`destinationCheck` for every payment started from a scan, the LNURL lookup for a
+Lightning address or an LNURL-pay); the case of a DFX payment link runs in both positions of the lookup. What it leaves
+out is in the reality declaration of `docs/test-architecture.md`.
+
 ### The Waystone acceptance on DEV (opt-in only)
 
 `specs/waystone-dev.acceptance.ts` accepts the Waystone network of the passkey wallet with two real wallets on the
