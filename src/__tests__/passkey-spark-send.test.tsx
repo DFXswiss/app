@@ -1483,6 +1483,7 @@ describe('PasskeySparkSend without a destination: the unfinished payments wallet
 
   it('offers to continue a followed send that is not signed yet when the list answers takeUp for it', async () => {
     await show(spark(followed('open'), 'running', sendsView([listed()])));
+    expect(screen.getByTestId('passkey-spark-send-done')).not.toHaveAttribute('data-refused');
 
     expect(screen.getByRole('status')).toHaveTextContent('This payment was started but not confirmed yet.');
     fireEvent.click(screen.getByRole('button', { name: 'Continue this payment' }));
@@ -1492,17 +1493,27 @@ describe('PasskeySparkSend without a destination: the unfinished payments wallet
   });
 
   it.each([
-    ['a Lightning send with only Spark offered', {}, { Spark: true, Lightning: false }],
-    ['a Spark address send with only Lightning offered', { kind: 'sparkAddress' }, { Spark: false, Lightning: true }],
-  ])('never offers to continue %s after the switch changed, only to check it again', async (_name, patch, offered) => {
-    networks = offered;
-    await show(spark(followed('open'), 'running', sendsView([listed(patch as Partial<Listed>)])));
+    ['a Lightning send with only Spark offered', {}, { Spark: true, Lightning: false }, 'Lightning'],
+    [
+      'a Spark address send with only Lightning offered',
+      { kind: 'sparkAddress' },
+      { Spark: false, Lightning: true },
+      'Spark',
+    ],
+  ])(
+    'never offers to continue %s after the switch changed, only to check it again',
+    async (_name, patch, offered, off) => {
+      networks = offered;
+      await show(spark(followed('open'), 'running', sendsView([listed(patch as Partial<Listed>)])));
 
-    expect(screen.queryByRole('button', { name: 'Continue this payment' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
-    expect(actions.followSend).toHaveBeenCalledWith('send-1');
-    expect(actions.resumeSend).not.toHaveBeenCalled();
-  });
+      expect(screen.getByTestId('passkey-spark-send-done')).toHaveAttribute('data-refused', off);
+      expect(screen.getByRole('status')).toHaveTextContent(`${off} is not available for this wallet right now.`);
+      expect(screen.queryByRole('button', { name: 'Continue this payment' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      expect(actions.followSend).toHaveBeenCalledWith('send-1');
+      expect(actions.resumeSend).not.toHaveBeenCalled();
+    },
+  );
 
   // R1 of the security review: an open send this device holds no code of is listed without its request id; it is
   // declined or paid by a new scan, never continued.

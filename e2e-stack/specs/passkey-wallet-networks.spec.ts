@@ -22,7 +22,13 @@ import type { Browser, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { testnetRow } from './fixtures/expert-mode';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { backToDesk, installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import {
+  backToDesk,
+  installPrfAuthenticator,
+  loginWallet,
+  openWallet,
+  registerWallet,
+} from './fixtures/passkey-wallet';
 import {
   backToDesk as sparkBackToDesk,
   clearCamera,
@@ -31,12 +37,15 @@ import {
   newSparkWallet,
   openSparkAddress,
   openSparkWallet,
+  receiveFromFaucet,
   scan,
+  scannedOffer,
   showOnCamera,
   sparkBrowserArgs,
   sparkConfig,
   sparkPage,
   sparkSends,
+  sparkSendsSince,
   SPARK_ENV,
   type SparkWalletPage,
 } from './fixtures/spark';
@@ -393,5 +402,107 @@ if (profile === 'lightning' || profile === 'spark') {
         for (const wallet of opened) await wallet.context.close().catch(() => undefined);
       }
     });
+
+    // A switch change between the start and the take-up of one payment: wallet A prepares a send to the destination of
+    // the network the profile switches off while the regular wallet-api in DEV offers both, leaves it unconfirmed, and
+    // sees it offered for take-up. After the hand-over to the profile's wallet-api (same database, same simulator) the
+    // reloaded wallet offers it no more and asks for nothing: wallet-api f30bbd85 no longer lists a send of a network
+    // that is off, and the app takes up a listed send only on its own offered network (Jest: passkey-spark-open.test.tsx
+    // and passkey-spark-send.test.tsx prove the app's own gate for a list read before the change, which a fresh read
+    // after it never reaches here).
+    test(`never takes up an unfinished ${off} send once only ${on} is offered`, async ({ browser }) => {
+      test.setTimeout(900_000);
+      const config = (await sparkConfig()) as {
+        families?: Record<string, unknown>;
+        features?: Record<string, unknown>;
+      };
+      expect(config.families?.spark, `wallet-api in ${SPARK_ENV} has the spark family on`).toBe(true);
+      expect(config.features?.destinationCheck, `wallet-api in ${SPARK_ENV} checks scanned destinations`).toBe(true);
+      const opened: SparkWalletPage[] = [];
+      try {
+        // R and A on the regular wallet-api in DEV (both networks offered); A's play money from the simulator's faucet.
+        const r = await newSparkWallet(browser, `E2E profile ${profile} R2`);
+        opened.push(r);
+        let destination: string;
+        if (off === 'Lightning') {
+          destination = (await createSparkInvoice(r.page, '1200', 'sats', `profile ${profile} unfinished`)).invoice;
+          expect(destination).toMatch(/^lnbc/);
+        } else {
+          destination = await openSparkAddress(r.page);
+          expect(destination).toMatch(/^spark1/);
+        }
+        const a = await newSparkWallet(browser, `E2E profile ${profile} A2`);
+        opened.push(a);
+        const page = a.page;
+        await receiveFromFaucet(page, 5_000);
+
+        // Started up to the offer, never confirmed; the reload shows it as a payment this device may take up.
+        const sendsBefore = (await sparkSends(a.accountId)).length;
+        await showOnCamera(destination);
+        await scan(page);
+        await scannedOffer(page, 1_200);
+        clearCamera();
+        const [prepared] = await sparkSendsSince(a.accountId, sendsBefore);
+        expect(prepared, 'wallet-api stored the prepared send').toBeDefined();
+        expect(prepared.signed_at).toBeNull();
+        await page.reload();
+        await logInAgain(page);
+        const hint = page.getByTestId('passkey-spark-open-hint');
+        await expect(hint).toBeVisible({ timeout: 120_000 });
+        await hint.getByRole('button', { name: 'Show' }).click();
+        const row = page.getByTestId('passkey-spark-open-send');
+        await expect(row).toHaveCount(1, { timeout: 60_000 });
+        await expect(row).toHaveAttribute('data-resume', 'takeUp');
+        await expect(row.getByRole('button', { name: 'Continue this payment' })).toBeVisible();
+
+        await whileWalletApiDevWaystone(async () => {
+          // The same wallet after the switch change: reloaded against the profile's wallet-api.
+          const since = a.requests.length;
+          const answer = page.waitForResponse(
+            (response) =>
+              response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/v1/wallet/config'),
+            { timeout: 120_000 },
+          );
+          await page.reload();
+          await logInAgain(page);
+          const networks = ((await (await answer).json()) as { networks: Networks }).networks;
+          expect(NETWORK_IDS.filter((key) => networks[key])).toEqual(['Bitcoin', on]);
+          await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+          // The list of unfinished sends was read after the change: the send of the network that is off is not offered.
+          await expect
+            .poll(
+              () =>
+                a.requests
+                  .slice(since)
+                  .some(
+                    (entry) => entry.method === 'GET' && entry.path === '/v1/wallet/spark/send' && entry.status === 200,
+                  ),
+              { timeout: 120_000 },
+            )
+            .toBe(true);
+          await expect(page.getByTestId('passkey-spark-open-hint')).toHaveCount(0);
+          await expect(page.getByRole('button', { name: 'Continue this payment' })).toHaveCount(0);
+          // Nothing was asked of that send: no take-up, no signature, no confirmation.
+          expect(
+            a.requests
+              .slice(since)
+              .filter((entry) => entry.method === 'POST' && entry.path.startsWith('/v1/wallet/spark/send')),
+          ).toEqual([]);
+          const [after] = await sparkSendsSince(a.accountId, sendsBefore);
+          expect(after.id).toBe(prepared.id);
+          expect(after.signed_at).toBeNull();
+          expect(after.status).not.toBe('published');
+        });
+      } finally {
+        clearCamera();
+        for (const wallet of opened) await wallet.context.close().catch(() => undefined);
+      }
+    });
   });
+}
+
+/** After a reload the wallet may ask for the passkey again, as the unfinished-payments case of spark-lightning.spec.ts. */
+async function logInAgain(page: Page): Promise<void> {
+  const login = page.getByRole('button', { name: 'Log in', exact: true });
+  if (await login.isVisible({ timeout: 10_000 }).catch(() => false)) await loginWallet(page);
 }

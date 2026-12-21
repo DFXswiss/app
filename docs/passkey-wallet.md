@@ -818,7 +818,7 @@ je Zahlung (Ziel, Betrag wie eingegeben, Beginn) und genau dem, was das Wallet-P
   braucht `Spark`, jede andere Zahlung `Lightning`; auch in einer Liste, die vor dem Umschalten gelesen wurde): **Spark
   is not available for this wallet right now.** bzw. **Lightning is not available for this wallet right now.** ohne
   **Continue this payment**; **Decline this payment** bleibt bei einer vorbereiteten Zahlung. Dasselbe gilt am Ende
-  einer Zahlung, die offen blieb: ohne ihr Netz steht nur **Check again**. wallet-api lehnt Signatur, Erneuerung und
+  einer Zahlung, die offen blieb: ohne ihr Netz steht derselbe Satz mit **Check again**. wallet-api lehnt Signatur, Erneuerung und
   Bestätigung einer solchen Zahlung ohnehin ab (403).
 
 **Decline this payment** steht nur bei einer vorbereiteten, nicht signierten Zahlung: wallet-api lehnt nur eine

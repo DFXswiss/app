@@ -1563,12 +1563,15 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `e2e-stack/README.md`): the receive of the offered network only, the refusal of a scanned destination of the other
   network with nothing prepared (wallet-api's destination check refuses it first; the app's own gate of the same rule
   is proved by Jest in `src/__tests__/passkey-desk.test.tsx`), and the opening of a scanned destination of the offered
-  network, not confirmed. A
+  network, not confirmed. A second case changes the switches between the start and the take-up of one payment: the
+  wallet prepares a send of the network the profile switches off on the regular wallet-api in DEV (both networks
+  offered), sees it offered for take-up, and after the hand-over to the profile's wallet-api (same database, same
+  simulator) the reloaded wallet no longer offers it and sends no request for it, and the send stays unsigned. A
   green run does not prove that any shipped wallet-api profile (`dev`, `stg`, `prd`) serves those values, nor any other
-  combination of networks, nor Breez, a real Lightning network or a payment; the take-up of an unfinished payment after
-  a switch change is proved by Jest only (`src/__tests__/passkey-spark-open.test.tsx`,
-  `src/__tests__/passkey-spark-send.test.tsx`), because the harness cannot change a running wallet-api's switches
-  between the start and the take-up of one payment.
+  combination of networks, nor Breez, a real Lightning network or a payment. It also does not prove the app's own gate
+  for a list of unfinished payments read before the switch changed: after the change wallet-api itself no longer lists
+  such a send (it filters its list by the send's stored network), so a fresh read never reaches that gate; Jest proves
+  it (`src/__tests__/passkey-spark-open.test.tsx`, `src/__tests__/passkey-spark-send.test.tsx`).
 - **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
   `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
   the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.

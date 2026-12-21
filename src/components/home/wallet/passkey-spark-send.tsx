@@ -23,7 +23,8 @@ import {
 } from './passkey-error-text';
 import { formatFiatValue, useFiatValue, type SendFiat } from './passkey-fiat-value';
 import { fiatKey, type WalletCurrency } from './passkey-price';
-import { sparkStatusText, usePasskeySpark } from './passkey-spark';
+import { NETWORK_UNAVAILABLE } from './passkey-network-receive';
+import { sparkNetworkFor, sparkStatusText, usePasskeySpark } from './passkey-spark';
 import { bindScannedDestination, DESTINATION_NOT_SCANNED, scannedReceiver } from './passkey-scanned-destination';
 import PasskeySparkDeviceLnurl, { type SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import PasskeySparkLookup, { SPARK_LOOKUP_LOOKING, sparkLookupKind, type SparkLookups } from './passkey-spark-lookup';
@@ -1011,10 +1012,26 @@ function SparkSendFlow({
         </div>
       );
     }
+    // A send the list would take up but whose network wallet-api no longer offers: the page names that network.
+    const listed = wallet.sends.open.find((send) => send.id === sending.sendId);
+    const refused =
+      result.outcome === 'open' &&
+      !open &&
+      listed !== undefined &&
+      sparkSendCanBeTakenUp(wallet.sends.open, sending.sendId, { Spark: true, Lightning: true })
+        ? sparkNetworkFor(listed)
+        : undefined;
     return (
-      <div className="grid gap-3" data-testid="passkey-spark-send-done" data-outcome={result.outcome}>
+      <div
+        className="grid gap-3"
+        data-testid="passkey-spark-send-done"
+        data-outcome={result.outcome}
+        data-refused={refused}
+      >
         <p role="status" className="rounded-[16px] bg-[#fcf6e1] p-3 text-sm text-dfxBlue-800">
-          {t(open ? 'This payment was started but not confirmed yet.' : SPARK_SEND_UNKNOWN)}
+          {refused !== undefined
+            ? t(NETWORK_UNAVAILABLE, { network: t(refused) })
+            : t(open ? 'This payment was started but not confirmed yet.' : SPARK_SEND_UNKNOWN)}
         </p>
         {open ? (
           <button type="button" className={PRIMARY} onClick={() => void wallet.resumeSend(sending.sendId)}>
