@@ -114,8 +114,72 @@ jest.mock('../components/home/wallet/passkey-payment', () => ({
   passkeySend: (...args: unknown[]) => mockPasskeySend(...args),
   passkeyResubmit: (...args: unknown[]) => mockPasskeyResubmit(...args),
 }));
+const mockForgetSparkPayments = jest.fn(async () => undefined);
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
+  forgetSparkPayments: () => mockForgetSparkPayments(),
+}));
+// The Spark scope, balance and receive view have their own tests (passkey-spark.test.tsx,
+// passkey-spark-receive.test.tsx); here they only show where the desk puts them and what it hands them.
+const mockSparkScope = jest.fn();
+let mockSparkCheck: ((input: string) => Promise<unknown>) | undefined;
+let mockOpenSendsAsked = false;
+jest.mock('../components/home/wallet/passkey-spark', () => ({
+  PasskeySparkScope: (props: {
+    open: unknown;
+    config?: unknown;
+    checkRef?: { current: unknown };
+    children: React.ReactNode;
+  }) => {
+    mockSparkScope({ open: props.open, config: props.config });
+    // As the scope does while Lightning is on: it hands the destination check of its Spark wallet to the desk.
+    if (props.checkRef) props.checkRef.current = mockSparkCheck;
+    return <>{props.children}</>;
+  },
+  PasskeySparkBalance: (props: { currency: string }) => (
+    <div data-testid="spark-balance" data-currency={props.currency} />
+  ),
+  // As the module decides it: the app's switch and the spark family of wallet-api's config.
+  sparkOn: (config?: { families: { spark?: boolean } }) => config?.families.spark === true,
+}));
+// The list reads the Spark wallet of the scope (passkey-spark-history.test.tsx); here it only is there.
+jest.mock('../components/home/wallet/passkey-spark-history', () => ({
+  __esModule: true,
+  default: () => <div data-testid="spark-history" />,
+}));
+jest.mock('../components/home/wallet/passkey-spark-receive', () => ({
+  __esModule: true,
+  default: (props: { currency: string }) => <div data-testid="spark-receive" data-currency={props.currency} />,
+}));
+// The hint reads wallet-api's list through the Spark session (passkey-spark-open.test.tsx); here it only is there.
+jest.mock('../components/home/wallet/passkey-spark-open', () => ({
+  // The memory of the running page, as the module keeps it.
+  askSparkOpenSends: (asked: boolean) => {
+    mockOpenSendsAsked = asked;
+  },
+  sparkOpenSendsAsked: () => mockOpenSendsAsked,
+  PasskeySparkOpenHint: (props: { onShow: () => void }) => (
+    <button type="button" data-testid="spark-open-hint" onClick={props.onShow}>
+      Unfinished Lightning payment
+    </button>
+  ),
+}));
+const mockSparkSend = jest.fn();
+jest.mock('../components/home/wallet/passkey-spark-send', () => ({
+  __esModule: true,
+  default: (props: { onBack: () => void; onDone: () => void }) => {
+    mockSparkSend(props);
+    return (
+      <div data-testid="spark-send">
+        <button type="button" onClick={props.onBack}>
+          Lightning back
+        </button>
+        <button type="button" onClick={props.onDone}>
+          Lightning done
+        </button>
+      </div>
+    );
+  },
 }));
 // The Waystone network of the wallet has its own tests (passkey-waystone.test.tsx); here only where the desk puts it.
 const mockWaystoneDeposit = jest.fn();
@@ -218,6 +282,7 @@ import PasskeyDesk, {
   enabledFamilies,
   followPortfolio,
 } from '../components/home/wallet/passkey-desk';
+import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
@@ -259,6 +324,7 @@ const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletAssetIcons = true;
   FeatureFlags.walletSettingsGroups = false;
+  mockForgetSparkPayments.mockClear();
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
   // Expert mode (switch walletExpertMode) is off: the block "PasskeyDesk in Expert mode" switches it on.
@@ -269,6 +335,8 @@ beforeEach(() => {
   FeatureFlags.walletSeedImport = true;
   // The home's reload button and pull to reload: the block "the reload of the home" switches them on.
   FeatureFlags.walletPullToRefresh = false;
+  // The referral row of the settings: the block "referral page (switch walletReferral)" switches it on.
+  FeatureFlags.walletReferral = false;
 });
 afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
@@ -1037,6 +1105,259 @@ describe('PasskeyDesk', () => {
     expect(enabledFamilies({ families: {} } as never)).toEqual([]);
   });
 
+  it('offers the Spark family exactly when wallet-api enables it (no switch of the app)', () => {
+    expect(enabledFamilies({ families: { bitcoin: false, evm: false, spark: true } } as never)).toEqual(['spark']);
+    expect(enabledFamilies({ families: { bitcoin: true, evm: false, spark: false } } as never)).toEqual(['bitcoin']);
+  });
+
+  it("hands wallet-api's config of the open session to the Spark scope and puts the Lightning balance on the home", async () => {
+    const config = { families: { bitcoin: true, evm: false, spark: true }, sparkNetwork: 'regtest' };
+    let releaseConfig: (value: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValue(
+      new Promise((resolve) => {
+        releaseConfig = resolve;
+      }),
+    );
+    const session = open();
+    await renderDesk();
+
+    // Before wallet-api answered, the scope knows no config: nothing of Spark can start.
+    expect(mockSparkScope).toHaveBeenLastCalledWith({ open: session, config: undefined });
+    await act(async () => releaseConfig(config));
+    await waitFor(() => expect(mockSparkScope).toHaveBeenLastCalledWith({ open: getOpenPasskey(), config }));
+    const balance = screen.getByTestId('spark-balance');
+    expect(
+      screen.getByRole('navigation', { name: 'Actions' }).compareDocumentPosition(balance) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // The row shows wallet-api's value of the balance in the wallet's display currency.
+    expect(balance).toHaveAttribute('data-currency', 'CHF');
+    // The Lightning payments are a section of the History view: inside the scope, after the history list.
+    const lightning = screen.getByTestId('spark-history');
+    expect(
+      screen.getByRole('region', { name: 'History' }).compareDocumentPosition(lightning) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    // The scope stays around the pages, so the session survives a change of page.
+    await browse('/wallet/receive');
+    expect(mockSparkScope).toHaveBeenLastCalledWith({ open: getOpenPasskey(), config });
+    const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { families: string[]; spark: React.ReactElement };
+    expect(props.families).toEqual(['bitcoin', 'spark']);
+    render(props.spark);
+    expect(screen.getByTestId('spark-receive')).toHaveAttribute('data-currency', 'CHF');
+
+    // Another session starts without the config of the one before.
+    mockGetConfig.mockReturnValue(new Promise(() => undefined));
+    let next: OpenPasskey | undefined;
+    await act(async () => {
+      next = open(ring(), { token: 'other-token' });
+    });
+    expect(mockSparkScope).toHaveBeenLastCalledWith({ open: next, config: undefined });
+  });
+
+  describe('destination check of the send page', () => {
+    type SendProps = {
+      checkDestination?: (input: string) => Promise<unknown>;
+      lightning?: (destination: unknown, back: () => void) => React.ReactElement;
+      lightningResume?: boolean;
+      lightningOpen?: (show: () => void) => React.ReactElement;
+      onDone?: () => void;
+    };
+    const sendProps = () => mockSendPanel.mock.calls.at(-1)?.[0] as SendProps;
+    const mockCheckDestination = jest.fn();
+
+    beforeEach(() => {
+      sessionStorage.clear();
+      mockSparkCheck = undefined;
+      mockOpenSendsAsked = false;
+      mockUseWalletApi.mockImplementation(() => ({
+        getConfig: mockGetConfig,
+        getBitcoinFees: mockGetFees,
+        getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
+        getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
+        checkDestination: (request: unknown) => mockCheckDestination(request),
+      }));
+    });
+
+    it.each([
+      ['reports no features', { families: { bitcoin: true, evm: false, spark: false } }],
+      ['has the feature off', { families: { bitcoin: true, evm: false, spark: false }, features: {} }],
+      [
+        'has the feature off explicitly',
+        { families: { bitcoin: true, evm: false, spark: false }, features: { destinationCheck: false } },
+      ],
+    ])('gives the send page no destination check while wallet-api %s', async (_name, config) => {
+      mockGetConfig.mockResolvedValue(config);
+      open();
+      await renderDesk({}, '/wallet/send');
+
+      expect(sendProps().checkDestination).toBeUndefined();
+      expect(sendProps().lightning).toBeUndefined();
+      expect(sendProps().lightningResume).toBe(false);
+      expect(mockCheckDestination).not.toHaveBeenCalled();
+    });
+
+    it("asks wallet-api's destination route with the text and the wallet's blockchain while the feature is on", async () => {
+      mockGetConfig.mockResolvedValue({
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { destinationCheck: true },
+      });
+      const answer = { kind: 'bitcoinAddress', family: 'bitcoin', normalized: 'bcrt1qnormal' };
+      mockCheckDestination.mockResolvedValue(answer);
+      open();
+      await renderDesk({}, '/wallet/send');
+
+      await expect(sendProps().checkDestination?.('BITCOIN:bcrt1qnormal')).resolves.toBe(answer);
+      expect(mockCheckDestination).toHaveBeenCalledWith({
+        input: 'BITCOIN:bcrt1qnormal',
+        blockchain: 'BitcoinRegtest',
+      });
+      // Bitcoin only: a Spark answer would be shown as unsupported.
+      expect(sendProps().lightning).toBeUndefined();
+    });
+
+    it('checks a destination through the Spark wallet while the scope hands its check over, so that wallet pays its own answer', async () => {
+      mockGetConfig.mockResolvedValue({
+        families: { bitcoin: true, evm: false, spark: true },
+        features: { destinationCheck: true },
+      });
+      const answer = { kind: 'bolt11', family: 'spark', normalized: 'lnbcrt1invoice' };
+      mockSparkCheck = jest.fn(() => Promise.resolve(answer));
+      open(ring(), { accountId: 'account-1' });
+      await renderDesk({}, '/wallet/send');
+
+      await expect(sendProps().checkDestination?.('lightning:lnbcrt1invoice')).resolves.toBe(answer);
+      expect(mockSparkCheck).toHaveBeenCalledWith('lightning:lnbcrt1invoice');
+      // One request, made by the Spark wallet: the desk asks wallet-api no second time.
+      expect(mockCheckDestination).not.toHaveBeenCalled();
+    });
+
+    it('gives the send page the Lightning view only with the spark family of wallet-api', async () => {
+      const config = { families: { bitcoin: true, evm: false, spark: true }, features: { destinationCheck: true } };
+      mockGetConfig.mockResolvedValue({ ...config, families: { ...config.families, spark: false } });
+      open(ring(), { accountId: 'account-1' });
+      const off = await renderDesk({}, '/wallet/send');
+      expect(sendProps().checkDestination).toBeDefined();
+      expect(sendProps().lightning).toBeUndefined();
+      off.unmount();
+
+      mockGetConfig.mockResolvedValue(config);
+      open(ring(), { accountId: 'account-1' });
+      await renderDesk({}, '/wallet/send');
+      const destination = { kind: 'bolt11', family: 'spark', normalized: 'lnbcrt1invoice' };
+      const back = jest.fn();
+      render(sendProps().lightning?.(destination, back) as React.ReactElement);
+
+      expect(mockSparkSend).toHaveBeenLastCalledWith(expect.objectContaining({ destination, currency: 'CHF' }));
+      // Nothing of the wallet account goes to the view: no payment is kept for it in the browser.
+      expect(mockSparkSend.mock.calls.at(-1)?.[0]).not.toHaveProperty('account');
+      fireEvent.click(screen.getByRole('button', { name: 'Lightning back' }));
+      expect(back).toHaveBeenCalledTimes(1);
+      await click('Lightning done');
+      expect(pathname()).toBe('/wallet');
+    });
+
+    // The value of a leaf swap in the display currency comes from wallet-api's value route, as the Bitcoin send's
+    // values do (switch walletFiatValues): the Lightning view gets the same fiat as the send page, or none.
+    it('gives the Lightning view the fiat values of the send page, and none while walletFiatValues is off', async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: true } });
+      const destination = { kind: 'bolt11', family: 'spark', normalized: 'lnbcrt1invoice' };
+      const fiatDefault = FeatureFlags.walletFiatValues;
+      try {
+        FeatureFlags.walletFiatValues = true;
+        open(ring(), { accountId: 'account-1' });
+        const on = await renderDesk({}, '/wallet/send');
+        render(sendProps().lightning?.(destination, jest.fn()) as React.ReactElement);
+        const given = mockSparkSend.mock.calls.at(-1)?.[0] as { fiat?: { currency: string; load: unknown } };
+        expect(given.fiat).toBeDefined();
+        expect(given.fiat).toBe(sendProps().fiat);
+        expect(given.fiat?.currency).toBe('CHF');
+        on.unmount();
+
+        FeatureFlags.walletFiatValues = false;
+        open(ring(), { accountId: 'account-1' });
+        await renderDesk({}, '/wallet/send');
+        render(sendProps().lightning?.(destination, jest.fn()) as React.ReactElement);
+        expect((mockSparkSend.mock.calls.at(-1)?.[0] as { fiat?: unknown }).fiat).toBeUndefined();
+        expect(sendProps().fiat).toBeUndefined();
+      } finally {
+        FeatureFlags.walletFiatValues = fiatDefault;
+      }
+    });
+
+    it('opens the send page on the camera, whatever a browser storage holds: no payment is read from it', async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: true } });
+      const kept = {
+        account: 'account-1',
+        request: { destination: 'lnbcrt1invoice' },
+        clientRequestId: 'request-1',
+        sendId: 'send-1',
+        signed: true,
+      };
+      // What the earlier version of this page kept in the tab: it is no source of truth any more.
+      sessionStorage.setItem('dfx.wallet.spark.send.v1', JSON.stringify(kept));
+      localStorage.setItem('dfx.wallet.spark.send.v1', JSON.stringify(kept));
+      open(ring(), { accountId: 'account-1' });
+      await renderDesk({}, '/wallet/send');
+
+      expect(sendProps().lightningResume).toBe(false);
+      localStorage.removeItem('dfx.wallet.spark.send.v1');
+    });
+
+    it('opens the send page on the unfinished payments after the hint of the wallet home, until the wallet is home again', async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: true } });
+      open(ring(), { accountId: 'account-1' });
+      await renderDesk();
+
+      await click('Unfinished Lightning payment');
+      expect(pathname()).toBe('/wallet/send');
+      expect(sendProps().lightningResume).toBe(true);
+
+      // The send page shows the same hint on its camera page; its click opens the view inside the page.
+      const show = jest.fn();
+      const hint = render(sendProps().lightningOpen?.(show) as React.ReactElement);
+      fireEvent.click(within(hint.container).getByTestId('spark-open-hint'));
+      expect(show).toHaveBeenCalledTimes(1);
+      hint.unmount();
+
+      await act(async () => sendProps().onDone?.());
+      await waitFor(() => expect(pathname()).toBe('/wallet'));
+      await click('Send');
+      expect(pathname()).toBe('/wallet/send');
+      expect(sendProps().lightningResume).toBe(false);
+    });
+
+    it('never opens the send page on unfinished Lightning payments while Lightning is off', async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+      open(ring(), { accountId: 'account-1' });
+      await renderDesk();
+
+      await click('Unfinished Lightning payment');
+      expect(pathname()).toBe('/wallet/send');
+      expect(sendProps().lightningResume).toBe(false);
+    });
+  });
+
+  it('shows no device-derived Spark address, also while wallet-api has the spark family on', async () => {
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: true, spark: true } });
+    const keys = ring();
+    const sparkIdentity = jest.fn(() => ({ address: 'spark1identityaddress000000' }));
+    keys.sparkIdentity = sparkIdentity;
+    open(keys);
+    await renderDesk();
+    await click('Show wallet');
+
+    expect(screen.getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
+    expect(screen.queryByText('Lightning (Spark)')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('spark1identityaddress000000')).not.toBeInTheDocument();
+
+    await browse('/wallet/receive');
+    const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { readReceive: (family: string) => string };
+    expect(props.readReceive('bitcoin')).toBe('bcrt1qreceiveaddress2');
+    expect(sparkIdentity).not.toHaveBeenCalled();
+  });
+
   it('loads balance and history from wallet-api with the wallet token and moves the receive index', async () => {
     const session = open();
     await renderDesk();
@@ -1289,6 +1610,14 @@ describe('PasskeyDesk', () => {
     fireEvent.click(screen.getByRole('button', { name: /Bought/ }));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/h7');
     expect(screen.queryByRole('button', { name: /Received Bitcoin/ })).not.toBeInTheDocument();
+    // The merged history lists the Lightning payments itself: no section of their own beside it.
+    expect(screen.queryByTestId('spark-history')).not.toBeInTheDocument();
+  });
+
+  it('shows the Lightning payments as a section of their own while the History view shows no merged history', async () => {
+    open();
+    await renderDesk();
+    expect(screen.getByTestId('spark-history')).toBeInTheDocument();
   });
 
   it('shows the merged business history of a password wallet and opens an entry as for a PRF wallet', async () => {
@@ -1894,11 +2223,10 @@ describe('PasskeyDesk', () => {
   it('shows every family the config enables and a failed derivation', async () => {
     mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: true, spark: true } });
     open();
-    await renderDesk({ receiveError: 'spark' });
+    await renderDesk({ receiveError: 'evm' });
     await click('Show wallet');
-    expect(screen.getByTitle('0x00000000000000000000000000000000000000e0')).toBeInTheDocument();
     expect(screen.getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
-    expect(screen.getByText('Lightning (Spark)').parentElement).toHaveTextContent(
+    expect(screen.getByText('Ethereum & EVM').parentElement).toHaveTextContent(
       'Something went wrong. Your bitcoin is safe. Please try again.',
     );
   });
@@ -2286,6 +2614,203 @@ describe('PasskeyDesk', () => {
       expect(within(settings).queryByRole('button', { name: 'DFX Ultra' })).not.toBeInTheDocument();
       await click('Export', settings);
       expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
+    });
+  });
+
+  describe('referral page (switch walletReferral)', () => {
+    const passwordSession = { password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']> };
+    function referralSlot(): JSX.Element {
+      return <div data-testid="referral-content">referral of the wallet's own DFX account</div>;
+    }
+    const referralRow = /^Recommendations/;
+
+    beforeEach(() => {
+      FeatureFlags.walletReferral = true;
+    });
+
+    it.each([
+      ['a PRF session', {}],
+      ['a password session', passwordSession],
+    ])(
+      'opens the referral page from the settings of %s, signs in to DFX there and Back returns to the wallet',
+      async (_kind, patch) => {
+        const session = open(ring(), patch);
+        await renderDesk({ referral: referralSlot });
+        await click('Settings');
+        const settings = screen.getByRole('dialog', { name: 'Settings' });
+        // The row sits right below the passkey tile, before every group.
+        const row = within(settings).getByRole('button', { name: referralRow });
+        expect(row).toHaveTextContent('Referral link and invitations');
+        expect(within(settings).getAllByRole('button')[1]).toBe(row);
+        await click(referralRow, settings);
+
+        expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/referral', { state: { walletParent: '/wallet' } });
+        expect(pathname()).toBe('/wallet/referral');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Recommendations' })).toHaveFocus();
+        expect(document.title).toBe('Recommendations · DFX Wallet');
+        // The page signs in with the wallet's own login, the existing way of buy and sell, and only then shows its content.
+        expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
+        expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+        expect(mockIsOwnSession).toHaveBeenLastCalledWith(session.keys);
+        expect(screen.queryByRole('navigation', { name: 'Actions' })).not.toBeInTheDocument();
+
+        await click('Back', page('Recommendations'));
+        expect(mockNavigate).toHaveBeenLastCalledWith(-1);
+        expect(pathname()).toBe('/wallet');
+        // Settings opened the page, so it takes the focus again, as after DFX Ultra.
+        expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+      },
+    );
+
+    it('shows nothing of the page over another account DFX session until the wallet own sign-in', async () => {
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              mockOwnSession = true;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      const referral = page('Recommendations');
+      expect(within(referral).getByRole('status')).toHaveTextContent('Connecting to your DFX account…');
+      expect(screen.queryByTestId('referral-content')).not.toBeInTheDocument();
+      await act(async () => finish());
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+    });
+
+    it('opens by a deep link, shows a failed sign-in with Try again and Back returns to the wallet in place', async () => {
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      const referral = page('Recommendations');
+      expect(within(referral).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      expect(screen.queryByTestId('referral-content')).not.toBeInTheDocument();
+      // No hand-off: a sign-in of this page never leaves the wallet.
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await click('Try again', referral);
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+
+      await click('Back', page('Recommendations'));
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
+      expect(pathname()).toBe('/wallet');
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+    });
+
+    it('leaves the page when the sign-in is not confirmed over another account', async () => {
+      mockConnect.mockRejectedValueOnce(new DfxReplaceNotConfirmed());
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
+      expect(pathname()).toBe('/wallet');
+      expect(screen.queryByTestId('referral-content')).not.toBeInTheDocument();
+    });
+
+    it('shows its content over the wallet own session also while walletTradePages is off', async () => {
+      FeatureFlags.walletTradePages = false;
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+      // The hand-off of buy and sell never applies to this page.
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('signs in no second time over the wallet own session while walletTradePages is off', async () => {
+      FeatureFlags.walletTradePages = false;
+      mockOwnSession = true;
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('sets the wallet font on the referral page, its content and its sign-in states, and only there', async () => {
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              mockOwnSession = true;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      const pending = within(page('Recommendations')).getByRole('status');
+      expect(pending.closest('main')).toHaveClass('[font-family:var(--passkey-font)]');
+      await act(async () => finish());
+      expect(screen.getByTestId('referral-content').closest('main')).toHaveClass('[font-family:var(--passkey-font)]');
+
+      // DFX Ultra keeps its frame as it is (this change sets the font of the referral page only).
+      const ultra = FeatureFlags.ultra;
+      FeatureFlags.ultra = true;
+      try {
+        await browse('/wallet/ultra');
+        expect(page('DFX Ultra').closest('main')).not.toHaveClass('[font-family:var(--passkey-font)]');
+      } finally {
+        FeatureFlags.ultra = ultra;
+      }
+    });
+
+    it('keeps the title bar of the referral page away from the top edge in every state, and only there', async () => {
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              mockOwnSession = true;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      expect(within(page('Recommendations')).getByRole('status').closest('main')).toHaveClass('passkey-page-top');
+      await act(async () => finish());
+      expect(screen.getByTestId('referral-content').closest('main')).toHaveClass('passkey-page-top');
+      // The rule behind the class is pinned in css-layer-order.test.ts, which reads the CSS.
+
+      // The other pages keep their frame in this change.
+      await browse('/wallet/receive');
+      expect(page('Receive').closest('main')).not.toHaveClass('passkey-page-top');
+      await browse('/wallet/send');
+      expect(page('Send').closest('main')).not.toHaveClass('passkey-page-top');
+      const ultra = FeatureFlags.ultra;
+      FeatureFlags.ultra = true;
+      try {
+        await browse('/wallet/ultra');
+        expect(page('DFX Ultra').closest('main')).not.toHaveClass('passkey-page-top');
+      } finally {
+        FeatureFlags.ultra = ultra;
+      }
+    });
+
+    it('frames nothing on the page without its content', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({ referral: undefined }, '/wallet/referral');
+      expect(page('Recommendations')).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('shows no referral row in the settings while the switch is off', async () => {
+      FeatureFlags.walletReferral = false;
+      open();
+      await renderDesk({ referral: referralSlot });
+      await click('Settings');
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).queryByRole('button', { name: referralRow })).not.toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
     });
   });
 
@@ -4521,10 +5046,13 @@ describe('PasskeyDesk', () => {
     open(keys);
     await renderDesk();
     await click('Settings');
+    expect(mockForgetSparkPayments).not.toHaveBeenCalled();
     await click('Use another passkey');
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
+    // The device's records of the Lightning payments go with it (A3).
+    expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
   });
 
   // The end of the wallet-api session follows the closed session (passkey-guard.test.ts).
@@ -4537,11 +5065,14 @@ describe('PasskeyDesk', () => {
     expect(screen.getByRole('button', { name: 'Sign out' })).toHaveTextContent(
       'Locks the wallet. Your passkey opens it again.',
     );
+    expect(mockForgetSparkPayments).not.toHaveBeenCalled();
     await click('Sign out');
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(getWalletLockReason()).toBe('signed-out');
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
+    // The device's records of the Lightning payments go with it (A3).
+    expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
     setWalletLockReason(undefined);
   });
 
@@ -4585,8 +5116,9 @@ describe('PasskeyDesk', () => {
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
     expect(mockClient.revoke).toHaveBeenCalledWith(session, { confirmLast: true });
-    // A revoked passkey's wallet does not stay unlocked on this device.
+    // A revoked passkey's wallet does not stay unlocked on this device, nor its records of Lightning payments (A3).
     expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(session);
+    expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);
@@ -7596,8 +8128,10 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     await home();
     await browse('/wallet/receive');
     expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+    // Spark is wallet-api's Lightning receive, never an address of the key ring.
     await click('Spark', screen.getByRole('group', { name: 'Network' }));
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'spark1identityaddress000000');
+    expect(within(screen.getByTestId('passkey-network-spark')).getByTestId('spark-receive')).toBeInTheDocument();
+    expect(screen.queryByText('spark1identityaddress000000')).toBeNull();
     await click('Bitcoin Onchain', screen.getByRole('group', { name: 'Network' }));
     expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1qreceiveaddress2');
     // The Lightning address is unavailable while wallet-api's config has no feature lightningAddress.
@@ -7607,6 +8141,39 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     await click('Bitcoin Onchain', screen.getByRole('group', { name: 'Network' }));
     await click('Bank purchase');
     await waitFor(() => expect(pathname()).toBe('/wallet/buy'));
+  });
+
+  // R2-1: with the switch walletExpertMode on, /wallet/receive is this network page for every account; with wallet-api's
+  // spark family on, Spark is wallet-api's Lightning receive (invoice and Spark address of wallet-api's receive answer,
+  // passkey-spark-receive.tsx), never an address the device derives from its key ring.
+  it("shows wallet-api's Lightning receive under Spark while the spark family is on, and derives no Spark address", async () => {
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: true } });
+    mockGetWalletSettings.mockResolvedValue(MAINNET);
+    const keys = ring();
+    const sparkIdentity = jest.fn(() => ({ address: 'spark1identityaddress000000' }));
+    keys.sparkIdentity = sparkIdentity;
+    open(keys, { bitcoinNetwork: 'mainnet' });
+    await renderDesk();
+    await act(async () => undefined);
+    await browse('/wallet/receive');
+    expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+    await click('Spark', screen.getByRole('group', { name: 'Network' }));
+    const spark = screen.getByTestId('passkey-network-spark');
+    expect(within(spark).getByTestId('spark-receive')).toHaveAttribute('data-currency', 'CHF');
+    expect(screen.queryByTestId('passkey-deposit-unavailable')).toBeNull();
+    expect(screen.queryByText('spark1identityaddress000000')).toBeNull();
+    expect(sparkIdentity).not.toHaveBeenCalled();
+  });
+
+  it('shows Spark as unavailable while wallet-api has the spark family off', async () => {
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    await home(MAINNET);
+    await browse('/wallet/receive');
+    await click('Spark', screen.getByRole('group', { name: 'Network' }));
+    expect(screen.getByTestId('passkey-deposit-unavailable')).toHaveTextContent(
+      'Spark is not available for this wallet right now.',
+    );
+    expect(screen.queryByTestId('spark-receive')).toBeNull();
   });
 
   it('offers the registered Lightning address of the wallet as a network of its own, whole', async () => {
@@ -7681,6 +8248,54 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     expect(screen.getByTestId('passkey-trade-testnet')).toBeInTheDocument();
     expect(mockConnect).not.toHaveBeenCalled();
     expect(mockTradeCalls).not.toHaveBeenCalled();
+  });
+
+  // The referral page holds DFX account data and moves no coins: the Mainnet gate of buy and sell is not its gate.
+  describe('the referral page (switch walletReferral)', () => {
+    function referralSlot(): JSX.Element {
+      return <div data-testid="referral-content">referral of the wallet's own DFX account</div>;
+    }
+
+    beforeEach(() => {
+      FeatureFlags.walletReferral = true;
+      mockConnect.mockImplementation(async () => {
+        mockOwnSession = true;
+      });
+    });
+
+    it('signs in and shows its content on Testnet', async () => {
+      mockGetWalletSettings.mockResolvedValue(TESTNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      await act(async () => undefined);
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-trade-testnet')).toBeNull();
+    });
+
+    it('signs in and shows its content while the mode is read', async () => {
+      const settings = deferred<unknown>();
+      mockGetWalletSettings.mockReturnValue(settings.promise);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      await act(async () => undefined);
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-mode-loading')).toBeNull();
+      await act(async () => settings.resolve(TESTNET));
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('signs in and shows its content on a hosted test chain', async () => {
+      (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+      mockGetWalletSettings.mockResolvedValue(OFF);
+      open(ring(), { bitcoinNetwork: 'regtest' });
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      await act(async () => undefined);
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-trade-unavailable')).toBeNull();
+    });
   });
 
   it('names a test chain of a hosted environment never as Bitcoin Onchain: it is unavailable there', async () => {

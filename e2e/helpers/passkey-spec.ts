@@ -310,14 +310,19 @@ function deskAccountAnswer(raw: string | null): Record<string, unknown> {
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
 // `features`: the wallet features wallet-api names as on in its config (for example `emailPasswordLogin`); none by
 // default, as in wallet-api's answer without them.
-async function installDeskRoutes(page: Page, features?: Record<string, boolean>): Promise<void> {
+// `families`: the families wallet-api names instead of Bitcoin only (with `sparkNetwork` for the spark family).
+async function installDeskRoutes(
+  page: Page,
+  features?: Record<string, boolean>,
+  families?: { families: Record<string, boolean>; sparkNetwork?: string },
+): Promise<void> {
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
     if (method === 'GET' && path.endsWith('/wallet/config')) {
-      return fulfillJson(route, features ? { ...BITCOIN_ONLY, features } : BITCOIN_ONLY);
+      return fulfillJson(route, { ...BITCOIN_ONLY, ...(families ?? {}), ...(features ? { features } : {}) });
     }
     const portfolio = portfolioRoute(url, method);
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
@@ -405,11 +410,16 @@ export async function openDesk(
   page: Page,
   mode: 'unlocked' | 'locked',
   dismissFirstGet = false,
-  options: { borderless?: boolean; languages?: DeskLanguage[]; features?: Record<string, boolean> } = {},
+  options: {
+    borderless?: boolean;
+    languages?: DeskLanguage[];
+    features?: Record<string, boolean>;
+    families?: { families: Record<string, boolean>; sparkNetwork?: string };
+  } = {},
 ): Promise<void> {
   await installDeskAuthenticator(page, mode !== 'locked', dismissFirstGet);
   await installLoginRoutes(page, options.languages);
-  await installDeskRoutes(page, options.features);
+  await installDeskRoutes(page, options.features, options.families);
   // The login card of the wallet with its Log in, which the cases press themselves (openWalletLogin).
   await openWalletLogin(page, options.borderless ? '&borderless=1' : '');
   await waitForPlatform(page);

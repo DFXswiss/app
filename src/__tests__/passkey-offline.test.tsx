@@ -79,9 +79,11 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
 // The device part a reload uses (passkey-reload.ts): only the password session's cases below give it a store.
 const mockReloadDevice = jest.fn();
 const mockDeviceUnlockUntil = jest.fn();
+const mockForgetSparkPayments = jest.fn(async () => undefined);
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
   reloadDevice: () => mockReloadDevice(),
+  forgetSparkPayments: () => mockForgetSparkPayments(),
 }));
 // The receive and send pages stand in as plain panels: their camera and QR code are not what these cases test.
 jest.mock('../components/home/wallet/passkey-transfer', () => ({
@@ -996,6 +998,8 @@ describe('PasskeyDesk offline', () => {
     expect(getWalletLockReason()).toBe('signed-out');
     expect(getWalletDisplay()).toBeUndefined();
     expect(mockDisconnect).toHaveBeenCalled();
+    // The device's records of the Lightning payments go with it (security review A3).
+    expect(mockForgetSparkPayments).toHaveBeenCalled();
   });
 
   // A password wallet equals a PRF wallet (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): its desk keeps
