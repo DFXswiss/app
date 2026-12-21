@@ -144,8 +144,8 @@ test.describe('Passkey wallet support', () => {
     await waitForRow(`SELECT id FROM support_message WHERE "issueId" = $1 AND message = $2`, [issue.id, reply], 20000);
     await staff.close();
 
-    // The open chat asks for news by itself and shows the answer.
-    await expect(chat.getByText(reply)).toBeVisible({ timeout: 30_000 });
+    // The open chat asks for news by itself and shows the answer (in the messages; a screen reader also hears it).
+    await expect(chat.getByTestId('wallet-support-messages').getByText(reply)).toBeVisible({ timeout: 30_000 });
     await expect(chat.getByText('Support', { exact: true })).toBeVisible();
 
     // The visitor answers in the chat.
@@ -188,7 +188,7 @@ test.describe('Passkey wallet support', () => {
     await expect(page).toHaveURL(/\/wallet\/support\/ticket(\?|$)/);
     const opened = walletPage(page, 'Bug report');
     for (const text of [message, reply, answer, withFile]) {
-      await expect(opened.getByText(text)).toBeVisible({ timeout: 30_000 });
+      await expect(opened.getByTestId('wallet-support-messages').getByText(text)).toBeVisible({ timeout: 30_000 });
     }
     await opened.getByRole('button', { name: /screenshot\.png/ }).click();
     const file = opened.getByRole('link', { name: /screenshot\.png/ });
