@@ -1133,9 +1133,11 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   einen Modus wählen kann: auch ohne ihn zeigt die Wallet ein einziges angebotenes Netz sofort und ohne Wahl (etwa nur
   Waystone, nur Lightning ohne Spark), und Receive und Send sind die Netzseiten, sobald wallet-api dem gezeigten Modus
   höchstens ein Netz lässt oder Testnet zeigt. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen
-  oder einem Live-Ereignis, verschwinden Konto, Zahlungen, Diagramm und Summe; Summe und Diagramm des Portfolios und der
-  Verlauf erscheinen dann nicht, die Seiten für Kaufen und Verkaufen mit der Bank sagen, dass Bitcoin Onchain nicht
-  verfügbar ist, und die Anlagenliste zeigt nur die Bestände der angebotenen Netze.
+  oder einem Live-Ereignis, verschwinden das Bitcoin-Konto, seine Zahlungen, sein Saldo-Diagramm und der Verlauf; die
+  Seiten für Kaufen und Verkaufen mit der Bank sagen, dass Bitcoin Onchain nicht verfügbar ist. Summe und Diagramm des
+  Portfolios bleiben, wie wallet-api sie für seine wirksamen Netze antwortet (DFXswiss/wallet-api#233: nur deren
+  Bestände und ihre Summe, keine Punkte des Diagramms, solange ein Bestand zurückgehalten wird), und die Anlagenliste
+  zeigt nur Zeilen der angebotenen Netze.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
   **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
   Kennzeichnung eigener Art.
