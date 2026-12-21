@@ -17,6 +17,7 @@ import {
   registerThroughGuidance,
   waitForPlatform,
   walletNetworks,
+  WALLET_NETWORK_IDS,
   type DeskHistoryRow,
   type DeskRouteOptions,
   type WalletConfigFixture,
@@ -203,7 +204,11 @@ test.describe('Passkey entry states', () => {
   test('shows the refused network of a wallet-api whose Spark network this app does not accept', async ({ page }) => {
     // The wallet package fails the sign-in closed for a Spark network it does not know, also with the family off.
     await openDesk(page, 'unlocked', false, {
-      config: { families: { bitcoin: true, evm: false, spark: false }, sparkNetwork: 'signet' },
+      config: {
+        families: { bitcoin: true, evm: false, spark: false },
+        sparkNetwork: 'signet',
+        networks: walletNetworks(...WALLET_NETWORK_IDS),
+      },
     });
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('alert')).toHaveText(
@@ -3141,7 +3146,13 @@ interface SparkFixture {
   payments?: 'list' | 'more' | 'hold' | 'fails';
 }
 
-const SPARK_FAMILIES = { families: { bitcoin: true, evm: false, spark: true }, sparkNetwork: 'regtest' };
+// Every network offered (wallet-api's `networks`, DFXswiss/app#2322): the Spark cases show what they showed before the
+// wallet followed that table.
+const SPARK_FAMILIES = {
+  families: { bitcoin: true, evm: false, spark: true },
+  sparkNetwork: 'regtest',
+  networks: walletNetworks(...WALLET_NETWORK_IDS),
+};
 const SPARK_SYNCED_AT = '2026-12-01T10:00:00.000Z';
 const SPARK_RUNNING: SparkFixture = { status: 'running', sats: 21000, syncedAt: SPARK_SYNCED_AT };
 
@@ -3836,7 +3847,11 @@ test.describe('Passkey Spark states', () => {
 // The send page with wallet-api's destination check (config feature destinationCheck on in the fixture): the typed
 // text goes to POST /v1/wallet/destination, whose answer is a fixture. The Lightning payments run in the handbook's
 // Spark session above. These shots prove neither an answer of wallet-api nor a payment.
-const CHECK_ON = { families: { bitcoin: true, evm: false, spark: false }, features: { destinationCheck: true } };
+const CHECK_ON = {
+  families: { bitcoin: true, evm: false, spark: false },
+  features: { destinationCheck: true },
+  networks: walletNetworks(...WALLET_NETWORK_IDS),
+};
 const SPARK_CHECK_ON = { ...SPARK_FAMILIES, features: { destinationCheck: true } };
 // Checksum-valid invoices and a Spark address of regtest: the device reads the scanned text itself and pays only
 // what it read (passkey-scanned-destination.ts), so the text and the fixture answer must name the same destination.
