@@ -109,7 +109,7 @@ const OFFERED = {
 function sources(patch: Partial<NetworkSources> = {}): NetworkSources {
   return {
     bitcoinLabel: 'Bitcoin Onchain',
-    bitcoin: { read: () => BITCOIN, receiveIndex: 0 },
+    bitcoin: { read: () => BITCOIN, receiveIndex: 0, reading: false },
     spark: { read: () => SPARK },
     lightning: async () => ({ status: 'registered', address: LIGHTNING }),
     mutinynet: async () => ({ address: MUTINYNET, balanceSats: 0 }),
@@ -422,7 +422,7 @@ describe('PasskeyNetworkReceive', () => {
     };
     const { rerender } = await renderReceive(
       'mainnet',
-      { bitcoin: { read, receiveIndex: undefined } },
+      { bitcoin: { read, receiveIndex: undefined, reading: true } },
       { linked: 'bitcoin' },
     );
     expect(screen.getByTestId('passkey-deposit-loading')).toBeInTheDocument();
@@ -432,7 +432,7 @@ describe('PasskeyNetworkReceive', () => {
         <PasskeyNetworkReceive
           mode="mainnet"
           networks={OFFERED.mainnet}
-          sources={sources({ bitcoin: { read, receiveIndex: 3 } })}
+          sources={sources({ bitcoin: { read, receiveIndex: 3, reading: false } })}
           onBuy={jest.fn()}
           linked="bitcoin"
         />
@@ -440,6 +440,46 @@ describe('PasskeyNetworkReceive', () => {
     );
     await act(async () => undefined);
     expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', `${BITCOIN}3`);
+  });
+
+  it('after an account read that named no receive index: says the address is not known yet, no address, recovers on new data', async () => {
+    const chain: { index?: number } = {};
+    const read = () => {
+      if (chain.index === undefined) throw new Error(RECEIVE_PENDING);
+      return `${BITCOIN}${chain.index}`;
+    };
+    const page = (bitcoin: NetworkSources['bitcoin']) => (
+      <main>
+        <PasskeyNetworkReceive
+          mode="mainnet"
+          networks={OFFERED.mainnet}
+          sources={sources({ bitcoin })}
+          onBuy={jest.fn()}
+          linked="bitcoin"
+        />
+      </main>
+    );
+    const { rerender } = await renderReceive(
+      'mainnet',
+      { bitcoin: { read, receiveIndex: undefined, reading: false } },
+      { linked: 'bitcoin' },
+    );
+    // The read ended without an index (for example refused with AccountRateLimited): the sentence, no loading, no address.
+    expect(screen.getByRole('alert')).toHaveTextContent(RECEIVE_PENDING);
+    expect(screen.queryByTestId('passkey-deposit-loading')).toBeNull();
+    expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    // A new read starts: loading again while it runs.
+    rerender(page({ read, receiveIndex: undefined, reading: true }));
+    await act(async () => undefined);
+    expect(screen.getByTestId('passkey-deposit-loading')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // It names an index: the address shows.
+    chain.index = 5;
+    rerender(page({ read, receiveIndex: 5, reading: false }));
+    await act(async () => undefined);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', `${BITCOIN}5`);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says why an address could not be derived and reads it again on Try again', async () => {

@@ -211,9 +211,12 @@ export function PasskeyDepositView({
   );
 }
 
-// The address of a network the device derives itself (Bitcoin Onchain, Spark): read when the view opens and again when
-// wallet-api names another Bitcoin receive index. Before wallet-api named one, the Bitcoin address loads.
-function useDerivedAddress(read: () => string, version: unknown): DepositState {
+// The address of a network the device derives itself (Bitcoin Onchain, Spark): read when the view opens, again when
+// wallet-api names another Bitcoin receive index and again when the account read starts or ends. Before wallet-api named
+// an index the Bitcoin address loads while its account read is in flight (`reading`); once that read ended without an
+// index (refused, failed), the view says that the receive address is not known yet, shows no address, and reads again
+// when new data names one.
+function useDerivedAddress(read: () => string, version: unknown, reading: boolean): DepositState {
   const [state, setState] = useState<DepositState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const readRef = useRef(read);
@@ -223,13 +226,10 @@ function useDerivedAddress(read: () => string, version: unknown): DepositState {
       setState({ status: 'ready', address: readRef.current() });
     } catch (caught) {
       const text = passkeyMessage(caught);
-      setState(
-        text === RECEIVE_PENDING
-          ? { status: 'loading' }
-          : { status: 'error', text, retry: () => setAttempt((count) => count + 1) },
-      );
+      if (text === RECEIVE_PENDING) setState(reading ? { status: 'loading' } : { status: 'error', text });
+      else setState({ status: 'error', text, retry: () => setAttempt((count) => count + 1) });
     }
-  }, [version, attempt]);
+  }, [version, attempt, reading]);
   return state;
 }
 
@@ -322,13 +322,16 @@ function MutinynetDeposit({
 function DerivedDeposit({
   read,
   version,
+  reading = false,
   render,
 }: {
   read: () => string;
   version?: unknown;
+  // Whether the account read that names the receive index is still in flight (Bitcoin Onchain).
+  reading?: boolean;
   render: (state: DepositState) => JSX.Element;
 }): JSX.Element {
-  return render(useDerivedAddress(read, version));
+  return render(useDerivedAddress(read, version, reading));
 }
 
 function LightningDeposit({
@@ -354,7 +357,9 @@ export interface NetworkSources {
   bitcoinLabel: string;
   // Bitcoin Onchain only where the session's chain is Bitcoin itself (or a local chain of development), never a test
   // chain of a hosted environment under a Mainnet name.
-  bitcoin?: { read: () => string; receiveIndex: number | undefined };
+  // `reading`: the account read that names the receive index is in flight; once it ended without an index, the deposit
+  // view says that the receive address is not known yet instead of loading.
+  bitcoin?: { read: () => string; receiveIndex: number | undefined; reading: boolean };
   spark?: { read: () => string };
   lightning?: () => Promise<LightningAddressState>;
   // Bitcoin Testnet (Mutinynet) of the session's seed, while the wallet is unlocked and Bitcoin is on.
@@ -461,7 +466,12 @@ export function PasskeyNetworkReceive({
   function deposit(network: WalletNetwork): JSX.Element {
     if (network === 'bitcoin') {
       return sources.bitcoin ? (
-        <DerivedDeposit read={sources.bitcoin.read} version={sources.bitcoin.receiveIndex} render={view(network)} />
+        <DerivedDeposit
+          read={sources.bitcoin.read}
+          version={sources.bitcoin.receiveIndex}
+          reading={sources.bitcoin.reading}
+          render={view(network)}
+        />
       ) : (
         unavailable(network)
       );

@@ -9024,6 +9024,30 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(mockConnect).not.toHaveBeenCalled();
     });
 
+    it('a refused account read (AccountRateLimited): Receive says the receive address is not known yet, no address; new data shows it', async () => {
+      FeatureFlags.walletExpertMode = false;
+      offer('Bitcoin');
+      mockGetAccount.mockRejectedValueOnce(
+        Object.assign(new Error('AccountRateLimited'), { statusCode: 429, code: 'AccountRateLimited' }),
+      );
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/receive');
+      await act(async () => undefined);
+      await waitFor(() =>
+        expect(screen.getByText('The receive address is not known yet. Please try again in a few seconds.')).toBeVisible(),
+      );
+      expect(screen.queryByTestId('passkey-deposit-loading')).toBeNull();
+      expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+      // Reload data with wallet-api answering again: the address it names shows.
+      await browse('/wallet');
+      await click('Settings');
+      await click('Reload data');
+      await waitFor(() => expect(mockGetAccount.mock.calls.length).toBeGreaterThanOrEqual(2));
+      await browse('/wallet/receive');
+      await waitFor(() => expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label'));
+      expect(screen.queryByText('The receive address is not known yet. Please try again in a few seconds.')).toBeNull();
+    });
+
     it('a failed config read on the Testnet home of an account that stored Testnet: Try again, no endless loading', async () => {
       mockGetConfig.mockRejectedValueOnce(new Error('server error'));
       offer(...DEV);

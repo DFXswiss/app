@@ -594,6 +594,9 @@ export default function PasskeyDesk({
   const [families, setFamilies] = useState<ReceiveFamily[]>();
   // The session (token) whose last config read failed, until a read answers: its network and bank pages offer Try again.
   const [configFailed, setConfigFailed] = useState<string>();
+  // Whether the read of the Bitcoin account (which names the receive index) has not yet ended for this session: until
+  // it ends, Receive loads the Bitcoin address; after a refused or failed read it says the address is not known yet.
+  const [accountReading, setAccountReading] = useState(true);
   // The networks wallet-api offers (`networks` of the same config answer), and whether its Bitcoin family is on (the
   // capability Mutinynet's addresses need); unknown until that answer.
   const [networkPolicy, setNetworkPolicy] = useState<WalletNetworkAvailability>();
@@ -878,7 +881,10 @@ export default function PasskeyDesk({
       config = await api.getConfig();
     } catch (caught) {
       // No config answer: the network and bank pages say so with Try again instead of loading without end.
-      if (newest() && isLive(session)) setConfigFailed(session.token);
+      if (newest() && isLive(session)) {
+        setConfigFailed(session.token);
+        setAccountReading(false);
+      }
       throw caught;
     }
     // The passkey gate of the next payment follows wallet-api's transactionPasskeyConfirmation of this answer, without a
@@ -903,11 +909,20 @@ export default function PasskeyDesk({
       setAccount(undefined);
       setChartSource(undefined);
       setChart(undefined);
+      setAccountReading(false);
       return;
     }
-    if (!canUseKeys(session)) return;
+    if (!canUseKeys(session)) {
+      setAccountReading(false);
+      return;
+    }
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
-    const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
+    setAccountReading(true);
+    const answer = await Promise.resolve(createWalletClient().bitcoinSend(session, session.keys).receiveAccount()).finally(
+      () => {
+        // The read ended, answered or refused (AccountRateLimited, ...): Receive stops loading the address.
+        if (newest() && isLive(session)) setAccountReading(false);
+      });
     if (!newest()) return;
     const receiveIndex = answeredReceiveIndex(session.keys, answer);
     // Stored on the session even when this desk is gone, so a later payment still uses this receive index. An answer
@@ -1123,6 +1138,7 @@ export default function PasskeyDesk({
     if (!session) return;
     setFamilies(undefined);
     setConfigFailed(undefined);
+    setAccountReading(true);
     setNetworkPolicy(undefined);
     setBitcoinFamily(false);
     setAccount(undefined);
@@ -2066,7 +2082,7 @@ export default function PasskeyDesk({
     bitcoinLabel: network === 'mainnet' || !localChain ? 'Bitcoin Onchain' : bitcoinLabel(network),
     bitcoin:
       bitcoinEnabled && (network === 'mainnet' || localChain)
-        ? { read: () => readReceive('bitcoin'), receiveIndex }
+        ? { read: () => readReceive('bitcoin'), receiveIndex, reading: accountReading }
         : undefined,
     spark: shownFamilies.includes('spark') ? { read: () => readReceive('spark') } : undefined,
     // Lightning by its own network entry (lightningOffered), also where wallet-api does not offer the network Spark.
