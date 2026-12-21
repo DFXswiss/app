@@ -9,8 +9,8 @@
  * as an ordinary row (its state, its balance), the one common history (the welcome grant's row with its state), and the
  * one Receive flow (the network choice, then the deposit view with the address). There is no Waystone section, sheet
  * or chooser of its own. Expert mode exists only while the switch walletExpertMode of the switch set of the run is on
- * (src/config/features/*.json): switchExpertModeOn lifts the harness's runtime switch-off, so Expert mode follows the
- * build's set, and each case follows the switch (below).
+ * (src/config/features/*.json). This file is one of EXPERT_MODE_SPECS of fixtures/expert-mode.ts, so the page fixture
+ * sets no runtime switch-off here: Expert mode follows the build's set, and each case follows the switch (below).
  *
  * Every case runs for a PRF wallet, a password wallet (a passkey without PRF) and an e-mail and password account
  * (CONTRIBUTING.md, "Password wallets are equal to PRF wallets" and "E-mail and password account"): the package derives
@@ -86,7 +86,7 @@
 import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { emailLoginOn } from './fixtures/email-login';
-import { depositAddress, enterTestnet, historyRows, switchExpertModeOn, testnetRow } from './fixtures/expert-mode';
+import { depositAddress, enterTestnet, historyRows, testnetRow } from './fixtures/expert-mode';
 import { followBuildEnvironment, followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
@@ -356,12 +356,11 @@ async function reopen(page: Page, kind: Kind): Promise<void> {
 }
 
 test.describe('Passkey wallet: the stable Waystone address registers on the first opening, also after a refusal', () => {
-  test.beforeEach(async ({ page }) => {
-    // Reachable and on wallet-api-dev, also after a case that ended inside a switch of wallet-link-dev.
+  test.beforeEach(async () => {
+    // Reachable and on wallet-api-dev, also after a case that ended inside a switch of wallet-link-dev. Expert mode
+    // follows the switch walletExpertMode of the build's set, which each case follows: this file is one of
+    // EXPERT_MODE_SPECS, so the page fixture sets no runtime switch-off here.
     await resetWalletLink('dev');
-    // Expert mode follows the switch walletExpertMode of the build's set (src/config/features/*.json), which each case
-    // follows: this lifts the harness's runtime switch-off, never switches it on where the set has it off.
-    await switchExpertModeOn(page);
   });
 
   for (const kind of KINDS) {

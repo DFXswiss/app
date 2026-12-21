@@ -529,6 +529,13 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `e2e-stack/specs/fixtures/feature-switches.ts`, recorded as the annotation `runtime-switch-off`
   `walletPasskeyOnOpen=off`); in a set that holds the switch off, and in a build of `prd.json`, which reads no
   override, they run once, in the position of the set.
+- `walletExpertMode` in the full-stack harness: every spec but those that test Expert mode itself (`EXPERT_MODE_SPECS`
+  of `e2e-stack/specs/fixtures/expert-mode.ts`, the Waystone registration) runs apart from that switch. The page
+  fixture sets `window.__dfxWalletExpertModeOff` while the set holds the switch on and the build reads that override
+  (`expertModeOn` of `passkey-network-mode.ts` reads it only in a development build and a build of `test.json`), and
+  records it as the annotation `runtime-switch-off` `walletExpertMode=off`; otherwise (a set that holds the switch off,
+  a build of `prd.json`) it sets nothing and records the position of the set with `followSwitch`. The Waystone
+  registration follows the switch of the set in each case.
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,

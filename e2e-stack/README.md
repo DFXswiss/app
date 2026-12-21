@@ -335,8 +335,9 @@ which passes them to `WALLET_LINK_WAYSTONE` (`whileWalletApiDevWaystone`):
 | `wallet-api-dev-waystone` | a third wallet-api process in DEV on `wallet-db-dev`, with `WAYSTONE_REGTEST_MODE=shared`: the live Waystone routes answer in the shared mode, so a wallet registers its stable Waystone address and gets its welcome grant row; no node, queue or reserve key |
 
 `specs/passkey-waystone-registration.spec.ts` runs on it, for a PRF, a password and an e-mail and password account, each
-through Settings → Expert mode → Testnet (`switchExpertModeOn`, `enterTestnet` of `specs/fixtures/expert-mode.ts`) and
-the shared asset row, deposit view and common history. The harness has no Waystone node and no sync service in the shared
+through Settings → Expert mode → Testnet (`enterTestnet` of `specs/fixtures/expert-mode.ts`; the file is one of
+`EXPERT_MODE_SPECS` there, so the page fixture sets no runtime switch-off of `walletExpertMode` for it) and the shared
+asset row, deposit view and common history. The harness has no Waystone node and no sync service in the shared
 mode: nothing is mined, submitted or paid, and the grant stays `pending`. Before the visitor acts, the case writes the
 starting condition of a network that is up, the one row of `waystone_node_state` (`withWaystoneNetworkUp`), and puts the
 earlier row back afterwards; wallet-api admits a registration only while that row is younger than 60 s, so the fixture

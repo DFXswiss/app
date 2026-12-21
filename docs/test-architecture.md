@@ -1768,7 +1768,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   DEV build, the only host where the app opens Waystone) against `wallet-api-dev-waystone`, the wallet-api image with
   `ENVIRONMENT=dev` and `WAYSTONE_REGTEST_MODE=shared` on `wallet-db-dev`, reached through the upstream `waystone` of
   `wallet-link-dev`. Waystone is a network of Testnet in Expert mode (DFXswiss/app#2315): each case turns on Settings ->
-  Expert mode -> Testnet (switch `walletExpertMode` on, wallet-api's settings of DFXswiss/wallet-api#232) and reads
+  Expert mode -> Testnet (while the switch `walletExpertMode` is on; wallet-api's settings of DFXswiss/wallet-api#232) and reads
   Waystone through the shared screens only: its asset row (state, alert, Try again, balance), the common history (the
   welcome grant's row with its state) and the deposit view of the one Receive flow. It proves the first opening's
   registration of the stable Waystone address after a refusal: the refusal with Try again in Waystone's row, the wallet
@@ -1805,7 +1805,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   build in both switch sets and follow what decides whether the app offers Waystone: the build environment of the run
   (recorded as `build`; the harness builds with the name of its switch set, and the app offers Waystone only from a
   `dev` or `test` build, `waystoneEnvironmentAllowed`), the switch `walletExpertMode` of the set (Testnet exists only in
-  Expert mode; `prd.json` has it off) and wallet-api's `waystoneRegtest` in `wallet-api-dev-waystone` (recorded as
+  Expert mode) and wallet-api's `waystoneRegtest` in `wallet-api-dev-waystone` (recorded as
   `wallet-api:waystoneRegtest`); the password and e-mail accounts also follow their own switches. Where one keeps
   Waystone away (a run of the set `prd`, or the feature off) each case creates a new wallet on the DEV host and proves
   that Settings offers no Expert mode (switch off) or, after choosing Testnet, that the desk shows no ready Waystone row
@@ -1816,7 +1816,11 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   off until that config has answered and after a failed load; a `prd` build opens no Waystone wallet whatever the config
   says and is watched at once. The hard-cut cases create the wallet on wallet-api-dev, whose config the app loads at
   that step: where the build allows Waystone they read and record its `waystoneRegtest` (annotation `wallet-api-dev`),
-  and where Waystone is offered they also check that wallet-api-dev has it on, as its shared Waystone mode does.
+  and where Waystone is offered they also check that wallet-api-dev has it on, as its shared Waystone mode does. The
+  file is one of `EXPERT_MODE_SPECS` of `fixtures/expert-mode.ts`: every other spec runs apart from `walletExpertMode`
+  (`isolateFromExpertMode` of the page fixture), with `window.__dfxWalletExpertModeOff` where the set holds the switch
+  on and the build reads that override (only a build of `test.json`), recorded as `runtime-switch-off`
+  `walletExpertMode=off`, and otherwise with the position of the set recorded by `followSwitch`.
 - **No hosted Regtest in the harness: the STG and DEV builds are Bitcoin mainnet, the onchain cases run on isolated loc
   builds.** Owner decision of 2026-12-20: the STG and DEV builds run Bitcoin mainnet as deployed (DFXswiss/packages#393)
   and no hosted wallet-api answers BitcoinRegtest (DFXswiss/wallet-api#232). No chain of the sandbox serves mainnet, so
