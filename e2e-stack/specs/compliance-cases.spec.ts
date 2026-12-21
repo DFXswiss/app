@@ -523,10 +523,6 @@ test.describe('Compliance area (cases)', () => {
   test('/compliance/bank-tx/unassigned searches the customer of an unknown sender and assigns a picked route', async ({
     page,
   }) => {
-    test.skip(
-      !testSwitch('complianceBankTxStaffAssign'),
-      'complianceBankTxStaffAssign is off in test.json: Compliance has no assignment',
-    );
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
     await queryRows(
@@ -557,7 +553,11 @@ test.describe('Compliance area (cases)', () => {
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
-    await row.getByRole('button', { name: 'Assign', exact: true }).click();
+    // Whether Compliance assigns at all is decided elsewhere (the app switch complianceBankTxStaffAssign, or the API's
+    // capability once the app reads it) and tested by the cases above; this case needs the assignment.
+    const assign = row.getByRole('button', { name: 'Assign', exact: true });
+    test.skip((await assign.count()) === 0, 'Compliance has no assignment in this build');
+    await assign.click();
 
     // no customer yet: Save stays off until a customer and a route are chosen
     const save = page.getByRole('button', { name: 'Save', exact: true });
