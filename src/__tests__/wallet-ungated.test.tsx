@@ -210,7 +210,9 @@ describe('the wallet entry points with the switch walletEntryPoints on', () => {
   it('shows the DFX Wallet tile first in the wallet selection on PRD without the flag, and it opens /wallet', () => {
     renderAt(PRD_HOST, '/login/wallet');
 
-    fireEvent.click(screen.getByAltText('DFX Wallet'));
+    const tile = screen.getByAltText('DFX Wallet');
+    expect(document.querySelector('[data-dfx-tile]')).toBe(tile);
+    fireEvent.click(tile);
 
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/wallet$/);
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');

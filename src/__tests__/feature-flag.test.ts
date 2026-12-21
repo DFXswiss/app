@@ -1,6 +1,12 @@
 import { renderHook } from '@testing-library/react';
 import { FeatureFlags } from '../config/feature-flags';
-import { parseFeatures, PASSKEY_FLAG, useFeatureFlags, walletEntryPointsOn } from '../hooks/feature-flag.hook';
+import {
+  loginWalletChoiceWithoutPasskeyOn,
+  parseFeatures,
+  PASSKEY_FLAG,
+  useFeatureFlags,
+  walletEntryPointsOn,
+} from '../hooks/feature-flag.hook';
 
 // undefined: no provider around the hook; otherwise the provider's value
 let mockAppHandling: { isWidget: boolean } | undefined;
@@ -186,5 +192,68 @@ describe('walletEntryPointsOn', () => {
     window.__dfxWalletEntryPointsOff = false;
 
     expect(walletEntryPointsOn('development', 'test')).toBe(false);
+  });
+});
+
+describe('loginWalletChoiceWithoutPasskeyOn', () => {
+  const configured = FeatureFlags.loginWalletChoiceWithoutPasskey;
+
+  afterEach(() => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = configured;
+    delete window.__dfxLoginWalletChoiceWithoutPasskeyOff;
+  });
+
+  it('is off while the switch is off, also without the override', () => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = false;
+
+    expect(loginWalletChoiceWithoutPasskeyOn('production', 'prd')).toBe(false);
+    expect(loginWalletChoiceWithoutPasskeyOn('development', 'loc')).toBe(false);
+  });
+
+  it('is on while the switch is on and no override is set', () => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = true;
+
+    expect(loginWalletChoiceWithoutPasskeyOn('production', 'prd')).toBe(true);
+    expect(loginWalletChoiceWithoutPasskeyOn('production', 'test')).toBe(true);
+    expect(loginWalletChoiceWithoutPasskeyOn('development', 'loc')).toBe(true);
+    expect(loginWalletChoiceWithoutPasskeyOn()).toBe(true);
+  });
+
+  it('reads the override only in a development build or a build of the test switch set', () => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = true;
+    window.__dfxLoginWalletChoiceWithoutPasskeyOff = true;
+
+    expect(loginWalletChoiceWithoutPasskeyOn('development', 'loc')).toBe(false);
+    expect(loginWalletChoiceWithoutPasskeyOn('test', 'loc')).toBe(false);
+    expect(loginWalletChoiceWithoutPasskeyOn('production', 'test')).toBe(false);
+    // A shipped build ignores it.
+    expect(loginWalletChoiceWithoutPasskeyOn('production', 'prd')).toBe(true);
+    expect(loginWalletChoiceWithoutPasskeyOn('production', 'stg')).toBe(true);
+    expect(loginWalletChoiceWithoutPasskeyOn('production', 'dev')).toBe(true);
+  });
+
+  it('takes only true as the override', () => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = true;
+    (
+      window as unknown as { __dfxLoginWalletChoiceWithoutPasskeyOff: unknown }
+    ).__dfxLoginWalletChoiceWithoutPasskeyOff = 'true';
+
+    expect(loginWalletChoiceWithoutPasskeyOn('development', 'loc')).toBe(true);
+  });
+
+  it('never switches the hiding on: the override cannot turn a switch that is off on', () => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = false;
+    window.__dfxLoginWalletChoiceWithoutPasskeyOff = false;
+
+    expect(loginWalletChoiceWithoutPasskeyOn('development', 'test')).toBe(false);
+    window.__dfxLoginWalletChoiceWithoutPasskeyOff = true;
+    expect(loginWalletChoiceWithoutPasskeyOn('development', 'test')).toBe(false);
+  });
+
+  it('is independent of the override of walletEntryPoints', () => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = true;
+    window.__dfxWalletEntryPointsOff = true;
+
+    expect(loginWalletChoiceWithoutPasskeyOn('development', 'loc')).toBe(true);
   });
 });

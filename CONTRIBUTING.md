@@ -290,12 +290,15 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-four runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+five runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
-gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
+gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them;
+`window.__dfxLoginWalletChoiceWithoutPasskeyOff` (`loginWalletChoiceWithoutPasskeyOn` in the same file) switches
+`loginWalletChoiceWithoutPasskey` off under the same condition, so the visual gate and the full-stack harness show the
+login's wallet selection as a build with the switch off has it; and
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
 `walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off.
 
@@ -708,10 +711,13 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `/login/wallet`) offers no DFX Bitcoin Wallet tile (`dfx-passkey-wallet`); its other tiles keep their order. Every
   other wallet selection (`/connect`, Buy and Sell -> Bitcoin, the Bitcoin pages of WalletPartners, `?mode=wallets`),
   the passkey login tile of `/login`, the home Wallet tile and the menu entry Wallet stay as `walletEntryPoints` says.
-  When it is off, the login's selection shows the tile as before. It has no route, menu entry or backend request of
-  its own: the tile is a link to `/wallet`, which every position opens. `src/__tests__/home-screen.test.tsx` tests
-  both positions; `e2e/login-wallets.spec.ts` and `e2e-stack/specs/wallet-entry-points.spec.ts` run the position on
-  as `test.json` holds it (no runtime switch-off).
+  When it is off, it hides nothing, and the login's selection shows the tile as the rules above decide. It has no
+  route, menu entry or backend request of its own: the tile is a link to `/wallet`, which every position opens. Code
+  reads it through `loginWalletChoiceWithoutPasskeyOn` (`src/hooks/feature-flag.hook.ts`), and the runtime override
+  `window.__dfxLoginWalletChoiceWithoutPasskeyOff` switches it off (above). `src/__tests__/home-screen.test.tsx` and
+  `src/__tests__/feature-flag.test.ts` test both positions; `e2e/login-wallets.spec.ts` and
+  `e2e-stack/specs/wallet-entry-points.spec.ts` run the position on as `test.json` holds it and the position off with
+  the override.
 - `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background

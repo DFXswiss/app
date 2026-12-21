@@ -21,7 +21,13 @@ const PASSKEY_FEATURE = 'passkey';
 declare global {
   interface Window {
     __dfxWalletEntryPointsOff?: boolean;
+    __dfxLoginWalletChoiceWithoutPasskeyOff?: boolean;
   }
+}
+
+// A runtime override is read only in a development build and in a build of the test switch set (test.json).
+function overridable(nodeEnv: string | undefined, environment: string): boolean {
+  return nodeEnv !== 'production' || environment === 'test';
 }
 
 export function walletEntryPointsOn(
@@ -29,8 +35,21 @@ export function walletEntryPointsOn(
   environment: string = FEATURE_ENVIRONMENT,
 ): boolean {
   if (!FeatureFlags.walletEntryPoints) return false;
-  const overridable = nodeEnv !== 'production' || environment === 'test';
-  return !(overridable && window.__dfxWalletEntryPointsOff === true);
+  return !(overridable(nodeEnv, environment) && window.__dfxWalletEntryPointsOff === true);
+}
+
+/**
+ * The switch `loginWalletChoiceWithoutPasskey`: the wallet selection of the login offers no DFX Bitcoin Wallet tile.
+ * `window.__dfxLoginWalletChoiceWithoutPasskeyOff` switches it off at runtime, never on, under the same condition as
+ * `window.__dfxWalletEntryPointsOff`, so the visual gate and the full-stack harness can show the login's selection as a
+ * build with the switch off has it.
+ */
+export function loginWalletChoiceWithoutPasskeyOn(
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+  environment: string = FEATURE_ENVIRONMENT,
+): boolean {
+  if (!FeatureFlags.loginWalletChoiceWithoutPasskey) return false;
+  return !(overridable(nodeEnv, environment) && window.__dfxLoginWalletChoiceWithoutPasskeyOff === true);
 }
 
 export function useFeatureFlags(): { isEnabled: (feature: string) => boolean } {

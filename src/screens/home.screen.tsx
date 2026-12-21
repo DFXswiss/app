@@ -28,10 +28,11 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { supportsBlockchain, useWalletContext, WalletType } from '../contexts/wallet.context';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useAppParams } from '../hooks/app-params.hook';
-import { PASSKEY_FLAG } from '../hooks/feature-flag.hook';
+import { loginWalletChoiceWithoutPasskeyOn, PASSKEY_FLAG } from '../hooks/feature-flag.hook';
 import { isWallet, Tile, useFeatureTree, Wallet } from '../hooks/feature-tree.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
+import { normalizeRoute } from '../util/deleted-address';
 import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 import { loginTarget } from '../util/login-redirect';
 import { loginReturnPath, pendingLoginReturn } from '../util/login-return';
@@ -67,9 +68,10 @@ const SpecialModes: { [m in SpecialMode]: string } = {
 };
 
 // The passkey wallet routes (WALLET_ROUTES in passkey-wallet-routes.ts, including /wallet/tx/:txid) run
-// the wallet unlock flow; any other /wallet/... path is no special mode.
+// the wallet unlock flow; any other /wallet/... path is no special mode. The sign-in routes are compared the way the
+// router matches them (any case, trailing slashes), so /login/wallet/ is the login's wallet choice as well.
 export function getMode(pathName: string): SpecialMode | undefined {
-  switch (pathName) {
+  switch (normalizeRoute(pathName)) {
     case '/login':
       return SpecialMode.LOGIN;
     case '/login/mail':
@@ -367,9 +369,7 @@ function HomeScreenContent(): JSX.Element {
     .filter((tile) => !canClose || tile.feature !== PASSKEY_FLAG)
     // Switch loginWalletChoiceWithoutPasskey: the wallet choice of the login (/login -> Crypto wallet, /login/wallet)
     // offers no DFX Bitcoin Wallet; the passkey keeps its own tile on /login. Every other wallet choice keeps it.
-    .filter(
-      (tile) => !(loginWalletChoice && FeatureFlags.loginWalletChoiceWithoutPasskey && tile.id === PASSKEY_WALLET_TILE),
-    )
+    .filter((tile) => !(loginWalletChoice && loginWalletChoiceWithoutPasskeyOn() && tile.id === PASSKEY_WALLET_TILE))
     .filter(
       (tile) =>
         !isWallet(tile) ||

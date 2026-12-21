@@ -2184,8 +2184,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   replaces `window.PublicKeyCredential` with a class that reports passkeys as available. The suite
   runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. It builds with the test switch
   set `test.json`, so the switch `loginWalletChoiceWithoutPasskey` is on there and the login's selection
-  (`/login` → Crypto wallet and `/login/wallet`) offers no `DFX Bitcoin Wallet`; the suite has no runtime switch-off
-  for it, so its position off is covered only by `src/__tests__/home-screen.test.tsx`. The image-backed wallet
+  (`/login` → Crypto wallet and `/login/wallet`) offers no `DFX Bitcoin Wallet`; one case sets the runtime override
+  `window.__dfxLoginWalletChoiceWithoutPasskeyOff` and finds the tile first again in both login entries. The
+  `/login` → Crypto wallet view is photographed on the desktop and at 390×844. The image-backed wallet
   choices use the app's own files under `public/images/wallets/`; the passkey-backed `DFX Bitcoin Wallet`, which the
   spec opens on `/connect`, keeps develop's `DfxIcon` wallet fallback: its feature-tree tile is not a wallet tile (it
   has no `wallet` field), so the choice does not render the tile image,
@@ -2205,8 +2206,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   BitBox, Ledger and Trezor, the Monero sub-page shows Cake Wallet, Monero Wallet and the command-line wallet, and the
   TRON sub-page shows Trust Wallet, TronLink and the command-line wallet, with each local logo path present and
   decoding, and that clicking `DFX Bitcoin Wallet` on `/connect` opens `/wallet` with the `feature` parameter kept and
-  the idle passkey card. It does not prove the login's selection with the switch `loginWalletChoiceWithoutPasskey`
-  off, nor the PRD rule (no tile
+  the idle passkey card. It does not prove a build with the switch `loginWalletChoiceWithoutPasskey` off (only the
+  runtime override), nor the PRD rule (no tile
   without `?feature=Passkey` on a production host; the unit test `src/__tests__/wallet-ungated.test.tsx` covers it
   with a replaced page host), a real API, a real browser passkey report, a passkey ceremony, or that a logo file shows
   the brand named by its path (the screenshots cover the rendered appearance).
@@ -2235,8 +2236,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   tile on `/connect`, which keeps it. A green run proves on that hostname that `/login/wallet` follows
   `loginWalletChoiceWithoutPasskey` as test.json holds it, that the flag shows the tile on `/connect` with
   `walletEntryPoints` off, that neither the DFX Bitcoin app nor Alby is offered, and that the tile opens `/wallet`
-  with `feature` kept. It does not prove `loginWalletChoiceWithoutPasskey` off, which has no runtime switch-off; the
-  unit test `src/__tests__/home-screen.test.tsx` covers it. Its absence without flag
+  with `feature` kept. Its position off of `loginWalletChoiceWithoutPasskey` runs in
+  `e2e-stack/specs/wallet-entry-points.spec.ts` with the runtime override. Its absence without flag
   and switch is the case "with the switch off a normal visitor sees no entry point" of
   `e2e-stack/specs/wallet-entry-points.spec.ts`. It does not prove the DEV/STG hosts, which only the unit test with a
   replaced `isTestNetwork` covers, or a passkey ceremony behind `/wallet`.
@@ -3154,7 +3155,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   harness builds only the test switch set `test.json`, where the switch is on; the cases with the switch off set
   `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
   development build and a build of the test switch set). A green run does not prove a build whose file holds the
-  switch off; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file.
+  switch off; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file. The same holds
+  for `loginWalletChoiceWithoutPasskey`: its cases with the switch off set
+  `window.__dfxLoginWalletChoiceWithoutPasskeyOff`, and the cases that prove the redirect-uri rule and
+  `walletEntryPoints` off in the login's selection set it too, so those rules alone hide the tile there.
 - **`e2e-stack/specs/passkey-open.spec.ts` plants the sessionStorage mark of a restored tab.** The cases of a reopened
   tab and of a reopened browser write the mark `dfx.wallet.reload.tab.v1` (a fresh time and the end of the kept entry)
   into the first document of the new page, as a browser that restores the tab restores its sessionStorage; Playwright
@@ -3281,10 +3285,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
   and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but
-  runs no passkey ceremony. A green run does not prove a wallet created from that tile on a production host. Its
-  cases that use the tile go through `/connect`, and one case checks the login's selection (`/login` → Crypto wallet,
-  `/login/wallet`) as test.json holds the switch `loginWalletChoiceWithoutPasskey`; a green run does not prove that
-  switch off.
+  runs no passkey ceremony. A green run does not prove a wallet created from that tile on a production host. One
+  case checks the login's selection (`/login` → Crypto wallet, `/login/wallet`) with its tiles in order as test.json
+  holds the switch `loginWalletChoiceWithoutPasskey`, and two cases run it switched off by the runtime override: the
+  tile of `/login` → Crypto wallet creates a wallet, the tile of `/login/wallet` opens `/wallet`.
 - **The widget mail-code test forces the closed shadow root open.** `forceOpenShadowRoots`
   (`e2e-stack/specs/fixtures/shadow-root.ts`) patches `Element.prototype.attachShadow` in the test
   browser so every root is attached open; `e2e-stack/specs/widget.spec.ts` (mail login by code)

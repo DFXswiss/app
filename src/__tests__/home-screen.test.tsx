@@ -6,7 +6,7 @@ import { PasskeyGlyph } from '../components/home/wallet/passkey-glyph';
 import { FeatureFlags } from '../config/feature-flags';
 import { FeatureTree } from '../config/feature-tree';
 import { WalletDesignProvider } from '../contexts/wallet-design.context';
-import HomeScreen from '../screens/home.screen';
+import HomeScreen, { getMode, SpecialMode } from '../screens/home.screen';
 import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 import { LOGIN_RETURN_TTL_MS, rememberLoginReturn } from '../util/login-return';
 
@@ -1614,14 +1614,24 @@ describe('HomeScreen with the switch loginWalletChoiceWithoutPasskey', () => {
     return Array.from(container.querySelectorAll('[data-dfx-tile]')).map((tile) => tile.getAttribute('data-dfx-tile'));
   }
 
+  // The methods of the real login page with only the three of develop. A further method behind a switch of its own (the
+  // agent wallet login of #2312, `agentWalletLogin`) is switched off here, so these cases keep proving the return to
+  // exactly this choice; the switch does not exist on this base yet, so it is set only where the configuration has it.
+  const loginMethods = ['login-with-crypto-wallet', 'login-with-mail', 'login-with-passkey'];
+  const flags = FeatureFlags as unknown as Record<string, boolean>;
+  const agentWalletLoginConfigured = flags.agentWalletLogin;
+
   beforeEach(() => {
     reset();
     mockState.appParams = {};
+    if (agentWalletLoginConfigured !== undefined) flags.agentWalletLogin = false;
     realPages('login', 'wallets', 'hw-wallets');
   });
 
   afterEach(() => {
     FeatureFlags.loginWalletChoiceWithoutPasskey = switchConfigured;
+    if (agentWalletLoginConfigured !== undefined) flags.agentWalletLogin = agentWalletLoginConfigured;
+    delete window.__dfxLoginWalletChoiceWithoutPasskeyOff;
   });
 
   it.each([
@@ -1643,7 +1653,51 @@ describe('HomeScreen with the switch loginWalletChoiceWithoutPasskey', () => {
 
     // Back returns to the choice of methods, whose Passkey tile stays.
     pressBack();
-    expect(shownTiles(root.container)).toEqual(['login-with-crypto-wallet', 'login-with-mail', 'login-with-passkey']);
+    expect(shownTiles(root.container)).toEqual(loginMethods);
+  });
+
+  it('shows the DFX Bitcoin Wallet again in both login entries while the runtime override switches the hiding off', () => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = true;
+    window.__dfxLoginWalletChoiceWithoutPasskeyOff = true;
+
+    const login = setup('/login', true);
+    fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
+    expect(shownTiles(login.container)).toEqual(walletChoice);
+    login.unmount();
+
+    const loginWallet = setup('/login/wallet', true);
+    expect(shownTiles(loginWallet.container)).toEqual(walletChoice);
+    fireEvent.click(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' }));
+    expect(navigatedTo()).toEqual(['/wallet']);
+  });
+
+  it.each(['/login/wallet/', '/Login/Wallet', '/LOGIN/WALLET//'])(
+    'treats %s as the login wallet choice with the switch on, also with ?mode=wallets',
+    (path) => {
+      FeatureFlags.loginWalletChoiceWithoutPasskey = true;
+      mockState.appParams = { mode: 'wallets' };
+      const root = setup(path, true);
+
+      expect(getMode(path)).toBe(SpecialMode.LOGIN_WALLET);
+      expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
+    },
+  );
+
+  it('treats /login/ as the login with the switch on, also with ?mode=login', () => {
+    FeatureFlags.loginWalletChoiceWithoutPasskey = true;
+    mockState.appParams = { mode: 'login' };
+    const root = setup('/login/', true);
+
+    expect(getMode('/login/')).toBe(SpecialMode.LOGIN);
+    fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
+    expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
+  });
+
+  it('compares the other sign-in routes the way the router matches them', () => {
+    expect(getMode('/Login/Mail/')).toBe(SpecialMode.LOGIN_MAIL);
+    expect(getMode('/CONNECT/')).toBe(SpecialMode.CONNECT);
+    expect(getMode('/')).toBeUndefined();
+    expect(getMode('/login/other')).toBeUndefined();
   });
 
   it.each([
@@ -1671,7 +1725,7 @@ describe('HomeScreen with the switch loginWalletChoiceWithoutPasskey', () => {
     FeatureFlags.loginWalletChoiceWithoutPasskey = on;
     const root = setup('/login', true);
 
-    expect(shownTiles(root.container)).toEqual(['login-with-crypto-wallet', 'login-with-mail', 'login-with-passkey']);
+    expect(shownTiles(root.container)).toEqual(loginMethods);
     fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
     expect(navigatedTo()).toEqual(['/wallet']);
   });
