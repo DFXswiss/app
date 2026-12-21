@@ -9,10 +9,12 @@ jest.mock('@dfx.swiss/react-components', () => ({
 
 import {
   FitScreen,
+  fitFrameToViewport,
   fitScreen,
   fitTexts,
   MAX_DENSITY,
   overflowOf,
+  releaseFrame,
 } from '../components/home/wallet-trade-kit/fit-screen';
 import { RateDisclosure } from '../components/home/wallet-trade-kit/rate-disclosure';
 import {
@@ -91,6 +93,67 @@ describe('fit-screen', () => {
     } finally {
       delete (window as unknown as { visualViewport?: unknown }).visualViewport;
     }
+  });
+
+  // The on-screen keyboard: the frame of the fitted page ends at the visible bottom, so the pinned primary action at its
+  // end stands above the keyboard; it is set again on every change of the visual viewport, and without the keyboard
+  // (and when the screen leaves) the CSS height counts again.
+  it('ends the frame of the fitted page at the visible bottom while the keyboard is open, and frees it after', async () => {
+    const listeners: Record<string, () => void> = {};
+    const viewport = {
+      height: 300,
+      offsetTop: 0,
+      scale: 1,
+      addEventListener: jest.fn((name: string, run: () => void) => (listeners[name] = run)),
+      removeEventListener: jest.fn(),
+    };
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    const frame = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => {
+      run(0);
+      return 0;
+    });
+    try {
+      const view = render(
+        <main className="passkey-fit-main" data-testid="frame">
+          <FitScreen main={<p>keyboard</p>} actions={<button className="wtk-primary">go</button>} testId="fit" />
+        </main>,
+      );
+      const main = screen.getByTestId('frame');
+      box(main, { top: 40, bottom: 40 + window.innerHeight, right: 300, width: 300, height: window.innerHeight });
+      act(() => listeners.resize());
+      // Visible bottom 300, frame top 40: the frame is 260px high, and the action at its end lies above the keyboard.
+      expect(main.style.height).toBe('260px');
+      expect(40 + parseFloat(main.style.height)).toBeLessThanOrEqual(viewport.offsetTop + viewport.height);
+      expect(main).toContainElement(screen.getByRole('button', { name: 'go' }));
+
+      // The keyboard scrolls the visual viewport: the frame follows its bottom.
+      viewport.offsetTop = 20;
+      act(() => listeners.scroll());
+      expect(main.style.height).toBe('280px');
+
+      // The keyboard closes: the CSS height again.
+      viewport.height = window.innerHeight;
+      viewport.offsetTop = 0;
+      act(() => listeners.resize());
+      expect(main.style.height).toBe('');
+
+      // Open again, then the screen leaves: the frame is freed.
+      viewport.height = 300;
+      act(() => listeners.resize());
+      expect(main.style.height).toBe('260px');
+      view.unmount();
+      expect(main.style.height).toBe('');
+    } finally {
+      frame.mockRestore();
+      delete (window as unknown as { visualViewport?: unknown }).visualViewport;
+    }
+  });
+
+  it('leaves a screen outside the fitted frame as it is', () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const root = document.getElementById('root') as HTMLElement;
+    expect(() => fitFrameToViewport(root)).not.toThrow();
+    expect(() => releaseFrame(root)).not.toThrow();
   });
 
   it('measures the overflow of the page, the screen and the elements that reach out of it, ignoring an open menu', () => {
@@ -579,6 +642,27 @@ describe('trade parts', () => {
     expect(screen.getByRole('button', { name: 'Swiss franc' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'EUR' }));
     expect(onChange).toHaveBeenCalledWith('EUR');
+    expect(screen.getByRole('button', { name: 'EUR' })).toBeEnabled();
+  });
+
+  it('holds a segment choice: every option shows, none can be pressed', () => {
+    const onChange = jest.fn();
+    render(
+      <Segment
+        label="Pay with"
+        options={[
+          { value: 'CHF', label: 'CHF' },
+          { value: 'EUR', label: 'EUR' },
+        ]}
+        value="CHF"
+        onChange={onChange}
+        disabled
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'CHF' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'EUR' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'EUR' }));
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('labels an amount card and draws the arrow between the cards', () => {

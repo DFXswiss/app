@@ -61,6 +61,9 @@ type Step = 'form' | 'pay' | 'done';
 // how far it is).
 type Done = { buy: Buy; result: 'confirmed' | 'earlier' };
 
+// What the confirmations proved, by quote id (WalletBuyFlow).
+type Outcomes = { settled: Record<number, 'confirmed' | 'earlier' | 'dead'>; unknown: number[] };
+
 export interface WalletBuyFlowProps {
   // The wallet's chain: the buy offers its assets and pays out to the wallet's own DFX login address on it.
   blockchain: Blockchain;
@@ -82,18 +85,28 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
   // replaces it, only the customer's own provider switch on that page does (`switching`).
   const [held, setHeld] = useState<{ buy: Buy; key: string }>();
   const [switching, setSwitching] = useState(false);
-  // The quotes whose last confirmation got no answer in time or no answer at all: their result is unknown. It stays with
-  // the quote id until a definite result for that id comes (confirmed, confirmed before, dead); a failed check, a
-  // second press while one runs, Back or opening the same quote again keep it, so the same transfer never looks
-  // payable again.
-  const [unknownQuotes, setUnknownQuotes] = useState<number[]>([]);
+  // What the confirmations of each quote proved, by quote id. `settled`: the first definite result (confirmed,
+  // confirmed before, dead), which no later answer changes; such a quote is never payable again. `unknown`: the last
+  // confirmation got no answer in time or no answer at all; it stays until a definite result for that id comes (a
+  // failed check, Back or opening the same quote again keep it), so the same transfer never looks payable again.
+  const [outcomes, setOutcomes] = useState<Outcomes>({ settled: {}, unknown: [] });
   // The transfer as it was shown belongs to the held quote: with the IBAN the customer chose for it (the collection IBAN
   // instead of the personal one), bound to its quote id, so the transfer shows the same details when it is built again
   // (Back and Continue). The customer's provider switch ends the choice: the next held quote begins with the personal
   // IBAN.
   const [collectionFor, setCollectionFor] = useState<number>();
-  // The quotes whose result is definite (confirmed, confirmed before, dead): a later answer never overwrites it.
-  const settled = useRef(new Set<number>());
+  // The page's busy state (onBusy) belongs to the attempt that set it: the number of that attempt, or none. Only that
+  // attempt releases it; when the page leaves while it runs, the page releases it once and the attempt no more.
+  const attempts = useRef(0);
+  const busyBy = useRef<number | undefined>(undefined);
+  useEffect(
+    () => () => {
+      if (busyBy.current === undefined) return;
+      busyBy.current = undefined;
+      onBusy(false);
+    },
+    [],
+  );
   const pageStep = useSendPageStep();
 
   // The title bar names the step; Back of the transfer returns to the amount (held while a confirmation runs), Back of
@@ -110,15 +123,16 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     [],
   );
 
-  // A quote opens the transfer only when it is final, needs no acknowledgement, carries complete bank details and is not
-  // known as dead (`payable`).
+  // A quote opens the transfer only when it is final, needs no acknowledgement, carries complete bank details, is not
+  // known as dead and has no definite result yet (`payable`).
   const { state } = quote;
   const live = state.kind === 'quote' && state.final ? state : undefined;
   const payable =
     live &&
     !quote.needsPersonalIbanAcknowledgement &&
     bankDetailsComplete(live.buy) &&
-    !quote.deadQuotes.includes(live.buy.id)
+    !quote.deadQuotes.includes(live.buy.id) &&
+    outcomes.settled[live.buy.id] === undefined
       ? live
       : undefined;
 
@@ -135,9 +149,10 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     }
   }, [switching, step, held, payable, live, state.kind]);
 
-  // A held transfer whose result is unknown is continued, never replaced: Continue opens it again with the same details,
-  // also when another quote is payable meanwhile. A separate new purchase starts only after leaving the page.
-  const resumable = held !== undefined && unknownQuotes.includes(held.buy.id);
+  // A held transfer whose result is unknown is continued, never replaced: step 1 shows that transfer (BuyForm's
+  // `resume`), and Continue opens it again with the same details, also when another quote is payable meanwhile. A
+  // separate new purchase starts only after leaving the page.
+  const resumable = held !== undefined && outcomes.unknown.includes(held.buy.id);
 
   // Step 1 offers the transfer only while a quote is payable, or the held transfer with an unknown result (BuyForm).
   function openTransfer(): void {
@@ -149,42 +164,48 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     setStep('pay');
   }
 
-  // The result of a confirmation of a quote, in time or late. A quote is settled at most once (`settled`): the first
-  // definite result (confirmed, confirmed before, dead) ends its unknown result, and every later answer for it changes
-  // nothing. An unknown result marks the quote unknown. Only a result while the transfer is shown (`shown`) leads to
-  // the confirmation; a late one on step 1 after Back settles the quote and leaves the page where it is.
-  function settle(buy: Buy, result: ConfirmResult, shown: boolean): void {
-    if (settled.current.has(buy.id)) return;
-    if (result === 'unknown') {
-      setUnknownQuotes((list) => [...list.filter((id) => id !== buy.id), buy.id]);
-      return;
-    }
-    if (result !== 'confirmed' && result !== 'earlier' && result !== 'dead') return;
-    settled.current.add(buy.id);
-    setUnknownQuotes((list) => list.filter((id) => id !== buy.id));
-    if (result === 'dead' || !shown) return;
-    setDone({ buy, result });
-    setStep('done');
+  // Records what a confirmation of a quote answered, in time or late; it never navigates (see the effect below). The
+  // first definite result of a quote stays: every later answer for it changes nothing. An unknown result marks the quote
+  // unknown once; a failed or refused check changes nothing.
+  function record(id: number, result: ConfirmResult): void {
+    setOutcomes((current) => {
+      if (current.settled[id] !== undefined) return current;
+      if (result === 'unknown') {
+        return current.unknown.includes(id) ? current : { ...current, unknown: [...current.unknown, id] };
+      }
+      if (result !== 'confirmed' && result !== 'earlier' && result !== 'dead') return current;
+      return { settled: { ...current.settled, [id]: result }, unknown: current.unknown.filter((item) => item !== id) };
+    });
   }
 
-  // The step at the time a late answer comes. A late answer belongs to a quote whose result is unknown and not settled,
-  // and while it is, step 2 can show only that quote's transfer (Continue reopens it, the provider switch is held), so a
-  // late answer on step 2 is always the shown transfer's own. Another quote's transfer shows only after this one is
-  // settled, and then `settled` stops its late answer.
-  const stepNow = useRef(step);
-  stepNow.current = step;
+  // The confirmation shows for the held quote once its definite result is a success, from step 2 or from step 1 with the
+  // held transfer, and only while no attempt runs: a late answer during "Check again" waits for that attempt to end, and
+  // then the recorded result counts, whatever that attempt answered. A late answer of a quote that is not held changes
+  // only its own entry.
+  useEffect(() => {
+    if (confirming || !held) return;
+    const result = outcomes.settled[held.buy.id];
+    if (result !== 'confirmed' && result !== 'earlier') return;
+    setDone({ buy: held.buy, result });
+    setStep('done');
+  }, [confirming, held, outcomes]);
 
   // One confirmation at a time, for exactly the held quote; while it runs, Back of the page and the provider switch are
-  // held, so the held quote cannot change under it. The answer of a confirmation that came after its deadline settles
-  // its own quote only, never another transfer, and never touches the busy state.
+  // held, so the held quote cannot change under it. Its answer, and the late answer after its deadline, are recorded for
+  // that quote only. The busy state is released only by the attempt that set it, and by none after the page left.
   async function onTransferred(buy: Buy): Promise<void> {
+    const own = ++attempts.current;
+    busyBy.current = own;
     setConfirming(true);
     onBusy(true);
-    const result: ConfirmResult = await quote.confirm(buy, (late) => settle(buy, late, stepNow.current === 'pay'));
-    onBusy(false);
+    const result: ConfirmResult = await quote.confirm(buy, (late) => record(buy.id, late));
+    record(buy.id, result);
     setConfirming(false);
-    settle(buy, result, true);
+    if (busyBy.current !== own) return;
+    busyBy.current = undefined;
+    onBusy(false);
   }
+  // A dead answer, in time or late, is in the hook's deadQuotes as well (readConfirmation of wallet-buy-quote.hook.ts).
   const dead = held !== undefined && quote.deadQuotes.includes(held.buy.id);
 
   if (quote.catalog === 'loading') {
@@ -205,7 +226,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
         buy={switching ? undefined : held.buy}
         confirming={confirming}
         dead={dead}
-        unknown={unknownQuotes.includes(held.buy.id)}
+        unknown={outcomes.unknown.includes(held.buy.id)}
         showCollectionIban={collectionFor === held.buy.id}
         onShowCollectionIban={(show) => setCollectionFor(show ? held.buy.id : undefined)}
         onSwitchProvider={(provider) => {
@@ -226,7 +247,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     <BuyForm
       quote={quote}
       payable={payable !== undefined}
-      resumable={resumable}
+      resume={resumable ? held.buy : undefined}
       onDone={onDone}
       onContinue={openTransfer}
     />
@@ -296,15 +317,16 @@ function CatalogFailed({ onRetry }: { onRetry: () => void }): JSX.Element {
 function BuyForm({
   quote,
   payable,
-  resumable,
+  resume,
   onContinue,
   onDone,
 }: {
   quote: WalletBuyQuote;
   // The current quote may open the transfer (WalletBuyFlow).
   payable: boolean;
-  // The held transfer has an unknown result: Continue opens it again (WalletBuyFlow).
-  resumable: boolean;
+  // The held quote whose confirmation has an unknown result (WalletBuyFlow): step 1 shows that transfer instead of the
+  // live quote, its inputs held, and Continue opens it again.
+  resume: Buy | undefined;
   onContinue: () => void;
   onDone: () => void;
 }): JSX.Element {
@@ -314,6 +336,8 @@ function BuyForm({
   const { state, asset } = quote;
   // The flow shows the form only once the currencies are there (WalletBuyFlow).
   const currencyName = (quote.currency as Fiat).name;
+  // The currency shown: the held transfer's while it is resumed, else the chosen one.
+  const shownCurrency = resume ? resume.currency.name : currencyName;
   const t = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
 
   const assetOptions: UnitOption[] = quote.assets.map((item) => ({
@@ -329,20 +353,23 @@ function BuyForm({
   }));
   const segmentCurrencies = quote.currencies.length <= SEGMENT_CURRENCIES;
 
-  // The figures the rate area shows: the quote, a limit's quote, or the standard estimate of a refused quote.
-  const figures =
-    state.kind === 'quote' || state.kind === 'amount'
+  // The figures the rate area shows: the held transfer, the quote, a limit's quote, or the standard estimate of a
+  // refused quote.
+  const figures = resume
+    ? resume
+    : state.kind === 'quote' || state.kind === 'amount'
       ? state.buy
       : state.kind === 'kyc' && state.estimate
         ? state.estimate
         : undefined;
-  const received =
-    state.kind === 'quote'
+  const received = resume
+    ? resume.estimatedAmount
+    : state.kind === 'quote'
       ? state.buy.estimatedAmount
       : state.kind === 'kyc' && state.estimate
         ? state.estimate.estimatedAmount
         : undefined;
-  const ready = payable || resumable;
+  const ready = payable || resume !== undefined;
   // A final quote that needs no acknowledgement but may not open the transfer: known as dead, or without complete bank
   // details.
   const blocked =
@@ -376,7 +403,18 @@ function BuyForm({
     disabled: !ready,
   };
 
-  if (state.kind === 'kyc') {
+  if (resume) {
+    // The held transfer with an unknown result: no live quote, error, limit or notice of another offer shows, only this
+    // transfer and the way back to it.
+    side = (
+      <>
+        <TradeNotice testId="wallet-buy-resume">
+          <span>{t('The result of your confirmation is not known yet. Continue to check it on the transfer.')}</span>
+        </TradeNotice>
+        {rate}
+      </>
+    );
+  } else if (state.kind === 'kyc') {
     // No way into the app's verification from the wallet: the notice explains, the button stays off.
     const action = quoteErrorAction(state.error, isComplete);
     // TradingNotAllowed takes the classifier's default (limit or verification), but the app's buy form names it with its
@@ -480,8 +518,9 @@ function BuyForm({
     primary = { label: t('New offer'), onClick: quote.retry };
   }
 
-  const limitLine =
-    state.kind === 'amount'
+  const limitLine = resume
+    ? undefined
+    : state.kind === 'amount'
       ? t(
           state.error === TransactionError.AMOUNT_TOO_LOW
             ? 'Minimum amount: {{amount}} {{currency}}'
@@ -510,15 +549,17 @@ function BuyForm({
                 inputMode="decimal"
                 autoComplete="off"
                 aria-label={t('You spend')}
-                aria-invalid={state.kind === 'invalid' || undefined}
+                aria-invalid={(!resume && state.kind === 'invalid') || undefined}
                 placeholder="0"
-                value={quote.amount}
+                // The held transfer's amount, held while its result is unknown.
+                value={resume ? String(resume.amount) : quote.amount}
+                disabled={resume !== undefined}
                 onChange={(event) => quote.setAmount(event.target.value)}
               />
               <TradeUnit
                 options={currencyOptions}
-                value={currencyName}
-                onChange={segmentCurrencies ? undefined : quote.setCurrency}
+                value={shownCurrency}
+                onChange={segmentCurrencies || resume ? undefined : quote.setCurrency}
                 menuLabel={t('Choose a currency')}
                 changeLabel={(option) => t('{{name}}, change', { name: option.name })}
               />
@@ -532,8 +573,9 @@ function BuyForm({
               <Segment
                 label={t('Pay with')}
                 options={quote.currencies.map((item) => ({ value: item.name, label: item.name, symbol: item.name }))}
-                value={currencyName}
+                value={shownCurrency}
                 onChange={quote.setCurrency}
+                disabled={resume !== undefined}
                 testId="wallet-buy-currency"
               />
             ) : null}
@@ -555,8 +597,8 @@ function BuyForm({
               </output>
               <TradeUnit
                 options={assetOptions}
-                value={asset?.uniqueName ?? ''}
-                onChange={quote.setAsset}
+                value={resume ? resume.asset.uniqueName : (asset?.uniqueName ?? '')}
+                onChange={resume ? undefined : quote.setAsset}
                 menuLabel={t('Choose an asset')}
                 changeLabel={(option) => t('{{name}}, change', { name: option.name })}
               />

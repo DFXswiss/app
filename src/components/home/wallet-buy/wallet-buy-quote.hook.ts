@@ -222,6 +222,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const [ownAssets, setOwnAssets] = useState<Asset[]>();
   const [catalogTimedOut, setCatalogTimedOut] = useState(false);
   const [catalogToken, setCatalogToken] = useState(0);
+  const catalogAttempt = useRef(0);
   const generation = useRef(0);
   const confirming = useRef<number | undefined>(undefined);
 
@@ -256,21 +257,31 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     return () => clearTimeout(timer);
   }, [catalogLoaded, catalogToken]);
 
-  // Try again asks for both lists that are still missing; a refusal of either fails again.
+  // Try again asks for both lists that are still missing; a refusal of either fails again. Each try has its number
+  // (`catalogAttempt`): the lists, the refusal and the deadline of an older try change nothing once a newer one runs
+  // (the deadline is bound to the try by `catalogToken`, see above).
   const retryCatalog = () => {
+    const own = ++catalogAttempt.current;
+    const current = () => own === catalogAttempt.current;
     setCatalogTimedOut(false);
     setCatalogToken((token) => token + 1);
-    const fail = () => setCatalogTimedOut(true);
+    const fail = () => {
+      if (current()) setCatalogTimedOut(true);
+    };
     if (currencyList === undefined) {
       getCurrencies()
-        .then((list) => setOwnCurrencies(list.filter((item) => item.buyable || item.sellable)))
+        .then((list) => {
+          if (current()) setOwnCurrencies(list.filter((item) => item.buyable || item.sellable));
+        })
         .catch(fail);
     }
     if (!assetsLoaded) {
       fetchAssets([blockchain])
-        .then((list) =>
-          setOwnAssets(list.filter((item) => item.blockchain === blockchain && item.buyable && !item.comingSoon)),
-        )
+        .then((list) => {
+          if (current()) {
+            setOwnAssets(list.filter((item) => item.blockchain === blockchain && item.buyable && !item.comingSoon));
+          }
+        })
         .catch(fail);
     }
   };

@@ -255,6 +255,52 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.currencies).toEqual([CHF, EUR]);
   });
 
+  // Each retry has its number: an older one that answers after a newer one started changes nothing, neither by its
+  // refusal nor by its lists; the newer one wins.
+  it('lets the newer retry of the catalog win over an older one that answers later', async () => {
+    mockBuyCurrencies = undefined;
+    mockAssetMap = new Map();
+    mockGetAssets.mockReturnValue([]);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await act(async () => {
+      jest.advanceTimersByTime(CATALOG_TIMEOUT_MS);
+    });
+    expect(result.current.catalog).toBe('failed');
+
+    const olderCurrencies = deferred<unknown[]>();
+    const olderAssets = deferred<unknown[]>();
+    const newerCurrencies = deferred<unknown[]>();
+    const newerAssets = deferred<unknown[]>();
+    mockGetCurrencies.mockReturnValueOnce(olderCurrencies.promise).mockReturnValueOnce(newerCurrencies.promise);
+    mockFetchAssets.mockReturnValueOnce(olderAssets.promise).mockReturnValueOnce(newerAssets.promise);
+    await act(async () => result.current.retryCatalog());
+    await act(async () => result.current.retryCatalog());
+    expect(result.current.catalog).toBe('loading');
+
+    // The older try is refused and then answers its lists: the newer one still loads, and nothing of the older shows.
+    await act(async () => olderCurrencies.reject(new Error('down')));
+    expect(result.current.catalog).toBe('loading');
+    const olderAsset = { ...ETH, uniqueName: 'Bitcoin/OLD', blockchain: 'Bitcoin', buyable: true, comingSoon: false };
+    await act(async () => olderAssets.resolve([olderAsset]));
+    expect(result.current.catalog).toBe('loading');
+    expect(result.current.assets).toEqual([]);
+
+    // The newer try answers: its lists are the catalog.
+    const newerAsset = { ...BTC, blockchain: 'Bitcoin', buyable: true, comingSoon: false };
+    await act(async () => newerCurrencies.resolve([CHF]));
+    await act(async () => newerAssets.resolve([newerAsset]));
+    expect(result.current.catalog).toBe('ready');
+    expect(result.current.currencies).toEqual([CHF]);
+    expect(result.current.assets).toEqual([newerAsset]);
+
+    // No deadline of either try ends the catalog that is there.
+    await act(async () => {
+      jest.advanceTimersByTime(CATALOG_TIMEOUT_MS);
+    });
+    expect(result.current.catalog).toBe('ready');
+    await settle();
+  });
+
   it('loads only the currencies again when only they failed', async () => {
     mockBuyCurrencies = undefined;
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));

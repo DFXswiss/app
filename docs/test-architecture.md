@@ -2509,12 +2509,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   collection account for the automatic Bank Frick request, a GBP quote for a currency no personal IBAN serves, a quote
   without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
   `QUOTE_TIMEOUT_MS` of 30 s the page says DFX could not be reached and offers to try again, which the spec drives with
-  Playwright's clock), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
+  Playwright's clock; the one exception is the estimate below, whose deadline leaves the verification notice without a
+  price), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
   already confirmed, `400` expired, or no answer) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
-  `404`. The payment request of a CHF quote is an SVG of the Swiss QR code of its SPC text, drawn by the fixture with
-  the app's own QR encoder (`qr.js`), that of a EUR quote a GiroCode text. The sizes are measured, and a screenshot at
-  390×844 is taken, for exactly these states: the DFX sign-in of `/wallet/buy` while it waits and when it fails; step 1
-  with an offer (details closed, open, and open in EUR), while the offer loads (details closed and open), below the
+  `404`. The payment request is built from the final fields of the fixture's quote (its IBAN, BIC, remittance info,
+  empty for a personal IBAN without one, and currency), as the DFX API builds it, and only for a valid quote or a
+  provisional approval: for CHF an SVG of the Swiss QR code of its SPC text, drawn by the fixture with the app's own QR
+  encoder (`qr.js`), for every other currency a GiroCode text with that currency in its amount line. The sizes are
+  measured, and a screenshot at 390×844 is taken, for exactly these states: the DFX sign-in of `/wallet/buy` while it
+  waits and when it fails; step 1 without an amount, with an offer (details closed, open, and open in EUR), with the held
+  transfer whose confirmation has an unknown result (its figures, the inputs held, its notice and Continue to transfer), while the offer loads (details closed and open), below the
   minimum (details closed and open), above the maximum, an amount the buy does not take, verification first, trading not
   allowed for a complete account (`TradingNotAllowed`: the app's verification sentence without a button), DFX not
   reachable, the catalogue that does not come, incomplete bank details, the two acknowledgements of the personal IBAN
@@ -2554,8 +2558,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   confirms the same quote id, and the real API answers `409` "Transaction request is already confirmed". This proves
   that the wallet reads a late answer as unknown, offers no second transfer, checks the same quote again and takes the
   API's real 409 as confirmed before, and that the first request did confirm the quote (`WaitingForPayment` on its own
-  route). It does not prove a slow API or a lost network answer as such: the delay is made in the browser, after the
-  API answered. Further planted starting states of
+  route). The first answer, released only after that, changes nothing: the first definite answer of a quote stays. It
+  does not prove a slow API or a lost network answer as such: the delay is made in the browser, after the API answered.
+  How the page treats late answers otherwise (step 1 after Back shows the held transfer with its inputs held until a
+  definite answer comes; a late success leads to the confirmation from there too; a late answer during "Check again"
+  waits for that attempt to end; the busy state stays with the attempt that set it and ends with the page) is checked
+  by `src/__tests__/wallet-buy-flow.test.tsx`, on the late answers `src/__tests__/wallet-buy-quote.hook.test.tsx`
+  proves the hook gives, not here. Further planted starting states of
   `passkey-wallet.spec.ts`: a provisional approval (KYC level 30, no trade approval, the approval set through the API's
   own support endpoint `support/<userDataId>/provisionalApproval`, as `buy.spec.ts` does); a quote confirmed through the
   API before the wallet confirms it (the real 409); a quote made older than the API's waiting days by SQL (the real 400
@@ -2567,8 +2576,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   its collection account (`getOrCreateFrickForUser`, `frickVibanProvider.isAvailable()`, then
   `collectionAccountOrThrow`), which the wallet does not take as Bank Frick and asks to acknowledge; the switch to the
   legacy Yapeal IBAN on step 2 therefore does not run in the stack. A green run proves quotes, fees, QR codes, the Bank
-  Frick request with its acknowledgement, the quote to the planted personal IBAN and the confirmation of the real API
-  for an account in those planted states; it does not prove how an account reaches them, a personal IBAN issued by a
+  Frick request with its acknowledgement, the quote to the planted personal IBAN, the switch of its transfer to the
+  collection account and the confirmation of exactly that quote id by the real API for an account in those planted
+  states; it does not prove how an account reaches them, a personal IBAN issued by a
   provider, the provider switch, or a bank transfer.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the

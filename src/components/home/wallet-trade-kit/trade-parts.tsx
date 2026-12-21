@@ -174,12 +174,15 @@ export function Segment({
   options,
   value,
   onChange,
+  disabled = false,
   testId,
 }: {
   label: string;
   options: SegmentOption[];
   value: string;
   onChange: (value: string) => void;
+  // The choice is held: every option shows, none can be pressed.
+  disabled?: boolean;
   testId?: string;
 }): JSX.Element {
   return (
@@ -190,6 +193,7 @@ export function Segment({
           type="button"
           aria-pressed={option.value === value}
           aria-label={option.name}
+          disabled={disabled}
           onClick={() => onChange(option.value)}
         >
           {option.symbol ? <UnitIcon symbol={option.symbol} /> : null}

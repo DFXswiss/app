@@ -1036,18 +1036,30 @@ Support (Entscheid vom 17.12.2026). Der einzige Weg zurück ist der Pfeil oben l
   transfer** ist erst frei, wenn das Angebot gültig ist. Unter dem Minimum oder über dem Maximum nennt die Seite die
   Grenze. Braucht der Kauf eine Identifizierung, Personendaten, ein höheres Limit oder Ähnliches, erklärt ein Hinweis
   das ohne Knopf, und **Continue to transfer** bleibt gesperrt. Antwortet DFX auf eine Anfrage nach einem Angebot nicht
-  innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**.
+  innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**. Die eine Ausnahme ist die Schätzung,
+  die ein Angebot zeigt, das erst nach einer Identifizierung möglich ist: kommt sie nicht innert dieser Frist, bleibt der
+  Hinweis zur Identifizierung ohne Kurs und Gebühren stehen, ohne **DFX could not be reached**. Ohne Betrag steht in der
+  Kurszeile **Enter an amount**, und **Continue to transfer** bleibt gesperrt.
 - **Schritt 2, die Überweisung:** Betrag, Verwendungszweck, IBAN und BIC und der Empfänger in fünf Zeilen (Name,
   Strasse und Nummer, Postleitzahl, Ort, Land), jede Zeile einzeln kopierbar. Die Zeile **Remittance info** und der
   Hinweis **The remittance info is important.** stehen nur, wenn das Angebot einen Verwendungszweck nennt. Eine
   Überweisung auf eine persönliche IBAN kann ohne Verwendungszweck kommen, weil die IBAN die Zahlung selbst zuordnet;
   dann fehlt diese Zeile, und der Hinweis sagt, dass für diese IBAN kein Verwendungszweck nötig ist (**This IBAN is
   unique to this asset, no remittance info is required.**). Statt
-  der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR) mit dem Betrag. **I have
+  der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR und jede andere Währung) mit dem Betrag, so wie die DFX API
+  ihn zum Angebot liefert. **I have
   transferred** bestätigt den Kauf. Kommt darauf keine Antwort, steht dort **Result unknown** mit **Check again**, bis
-  DFX für dieses Angebot eindeutig antwortet. Bis dahin öffnet **Continue to transfer** nach Zurück wieder genau diese
-  Überweisung mit derselben IBAN, auch wenn inzwischen ein neues Angebot gilt; einen neuen Kauf beginnt erst, wer die
-  Seite mit dem Pfeil oben links verlässt.
+  DFX für dieses Angebot eindeutig antwortet. Bis dahin zeigt Schritt 1 nach Zurück genau diese Überweisung: ihren
+  Betrag, ihre Währung, ihr Asset und ihre Kurszeile, die Eingaben gesperrt, dazu den Hinweis **The result of your
+  confirmation is not known yet. Continue to check it on the transfer.** und als einzigen Knopf **Continue to
+  transfer**, der diese Überweisung mit derselben IBAN wieder öffnet. Ein neues Angebot, sein Fehler oder eine Grenze
+  erscheinen in dieser Zeit nicht; einen neuen Kauf beginnt erst, wer die Seite mit dem Pfeil oben links verlässt.
+  Kommt die Antwort auf eine Bestätigung erst nach der Frist, zählt sie trotzdem: eine Bestätigung führt zu **Purchase
+  confirmed** bzw. **Purchase confirmed before**, auf Schritt 2 wie auf Schritt 1 nach Zurück; ein nicht mehr gültiges
+  Angebot zeigt auf Schritt 2 seinen Hinweis mit **New offer** und gibt auf Schritt 1 den gewöhnlichen Schritt 1 frei.
+  Läuft gerade **Check again**, wartet die Seite dessen Ende ab und zeigt dann die zuerst eingegangene eindeutige
+  Antwort; **To the wallet** erscheint nie, solange eine Bestätigung läuft. Ein Angebot mit eindeutigem Ergebnis öffnet
+  nie wieder eine Überweisung.
 - **Bestätigung:** **Purchase confirmed** (der Auftrag wartet auf den Zahlungseingang) bzw. **Purchase confirmed
   before**.
 

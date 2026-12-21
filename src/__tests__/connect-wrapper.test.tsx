@@ -188,7 +188,7 @@ jest.mock('../components/home/wallet-referral', () => ({
 import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ConnectWrapper, walletReferral, walletTrade } from '../components/home/connect-wrapper';
-import { WalletTrade, walletTradeFrame } from '../components/home/wallet-trade';
+import { WalletTrade, walletTradeFits, walletTradeFrame } from '../components/home/wallet-trade';
 import { setInviteSwitches } from '../util/invite-switches';
 import { WalletType } from '../contexts/wallet.context';
 import { appOrigin } from '../util/app-origin';
@@ -419,7 +419,7 @@ require(path);`,
 
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
     expect(mockPasskeyProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({ trade: walletTrade, tradeFrame: walletTradeFrame }),
+      expect.objectContaining({ trade: walletTrade, tradeFrame: walletTradeFrame, fitsTrade: walletTradeFits }),
     );
     const onDone = jest.fn();
     const onBusy = jest.fn();

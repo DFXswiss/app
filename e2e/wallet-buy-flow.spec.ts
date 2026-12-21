@@ -726,6 +726,38 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     await fitsEverywhere(page, 'result unknown');
   });
 
+  // Back from that transfer: step 1 shows the held transfer, its inputs held, the notice and Continue to transfer as
+  // the only main action (WalletBuyFlow's `resume`), and Continue opens exactly that transfer again.
+  test('step 1 with the held transfer whose result is unknown', async ({ page }) => {
+    await openForm(page, 'confirm-hang');
+    await openTransfer(page);
+    await page.getByTestId('wallet-buy-transferred').click();
+    await expect(page.getByTestId('wallet-buy-unknown')).toBeVisible({ timeout: 40_000 });
+    await page.getByRole('button', { name: 'Back' }).click();
+    const notice = page.getByTestId('wallet-buy-resume');
+    await expect(notice).toHaveText(
+      'The result of your confirmation is not known yet. Continue to check it on the transfer.',
+    );
+    await expect(page.getByRole('textbox', { name: 'You spend' })).toBeDisabled();
+    await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
+    await expect(page.getByTestId('wallet-buy-primary')).toBeEnabled();
+    await shot(page, 'wallet-buy-resume-390.png');
+    await fitsEverywhere(page, 'held transfer with an unknown result');
+    await page.getByTestId('wallet-buy-primary').click();
+    await expect(page.getByTestId('wallet-buy-transferred')).toHaveText('Check again');
+  });
+
+  // No amount: the rate area says to enter one, the main button stays off.
+  test('step 1 without an amount', async ({ page }) => {
+    await openForm(page, 'ok');
+    await quoted(page);
+    await page.getByRole('textbox', { name: 'You spend' }).fill('');
+    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Enter an amount');
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await shot(page, 'wallet-buy-idle-390.png');
+    await fitsEverywhere(page, 'no amount');
+  });
+
   test('step 1 with a quote whose bank details are incomplete', async ({ page }) => {
     await openForm(page, 'incomplete');
     await expect(page.getByTestId('wallet-buy-incomplete')).toBeVisible({ timeout: 30_000 });

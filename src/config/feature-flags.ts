@@ -121,3 +121,10 @@ export const FeatureFlags: FeatureFlagSet = checkedFeatureFlags(
   FEATURE_ENVIRONMENT,
   FEATURE_CONFIG[FEATURE_ENVIRONMENT],
 );
+
+// /wallet/buy is the wallet's own two-step bank purchase: walletBuyFlow counts only with walletTradePages, without
+// which the wallet hands the purchase off to /buy. The one predicate for the fitted page (passkey-desk.tsx), the frame
+// of its sign-in states and its form (wallet-trade.tsx).
+export function walletBuyFlowOn(): boolean {
+  return FeatureFlags.walletTradePages && FeatureFlags.walletBuyFlow;
+}

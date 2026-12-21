@@ -8,7 +8,7 @@ import { isPendingInviteOn } from '../../util/invite-switches';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
 import { WalletReferralSkeleton } from './wallet-referral-skeleton';
-import { WalletTrade, walletTradeFrame, type WalletTradeKind } from './wallet-trade';
+import { WalletTrade, walletTradeFits, walletTradeFrame, type WalletTradeKind } from './wallet-trade';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
@@ -127,6 +127,7 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
           invite={invite}
           trade={walletTrade}
           tradeFrame={walletTradeFrame}
+          fitsTrade={walletTradeFits}
           referral={walletReferral}
         />
       );

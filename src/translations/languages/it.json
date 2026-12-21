@@ -1698,6 +1698,7 @@
     "Result unknown": "Esito sconosciuto",
     "DFX did not answer in time, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.": "DFX non ha risposto in tempo, quindi l'acquisto potrebbe essere confermato oppure no. Non trasferire il denaro due volte. Verifica di nuovo per chiedere a DFX di questa stessa offerta.",
     "Check again": "Verifica di nuovo",
+    "The result of your confirmation is not known yet. Continue to check it on the transfer.": "L'esito della tua conferma non è ancora noto. Continua per verificarlo sul bonifico.",
     "Postal code": "CAP"
   },
   "screens/sell": {

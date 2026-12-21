@@ -214,6 +214,11 @@ export interface WalletTradeFrame {
 }
 export type WalletTradeFrameSlot = (page: TradePage | 'referral', frame: WalletTradeFrame) => JSX.Element | undefined;
 
+// Whether a wallet page is the wallet's own bank purchase that fills the screen and never scrolls (passkey-fit-main),
+// handed in from outside the wallet folder with the frame (`fitsTrade`, walletTradeFits of wallet-trade.tsx), so the
+// page and the frame of its sign-in states follow one predicate. Without it no page is fitted.
+export type WalletTradeFitSlot = (page: string) => boolean;
+
 // /wallet/referral (switch walletReferral): the DFX referral link and invitations of the account page, framed like the
 // trade forms and handed in from outside the wallet folder (`referral`), because they are data of the DFX account on
 // the DFX API. It shows once the DFX session is the wallet's own, like a trade page, so it never shows another account.
@@ -377,6 +382,8 @@ export interface PasskeyDeskProps {
   trade?: WalletTradeSlot;
   // The frame of the sign-in states of /wallet/buy and /wallet/sell (connect-wrapper.tsx). Without it they show as they are.
   tradeFrame?: WalletTradeFrameSlot;
+  // Which page is the fitted bank purchase (connect-wrapper.tsx). Without it no page is fitted.
+  fitsTrade?: WalletTradeFitSlot;
   // The referral link and invitations of /wallet/referral (connect-wrapper.tsx). Without it that page stays empty.
   referral?: WalletReferralSlot;
   onCancel: () => void;
@@ -483,6 +490,7 @@ export default function PasskeyDesk({
   send: handbookSend,
   trade,
   tradeFrame,
+  fitsTrade,
   referral,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
@@ -2172,8 +2180,9 @@ export default function PasskeyDesk({
     const sendBusy = isTradePage(current)
       ? submissionPending || tradeBusy
       : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
-    // The wallet's own bank purchase (switches walletTradePages and walletBuyFlow) fills the screen and never scrolls.
-    const tradeFit = current === 'buy' && FeatureFlags.walletTradePages && FeatureFlags.walletBuyFlow;
+    // The wallet's own bank purchase fills the screen and never scrolls: whether a page is that one is the predicate of
+    // the trade slot (fitsTrade, see WalletTradeFitSlot), the same the frame of its sign-in states follows.
+    const tradeFit = fitsTrade?.(current) === true;
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
     const pageFont = current === 'referral' ? ' passkey-page-top [font-family:var(--passkey-font)]' : '';

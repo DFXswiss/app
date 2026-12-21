@@ -30,7 +30,7 @@ jest.mock('../components/home/wallet-buy/wallet-buy-flow', () => ({
 }));
 
 import { fireEvent, render, screen } from '@testing-library/react';
-import { WalletTrade, walletTradeFrame } from '../components/home/wallet-trade';
+import { WalletTrade, walletTradeFits, walletTradeFrame } from '../components/home/wallet-trade';
 import { FeatureFlags } from '../config/feature-flags';
 
 // The frame of the sign-in states of /wallet/buy (WalletTradeFrameSlot of passkey-desk.tsx): the FitScreen of the
@@ -86,6 +86,41 @@ describe('walletTradeFrame', () => {
   ] as const)('frames nothing for %s with walletBuyFlow %p', (page, on) => {
     FeatureFlags.walletBuyFlow = on;
     expect(walletTradeFrame(page, { content: <p>x</p> })).toBeUndefined();
+  });
+});
+
+// One predicate for the fitted bank purchase: the desk's page (handed in as fitsTrade) and the frame of its sign-in
+// states. walletBuyFlow counts only with walletTradePages.
+describe('walletTradeFits', () => {
+  const flow = FeatureFlags.walletBuyFlow;
+  const pages = FeatureFlags.walletTradePages;
+
+  afterEach(() => {
+    FeatureFlags.walletBuyFlow = flow;
+    FeatureFlags.walletTradePages = pages;
+  });
+
+  it.each([
+    [true, true, true],
+    [false, true, false],
+    [true, false, false],
+    [false, false, false],
+  ])('fits /wallet/buy with walletTradePages %p and walletBuyFlow %p: %p', (tradePages, buyFlow, fits) => {
+    FeatureFlags.walletTradePages = tradePages;
+    FeatureFlags.walletBuyFlow = buyFlow;
+    expect(walletTradeFits('buy')).toBe(fits);
+    expect(walletTradeFits('sell')).toBe(false);
+    expect(walletTradeFits('home')).toBe(false);
+    // The frame of the sign-in states follows the same predicate.
+    expect(walletTradeFrame('buy', { content: <p>x</p> }) !== undefined).toBe(fits);
+  });
+
+  it('shows the app buy form with walletTradePages off and walletBuyFlow on', async () => {
+    FeatureFlags.walletTradePages = false;
+    FeatureFlags.walletBuyFlow = true;
+    render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(await screen.findByTestId('buy-screen')).toBeInTheDocument();
+    expect(mockFlowProps).not.toHaveBeenCalled();
   });
 });
 

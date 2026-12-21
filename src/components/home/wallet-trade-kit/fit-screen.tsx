@@ -22,6 +22,26 @@ export function visibleBottom(): number {
   return window.innerHeight;
 }
 
+// The frame of the fitted page around the screen (main.passkey-fit-main of the wallet's bank purchase,
+// wallet-transfer.css) ends at the visible bottom while the on-screen keyboard shrinks the visual viewport, so the
+// pinned primary action stays in sight above the keyboard; without it the frame's CSS height counts again (as
+// bindSendStageFrame of passkey-transfer.tsx does for the send stage). A screen outside that frame changes nothing.
+export function fitFrameToViewport(root: HTMLElement): void {
+  const frame = root.closest<HTMLElement>('main.passkey-fit-main');
+  if (!frame) return;
+  const bottom = visibleBottom();
+  if (bottom >= window.innerHeight) {
+    frame.style.removeProperty('height');
+    return;
+  }
+  frame.style.height = `${Math.max(0, bottom - frame.getBoundingClientRect().top)}px`;
+}
+
+// The frame's CSS height again, when the screen leaves.
+export function releaseFrame(root: HTMLElement): void {
+  root.closest<HTMLElement>('main.passkey-fit-main')?.style.removeProperty('height');
+}
+
 // By how many pixels the screen overflows: the page itself, and every shown element of the screen that reaches below
 // or right of it or of the visible area. 0 or less fits.
 export function overflowOf(root: HTMLElement): number {
@@ -85,8 +105,10 @@ export function boxKey(element: Element): string {
   return `${Math.round(box.width * 100)}x${Math.round(box.height * 100)}`;
 }
 
-// Fits the screen and notes the size the fit left the screen and every watched part at.
+// Fits the frame to the visible area and the screen to the frame, and notes the size the fit left the screen and every
+// watched part at.
 export function fitAndRecord(root: HTMLElement, fitted: WeakMap<Element, string>): void {
+  fitFrameToViewport(root);
   fitScreen(root);
   fitted.set(root, boxKey(root));
   root.querySelectorAll(FIT_WATCHED).forEach((part) => fitted.set(part, boxKey(part)));
@@ -190,6 +212,7 @@ export function FitScreen({ main, side, actions, qr = false, top = false, testId
     return () => {
       disposed = true;
       window.cancelAnimationFrame(frame);
+      releaseFrame(element);
       observer?.disconnect();
       content.disconnect();
       window.removeEventListener('resize', refit);

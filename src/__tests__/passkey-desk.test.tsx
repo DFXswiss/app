@@ -3169,16 +3169,27 @@ describe('PasskeyDesk', () => {
       FeatureFlags.walletBuyFlow = original;
     });
 
-    it('fits the bank purchase to the screen when it is on, and only the bank purchase', async () => {
-      FeatureFlags.walletBuyFlow = true;
+    // Which page is fitted is the predicate the slot hands in (fitsTrade, walletTradeFits of wallet-trade.tsx, which
+    // checks walletTradePages and walletBuyFlow); the desk asks it for the page it shows.
+    it('fits the page the trade slot names, and only that one', async () => {
+      const fitsTrade = jest.fn((page: string) => page === 'buy');
       open();
-      await renderDesk({}, '/wallet/buy');
+      await renderDesk({ fitsTrade }, '/wallet/buy');
+      expect(fitsTrade).toHaveBeenLastCalledWith('buy');
       expect(page('Buy').closest('main')).toHaveClass('passkey-fit-main');
       expect(page('Buy').closest('main')).not.toHaveClass('pb-10');
       // Back of the buy page is the round button with its ring.
       expect(page('Buy').querySelector('button[data-ring]')).toHaveClass('rounded-full', 'h-10', 'w-10');
       await browse('/wallet/sell');
+      expect(fitsTrade).toHaveBeenLastCalledWith('sell');
       expect(page('Sell').closest('main')).not.toHaveClass('passkey-fit-main');
+    });
+
+    it('fits no page without the predicate of the slot', async () => {
+      FeatureFlags.walletBuyFlow = true;
+      open();
+      await renderDesk({ fitsTrade: undefined }, '/wallet/buy');
+      expect(page('Buy').closest('main')).not.toHaveClass('passkey-fit-main');
     });
 
     // The DFX sign-in states of a trade page (waiting, failed with Try again, locked) go through the frame slot
@@ -3245,10 +3256,9 @@ describe('PasskeyDesk', () => {
       );
     });
 
-    it('frames the bank purchase as before when it is off', async () => {
-      FeatureFlags.walletBuyFlow = false;
+    it('frames the bank purchase as before when the predicate names no page', async () => {
       open();
-      await renderDesk({}, '/wallet/buy');
+      await renderDesk({ fitsTrade: () => false }, '/wallet/buy');
       expect(page('Buy').closest('main')).not.toHaveClass('passkey-fit-main');
       expect(page('Buy').closest('main')).toHaveClass('pb-10');
       expect(page('Buy').querySelector('button[data-ring]')).toBeNull();

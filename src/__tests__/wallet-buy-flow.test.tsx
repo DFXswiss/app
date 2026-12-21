@@ -1055,39 +1055,102 @@ describe('WalletBuyFlow', () => {
       void late;
     });
 
-    // While A's result is unknown, Continue reopens A, so B can show only once A is no longer unknown. A late 200 of A
-    // that comes while A's transfer is not shown (step 1 after Back, B payable meanwhile) settles A without leaving the
-    // page: A is no longer unknown, and Continue now opens B, whose confirmation is B's own.
-    it('settles a transfer that is not shown without leaving the page, so Continue opens the next quote', async () => {
+    // Befund A: the late 200 comes while step 1 shows the held transfer after Back, and the held quote is still the
+    // live one. It leads to the confirmation of that quote; the quote is never payable again, so no second "I have
+    // transferred" can end without a word.
+    it('leads to the confirmation from step 1 after Back, and the quote never opens a transfer again', async () => {
+      const { confirm, late } = lateConfirm();
+      show(quote({ confirm }));
+      fireEvent.click(primary());
+      await transferred();
+      act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
+      expect(screen.getByTestId('wallet-buy-resume')).toBeInTheDocument();
+
+      act(() => late('confirmed'));
+      expect(screen.getByText('Purchase confirmed', { exact: true })).toBeInTheDocument();
+      expect(screen.queryByTestId('wallet-buy-form')).not.toBeInTheDocument();
+      expect(confirm).toHaveBeenCalledTimes(1);
+    });
+
+    // A definite result keeps a quote from ever being payable again: a dead quote whose id the live quote names once
+    // more offers no transfer.
+    it('never offers a transfer of a quote with a definite result', async () => {
       const { confirm, late } = lateConfirm();
       const value = quote({ confirm });
       const { update } = show(value);
       fireEvent.click(primary());
       await transferred();
-      expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
       act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
-      update(quote({ ...value, state: { kind: 'quote', buy: buy({ id: 4712 }), final: true, key: 'b' } }));
-      expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
-
-      act(() => late('confirmed'));
-      expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
-      expect(screen.queryByText('Purchase confirmed')).not.toBeInTheDocument();
-
+      // The late answer: dead. Step 1 is the normal step 1 again (the hook names the quote dead as well).
+      act(() => late('dead'));
+      expect(screen.queryByTestId('wallet-buy-resume')).not.toBeInTheDocument();
+      // The same id again, not named dead by the hook: the page itself keeps its definite result, and offers no transfer.
+      update(quote({ ...value, deadQuotes: [] }));
+      expect(primary()).not.toHaveTextContent('Continue to transfer');
       fireEvent.click(primary());
-      expect(screen.queryByTestId('wallet-buy-unknown')).not.toBeInTheDocument();
-      expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('I have transferred');
-      confirm.mockImplementationOnce(() => Promise.resolve('confirmed'));
-      await transferred();
-      expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ id: 4712 }), expect.any(Function));
-      expect(screen.getByText('Purchase confirmed')).toBeInTheDocument();
+      expect(screen.queryByTestId('wallet-buy-transfer')).not.toBeInTheDocument();
     });
 
-    // Attempt 1 runs into its deadline, Check again starts attempt 2, the late answer of attempt 1 comes while attempt 2
-    // runs and settles the quote, then attempt 2 answers (409 confirmed before), then attempt 2's own late answer would
-    // come: the quote is settled once, by the first definite answer, and stays so.
-    it('settles a quote once: the late answer of attempt 1 during Check again, then the answers of attempt 2', async () => {
+    // Befund B: while the held transfer is unknown, step 1 shows that transfer, whatever the live quote says: another
+    // amount, a fault, a dead or an incomplete offer, a limit. Continue opens exactly the held transfer.
+    it.each([
+      ['another amount', { state: { kind: 'quote', buy: buy({ id: 4712, amount: 250 }), final: true, key: 'b' } }],
+      ['a fault', { state: { kind: 'error', message: 'down', providerUnavailable: false, unreachable: true } }],
+      ['a dead offer', { state: { kind: 'quote', buy: buy({ id: 4713 }), final: true, key: 'c' }, deadQuotes: [4713] }],
+      ['an incomplete offer', { state: { kind: 'quote', buy: buy({ id: 4714, iban: '' }), final: true, key: 'd' } }],
+      ['a limit', { state: { kind: 'amount', buy: buy({ id: 4715 }), error: 'AmountTooLow' } }],
+    ])('shows the held transfer on step 1 while its result is unknown, also with %s live', async (_, live) => {
+      const value = quote({ confirm: jest.fn().mockResolvedValue('unknown'), currencies: [CHF, EUR] });
+      const { update } = show(value);
+      fireEvent.click(primary());
+      await transferred();
+      act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
+      update(quote({ ...value, amount: '250', currency: EUR, ...live }));
+
+      const form = screen.getByTestId('wallet-buy-form');
+      expect(screen.getByTestId('wallet-buy-resume')).toHaveTextContent(
+        'The result of your confirmation is not known yet. Continue to check it on the transfer.',
+      );
+      // The held transfer's amount, currency, asset and rate, the inputs held.
+      const amount = screen.getByRole('textbox', { name: 'You spend' });
+      expect(amount).toHaveValue('100');
+      expect(amount).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'CHF' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'EUR' })).toBeDisabled();
+      expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0.00114047');
+      expect(form).toContainElement(screen.getByTestId('wallet-buy-rate'));
+      expect(screen.getByTestId('wallet-buy-rate')).not.toHaveTextContent('Loading offer');
+      // Nothing of the live quote: no fault, no dead or incomplete offer, no limit, no Try again or New offer.
+      for (const id of ['wallet-buy-error', 'wallet-buy-dead', 'wallet-buy-incomplete', 'wallet-buy-limit']) {
+        expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+      }
+      expect(primary()).toHaveTextContent('Continue to transfer');
+      expect(primary()).toBeEnabled();
+
+      fireEvent.click(primary());
+      expect(screen.getByTestId('wallet-buy-amount')).toHaveTextContent('100.00');
+      expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
+      await transferred();
+      expect(value.confirm).toHaveBeenLastCalledWith(expect.objectContaining({ id: 4711 }), expect.any(Function));
+    });
+
+    it('holds the asset of the held transfer on step 1 while its result is unknown', async () => {
+      const value = quote({ confirm: jest.fn().mockResolvedValue('unknown'), assets: [BTC, ETH] });
+      const { update } = show(value);
+      fireEvent.click(primary());
+      await transferred();
+      act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
+      update(quote({ ...value, asset: ETH }));
+      // The asset shows as text, not as a choice.
+      expect(screen.queryByRole('button', { name: /change/ })).not.toBeInTheDocument();
+      expect(screen.getAllByTestId('wallet-trade-unit')[1]).toHaveAccessibleName('Bitcoin');
+    });
+
+    // Attempt 1 runs into its deadline, Check again starts attempt 2, and the late 200 of attempt 1 comes while attempt
+    // 2 runs: no navigation and no "To the wallet" while attempt 2 runs; attempt 2 then answers in time (409 confirmed
+    // before), and the page shows the result recorded first.
+    it('shows the late answer of attempt 1 only after attempt 2 has ended', async () => {
       let firstLate!: (result: string) => void;
-      let secondLate!: (result: string) => void;
       let finishSecond!: (result: string) => void;
       const confirm = jest
         .fn()
@@ -1095,26 +1158,86 @@ describe('WalletBuyFlow', () => {
           firstLate = onLate;
           return Promise.resolve('unknown');
         })
-        .mockImplementationOnce((_buy: unknown, onLate: (result: string) => void) => {
-          secondLate = onLate;
-          return new Promise<string>((resolve) => (finishSecond = resolve));
-        });
+        .mockImplementationOnce(() => new Promise<string>((resolve) => (finishSecond = resolve)));
       const { onBusy } = show(quote({ confirm }));
       fireEvent.click(primary());
       await transferred();
-      expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
       fireEvent.click(screen.getByTestId('wallet-buy-transferred'));
       expect(onBusy).toHaveBeenLastCalledWith(true);
 
       act(() => firstLate('confirmed'));
-      expect(screen.getByText('Purchase confirmed', { exact: true })).toBeInTheDocument();
+      expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+      expect(screen.queryByTestId('wallet-buy-to-wallet')).not.toBeInTheDocument();
+      expect(onBusy).toHaveBeenLastCalledWith(true);
+
       await act(async () => finishSecond('earlier'));
       expect(onBusy).toHaveBeenLastCalledWith(false);
       expect(screen.getByText('Purchase confirmed', { exact: true })).toBeInTheDocument();
       expect(screen.queryByText('Purchase confirmed before')).not.toBeInTheDocument();
-      act(() => secondLate('dead'));
+      expect(screen.getByTestId('wallet-buy-to-wallet')).toBeInTheDocument();
+    });
+
+    // Both attempts run into their deadline; the late 200 of attempt 1 comes, then the late 400 of attempt 2: the quote
+    // is settled once, by the first definite answer.
+    it('settles a quote once when both attempts answer late', async () => {
+      const lates: ((result: string) => void)[] = [];
+      const confirm = jest.fn((_buy: unknown, onLate: (result: string) => void) => {
+        lates.push(onLate);
+        return Promise.resolve('unknown');
+      });
+      show(quote({ confirm }));
+      fireEvent.click(primary());
+      await transferred();
+      await transferred();
+      expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+      act(() => lates[0]('confirmed'));
+      expect(screen.getByText('Purchase confirmed', { exact: true })).toBeInTheDocument();
+      act(() => lates[1]('dead'));
       expect(screen.getByText('Purchase confirmed', { exact: true })).toBeInTheDocument();
       expect(screen.queryByTestId('wallet-buy-dead')).not.toBeInTheDocument();
+    });
+
+    // A late dead answer while the transfer shows: the transfer's dead notice and New offer.
+    it('shows the dead notice of the transfer for a late dead answer on step 2', async () => {
+      const { confirm, late } = lateConfirm();
+      const value = quote({ confirm });
+      const { update } = show(value);
+      fireEvent.click(primary());
+      await transferred();
+      act(() => late('dead'));
+      update(quote({ ...value, deadQuotes: [4711] }));
+      expect(screen.getByTestId('wallet-buy-dead')).toBeInTheDocument();
+      expect(screen.getByTestId('wallet-buy-new-offer')).toBeInTheDocument();
+      expect(screen.queryByTestId('wallet-buy-unknown')).not.toBeInTheDocument();
+    });
+
+    // The page is left while an attempt runs: the page releases the busy state once, and the attempt that ends later
+    // releases nothing, nor does any later answer.
+    it('releases the busy state once when the page leaves during an attempt, and the attempt no more', async () => {
+      let finish!: (result: string) => void;
+      let late!: (result: string) => void;
+      const confirm = jest.fn((_buy: unknown, onLate: (result: string) => void) => {
+        late = onLate;
+        return new Promise<string>((resolve) => (finish = resolve));
+      });
+      const { onBusy, unmount } = show(quote({ confirm }));
+      fireEvent.click(primary());
+      fireEvent.click(screen.getByTestId('wallet-buy-transferred'));
+      expect(onBusy.mock.calls).toEqual([[true]]);
+      unmount();
+      expect(onBusy.mock.calls).toEqual([[true], [false]]);
+      await act(async () => finish('unknown'));
+      act(() => late('confirmed'));
+      expect(onBusy.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it('releases nothing when the page leaves without an attempt that holds it', async () => {
+      const { onBusy, unmount } = show(quote());
+      fireEvent.click(primary());
+      await transferred();
+      expect(onBusy.mock.calls).toEqual([[true], [false]]);
+      unmount();
+      expect(onBusy.mock.calls).toEqual([[true], [false]]);
     });
 
     // The page is left (unmount) while the result is unknown; the late answer then comes: nothing happens, no busy state

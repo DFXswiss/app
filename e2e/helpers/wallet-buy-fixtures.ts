@@ -85,11 +85,35 @@ export function swissQrSvg(payload: string): string {
   ].join('');
 }
 
-// The payment text of a quote: the Swiss QR bill's SPC text for CHF, the GiroCode (EPC) for EUR.
-function paymentText(amount: number, currency: 'CHF' | 'EUR', iban: string, remittance: string): string {
-  const value = amount.toFixed(2);
-  if (currency === 'EUR') {
-    return ['BCD', '002', '1', 'SCT', 'XXXXLI22', 'DFX AG', iban, `EUR${value}`, '', '', remittance].join('\n');
+// The payment text of a quote, from its final fields as the DFX API builds it (generateQRCode of
+// src/subdomains/core/buy-crypto/routes/buy/buy.service.ts in DFXswiss/backend): the Swiss QR bill's SPC text for
+// CHF, and for every other currency the GiroCode text of PdfUtil.generateGiroCode with that currency in its amount
+// line. The remittance line is the quote's own, empty where the quote names none (a personal IBAN).
+function paymentText(quote: {
+  amount: number;
+  currency: { name: string };
+  iban: string;
+  bic?: string;
+  name?: string;
+  remittanceInfo?: string;
+}): string {
+  const value = quote.amount.toFixed(2);
+  const remittance = quote.remittanceInfo ?? '';
+  const iban = quote.iban;
+  if (quote.currency.name !== 'CHF') {
+    return [
+      'BCD',
+      '002',
+      '1',
+      'SCT',
+      quote.bic ?? '',
+      quote.name ?? '',
+      iban,
+      `${quote.currency.name}${value}`,
+      '',
+      '',
+      remittance,
+    ].join('\n');
   }
   return [
     'SPC',
@@ -172,11 +196,8 @@ export function buyQuote(amount: number, currency: QuoteCurrency, overrides: Rec
   const fiat = currency === 'CHF' ? CHF : currency === 'EUR' ? EUR : GBP;
   const exchangeRate = currency === 'CHF' ? 86420.5 : currency === 'EUR' ? 92150 : 78300;
   const estimatedAmount = Math.max(amount - FEES.total, 0) / exchangeRate;
-  const iban =
-    (overrides.iban as string | undefined) ?? (currency === 'CHF' ? 'CH0000000000000000000' : 'LI0000000000000000000');
-  // GBP is paid as a SEPA-like transfer text in the picture; only CHF carries the Swiss QR bill.
-  const text = paymentText(amount, currency === 'CHF' ? 'CHF' : 'EUR', iban, '8A6F-2C1D-94B7');
-  return {
+  const iban = currency === 'CHF' ? 'CH0000000000000000000' : 'LI0000000000000000000';
+  const quote = {
     id: 4711,
     uid: 'Q0000000000000000',
     timestamp: '2026-12-16T09:00:00.000Z',
@@ -205,11 +226,16 @@ export function buyQuote(amount: number, currency: QuoteCurrency, overrides: Rec
     exactPrice: true,
     estimatedAmount: Number(estimatedAmount.toFixed(8)),
     asset: BTC_REGTEST,
-    // CHF: the Swiss QR bill's code as an SVG; EUR: the GiroCode text the app draws itself.
-    paymentRequest: currency === 'CHF' ? swissQrSvg(text) : text,
     isValid: true,
     ...overrides,
   };
+  // The payment request from the final fields of the quote (its IBAN, BIC, remittance info and currency after the
+  // overrides), and only where the DFX API sends one: for a valid quote or a provisional approval (buy.service.ts:563).
+  // CHF: the Swiss QR bill's code as an SVG; every other currency: the GiroCode text the app draws itself.
+  const text = paymentText(quote as Parameters<typeof paymentText>[0]);
+  const requested = quote.isValid !== false || overrides.provisionalApproval === true;
+  const paymentRequest = !requested ? undefined : quote.currency.name === 'CHF' ? swissQrSvg(text) : text;
+  return 'paymentRequest' in overrides ? quote : { ...quote, paymentRequest };
 }
 
 /**

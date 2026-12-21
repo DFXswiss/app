@@ -1698,6 +1698,7 @@
     "Result unknown": "Résultat inconnu",
     "DFX did not answer in time, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.": "DFX n'a pas répondu à temps : l'achat est peut-être confirmé, peut-être pas. Ne virez pas l'argent deux fois. Vérifiez à nouveau pour interroger DFX sur cette même offre.",
     "Check again": "Vérifier à nouveau",
+    "The result of your confirmation is not known yet. Continue to check it on the transfer.": "Le résultat de votre confirmation n'est pas encore connu. Continuez pour le vérifier sur le virement.",
     "Postal code": "Code postal"
   },
   "screens/sell": {

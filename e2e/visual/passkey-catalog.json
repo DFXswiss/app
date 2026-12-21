@@ -3160,6 +3160,18 @@
       "description": "The wallet buy when the currencies or assets of the DFX API did not come: the notice and Try again"
     },
     {
+      "id": "wallet-buy-idle-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-idle-390",
+      "description": "Step 1 without an amount: Enter an amount in the rate area, Continue to transfer off"
+    },
+    {
+      "id": "wallet-buy-resume-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-resume-390",
+      "description": "Step 1 after Back from a transfer whose confirmation has an unknown result: that transfer's amount, currency and rate with the inputs held, the notice and Continue to transfer"
+    },
+    {
       "id": "wallet-buy-form-eur-fees-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-eur-fees-390",

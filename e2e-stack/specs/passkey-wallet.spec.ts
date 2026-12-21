@@ -2747,7 +2747,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   // wallet asks to acknowledge; the quote asked without a provider selector then names the planted Bank Frick IBAN with
   // isPersonalIban true, its transfer switches to the collection account, and exactly that quote is confirmed
   // (walletProviderSwitchCase).
-  test("the wallet buy with the Bank Frick default: the stack's collection-account answer is acknowledged, then the quote without a provider selector is confirmed to the planted personal IBAN", async ({
+  test("the wallet buy with the Bank Frick default: the stack's collection-account answer is acknowledged, the quote without a provider selector names the planted personal IBAN, its transfer switches to the collection account, and that quote id is confirmed", async ({
     page,
   }) => {
     test.setTimeout(420_000);
