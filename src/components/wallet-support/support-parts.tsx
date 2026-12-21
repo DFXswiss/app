@@ -98,8 +98,10 @@ export const SUPPORT_ROW_TEXT = 'min-w-0 flex-1 text-base font-medium leading-[1
 export const SUPPORT_ROW_SUB = 'block text-sm font-normal leading-[1.43] text-dfxBlue-400';
 export const SUPPORT_SECTION = 'mb-[10px] mt-7 text-[20px] font-bold leading-[1.3]';
 export const SUPPORT_LABEL = 'mb-2 mt-5 block text-sm font-semibold leading-[1.43] text-dfxBlue-800 first:mt-0';
+// The red border of a refused field must win over the wallet shell's rule that gives every border-dfxGray-500 the
+// wallet's line colour (wallet-design.css, same specificity, later in the cascade).
 export const SUPPORT_INPUT =
-  'block w-full rounded-[12px] border border-dfxGray-500 bg-white px-[14px] py-3 text-base leading-[1.5] text-dfxBlue-800 placeholder:text-dfxGray-800 placeholder:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-dfxBlue-800 aria-[invalid=true]:border-dfxRedBlue-400 disabled:bg-dfxGray-300';
+  'block w-full rounded-[12px] border border-dfxGray-500 bg-white px-[14px] py-3 text-base leading-[1.5] text-dfxBlue-800 placeholder:text-dfxGray-800 placeholder:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-dfxBlue-800 aria-[invalid=true]:!border-dfxRedBlue-400 disabled:bg-dfxGray-300';
 export const SUPPORT_HELP = 'mt-2 text-sm leading-[1.43] text-dfxGray-800';
 export const SUPPORT_ERROR = 'mt-2 text-sm font-semibold leading-[1.43] text-dfxRedBlue-400';
 export const SUPPORT_NOTICE = 'rounded-[16px] bg-dfxBlue-100 px-4 py-3 text-sm leading-[1.43]';
