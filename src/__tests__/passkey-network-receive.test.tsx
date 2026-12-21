@@ -928,6 +928,22 @@ describe('PasskeyMainnetOnly', () => {
     expect(read).not.toHaveBeenCalled();
   });
 
+  it('opens a Mainnet transaction where Mainnet offers only the EVM address (family and network on)', async () => {
+    FeatureFlags.walletExpertMode = false;
+    mockGetConfig.mockResolvedValue({ families: { evm: true }, networks: { Ethereum: true } });
+    const leave = renderPage(jest.fn());
+    expect(await screen.findByText('A transaction of Mainnet')).toBeInTheDocument();
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  it('leaves where the EVM family is on but wallet-api does not offer the network Ethereum', async () => {
+    FeatureFlags.walletExpertMode = false;
+    mockGetConfig.mockResolvedValue({ families: { evm: true }, networks: {} });
+    const leave = renderPage(jest.fn());
+    await act(async () => undefined);
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
   it('opens Mainnet history despite stored Testnet when only Mainnet is offered', async () => {
     modeLoading('token-1');
     modeLoaded('token-1', { expertMode: true, networkMode: 'testnet' });
