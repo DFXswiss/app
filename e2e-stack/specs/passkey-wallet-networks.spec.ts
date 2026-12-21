@@ -475,7 +475,8 @@ if (profile === 'lightning' || profile === 'spark') {
                 a.requests
                   .slice(since)
                   .some(
-                    (entry) => entry.method === 'GET' && entry.path === '/v1/wallet/spark/send' && entry.status === 200,
+                    (entry) =>
+                      entry.method === 'GET' && entry.path === '/v1/wallet/spark/sends' && entry.status === 200,
                   ),
               { timeout: 120_000 },
             )
