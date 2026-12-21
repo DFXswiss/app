@@ -94,13 +94,6 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
   const [collectionFor, setCollectionFor] = useState<number>();
   // The quotes whose result is definite (confirmed, confirmed before, dead): a later answer never overwrites it.
   const settled = useRef(new Set<number>());
-  const mounted = useRef(true);
-  useEffect(
-    () => () => {
-      mounted.current = false;
-    },
-    [],
-  );
   const pageStep = useSendPageStep();
 
   // The title bar names the step; Back of the transfer returns to the amount (held while a confirmation runs), Back of
@@ -156,46 +149,41 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     setStep('pay');
   }
 
-  // A definite result of a quote: it ends the unknown result of that quote, and only a result for the transfer shown
-  // leads to the confirmation. Never twice for the same quote.
-  function settle(buy: Buy, result: ConfirmResult): void {
+  // The result of a confirmation of a quote, in time or late. A quote is settled at most once (`settled`): the first
+  // definite result (confirmed, confirmed before, dead) ends its unknown result, and every later answer for it changes
+  // nothing. An unknown result marks the quote unknown. Only a result while the transfer is shown (`shown`) leads to
+  // the confirmation; a late one on step 1 after Back settles the quote and leaves the page where it is.
+  function settle(buy: Buy, result: ConfirmResult, shown: boolean): void {
     if (settled.current.has(buy.id)) return;
+    if (result === 'unknown') {
+      setUnknownQuotes((list) => [...list.filter((id) => id !== buy.id), buy.id]);
+      return;
+    }
     if (result !== 'confirmed' && result !== 'earlier' && result !== 'dead') return;
     settled.current.add(buy.id);
     setUnknownQuotes((list) => list.filter((id) => id !== buy.id));
-    if (result === 'dead') return;
+    if (result === 'dead' || !shown) return;
     setDone({ buy, result });
     setStep('done');
   }
 
+  // The step at the time a late answer comes. A late answer belongs to a quote whose result is unknown and not settled,
+  // and while it is, step 2 can show only that quote's transfer (Continue reopens it, the provider switch is held), so a
+  // late answer on step 2 is always the shown transfer's own. Another quote's transfer shows only after this one is
+  // settled, and then `settled` stops its late answer.
+  const stepNow = useRef(step);
+  stepNow.current = step;
+
   // One confirmation at a time, for exactly the held quote; while it runs, Back of the page and the provider switch are
   // held, so the held quote cannot change under it. The answer of a confirmation that came after its deadline settles
-  // its own quote only (settle), never another transfer and never the busy state of another confirmation.
+  // its own quote only, never another transfer, and never touches the busy state.
   async function onTransferred(buy: Buy): Promise<void> {
     setConfirming(true);
     onBusy(true);
-    const result: ConfirmResult = await quote.confirm(buy, (late) => {
-      if (!mounted.current) return;
-      settleLate(buy, late);
-    });
+    const result: ConfirmResult = await quote.confirm(buy, (late) => settle(buy, late, stepNow.current === 'pay'));
     onBusy(false);
     setConfirming(false);
-    if (settled.current.has(buy.id)) return;
-    if (result === 'unknown') setUnknownQuotes((list) => [...list.filter((id) => id !== buy.id), buy.id]);
-    settle(buy, result);
-  }
-
-  // A late answer settles its quote; it leads to the confirmation only while that quote's transfer is the one shown.
-  const shown = useRef<{ step: Step; id?: number }>({ step });
-  shown.current = { step, id: held?.buy.id };
-  function settleLate(buy: Buy, late: 'confirmed' | 'earlier' | 'dead'): void {
-    if (late === 'dead') return settle(buy, late);
-    if (shown.current.step === 'pay' && shown.current.id === buy.id) return settle(buy, late);
-    // Not shown (step 1 after Back, or another transfer): the quote is settled and its unknown result ends, so Continue
-    // no longer reopens it; the page stays where it is.
-    if (settled.current.has(buy.id)) return;
-    settled.current.add(buy.id);
-    setUnknownQuotes((list) => list.filter((id) => id !== buy.id));
+    settle(buy, result, true);
   }
   const dead = held !== undefined && quote.deadQuotes.includes(held.buy.id);
 

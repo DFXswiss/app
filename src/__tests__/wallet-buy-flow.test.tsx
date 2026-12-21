@@ -780,6 +780,18 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-summary')).toHaveClass('wtk-dense-hidden');
   });
 
+  it('switches from the collection IBAN back to the personal IBAN', () => {
+    show(quote(personalFrick()));
+    fireEvent.click(primary());
+    const personal = screen.getByTestId('wallet-buy-iban').textContent;
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI75 0881');
+    fireEvent.click(screen.getByRole('button', { name: 'Show personal IBAN' }));
+    expect(screen.getByTestId('wallet-buy-iban').textContent).toBe(personal);
+    expect(screen.getByTestId('wallet-buy-iban')).not.toHaveTextContent('LI75 0881');
+    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeEnabled();
+  });
+
   it('shows no tick of the IBAN once the field shows another one', async () => {
     show(quote(personalFrick()));
     fireEvent.click(primary());
@@ -1070,23 +1082,60 @@ describe('WalletBuyFlow', () => {
       expect(screen.getByText('Purchase confirmed')).toBeInTheDocument();
     });
 
-    it('never overwrites a result that is settled already', async () => {
-      const { confirm, late } = lateConfirm();
-      confirm.mockImplementationOnce((_buy: unknown, onLate: (result: string) => void) => {
-        firstLate = onLate;
-        return Promise.resolve('unknown');
-      });
+    // Attempt 1 runs into its deadline, Check again starts attempt 2, the late answer of attempt 1 comes while attempt 2
+    // runs and settles the quote, then attempt 2 answers (409 confirmed before), then attempt 2's own late answer would
+    // come: the quote is settled once, by the first definite answer, and stays so.
+    it('settles a quote once: the late answer of attempt 1 during Check again, then the answers of attempt 2', async () => {
       let firstLate!: (result: string) => void;
-      confirm.mockImplementationOnce(() => Promise.resolve('earlier'));
-      show(quote({ confirm }));
+      let secondLate!: (result: string) => void;
+      let finishSecond!: (result: string) => void;
+      const confirm = jest
+        .fn()
+        .mockImplementationOnce((_buy: unknown, onLate: (result: string) => void) => {
+          firstLate = onLate;
+          return Promise.resolve('unknown');
+        })
+        .mockImplementationOnce((_buy: unknown, onLate: (result: string) => void) => {
+          secondLate = onLate;
+          return new Promise<string>((resolve) => (finishSecond = resolve));
+        });
+      const { onBusy } = show(quote({ confirm }));
       fireEvent.click(primary());
       await transferred();
-      await transferred();
-      expect(screen.getByText('Purchase confirmed before')).toBeInTheDocument();
+      expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('wallet-buy-transferred'));
+      expect(onBusy).toHaveBeenLastCalledWith(true);
+
       act(() => firstLate('confirmed'));
-      expect(screen.getByText('Purchase confirmed before')).toBeInTheDocument();
-      expect(screen.queryByText('Purchase confirmed', { exact: true })).not.toBeInTheDocument();
-      void late;
+      expect(screen.getByText('Purchase confirmed', { exact: true })).toBeInTheDocument();
+      await act(async () => finishSecond('earlier'));
+      expect(onBusy).toHaveBeenLastCalledWith(false);
+      expect(screen.getByText('Purchase confirmed', { exact: true })).toBeInTheDocument();
+      expect(screen.queryByText('Purchase confirmed before')).not.toBeInTheDocument();
+      act(() => secondLate('dead'));
+      expect(screen.getByText('Purchase confirmed', { exact: true })).toBeInTheDocument();
+      expect(screen.queryByTestId('wallet-buy-dead')).not.toBeInTheDocument();
+    });
+
+    // The page is left (unmount) while the result is unknown; the late answer then comes: nothing happens, no busy state
+    // is touched and the page is not asked to close.
+    it('does nothing when the late answer comes after the page was left', async () => {
+      const { confirm, late } = lateConfirm();
+      const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const { onBusy, onDone, unmount } = show(quote({ confirm }));
+        fireEvent.click(primary());
+        await transferred();
+        const busyCalls = onBusy.mock.calls.length;
+        unmount();
+        act(() => late('confirmed'));
+        expect(onBusy).toHaveBeenCalledTimes(busyCalls);
+        expect(onDone).not.toHaveBeenCalled();
+        expect(screen.queryByText('Purchase confirmed')).not.toBeInTheDocument();
+        expect(errors).not.toHaveBeenCalled();
+      } finally {
+        errors.mockRestore();
+      }
     });
   });
 
