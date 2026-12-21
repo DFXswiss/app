@@ -383,7 +383,7 @@ test.describe('KYC step TaxResidence', () => {
   });
 
   test('messages of the fields', async ({ page }) => {
-    await openStep(page, { birthdayRequired: true }, 1200);
+    await openStep(page, { birthdayRequired: true }, 1300);
     await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
 
     // a country that requires the TIN, its field touched and left empty
@@ -420,7 +420,7 @@ test.describe('KYC step TaxResidence', () => {
   });
 
   test('pending reviews of the compliance overview', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 1400 });
+    await page.setViewportSize({ width: 1280, height: 1600 });
     const unexpectedRequests = await installPendingReviewsApi(page);
     await page.goto(`/compliance?session=${staffJwt()}`);
 
