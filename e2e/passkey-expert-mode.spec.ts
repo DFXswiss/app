@@ -167,7 +167,7 @@ async function failLater(page: Page, pattern: string, method: 'GET' | 'POST'): P
   };
 }
 
-/** Chooses a network of the Receive or Send page and waits until it is the chosen one. */
+/** Chooses a network of the Receive page and waits until it is the chosen one (Send has no choice). */
 async function chooseNetwork(page: Page, name: string): Promise<void> {
   const choice = choices(page).getByRole('button', { name, exact: true });
   if ((await choice.getAttribute('aria-pressed')) !== 'true') await choice.click();

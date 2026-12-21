@@ -1503,7 +1503,9 @@ die Empfangsseite die verfügbaren Familien. Bietet wallet-api nur Testnet an, �
 Auf Receive entscheidet die Anzahl der dort aktiven Netze über die Anzeige: bei mehreren gibt es eine Auswahl, bei
 einem öffnet sich dieses Netz direkt, bei keinem erscheint ein Hinweis auf die fehlende Verfügbarkeit. Send zeigt keine
 Auswahl, sondern das Netz, das im Modus sendet (Mainnet Bitcoin Onchain, Testnet Waystone), oder den Hinweis, dass es
-nicht verfügbar ist; ohne aktives Netz denselben Hinweis wie Receive.
+nicht verfügbar ist; ohne aktives Netz denselben Hinweis wie Receive. Ohne Expertenmodus und ohne Link, wo wallet-api
+auf Mainnet mehrere Netze, aber nicht Bitcoin Onchain anbietet, zeigt Send wie bisher **Sending is not available for
+this wallet yet.**
 `window.__dfxWalletExpertModeOff` schaltet den Schalter zur Laufzeit aus, nie ein, und wird nur in einem
 Entwicklungs-Build und einem Build des Test-Schaltersatzes (`test.json`) gelesen: Die Specs des visuellen Gates zeigen
 die Wallet so wie ein Build mit dem Schalter aus (`e2e/visual/fixtures.ts`), `e2e/passkey-expert-mode.spec.ts` hebt das
