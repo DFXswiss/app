@@ -881,6 +881,21 @@ describe('ComplianceBankTxUnassignedScreen with switch complianceBankTxStaffAssi
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     });
 
+    it('clears an id typed before Admin switches to BuyCrypto, so Save waits for a customer and a route', async () => {
+      mockSessionRole = UserRole.ADMIN;
+      await renderWithData([baseEntry({ buyCandidateId: undefined, buyCandidateRoutes: [] })]);
+      await openAssignForm();
+
+      fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '15' } });
+      await selectType('BuyCrypto');
+
+      expect(screen.getByText('Choose a customer first')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(mockAssignBankTxToBuy).not.toHaveBeenCalled();
+      expect(mockAssignBankTx).not.toHaveBeenCalled();
+    });
+
     it('keeps the typed id for Admin and another type', async () => {
       mockSessionRole = UserRole.ADMIN;
       await renderWithData([baseEntry({ buyCandidateId: undefined, buyCandidateRoutes: [] })]);

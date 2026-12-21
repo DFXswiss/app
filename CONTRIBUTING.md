@@ -703,6 +703,13 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
   from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
   entries and nothing else.
+- The buy route picker of `/compliance/bank-tx/unassigned` has no switch in this app: it follows the DFX API switch
+  `bankTxRoutePicker` (DFXswiss/backend#7085) through the field `buyCandidateRoutes` of `GET /v1/bankTx/unassigned`.
+  While the API sends the field, a BuyCrypto assignment picks the customer (the suggested one, or one found with
+  `GET /v1/support?key=`) and one of its active routes (`GET /v1/support/:id` for a searched customer). While the
+  field is absent, the form keeps the typed Buy ID as before and makes neither request.
+  `src/__tests__/bank-tx-route-picker.test.tsx` and `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` test
+  both positions.
 - `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background

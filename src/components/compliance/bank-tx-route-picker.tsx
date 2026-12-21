@@ -91,10 +91,10 @@ export function BankTxRoutePicker({ entry, value, onChange, disabled }: BankTxRo
     };
   }, []);
 
-  // Whenever a customer's routes arrive (for the suggested customer with the list, at once), the form takes the
-  // preselected route or none, so it never holds an id the list does not show.
+  // When the picker opens and whenever a customer's routes arrive, the form takes the preselected route or none (also an
+  // id typed before the type became BuyCrypto is cleared), so it never holds an id the list does not show.
   useEffect(() => {
-    if (routes && !manual) onChange(preselectedRoute(routes, entry.buyCandidateId));
+    if (!manual) onChange(routes ? preselectedRoute(routes, entry.buyCandidateId) : '');
     // runs only when the routes arrive: the manual switch and the form's callback must not choose a route again
   }, [routes]);
 
@@ -119,7 +119,7 @@ export function BankTxRoutePicker({ entry, value, onChange, disabled }: BankTxRo
     setCandidates(undefined);
     setError(undefined);
     setIsBusy(false);
-    onChange('');
+    // the routes effect clears the chosen route (not an id typed in the manual mode)
   }
 
   function searchCustomers(): void {
@@ -135,7 +135,6 @@ export function BankTxRoutePicker({ entry, value, onChange, disabled }: BankTxRo
   function chooseCustomer(candidate: UserSearchResult): void {
     setCustomer({ id: candidate.id, name: candidate.name, kycLevel: candidate.kycLevel });
     setCandidates(undefined);
-    onChange('');
 
     void run(
       () => getUserData(candidate.id),

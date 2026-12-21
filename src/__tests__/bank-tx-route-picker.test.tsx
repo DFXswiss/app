@@ -355,6 +355,32 @@ describe('BankTxRoutePicker manual fallback', () => {
     expect(routeSelect().value).toBe(String(USDC.id));
   });
 
+  it('keeps the typed id when a customer and its routes arrive meanwhile', async () => {
+    mockSearch.mockResolvedValue({ type: 'Name', userDatas: [candidate(7, 'Erika')], bankTx: [] });
+    mockGetUserData.mockResolvedValue({ buyRoutes: [{ ...USDC, active: true }] });
+    render(<Host tx={entry()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enter the buy route ID manually' }));
+    fireEvent.change(screen.getByLabelText('Buy route ID'), { target: { value: '15' } });
+    await searchFor('Erika');
+    fireEvent.click(await screen.findByRole('button', { name: '#7 · Erika' }));
+
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledWith(7));
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+    expect(lastValue).toBe('15');
+    expect((screen.getByLabelText('Buy route ID') as HTMLInputElement).value).toBe('15');
+  });
+
+  it('keeps the typed id when staff change the suggested customer', () => {
+    render(<Host tx={entry({ buyCandidateUserDataId: 55, buyCandidateRoutes: [USDC] })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enter the buy route ID manually' }));
+    fireEvent.change(screen.getByLabelText('Buy route ID'), { target: { value: '15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change customer' }));
+
+    expect(lastValue).toBe('15');
+  });
+
   it('can be used before a customer is chosen and returns to an empty choice', () => {
     render(<Host tx={entry()} />);
 
