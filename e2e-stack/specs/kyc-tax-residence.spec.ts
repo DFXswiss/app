@@ -2,13 +2,17 @@
  * The KYC step TaxResidence (tax self-certification of the crypto AEOI / CARF), end to end: a customer declares the
  * states of tax residence in the real frontend, the real API checks them against the country settings of its database
  * and stores the self-certification, and staff see it in the review tab Steuerlicher Wohnsitz. A quote of a customer without
- * the self-certification is refused with TaxResidenceRequired, and its hint leads into the step.
+ * the self-certification is refused with TaxResidenceRequired, and its hint leads into the step. Staff decide a step in
+ * ManualReview on that tab: an acceptance completes it, a rejection with a reason fails it with the reason's code, and
+ * the screen writes the clerk's checks into a KYC log entry.
  *
  * Needs an API with the step (DFXswiss/backend#6927) and its switch `kycTaxResidence` on, which its `loc`
  * configuration, the harness's, has. The app has no switch of its own for the feature: it shows the step, the quote
  * hint and the review tab whenever the API hands out the step or sends the error. Starting states written by SQL
  * (docs/test-architecture.md): the open step, the account type and date of birth of the account, the organization row
- * of an organization account, and the setting `taxResidenceCutOffDate` of the gate. The country settings are the ones
+ * of an organization account, the setting `taxResidenceCutOffDate` of the gate, and for the staff decisions the review
+ * job's write (status ManualReview with its reason code) on a step the customer submitted through the API's own route,
+ * as the harness runs no KYC job. The country settings are the ones
  * the API's migration seeds (Switzerland issues no TIN, Austria requires one in the format 99-999/9999), except in the
  * case of an optional TIN, which sets Germany's level for individuals to Optional by SQL and writes it back afterwards.
  */
@@ -20,6 +24,7 @@ import {
   cleanupCreatedData,
   createKycStep,
   createUser,
+  decryptPii,
   expect,
   gotoWithSession,
   loginAs,
@@ -29,6 +34,7 @@ import {
   test,
   trackRow,
   waitForMatchingRow,
+  waitForRow,
   withDb,
 } from './fixtures';
 
@@ -117,6 +123,101 @@ async function createOrganizationCustomer(tag: string): Promise<{ userDataId: nu
   });
   trackRow('organization', organizationId);
   return { userDataId: customer.userDataId, jwt: customer.jwt };
+}
+
+async function countryId(symbol: string): Promise<number> {
+  return required(
+    await queryOne<{ id: number }>(`SELECT id FROM country WHERE symbol = $1`, [symbol]),
+    `country ${symbol}`,
+  ).id;
+}
+
+/**
+ * Starting state of a staff decision: a TaxResidence step in ManualReview with a stored self-certification. The customer
+ * submits it through the API's own route (PUT /v2/kyc/data/tax/:id with the KYC code), which stores it and leaves the
+ * step InternalReview. The harness runs no KYC job (DISABLED_PROCESSES), so the review job's write is done by SQL: the
+ * status ManualReview with the reason code the job gives this declaration (`reason`).
+ */
+async function submitForManualReview(
+  userDataId: number,
+  declaration: Record<string, unknown>,
+  reason: string,
+): Promise<number> {
+  const { kycStepId } = await createKycStep(userDataId, { name: 'TaxResidence', status: 'InProgress' });
+  const kycHash = required(
+    await queryOne<{ kycHash: string }>(`SELECT "kycHash" FROM user_data WHERE id = $1`, [userDataId]),
+    'KYC code',
+  ).kycHash;
+  const res = await fetch(`${process.env.E2E_API_URL ?? 'http://api:3000'}/v2/kyc/data/tax/${kycStepId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'x-kyc-code': kycHash },
+    body: JSON.stringify({ ...declaration, confirmed: true }),
+  });
+  expect(res.ok, `submission: ${res.status} ${await res.text()}`).toBe(true);
+  expect(await queryOne<StepRow>('SELECT status, result FROM kyc_step WHERE id = $1', [kycStepId])).toEqual(
+    expect.objectContaining({ status: 'InternalReview', result: expect.any(String) }),
+  );
+
+  await queryRows(
+    `UPDATE kyc_step SET status = 'ManualReview', comment = $2 WHERE id = $1 AND status = 'InternalReview'`,
+    [kycStepId, reason],
+  );
+  return kycStepId;
+}
+
+/** Staff open the tab Steuerlicher Wohnsitz of the account and answer its check items. */
+async function openReview(page: Page, userDataId: number, answers: [string, 'Ja' | 'Nein'][]): Promise<string> {
+  const staff = await loginAs('Compliance');
+  // as the decision cases of compliance-cases.spec.ts: a staff account at KYC level 50 with a name; loginAs has set
+  // its verified name, without which the API refuses the decision of a TaxResidence step
+  await queryRows(
+    `UPDATE user_data SET "kycLevel" = 50, firstname = 'E2E', surname = 'Compliance'
+     WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
+    [staff.userId],
+  );
+
+  await gotoWithSession(page, `/compliance/user/${userDataId}/kyc?tab=taxResidence`, staff.jwt);
+  // the decision row shows only for a step in ManualReview
+  await expect(page.getByText('Die Selbstauskunft wird:', { exact: true })).toBeVisible({ timeout: 20000 });
+
+  for (const [label, answer] of answers) {
+    await page.getByText(label, { exact: true }).locator('xpath=following-sibling::select').selectOption(answer);
+  }
+  return answers.map(([label, answer]) => `${label}: ${answer}`).join(' | ');
+}
+
+async function decide(page: Page, decision: 'Akzeptiert' | 'Abgelehnt', reasonLabel?: string): Promise<void> {
+  await page
+    .getByText('Die Selbstauskunft wird:', { exact: true })
+    .locator('xpath=following-sibling::select')
+    .selectOption(decision);
+  const save = page.getByRole('button', { name: 'Speichern', exact: true });
+  if (reasonLabel) {
+    // a rejection needs its reason: Save stays disabled until one is chosen
+    await expect(save).toBeDisabled();
+    await page
+      .getByText('Kommentar:', { exact: true })
+      .locator('xpath=following-sibling::select')
+      .selectOption(reasonLabel);
+  }
+  await expect(save).toBeEnabled({ timeout: 10000 });
+  await save.click();
+}
+
+/** The KYC log entry the screen writes after the step update, with the clerk's checks (decrypted). */
+async function reviewLog(userDataId: number, status: string, comment: string): Promise<string> {
+  const pattern = new RegExp(
+    `^Services - TaxResidence; Editor: .+; result: kycStep-status-${status}; comment: ` +
+      comment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
+      '$',
+  );
+  const row = await waitForMatchingRow<{ id: number; comment: string | null }>(
+    `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`,
+    [userDataId],
+    (r) => pattern.test(decryptPii(r.comment) ?? ''),
+    20000,
+  );
+  return decryptPii(row.comment) ?? '';
 }
 
 test.describe('KYC step TaxResidence', () => {
@@ -292,6 +393,86 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByText('Beherrschende Person 1')).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Erika Muster')).toBeVisible();
     await expect(page.getByText('PassiveEntity')).toBeVisible();
+  });
+
+  test('staff accept an entity’s self-certification in ManualReview: the step is Completed and the KYC log holds the checks', async ({
+    page,
+  }) => {
+    const customer = await createOrganizationCustomer('tax-residence-accept');
+    const kycStepId = await submitForManualReview(
+      customer.userDataId,
+      {
+        taxResidences: [{ country: { id: await countryId('CH') } }],
+        entityType: 'ActiveEntity',
+        entityCriterion: 'StartUp',
+      },
+      // the review job sends every entity's self-certification to staff
+      'EntitySelfCertification',
+    );
+
+    const checks = await openReview(page, customer.userDataId, [
+      ['Das Land der Wohnsitzadresse (bei Organisationen: des Sitzes) ist als steuerlicher Wohnsitz angegeben', 'Ja'],
+      ['Die angegebenen TINs sind plausibel', 'Ja'],
+      ['Die Klassifikation (und das Kriterium) der Organisation ist plausibel', 'Ja'],
+      ['Eine passive Organisation nennt alle beherrschenden Personen mit Rollen und steuerlichen Wohnsitzen', 'Ja'],
+    ]);
+    await decide(page, 'Akzeptiert');
+
+    // the API completes the step and keeps its stored comment: an acceptance sends none
+    const step = await waitForRow<{ status: string; comment: string | null }>(
+      `SELECT status, comment FROM kyc_step WHERE id = $1 AND status = 'Completed'`,
+      [kycStepId],
+      20000,
+    );
+    expect(decryptPii(step.comment)).toBe('EntitySelfCertification');
+    // the API keeps the review's checks out of the step: the screen writes them into the KYC log entry
+    await reviewLog(customer.userDataId, 'Completed', `${checks} | Die Selbstauskunft wird: Akzeptiert`);
+
+    // the tab shows the step decided and offers no second decision
+    await expect(page.getByText('Steps im Status Manual Review können akzeptiert oder abgelehnt werden.')).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toHaveCount(0);
+  });
+
+  test('staff reject an individual’s self-certification with a reason: the step is Failed with its code, and the KYC log names it', async ({
+    page,
+  }) => {
+    const user = await createUser({ country: 'CH', tag: 'tax-residence-reject' });
+    await setPersonalAccount(user.userDataId, '1980-01-31');
+    const kycStepId = await submitForManualReview(
+      user.userDataId,
+      { taxResidences: [{ country: { id: await countryId('AT') }, tin: AUSTRIAN_TIN }] },
+      // the review job sends a declaration without the country of the residence address (Switzerland) to staff
+      'TaxResidenceCountryMismatch',
+    );
+
+    const checks = await openReview(page, user.userDataId, [
+      ['Das Land der Wohnsitzadresse (bei Organisationen: des Sitzes) ist als steuerlicher Wohnsitz angegeben', 'Nein'],
+      ['Das bei der Identifikation verifizierte Land ist als steuerlicher Wohnsitz angegeben', 'Nein'],
+      ['Das angegebene Geburtsdatum stimmt mit dem verifizierten überein', 'Ja'],
+      ['Die angegebenen TINs sind plausibel', 'Ja'],
+    ]);
+    const reason = 'Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein';
+    await decide(page, 'Abgelehnt', reason);
+
+    // the API adds the code of the reason to the stored comment (and mails the customer that reason alone)
+    const step = await waitForRow<{ status: string; comment: string | null }>(
+      `SELECT status, comment FROM kyc_step WHERE id = $1 AND status = 'Failed'`,
+      [kycStepId],
+      20000,
+    );
+    expect(decryptPii(step.comment)).toBe('TaxResidenceCountryMismatch;TaxResidenceAddressMismatch');
+    await reviewLog(
+      user.userDataId,
+      'Failed',
+      `${checks} | Die Selbstauskunft wird: Abgelehnt | Ablehnungsgrund: ${reason} (TaxResidenceAddressMismatch)`,
+    );
+
+    await expect(page.getByText('Steps im Status Manual Review können akzeptiert oder abgelehnt werden.')).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toHaveCount(0);
   });
 
   test.describe('an optional TIN', () => {

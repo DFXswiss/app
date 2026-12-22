@@ -767,8 +767,16 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   it waits, with the same bound, until the probe's quote is no longer refused with it, so no later case of the shard
   gets the cached cut-off. Its case of an optional
   TIN sets the TIN level of individuals of Germany (`country."taxTinIndividual"`) to `Optional` by SQL, waits until
-  the API's cached country list serves it, and writes the earlier value back afterwards. A green run does
-  **not** prove that the KYC flow or the invitation job of the API opens that step for an account without a quote.
+  the API's cached country list serves it, and writes the earlier value back afterwards. Its two staff decision cases
+  (accept an organization's step, reject an individual's step with a reason) let the customer submit the
+  self-certification through the API's own route (`PUT /v2/kyc/data/tax/:id` with the KYC code), which stores it and
+  leaves the step `InternalReview`; the harness runs no KYC job (`DISABLED_PROCESSES`), so the case then writes by SQL
+  what the API's review job writes for that declaration: the status `ManualReview` and its reason code
+  (`EntitySelfCertification` for the organization, `TaxResidenceCountryMismatch` for the individual who declares only
+  Austria). Staff then decide through the real tab and the real API, and the cases read the step and the KYC log entry
+  from the database. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step
+  for an account without a quote, nor that the review job sends a submitted step to `ManualReview`, nor that the API
+  mails the customer the rejection (the harness sends no KYC mail).
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
   inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at

@@ -1487,6 +1487,71 @@ describe('review save across an account change', () => {
     expect(mockReviewProps?.isSaving).toBe(false);
   });
 
+  // A clear row of the AML tab starts a load of A; the clerk saves on another tab and opens B; the save ends entirely
+  // while B is open (no mark, no reload); back on A, the old load answers before the load of the return. The switch
+  // already dropped every load started before it, so the old answer never shows the step undecided with Save enabled.
+  it('drops a load of A started before the switch when the save ends on B and the clerk returns to A', async () => {
+    mockTabParam = 'amlPending';
+    const view = await renderLoaded(undecided());
+    const clearReload = mockAmlProps?.onRefUserKycCleared as () => Promise<void>;
+    const clearLoad = deferred<ComplianceUserData>();
+    mockGetUserData.mockReturnValueOnce(clearLoad.promise);
+    let clearing!: Promise<void>;
+    act(() => {
+      clearing = clearReload();
+    });
+    fireEvent.click(tab('Nationalität'));
+
+    const update = deferred<void>();
+    mockUpdateKycStep.mockReturnValueOnce(update.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalled());
+
+    const loadOfB = deferred<ComplianceUserData>();
+    mockRouteId = '43';
+    mockGetUserData.mockReturnValueOnce(loadOfB.promise);
+    view.rerender(<ComplianceReviewScreen />);
+    await waitFor(() => expect(mockGetUserData).toHaveBeenLastCalledWith(43));
+    const loads = mockGetUserData.mock.calls.length;
+    await act(async () => {
+      update.resolve();
+      await saving;
+    });
+    expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String));
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
+
+    const returnLoad = deferred<ComplianceUserData>();
+    mockRouteId = '42';
+    mockGetUserData.mockReturnValueOnce(returnLoad.promise);
+    view.rerender(<ComplianceReviewScreen />);
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
+    expect(mockGetUserData).toHaveBeenLastCalledWith(42);
+    const shownBefore = mockReviewHistory.length;
+
+    await act(async () => {
+      clearLoad.resolve(undecided());
+      await clearing;
+    });
+    expect(screen.getByText('loading')).toBeInTheDocument();
+    expect(screen.queryByText('account-42')).not.toBeInTheDocument();
+    expect(mockReviewHistory.length).toBe(shownBefore);
+
+    await act(async () => {
+      loadOfB.resolve({ ...mockData(), userData: { ...mockData().userData, id: 43 } });
+      await loadOfB.promise;
+    });
+    expect(screen.getByText('loading')).toBeInTheDocument();
+
+    await act(async () => {
+      returnLoad.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
+      await returnLoad.promise;
+    });
+    expect(await screen.findByText('account-42')).toBeInTheDocument();
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(mockReviewProps?.isSaving).toBe(false);
+    expect(errorShown()).toBe(false);
+  });
+
   it('reloads A and shows no error when the KYC log fails after A -> B -> A', async () => {
     const view = await renderReview();
     const log = deferred<void>();

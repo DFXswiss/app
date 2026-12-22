@@ -78,10 +78,12 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // not show its error on the account now open.
   const accountSwitchRef = useRef(0);
   // Raised on every load. A load applies its answer only when it is newer than the data shown (appliedLoadRef), so an
-  // older answer never replaces a newer one; the error and the end of loading belong to the newest load alone. A saved
-  // decision raises appliedLoadRef to the newest load started so far (handleSave), so no load that may have read the
-  // step before it was decided applies afterwards. Both count across accounts and are never reset: an answer of
-  // another account is dropped by its route, and a load started before a switch stays older than every load after it.
+  // older answer never replaces a newer one; the error and the end of loading belong to the newest load alone. Two
+  // events raise appliedLoadRef to the newest load started so far, so no load started before them applies afterwards:
+  // a saved decision while its account is open (handleSave), as such a load may have read the step before it was
+  // decided, and every account switch (below), as a save of the account left can finish while another account is open,
+  // where it guards nothing. Both count across accounts and are never reset: an answer of another account is dropped by
+  // its route, and a load started before a switch stays at or below the floor the switch set.
   const loadRequestRef = useRef(0);
   const appliedLoadRef = useRef(0);
   if (userDataId !== shownId) {
@@ -90,6 +92,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
     setError(undefined);
     setIsLoading(true);
     accountSwitchRef.current += 1;
+    // No load started before the switch applies afterwards, also after A → B → A. The switch's own load starts later, in
+    // the effect below, and takes a number above this floor.
+    appliedLoadRef.current = loadRequestRef.current;
     // A customer's file must never stay open next to another customer's account
     setPreview(undefined);
     fileRequestRef.current += 1;
@@ -111,7 +116,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
       setError(undefined);
       // A newest load whose answer a saved decision dropped (appliedLoadRef) leaves loading on: the save's own reload,
       // or the load of the route the clerk opened instead, always follows and ends it, so the screen never shows
-      // "No data" in between.
+      // "No data" in between. A load an account switch dropped is never the newest: every switch starts its own load.
       let dropped = false;
       try {
         const fresh = await getUserData(+id);
@@ -267,7 +272,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
     const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : 'Unknown error');
     // Once the step update resolved, the open account shows the step decided, whatever the loads do: the status sent
     // and the comment added to the stored one as KycStep.addComment does, and no load started before applies afterwards
-    // (appliedLoadRef), as it may have read the step undecided. A load started later reads the decided step. One
+    // (appliedLoadRef), as it may have read the step undecided. A load started later reads the decided step. When the
+    // update resolves while another account is open, the mark does nothing: the switch away already set the floor, so
+    // no load of this account started before it applies on the return. One
     // exception, corrected by the reload: the API writes an accepted entity step without an organization as
     // ManualReview (OrganizationMissing), which the mark shows as the status sent.
     const markSaved = (): void => {
