@@ -377,6 +377,31 @@ describe('NoteList', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
+  // Edit on A (text still loading), then Save on B: A's late text opens no editor, and B's answer closes only B's form.
+  it('opens no editor for a text load that was pending when a save started', async () => {
+    let resolveLoad: (value: SupportNoteInfo) => void = () => undefined;
+    let resolveSave: () => void = () => undefined;
+    mockGetSupportNote.mockReturnValue(new Promise((resolve) => (resolveLoad = resolve)));
+    mockUpdateSupportNote.mockReturnValue(new Promise<void>((resolve) => (resolveSave = resolve)));
+    const onChange = jest.fn();
+    render(<NoteList notes={[note({ id: 1 }), note({ id: 2, content: 'Text B' })]} onChange={onChange} />);
+
+    fireEvent.click(screen.getAllByTitle('Edit')[1]);
+    await screen.findByDisplayValue('Text B');
+    fireEvent.click(screen.getByTitle('Edit'));
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    await act(async () => resolveLoad(note({ id: 1, content: 'Text A' })));
+    expect(screen.queryByDisplayValue('Text A')).not.toBeInTheDocument();
+    expect(screen.getByText('Text A')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Text B')).toBeInTheDocument();
+
+    await act(async () => resolveSave());
+    expect(mockUpdateSupportNote).toHaveBeenCalledWith(2, 'Text B', { subject: 'Subject' });
+    expect(screen.queryByRole('button', { name: 'Speichern' })).not.toBeInTheDocument();
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
   it('reloads after a save that succeeds after Cancel, without reopening or closing a form', async () => {
     let resolveSave: () => void = () => undefined;
     mockUpdateSupportNote.mockReturnValue(new Promise<void>((resolve) => (resolveSave = resolve)));

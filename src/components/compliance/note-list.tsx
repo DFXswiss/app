@@ -81,9 +81,11 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
   }
 
   // Only reachable with a text and no save running: the save button is disabled while the text is empty, and every
-  // Save and Edit button while a save runs (the lock). An answer after a Cancel neither closes a form nor shows a message.
+  // Save and Edit button while a save runs (the lock). A save raises the attempt number, so a text load still pending
+  // from an earlier Edit opens no editor: while the attempt number is unchanged, the open form is the saved note's own.
+  // After a Cancel the answer neither closes a form nor shows a message.
   async function handleUpdate(id: number): Promise<void> {
-    const attempt = editAttempt.current;
+    const attempt = ++editAttempt.current;
     setError(undefined);
     setIsSaving(true);
     try {
