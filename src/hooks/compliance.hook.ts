@@ -588,6 +588,8 @@ export interface TransactionInfo {
   amlReason?: string;
   fiatOutput?: FiatOutputInfo;
   isCompleted: boolean;
+  // completed by sending the input back to its sender, not by delivering the output
+  isReturned?: boolean;
   created: string;
 }
 
