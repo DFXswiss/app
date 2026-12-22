@@ -22,6 +22,7 @@ jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate
 
 import { renderHook } from '@testing-library/react';
 import { pendingProofTarget, usePendingHardwareKeyRedirect } from 'src/hooks/pending-hardware-key-redirect.hook';
+import { forgetLoginReturn, LOGIN_RETURN_TTL_MS, rememberLoginReturn } from 'src/util/login-return';
 
 function jwt(claims: Record<string, unknown>): string {
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -70,6 +71,25 @@ describe('usePendingHardwareKeyRedirect', () => {
     renderHook(() => usePendingHardwareKeyRedirect());
 
     expect(mockNavigate).toHaveBeenCalledWith('/hardware-key', { replace: true, state: { hardwareKeyTarget: '/buy' } });
+  });
+
+  // The partner onboarding-fee page is kept only while its target is fresh in this tab (at most 30 minutes).
+  it('keeps the partner onboarding-fee page only while its sign-in target is fresh', () => {
+    mockLocation = { pathname: '/login', search: '' };
+    mockRedirectPath = '/partner/onboarding-fee';
+    rememberLoginReturn('/partner/onboarding-fee');
+
+    const fresh = renderHook(() => usePendingHardwareKeyRedirect());
+    expect(mockNavigate).toHaveBeenLastCalledWith('/hardware-key', {
+      replace: true,
+      state: { hardwareKeyTarget: '/partner/onboarding-fee' },
+    });
+    fresh.unmount();
+
+    rememberLoginReturn('/partner/onboarding-fee', Date.now() - LOGIN_RETURN_TTL_MS - 1);
+    renderHook(() => usePendingHardwareKeyRedirect());
+    expect(mockNavigate).toHaveBeenLastCalledWith('/hardware-key', { replace: true, state: undefined });
+    forgetLoginReturn();
   });
 
   it.each(['/', '/login', '/login/wallet', '/connect'])(

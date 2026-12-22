@@ -2,6 +2,8 @@
 // admin-only assign form, single-row expansion, save validation, and reload-on-success.
 
 let mockSessionRole = 'Admin';
+// The API's switch bankTxStaffAssignment as the session's capabilities carry it (canAssignBankTxToBuy).
+const mockSwitch = { staffAssign: false };
 const mockGetUnassignedBankTx = jest.fn();
 const mockAssignBankTx = jest.fn();
 const mockAssignBankTxToBuy = jest.fn();
@@ -185,6 +187,24 @@ jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
 }));
 
+// The API's answer for the session (capabilities of GET /v2/user), standing in for the role of mockSessionRole.
+jest.mock('src/contexts/session-user.context', () => {
+  const { staffCapabilitiesForRole } = jest.requireActual('src/__fixtures__/staff-capabilities');
+  return {
+    useSessionUser: () => {
+      const capabilities = staffCapabilitiesForRole(mockSessionRole);
+      return {
+        user: {
+          capabilities: {
+            ...capabilities,
+            canAssignBankTxToBuy: capabilities.canAssignBankTxToBuy && mockSwitch.staffAssign,
+          },
+        },
+      };
+    },
+  };
+});
+
 jest.mock('src/hooks/guard.hook', () => ({
   useSupportStaffGuard: (...args: unknown[]) => mockUseSupportStaffGuard(...args),
 }));
@@ -196,6 +216,12 @@ jest.mock('src/hooks/bank-tx-assignment.hook', () => ({
     assignBankTxToBuy: mockAssignBankTxToBuy,
   }),
   AssignableBankTxTypes: ['Internal', 'BuyCrypto', 'BuyFiat'],
+}));
+
+const mockSearch = jest.fn();
+const mockGetUserData = jest.fn();
+jest.mock('src/hooks/compliance.hook', () => ({
+  useCompliance: () => ({ search: mockSearch, getUserData: mockGetUserData }),
 }));
 
 jest.mock('src/hooks/navigation.hook', () => ({
@@ -211,17 +237,11 @@ jest.mock('src/hooks/layout-config.hook', () => ({
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { UserRole } from '@dfx.swiss/react';
-import { FeatureFlags } from 'src/config/feature-flags';
 import ComplianceBankTxUnassignedScreen from 'src/screens/compliance-bank-tx-unassigned.screen';
 
-// The tests outside 'switch complianceBankTxStaffAssign on' run with the switch off (the assignment as it was before),
-// whatever src/config/features/ holds.
-const switchedOn = FeatureFlags.complianceBankTxStaffAssign;
+// The tests outside 'switch bankTxStaffAssignment on' run with the API's switch off (the assignment as it was before).
 beforeEach(() => {
-  FeatureFlags.complianceBankTxStaffAssign = false;
-});
-afterAll(() => {
-  FeatureFlags.complianceBankTxStaffAssign = switchedOn;
+  mockSwitch.staffAssign = false;
 });
 
 // Local fixture shape (mirrors UnassignedBankTx); avoid importing the production type from the
@@ -240,6 +260,7 @@ interface UnassignedBankTxFixture {
   buyCandidateId?: number;
   buyCandidateUserDataId?: number;
   buyCandidateReason?: 'Code' | 'Iban' | 'IbanNearCode';
+  buyCandidateRoutes?: { id: number; assetName?: string; blockchain?: string; bankUsage: string }[];
 }
 
 interface Deferred<T> {
@@ -689,10 +710,10 @@ describe('ComplianceBankTxUnassignedScreen', () => {
   });
 });
 
-describe('ComplianceBankTxUnassignedScreen with switch complianceBankTxStaffAssign on', () => {
+describe('ComplianceBankTxUnassignedScreen with the API switch bankTxStaffAssignment on', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    FeatureFlags.complianceBankTxStaffAssign = true;
+    mockSwitch.staffAssign = true;
     mockSessionRole = UserRole.SUPPORT;
     mockGetUnassignedBankTx.mockResolvedValue([]);
     mockAssignBankTx.mockResolvedValue(undefined);
@@ -810,6 +831,95 @@ describe('ComplianceBankTxUnassignedScreen with switch complianceBankTxStaffAssi
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(mockAssignBankTx).toHaveBeenCalledWith(42, { type: 'Internal' });
+    });
+  });
+
+  describe('with the routes of the API (route picker)', () => {
+    const usdc = { id: 1013438, assetName: 'USDC', blockchain: 'Ethereum', bankUsage: 'AAAA-1111-BBBB' };
+    const usdt = { id: 1018226, assetName: 'USDT', blockchain: 'Ethereum', bankUsage: 'CCCC-2222-DDDD' };
+
+    it('prefills the known customer, lets Support pick one of its routes and saves it through the staff route', async () => {
+      await renderWithData([
+        baseEntry({
+          id: 42,
+          buyCandidateId: undefined,
+          buyCandidateUserDataId: 436596,
+          buyCandidateReason: 'Iban',
+          buyCandidateRoutes: [usdc, usdt],
+        }),
+      ]);
+      await openAssignForm();
+
+      expect(screen.getByTestId('route-picker-customer')).toHaveTextContent('#436596');
+      expect(screen.queryByTestId('buyId-input')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+      fireEvent.change(screen.getByLabelText('Buy route'), { target: { value: String(usdt.id) } });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled());
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(mockAssignBankTxToBuy).toHaveBeenCalledWith(42, usdt.id));
+      await waitFor(() => expect(screen.queryByTestId('route-picker')).not.toBeInTheDocument());
+      expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2);
+    });
+
+    it('preselects the only route, so Save is ready at once, but saves only on the click', async () => {
+      await renderWithData([
+        baseEntry({ buyCandidateId: usdc.id, buyCandidateUserDataId: 55, buyCandidateRoutes: [usdc] }),
+      ]);
+      await openAssignForm();
+
+      expect((screen.getByLabelText('Buy route') as HTMLSelectElement).value).toBe(String(usdc.id));
+      expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled();
+      expect(mockAssignBankTxToBuy).not.toHaveBeenCalled();
+    });
+
+    it('keeps Save off for a customer without a route', async () => {
+      await renderWithData([
+        baseEntry({ buyCandidateId: undefined, buyCandidateUserDataId: 55, buyCandidateRoutes: [] }),
+      ]);
+      await openAssignForm();
+
+      expect(
+        screen.getByText('This customer has no active buy route, so the credit cannot be assigned to a buy route.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
+
+    it('opens the customer search when the API suggests nobody', async () => {
+      await renderWithData([baseEntry({ buyCandidateId: undefined, buyCandidateRoutes: [] })]);
+      await openAssignForm();
+
+      expect(screen.getByLabelText('Search customer')).toBeInTheDocument();
+      expect(screen.getByText('Choose a customer first')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
+
+    it('clears an id typed before Admin switches to BuyCrypto, so Save waits for a customer and a route', async () => {
+      mockSessionRole = UserRole.ADMIN;
+      await renderWithData([baseEntry({ buyCandidateId: undefined, buyCandidateRoutes: [] })]);
+      await openAssignForm();
+
+      fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '15' } });
+      await selectType('BuyCrypto');
+
+      expect(screen.getByText('Choose a customer first')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(mockAssignBankTxToBuy).not.toHaveBeenCalled();
+      expect(mockAssignBankTx).not.toHaveBeenCalled();
+    });
+
+    it('keeps the typed id for Admin and another type', async () => {
+      mockSessionRole = UserRole.ADMIN;
+      await renderWithData([baseEntry({ buyCandidateId: undefined, buyCandidateRoutes: [] })]);
+      await openAssignForm();
+
+      expect(screen.queryByTestId('route-picker')).not.toBeInTheDocument();
+      await selectType('Internal');
+      expect(screen.getByTestId('buyId-input')).toBeInTheDocument();
+      await selectType('BuyCrypto');
+      expect(screen.getByTestId('route-picker')).toBeInTheDocument();
     });
   });
 

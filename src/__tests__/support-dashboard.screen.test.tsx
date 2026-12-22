@@ -83,9 +83,15 @@ jest.mock('src/components/support-templates/template-picker-modal', () => ({
     ) : null,
 }));
 
+// The API's answer for the session (capabilities of GET /v2/user), standing in for the session's role.
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({
+    user: jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockAuth.hasSession ? mockAuth.role : undefined),
+  }),
+}));
+
 jest.mock('src/hooks/guard.hook', () => ({
   useSupportDashboardGuard: (...args: unknown[]) => mockUseSupportDashboardGuard(...args),
-  SUPPORT_STAFF_ROLES: ['Admin', 'Compliance', 'Support'],
 }));
 
 jest.mock('src/hooks/support-dashboard.hook', () => ({

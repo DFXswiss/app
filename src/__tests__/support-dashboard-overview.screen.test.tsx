@@ -61,7 +61,6 @@ jest.mock('src/components/error-hint', () => ({
 
 jest.mock('src/hooks/guard.hook', () => ({
   useSupportDashboardGuard: (...args: unknown[]) => mockUseSupportDashboardGuard(...args),
-  SUPPORT_STAFF_ROLES: ['Admin', 'Compliance', 'Support'],
 }));
 
 jest.mock('src/hooks/support-dashboard.hook', () => ({

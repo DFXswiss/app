@@ -40,5 +40,8 @@
   "walletLoginResilience": false,
   "walletLoginMetrics": false,
   "walletNewEntry": true,
-  "walletLoginCreate": false
+  "agentWalletLogin": false,
+  "walletLoginCreate": false,
+  "walletExpertMode": false,
+  "walletReferral": false
 }

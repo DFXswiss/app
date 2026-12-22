@@ -1,4 +1,4 @@
-import { Department, SupportIssueReason, SupportIssueType, UserRole } from '@dfx.swiss/react';
+import { SupportIssueReason, SupportIssueType } from '@dfx.swiss/react';
 import { IssueReasonLabels, IssueTypeLabels } from 'src/config/labels';
 import type { SupportWaitTierKey } from 'src/hooks/support-dashboard.hook';
 
@@ -25,25 +25,4 @@ export function waitTierBadgeClasses(tier: SupportWaitTierKey | undefined): stri
   if (tier === '24h') return 'bg-dfxRed-100 text-white';
   if (tier === '12h') return 'bg-dfxYellow-500/20 text-dfxYellow-700';
   return 'bg-dfxGray-300 text-dfxGray-800';
-}
-
-// Departments a staff role may view and handle in the support dashboard. Mirrors the
-// server-side visibility added in api PR #3983 (getVisibleDepartments): admin sees every
-// department, compliance is a superset of support (it additionally sees support tickets),
-// and a single-department role only sees its own.
-const ROLE_DEPARTMENTS: Partial<Record<UserRole, Department[]>> = {
-  [UserRole.ADMIN]: Object.values(Department),
-  [UserRole.SUPPORT]: [Department.SUPPORT],
-  [UserRole.COMPLIANCE]: [Department.SUPPORT, Department.COMPLIANCE],
-  [UserRole.MARKETING]: [Department.MARKETING],
-};
-
-// Scopes the department filter and column to what the role may actually handle. An unmapped or
-// department-less role returns [] (fail closed: no filter/column) rather than defaulting to every
-// department — a new role must be granted visibility explicitly, never by omission.
-export function visibleDepartmentsForRole(role?: UserRole): Department[] {
-  if (!role) return [];
-  const departments = ROLE_DEPARTMENTS[role];
-  if (!departments) return [];
-  return departments;
 }
