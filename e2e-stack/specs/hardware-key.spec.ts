@@ -2093,16 +2093,17 @@ test.describe('Staff hardware-key login', () => {
 
     // In the transaction of a decision the API reads the key that proves the admin's session from the database
     // (assertProven); its allowlist of proven keys still names that key until its next refresh (every 30 seconds). The
-    // harness revokes the admin's key with SQL inside the route of the approval, right before the request goes on, so the
-    // decision refuses it with HardwareKeyProofRequired. Should a refresh of the allowlist fall into that gap, the API
-    // refuses the token itself before the decision (401) and drops the key from the allowlist; restoring the key alone
-    // re-admits nothing, the API looks a missing key up again only on a request whose token names that key, at most
-    // once per 5 seconds per key. So on a 401, and only on a 401, the harness restores the key, waits past those 5 seconds, sends one status
-    // request with the page's proven token (the one of the intercepted approval, whose hardwareKey claim names the key;
-    // the first-factor token admin.jwt names none and would look nothing up) to the same API (it must answer 200 with
-    // proven true: its lookup re-admits the key), and then revokes
-    // the key and sends the approval again, at most three times. The page only ever sees the last answer, which must be
-    // the refusal of the decision; every earlier one must have been a 401.
+    // harness revokes the admin's key with SQL inside the route of the approval, right before the request goes on, so
+    // the decision refuses it with HardwareKeyProofRequired. Should a refresh of the allowlist fall into that gap, the
+    // API refuses the token itself before the decision (401) and drops the key from the allowlist; restoring the key
+    // re-admits it only with the next full refresh (every 30 seconds) or a lookup; the API looks a missing key up
+    // again only on a request whose token names that key, at most once per 5 seconds per key. So on a 401, and only
+    // on a 401, the harness restores the key, waits past those 5 seconds, sends one status request with the page's
+    // proven token (the one of the intercepted approval, whose hardwareKey claim names the key; the first-factor token
+    // admin.jwt names none and would look nothing up) to the same API (it must answer 200 with proven true: its
+    // lookup, or a refresh in between, re-admits the key), and then revokes the key and sends the approval again, at
+    // most three times. The page only ever sees the last answer, which must be the refusal of the decision; every
+    // earlier one must have been a 401.
     test('the admin page asks to sign in again with a YubiKey that counts when the proof of the admin no longer counts at the decision', async ({
       page,
     }) => {
@@ -2118,7 +2119,7 @@ test.describe('Staff hardware-key login', () => {
       await expect(row.getByText('Not approved yet')).toBeVisible({ timeout: 15000 });
 
       const answers: { status: number; code?: string }[] = [];
-      // the answers of the status request that re-admits the admin's key after each 401
+      // the answers of the status request after each 401 (its lookup, or a refresh in between, re-admits the key)
       const readmissions: { status: number; proven?: boolean }[] = [];
       await page.route(
         `**/v1/hardwareKey/${keyId}/approve`,
@@ -2131,8 +2132,9 @@ test.describe('Staff hardware-key login', () => {
             if (answer.status() !== 401 || attempt === 3) return route.fulfill({ response: answer });
             await queryRows(`UPDATE hardware_key SET status = 'Active' WHERE id = $1`, [admin.keyId]);
             await new Promise((resolve) => setTimeout(resolve, 6000));
-            // the same API that refused the token, with the page's proven token of the intercepted request (only a token
-            // whose hardwareKey claim names the missing key makes the API look that key up): its lookup re-admits it
+            // the same API that refused the token, with the page's proven token of the intercepted request (only a
+            // token whose hardwareKey claim names the missing key makes the API look that key up): its lookup, or a
+            // refresh in between, re-admits it
             const status = await page.request.get(new URL('/v1/auth/hardwareKey/status', route.request().url()).href, {
               headers: { Authorization: route.request().headers()['authorization'] },
             });

@@ -87,9 +87,9 @@ export function hasApprovalColumns(): Promise<boolean> {
 
 /**
  * Records the approval of an admin on a planted key as part of its starting state, so the key counts in both positions
- * of the API's switch hardwareKeyAdminApproval. approvedBy stays NULL: no admin of this run decided, and whether a key
- * counts depends on approvedAt alone (backend HardwareKey.counts). A case about the approval itself plants the key
- * without it and lets an admin approve it through the app.
+ * of the API's switch hardwareKeyAdminApproval. approvedBy stays NULL: no admin of this run decided, and of the two
+ * approval columns only approvedAt decides whether an Active key counts (backend HardwareKey.counts). A case about the
+ * approval itself plants the key without it and lets an admin approve it through the app.
  */
 export async function approvePlantedKey(id: number): Promise<void> {
   if (!(await hasApprovalColumns())) return;

@@ -2777,11 +2777,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     sets the key `Active` again, waits 6 seconds, sends one `GET auth/hardwareKey/status` with the page's proven token
     (the `Authorization` header of the intercepted approval, whose `hardwareKey` claim names the key; the first-factor
     token of the sign-in names none, so the API would look nothing up for it) to the same API (`api`), which must answer
-    200 with `proven: true` (its lookup re-admits the key), then sets the key `Revoked` and sends the approval again, at
-    most three attempts in all; the page only receives the last answer. Every earlier answer must be a 401, every
-    re-admission 200 with `proven: true`, and the last answer 403 `HardwareKeyProofRequired`. The page shows its text
-    that the sign-in no longer counts and asks to sign out and in again with a YubiKey that counts (a reload would keep
-    the proven token and confirm nothing again), and nothing is approved (no `approvedAt`, no `Approved` event);
+    200 with `proven: true` (its lookup, or a refresh in between, re-admits the key), then sets the key `Revoked` and
+    sends the approval again, at most three attempts in all; the page only receives the last answer. Every earlier
+    answer must be a 401, every re-admission 200 with `proven: true`, and the last answer 403
+    `HardwareKeyProofRequired`. The page shows its text that the sign-in no longer counts and asks to sign out and
+    in again with a YubiKey that counts (a reload would keep the proven token and confirm nothing again), and nothing
+    is approved (no `approvedAt`, no `Approved` event);
   - the admin page (on `api`) approves a waiting browser (WebAuthn) key: the dialog asks for the confirmation of the
     registration in the browser (no ssh-keygen code), `approvedBy` = the admin's account, the row names "by #<account>";
   - without the helper, an account whose only key is revoked (status `nextStep: Register`, `paths: []`): the
