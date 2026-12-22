@@ -1,8 +1,13 @@
-import type { WalletBitcoinCancellationState, WalletBitcoinOutgoing } from '@dfx.swiss/core';
+import {
+  isWalletNetworkEnabled,
+  type WalletBitcoinCancellationState,
+  type WalletBitcoinOutgoing,
+} from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
+  bitcoinBlockchain,
   bitcoinExplorerTxUrl,
   bitcoinLabel,
   formatBtc,
@@ -267,7 +272,12 @@ export default function PasskeyTxDetail({
         onUnknownRef.current();
         return;
       }
-      if (config.families.bitcoin !== true || !session.keys) {
+      // No transaction of a Bitcoin chain wallet-api does not offer (`networks`): nothing of it is read or shown.
+      if (
+        config.families.bitcoin !== true ||
+        !isWalletNetworkEnabled(config, bitcoinBlockchain(session.bitcoinNetwork)) ||
+        !session.keys
+      ) {
         setView({ status: 'missing' });
         return;
       }

@@ -58,7 +58,10 @@ if [[ -z "${E2E_FRONT_API_IMAGE:-}" ]]; then
   # Dockerfile, as for the other two: front-api's entry file moved from server.js into its NestJS build.
   front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" Dockerfile 'front-api' E2E_FRONT_API_REPO)"
   log_info "Building front-api image dfx-front-api:${E2E_PROJECT} from ${front_api_repo} ..."
-  docker build -t "dfx-front-api:${E2E_PROJECT}" "$front_api_repo"
+  # The checkout's commit as build argument GIT_COMMIT (front-api's /version and image label name it); empty when the
+  # folder is no Git checkout, and front-api then reports null.
+  front_api_commit="$(git -C "$front_api_repo" rev-parse HEAD 2>/dev/null || true)"
+  docker build -t "dfx-front-api:${E2E_PROJECT}" --build-arg GIT_COMMIT="$front_api_commit" "$front_api_repo"
   export E2E_FRONT_API_IMAGE="dfx-front-api:${E2E_PROJECT}"
 fi
 
@@ -71,6 +74,12 @@ if ! E2E_FRONT_API_FEATURE_ENV="$(bash "$STACK_DIR/scripts/front-api-feature-env
 fi
 export E2E_FRONT_API_FEATURE_ENV
 log_info "front-api runs with FEATURE_ENV=${E2E_FRONT_API_FEATURE_ENV} (its config/features/${E2E_FRONT_API_FEATURE_ENV}.json)."
+
+# The commit front-api's image was built from, read from its label (prebuilt or built above):
+# specs/front-api-version.spec.ts checks that /version names exactly it. Empty for an image without the label.
+E2E_FRONT_API_COMMIT="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$E2E_FRONT_API_IMAGE" 2>/dev/null || true)"
+[[ "$E2E_FRONT_API_COMMIT" == "<no value>" ]] && E2E_FRONT_API_COMMIT=""
+export E2E_FRONT_API_COMMIT
 
 # Same pattern for the three images built from this repository (frontend, widget, tests): remember whether the
 # caller provided a prebuilt image BEFORE defaulting — after the exports below the variables are always set and
@@ -138,6 +147,7 @@ printf 'E2E_WALLET_API_IMAGE=%s\n' "$E2E_WALLET_API_IMAGE" >> "$generated_env"
 printf 'E2E_ELECTRS_IMAGE=%s\n' "$E2E_ELECTRS_IMAGE" >> "$generated_env"
 printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
 printf 'E2E_FRONT_API_FEATURE_ENV=%s\n' "$E2E_FRONT_API_FEATURE_ENV" >> "$generated_env"
+printf 'E2E_FRONT_API_COMMIT=%s\n' "$E2E_FRONT_API_COMMIT" >> "$generated_env"
 # A fresh PIV attestation test chain for this run, made in memory and never committed: the API's local environment
 # trusts its root (and only that environment does), and the tests sign the attestation of a stand-in YubiKey with its
 # f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests
@@ -201,31 +211,20 @@ fi
 # The small images of this directory (wallet-link, price mock, wallet-api's database, debug proxy): Compose builds
 # a missing image but never rebuilds an existing one, so a changed link or mock would otherwise keep running the
 # old one. Layer cache makes this a few seconds when nothing changed.
-log_info "Building wallet-link, wallet-link-dev, price-mock, wallet-db and proxy images..."
-compose build wallet-link wallet-link-dev price-mock wallet-db proxy
+log_info "Building wallet-link, wallet-link-dev, wallet-link-locdev, price-mock, wallet-db and proxy images..."
+compose build wallet-link wallet-link-dev wallet-link-locdev price-mock wallet-db proxy
 
-# The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts; the DEV build also for
-# specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts,
-# specs/passkey-wallets-scan.spec.ts, specs/passkey-wallets-recognition.spec.ts,
-# specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts,
-# specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
-# specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
-# specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
-# specs/passkey-spark-identity-proof.spec.ts (also the STG build),
-# specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
-# specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
-# specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts,
-# specs/passkey-offline-kept.spec.ts, specs/passkey-offline-password.spec.ts,
-# the link case of specs/passkey-fiat-balances.spec.ts, specs/offline-start.spec.ts, specs/passkey-email.spec.ts and
-# specs/passkey-transaction-confirmation.spec.ts, and the password wallet cases of specs/passkey-last-passkey.spec.ts
-# and specs/passkey-exit.spec.ts): the app
-# built
-# for STG and DEV,
-# their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,
-# from this checkout: there is no prebuilt image of them, and a stale one would test old code. They share the
-# dependency layer of `frontend`.
-log_info "Building the STG and DEV app images, their databases, and tls-edge..."
-compose build frontend-stg frontend-dev wallet-db-stg wallet-db-dev tls-edge
+# The hosted relying parties and the isolated loc builds of STG's and DEV's wallet-api profile (compose.yml; the specs
+# that use them are listed in README.md, "The hosted relying parties"): the app built for STG and DEV, their databases,
+# and tls-edge (their front-api uses the front-api image). The app builds always run here, from this checkout: there is
+# no prebuilt image of them, and a stale one would test old code. They share the dependency layer of `frontend`.
+# The isolated loc builds (frontend-locdev, frontend-locstg) carry the onchain cases that need DEV's or STG's
+# wallet-api switches, since the STG and DEV builds run Bitcoin mainnet, which no chain of this sandbox serves.
+# The four app builds run in batches of at most two (lib.sh, build_app_images): four at once ran the runner out of
+# memory. A failed batch ends the start here (set -e).
+log_info "Building the STG and DEV databases and tls-edge..."
+compose build wallet-db-stg wallet-db-dev tls-edge
+build_app_images
 
 # The app as Cloudflare Pages serves it, with the builds of a deploy (compose.yml, frontend-pages; the update cases of
 # specs/pwa-update.spec.ts). Always from this checkout, like the STG and DEV builds: there is no prebuilt image.
@@ -304,11 +303,15 @@ for service in wallet-api-dev-unlinked wallet-api-dev-waystone; do
   fi
 done
 
-log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev)..."
-if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev; then
+# wallet-api-locstg (STG's profile behind the isolated loc build) starts here too: front-api-locstg starts below with
+# --no-deps, which skips its dependency on it, and nothing else starts it (full-stack run 50653127556, Shard 23:
+# front-api-locstg answered 503 to every wallet route). wallet-api-locdev comes with wallet-link-locdev.
+log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev, wallet-link-locdev, wallet-api-locstg)..."
+if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev \
+  wallet-link-locdev wallet-api-locstg; then
   log_error "The stack did not start. Recent logs:"
   service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link \
-    wallet-link-dev || true
+    wallet-link-dev wallet-api-locdev wallet-link-locdev wallet-api-locstg || true
   exit 1
 fi
 
@@ -401,7 +404,7 @@ if ! wait_for_healthy wallet-sync 640; then
   exit 1
 fi
 
-for service in wallet-link wallet-link-dev; do
+for service in wallet-link wallet-link-dev wallet-link-locdev; do
   if ! wait_for_healthy "$service" 120; then
     log_error "${service} failed to become healthy. Recent logs:"
     service_logs --tail=200 "$service" || true
@@ -434,23 +437,35 @@ for service in wallet-sync-stg wallet-sync-dev; do
   fi
 done
 
+# The wallet-api processes of the isolated loc profiles, healthy before the front-api processes in front of them start
+# below with --no-deps (front-api-locdev through wallet-link-locdev, front-api-locstg directly). wallet-api's budget.
+for service in wallet-api-locdev wallet-api-locstg; do
+  if ! wait_for_healthy "$service" 340; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
+
 # The hosted names: the STG and DEV builds and their front-api behind tls-edge. front-api-stg and front-api-dev
 # have front-api's budget (245s); the builds and tls-edge the frontend's (85s, rounded up); tls-edge makes this
 # run's certificate authority at its first start.
-log_info "Starting the hosted names (frontend-stg, frontend-dev, front-api-stg, front-api-dev, tls-edge)..."
-if ! compose up -d --no-deps frontend-stg frontend-dev front-api-stg front-api-dev tls-edge; then
+log_info "Starting the hosted names and the isolated loc builds (frontend-*, front-api-*, tls-edge)..."
+if ! compose up -d --no-deps frontend-stg frontend-dev frontend-locdev frontend-locstg front-api-stg front-api-dev \
+  front-api-locdev front-api-locstg tls-edge; then
   log_error "The hosted names did not start. Recent logs:"
-  service_logs --tail=200 frontend-stg frontend-dev front-api-stg front-api-dev tls-edge || true
+  service_logs --tail=200 frontend-stg frontend-dev frontend-locdev frontend-locstg front-api-stg front-api-dev \
+    front-api-locdev front-api-locstg wallet-api-locstg tls-edge || true
   exit 1
 fi
-for service in front-api-stg front-api-dev; do
+for service in front-api-stg front-api-dev front-api-locdev front-api-locstg; do
   if ! wait_for_healthy "$service" 260; then
     log_error "${service} failed to become healthy. Recent logs:"
     service_logs --tail=200 "$service" || true
     exit 1
   fi
 done
-for service in frontend-stg frontend-dev tls-edge; do
+for service in frontend-stg frontend-dev frontend-locdev frontend-locstg tls-edge; do
   if ! wait_for_healthy "$service" 120; then
     log_error "${service} failed to become healthy. Recent logs:"
     service_logs --tail=200 "$service" || true

@@ -448,6 +448,61 @@ describe('PasskeyBusinessDetail', () => {
     expect(within(rows[3]).queryByRole('link')).not.toBeInTheDocument();
   });
 
+  it('shows a Lightning payment of the merged history with how it was paid and what wallet-api names of it', async () => {
+    const invoice = `lnbc10u1p${'q'.repeat(60)}`;
+    mockUseWalletApi.mockReturnValue(
+      client({
+        getHistoryEntry: jest.fn().mockResolvedValue({
+          id: 's-abc',
+          kind: 'receive',
+          state: 'completed',
+          time: CREATED,
+          legs: [{ assetId: 'Spark:BTC', amount: '0.00001', direction: 'in' }],
+          fiatLegs: [],
+          fees: [],
+          rates: [],
+          paymentMethod: null,
+          chainTransactions: [],
+          dfx: null,
+          spark: { paymentId: 'p-1', method: 'lightning', invoice, address: null, description: 'Coffee' },
+        }),
+      }),
+    );
+
+    await show('s-abc');
+
+    expect(screen.getByText('+0.00001 BTC', { selector: 'p' })).toBeInTheDocument();
+    expect(fact('Payment')).toHaveTextContent('Lightning');
+    expect(fact('Description')).toHaveTextContent('Coffee');
+    expect(fact('Lightning invoice')).toHaveTextContent(invoice);
+    // wallet-api names no Spark address of a received payment: the row is left out.
+    expect(screen.queryByText('Spark address', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Chain transactions' })).not.toBeInTheDocument();
+  });
+
+  it('shows a payment to a Spark address with that address', async () => {
+    const address = `spark1${'p'.repeat(62)}`;
+    mockUseWalletApi.mockReturnValue(
+      client({
+        getHistoryEntry: jest.fn().mockResolvedValue({
+          id: 's-def',
+          kind: 'send',
+          state: 'completed',
+          time: CREATED,
+          legs: [{ assetId: 'Spark:BTC', amount: '0.000005', direction: 'out' }],
+          spark: { paymentId: 'p-2', method: 'spark', invoice: null, address, description: null },
+        }),
+      }),
+    );
+
+    await show('s-def');
+
+    expect(fact('Payment')).toHaveTextContent('Spark');
+    expect(fact('Spark address')).toHaveTextContent(address);
+    expect(screen.queryByText('Lightning invoice', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Description', { selector: 'dt' })).not.toBeInTheDocument();
+  });
+
   it('shows a pending buy without the optional fields wallet-api left out', async () => {
     mockUseWalletApi.mockReturnValue(
       client({

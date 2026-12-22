@@ -7,7 +7,7 @@
  * passkey has PRF and for a password wallet (a passkey without PRF), which confirms with its passkey alone and is never
  * asked for its password while it is open.
  *
- * The confirmed cases run on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against
+ * The confirmed cases run on the isolated loc build of the app (compose.yml frontend-locdev, test.json) on http://localhost:3005 against
  * the harness's wallet-api of that build (`wallet-api-dev` behind front-api-dev, compose.yml, "The hosted relying
  * parties") and skip, with the reason, unless they find its `transactionPasskeyConfirmation` (and `bitcoinCancel`,
  * `passwordWallet` where they use them) on. The case of the feature off runs the STG build against the harness's
@@ -35,7 +35,7 @@
  * where they land: wallet-api's outbox (`btc_outgoing_transaction`), its prepared payments (`bitcoin_prepared_payment`),
  * its challenges (`passkey_challenge`) and the chain.
  *
- * The two positions: on is every case on the DEV build; off is the case on the STG build, where the app sends what it sent before this feature (a
+ * The two positions: on is every case on the isolated loc build; off is the case on the STG build, where the app sends what it sent before this feature (a
  * signed submit without `confirmation`, no begin, no ceremony). A submit without a confirmation against wallet-api on is
  * refused and nothing is queued (the case "refuses a submit without a confirmation" sends exactly that body). The state
  * the app could not load yet or cannot load (it confirms nothing then) is covered by the unit tests
@@ -51,10 +51,9 @@ import {
   allowHostedNames,
   ensureLocalBuildPage,
   HOSTED_RESOLVER_ARGS,
-  hostedApiHeaders,
-  hostedApiUrl,
+  pageApiFetch,
   openWalletAt,
-  type HostedEnv,
+  type BuildPage,
 } from './fixtures/hosted-wallet';
 import {
   backToDesk,
@@ -86,7 +85,7 @@ import {
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** The build of the confirmed cases and the harness's wallet-api of it; they skip unless they find the feature on there. */
-const ENV = 'dev';
+const ENV = 'locdev';
 const PASSWORD = 'correct horse battery staple 42';
 
 const CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
@@ -105,7 +104,8 @@ const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still wai
 type Kind = 'prf' | 'password';
 const KINDS: Kind[] = ['prf', 'password'];
 
-type Wallet = { page: Page; device: VirtualPasskeyDevice; accountId: string; address: string };
+/** A funded wallet on the build `env`, whose wallet-api decides the label of Send's recipient field (openSendAmount). */
+type Wallet = { page: Page; device: VirtualPasskeyDevice; accountId: string; address: string; env: BuildPage };
 
 type Outbox = { txid: string; status: string; replaces_txid: string | null; destination: string };
 
@@ -150,7 +150,7 @@ async function expectNoPasswordPrompt(page: Page): Promise<void> {
 }
 
 /** A new wallet of `kind` on the build of `env`, funded with 300 000 sats and synced. */
-async function fundedWallet(page: Page, kind: Kind, name: string, env: HostedEnv = ENV): Promise<Wallet> {
+async function fundedWallet(page: Page, kind: Kind, name: string, env: BuildPage = ENV): Promise<Wallet> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: kind === 'prf' });
   await openWalletAt(page, await ensureLocalBuildPage(env));
@@ -164,23 +164,23 @@ async function fundedWallet(page: Page, kind: Kind, name: string, env: HostedEnv
   if (env !== ENV) {
     // The wallet-api of the STG build has no database helper here: the desk shows the coins once its sync service has them.
     await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }), 180_000);
-    return { page, device, accountId: '', address };
+    return { page, device, accountId: '', address, env };
   }
   await waitForChainTip(await blockCount(), 60_000, ENV);
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
-    'the wallet-api of the DEV build to store the passkey',
+    'the wallet-api of the isolated loc build to store the passkey',
     () => walletAccountOfCredential(credentialId, ENV),
     (row) => row !== undefined,
   );
   await waitForAccountSynced(account!.wallet_account_id, 90_000, ENV);
-  return { page, device, accountId: account!.wallet_account_id, address };
+  return { page, device, accountId: account!.wallet_account_id, address, env };
 }
 
 /** Send, a destination and 15 000 sats, up to "Check the payment" with Confirm and send. */
 async function reviewPayment(wallet: Wallet, destination: string): Promise<void> {
   const { page } = wallet;
-  const amount = await openSendAmount(page, destination);
+  const amount = await openSendAmount(page, destination, wallet.env);
   await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
   await amount.getByLabel('Amount (sats)').fill('15000');
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -504,14 +504,14 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
       // wallet-api queued the payment but its answer is lost: Try again gets wallet-api's answer of the queued payment;
       // the confirmation is used up already, and no second ceremony is asked. The submit goes from this process to the
-      // front-api behind the hosted API name, which only the browser resolves (hostedApiUrl), and its answer never
-      // reaches the page.
+      // build's API (pageApiFetch: the local API of the isolated loc build, or the front-api behind a hosted API name,
+      // which only the browser resolves), and its answer never reaches the page.
       await reviewPayment(wallet, destination);
       let lost = true;
       const lostAnswers: number[] = [];
       const loseAnswers = async (route: Route, request: Request) => {
         if (!lost) return route.continue();
-        const answer = await route.fetch({ url: hostedApiUrl(request.url()), headers: hostedApiHeaders(request) });
+        const answer = await route.fetch(pageApiFetch(request));
         lostAnswers.push(answer.status());
         await route.abort('failed');
       };
@@ -676,7 +676,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
         kind === 'password' && stg.features?.passwordWallet !== true,
         'the wallet-api of the STG build has passwordWallet off',
       );
-      const wallet = await fundedWallet(page, kind, `E2E confirm STG ${kind}`, 'stg');
+      const wallet = await fundedWallet(page, kind, `E2E confirm STG ${kind}`, 'locstg');
       const begins: number[] = [];
       page.on('request', (request) => {
         if (/\/prepare\/[^/]+\/confirm\/begin$/.test(new URL(request.url()).pathname)) begins.push(1);
@@ -699,11 +699,11 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
   }
 });
 
-/** The feature switches of the harness's wallet-api of the DEV build (GET /v1/wallet/config), read once per worker. */
+/** The feature switches of the harness's wallet-api of the isolated loc build (GET /v1/wallet/config), read once per worker. */
 let devFeaturesRead: Promise<Record<string, boolean>> | undefined;
 
 /**
- * Skips the running case, with the reason, unless the harness's wallet-api of the DEV build has
+ * Skips the running case, with the reason, unless the harness's wallet-api of the isolated loc build has
  * `transactionPasskeyConfirmation`, the switches the case names and, for a password wallet, `passwordWallet` on: the
  * case follows the state it finds.
  */
@@ -714,7 +714,7 @@ async function needDevFeatures(kind: Kind, ...more: string[]): Promise<void> {
   const features = await devFeaturesRead;
   const needed = ['transactionPasskeyConfirmation', ...more, ...(kind === 'password' ? ['passwordWallet'] : [])];
   const off = needed.filter((name) => features[name] !== true);
-  test.skip(off.length > 0, `the wallet-api of the DEV build has ${off.join(', ')} off`);
+  test.skip(off.length > 0, `the wallet-api of the isolated loc build has ${off.join(', ')} off`);
 }
 
 /**
