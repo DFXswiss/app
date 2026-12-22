@@ -591,17 +591,24 @@ describe('trade parts', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
-  // Where the menu opens (menuPlacement): the room below and above the card, the gap of 6px and a distance of 8px from
-  // the edge taken off each side.
-  // The open menu's side and height hold only for the room it was measured in: a resize of the window, a resize or
-  // scroll of the visual viewport, or a scroll of the content area closes it; its listeners end with it.
-  describe('closing the open menu when its room changes', () => {
-    function openIn(): { body: HTMLElement; viewport: EventTarget } {
+  // The open menu stays open when its room changes (a resize of the window, a resize or scroll of the visual viewport, a
+  // scroll of the content area) and is measured again: the side with more room, and the limit of that room. Opening a
+  // menu closes the on-screen keyboard of the amount field on a phone, which is such a change. Only the opening moves
+  // the focus; the listeners end with the menu. The list's full height is its scrollHeight, also while a limit cuts it.
+  describe('measuring the open menu again when its room changes', () => {
+    // The card stands at 200 to 280px, the content area from 60px; the list is 200px high.
+    function openIn(): { body: HTMLElement; viewport: EventTarget & { height: number } } {
       const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
       Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+      Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+        configurable: true,
+        get() {
+          return (this as HTMLElement).getAttribute('role') === 'listbox' ? 200 : 0;
+        },
+      });
       render(
         <div className="wtk-body" data-testid="body">
-          <AmountCard label="You get about">
+          <AmountCard label="You get about" testId="card">
             <TradeUnit
               options={[BTC, ETH]}
               value="Bitcoin/BTC"
@@ -612,34 +619,56 @@ describe('trade parts', () => {
           </AmountCard>
         </div>,
       );
+      box(screen.getByTestId('body'), { top: 60, bottom: 700 });
+      box(screen.getByTestId('card'), { top: 200, bottom: 280 });
       fireEvent.click(screen.getByRole('button', { name: 'Bitcoin, change' }));
-      expect(screen.getByRole('listbox', { name: 'Choose an asset' })).toBeInTheDocument();
+      const menu = screen.getByRole('listbox', { name: 'Choose an asset' });
+      // Room enough below (the whole window): below, without a limit.
+      expect(menu).not.toHaveAttribute('data-up');
+      expect(menu.style.maxHeight).toBe('');
       return { body: screen.getByTestId('body'), viewport };
     }
 
     afterEach(() => {
+      delete (HTMLElement.prototype as unknown as { scrollHeight?: number }).scrollHeight;
       delete (window as unknown as { visualViewport?: unknown }).visualViewport;
     });
 
     it.each([
       ['a resize of the window', () => window.dispatchEvent(new Event('resize'))],
-      [
-        'a resize of the visual viewport',
-        (_: HTMLElement, viewport: EventTarget) => viewport.dispatchEvent(new Event('resize')),
-      ],
-      [
-        'a scroll of the visual viewport',
-        (_: HTMLElement, viewport: EventTarget) => viewport.dispatchEvent(new Event('scroll')),
-      ],
+      ['a resize of the visual viewport', (_: HTMLElement, v: EventTarget) => v.dispatchEvent(new Event('resize'))],
+      ['a scroll of the visual viewport', (_: HTMLElement, v: EventTarget) => v.dispatchEvent(new Event('scroll'))],
       ['a scroll of the content area', (body: HTMLElement) => body.dispatchEvent(new Event('scroll'))],
-    ] as [string, (body: HTMLElement, viewport: EventTarget) => void][])('closes on %s', (_, fire) => {
-      const { body, viewport } = openIn();
-      act(() => fire(body, viewport));
-      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    ] as [string, (body: HTMLElement, viewport: EventTarget) => void][])(
+      'stays open and is measured again on %s',
+      (_, fire) => {
+        const { body, viewport } = openIn();
+        // The keyboard leaves 320px in sight: below 320 - 280 - 14 = 26px, above 200 - 60 - 14 = 126px.
+        viewport.height = 320;
+        act(() => fire(body, viewport));
+        const menu = screen.getByRole('listbox', { name: 'Choose an asset' });
+        expect(menu).toHaveAttribute('data-up', 'true');
+        expect(menu.style.maxHeight).toBe('126px');
+      },
+    );
+
+    it('keeps the focus where it stands when it measures again', () => {
+      const { viewport } = openIn();
+      expect(screen.getByRole('option', { name: /BTC/ })).toHaveFocus();
+      const other = screen.getByRole('option', { name: /ETH/ });
+      act(() => other.focus());
+      viewport.height = 320;
+      act(() => viewport.dispatchEvent(new Event('resize')));
+      expect(screen.getByRole('listbox')).toHaveAttribute('data-up', 'true');
+      expect(other).toHaveFocus();
     });
 
-    it('listens no more once it is closed', () => {
+    it.each([
+      ['a choice', () => fireEvent.click(screen.getByRole('option', { name: /ETH/ }))],
+      ['Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
+    ])('listens no more once it is closed by %s', (_, close) => {
       const removed: string[] = [];
+      const { body, viewport } = openIn();
       const track = (target: EventTarget, name: string) => {
         const remove = target.removeEventListener.bind(target);
         jest.spyOn(target, 'removeEventListener').mockImplementation((type, listener, options) => {
@@ -647,19 +676,21 @@ describe('trade parts', () => {
           remove(type, listener, options);
         });
       };
-      const { body, viewport } = openIn();
       track(window, 'window');
       track(viewport, 'viewport');
       track(body, 'body');
-      act(() => body.dispatchEvent(new Event('scroll')));
+      act(() => close());
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       expect(removed).toEqual(
         expect.arrayContaining(['window:resize', 'viewport:resize', 'viewport:scroll', 'body:scroll']),
       );
-      // Another change after the close opens nothing and closes nothing.
+      // Another change after the close opens nothing.
+      viewport.height = 320;
       act(() => {
         window.dispatchEvent(new Event('resize'));
+        viewport.dispatchEvent(new Event('resize'));
         viewport.dispatchEvent(new Event('scroll'));
+        body.dispatchEvent(new Event('scroll'));
       });
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Bitcoin, change' })).toHaveAttribute('aria-expanded', 'false');
@@ -667,6 +698,8 @@ describe('trade parts', () => {
     });
   });
 
+  // Where the menu opens (menuPlacement): the room below and above the card, the gap of 6px and a distance of 8px from
+  // the edge taken off each side.
   describe('menuPlacement', () => {
     it('opens below where the menu fits there whole, without a limit', () => {
       expect(menuPlacement({ top: 100, bottom: 150 }, 200, { top: 0, bottom: 800 })).toEqual({ up: false });

@@ -106,7 +106,6 @@ export function TradeUnit({ options, value, onChange, menuLabel, changeLabel }: 
             (button.current as HTMLButtonElement).focus();
             if (next !== current.value) onChange(next);
           }}
-          onClose={() => setOpen(false)}
         />
       ) : null}
     </span>
@@ -140,48 +139,43 @@ function UnitMenu({
   options,
   value,
   onChoose,
-  onClose,
 }: {
   id: string;
   label: string;
   options: UnitOption[];
   value: string;
   onChoose: (value: string) => void;
-  // Closes the menu without a choice.
-  onClose: () => void;
 }): JSX.Element {
   const menu = useRef<HTMLUListElement>(null);
   const [place, setPlace] = useState<{ up: boolean; maxHeight?: number }>({ up: false });
 
-  // Its side and height hold only for the room it was measured in: the menu closes as soon as that room changes (the
-  // window turns or resizes, the on-screen keyboard opens or closes, the content area scrolls). The listeners end with
-  // the menu.
-  useEffect(() => {
-    const element = menu.current as HTMLUListElement;
-    const body = element.closest('.wtk-body');
-    const viewport = window.visualViewport;
-    const close = () => onClose();
-    window.addEventListener('resize', close);
-    viewport?.addEventListener('resize', close);
-    viewport?.addEventListener('scroll', close);
-    body?.addEventListener('scroll', close);
-    return () => {
-      window.removeEventListener('resize', close);
-      viewport?.removeEventListener('resize', close);
-      viewport?.removeEventListener('scroll', close);
-      body?.removeEventListener('scroll', close);
-    };
-  }, []);
-
+  // Measures the menu against the visible area (an open on-screen keyboard covers the bottom of the layout viewport, and
+  // the title bar the top of the screen): the card the menu opens at and the list's full height (scrollHeight, also
+  // while a limit cuts the list, inside which it scrolls). On opening, and again whenever that room changes (the window
+  // turns or resizes, the on-screen keyboard opens or closes, the content area scrolls); the menu stays open. Moving the
+  // focus to the chosen option on opening closes the keyboard of the amount field on a phone, which is such a change.
+  // Only the opening moves the focus. The listeners end with the menu.
   useLayoutEffect(() => {
     const element = menu.current as HTMLUListElement;
-    // Measured against the visible area (an open on-screen keyboard covers the bottom of the layout viewport, and the
-    // title bar the top of the screen): the card the menu opens at, and the menu's own height.
     const anchor = (element.closest('.wtk-anchor') ?? element.parentElement) as HTMLElement;
-    const body = element.closest('.wtk-body');
-    const top = Math.max(visibleTop(), body ? body.getBoundingClientRect().top : 0);
-    setPlace(menuPlacement(anchor.getBoundingClientRect(), element.scrollHeight, { top, bottom: visibleBottom() }));
+    const body = element.closest<HTMLElement>('.wtk-body');
+    const measure = () => {
+      const top = Math.max(visibleTop(), body ? body.getBoundingClientRect().top : 0);
+      setPlace(menuPlacement(anchor.getBoundingClientRect(), element.scrollHeight, { top, bottom: visibleBottom() }));
+    };
+    measure();
     (element.querySelector('[aria-selected="true"]') as HTMLButtonElement).focus();
+    const viewport = window.visualViewport;
+    window.addEventListener('resize', measure);
+    viewport?.addEventListener('resize', measure);
+    viewport?.addEventListener('scroll', measure);
+    body?.addEventListener('scroll', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      viewport?.removeEventListener('resize', measure);
+      viewport?.removeEventListener('scroll', measure);
+      body?.removeEventListener('scroll', measure);
+    };
   }, []);
 
   return (
