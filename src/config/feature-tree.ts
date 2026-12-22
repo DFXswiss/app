@@ -1647,9 +1647,15 @@ export const FeatureTree: Page[] = [
         blockchains: [Blockchain.BITCOIN],
       },
       {
+        // The AI agent login (switch agentWalletLogin, DEV only by agent-environment.ts). Its picture is a file of this
+        // app, not a language image of the shared host, so like the other entries with such a picture it is gated in
+        // the tree: it exists on the DEV, STG and localhost hosts, and elsewhere only with ?feature=Agent. The login
+        // card shows it only where home.screen.tsx allows the agent login as well.
         id: 'login-with-agent',
         title: 'AI agent',
         img: '/images/wallets/ai-agent.svg',
+        feature: 'agent',
+        openOnTestNetwork: true,
         wallet: { type: WalletType.CLI_ETH, blockchain: Blockchain.ETHEREUM, agentLogin: true },
         blockchains: [Blockchain.ETHEREUM],
       },
