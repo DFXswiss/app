@@ -2833,7 +2833,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - the wait on the helper path (wallet 9435) whose re-check's status read is held on the way (`page.route` without an
     answer) while the browser's clock moves past the end of the sign-in token (`page.clock.fastForward`): "Please sign
     in again"; the held read, released then (`route.fetch()` to `api-approval`), moves nothing (no wait again, no
-    request of the page, no signature, no login row);
+    request of the page, no signature, no login row). A green run does not prove the page when the API itself refuses
+    the late read (401): only the browser's clock passes the end of the token, the API still accepts it;
   - the first YubiKey added through the helper: registered (enrollment signature only), the login challenge refused
     with `HardwareKeyApprovalPending`, the wait, no login row;
   - `/hardware-key/add` through the helper: "added", with the text that the new YubiKey waits for an admin, stored
@@ -2851,7 +2852,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - `/hardware-key/add` through the helper (wallet 9436) whose status read after the registration is held on the way
     while the browser's clock moves past the end of the sign-in token: "Please sign in again" (the page's own timer at
     the token's end, since the token's expiry is read at render only); the held read, released then, moves nothing (no
-    "added" in any of its three texts), the key stored without approval and without a login row;
+    "added" in any of its three texts), the key stored without approval and without a login row. A green run does not
+    prove the page when the API itself refuses the late read (401): only the browser's clock passes the end of the
+    token, the API still accepts it;
   - mixed keys: a waiting helper key next to an approved WebAuthn key (status `paths: ['WebAuthn']`) waits instead of the
     wrong-key screen, without a signature; with the same keys, a helper YubiKey that is no key of the account (the login
     challenge still answers `HardwareKeyApprovalPending`) gets the wrong-key screen with the link to
@@ -3011,6 +3014,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - that a revocation through the product reaches a decision of the revoked admin in the same way: the case for the
     text of `HardwareKeyProofRequired` sets the admin's own key `Revoked` (and, after a refused token, `Active` again)
     with SQL, without a `Revoked` event, the allowlist update of a revocation or the role of another admin;
+  - what the page shows when the API itself refuses a late read with 401: the cases of wallets 9435 and 9436 move
+    only the browser's clock past the end of the sign-in token (`page.clock.fastForward`), and the API still accepts
+    the token;
   - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
     of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
   - that a real YubiKey's attestation chains to a Yubico root, or a FIDO attestation of a real YubiKey;
