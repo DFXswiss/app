@@ -3186,8 +3186,8 @@ test.describe('Staff hardware-key login', () => {
 
     // the same account keys, but the helper holds the account's own Pending key: the login challenge still answers
     // HardwareKeyApprovalPending (for the waiting key). The sign-in registers no key while no key of the account counts
-    // on the helper path; the wrong-key screen
-    // names /hardware-key/add, which activates the Pending key, as the API does for an own Pending key
+    // on the helper path; the wrong-key screen names /hardware-key/add, which activates the Pending key, as the API
+    // does for an own Pending key
     test('with the switch on, the own Pending helper key gets the wrong-key screen with the page for a further key, which activates it, also while a helper key of the account waits', async ({
       page,
     }) => {
@@ -3407,8 +3407,8 @@ test.describe('Staff hardware-key login', () => {
     });
 
     // no active key of the account on the helper path at all, next to an approved WebAuthn key: the login challenge
-    // answers HardwareKeyNotRegistered for the plugged-in revoked YubiKey. /hardware-key/add would refuse it as
-    // registered, so the wrong-key screen names no link to it
+    // answers HardwareKeyNotRegistered for the helper path (the account has no active helper key). /hardware-key/add
+    // would refuse it as registered, so the wrong-key screen names no link to it
     test('with the switch on, a revoked helper key of an account without an active helper key gets the wrong-key screen without the page for a further key', async ({
       page,
     }) => {
