@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MdDelete, MdEdit } from 'react-icons/md';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
@@ -24,7 +24,10 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
 
   // The notes list returns no text: a note's text is loaded from the single note when it is shown or edited
   const [loadedTexts, setLoadedTexts] = useState<Record<number, string>>({});
-  const [loadingId, setLoadingId] = useState<number>();
+  const [loadingIds, setLoadingIds] = useState<ReadonlySet<number>>(new Set());
+
+  // Raised on every Edit and Cancel: the answer of a text load opens the editor only if no later edit started meanwhile
+  const editAttempt = useRef(0);
 
   const [deleteId, setDeleteId] = useState<number>();
   const [isDeleting, setIsDeleting] = useState(false);
@@ -33,11 +36,21 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
     return note.content ?? loadedTexts[note.id];
   }
 
+  function setLoading(id: number, loading: boolean): void {
+    setLoadingIds((ids) => {
+      const next = new Set(ids);
+      if (loading) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
   async function loadText(note: SupportNoteInfo): Promise<string | undefined> {
     const known = textOf(note);
     if (known != null) return known;
 
-    setLoadingId(note.id);
+    setError(undefined);
+    setLoading(note.id, true);
     try {
       const { content } = await getSupportNote(note.id);
       const text = content ?? '';
@@ -47,21 +60,28 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
       setError(e instanceof Error ? e.message : 'Failed to load note');
       return undefined;
     } finally {
-      setLoadingId(undefined);
+      setLoading(note.id, false);
     }
   }
 
   async function startEdit(note: SupportNoteInfo): Promise<void> {
+    const attempt = ++editAttempt.current;
     const text = await loadText(note);
-    if (text == null) return;
+    if (text == null || attempt !== editAttempt.current) return;
 
     setEditingId(note.id);
     setEditSubject(note.subject ?? '');
     setEditContent(text);
   }
 
+  function cancelEdit(): void {
+    editAttempt.current++;
+    setEditingId(undefined);
+  }
+
+  // Only reachable with a text: the save button is disabled while the text is empty
   async function handleUpdate(id: number): Promise<void> {
-    if (!editContent.trim()) return;
+    setError(undefined);
     try {
       const content = editContent.trim();
       await updateSupportNote(id, content, { subject: editSubject.trim() || undefined });
@@ -102,6 +122,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
         const canModify = note.isOwn || note.isAdmin;
         const isEditing = editingId === note.id;
         const text = textOf(note);
+        const isLoading = loadingIds.has(note.id);
         return (
           <div key={note.id} className="bg-white rounded-lg shadow-sm p-3 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -136,7 +157,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
                     type="button"
                     className="p-1 text-dfxBlue-800 hover:bg-dfxGray-300 rounded transition-colors"
                     onClick={() => startEdit(note)}
-                    disabled={loadingId === note.id}
+                    disabled={isLoading}
                     title="Edit"
                   >
                     <MdEdit size={16} />
@@ -171,7 +192,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
                   <button
                     type="button"
                     className="px-3 py-1 text-xs text-dfxBlue-800 bg-dfxGray-300 rounded hover:bg-dfxGray-400 transition-colors"
-                    onClick={() => setEditingId(undefined)}
+                    onClick={cancelEdit}
                   >
                     Abbrechen
                   </button>
@@ -195,9 +216,9 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
                     type="button"
                     className="self-start text-xs text-dfxBlue-300 underline hover:text-dfxBlue-800 disabled:opacity-50"
                     onClick={() => loadText(note)}
-                    disabled={loadingId === note.id}
+                    disabled={isLoading}
                   >
-                    {loadingId === note.id ? 'Lädt…' : 'Text anzeigen'}
+                    {isLoading ? 'Lädt…' : 'Text anzeigen'}
                   </button>
                 )}
               </>
