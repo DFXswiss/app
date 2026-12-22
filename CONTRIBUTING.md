@@ -180,7 +180,9 @@ is excluded); the two always switch together, one line in each. It checks `test.
 every switch is on in it. A build whose environment has no file stops. Code reads a switch only through
 `FeatureFlags` of `src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example
 the API address) are not feature switches: they stay in the build environment. No test pins the value of a switch
-(see [Switch pull requests](#switch-pull-requests)).
+(see [Switch pull requests](#switch-pull-requests)). A feature switch releases UI code and grants nothing: it never
+decides a role, access, an entitlement, eligibility, a fee or a limit, and never mirrors a server switch to decide what
+the server decides (see [Feature switches grant nothing](#feature-switches-grant-nothing)).
 
 #### Staging and Production have identical feature switches
 
@@ -1597,6 +1599,146 @@ steps and limits are in the README, [Developing against STG](README.md#developin
 against the production API is not allowed; tests never call a hosted environment (see
 [What 100 % means](#what-100--means)).
 
+## The app holds no authority
+
+**The server decides and enforces; the app renders what the server returns and fails closed.** This is binding for the
+whole app and every contributor, human or agent, ordered by the owner on 2026-12-17 after DFXswiss/app#2184. It makes
+[Where the logic lives](#where-the-logic-lives) concrete for authority and takes precedence over softer wording
+elsewhere in this file.
+
+### What the app never decides
+
+The app holds no authority over any of these, also not as a copy of a server rule, also not "only for the UI":
+
+- **Roles and authorization:** who may see a screen, a menu entry, a tab or a button, or send a request. No list of
+  roles, no comparison with `session.role`, no `UserRole.X` that decides what a person may do.
+- **Entitlements and eligibility:** whether a person, account, wallet or partner may buy, sell, swap, pay, withdraw,
+  verify, get an IBAN, use a product or reach a step. No KYC level threshold, no country or account-type rule, no "is
+  this user allowed" derived on the device.
+- **Business switches the server also holds:** a server function that is on or off for a person, a partner or an
+  environment. The app does not keep a switch of its own that mirrors it, and never one of the same name.
+- **Fees, prices, limits and amounts:** fee rates, fee shares, minimum and maximum amounts, volume limits, spreads.
+- **Transaction and compliance policy:** AML decisions, risk, screening, the order or the outcome of a transaction, which
+  status a transaction or an account may move to, which reason is required.
+- **Secrets:** API keys, client secrets, signing keys of a service, credentials of a provider. Nothing the server needs
+  to keep secret is ever in browser code or in a `REACT_APP_` variable.
+- **Server orchestration:** the app does not run a sequence of server calls that together make one business operation
+  (a change and its log entry, a step and its follow-up); the server offers one operation for it (see
+  [Staff screens](#staff-screens), "One audited operation").
+
+### The single authority
+
+Each of these has exactly one authority: [DFXswiss/backend](https://github.com/DFXswiss/backend) for the app's own
+screens, the staff, compliance and RealUnit dashboards, or [DFXswiss/front-api](https://github.com/DFXswiss/front-api)
+where that service owns the function, and [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) for the wallet
+(see [Where the logic lives](#where-the-logic-lives)). That service:
+
+- **enforces every action** itself, on every request, whatever the app shows: a hidden button is never the protection;
+- **returns capabilities** the way
+  [`docs/api-capability-design.md` of DFXswiss/backend](https://github.com/DFXswiss/backend/blob/develop/docs/api-capability-design.md)
+  describes: a boolean for an action the app may hide (`canEditName`), a struct with `available` and a
+  `missingPrerequisite` for an action the app keeps visible and guides to (rule 1, 5 and 7 there), and typed error
+  codes for refusals;
+- **owns the switch** of a function that is on or off on the server, and returns its effect as a capability.
+
+The app:
+
+- renders the capabilities it receives and maps typed codes to UI ("if `missingPrerequisite` is `Email`, show the e-mail
+  form"), never the rule behind them;
+- **fails closed:** a capability that is missing, unknown, not loaded yet, or whose request failed counts as not
+  available; the app never falls back to a role, a KYC level, a switch of its own or the text of an error message to
+  decide;
+- when a capability it needs does not exist yet, does not build the rule; the pull request states what the API must
+  return (as [Where the logic lives](#where-the-logic-lives) asks) and the API change comes first.
+
+### What stays in the app
+
+These belong in the browser and are no authority:
+
+- **Essential browser UI:** routing, layout, navigation, the state of forms and dialogs, loading and error states, the
+  feature switch of a UI surface (below).
+- **Accessibility:** focus, labels, keyboard use, contrast, reduced motion.
+- **Localization:** translations, the language choice, plural forms.
+- **Safe display formatting:** numbers, currencies, dates, addresses and amounts shown in the user's notation, from
+  values the API returned.
+- **Input UX:** masks, parsing of the shown notation, format hints and early checks (an IBAN checksum, a required field)
+  that help the user before sending; the server validates again and its answer wins.
+- **Device, wallet and passkey signing:** WebAuthn ceremonies, the seed, keys and the signature of a payment the server
+  prepared (see [The device never stores wallet data](#the-device-never-stores-wallet-data)).
+- **Secrets that must stay local:** the seed, private keys, PRF output, a wallet password and the keys derived from
+  them. They never leave the device, as the wallet rules above say.
+- **Errors of the device or of an injected wallet** (a cancelled passkey, a rejected wallet request), distinguished by
+  their code or by an error class of the app, never by their text.
+
+### Feature switches grant nothing
+
+The feature switches of `src/config/features/` (see [Feature configuration](#feature-configuration)) stay as they are:
+one line per environment, Staging equal to Production, on only after a person's order. They are **release switches of
+UI code**: a switch decides whether the app ships a screen, an entry or a flow, nothing more.
+
+- A switch may take away: with the switch off, the app does not show the function even when the API offers it. It never
+  adds: with the switch on, the app shows the function only where the API's capability says it is available.
+- A switch never grants or widens a role, access, a permission, an entitlement, eligibility, a fee or a limit, and no
+  role list, guard or menu entry depends on a switch.
+- A switch never mirrors a server switch to decide what the server decides. Where the server has a switch, the app reads
+  its effect from the capability; an app switch of the same function may exist only as the release switch of its UI.
+
+**Example, DFXswiss/app#2184:** the API admits the RealUnit role on its RealUnit staff routes through its service
+switch `realUnitStaffRoleAccess`. The app had a switch of the same name that added `UserRole.REALUNIT` to a role list
+of its own, which every RealUnit guard, menu entry, tab and the staff sign-in read, and #2184 switched it on. The app
+thereby decided a role on its own, from a flag that mirrored the server's: the two could disagree, and switching the
+app's copy was presented as switching access. The binding form, which the app now has, is a capability of the API for
+the session (which RealUnit sections and actions it may use) that the guard, the menu, the tabs and the buttons render,
+failing closed; the server's switch alone decides (see
+[RealUnit staff access comes from the API](#realunit-staff-access-comes-from-the-api)). No mirrored UI flag is a way
+around this: turning one on grants nothing, and turning one off is no security control.
+
+### Existing code and its migration
+
+The app still holds such authority in places. Every occurrence the check below finds is listed in
+`scripts/checks/frontend-authority-debt.json`; authority in a shape the check does not find is debt as well, even
+though the list does not name it. Among them: the remaining role checks of the hardware key sign-in and role
+names used as data (labels, the VIP role of an account), KYC level thresholds, control flow on API error texts, and fee and amount
+limits of the passkey wallet and the onboarding fee. The staff and compliance screens show what the capabilities of
+the API grant (see [Staff screens](#staff-screens)). Each entry is debt owed to the API, not a permission. It stays until a migration
+task of its own replaces it with an API capability; that task removes the app's rule in the same pull request that
+consumes the capability (rule 6 of the capability design). A pull request that changes such code other than removing
+it declares that as a deviation and names the API work that replaces it, as
+[Where the logic lives](#where-the-logic-lives) says. New code never adds to it.
+
+### Enforcement
+
+`scripts/checks/frontend-authority.mjs` checks the browser source under `src/` (tests, mocks, test fixtures,
+declaration files and comments excluded) and fails on every finding that the debt list does not hold:
+
+| Rule                      | Finds                                                                                                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client-role-check`       | `UserRole.X`, a role compared with a text, `roles.includes(session.role)` and its variants                                                                  |
+| `switch-gated-authority`  | a file that checks roles and reads `FeatureFlags.x` (the #2184 shape)                                                                                       |
+| `authority-switch-name`   | a switch in `FEATURE_FLAG_NAMES` named for a role, access, a permission, admin or eligibility                                                               |
+| `kyc-level-threshold`     | `kycLevel` or `kyc.level` (also with `!`, `as T`, `?? default`, `\|\| default`, `Number(…)`) ordered or equal to a value, or a constant named `…KYC_LEVEL…` |
+| `error-text-control-flow` | `.message === '...'`, `.message.includes('...')` and the like                                                                                               |
+| `fee-or-limit-constant`   | a numeric constant named with `FEE`, or with `MIN`/`MAX`/`LIMIT` and `AMOUNT`/`VOLUME`                                                                      |
+| `secret-in-bundle`        | a `REACT_APP_` variable named for a secret, key, token or password, or a private key                                                                        |
+
+- It runs in the job `Lint and Markdown format` of the light checks (`.github/workflows/pr.yml`, step "Check the
+  frontend authority boundary"), together with its tests (`scripts/checks/frontend-authority.test.mjs`, at full
+  coverage), which hold a positive and a negative case of every rule, the #2184 shape and the allowed browser UI above.
+  Locally: `node scripts/checks/frontend-authority.mjs`, or with `--base-ref origin/develop` to compare the list with
+  the base as well.
+- The debt list matches the findings exactly: a finding above its count fails; a count above the findings fails as
+  well, so the pull request that removes a finding lowers its entry.
+- The debt list only shrinks, and the check enforces it for a pull request: the step fetches the pull request's base
+  branch and runs with `--base-ref` set to the commit the branch forked from (`git merge-base`), which fails on every
+  file, rule, text or count the list holds above that commit's list. Debt that the base paid after the fork point does
+  not count against the branch, so no branch has to take in the base for it. A push run of `develop`, `staging` or
+  `main`, and a dispatch by hand without a base, have no base and compare the findings with the list only. Moving existing
+  authority to another file is a change of it and a declared deviation as above, and still fails the check.
+- The check finds shapes, not intent. A finding that is really one of the allowed kinds above is fixed in the check (a
+  narrower rule with a test of that case, in a pull request of its own), never with an entry in the debt list or a
+  comment that silences it. A violation the check does not find is still a violation: the rules of this section bind,
+  the check only catches the common shapes.
+
 ## Where the logic lives
 
 **Logic and control belong in the API; the frontend holds only what must be there.** This is binding for the whole
@@ -2405,6 +2547,8 @@ in `docs/test-architecture.md`).
 Manual `amlCheck = Pass` is **Admin-only**. The Compliance UI hides Pass for non-Admin roles
 (`canManuallySetAmlPass`); the API is the source of truth and rejects Pass fail-closed for
 Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-decide.
+`canManuallySetAmlPass` is a capability the API returns for the session; the app reads it and decides no role itself
+([The app holds no authority](#the-app-holds-no-authority)).
 
 ## Staff screens
 
@@ -2414,7 +2558,8 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
   account), read through `src/util/staff-action-capability.util.ts`, which fails closed. The API
   decides every role there, SuperAdmin included, by the same guard as the endpoint the page or
   action uses. A new staff action without such a field states in its pull request what the API must
-  return (see [Where the logic lives](#where-the-logic-lives)).
+  return (see [Where the logic lives](#where-the-logic-lives)). This is the rule of
+  [The app holds no authority](#the-app-holds-no-authority) for staff screens.
 - **One audited operation.** A staff change that needs a reason and a log entry is sent as one API
   operation that writes both, for example `PUT userData/:id/operatorMutation`. Do not send the log
   and the change as two browser requests: a browser that switches customers, reloads or closes
