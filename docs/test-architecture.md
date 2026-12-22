@@ -666,6 +666,19 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
+- **The full-stack multi-account and blocked-bank refusal cases write their starting state.**
+  `e2e-stack/specs/account.spec.ts` (`/settings add bank account with a multi-account IBAN …`),
+  `e2e-stack/specs/transactions.spec.ts` (`refund to a multi-account IBAN …` and
+  `refund to an IBAN of a blocked bank …`) and `e2e-stack/specs/compliance-cases.spec.ts`
+  (`/compliance/bank-tx/:id/return shows the blocked-bank hint …` and
+  `/compliance/user/:id chargeback dialog shows the blocked-bank hint …`) list a fresh IBAN (`syntheticSwissIban()`)
+  as `MultiAccountIban`, or a BIC of their own as `BannedBic`, through the admin endpoint
+  `POST /v1/specialExternalAccount` (`e2e-stack/specs/fixtures/special-accounts.ts`). The refund cases also SQL-write
+  the payer IBAN of the seeded pending buy (`UPDATE bank_tx SET iban`), and the blocked-bank cases
+  (`blockedBankIban()`) SQL-insert a `bank_account` row for their IBAN with that BIC and `result = 'passed'`, because
+  the stack resolves no BIC for a synthetic IBAN. A green run does **not** prove how compliance lists an account, nor
+  that the external IBAN service returns that BIC for a real IBAN; these cases need a backend with
+  DFXswiss/backend#7039, which adds the `code` of the refusal.
 - **Full-stack assign specs SQL-write `bank_data.approved`.** Since DFXswiss/backend#6293 a sender IBAN proves
   ownership of an unassigned bank credit only through approved bank data. `e2e-stack/specs/transactions.spec.ts`
   (`assign route opens list with unassigned row and assigns to single buy target` and
