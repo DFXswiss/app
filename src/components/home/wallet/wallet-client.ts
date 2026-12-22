@@ -1022,7 +1022,8 @@ export function createWalletClient() {
       });
     },
     // Scan to pay of a Lightning address or an LNURL-pay of a third-party server (owner decision D2, reversed flow):
-    // the device fetches the pay request and then the invoice of the entered amount from the scanned server itself and
+    // the device fetches the pay request from the scanned server itself and then the invoice of the entered amount from
+    // the callback it names (that host or another public https host, LUD-06) and
     // checks it for the environment and the Spark network of the session (the same config as `sparkSession`). The
     // package chooses each URL from the scanned text; this page sends each GET (passkey-lnurl-direct.ts). The invoice
     // it answers is the one the send pays (`send({ lnurlInvoice })`).
