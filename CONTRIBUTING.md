@@ -678,23 +678,24 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the switch is off included.
 - `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
   `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
-- `complianceOrganizationEdit`: when it is off, the Organization Data section of the compliance dossier stays read
-  only: no "Edit organization data" entry point, the form cannot open and no request goes to
-  `PUT /v1/userData/:id/operatorMutation` with the organization keys; it has no route of its own, and
-  `src/__tests__/user-data-panel.test.tsx` tests both positions.
+- `complianceOrganizationEdit`: the app no longer reads it; it is removed in #2208. The DFX API's switch
+  `userDataLinkedOrganizationEdit` decides instead, through the staff permissions of `GET /v1/support/:id`: while it
+  is off, `editableOrganizationFields` is empty, so the Organization Data section of the compliance dossier stays read
+  only, with no "Edit organization data" entry point and no request to `PUT /v1/userData/:id/operatorMutation` with
+  the organization keys. `src/__tests__/user-data-panel.test.tsx` tests both answers.
 - `complianceCustomerBankData`: when it is off, the BankData Review tab of the compliance review lists only bank data
   in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
   own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
-- `complianceBankTxStaffAssign` (DFX API switch `bankTxStaffAssignment`, DFXswiss/backend#6945): when it is on,
-  `/compliance/bank-tx/unassigned` offers Assign to Support and Compliance as well as Admin, sends a BuyCrypto
-  assignment to `PUT /v1/bankTx/:id/assign`, shows the reason of each buy suggestion with a link to the suggested
-  account and pre-fills the form with it. When it is off, only Admin sees Assign, every assignment goes to
-  `PUT /v1/bankTx/:id` as before and no request is made to the new route; it has no route or menu entry of its own.
-  `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both positions. This switch widens a role list of
-  the app and mirrors a server switch, the shape of DFXswiss/app#2184: it is listed as debt under
-  [The app holds no authority](#the-app-holds-no-authority), to be replaced by a capability of the API; no new switch
-  may take this form.
+- `complianceBankTxStaffAssign`: the app no longer reads it; it is removed in #2208. The DFX API's switch
+  `bankTxStaffAssignment` (DFXswiss/backend#6945) decides instead, through the capability `canAssignBankTxToBuy` of
+  `GET /v2/user`: while the API grants it, `/compliance/bank-tx/unassigned` offers Assign to Support and Compliance as
+  well as Admin, sends a BuyCrypto assignment to `PUT /v1/bankTx/:id/assign`, shows the reason of each buy suggestion
+  with a link to the suggested account and pre-fills the form with it. While the switch is off, the API withholds it:
+  only a session with `canAssignBankTx` (Admin) sees Assign, every assignment goes to `PUT /v1/bankTx/:id` and no
+  request is made to the buy route. `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both answers.
+  The app switch widened a role list of the app and mirrored the API's switch, the shape of DFXswiss/app#2184 that
+  [The app holds no authority](#the-app-holds-no-authority) forbids.
 - `walletEntryPoints` (the entry points of the passkey wallet in the main app): when it is on, the menu entry Wallet,
   the home Wallet tile, the passkey login tile of `/login` and the DFX Wallet tile of the wallet selection show to every
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
@@ -1710,9 +1711,10 @@ around this: turning one on grants nothing, and turning one off is no security c
 
 The app still holds such authority in places. Every occurrence the check below finds is listed in
 `scripts/checks/frontend-authority-debt.json`; authority in a shape the check does not find is debt as well, even
-though the list does not name it. Among them: role lists and role checks of the staff and compliance screens (among
-them `canManuallySetAmlPass` and the role-gated `complianceBankTxStaffAssign`), KYC level thresholds, control flow on API error texts, and fee and amount limits of the
-passkey wallet and the onboarding fee. Each entry is debt owed to the API, not a permission. It stays until a migration
+though the list does not name it. Among them: the remaining role checks of the hardware key sign-in and role
+names used as data (labels, the VIP role of an account), KYC level thresholds, control flow on API error texts, and fee and amount
+limits of the passkey wallet and the onboarding fee. The staff and compliance screens show what the capabilities of
+the API grant (see [Staff screens](#staff-screens)). Each entry is debt owed to the API, not a permission. It stays until a migration
 task of its own replaces it with an API capability; that task removes the app's rule in the same pull request that
 consumes the capability (rule 6 of the capability design). A pull request that changes such code other than removing
 it declares that as a deviation and names the API work that replaces it, as
@@ -1720,8 +1722,8 @@ it declares that as a deviation and names the API work that replaces it, as
 
 ### Enforcement
 
-`scripts/checks/frontend-authority.mjs` checks the browser source under `src/` (tests, mocks, declaration files and
-comments excluded) and fails on every finding that the debt list does not hold:
+`scripts/checks/frontend-authority.mjs` checks the browser source under `src/` (tests, mocks, test fixtures,
+declaration files and comments excluded) and fails on every finding that the debt list does not hold:
 
 | Rule                      | Finds                                                                                                                                                       |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2559,17 +2561,19 @@ in `docs/test-architecture.md`).
 Manual `amlCheck = Pass` is **Admin-only**. The Compliance UI hides Pass for non-Admin roles
 (`canManuallySetAmlPass`); the API is the source of truth and rejects Pass fail-closed for
 Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-decide.
-`canManuallySetAmlPass` is a role check of the app and listed as debt under
-[The app holds no authority](#the-app-holds-no-authority); its replacement is a capability of the API.
+`canManuallySetAmlPass` is a capability the API returns for the session; the app reads it and decides no role itself
+([The app holds no authority](#the-app-holds-no-authority)).
 
 ## Staff screens
 
-- **Capabilities, not roles.** A new staff screen, entry or action renders a capability of the API and fails closed;
-  it adds no role list and no role check ([The app holds no authority](#the-app-holds-no-authority)). The role lists
-  and page guards below exist already and are listed as debt there.
-- **No SuperAdmin role.** SuperAdmin is not a session role in this app: `Admin` covers it, and the
-  page guard (`SUPPORT_DASHBOARD_ROLES`) does not admit it. When the API admits SuperAdmin, the
-  screen's role check admits `Admin` and never lists SuperAdmin separately (#1684).
+- **No role checks.** A staff page, menu link or action is shown from what the API returns, never
+  from the session's role: the staff capabilities of `GET /v2/user` (pages, menu links and the
+  actions of the session) and the permissions of `GET /v1/support/:id` (the actions on that
+  account), read through `src/util/staff-action-capability.util.ts`, which fails closed. The API
+  decides every role there, SuperAdmin included, by the same guard as the endpoint the page or
+  action uses. A new staff action without such a field states in its pull request what the API must
+  return (see [Where the logic lives](#where-the-logic-lives)). This is the rule of
+  [The app holds no authority](#the-app-holds-no-authority) for staff screens.
 - **One audited operation.** A staff change that needs a reason and a log entry is sent as one API
   operation that writes both, for example `PUT userData/:id/operatorMutation`. Do not send the log
   and the change as two browser requests: a browser that switches customers, reloads or closes
@@ -4152,8 +4156,10 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.sp
 `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
 `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`,
 `passkey-offline-password.spec.ts`, the link case of `passkey-fiat-balances.spec.ts`, `offline-start.spec.ts`,
-`passkey-email.spec.ts` and `passkey-transaction-confirmation.spec.ts`, which also runs the STG build, and the
-password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`;
+`passkey-email.spec.ts`, `passkey-transaction-confirmation.spec.ts`, which also runs the STG build,
+`passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts` and
+`passkey-cancel-cases.spec.ts`, whose send flow is `e2e-stack/specs/fixtures/passkey-send-flow.ts`, and the password
+wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

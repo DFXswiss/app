@@ -22,7 +22,8 @@
 // a count above the findings fails as well, so a removal lowers the entry in the same pull request. With
 // `--base-ref <ref>` the list is also compared with the list of that commit (the base of the pull request), and every
 // added file, rule, text or higher count fails: the list only shrinks. Tests (src/__tests__/, *.test.*, *.spec.*),
-// mocks, declaration files and comments are not scanned.
+// mocks, test fixtures (src/__fixtures__/, the stand-ins for server answers in tests), declaration files and comments
+// are not scanned.
 //
 // The PR workflow runs it in the lint job: node scripts/checks/frontend-authority.mjs [--base-ref FETCH_HEAD]
 
@@ -211,7 +212,7 @@ export function isScanned(relative) {
   const file = relative.split(path.sep).join('/');
   if (!file.startsWith(`${SOURCE_DIR}/`) || !/\.(?:[cm]?[jt]sx?)$/.test(file)) return false;
   if (/\.d\.ts$|\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)) return false;
-  return !/(?:^|\/)(?:__tests__|__mocks__)\//.test(file) && file !== `${SOURCE_DIR}/setupTests.ts`;
+  return !/(?:^|\/)(?:__tests__|__mocks__|__fixtures__)\//.test(file) && file !== `${SOURCE_DIR}/setupTests.ts`;
 }
 
 /** Every file below a directory, as paths relative to the root with forward slashes, sorted. */

@@ -342,6 +342,7 @@ test('isScanned takes browser source only', () => {
     'src/util/a.spec.tsx',
     'src/__tests__/a.ts',
     'src/__mocks__/a.ts',
+    'src/__fixtures__/staff-capabilities.ts',
     'src/setupTests.ts',
   ])
     assert.equal(isScanned(file), false, file);

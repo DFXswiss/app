@@ -867,6 +867,13 @@ describe('the networks wallet-api offers (`networks` of GET /v1/wallet/config)',
     expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
     expect(mutinynet).not.toHaveBeenCalled();
     expect(mockWaystoneDeposit).not.toHaveBeenCalled();
+    // The same box as on Send (p-3), inset from the page's edges like the Receive page's deposit notes, never edge to
+    // edge (no w-full, no padding of its own that replaces the box's).
+    const receiveNote = screen.getByTestId('passkey-no-network');
+    expect(receiveNote).toHaveClass('mx-5', 'shrink-0', 'rounded-[16px]', 'bg-dfxGray-300', 'p-3');
+    expect(receiveNote).not.toHaveClass('w-full');
+    expect(receiveNote).not.toHaveClass('px-5');
+    expect(receiveNote).not.toHaveClass('pt-2');
     first.unmount();
     render(
       <PasskeyNetworkSend
@@ -877,6 +884,7 @@ describe('the networks wallet-api offers (`networks` of GET /v1/wallet/config)',
       />,
     );
     expect(screen.getByTestId('passkey-no-network')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-no-network')).toHaveClass('mx-4', 'rounded-[16px]', 'bg-dfxGray-300', 'p-3');
     expect(screen.queryByTestId('bitcoin-send-panel')).toBeNull();
   });
 
@@ -887,6 +895,8 @@ describe('the networks wallet-api offers (`networks` of GET /v1/wallet/config)',
     expect(screen.getByTestId('passkey-link-unavailable')).toHaveTextContent(
       'Bitcoin Testnet (Mutinynet) is not available for this wallet right now.',
     );
+    expect(screen.getByTestId('passkey-link-unavailable')).toHaveClass('mx-5', 'p-3');
+    expect(screen.getByTestId('passkey-link-unavailable')).not.toHaveClass('w-full');
     expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
     expect(mutinynet).not.toHaveBeenCalled();
     expect(mockWaystoneDeposit).not.toHaveBeenCalled();

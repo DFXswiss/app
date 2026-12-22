@@ -1,3 +1,4 @@
+import { hexlify, randomBytes, Wallet } from 'ethers';
 import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixtures';
 
 // The wallet selection on /login/wallet (page id 'wallets'). Bootstrap calls are mocked so the signed-out
@@ -14,6 +15,15 @@ const LANGUAGES = [
   { id: 3, name: 'Français', symbol: 'FR', enable: true },
   { id: 4, name: 'Italiano', symbol: 'IT', enable: true },
 ];
+
+// The DFX login text the API answers in GET auth/signMessage after its environment prefix and before the address.
+const LOGIN_TEXT =
+  'By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
+
+// A new Web3 V3 key file as the agent form writes it (ethers' scrypt profile), made in the test runner.
+async function agentKeyFile(password: string): Promise<string> {
+  return new Wallet(hexlify(randomBytes(32))).encrypt(password);
+}
 
 async function fulfillJson(route: Route, body: unknown): Promise<void> {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -79,6 +89,107 @@ async function expectChoices(page: Page, names: string[]): Promise<void> {
 }
 
 test.describe('Login wallet selection', () => {
+  test('shows the AI agent key file, creation and password mismatch on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page);
+    await page.goto('/login?lang=en');
+    await page.getByRole('button', { name: 'AI agent', exact: true }).click();
+    await expect(page.getByLabel('Encrypted key file')).toBeVisible();
+    await expect(page).toHaveScreenshot('agent-open.png', { fullPage: true, animations: 'disabled' });
+    await page.getByRole('button', { name: 'Create an agent wallet' }).click();
+    await expect(page.getByLabel('Repeat the key file password')).toBeVisible();
+    await expect(page).toHaveScreenshot('agent-new.png', { fullPage: true, animations: 'disabled' });
+    await page.getByLabel('New password', { exact: false }).fill('example mismatch');
+    await page.getByLabel('Repeat the key file password').fill('different');
+    await page.getByRole('button', { name: 'Create wallet and save file' }).click();
+    await expect(page.getByText('Use at least 16 characters and enter the same password twice.')).toBeVisible();
+    await expect(page).toHaveScreenshot('agent-mismatch.png', { fullPage: true, animations: 'disabled' });
+  });
+
+  // The other variants of the agent form for the handbook: the first login after a new wallet, each error a sign-in
+  // can show and the busy state. The routes only bring the form into each state; the real sign-in is tested in
+  // e2e-stack/specs/auth.spec.ts. "Could not save the key file" needs a failing key generation or download, which
+  // the browser does not produce on request (declared in the pull request).
+  test('shows the AI agent first login, sign-in errors and busy state on a phone', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page);
+
+    // A key file in the format the app writes, made for this run; no API ever sees it.
+    const password = 'handbook key file password';
+    const keyFile = {
+      name: 'agent.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(await agentKeyFile(password)),
+    };
+
+    let signInfo: 'foreign' | 'valid' | 'held' = 'foreign';
+    let releaseHeld: (() => void) | undefined;
+    await page.route('**/v1/auth/signMessage**', async (route) => {
+      const address = new URL(route.request().url()).searchParams.get('address') ?? '';
+      if (signInfo === 'held') await new Promise<void>((release) => (releaseHeld = release));
+      const prefix = signInfo === 'foreign' ? '[stg]_' : '[dev]_';
+      await fulfillJson(route, { message: `${prefix}${LOGIN_TEXT}${address}` });
+    });
+    await page.route('**/v1/auth', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ message: 'Bad' }) })
+        : route.fallback(),
+    );
+
+    await page.goto('/login?lang=en');
+    await page.getByRole('button', { name: 'AI agent', exact: true }).click();
+
+    // A new wallet: the first-login view with the new address (masked: it is random)
+    await page.getByRole('button', { name: 'Create an agent wallet' }).click();
+    await page.getByLabel('New password', { exact: false }).fill(password);
+    await page.getByLabel('Repeat the key file password').fill(password);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Create wallet and save file' }).click();
+    await download;
+    await expect(page.getByText('Open the file you just saved to complete your first login.')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page).toHaveScreenshot('agent-first-login.png', {
+      fullPage: true,
+      animations: 'disabled',
+      mask: [page.locator('[data-dfx-agent="login"] code')],
+    });
+
+    async function signIn(file: typeof keyFile): Promise<void> {
+      await page.getByLabel('Encrypted key file').setInputFiles(file);
+      await page.getByLabel('Key file password', { exact: true }).fill(password);
+      await page.locator('[data-dfx-agent="login"] button[type="submit"]').click();
+    }
+
+    // A file that is no key file of the app
+    await page.getByRole('button', { name: 'Open an existing wallet' }).click();
+    await signIn({ ...keyFile, buffer: Buffer.from('{}') });
+    await expect(page.getByRole('alert')).toHaveText('Check the key file and its password.', { timeout: 30_000 });
+    await expect(page).toHaveScreenshot('agent-file-error.png', { fullPage: true, animations: 'disabled' });
+
+    // A sign-in request for another environment's login text
+    await signIn(keyFile);
+    await expect(page.getByRole('alert')).toHaveText('Could not verify the DFX sign-in request. Try again.', {
+      timeout: 30_000,
+    });
+    await expect(page).toHaveScreenshot('agent-verify-error.png', { fullPage: true, animations: 'disabled' });
+
+    // DFX refuses the sign-in
+    signInfo = 'valid';
+    await signIn(keyFile);
+    await expect(page.getByRole('alert')).toHaveText('Connection failed!', { timeout: 30_000 });
+    await expect(page).toHaveScreenshot('agent-login-error.png', { fullPage: true, animations: 'disabled' });
+
+    // While the sign-in runs
+    signInfo = 'held';
+    await signIn(keyFile);
+    await expect(page.getByRole('button', { name: 'Please wait…' })).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => releaseHeld !== undefined, { timeout: 30_000 }).toBe(true);
+    await expect(page).toHaveScreenshot('agent-busy.png', { fullPage: true, animations: 'disabled' });
+    releaseHeld?.();
+  });
+
   test('starts with the DFX Wallet, followed by MetaMask and hardware wallets, without Alby', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1040 });
     await installRoutes(page);
