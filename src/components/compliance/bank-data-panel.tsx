@@ -39,6 +39,7 @@ interface BankDataDecisionState {
   type?: string;
   status?: string | null;
   approved: boolean | null;
+  manualApproved?: boolean | null;
 }
 
 /**
@@ -63,13 +64,17 @@ export function isReviewableBankData(entry: BankDataDecisionState): boolean {
 }
 
 /**
- * Rejected rows Compliance may send back to ManualReview while the switch complianceBankDataReReview is on, for
- * example after the customer proved that the account is theirs (except Ident, like isReviewableBankData). The API's
- * AML check reads the rejection from the row, so a payment of that IBAN fails again until the row is decided anew.
+ * Rows Compliance rejected (status Failed, approved and manualApproved false) that it may send back to ManualReview
+ * while the switch complianceBankDataReReview is on, for example after the customer proved that the account is theirs
+ * (except Ident, like isReviewableBankData). A row the automatic verification failed (manualApproved not false) is
+ * not offered: Compliance never decided it. The API's AML check reads the rejection from the row, so a payment of that
+ * IBAN fails again until the row is decided anew.
  */
 export function isReReviewableBankData(entry: BankDataDecisionState): boolean {
   if (!FeatureFlags.complianceBankDataReReview) return false;
-  return entry.type !== 'Ident' && entry.status === 'Failed';
+  return (
+    entry.type !== 'Ident' && entry.status === 'Failed' && entry.approved === false && entry.manualApproved === false
+  );
 }
 
 function AlternativeRows({ alt, verifiedName }: { alt: BankDataAlternative; verifiedName: string }): JSX.Element {

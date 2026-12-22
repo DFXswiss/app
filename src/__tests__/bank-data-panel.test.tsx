@@ -377,10 +377,23 @@ describe('re-review of a rejected row', () => {
   });
 
   it.each<[string, DecisionState, boolean]>([
-    ['a rejected BankIn row', { type: 'BankIn', status: 'Failed', approved: false }, true],
-    ['a rejected customer row', { type: 'User', status: 'Failed', approved: false }, true],
-    ['a rejected row without type', { status: 'Failed', approved: false }, true],
-    ['a rejected Ident row', { type: 'Ident', status: 'Failed', approved: false }, false],
+    ['a rejected BankIn row', { type: 'BankIn', status: 'Failed', approved: false, manualApproved: false }, true],
+    ['a rejected customer row', { type: 'User', status: 'Failed', approved: false, manualApproved: false }, true],
+    ['a rejected row without type', { status: 'Failed', approved: false, manualApproved: false }, true],
+    ['a rejected Ident row', { type: 'Ident', status: 'Failed', approved: false, manualApproved: false }, false],
+    ['an automatically failed row', { type: 'BankIn', status: 'Failed', approved: false, manualApproved: null }, false],
+    ['a failed row without manualApproved', { type: 'BankIn', status: 'Failed', approved: false }, false],
+    [
+      'a failed row approved by hand',
+      { type: 'BankIn', status: 'Failed', approved: false, manualApproved: true },
+      false,
+    ],
+    ['a failed row still approved', { type: 'BankIn', status: 'Failed', approved: true, manualApproved: false }, false],
+    [
+      'a failed row without approval',
+      { type: 'BankIn', status: 'Failed', approved: null, manualApproved: false },
+      false,
+    ],
     ['a row in ManualReview', { type: 'BankIn', status: 'ManualReview', approved: null }, false],
     ['a completed row', { type: 'BankIn', status: 'Completed', approved: true }, false],
     ['a row in InternalReview', { type: 'BankIn', status: 'InternalReview', approved: null }, false],
@@ -501,11 +514,12 @@ describe('switch complianceBankDataReReview', () => {
   });
 
   it('offers rejected rows only while it is on', () => {
+    const rejected = { type: 'BankIn', status: 'Failed', approved: false, manualApproved: false };
     FeatureFlags.complianceBankDataReReview = true;
-    expect(isReReviewableBankData({ type: 'BankIn', status: 'Failed', approved: false })).toBe(true);
+    expect(isReReviewableBankData(rejected)).toBe(true);
 
     FeatureFlags.complianceBankDataReReview = false;
-    expect(isReReviewableBankData({ type: 'BankIn', status: 'Failed', approved: false })).toBe(false);
+    expect(isReReviewableBankData(rejected)).toBe(false);
     // The decision of pending rows does not depend on it.
     expect(isReviewableBankData({ type: 'BankIn', status: 'ManualReview', approved: null })).toBe(true);
   });

@@ -686,7 +686,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
   own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
 - `complianceBankDataReReview`: when it is on, the BankData Review tab of the compliance review also lists the
-  rejected bank data rows (`Failed`, not of type `Ident`) read only, each with the action "Erneut prüfen". After a
+  bank data rows Compliance rejected (`Failed` with `approved` and `manualApproved` false, not of type `Ident`; a row
+  the automatic verification failed is not listed) read only, each with the action "Erneut prüfen". After a
   confirmation it sends `PUT /v1/bankData/:id` with `{ "status": "ManualReview" }` alone, so the row is pending again
   and is approved or rejected as usual; `approved` and `manualApproved` stay as they are, and no payment is reset.
   When it is off, the tab lists no rejected row and makes no such request. It has no route or menu entry of its own;
