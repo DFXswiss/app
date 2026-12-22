@@ -1649,7 +1649,6 @@
     "Expires": "Scade",
     "This payment cannot be confirmed: its amount, fee or total is missing.": "Questo pagamento non può essere confermato: manca l’importo, la commissione o il totale.",
     "The amount in sats and the fee are shown before you confirm.": "L’importo in sats e la commissione vengono mostrati prima della conferma.",
-    "Fee": "Commissione",
     "Amount you entered": "Importo inserito",
     "Price of 1 BTC": "Prezzo di 1 BTC",
     "Offer valid until": "Offerta valida fino al",

@@ -1649,7 +1649,6 @@
     "Expires": "Läuft ab",
     "This payment cannot be confirmed: its amount, fee or total is missing.": "Diese Zahlung kann nicht bestätigt werden: Betrag, Gebühr oder Gesamtbetrag fehlt.",
     "The amount in sats and the fee are shown before you confirm.": "Der Betrag in Sats und die Gebühr werden angezeigt, bevor du bestätigst.",
-    "Fee": "Gebühr",
     "Amount you entered": "Eingegebener Betrag",
     "Price of 1 BTC": "Preis für 1 BTC",
     "Offer valid until": "Angebot gültig bis",

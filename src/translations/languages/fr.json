@@ -1649,7 +1649,6 @@
     "Expires": "Expire",
     "This payment cannot be confirmed: its amount, fee or total is missing.": "Ce paiement ne peut pas être confirmé : le montant, les frais ou le total manque.",
     "The amount in sats and the fee are shown before you confirm.": "Le montant en sats et les frais sont affichés avant votre confirmation.",
-    "Fee": "Frais",
     "Amount you entered": "Montant saisi",
     "Price of 1 BTC": "Prix de 1 BTC",
     "Offer valid until": "Offre valable jusqu’au",

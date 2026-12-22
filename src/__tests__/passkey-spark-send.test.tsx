@@ -635,7 +635,7 @@ describe('PasskeySparkSend: the stages of the payment', () => {
     await show(spark(confirming()), invoice);
 
     expect(row('Amount')).toHaveTextContent('21000 sats');
-    expect(row('Fee')).toHaveTextContent('12 sats');
+    expect(row('Network fee')).toHaveTextContent('12 sats');
     expect(row('Total')).toHaveTextContent('21012 sats');
     expect(row('Expires')).toHaveTextContent(when('2026-12-01T11:00:00.000Z'));
     expect(row('Offer valid until')).toHaveTextContent(when('2026-12-01T10:05:00.000Z'));
@@ -674,7 +674,7 @@ describe('PasskeySparkSend: the stages of the payment', () => {
     await show(spark(confirming({ renewals: 1, feeSat: 15, totalSat: 21015 })), invoice);
 
     expect(screen.getByRole('status')).toHaveTextContent(SPARK_SEND_RENEWED);
-    expect(row('Fee')).toHaveTextContent('15 sats');
+    expect(row('Network fee')).toHaveTextContent('15 sats');
   });
 
   it.each([
@@ -695,7 +695,7 @@ describe('PasskeySparkSend: the stages of the payment', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(SPARK_SEND_INCOMPLETE);
     // No partial figures are shown as if they were the payment.
     expect(screen.queryByText('Amount', { selector: 'dt' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Fee', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Network fee', { selector: 'dt' })).not.toBeInTheDocument();
     expect(screen.queryByText('Total', { selector: 'dt' })).not.toBeInTheDocument();
     // A current offer can still be asked for, and the payment declined.
     fireEvent.click(screen.getByRole('button', { name: 'Refresh the offer' }));
@@ -708,7 +708,7 @@ describe('PasskeySparkSend: the stages of the payment', () => {
     await show(spark(confirming({ feeSat: 0, totalSat: 21000 })), invoice);
 
     expect(row('Amount')).toHaveTextContent('21000 sats');
-    expect(row('Fee')).toHaveTextContent('0 sats');
+    expect(row('Network fee')).toHaveTextContent('0 sats');
     expect(row('Total')).toHaveTextContent('21000 sats');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     const confirm = screen.getByRole('button', { name: 'Confirm and send' });
@@ -988,7 +988,7 @@ describe('PasskeySparkSend: the final status', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('Payment sent');
     expect(row('Amount')).toHaveTextContent('21000 sats');
-    expect(row('Fee')).toHaveTextContent('12 sats');
+    expect(row('Network fee')).toHaveTextContent('12 sats');
     expect(screen.queryByRole('button', { name: 'New payment' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
 
@@ -1771,7 +1771,7 @@ describe('PasskeySparkSend: scan to pay', () => {
     );
     expect(screen.getByTestId('passkey-spark-merchant-paid')).toHaveTextContent('Paid to Shop AG - CHF 10.00');
     expect(row('Amount (sats)')).toHaveTextContent('21000 sats');
-    expect(row('Fee')).toHaveTextContent('12 sats');
+    expect(row('Network fee')).toHaveTextContent('12 sats');
     expect(screen.queryByRole('button', { name: 'New payment' })).not.toBeInTheDocument();
     actions.resetSend.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -2108,7 +2108,7 @@ describe('PasskeySparkSend: a send of an earlier code on its way', () => {
 
     rerender(view, spark(earlierDone('published')), invoice);
     expect(
-      within(screen.getByTestId('passkey-spark-send-earlier-end')).getByText('Fee', { selector: 'dt' }),
+      within(screen.getByTestId('passkey-spark-send-earlier-end')).getByText('Network fee', { selector: 'dt' }),
     ).toBeTruthy();
   });
 
