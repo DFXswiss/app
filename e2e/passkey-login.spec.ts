@@ -33,10 +33,10 @@ installPasskeySpecHooks();
 
 // The sign-in card in each language: its heading, which proves the page is translated, and the name of the passkey tile.
 const LOGIN_CARDS = {
-  en: { heading: 'Log in to DFX', tile: 'Passkey' },
-  de: { heading: 'Bei DFX anmelden', tile: 'Passkey' },
-  fr: { heading: 'Se connecter à DFX', tile: 'Clé d’accès' },
-  it: { heading: 'Accedere a DFX', tile: 'Passkey' },
+  en: { agent: 'AI agent', heading: 'Log in to DFX', tile: 'Passkey' },
+  de: { agent: 'KI-Agent', heading: 'Bei DFX anmelden', tile: 'Passkey' },
+  fr: { agent: 'Agent IA', heading: 'Se connecter à DFX', tile: 'Clé d’accès' },
+  it: { agent: 'Agente IA', heading: 'Accedere a DFX', tile: 'Passkey' },
 } as const;
 type LoginLanguage = keyof typeof LOGIN_CARDS;
 
@@ -62,7 +62,11 @@ async function horizontalOverflow(page: Page): Promise<{ document: number; scrol
 // as the signs of Crypto wallet and Email, its name in full and no horizontal scroll bar.
 async function expectPasskeyLoginTile(page: Page, lang: LoginLanguage): Promise<Locator> {
   const tiles = page.locator('.dfx-wallet-auth-choices > button');
-  await expect(tiles).toHaveCount(3);
+  await expect(tiles).toHaveCount(4);
+  const agentTile = tiles.nth(3);
+  await expect(agentTile).toHaveAttribute('data-dfx-tile', 'login-with-agent');
+  await expect(agentTile).toHaveAccessibleName(LOGIN_CARDS[lang].agent);
+  await expect(agentTile.locator('img')).toHaveAttribute('src', '/images/wallets/ai-agent.svg');
   const passkeyTile = tiles.nth(2);
   await expect(passkeyTile).toHaveAttribute('data-dfx-tile', 'login-with-passkey');
   await expect(passkeyTile).toHaveAccessibleName(new RegExp(`^${LOGIN_CARDS[lang].tile}$`));

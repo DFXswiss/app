@@ -20,6 +20,7 @@ jest.mock('../components/home/wallet/passkey-spark', () => ({
     if (spark.status !== 'open') return 'Lightning could not be started for this wallet.';
     return spark.wallet?.session.status === 'running' ? undefined : 'Connecting to Lightning…';
   },
+  sparkNetworkFor: (send: { kind: string }) => (send.kind === 'sparkAddress' ? 'Spark' : 'Lightning'),
 }));
 jest.mock('../components/home/wallet/passkey-spark-receive', () => ({
   FIELD: 'field',
@@ -179,6 +180,11 @@ const actions = {
 };
 const onBack = jest.fn();
 const onDone = jest.fn();
+// The networks wallet-api offers (`networks`); every case but the switch cases offers both.
+let networks: { Spark: boolean; Lightning: boolean } = { Spark: true, Lightning: true };
+beforeEach(() => {
+  networks = { Spark: true, Lightning: true };
+});
 
 type Listed = Wallet['sends']['open'][number];
 
@@ -287,7 +293,14 @@ function holding(state: PasskeySpark | undefined, destination?: WalletDestinatio
 async function show(state: PasskeySpark | undefined, destination?: WalletDestination, fiat?: SendFiat) {
   mockUsePasskeySpark.mockReturnValue(holding(state, destination));
   const view = render(
-    <PasskeySparkSend destination={destination} currency="CHF" fiat={fiat} onBack={onBack} onDone={onDone} />,
+    <PasskeySparkSend
+      destination={destination}
+      currency="CHF"
+      fiat={fiat}
+      networks={networks}
+      onBack={onBack}
+      onDone={onDone}
+    />,
   );
   await act(async () => undefined);
   return view;
@@ -295,7 +308,9 @@ async function show(state: PasskeySpark | undefined, destination?: WalletDestina
 
 function rerender(view: ReturnType<typeof render>, state: PasskeySpark, destination?: WalletDestination): void {
   mockUsePasskeySpark.mockReturnValue(holding(state, destination));
-  view.rerender(<PasskeySparkSend destination={destination} currency="CHF" onBack={onBack} onDone={onDone} />);
+  view.rerender(
+    <PasskeySparkSend destination={destination} currency="CHF" networks={networks} onBack={onBack} onDone={onDone} />,
+  );
 }
 
 function row(label: string): HTMLElement {
@@ -774,7 +789,14 @@ describe('PasskeySparkSend: the stages of the payment', () => {
     load.mockResolvedValue({ value: '4.00', testValue: true });
     mockUsePasskeySpark.mockReturnValue(holding(spark(confirming({ swapSats: 5000 })), invoice));
     view.rerender(
-      <PasskeySparkSend destination={invoice} currency="CHF" fiat={fiat} onBack={onBack} onDone={onDone} />,
+      <PasskeySparkSend
+        destination={invoice}
+        currency="CHF"
+        fiat={fiat}
+        networks={networks}
+        onBack={onBack}
+        onDone={onDone}
+      />,
     );
     expect(
       await screen.findByTestId('passkey-spark-send-swap-fiat-test', undefined, { timeout: 2000 }),
@@ -1461,6 +1483,7 @@ describe('PasskeySparkSend without a destination: the unfinished payments wallet
 
   it('offers to continue a followed send that is not signed yet when the list answers takeUp for it', async () => {
     await show(spark(followed('open'), 'running', sendsView([listed()])));
+    expect(screen.getByTestId('passkey-spark-send-done')).not.toHaveAttribute('data-refused');
 
     expect(screen.getByRole('status')).toHaveTextContent('This payment was started but not confirmed yet.');
     fireEvent.click(screen.getByRole('button', { name: 'Continue this payment' }));
@@ -1468,6 +1491,29 @@ describe('PasskeySparkSend without a destination: the unfinished payments wallet
     expect(actions.resumeSend).toHaveBeenCalledWith('send-1');
     expect(actions.send).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['a Lightning send with only Spark offered', {}, { Spark: true, Lightning: false }, 'Lightning'],
+    [
+      'a Spark address send with only Lightning offered',
+      { kind: 'sparkAddress' },
+      { Spark: false, Lightning: true },
+      'Spark',
+    ],
+  ])(
+    'never offers to continue %s after the switch changed, only to check it again',
+    async (_name, patch, offered, off) => {
+      networks = offered;
+      await show(spark(followed('open'), 'running', sendsView([listed(patch as Partial<Listed>)])));
+
+      expect(screen.getByTestId('passkey-spark-send-done')).toHaveAttribute('data-refused', off);
+      expect(screen.getByRole('status')).toHaveTextContent(`${off} is not available for this wallet right now.`);
+      expect(screen.queryByRole('button', { name: 'Continue this payment' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      expect(actions.followSend).toHaveBeenCalledWith('send-1');
+      expect(actions.resumeSend).not.toHaveBeenCalled();
+    },
+  );
 
   // R1 of the security review: an open send this device holds no code of is listed without its request id; it is
   // declined or paid by a new scan, never continued.

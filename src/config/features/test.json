@@ -41,6 +41,7 @@
   "walletLoginResilience": true,
   "walletLoginMetrics": true,
   "walletNewEntry": true,
+  "agentWalletLogin": true,
   "walletLoginCreate": true,
   "walletExpertMode": true,
   "walletReferral": true

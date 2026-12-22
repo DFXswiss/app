@@ -801,6 +801,12 @@
       "description": "Several families, none chosen"
     },
     {
+      "id": "receive-family-spark",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-family-spark-desktop",
+      "description": "Several families where wallet-api offers Spark without Lightning: the Spark family is named Spark (desktop)"
+    },
+    {
       "id": "receive-evm",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-evm",
@@ -2445,6 +2451,12 @@
       "description": "Send: wallet-api names a Lightning destination in a wallet without Lightning"
     },
     {
+      "id": "spark-destination-unavailable",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-destination-unavailable-desktop",
+      "description": "Send: wallet-api names an invoice while it offers Spark without Lightning: Lightning is not available, with Back (desktop)"
+    },
+    {
       "id": "send-amount-from-code",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-amount-from-code",
@@ -2853,6 +2865,18 @@
       "description": "wallet-api refused the decline of an unfinished Lightning payment: the list could not be updated"
     },
     {
+      "id": "lightning-open-refused",
+      "source": "src/components/home/wallet/passkey-spark-open.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-refused-desktop",
+      "description": "An unfinished Lightning payment while wallet-api offers Spark without Lightning: Lightning is not available, decline only (desktop)"
+    },
+    {
+      "id": "lightning-open-send-refused",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-send-refused-desktop",
+      "description": "A Lightning payment taken up from the unfinished list that stayed open, after wallet-api switched Lightning off and the wallet read its config again: Lightning is not available, Check again, no Continue (desktop)"
+    },
+    {
       "id": "lightning-empty",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "unreachable": "The send page opens the kept-payment view only while this tab holds a payment of the account; the view without one (Back only) shows only if the record disappears between the page's check and the view's own read",
@@ -3085,6 +3109,30 @@
       "source": "src/components/home/wallet/passkey-spark-receive.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-not-running",
       "description": "Receive, family Lightning, while the Spark session does not run: only the Lightning row with its reason"
+    },
+    {
+      "id": "spark-receive-spark-only",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-spark-only-desktop",
+      "description": "Receive, family Spark, where wallet-api offers Spark without Lightning: the Spark address at once, no choice of method (desktop)"
+    },
+    {
+      "id": "spark-receive-lightning-only",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-lightning-only-desktop",
+      "description": "Receive, family Lightning, where wallet-api offers Lightning without Spark: the invoice form at once, no choice of method (desktop)"
+    },
+    {
+      "id": "network-lightning-invoice",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-network-lightning-invoice-desktop",
+      "description": "Receive with Lightning the only offered network: the Lightning page with the invoice form, no choice; no Lightning address beside it, because the fixture does not turn on wallet-api's feature lightningAddress (desktop)"
+    },
+    {
+      "id": "network-spark-address",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-network-spark-address-desktop",
+      "description": "Receive with Spark the only offered network: the Spark page with the Spark address at once, no choice (desktop)"
     },
     {
       "id": "settings-wallets-entry",
@@ -4065,6 +4113,72 @@
       "description": "/wallet/buy on Testnet: buying and selling with the bank only on Mainnet, no form"
     },
     {
+      "id": "expert-desk-no-network-home",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-no-network-home",
+      "description": "Mainnet home while wallet-api's networks offer none: No network is available for this wallet right now."
+    },
+    {
+      "id": "expert-desk-no-network-receive",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-no-network-receive",
+      "description": "Receive while wallet-api's networks offer none: no choice, no network is available"
+    },
+    {
+      "id": "expert-desk-no-network-send",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-no-network-send",
+      "description": "Send while wallet-api's networks offer none: no choice, no send form, no network is available"
+    },
+    {
+      "id": "expert-desk-no-network-testnet-home",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-no-network-testnet-home",
+      "description": "Testnet home while wallet-api's networks offer none: no rows, no network is available"
+    },
+    {
+      "id": "expert-desk-config-failed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-config-failed",
+      "description": "Receive after GET /v1/wallet/config failed: This wallet could not be loaded, with Try again, no network opens"
+    },
+    {
+      "id": "expert-desk-receive-bitcoin-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-bitcoin-only",
+      "description": "Receive on Mainnet with Bitcoin Onchain the only offered network: its deposit view at once, no choice"
+    },
+    {
+      "id": "expert-desk-send-bitcoin-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-bitcoin-only",
+      "description": "Send on Mainnet with Bitcoin Onchain the only offered network: its send form at once, no choice"
+    },
+    {
+      "id": "expert-desk-link-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-link-unavailable",
+      "description": "A ?network= link to Lightning, which wallet-api does not offer: Lightning is not available, no other network opens"
+    },
+    {
+      "id": "expert-desk-testnet-home-waystone-only",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone-only",
+      "description": "DEV Testnet with Waystone the only offered network: its one row with its balance, no Mutinynet"
+    },
+    {
+      "id": "expert-desk-receive-waystone-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-waystone-only",
+      "description": "DEV Testnet Receive with Waystone alone: its deposit view at once, no choice"
+    },
+    {
+      "id": "expert-desk-send-waystone-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-only",
+      "description": "DEV Testnet Send with Waystone alone: its send steps at once, no choice"
+    },
+    {
       "id": "expert-phone-send-waystone-amount",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-amount",
@@ -4179,15 +4293,81 @@
       "description": "/wallet/buy on Testnet: buying and selling with the bank only on Mainnet, no form (phone)"
     },
     {
+      "id": "expert-phone-no-network-home",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-no-network-home",
+      "description": "Mainnet home while wallet-api's networks offer none: No network is available for this wallet right now. (phone)"
+    },
+    {
+      "id": "expert-phone-no-network-receive",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-no-network-receive",
+      "description": "Receive while wallet-api's networks offer none: no choice, no network is available (phone)"
+    },
+    {
+      "id": "expert-phone-no-network-send",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-no-network-send",
+      "description": "Send while wallet-api's networks offer none: no choice, no send form, no network is available (phone)"
+    },
+    {
+      "id": "expert-phone-no-network-testnet-home",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-no-network-testnet-home",
+      "description": "Testnet home while wallet-api's networks offer none: no rows, no network is available (phone)"
+    },
+    {
+      "id": "expert-phone-config-failed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-config-failed",
+      "description": "Receive after GET /v1/wallet/config failed: This wallet could not be loaded, with Try again, no network opens (phone)"
+    },
+    {
+      "id": "expert-phone-receive-bitcoin-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-bitcoin-only",
+      "description": "Receive on Mainnet with Bitcoin Onchain the only offered network: its deposit view at once, no choice (phone)"
+    },
+    {
+      "id": "expert-phone-send-bitcoin-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-bitcoin-only",
+      "description": "Send on Mainnet with Bitcoin Onchain the only offered network: its send form at once, no choice (phone)"
+    },
+    {
+      "id": "expert-phone-link-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-link-unavailable",
+      "description": "A ?network= link to Lightning, which wallet-api does not offer: Lightning is not available, no other network opens (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-home-waystone-only",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone-only",
+      "description": "DEV Testnet with Waystone the only offered network: its one row with its balance, no Mutinynet (phone)"
+    },
+    {
+      "id": "expert-phone-receive-waystone-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-waystone-only",
+      "description": "DEV Testnet Receive with Waystone alone: its deposit view at once, no choice (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-only",
+      "description": "DEV Testnet Send with Waystone alone: its send steps at once, no choice (phone)"
+    },
+    {
       "id": "expert-mainnet-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.2 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.3 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
     },
     {
       "id": "expert-trade-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.2 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.3 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     },
     {

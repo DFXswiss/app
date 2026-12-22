@@ -194,7 +194,20 @@ export const DESK_CHALLENGE = {
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
 // wallet-api's feature portfolioHistory on, as the portfolio routes answer (portfolioRoute).
-const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false }, features: { portfolioHistory: true } };
+const BITCOIN_ONLY = {
+  networks: {
+    Bitcoin: true,
+    BitcoinMutinynet: true,
+    BitcoinTestnet4: true,
+    BitcoinRegtest: true,
+    Spark: true,
+    Lightning: true,
+    Ethereum: true,
+    Waystone: true,
+  },
+  families: { bitcoin: true, evm: false, spark: false },
+  features: { portfolioHistory: true },
+};
 
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };

@@ -92,7 +92,7 @@ test.describe('Passkey wallet: the values of Check the payment are bound to the 
       await waitForChainTip(await blockCount(), 60_000, ENV);
       await waitForAccountSynced(accountId, 90_000, ENV);
 
-      const amount = await openSendAmount(page, await receiverAddress());
+      const amount = await openSendAmount(page, await receiverAddress(), ENV);
       await amount.getByLabel('Amount (BTC)').fill('0.00015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');

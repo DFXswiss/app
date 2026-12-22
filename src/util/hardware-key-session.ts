@@ -5,6 +5,11 @@ import { normalizeRoute } from './deleted-address';
 // the API issues it, so its tokens are recognised here as well. Debug is tier 2 and signs in without the proof.
 export const HARDWARE_KEY_ROLES = ['Admin', 'SuperAdmin', 'Compliance', 'Support', 'RealUnit', 'Marketing'];
 
+// The roles the hardware-key administration (/admin/hardware-keys) asks for the proof even while the API does not
+// enforce it: its endpoints need a proven session for every role they admit, and the admin area (canOpenAdminArea) is
+// open to Admin and SuperAdmin.
+export const ADMIN_HARDWARE_KEY_PROOF_ROLES = ['Admin', 'SuperAdmin'];
+
 // Shown again this long before the proven token runs out, so the person renews it while the token still works.
 export const HARDWARE_KEY_RENEWAL_LEAD_MS = 10 * 60 * 1000;
 

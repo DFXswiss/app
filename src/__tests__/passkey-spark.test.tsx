@@ -43,6 +43,7 @@ import {
   SPARK_STOP_TEXTS,
   SPARK_UNAVAILABLE,
   sparkConfirmationOf,
+  sparkNetworkFor,
   sparkOn,
   sparkStatusText,
   usePasskeySpark,
@@ -52,7 +53,7 @@ import {
 type Wallet = Extract<PasskeySpark, { status: 'open' }>['wallet'];
 
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
-const SPARK_ON = { families: { spark: true }, sparkNetwork: 'regtest' };
+const SPARK_ON = { families: { spark: true }, sparkNetwork: 'regtest', networks: { Spark: true, Lightning: true } };
 // The blockchain id of the wallet's Bitcoin routes (regtest wallet), for the destination check of the hook.
 const BLOCKCHAIN = 'BitcoinRegtest';
 
@@ -130,11 +131,25 @@ beforeEach(() => {
 });
 
 describe('sparkOn', () => {
-  it('is on exactly when the config has the spark family on (the app has no switch of its own)', () => {
+  it('is on exactly when the config has the spark family on and offers Spark or Lightning (no switch of the app)', () => {
     expect(sparkOn(SPARK_ON)).toBe(true);
-    expect(sparkOn({ families: { spark: false } })).toBe(false);
+    // One session serves either network.
+    expect(sparkOn({ families: { spark: true }, networks: { Spark: true } } as never)).toBe(true);
+    expect(sparkOn({ families: { spark: true }, networks: { Lightning: true } } as never)).toBe(true);
+    expect(sparkOn({ families: { spark: true }, networks: { Spark: false, Lightning: false } } as never)).toBe(false);
+    expect(sparkOn({ families: { spark: true } })).toBe(false);
+    expect(sparkOn({ families: { spark: false }, networks: { Spark: true, Lightning: true } } as never)).toBe(false);
     expect(sparkOn({ families: {} })).toBe(false);
     expect(sparkOn(undefined)).toBe(false);
+  });
+});
+
+describe('sparkNetworkFor', () => {
+  it('pays a Spark address on Spark and every Lightning destination on Lightning', () => {
+    expect(sparkNetworkFor({ kind: 'sparkAddress' })).toBe('Spark');
+    expect(sparkNetworkFor({ kind: 'bolt11' })).toBe('Lightning');
+    expect(sparkNetworkFor({ kind: 'lnurlPay' })).toBe('Lightning');
+    expect(sparkNetworkFor({ kind: 'lightningAddress' })).toBe('Lightning');
   });
 });
 
@@ -164,6 +179,7 @@ describe('PasskeySparkScope', () => {
     await settle();
 
     expect(mockSparkSession).toHaveBeenCalledTimes(1);
+    // The session takes the spark family and its network; the networks decided whether it opens at all (sparkOn).
     expect(mockSparkSession).toHaveBeenCalledWith(open, { families: { spark: true }, sparkNetwork: 'regtest' });
     expect(session.connect).toHaveBeenCalledTimes(1);
     expect(session.connect).toHaveBeenCalledWith(keys);
@@ -370,7 +386,9 @@ describe('PasskeySparkScope', () => {
     // Another network in wallet-api's config is another session as well.
     const third = device();
     mockSparkSession.mockReturnValueOnce(third);
-    view.rerender(scope(other, { families: { spark: true }, sparkNetwork: 'mainnet' }));
+    view.rerender(
+      scope(other, { families: { spark: true }, sparkNetwork: 'mainnet', networks: { Spark: true, Lightning: true } }),
+    );
     await settle();
     expect(second.disconnect).toHaveBeenCalledTimes(1);
     expect(mockSparkSession).toHaveBeenLastCalledWith(other, { families: { spark: true }, sparkNetwork: 'mainnet' });

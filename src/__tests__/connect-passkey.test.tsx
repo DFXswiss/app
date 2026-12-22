@@ -52,7 +52,10 @@ let mockRealBusinessDetail = false;
 const mockUseWalletApi = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
   ...jest.requireActual('@dfx.swiss/react'),
-  useWalletApi: (token?: string) => mockUseWalletApi(token),
+  useWalletApi: (token?: string) => ({
+    getConfig: async () => ({ families: { evm: false }, networks: { BitcoinRegtest: true, Waystone: true } }),
+    ...mockUseWalletApi(token),
+  }),
 }));
 jest.mock('../components/home/wallet/passkey-business-detail', () => ({
   __esModule: true,
@@ -596,7 +599,7 @@ describe('ConnectPasskey', () => {
       renderPasskey();
       await act(async () => undefined);
       expect(mockWalletSettings).toHaveBeenCalledWith(expect.objectContaining({ token: 'wallet-token' }));
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     });
 
     it('leaves for the wallet home on Testnet and shows nothing of the transaction', async () => {
@@ -627,7 +630,7 @@ describe('ConnectPasskey', () => {
     it('opens the transaction page of an open wallet and takes the hand-off out of the history', async () => {
       setOpenPasskey(session());
       renderPasskey();
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
       expect(mockState).toBeNull();
     });
@@ -637,7 +640,7 @@ describe('ConnectPasskey', () => {
       await renderReady();
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
       await click('Log in');
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     });
 
     // The home screen has no Cancel payment of its own any more: the old hand-off `{ cancel: true }` is no hand-off.
@@ -645,7 +648,7 @@ describe('ConnectPasskey', () => {
       mockState = { cancel: true };
       setOpenPasskey(session());
       renderPasskey();
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(mockState).toEqual({ cancel: true });
     });
@@ -915,7 +918,7 @@ describe('ConnectPasskey', () => {
     expect(screen.getByRole('button', { name: 'Log in' }).querySelector('svg')).not.toBeNull();
     expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     await click('Log in');
-    expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'tx-back' }));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet');
@@ -3502,7 +3505,7 @@ describe('ConnectPasskey after a reload', () => {
     mockParams = { txid: 'abc' };
     mockRestore.mockResolvedValue(session());
     await renderReady();
-    expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     expect(mockLogin).not.toHaveBeenCalled();
   });
 

@@ -1,5 +1,4 @@
-import { useAuthContext, UserRole, useSessionContext, useUserContext } from '@dfx.swiss/react';
-import { SUPPORT_DASHBOARD_ROLES } from 'src/hooks/guard.hook';
+import { useAuthContext, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import {
   DfxIcon,
   IconColor,
@@ -33,6 +32,7 @@ import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import { readHardwareKeySession } from '../util/hardware-key-session';
 import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.util';
 import { isRealunitAreaVisible, realunitCapabilities } from '../util/realunit-capability.util';
+import { staffSessionCapabilities } from '../util/staff-action-capability.util';
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
@@ -207,6 +207,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
   const { translate } = useSettingsContext();
   const { hasCustody } = useUserContext();
   const { user } = useSessionUser();
+  const staffAreas = staffSessionCapabilities(user);
   const { isLoggedIn, logout: apiLogout } = useSessionContext();
   const { session, getAuthToken } = useAuthContext();
   const { rootRef } = useLayoutContext();
@@ -315,7 +316,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                 target="_self"
                 onClose={() => setIsNavigationOpen(false)}
               />
-              {session?.role && [UserRole.ADMIN, UserRole.COMPLIANCE].includes(session.role) && (
+              {staffAreas.canOpenComplianceArea && (
                 <NavigationLink
                   icon={IconVariant.COMPLIANCE}
                   label={translate('screens/compliance', 'Compliance')}
@@ -324,7 +325,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role && SUPPORT_DASHBOARD_ROLES.includes(session.role) && (
+              {staffAreas.canOpenSupportDashboard && (
                 <NavigationLink
                   icon={IconVariant.SUPPORT}
                   label={translate('screens/support', 'Support Dashboard')}
@@ -352,7 +353,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role === UserRole.ADMIN && (
+              {staffAreas.canOpenAdminArea && (
                 <NavigationLink
                   icon={IconVariant.FILE}
                   label={translate('screens/dashboard-financial', 'Financial')}
@@ -363,7 +364,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
               )}
               {/* The hardware-key routes of the API work whatever its switch hardwareKeyLogin says; it only decides
                   whether the proof is required, and only then does the API mint a pending session. */}
-              {session?.role === UserRole.ADMIN && (
+              {staffAreas.canOpenAdminArea && (
                 <NavigationLink
                   icon={IconVariant.SETTINGS}
                   label={translate('screens/hardware-key', 'Hardware keys')}
@@ -391,7 +392,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role === UserRole.ADMIN && (
+              {staffAreas.canOpenAdminArea && (
                 <NavigationLink
                   icon={IconVariant.MENU}
                   label={translate('screens/sitemap', 'Sitemap')}

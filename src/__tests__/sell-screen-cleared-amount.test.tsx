@@ -1143,11 +1143,14 @@ describe('SellScreen', () => {
     expect(mockSendTransaction).toHaveBeenCalled();
   });
 
-  it('navigates to profile when ident data is incomplete', async () => {
+  // PUT /v1/sell/paymentInfos sends no ident-data rejection (it creates the route with ignoreException); incomplete
+  // data comes as the quote error KycDataRequired. Any rejection, also one with that text, shows its message.
+  it('shows the message of a rejection instead of navigating', async () => {
     mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'Ident data incomplete' });
     render(<SellScreen />);
     await flushQuote();
-    expect(mockNavigate).toHaveBeenCalledWith('/profile');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/profile');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Ident data incomplete');
   });
 
   it('shows a generic error and retries', async () => {
@@ -1164,11 +1167,17 @@ describe('SellScreen', () => {
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
   });
 
-  it('maps a KYC HTTP message onto QuoteErrorHint', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+  // The KYC limits of a sale come in the quote's error field (see 'routes KYC quote errors through QuoteErrorHint');
+  // an HTTP rejection, with or without a code, is shown as a plain error.
+  it.each([
+    [{ statusCode: 400, message: 'KycRequired', code: 'KycRequired' }],
+    [{ statusCode: 400, message: 'KycRequired' }],
+  ])('shows the KYC HTTP rejection %p as a plain error', async (rejection) => {
+    mockReceiveFor.mockRejectedValue(rejection);
     render(<SellScreen />);
     await flushQuote();
-    expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
+    expect(screen.queryByTestId('quote-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('KycRequired');
   });
 
   it('uses Unknown error when the API omits a message', async () => {
@@ -2124,7 +2133,7 @@ describe('SellScreen', () => {
 
   it('does not show the already-verified link once a quote error is shown', async () => {
     mockUser = { kyc: { level: 0 } };
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');

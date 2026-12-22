@@ -2,36 +2,39 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 // The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts), the wallet's Bitcoin networks
-// and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet 2.0.0-beta.2, @dfx.swiss/core
-// 2.0.0-beta.1 and @dfx.swiss/react 2.0.0-beta.1: the release commit 6b57230 of DFXswiss/packages, the `gitHead` of all
-// three, whose parent is the merge 2993317 of DFXswiss/packages#380 (Lightning on Spark with scan to pay) into develop;
-// they keep #393 (Mutinynet, the hosted network mapping with Bitcoin mainnet on DEV, STG and PRD, the KeyRing sibling
-// and the typed wallet settings). The wallet's dependency @dfx.swiss/waystone 0.2.0-beta.4 is the release of 48e96ee.
-// Waystone keeps the triple identity of DFX test network v2 (WaystoneTripleWallet, DFXswiss/packages#392). The lock file
-// pins each to its registry tarball by its SHA-512 (npm ci refuses a tarball with other bytes). The values below are
-// the registry's `dist.integrity` of these versions, as npm wrote them into the lock file on 2026-12-21; a change of a
-// pin or of its bytes shows here as a failing test, never silently.
+// and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet 2.0.0-beta.3, @dfx.swiss/core
+// 2.0.0-beta.2 and @dfx.swiss/react 2.0.0-beta.3: the release of DFXswiss/packages#398 (the typed network availability
+// of GET /v1/wallet/config, `walletNetworkAvailability` and `isWalletNetworkEnabled` of core, and the wallet's address
+// registration only for the networks wallet-api enables), release commit 7714be8c, the `gitHead` of all three. It
+// follows the release 6b57230 (wallet 2.0.0-beta.2, core and react 2.0.0-beta.1) and so keeps DFXswiss/packages#380
+// (Lightning on Spark with scan to pay), and it keeps Mutinynet, the hosted network mapping, the KeyRing sibling and
+// the typed wallet settings of DFXswiss/packages#393. The wallet's dependency
+// @dfx.swiss/waystone 0.2.0-beta.4 is the release of 48e96ee. Waystone keeps the triple identity of DFX test network v2
+// (WaystoneTripleWallet, DFXswiss/packages#392). The lock file pins each to its registry tarball by its SHA-512 (npm ci
+// refuses a tarball with other bytes). The values below are the registry's `dist.integrity` of these versions, as npm
+// wrote them into the lock file on 2026-12-21 and as the SHA-512 of the downloaded archives confirms; a change of a pin
+// or of its bytes shows here as a failing test, never silently.
 
 const ROOT = join(__dirname, '..', '..');
 
 const PINS = [
   {
     name: '@dfx.swiss/wallet',
-    version: '2.0.0-beta.2',
+    version: '2.0.0-beta.3',
     direct: true,
-    integrity: 'sha512-e/X3rQuHls81YCJdMJf8ah+/MRKwMndb4OFyR299rtT4ArsGvr6SAQ0Mmfk8MRW8aB5eEVKTPDCxg2fe+/vK3A==',
+    integrity: 'sha512-rqy1VvgmCe1/MGuudCzH/eVIdmO1j/+NUvtebt/ndQTSfbxpj6jk/qcGBPJaJyQK7dN4ogowwHMgnpzBcqg64g==',
   },
   {
     name: '@dfx.swiss/core',
-    version: '2.0.0-beta.1',
+    version: '2.0.0-beta.2',
     direct: true,
-    integrity: 'sha512-rxjLhpSKTqV0scF6iTAL+NPBNmwizFiWUV57XSg3DR98iah2lYQpffuJ1T4DcM6loq9VzSRfuQQrdbEnNYOF0A==',
+    integrity: 'sha512-x/uxZMLkaIvNWYvh/2Oy7MlLinYcGQ+bYigOrrYo3afvEnI/LWmDA1+UtaNfzNwLS6YtOlrkfO3ojUMf3m6U8A==',
   },
   {
     name: '@dfx.swiss/react',
-    version: '2.0.0-beta.1',
+    version: '2.0.0-beta.3',
     direct: true,
-    integrity: 'sha512-V+O9Yh/AeW4kCd9W8Iw64tdwfJZL5uk4QlbSeRxMWchS4RFr1X3Wg3rqXBfJCzeEoTX8SERXyJXKEW2LaUqOxg==',
+    integrity: 'sha512-UROdeSxt1CsVRU1wFnjdPnx6VzziLciLEva4BqbIjqID5qCpfq9JEj2VFTsp6lbWPkhCFBHkriqrWGbBOob1xQ==',
   },
   {
     name: '@dfx.swiss/waystone',
@@ -86,6 +89,6 @@ describe('the pinned package bytes of the Waystone network', () => {
       LockEntry & { dependencies?: Record<string, string> },
     ][];
     expect(wallet.dependencies?.['@dfx.swiss/waystone']).toBe('^0.2.0-beta.4');
-    expect(wallet.dependencies?.['@dfx.swiss/core']).toBe('^2.0.0-beta.1');
+    expect(wallet.dependencies?.['@dfx.swiss/core']).toBe('^2.0.0-beta.2');
   });
 });

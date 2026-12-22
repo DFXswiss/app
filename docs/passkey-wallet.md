@@ -837,6 +837,12 @@ je Zahlung (Ziel, Betrag wie eingegeben, Beginn) und genau dem, was das Wallet-P
 - Eine Zahlung, von der dieses Gerät schon ein Paket signiert hat, die wallet-api aber noch als nicht signiert nennt:
   **This device already signed this payment, and it may still complete. Do not pay it again. Scan the code again only
   if you want to make a new payment: the earlier one may still complete as well.** Sie wird nie erneut signiert.
+- Eine noch nicht signierte Zahlung, deren Netz wallet-api nicht (mehr) anbietet (`networks`: eine Spark-Adresse
+  braucht `Spark`, jede andere Zahlung `Lightning`; auch in einer Liste, die vor dem Umschalten gelesen wurde): **Spark
+  is not available for this wallet right now.** bzw. **Lightning is not available for this wallet right now.** ohne
+  **Continue this payment**; **Decline this payment** bleibt bei einer vorbereiteten Zahlung. Dasselbe gilt am Ende
+  einer Zahlung, die offen blieb: ohne ihr Netz steht derselbe Satz mit **Check again**. wallet-api lehnt Signatur, Erneuerung und
+  Bestätigung einer solchen Zahlung ohnehin ab (403).
 
 **Decline this payment** steht nur bei einer vorbereiteten, nicht signierten Zahlung: wallet-api lehnt nur eine
 vorbereitete ab, eine erst angefragte nicht. Lehnt wallet-api das Ablehnen ab oder lässt sich die Liste nicht lesen,
@@ -1134,22 +1140,16 @@ Passkey-Wallet nicht bezahlt.
 
 ## Waystone (nur DEV)
 
-**Seit DFXswiss/app#2315 gibt es keine Waystone-Oberfläche eigener Art mehr:** keinen Abschnitt auf der Startseite,
-keine eigene Netzwahl und keine eigenen Fenster für Receive und Send. Waystone ist eine Zeile der einen Anlagenliste von
-Testnet im Expertenmodus (`passkey-testnet-assets.tsx`), seine Zahlungen und Eingänge sind Zeilen des gemeinsamen
-Verlaufs mit ihren Links zu waystone.info, Receive zeigt die Einzahlungsansicht jedes Netzes und Send die Schritte,
-die Prüfung und das Ergebnis jedes Netzes (`SendReviewFrame`, `SendDoneFrame` in `passkey-transfer.tsx`). Ohne
-Expertenmodus, auf Mainnet und mit dem Schalter `walletExpertMode` aus zeigt und liest die Wallet nichts von Waystone.
-Das Protokoll unten (Konto, Registrierung, Begrüssungsguthaben, Zahlung, Bestätigung, Abfragen) gilt unverändert; wo
-es einen Abschnitt oder ein Fenster nennt, ist heute die Zeile, der Verlauf oder die Seite gemeint.
+Die Wallet zeigt Waystone in der gemeinsamen Anlagenliste von Testnet und die Transaktionen im gemeinsamen
+Verlauf mit Links zu waystone.info. **Receive** und **Send** verwenden dieselben Seiten wie die anderen Netze.
+Ist Waystone das einzige aktive Netz des angezeigten Modus, öffnen beide Seiten Waystone direkt ohne Netzwahl.
+Bietet wallet-api insgesamt nur Waystone an, öffnet sich Testnet auch bei ausgeschaltetem Expertenmodus und
+bei gespeicherter Mainnet-Einstellung. Die gespeicherte Einstellung bleibt erhalten.
 
-Waystone ist ein Netzwerk der Wallet selbst, nur auf DEV (auf dev-app.dfx.swiss selbst, mit dem DEV-Build oder dem
-Test-Build, den der Full-Stack-Harness dort gegen wallet-api von DEV ausliefert), nie lokal, auf STG oder in Produktion,
-und nur, solange der Schalter `waystoneRegtest` von wallet-api an ist. So hat es der Owner am
-2026-12-18 entschieden: kein eigenes Experiment und keine Offline-Demo mehr, sondern das gemeinsame Netz von
-waystone.info als normales Netzwerk der Wallet. Die frühere Seite /wallet/waystone mit dem Eintrag **Experiments** in den
-Einstellungen, ihrem P2MR-Experiment, der Live-Wallet mit Wegwerf-Schlüsseln und der Offline-Demo gibt es nicht mehr;
-die Adresse antwortet wie jede unbekannte Seite.
+Massgeblich ist `networks.Waystone` in `GET /v1/wallet/config`. Für den Betrieb auf dev-app.dfx.swiss braucht
+Waystone ausserdem die bestehende Freigabe `waystoneRegtest` der API und den passenden Host. Die Schalter
+für `BitcoinRegtest` und `BitcoinMutinynet` sind unabhängig davon. Auf Mainnet liest die Wallet keine
+Waystone-Daten. Die frühere Offline-Demo und die separate Seite `/wallet/waystone` sind entfallen.
 
 Auf Testnet steht Waystone als Zeile **Waystone** in der einen Anlagenliste. Sie liest zuerst das Konto bei wallet-api.
 Erst wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registriert die Wallet ihre feste Waystone-Adresse
@@ -1424,8 +1424,9 @@ oberen Rand, wie die Banküberweisung beim Kauf. Die Seite speichert nichts auf 
 
 Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Display**
 die Wahl **Expert mode** (deutsch **Expertenmodus**) mit **Off** und **On**. Nur solange der Expertenmodus an ist,
-folgt darunter **Network** mit **Mainnet** und **Testnet**. Ohne Expertenmodus ist die Wallet auf Mainnet; wer ihn
-ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
+folgt darunter **Network** mit **Mainnet** und **Testnet**. Ohne Expertenmodus wählt das Konto Mainnet; wer ihn
+ausschaltet, wählt wieder Mainnet, und die Netzwahl verschwindet. Gezeigt wird der gewählte Modus, ausser wallet-api
+bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
 
 - **Gespeichert beim Konto, nicht auf dem Gerät:** Beides liest die Wallet mit `GET /v1/wallet/settings` und speichert
   es mit `POST /v1/wallet/settings` (Felder `expertMode` und `networkMode`, DFXswiss/wallet-api#232). Jede Wahl schickt
@@ -1434,43 +1435,81 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   Nach dem Neuladen und auf einem anderen Gerät liest die Wallet den Modus erneut. Antwortet wallet-api ohne das Feld
   `expertMode` (ein älteres wallet-api vor #232, das nur die Währung kennt und ein Speichern ohne Währung mit 400
   `CurrencyInvalid` ablehnt), mit 403 `WalletFeatureDisabled` (Schalter `walletSettings` aus) oder 404 (kein
-  Einstellungsweg), oder speichert es die Felder nicht, ist der Expertenmodus aus und Mainnet, gesperrt, und die
-  Einstellungen sagen warum; einen Expertenmodus nur für den Tab gibt es nicht. Lehnt wallet-api eine
-  Netzwahl mit `NetworkModeRequiresExpertMode` ab (der Expertenmodus wurde auf einem anderen Gerät ausgeschaltet), zeigt
-  die Wallet den Expertenmodus aus und Mainnet und sagt das; 429 `WalletSettingsRateLimited` bittet um eine Minute. Schlägt das Lesen anders fehl, zeigt die Wallet Mainnet und
-  die Einstellungen bieten **Try again**, das nur den Modus erneut liest: die gewählte Währung bleibt. Solange der Modus
-  gelesen wird, zeigt die Wallet den Ladezustand und nichts von Mainnet oder Testnet.
-- **Netze je Modus, auf DEV, STG und PRD gleich:** Mainnet bietet genau **Bitcoin Onchain**, **Spark** und
-  **Lightning** (die Lightning-Adresse der Wallet), Testnet genau **Bitcoin Testnet (Mutinynet)** und **Waystone**, je als
-  gleichwertige Wahl in dieser Reihenfolge. Was eine Umgebung nicht anbieten kann, zeigt denselben Zustand **… is not
-  available for this wallet right now.**, nie ein anderes Netz an seiner Stelle. **Spark** zeigt auf Receive den
-  Lightning-Empfang von wallet-api (**Lightning invoice** und **Spark address**, Abschnitt Lightning (Spark) empfangen),
-  solange wallet-api die Familie `spark` eingeschaltet hat, sonst diesen Zustand: das Gerät leitet keine Spark-Adresse
-  aus dem Schlüsselbund ab, denn die Spark-Adresse kommt aus der Empfangsantwort von wallet-api, im Netz, das
-  wallet-api nennt. Regtest gibt es nur in Builds, die nie
+  Einstellungsweg), oder speichert es die Felder nicht, bleibt der Expertenmodus aus und die Einstellungen erklären
+  den Grund. Bei `NetworkModeRequiresExpertMode` zeigt die Wallet an, dass der Expertenmodus ausgeschaltet wurde.
+  Bei 429 `WalletSettingsRateLimited` bittet sie um eine Minute Geduld. Bei anderen Lesefehlern liest **Try again**
+  nur den Modus erneut und behält die gewählte Währung bei. In allen Fällen bleibt Mainnet die Vorgabe, soweit
+  dort Netze verfügbar sind. Während die Wallet den Modus lädt, zeigt sie noch keine Daten eines Netzes.
+- **Netze je Modus:** Mainnet kann **Bitcoin Onchain**, **Spark** und **Lightning** (die Lightning-Adresse der Wallet)
+  enthalten, Testnet **Bitcoin Testnet (Mutinynet)** und **Waystone**, je als gleichwertige Wahl in dieser Reihenfolge;
+  welche davon angeboten werden, sagt wallet-api (nächster Punkt). Was eine Umgebung nicht anbieten kann, zeigt denselben Zustand **… is not
+  available for this wallet right now.**, nie ein anderes Netz an seiner Stelle. **Spark** und **Lightning** zeigen auf Receive den Lightning-Empfang von
+  wallet-api (Abschnitt Lightning (Spark) empfangen) über die eine Spark-Sitzung, die beide Netze bedient: eine
+  **Lightning invoice** nur, wo wallet-api das Netz `Lightning` anbietet, die **Spark address** nur, wo es `Spark`
+  anbietet; bietet es nur eines davon an, zeigt die Seite diese eine Art ohne Wahl (die Spark-Adresse wird dann gleich
+  angefragt), und ohne `Spark` bietet die Seite von Lightning die Rechnung neben der Lightning-Adresse an. Das Gerät
+  leitet keine Spark-Adresse aus dem Schlüsselbund ab: sie kommt aus der Empfangsantwort von wallet-api. Regtest gibt
+  es nur in Builds, die nie
   ausgeliefert werden (lokale Entwicklung und Jest `loc`, die Test-Builds `test`), dort mit seinem Namen **Bitcoin
   Regtest**; eine Testkette eines ausgelieferten Builds erscheint nie unter dem Namen von Mainnet, auch nicht auf der
   Startseite: dort steht dann nur, dass Bitcoin Onchain nicht verfügbar ist, ohne Summe, Diagramm, Anlagen und Verlauf. Seit
-  den DFX-Paketen mit Mutinynet (DFXswiss/packages#393) ist die Wallet auf DEV, STG und PRD Bitcoin selbst; Regtest
-  öffnet dort nur noch Waystone als sein eigenes Testnetz. **Bitcoin Testnet (Mutinynet)** ist derselbe Seed auf
+  den DFX-Paketen mit Mutinynet (DFXswiss/packages#393) nutzt Bitcoin Onchain auf DEV, STG und PRD die Bitcoin-Hauptkette.
+  **Bitcoin Testnet (Mutinynet)** ist derselbe Seed auf
   Mutinynet (ein Schwester-Schlüsselbund, den das Sperren der Wallet mitlöscht): die Wallet meldet seine
   Bitcoin-Adressen bei wallet-api an und liest das Konto auf `BitcoinMutinynet`. Bietet wallet-api Mutinynet nicht an
   (404 `EsploraNotConfigured`, 403 `WalletFamilyDisabled`) oder ist die Wallet gesperrt, ist es nicht verfügbar.
+- **Welche Netze angeboten werden, entscheidet allein wallet-api:** `GET /v1/wallet/config` nennt in `networks` jedes
+  Netz der Registry mit seinem Bezeichner (`Bitcoin`, `BitcoinMutinynet`, `BitcoinTestnet4`, `BitcoinRegtest`, `Spark`,
+  `Lightning`, `Ethereum`, `Waystone`) und seinem wirksamen Zustand; die App liest ihn nur mit den Prüfungen von
+  `@dfx.swiss/core` (`walletNetworkAvailability`, `isWalletNetworkEnabled`, DFXswiss/packages#398), und
+  `@dfx.swiss/wallet` meldet bei wallet-api Adressen nur für die Netze an, deren Eintrag `true` ist, sobald die Antwort
+  `networks` enthält; ohne Tabelle (eine wallet-api vor DFXswiss/wallet-api#233) meldet das Paket wie zuvor nach
+  `families` an, und die App bietet trotzdem kein Netz an. Die App hat dafür keinen Schalter, keine Liste und keinen Vorgabewert: ein fehlender, ungültiger, unbekannter oder falscher Eintrag gibt
+  keinen Zugang, und eine wallet-api ohne `networks` bietet kein Netz an. Bitcoin Onchain gilt mit dem Eintrag der Kette,
+  auf der die Sitzung läuft (`Bitcoin`, auf einer Regtest-Sitzung `BitcoinRegtest`), Spark und Lightning je mit ihrem
+  eigenen Eintrag, die EVM-Adresse mit `Ethereum`, Waystone mit `Waystone` (zusätzlich zu `waystoneRegtest` und dem
+  DEV-Host). `families` und `features` behalten ihre Bedeutung: ein Netz braucht seinen Eintrag zusätzlich. Ein Netz,
+  das nicht angeboten wird, hat keine Wahl, keine Zeile, kein Guthaben, keinen Verlauf, kein Linkziel und keine Anfrage
+  (kein Konto von Bitcoin beim Start und bei jedem Neuladen, kein Mutinynet-Konto, kein Waystone-Konto, keine
+  Transaktionsseite). Bleibt einem Modus genau ein Netz, zeigen Receive und Send keine Wahl, sondern gleich dessen
+  gewöhnliche Ansicht; ohne Netz sagen sie **No network is available for this wallet right now.** Bietet nur der
+  andere Modus Netze an, zeigt die Wallet diesen, auch einem Konto ohne Expertenmodus; der gespeicherte Modus des
+  Kontos bleibt dabei unverändert, und bieten beide Modi Netze an, gilt er. Ein Link (`?network=`, die
+  Bitcoin-Adressseiten) auf ein Netz, das nicht angeboten wird, sagt, dass es nicht verfügbar ist, und öffnet nie ein
+  anderes Netz an seiner Stelle. Der Schalter `walletExpertMode` entscheidet nur, ob das Konto in den Einstellungen
+  einen Modus wählen kann: auch ohne ihn zeigt die Wallet ein einziges angebotenes Netz sofort und ohne Wahl (etwa nur
+  Waystone, nur Lightning ohne Spark), und Receive und Send sind die Netzseiten, sobald wallet-api dem gezeigten Modus
+  höchstens ein Netz lässt oder Testnet zeigt. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen
+  oder einem Live-Ereignis, verschwinden das Bitcoin-Konto, seine Zahlungen, sein Saldo-Diagramm und der Verlauf; die
+  Seiten für Kaufen und Verkaufen mit der Bank sagen, dass Bitcoin Onchain nicht verfügbar ist. Summe und Diagramm des
+  Portfolios bleiben, wie wallet-api sie für seine wirksamen Netze antwortet (DFXswiss/wallet-api#233: nur deren
+  Bestände und ihre Summe, keine Punkte des Diagramms, solange ein Bestand zurückgehalten wird), und die Anlagenliste
+  zeigt nur Zeilen der angebotenen Netze. Schlägt das Lesen von `GET /v1/wallet/config` fehl, öffnen Receive, Send und
+  die Seiten für Kaufen und Verkaufen kein Netz, sondern sagen **This wallet could not be loaded. Please try again.** mit
+  **Try again**, das die Daten der Wallet neu lädt wie «Reload data». Lehnt wallet-api eine Anfrage an ein abgeschaltetes
+  Netz mit 403 `WalletNetworkDisabled` ab (etwa, weil es nach der letzten Antwort abgeschaltet wurde), gilt das Netz als
+  nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
+  verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
   **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
   Kennzeichnung eigener Art.
-- **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der Netze des Modus, danach dieselbe Ansicht für
+- **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der angebotenen Netze des Modus (bei einem
+  einzigen Netz gleich dessen Ansicht, ohne Wahl), danach dieselbe Ansicht für
   jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den
-  **Copy** und **Share** weitergeben, dieser Text (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück),
-  Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
-  gleich aus. Mainnet bietet zusätzlich **Bank purchase**, Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
-  aber nur, wenn es zum Modus gehört. **Send** zeigt dieselbe Wahl: Mainnet beginnt mit Bitcoin Onchain und seinem
-  Sendefenster, das wie ohne Expertenmodus auch eine Lightning-Rechnung oder einen Zahlungscode annimmt und über
-  Lightning bezahlt, solange wallet-api die Familie `spark` eingeschaltet hat; die Wahlen Spark und Lightning senden noch
-  nicht; auf Testnet zeigt Waystone seine Schritte auf der Seite selbst,
+  **Copy** und **Share** weitergeben (bei einer Lightning-Adresse stattdessen der https-Zahlungslink ihrer LNURL,
+  `https://<App-Host>/pl?lightning=LNURL1…`, während Text, Copy und Share die Adresse selbst behalten), dieser Text
+  (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück), Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
+  gleich aus. Mainnet bietet zusätzlich **Bank purchase**, wo wallet-api Bitcoin Onchain anbietet (nicht auf einer
+  Testkette eines ausgelieferten Builds), Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
+  aber nur, wenn wallet-api es im gezeigten Modus anbietet; sonst sagt die Seite, dass es nicht verfügbar ist. **Send**
+  zeigt dieselbe Wahl: Mainnet beginnt mit Bitcoin Onchain (wo angeboten) und seinem
+  Sendefenster, das auch eine Lightning-Rechnung, einen Zahlungscode oder eine Spark-Adresse annimmt und über die
+  Spark-Sitzung bezahlt, solange wallet-api die Familie `spark` und das Netz des Ziels anbietet (eine Spark-Adresse
+  braucht `Spark`, eine Rechnung, LNURL oder Lightning-Adresse `Lightning`; sonst sagt die Seite, dass dieses Netz
+  nicht verfügbar ist, und bezahlt nichts); die Wahlen Spark und Lightning senden noch nicht; auf Testnet zeigt Waystone seine Schritte auf der Seite selbst,
   mit derselben Prüfung und demselben Ergebnis wie Bitcoin, Mutinynet sendet noch nicht.
 - **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet dieselbe Anlagenliste und denselben Verlauf wie Mainnet,
-  mit genau zwei Zeilen, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit
+  mit einer Zeile je angebotenem Netz, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit
   ihrer Adresse zum Aufklappen; während ihr Konto gelesen wird, die Ladezeile; schlägt das Lesen fehl, steht der Satz
   mit **Try again** auf einer eigenen Zeile unter dem Namen), und einen Hinweis auf Testnet; keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
   zeigt sie auf Testnet nicht die gespeicherte Mainnet-Ansicht. Receive und Send entstehen für jeden Modus und jede
@@ -1480,8 +1519,10 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   Transaktion von Mainnet nur auf Mainnet; auf Testnet führt sie zur Startseite, und ein direkter Link liest den Modus
   zuerst. Receive und Send sind die beiden Knöpfe der Startseite, für jedes Netz.
 
-Ist der Schalter aus, zeigt die Wallet alles wie zuvor: keine Wahl in den Einstellungen, die Empfangsseite mit ihren
-Familien und der Wahl zwischen Spark- und Lightning-Adresse, und nichts von Waystone.
+Ist der Schalter aus, gibt es keine Wahl in den Einstellungen. Bietet wallet-api auf Mainnet mehrere Netze an, zeigt
+die Empfangsseite die verfügbaren Familien. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.
+Die Anzahl der dort aktiven Netze entscheidet über die Anzeige. Bei mehreren gibt es eine Auswahl, bei einem
+öffnet sich dieses Netz direkt, bei keinem erscheint ein Hinweis auf die fehlende Verfügbarkeit.
 `window.__dfxWalletExpertModeOff` schaltet den Schalter zur Laufzeit aus, nie ein, und wird nur in einem
 Entwicklungs-Build und einem Build des Test-Schaltersatzes (`test.json`) gelesen: Die Specs des visuellen Gates zeigen
 die Wallet so wie ein Build mit dem Schalter aus (`e2e/visual/fixtures.ts`), `e2e/passkey-expert-mode.spec.ts` hebt das

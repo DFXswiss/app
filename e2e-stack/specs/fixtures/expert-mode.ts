@@ -51,17 +51,17 @@ export async function enterTestnet(page: Page): Promise<void> {
 }
 
 /**
- * The desk on Testnet: the one Testnet notice and the one asset list with exactly Testnet's networks, in their order;
- * no Waystone section of its own.
+ * The desk on Testnet: the one Testnet notice and the one asset list with exactly the test networks wallet-api offers
+ * (`networks` of GET /v1/wallet/config: Mutinynet where BitcoinMutinynet is true, Waystone where Waystone is), in
+ * their order; no Waystone section of its own. The harness's wallet-api decides which ones; Waystone is one of them in
+ * every case that calls this.
  */
 export async function expectTestnet(page: Page): Promise<void> {
   await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1, { timeout: 60_000 });
   const rows = page.getByRole('region', { name: 'Your assets' }).getByTestId('passkey-asset-row');
-  await expect(rows).toHaveCount(2);
-  expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-network')))).toEqual([
-    'mutinynet',
-    'waystone',
-  ]);
+  await expect(rows.last()).toHaveAttribute('data-network', 'waystone', { timeout: 60_000 });
+  const networks = await rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-network')));
+  expect([['waystone'], ['mutinynet', 'waystone']]).toContainEqual(networks);
   await expect(page.getByTestId('waystone')).toHaveCount(0);
 }
 
@@ -90,12 +90,17 @@ export async function historyRows(
 }
 
 /**
- * The deposit address of a network, as the one Receive flow shows it: the desk's Receive, the network choice, the
- * deposit view (its card names the address that its QR code, Copy and Share carry), then back to the desk.
+ * The deposit address of a network, as the one Receive flow shows it: the desk's Receive, the network choice where the
+ * mode offers several networks (with one, the page opens it at once without a choice), the deposit view (its card
+ * names the address that Copy and Share carry and its QR code holds; for a Lightning address the QR code holds the https
+ * payment link `https://<app host>/pl?lightning=LNURL1…` instead), then back to the desk.
  */
 export async function depositAddress(page: Page, network: string): Promise<string> {
   await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Receive', exact: true }).click();
-  await page.getByRole('group', { name: 'Network' }).getByRole('button', { name: network, exact: true }).click();
+  const choice = page.getByRole('group', { name: 'Network' });
+  const direct = page.getByTestId('passkey-deposit-network');
+  await expect(choice.or(direct).first()).toBeVisible({ timeout: 120_000 });
+  if (await choice.isVisible()) await choice.getByRole('button', { name: network, exact: true }).click();
   await expect(page.getByTestId('passkey-deposit-network')).toHaveText(network);
   const card = page.getByTestId('passkey-receive-address');
   await expect(card).toHaveAttribute('aria-label', /.+/, { timeout: 120_000 });

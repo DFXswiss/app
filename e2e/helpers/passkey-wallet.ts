@@ -112,6 +112,8 @@ export function deskConfirmationChallenge(prepareId: string, txid: string, sessi
 }
 
 export interface WalletConfigFixture {
+  // wallet-api's networks by registry identifier; a network it does not name is not offered.
+  networks?: Record<string, boolean>;
   families: { bitcoin: boolean; evm: boolean; spark: boolean };
   // The Spark network wallet-api's sync service runs on (`mainnet` or `regtest`); absent means mainnet. Any other
   // value is one the wallet package refuses at the sign-in, also with the spark family off.
@@ -120,9 +122,43 @@ export interface WalletConfigFixture {
   features?: Record<string, boolean>;
 }
 
+// The registry networks of wallet-api's `networks` (GET /v1/wallet/config), every one a case may switch.
+export const WALLET_NETWORK_IDS = [
+  'Bitcoin',
+  'BitcoinMutinynet',
+  'BitcoinTestnet4',
+  'BitcoinRegtest',
+  'Spark',
+  'Lightning',
+  'Ethereum',
+  'Waystone',
+] as const;
+export type WalletNetworkFixtureId = (typeof WALLET_NETWORK_IDS)[number];
+
+/**
+ * wallet-api's `networks` of a case, naming every one of the eight networks: those of `on` exactly true, every other one
+ * false. On the gate's local host the session runs on BitcoinRegtest, so its Bitcoin Onchain needs that entry.
+ */
+export function walletNetworks(...on: WalletNetworkFixtureId[]): Record<WalletNetworkFixtureId, boolean> {
+  return Object.fromEntries(WALLET_NETWORK_IDS.map((id) => [id, on.includes(id)])) as Record<
+    WalletNetworkFixtureId,
+    boolean
+  >;
+}
+
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables. wallet-api's
 // transactionPasskeyConfirmation is on, so every payment state passes the passkey gate (its only switch is wallet-api's).
 export const BITCOIN_ONLY: WalletConfigFixture = {
+  networks: {
+    Bitcoin: true,
+    BitcoinMutinynet: true,
+    BitcoinTestnet4: true,
+    BitcoinRegtest: true,
+    Spark: true,
+    Lightning: true,
+    Ethereum: true,
+    Waystone: true,
+  },
   families: { bitcoin: true, evm: false, spark: false },
   features: { transactionPasskeyConfirmation: true },
 };

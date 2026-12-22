@@ -107,7 +107,7 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     // walletBtcAmount (test.json): the amount step opens in BTC. It asks the value route for the whole sats
     // of the typed BTC and shows its answer with the test-value mark; in sats the value is the same.
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
     const amountFiat = amount.getByTestId('passkey-amount-fiat');
     await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });

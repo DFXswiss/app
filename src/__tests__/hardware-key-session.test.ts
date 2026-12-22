@@ -1,6 +1,7 @@
 // Reading the hardware-key claims of a session token: pending token, proven token, covered roles and expiry.
 
 import {
+  ADMIN_HARDWARE_KEY_PROOF_ROLES,
   HARDWARE_KEY_ROLES,
   HARDWARE_KEY_ROUTE,
   hardwareKeyTarget,
@@ -100,6 +101,11 @@ describe('readHardwareKeySession', () => {
 
   it('lists the tier 1 staff roles and not Debug', () => {
     expect(HARDWARE_KEY_ROLES).toEqual(['Admin', 'SuperAdmin', 'Compliance', 'Support', 'RealUnit', 'Marketing']);
+  });
+
+  it('asks the admin roles for the proof on the hardware-key administration, all of them tier 1', () => {
+    expect(ADMIN_HARDWARE_KEY_PROOF_ROLES).toEqual(['Admin', 'SuperAdmin']);
+    expect(ADMIN_HARDWARE_KEY_PROOF_ROLES.every((role) => HARDWARE_KEY_ROLES.includes(role))).toBe(true);
   });
 
   it.each(HARDWARE_KEY_ROLES)('counts %s as a role that needs the proof', (role) => {

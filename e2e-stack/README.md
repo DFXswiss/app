@@ -132,7 +132,7 @@ Relevant environment variables:
 | ----------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `E2E_API_IMAGE`         | If set, use this pre-built API image instead of building one                                                    |
 | `E2E_API_REPO`          | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set)                          |
-| `E2E_WALLET_API_IMAGE`  | If set, use this pre-built wallet-api image instead of building one                                             |
+| `E2E_WALLET_API_IMAGE`  | If set, use this pre-built wallet-api image instead of building one; it must be the `e2e` target (see below)    |
 | `E2E_WALLET_API_REPO`   | Path to a checked-out DFXswiss/wallet-api; default `../wallet-api`                                              |
 | `E2E_ELECTRS_IMAGE`     | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`) |
 | `E2E_FRONT_API_IMAGE`   | If set, use this pre-built front-api image instead of building one                                              |
@@ -198,13 +198,17 @@ wallet-api's entrypoint runs its real migration chain as the schema owner and th
 start once electrs has indexed the chain.
 
 **Which wallet-api.** `scripts/up.sh` builds wallet-api and electrs from the checkout in
-`E2E_WALLET_API_REPO` (default `../wallet-api`), or uses `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`. The
-first electrs build compiles Rust for several minutes; Docker's layer cache keeps it afterwards. In CI
+`E2E_WALLET_API_REPO` (default `../wallet-api`), or uses `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`. A
+pre-built `E2E_WALLET_API_IMAGE` must be built with `docker build --target e2e` from a wallet-api with
+DFXswiss/wallet-api#227 or later, as `scripts/up.sh` and CI build it: `wallet-sync-dev` starts it with the test-only
+command `sync-hermetic`, which a released image does not have (it passes the command to its API start, and
+`wallet-sync-dev` fails to become healthy). The first electrs build compiles Rust for several minutes; Docker's layer cache keeps it afterwards. In CI
 (`.github/workflows/full-stack-e2e.yml`) the commit is the current head of the branch the run was started for,
 or the override given for wallet-api; the images are built once per run with the GitHub Actions cache.
 
 **What is switched off, and why that is not a gap of the harness.** wallet-api's `loc` environment, like
-every deployed one, offers Bitcoin only: Spark, Lightning and EVM answer 403 `WalletFamilyDisabled`, and
+STG and PRD, offers Bitcoin only (DEV switches Spark and the Lightning address on, see **Spark in DEV** below): Spark,
+Lightning and EVM answer 403 `WalletFamilyDisabled`, and
 the LNURL and ENS lookups answer 403 `LookupDisabled` because wallet-api does not resolve them yet (step
 7b of its sync migration plan). There is no LNURL server to mock until wallet-api's sync service contacts
 one. The sync service's fee estimates come from regtest, which has none, so wallet-api answers its fallback
@@ -274,14 +278,15 @@ and no code is confirmed.
 
 **Spark in DEV.** wallet-api switches Spark and the Lightning address on in DEV (DFXswiss/wallet-api
 `src/config/environments/dev.ts`), so `wallet-sync-dev` starts the Spark part of its sync service. Every deployed DFX
-server, DEV and STG as well as PRD, runs Spark on mainnet with the Breez SDK; the simulator is not a backend of any
-deployed environment. Only this isolated harness, which has no route out and no key, runs wallet-api's in-process
+server, DEV and STG as well as PRD, runs Spark on mainnet with the Breez SDK wherever its environment switches Spark on;
+the simulator is not a backend of any deployed environment. Only this isolated harness, which has no route out and no key, runs wallet-api's in-process
 Spark simulator, which exists for isolated automated tests only: `scripts/up.sh` and the CI build
 (`.github/workflows/full-stack-e2e.yml`) build the wallet-api image with `--target e2e`, and `wallet-sync-dev` starts
 it with the test-only command `sync-hermetic` instead of the deployed `sync`. `compose.yml` gives it a ledger directory
 below the container's `/tmp` (`SPARK_STORAGE`) and no Breez key; no service of the harness sets `SPARK_BACKEND` or
-`SPARK_BREEZ_API_KEY`. The Lightning address domain `ln.dev-app.e2e.invalid` resolves only in that container, through
-its host entry, to the private address in `SPARK_LNURL_SERVER_ADDRESS`; the simulator keeps the addresses in its
+`SPARK_BREEZ_API_KEY`. The Lightning address domain is `dev.dfx.swiss`, the one the DEV build accepts as the device's
+own (`LIGHTNING_ADDRESS_DOMAINS.dev` of `@dfx.swiss/wallet`), so the build under test shows the registered address. In
+that container it resolves, through its host entry, to the private address in `SPARK_LNURL_SERVER_ADDRESS`; the simulator keeps the addresses in its
 ledger and asks no LNURL server, so nothing of Spark leaves the container. A wallet-api without the `e2e` target and
 `sync-hermetic` (DFXswiss/wallet-api#227) does not build or start in this harness.
 `scripts/checks/e2e-stack-front-api-feature-env.test.mjs` checks this configuration.
@@ -386,6 +391,26 @@ the harness" in `docs/test-architecture.md`); and the Waystone registration case
 (`passkey-waystone-registration.spec.ts`) writes the row of a Waystone network that is up as its starting condition,
 puts the earlier row back, and adds a constraint to `waystone_live_address` for a while (see "Waystone registration in
 the harness" there).
+
+### The wallet networks wallet-api offers
+
+`specs/passkey-wallet-networks.spec.ts` (loc build, wallet-api's `loc` profile: one network on Mainnet) and
+`specs/passkey-wallet-networks-dev.spec.ts` (DEV build: several networks per mode) read `networks` of
+GET /v1/wallet/config from the answer the app loads and check the desk, Receive, Send and links against it. They need
+a wallet-api that serves `networks` (DFXswiss/wallet-api#233).
+
+The cases "Isolated wallet-api network profile" of the first spec (zero networks, Waystone as the only network, and
+Bitcoin with Lightning alone or with Spark alone, on the Spark simulator of `wallet-sync-dev`) run only by hand, never in `full-stack-e2e.yml`, from a full-stack checkout with a wallet-api checkout at the revision
+to test:
+
+```
+E2E_WALLET_API_REPO=../wallet-api bash e2e-stack/scripts/test-wallet-network-profiles.sh
+```
+
+The script starts the stack, builds one disposable wallet-api image per profile from that revision with only the
+`walletNetworks` booleans of its `loc.ts` rewritten, runs it as `wallet-api-dev-waystone`, runs the matching case
+with `E2E_WALLET_NETWORK_PROFILE`, and removes the stack and the images at the end. See the reality declaration
+"Isolated wallet-api network profiles" in `docs/test-architecture.md` for what a green run does not prove.
 
 ### Lightning and Spark on the Spark simulator
 
