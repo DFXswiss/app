@@ -89,6 +89,7 @@ import { createRef } from 'react';
 import ConnectMail from '../components/home/wallet/connect-mail';
 import type { WalletType } from '../contexts/wallet.context';
 import { isInviteDelivered } from '../util/invite-delivery';
+import { LOGIN_RETURN_TTL_MS, rememberLoginReturn } from '../util/login-return';
 
 describe('ConnectMail login redirect', () => {
   const originalEnv = process.env.REACT_APP_PUBLIC_URL;
@@ -168,6 +169,47 @@ describe('ConnectMail login redirect', () => {
     const redirectUri = mockSignInWithMail.mock.calls[0][1] as string;
     expect(redirectUri).toContain('personal-iban=frick');
     expect(redirectUri.startsWith('http://localhost/buy')).toBe(true);
+  });
+
+  // The page of LOGIN_RETURN_PATHS is the mail callback only while its target is fresh in this tab (Review 2 of #2183).
+  it('names the partner onboarding-fee page as the callback while its target is fresh', async () => {
+    mockRedirectPath.mockReturnValue('/partner/onboarding-fee');
+    rememberLoginReturn('/partner/onboarding-fee');
+    mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/login' });
+
+    renderConnectMail();
+    await submitNext();
+
+    expect(mockSignInWithMail.mock.calls[0][1]).toBe('http://localhost/partner/onboarding-fee');
+  });
+
+  it('does not name the page after the target expired, and continues as a plain /login sign-in', async () => {
+    mockRedirectPath.mockReturnValue('/partner/onboarding-fee');
+    rememberLoginReturn('/partner/onboarding-fee', Date.now() - LOGIN_RETURN_TTL_MS - 1);
+    mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/login' });
+
+    renderConnectMail();
+    await submitNext();
+
+    expect(mockSignInWithMail.mock.calls[0][1]).toBe('http://localhost/buy');
+  });
+
+  // Review 1 of #2309: the limit is checked when the mail is requested, not when the form rendered.
+  it('does not name the page when the target expires between the render and the request', async () => {
+    mockRedirectPath.mockReturnValue('/partner/onboarding-fee');
+    const renderedAt = Date.now();
+    rememberLoginReturn('/partner/onboarding-fee', renderedAt);
+    mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/login' });
+    renderConnectMail();
+
+    const now = jest.spyOn(Date, 'now').mockReturnValue(renderedAt + LOGIN_RETURN_TTL_MS + 1);
+    try {
+      await submitNext();
+    } finally {
+      now.mockRestore();
+    }
+
+    expect(mockSignInWithMail.mock.calls[0][1]).toBe('http://localhost/buy');
   });
 
   it('copies personal-iban from the live search when present, but no other query keys (A4)', async () => {
