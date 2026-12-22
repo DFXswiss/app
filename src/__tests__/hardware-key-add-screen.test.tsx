@@ -153,6 +153,30 @@ const CURRENT_HELPER = {
 const OUTDATED_HELPER = { version: '1.0.0', keyPresent: true, fingerprint: 'SHA256:new' };
 const namespaceRefused = () => new HardwareKeyHelperError('denied', 'status 400', 'namespace_refused');
 
+// The status as the API answers it to an account that adds a further key: it has a key that counts already (nextStep
+// Login on the path Piv), the API's approval switch is off unless a case says otherwise
+const accountStatus = (fields: Record<string, unknown> = {}) => ({
+  required: true,
+  keyState: 'Active',
+  fingerprint: 'SHA256:old',
+  proven: false,
+  approvalRequired: false,
+  paths: ['Piv'],
+  nextStep: 'Login',
+  ...fields,
+});
+// The stored key of a WebAuthn registration, as the API's HardwareKeyDto answers it: no admin approved a new key (the
+// API leaves approvedAt and approvedBy out while they are null)
+const NEW_CREDENTIAL = {
+  id: 4,
+  status: 'Active',
+  path: 'WebAuthn',
+  fingerprint: 'SHA256:new-credential',
+  publicKey: 'webauthn-es256 MFkw',
+  created: '2026-12-12T11:00:00.000Z',
+  approved: false,
+};
+
 // a promise the test settles by hand, to see the screen while the answer is outstanding
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -175,12 +199,20 @@ beforeEach(() => {
     namespace: 'enrollment@api.dfx.swiss',
     expiry: '2026-12-12T12:00:00.000Z',
   });
-  mockApi.enroll.mockResolvedValue({ id: 3, fingerprint: 'SHA256:new', status: 'Active', path: 'Piv' });
+  mockApi.enroll.mockResolvedValue({
+    id: 3,
+    fingerprint: 'SHA256:new',
+    publicKey: 'ssh-ed25519 AAAA',
+    status: 'Active',
+    path: 'Piv',
+    created: '2026-12-12T11:00:00.000Z',
+    approved: false,
+  });
   // the API's approval switch off: the status after a helper registration names no approval
-  mockApi.getStatus.mockResolvedValue({ required: true, approvalRequired: false, nextStep: 'Login', paths: ['Piv'] });
+  mockApi.getStatus.mockResolvedValue(accountStatus());
   mockApi.createWebAuthnRegistrationOptions.mockResolvedValue({ challenge: 'wr1', rp: { id: 'app.dfx.swiss' } });
   mockApi.registerWebAuthn.mockResolvedValue({
-    key: { id: 4, status: 'Active', path: 'WebAuthn' },
+    key: NEW_CREDENTIAL,
     accessToken: NEW_PROVEN,
   });
   mockHelper.getHelperStatus.mockResolvedValue(CURRENT_HELPER);
@@ -297,6 +329,8 @@ describe('HardwareKeyAddScreen', () => {
     });
 
     it('adds the YubiKey for a proven session as well', async () => {
+      // the API's status of a proven session: nothing left to do
+      mockApi.getStatus.mockResolvedValue(accountStatus({ proven: true, nextStep: 'Done' }));
       renderPage(provenToken());
       await click('Add this YubiKey');
       expect(await heading('Your YubiKey is added')).toBeInTheDocument();
@@ -797,12 +831,8 @@ describe('HardwareKeyAddScreen', () => {
       'The new YubiKey is a key of your account now. It waits for approval by an admin and counts only after a DFX administrator approved it.';
 
     it('with the helper: says that the new YubiKey waits for the approval while the API requires it', async () => {
-      mockApi.getStatus.mockResolvedValue({
-        required: true,
-        approvalRequired: true,
-        nextStep: 'Login',
-        paths: ['Piv'],
-      });
+      // the account's older key counts (approved by an admin), so the status stays Login while the new key waits
+      mockApi.getStatus.mockResolvedValue(accountStatus({ approvalRequired: true }));
       renderPage();
 
       await click('Add this YubiKey');
@@ -858,9 +888,7 @@ describe('HardwareKeyAddScreen', () => {
       expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(2);
 
       // the replaced status read answers late: it moves nothing
-      await act(async () =>
-        answer.resolve({ required: true, approvalRequired: false, nextStep: 'Login', paths: ['Piv'] }),
-      );
+      await act(async () => answer.resolve(accountStatus()));
       expect(screen.getByRole('heading', { name: 'Add a further YubiKey' })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Your YubiKey is added' })).not.toBeInTheDocument();
       expect(buttons()).toEqual(['Add this YubiKey', 'To the staff sign-in']);
@@ -888,9 +916,7 @@ describe('HardwareKeyAddScreen', () => {
       expect(await heading(expectedHeading)).toBeInTheDocument();
 
       // the status read of the ended attempt answers late: it moves nothing
-      await act(async () =>
-        answer.resolve({ required: true, approvalRequired: false, nextStep: 'Login', paths: ['Piv'] }),
-      );
+      await act(async () => answer.resolve(accountStatus()));
       expect(screen.getByRole('heading', { name: expectedHeading })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Your YubiKey is added' })).not.toBeInTheDocument();
       expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(1);
@@ -914,9 +940,7 @@ describe('HardwareKeyAddScreen', () => {
       expect(await heading('Please sign in again')).toBeInTheDocument();
 
       // the status read of the ended attempt answers late: it moves nothing
-      await act(async () =>
-        answer.resolve({ required: true, approvalRequired: false, nextStep: 'Login', paths: ['Piv'] }),
-      );
+      await act(async () => answer.resolve(accountStatus()));
       expect(screen.getByRole('heading', { name: 'Please sign in again' })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Your YubiKey is added' })).not.toBeInTheDocument();
       expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(1);
@@ -925,7 +949,7 @@ describe('HardwareKeyAddScreen', () => {
 
     it('without the helper: a registration answered without a token is added and waits, without a sign-in', async () => {
       withoutHelper();
-      mockApi.registerWebAuthn.mockResolvedValueOnce({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+      mockApi.registerWebAuthn.mockResolvedValueOnce({ key: NEW_CREDENTIAL });
       renderPage();
 
       await click('Add this YubiKey');
@@ -936,7 +960,7 @@ describe('HardwareKeyAddScreen', () => {
 
     it('without the helper: keeps the hint of an outdated helper off the result', async () => {
       mockHelper.getHelperStatus.mockResolvedValue(OUTDATED_HELPER);
-      mockApi.registerWebAuthn.mockResolvedValueOnce({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+      mockApi.registerWebAuthn.mockResolvedValueOnce({ key: NEW_CREDENTIAL });
       renderPage();
 
       await click('Add this YubiKey');

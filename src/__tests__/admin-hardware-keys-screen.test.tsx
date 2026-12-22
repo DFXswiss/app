@@ -347,23 +347,24 @@ describe('AdminHardwareKeysScreen', () => {
       approvedAt: '2026-12-10T09:00:00.000Z',
       approvedBy: 900,
     };
-    const approvedWithoutDetails: StaffHardwareKey = {
+    // approved without an admin of record: a key planted approved (the e2e harness sets approvedAt only), whose
+    // approvedBy is null, so the API leaves it out
+    const approvedWithoutAdmin: StaffHardwareKey = {
       ...unusedKey,
       id: 5,
       fingerprint: 'SHA256:bare',
       approved: true,
+      approvedAt: '2026-12-09T15:00:00.000Z',
     };
+    // not approved: the API sends approved false and leaves approvedAt and approvedBy out
     const waitingWebAuthn: StaffHardwareKey = { ...activeKey, approved: false };
     const waitingPiv: StaffHardwareKey = { ...unusedKey, id: 6, fingerprint: 'SHA256:waitingpiv', approved: false };
 
     const rowOf = (region: HTMLElement, fingerprint: string) =>
       within(within(region).getByText(fingerprint).closest('tr') as HTMLElement);
 
-    it('shows who approved a key and when, which key waits, and nothing for an API without the approval', async () => {
-      answerLists(
-        [],
-        [approvedKey, approvedWithoutDetails, waitingWebAuthn, { ...activeKey, id: 7, fingerprint: 'SHA256:old' }],
-      );
+    it('shows who approved a key and when, and which key waits', async () => {
+      answerLists([], [approvedKey, approvedWithoutAdmin, waitingWebAuthn]);
       render(<AdminHardwareKeysScreen />);
       const active = await section('Active keys');
 
@@ -373,9 +374,12 @@ describe('AdminHardwareKeysScreen', () => {
       expect(approved.getByText('by #900')).toBeInTheDocument();
       expect(approved.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
 
+      // no admin of record: '-' instead of the account, and the time of the approval
       const bare = rowOf(active, 'SHA256:bare');
       expect(bare.getByText('Approved')).toBeInTheDocument();
       expect(bare.getAllByText('-').length).toBeGreaterThanOrEqual(2);
+      expect(bare.queryByText(/^by #/)).not.toBeInTheDocument();
+      expect(bare.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
 
       const waiting = rowOf(active, 'SHA256:active');
       expect(waiting.getByText('Not approved yet')).toBeInTheDocument();
@@ -383,6 +387,13 @@ describe('AdminHardwareKeysScreen', () => {
       expect(waiting.queryByText('Waiting for approval')).not.toBeInTheDocument();
       expect(waiting.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
       expect(waiting.getByRole('button', { name: 'Revoke' })).toBeInTheDocument();
+    });
+
+    // an API from before the approval sends approved on none of its keys
+    it('shows no approval state and no approve action for an API without the approval', async () => {
+      answerLists([], [{ ...activeKey, id: 7, fingerprint: 'SHA256:old' }]);
+      render(<AdminHardwareKeysScreen />);
+      const active = await section('Active keys');
 
       // an API that sends no approval: no state and no action
       const old = rowOf(active, 'SHA256:old');
@@ -415,7 +426,10 @@ describe('AdminHardwareKeysScreen', () => {
         ),
       ).toBeInTheDocument();
 
-      answerLists([], [{ ...waitingWebAuthn, approved: true, approvedBy: 900 }]);
+      answerLists(
+        [],
+        [{ ...waitingWebAuthn, approved: true, approvedAt: '2026-12-10T09:00:00.000Z', approvedBy: 900 }],
+      );
       fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm: Approve' }));
       await waitFor(() => expect(mockAdmin.approveKey).toHaveBeenCalledWith(3));
       expect(await screen.findByText('by #900')).toBeInTheDocument();

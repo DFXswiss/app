@@ -127,7 +127,8 @@ export interface StaffHardwareKey {
 export interface HardwareKeyWebAuthnRegistrationResult {
   key: HardwareKey;
   // absent while the API's approval switch is on: the new key is stored, but it signs in only after an admin approved
-  // it (the status then answers nextStep Approval)
+  // it (the new key then waits for an admin; the status answers nextStep Approval only while no other key of the
+  // account counts)
   accessToken?: string;
 }
 

@@ -114,6 +114,20 @@ const provenToken = (seconds = 12 * 3600) => jwt({ role: 'Compliance', hardwareK
 const FINGERPRINT = 'SHA256:registered';
 const OTHER_FINGERPRINT = 'SHA256:other';
 
+// The approval of a key by an admin of another account, as the API's HardwareKeyDto sends it (approvedAt, approvedBy);
+// a key no admin approved has approved false and neither field (the API leaves them out while they are null)
+const APPROVAL = { approved: true, approvedAt: '2026-12-05T09:00:00.000Z', approvedBy: 900 };
+// The stored key of a WebAuthn registration: a new key, approved by no admin
+const NEW_CREDENTIAL = {
+  id: 4,
+  status: 'Active',
+  path: 'WebAuthn',
+  fingerprint: 'SHA256:new-credential',
+  publicKey: 'webauthn-es256 MFkw',
+  created: '2026-12-06T11:00:00.000Z',
+  approved: false,
+};
+
 const LOGIN_NAMESPACE = 'login@api.dfx.swiss';
 const ENROLLMENT_NAMESPACE = 'enrollment@api.dfx.swiss';
 
@@ -220,10 +234,18 @@ beforeEach(() => {
     namespace: 'enrollment@api.dfx.swiss',
     expiry: '2026-12-06T12:00:00.000Z',
   });
-  mockApi.enroll.mockResolvedValue({ id: 3, fingerprint: FINGERPRINT, status: 'Active', path: 'Piv' });
+  mockApi.enroll.mockResolvedValue({
+    id: 3,
+    fingerprint: FINGERPRINT,
+    publicKey: 'ssh-ed25519 AAAA',
+    status: 'Active',
+    path: 'Piv',
+    created: '2026-12-06T11:00:00.000Z',
+    approved: false,
+  });
   mockApi.createWebAuthnRegistrationOptions.mockResolvedValue({ challenge: 'wr1', rp: { id: 'app.dfx.swiss' } });
   mockApi.registerWebAuthn.mockImplementation(() =>
-    Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' }, accessToken: provenToken() }),
+    Promise.resolve({ key: NEW_CREDENTIAL, accessToken: provenToken() }),
   );
   mockApi.createWebAuthnLoginOptions.mockResolvedValue({ challenge: 'wl1', rpId: 'app.dfx.swiss' });
   mockApi.verifyWebAuthnLogin.mockImplementation(() => Promise.resolve({ accessToken: provenToken() }));
@@ -918,7 +940,7 @@ describe('HardwareKeyGate', () => {
       withOutdatedHelper();
       mockApi.getStatus.mockResolvedValue(noKey);
       mockApi.registerWebAuthn.mockResolvedValueOnce({
-        key: { id: 4, status: 'Active', path: 'WebAuthn' },
+        key: NEW_CREDENTIAL,
         accessToken: provenToken(11 * 60 + 30),
       });
       renderGate();
@@ -1850,7 +1872,7 @@ describe('HardwareKeyGate', () => {
     });
 
     it('opens the screen of a session that carries the proof already', async () => {
-      mockApi.getStatus.mockResolvedValue(status({ required: false, proven: true }));
+      mockApi.getStatus.mockResolvedValue(status({ required: false, proven: true, nextStep: 'Done' }));
       renderGate(adminToken(), true, ['Admin']);
       expect(await tool()).toBeInTheDocument();
       expect(mockApi.verifyLogin).not.toHaveBeenCalled();
@@ -2132,6 +2154,15 @@ describe('HardwareKeyGate', () => {
     const approvalPending = () => apiError(403, 'HardwareKeyApprovalPending');
     // as the API gives it: nextStep Approval lists no path, since no key of the account counts yet
     const waiting = status({ approvalRequired: true, nextStep: 'Approval', paths: [] });
+    // an account without a key that counts after the WebAuthn registration of its first key: the status names that
+    // key, and the wait
+    const waitingNewCredential = { ...waiting, fingerprint: NEW_CREDENTIAL.fingerprint };
+    // that key once an admin approved it: it counts on the WebAuthn path
+    const approvedNewCredential = status({
+      approvalRequired: true,
+      paths: ['WebAuthn'],
+      fingerprint: NEW_CREDENTIAL.fingerprint,
+    });
     const approved = status({ approvalRequired: true });
     // the helper's YubiKey as a key of the account that is active and waits for the approval of an admin
     const waitingHelperKey = { id: 3, status: 'Active', path: 'Piv', fingerprint: FINGERPRINT, approved: false };
@@ -2259,7 +2290,7 @@ describe('HardwareKeyGate', () => {
         mockHelper.getHelperStatus.mockResolvedValue(helperWith(OTHER_FINGERPRINT));
         mockApi.getOwnKeys.mockResolvedValue([
           waitingHelperKey,
-          { id: 4, status: 'Pending', path: 'Piv', fingerprint: OTHER_FINGERPRINT },
+          { id: 4, status: 'Pending', path: 'Piv', fingerprint: OTHER_FINGERPRINT, approved: false },
         ]);
         renderGate();
 
@@ -2292,7 +2323,7 @@ describe('HardwareKeyGate', () => {
 
       it('a YubiKey of the account approved between the status and the keys signs in', async () => {
         mockApi.getStatus.mockResolvedValue(waiting);
-        mockApi.getOwnKeys.mockResolvedValue([{ ...waitingHelperKey, approved: true }]);
+        mockApi.getOwnKeys.mockResolvedValue([{ ...waitingHelperKey, ...APPROVAL }]);
         renderGate();
 
         expect(await tool()).toBeInTheDocument();
@@ -2393,7 +2424,7 @@ describe('HardwareKeyGate', () => {
 
       it('switch on: the touch stores the YubiKey without a token and the waiting screen follows', async () => {
         mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
-        mockApi.registerWebAuthn.mockResolvedValueOnce({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+        mockApi.registerWebAuthn.mockResolvedValueOnce({ key: NEW_CREDENTIAL });
         renderGate();
 
         expect(await screen.findByText(FIRST_KEY_WAITS)).toBeVisible();
@@ -2406,19 +2437,22 @@ describe('HardwareKeyGate', () => {
     // An approved PIV key of the account counts (status Login), the helper holds a further PIV key that waits: the
     // re-checks of the waiting screen do not sign with that YubiKey again until the API reports it approved.
     describe('re-checks of the wait after a signed sign-in of a waiting helper YubiKey', () => {
+      // the approved PIV key that makes the status Login on the path Piv
+      const countingKey = { id: 2, status: 'Active', path: 'Piv', fingerprint: 'SHA256:counting', ...APPROVAL };
+      // the helper's YubiKey, which the sign-in names as waiting until an admin approved it
       const ownKey = (approved: boolean) => ({
         id: 5,
         status: 'Active',
         path: 'Piv',
         fingerprint: FINGERPRINT,
-        approved,
+        ...(approved ? APPROVAL : { approved: false }),
       });
 
       async function signedOnceAndWaiting(): Promise<void> {
         jest.useFakeTimers();
         mockApi.getStatus.mockResolvedValue(approved);
         mockApi.verifyLogin.mockRejectedValue(approvalPending());
-        mockApi.getOwnKeys.mockResolvedValue([ownKey(false)]);
+        mockApi.getOwnKeys.mockResolvedValue([countingKey, ownKey(false)]);
         renderGate();
 
         expect(await heading(WAITS)).toBeInTheDocument();
@@ -2448,7 +2482,7 @@ describe('HardwareKeyGate', () => {
         expect(steps).not.toContain('hardware-key-gate-working');
 
         // approved meanwhile: the next look signs in, once
-        mockApi.getOwnKeys.mockResolvedValue([ownKey(true)]);
+        mockApi.getOwnKeys.mockResolvedValue([countingKey, ownKey(true)]);
         mockApi.verifyLogin.mockReset();
         mockApi.verifyLogin.mockResolvedValue({ accessToken: provenToken() });
         await poll();
@@ -2472,7 +2506,7 @@ describe('HardwareKeyGate', () => {
 
       it('signs again when the keys of the account do not list the YubiKey as waiting', async () => {
         await signedOnceAndWaiting();
-        mockApi.getOwnKeys.mockResolvedValue([{ ...ownKey(false), fingerprint: OTHER_FINGERPRINT }]);
+        mockApi.getOwnKeys.mockResolvedValue([countingKey, { ...ownKey(false), fingerprint: OTHER_FINGERPRINT }]);
 
         await poll();
         await waitFor(() => expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2));
@@ -2481,7 +2515,7 @@ describe('HardwareKeyGate', () => {
 
       it('signs again when an admin revoked the waiting YubiKey meanwhile', async () => {
         await signedOnceAndWaiting();
-        mockApi.getOwnKeys.mockResolvedValue([{ ...ownKey(false), status: 'Revoked' }]);
+        mockApi.getOwnKeys.mockResolvedValue([countingKey, { ...ownKey(false), status: 'Revoked' }]);
         mockApi.verifyLogin.mockReset();
         mockApi.verifyLogin.mockRejectedValue(apiError(403, 'HardwareKeyRevoked'));
 
@@ -2548,15 +2582,23 @@ describe('HardwareKeyGate', () => {
         status: 'Active',
         path: 'WebAuthn',
         fingerprint: 'SHA256:approved',
-        approved: true,
+        ...APPROVAL,
       };
-      const waitingCredential = { ...approvedCredential, id: 9, fingerprint: 'SHA256:waiting', approved: false };
+      const waitingCredential = {
+        id: 9,
+        status: 'Active',
+        path: 'WebAuthn',
+        fingerprint: 'SHA256:waiting',
+        approved: false,
+      };
       const CANCELLED = 'The confirmation was cancelled';
       const HINT =
         'If you used a YubiKey you added recently, it opens the staff area only after a DFX administrator approved it.';
       const promptEnded = (kind: 'cancelled' | 'failed' = 'cancelled') =>
         new HardwareKeyWebAuthnError(kind, 'The YubiKey prompt was cancelled or timed out');
-      const approvalOn = () => status({ approvalRequired: true, paths: ['WebAuthn'] });
+      // the status names the account's first active key, the approved credential
+      const approvalOn = () =>
+        status({ approvalRequired: true, paths: ['WebAuthn'], fingerprint: approvedCredential.fingerprint });
 
       function touchEnds(keys: unknown[], kind: 'cancelled' | 'failed' = 'cancelled'): void {
         withoutHelper();
@@ -2634,8 +2676,9 @@ describe('HardwareKeyGate', () => {
           'only a PIV key or a revoked credential is not approved',
           () => [
             approvedCredential,
-            { ...waitingCredential, path: 'Piv' },
-            { ...waitingCredential, id: 10, status: 'Revoked' },
+            // every key has its own fingerprint (the API registers each once)
+            { ...waitingCredential, path: 'Piv', fingerprint: 'SHA256:waiting-piv' },
+            { ...waitingCredential, id: 10, status: 'Revoked', fingerprint: 'SHA256:revoked' },
           ],
         ],
       ])('the plain cancelled screen shows when %s', async (_case, keys) => {
@@ -2739,7 +2782,7 @@ describe('HardwareKeyGate', () => {
         touchEnds([approvedCredential, waitingCredential]);
         mockApi.getOwnKeys
           .mockResolvedValueOnce([approvedCredential, waitingCredential])
-          .mockResolvedValueOnce([approvedCredential, { ...waitingCredential, approved: true }]);
+          .mockResolvedValueOnce([approvedCredential, { ...waitingCredential, ...APPROVAL }]);
 
         await click('Confirm with YubiKey');
         expect(await screen.findByText(HINT)).toBeInTheDocument();
@@ -2803,8 +2846,8 @@ describe('HardwareKeyGate', () => {
       mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
       mockApi.registerWebAuthn.mockImplementationOnce(() => {
         // the key is stored: from now on the status names the wait
-        mockApi.getStatus.mockResolvedValue(waiting);
-        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+        mockApi.getStatus.mockResolvedValue(waitingNewCredential);
+        return Promise.resolve({ key: NEW_CREDENTIAL });
       });
       renderGate();
 
@@ -2818,10 +2861,16 @@ describe('HardwareKeyGate', () => {
     // Mixed keys: the status lists only the paths with a key that counts, so while the switch is on the gate asks the API
     // on the path in use (its login challenge or login options) before it picks the screen.
     describe('another key of the account counts on the other path', () => {
-      const webAuthnApproved = status({ approvalRequired: true, paths: ['WebAuthn'] });
+      const webAuthnKey = { id: 8, status: 'Active', path: 'WebAuthn', fingerprint: 'SHA256:webauthn', ...APPROVAL };
+      // the status names the account's first active key, the approved WebAuthn key
+      const webAuthnApproved = status({
+        approvalRequired: true,
+        paths: ['WebAuthn'],
+        fingerprint: webAuthnKey.fingerprint,
+      });
+      const webAuthnCounts = { ...webAuthnOnly, fingerprint: webAuthnKey.fingerprint };
       const pivApproved = status({ approvalRequired: true, paths: ['Piv'] });
 
-      const webAuthnKey = { id: 8, status: 'Active', path: 'WebAuthn', fingerprint: 'SHA256:webauthn', approved: true };
       const waitingPivKey = (fingerprint: string) => ({
         id: 9,
         status: 'Active',
@@ -2899,7 +2948,7 @@ describe('HardwareKeyGate', () => {
         mockApi.getOwnKeys.mockResolvedValue([
           webAuthnKey,
           waitingPivKey(OTHER_FINGERPRINT),
-          { id: 10, status: 'Pending', path: 'Piv', fingerprint: FINGERPRINT },
+          { id: 10, status: 'Pending', path: 'Piv', fingerprint: FINGERPRINT, approved: false },
         ]);
         renderGate();
 
@@ -2915,7 +2964,7 @@ describe('HardwareKeyGate', () => {
       it('helper: a YubiKey of the account approved between the refused challenge and the keys signs in', async () => {
         mockApi.getStatus.mockResolvedValue(webAuthnApproved);
         mockApi.createLoginChallenge.mockRejectedValueOnce(approvalPending());
-        mockApi.getOwnKeys.mockResolvedValue([webAuthnKey, { ...waitingPivKey(FINGERPRINT), approved: true }]);
+        mockApi.getOwnKeys.mockResolvedValue([webAuthnKey, { ...waitingPivKey(FINGERPRINT), ...APPROVAL }]);
         renderGate();
 
         expect(await tool()).toBeInTheDocument();
@@ -2940,6 +2989,8 @@ describe('HardwareKeyGate', () => {
       it('helper: a path without any key of the account keeps the wrong-key screen with the page for a further key', async () => {
         mockApi.getStatus.mockResolvedValue(webAuthnApproved);
         mockApi.createLoginChallenge.mockRejectedValue(apiError(403, 'HardwareKeyNotRegistered'));
+        // the account's keys: its WebAuthn key only
+        mockApi.getOwnKeys.mockResolvedValue([webAuthnKey]);
         renderGate();
 
         expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
@@ -2956,7 +3007,9 @@ describe('HardwareKeyGate', () => {
       });
 
       it('without the switch, the helper path asks nothing more and keeps the wrong-key screen', async () => {
-        mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+        mockApi.getStatus.mockResolvedValue(webAuthnCounts);
+        // the account's keys: its WebAuthn key only
+        mockApi.getOwnKeys.mockResolvedValue([webAuthnKey]);
         renderGate();
 
         expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
@@ -2969,9 +3022,9 @@ describe('HardwareKeyGate', () => {
       // the account decide the page for a further key as on the refusal of a sign-in. A revoked or rejected key of the
       // account would be refused there as registered; its own Pending key is activated there.
       it.each([
-        ['Revoked', webAuthnOnly, false],
-        ['Rejected', webAuthnOnly, false],
-        ['Pending', webAuthnOnly, true],
+        ['Revoked', webAuthnCounts, false],
+        ['Rejected', webAuthnCounts, false],
+        ['Pending', webAuthnCounts, true],
         ['Revoked', webAuthnApproved, false],
         ['Pending', webAuthnApproved, true],
       ])(
@@ -2982,7 +3035,7 @@ describe('HardwareKeyGate', () => {
           mockApi.getOwnKeys.mockResolvedValue([
             webAuthnKey,
             { id: 10, status: state, path: 'Piv', fingerprint: FINGERPRINT, approved: false },
-            { id: 11, status: 'Revoked', path: 'Piv', fingerprint: OTHER_FINGERPRINT, approved: true },
+            { id: 11, status: 'Revoked', path: 'Piv', fingerprint: OTHER_FINGERPRINT, ...APPROVAL },
           ]);
           renderGate();
 
@@ -3023,7 +3076,7 @@ describe('HardwareKeyGate', () => {
         mockApi.registerWebAuthn.mockImplementationOnce(() => {
           // the credential is stored and waits: from now on the login options say so
           mockApi.createWebAuthnLoginOptions.mockRejectedValue(approvalPending());
-          return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+          return Promise.resolve({ key: NEW_CREDENTIAL });
         });
         renderGate();
 
@@ -3040,12 +3093,24 @@ describe('HardwareKeyGate', () => {
 
       // No key that counts at all (nextStep Register): the API refuses the login options with the state of the newest
       // key, not with HardwareKeyNotRegistered, so the gate does not ask them and offers the registration at once.
-      it.each(['HardwareKeyRevoked', 'HardwareKeyRejected', 'HardwareKeyPending'])(
+      // the status names that key and its state, as the API does (no active key: the key state of the newest one)
+      const newestKey = (keyState: string, approvalRequired: boolean) => ({
+        ...noKey,
+        keyState,
+        fingerprint: FINGERPRINT,
+        approvalRequired,
+      });
+
+      it.each([
+        ['HardwareKeyRevoked', 'Revoked'],
+        ['HardwareKeyRejected', 'Rejected'],
+        ['HardwareKeyPending', 'Pending'],
+      ])(
         'browser: an account whose newest key is refused with %s and that has no key that counts registers',
-        async (code) => {
+        async (code, keyState) => {
           jest.useFakeTimers();
           withoutHelper();
-          mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
+          mockApi.getStatus.mockResolvedValue(newestKey(keyState, true));
           mockApi.createWebAuthnLoginOptions.mockRejectedValue(apiError(403, code));
           renderGate();
 
@@ -3062,7 +3127,7 @@ describe('HardwareKeyGate', () => {
 
       it('browser: without the switch, an account without a key that counts registers as well', async () => {
         withoutHelper();
-        mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: false });
+        mockApi.getStatus.mockResolvedValue(newestKey('Revoked', false));
         mockApi.createWebAuthnLoginOptions.mockRejectedValue(apiError(403, 'HardwareKeyRevoked'));
         renderGate();
 
@@ -3095,8 +3160,8 @@ describe('HardwareKeyGate', () => {
       mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
       // the API's real answer while the approval is required: the stored key, without a token
       mockApi.registerWebAuthn.mockImplementationOnce(() => {
-        mockApi.getStatus.mockResolvedValue(waiting);
-        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+        mockApi.getStatus.mockResolvedValue(waitingNewCredential);
+        return Promise.resolve({ key: NEW_CREDENTIAL });
       });
       renderGate();
 
@@ -3106,7 +3171,7 @@ describe('HardwareKeyGate', () => {
       expect(screen.queryByTestId('hardware-key-helper-outdated')).not.toBeInTheDocument();
       const calls = mockApi.getStatus.mock.calls.length;
 
-      mockApi.getStatus.mockResolvedValue(waiting);
+      mockApi.getStatus.mockResolvedValue(waitingNewCredential);
       await poll();
       expect(mockApi.getStatus.mock.calls.length).toBeGreaterThan(calls);
       expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
@@ -3118,11 +3183,9 @@ describe('HardwareKeyGate', () => {
       mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
       // only the browser credential is stored; the keys of the account do not list the helper's YubiKey
       mockApi.registerWebAuthn.mockImplementationOnce(() => {
-        mockApi.getStatus.mockResolvedValue(waiting);
-        mockApi.getOwnKeys.mockResolvedValue([
-          { id: 4, status: 'Active', path: 'WebAuthn', fingerprint: 'SHA256:webauthn', approved: false },
-        ]);
-        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+        mockApi.getStatus.mockResolvedValue(waitingNewCredential);
+        mockApi.getOwnKeys.mockResolvedValue([NEW_CREDENTIAL]);
+        return Promise.resolve({ key: NEW_CREDENTIAL });
       });
       renderGate();
 
@@ -3153,8 +3216,8 @@ describe('HardwareKeyGate', () => {
       withOutdatedHelper();
       mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
       mockApi.registerWebAuthn.mockImplementationOnce(() => {
-        mockApi.getStatus.mockResolvedValue(waiting);
-        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+        mockApi.getStatus.mockResolvedValue(waitingNewCredential);
+        return Promise.resolve({ key: NEW_CREDENTIAL });
       });
       renderGate();
 
@@ -3174,7 +3237,7 @@ describe('HardwareKeyGate', () => {
       expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
 
       // the admin approved the browser credential: the touch screen names no outdated helper
-      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+      mockApi.getStatus.mockResolvedValue(approvedNewCredential);
       await poll();
       expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
       expect(screen.queryByTestId('hardware-key-helper-outdated')).not.toBeInTheDocument();
@@ -3187,8 +3250,8 @@ describe('HardwareKeyGate', () => {
       withOutdatedHelper();
       mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
       mockApi.registerWebAuthn.mockImplementationOnce(() => {
-        mockApi.getStatus.mockResolvedValue(waiting);
-        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+        mockApi.getStatus.mockResolvedValue(waitingNewCredential);
+        return Promise.resolve({ key: NEW_CREDENTIAL });
       });
       renderGate();
 
@@ -3206,7 +3269,7 @@ describe('HardwareKeyGate', () => {
 
       // the admin approved the browser credential: the next look by itself asks for the helper again, and the touch
       // screen names no outdated helper
-      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+      mockApi.getStatus.mockResolvedValue(approvedNewCredential);
       await poll();
       expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
       expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes + 2);
@@ -3263,8 +3326,8 @@ describe('HardwareKeyGate', () => {
         withOutdatedHelper();
         mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
         mockApi.registerWebAuthn.mockImplementationOnce(() => {
-          mockApi.getStatus.mockResolvedValue(waiting);
-          return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+          mockApi.getStatus.mockResolvedValue(waitingNewCredential);
+          return Promise.resolve({ key: NEW_CREDENTIAL });
         });
         renderGate();
 
@@ -3280,7 +3343,7 @@ describe('HardwareKeyGate', () => {
         expect(screen.queryByRole('heading', { name: 'Connection problem' })).not.toBeInTheDocument();
 
         // the admin approved the browser credential: the next look by itself reaches the touch screen
-        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+        mockApi.getStatus.mockResolvedValue(approvedNewCredential);
         await poll();
         expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
         expect(mockApi.getStatus).toHaveBeenCalledTimes(reads + 2);
@@ -3329,8 +3392,8 @@ describe('HardwareKeyGate', () => {
         withOutdatedHelper();
         mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
         mockApi.registerWebAuthn.mockImplementationOnce(() => {
-          mockApi.getStatus.mockResolvedValue(waiting);
-          return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+          mockApi.getStatus.mockResolvedValue(waitingNewCredential);
+          return Promise.resolve({ key: NEW_CREDENTIAL });
         });
         renderGate();
 
@@ -3352,7 +3415,7 @@ describe('HardwareKeyGate', () => {
         expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes + 1);
 
         // the admin approved the browser credential: the next look by itself reaches the touch screen
-        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+        mockApi.getStatus.mockResolvedValue(approvedNewCredential);
         await poll();
         expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
         expect(mockApi.getStatus).toHaveBeenCalledTimes(reads + 3);
@@ -3372,8 +3435,8 @@ describe('HardwareKeyGate', () => {
       const registration = { ...noKey, approvalRequired: true };
       mockApi.getStatus.mockResolvedValue(registration);
       mockApi.registerWebAuthn.mockImplementationOnce(() => {
-        mockApi.getStatus.mockResolvedValue(waiting);
-        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+        mockApi.getStatus.mockResolvedValue(waitingNewCredential);
+        return Promise.resolve({ key: NEW_CREDENTIAL });
       });
       const gate = (proofFor?: string[]) => (
         <Harness initialToken={pendingToken()}>
@@ -3516,8 +3579,8 @@ describe('HardwareKeyGate', () => {
       withOutdatedHelper();
       mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
       mockApi.registerWebAuthn.mockImplementationOnce(() => {
-        mockApi.getStatus.mockResolvedValue(waiting);
-        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+        mockApi.getStatus.mockResolvedValue(waitingNewCredential);
+        return Promise.resolve({ key: NEW_CREDENTIAL });
       });
       renderGate();
 

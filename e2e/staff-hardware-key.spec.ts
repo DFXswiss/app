@@ -15,6 +15,12 @@ import { expect, imagesLoaded, Page, Route, test } from './visual/fixtures';
 const STAFF_ACCOUNT = 9001;
 const FINGERPRINT = 'SHA256:q3H7Vb2kTq9N0yJm4sXcW1zLr8Pf6EaGd5UuKo2iBhY';
 const OTHER_FINGERPRINT = 'SHA256:Zx9Lm2Qp7Rt4Vw1Ny6Bc3Df8Gh5Jk0Ls2Ae4Io6Uy8T';
+// the WebAuthn credential a registration in the browser stores
+const NEW_CREDENTIAL_FINGERPRINT = 'SHA256:Nw5Rb8Kt1Qz4Xm7Lc0Vp3Hd6Jf9Gs2Ay5Eu8Io1Tq4W';
+// the account's approved WebAuthn credential next to one that waits (credentialWaits)
+const APPROVED_CREDENTIAL_FINGERPRINT = 'SHA256:syntheticApprovedCredential';
+// the account's active key while the helper holds its own Pending key (the login answers HardwareKeyPending)
+const ACTIVE_KEY_FINGERPRINT = 'SHA256:Ak2Lp7Qm4Rv9Tx1Wz6Bn3Cd8Fg5Hj0Ks4Eu7Io2Ty9P';
 const HELPER = 'http://127.0.0.1:48217';
 
 type KeyState = 'None' | 'Pending' | 'Active' | 'Rejected' | 'Revoked';
@@ -67,6 +73,8 @@ async function fulfillJson(route: Route, body: unknown, status = 200): Promise<v
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
+// The API sends approved on every key; approvedAt and approvedBy only for a key an admin approved (it leaves them out
+// while they are null)
 const staffKeys = {
   Pending: [
     {
@@ -81,6 +89,7 @@ const staffKeys = {
       status: 'Pending',
       path: 'Piv',
       created: '2026-12-06T08:15:00.000Z',
+      approved: false,
     },
   ],
   Active: [
@@ -120,6 +129,30 @@ const WAITING_KEY = {
   approved: false,
 };
 
+// The keys a registration answers (the API's HardwareKeyDto: no account, no person). A new key is Active and approved
+// by no admin, whatever the position of the API's approval switch: the helper's YubiKey (PIV), and the credential of a
+// registration in the browser (WebAuthn: no serial, no firmware)
+const REGISTERED_PIV_KEY = {
+  id: 23,
+  status: 'Active',
+  path: 'Piv',
+  fingerprint: FINGERPRINT,
+  publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticKey',
+  serial: 31234567,
+  firmware: '5.7.1',
+  created: '2026-12-06T09:20:00.000Z',
+  approved: false,
+};
+const REGISTERED_CREDENTIAL = {
+  id: 24,
+  status: 'Active',
+  path: 'WebAuthn',
+  fingerprint: NEW_CREDENTIAL_FINGERPRINT,
+  publicKey: 'webauthn-es256 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESyntheticNewCredential',
+  created: '2026-12-06T09:20:00.000Z',
+  approved: false,
+};
+
 // the answers of the admin key list per status (a WebAuthn key has no serial and no firmware)
 type KeyLists = Record<'Pending' | 'Active', Record<string, unknown>[]>;
 
@@ -148,8 +181,20 @@ async function installSyntheticWebAuthn(page: Page, mode: Scenario['webAuthn']):
   }, mode ?? 'ok');
 }
 
+// The fingerprint the status names, as the API does: the account's first active key, else its pending key, else its
+// newest key. That is the helper's YubiKey, except where the helper holds the account's own Pending key next to active
+// keys (the login answers HardwareKeyPending) or the keys of the account list an approved credential (credentialWaits).
+function statusFingerprintOf(scenario: Scenario, keyState: KeyState): string | undefined {
+  if (keyState === 'None') return undefined;
+  if (scenario.credentialWaits) return APPROVED_CREDENTIAL_FINGERPRINT;
+  if (keyState === 'Active' && scenario.verifyCode === 'HardwareKeyPending') return ACTIVE_KEY_FINGERPRINT;
+  return FINGERPRINT;
+}
+
 async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyLists = staffKeys): Promise<void> {
-  const keyState = scenario.keyState ?? 'Active';
+  let keyState = scenario.keyState ?? 'Active';
+  let fingerprint = statusFingerprintOf(scenario, keyState);
+  // the paths of the keys that count before any registration of the run
   const paths = keyState === 'Active' ? (scenario.paths ?? ['Piv']) : [];
 
   await installSyntheticWebAuthn(page, scenario.webAuthn);
@@ -169,7 +214,7 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
       return fulfillJson(route, {
         required: true,
         keyState,
-        fingerprint: keyState === 'None' ? undefined : FINGERPRINT,
+        fingerprint,
         proven: false,
         // as the API gives it: nextStep Approval lists no path, since no key of the account counts yet
         paths: waitsForApproval ? [] : paths,
@@ -217,7 +262,7 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         const body = { statusCode: scenario.enroll, message: 'synthetic', code: scenario.enrollCode };
         return fulfillJson(route, body, scenario.enroll);
       }
-      return fulfillJson(route, { ...staffKeys.Active[0], userDataId: STAFF_ACCOUNT });
+      return fulfillJson(route, REGISTERED_PIV_KEY);
     }
     if (method === 'POST' && path === '/v1/auth/hardwareKey/webAuthn/registration/options') {
       return fulfillJson(route, {
@@ -240,10 +285,22 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         return fulfillJson(route, body, scenario.webAuthnRegister);
       }
       if (scenario.registerWaitsForApproval) {
-        waitsForApproval = true;
-        return fulfillJson(route, { key: { ...staffKeys.Active[0], approved: false } });
+        // as the API: the new credential is Active and waits for an admin. An account without an active key names it
+        // from now on; the account waits (nextStep Approval) only while no other key of it counts, else its keys that
+        // count stay (nextStep Login with their paths)
+        if (keyState !== 'Active') {
+          keyState = 'Active';
+          fingerprint = NEW_CREDENTIAL_FINGERPRINT;
+        }
+        if (!paths.length) waitsForApproval = true;
+        return fulfillJson(route, { key: REGISTERED_CREDENTIAL });
       }
-      return fulfillJson(route, { key: staffKeys.Active[0], accessToken: provenAdminToken(12 * 3600) });
+      // the API's approval switch is off: the credential signs in at once, approved by no admin, with its last use
+      const lastUsed = '2026-12-06T09:20:01.000Z';
+      return fulfillJson(route, {
+        key: { ...REGISTERED_CREDENTIAL, lastUsed },
+        accessToken: provenAdminToken(12 * 3600),
+      });
     }
     if (method === 'POST' && path === '/v1/auth/hardwareKey/webAuthn/challenge') {
       if (scenario.webAuthnOptionsCode) {
@@ -261,7 +318,14 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
     if (method === 'GET' && path === '/v1/auth/hardwareKey' && scenario.credentialWaits) {
       const credential = { status: 'Active', path: 'WebAuthn', created: '2026-12-06T09:20:00.000Z' };
       return fulfillJson(route, [
-        { ...credential, id: 21, fingerprint: 'SHA256:syntheticApprovedCredential', approved: true },
+        {
+          ...credential,
+          id: 21,
+          fingerprint: APPROVED_CREDENTIAL_FINGERPRINT,
+          approved: true,
+          approvedAt: '2026-12-06T10:00:00.000Z',
+          approvedBy: 4001,
+        },
         { ...credential, id: 22, fingerprint: 'SHA256:syntheticWaitingCredential', approved: false },
       ]);
     }
@@ -966,7 +1030,7 @@ test.describe('Admin page of the staff YubiKeys', () => {
   });
 
   test('09 an active WebAuthn key next to a helper key', async ({ page }) => {
-    // a WebAuthn credential carries no serial and no firmware
+    // a WebAuthn credential carries no serial and no firmware; it was used, approved by an admin of another account
     const webAuthnKey = {
       id: 8,
       userDataId: 4103,
@@ -978,6 +1042,9 @@ test.describe('Admin page of the staff YubiKeys', () => {
       path: 'WebAuthn',
       created: '2026-12-05T10:30:00.000Z',
       lastUsed: '2026-12-06T08:05:00.000Z',
+      approved: true,
+      approvedAt: '2026-12-05T11:00:00.000Z',
+      approvedBy: 4001,
     };
     await openAdmin(page, { Pending: [], Active: [...staffKeys.Active, webAuthnKey] });
     await expect(page.getByText('Browser (WebAuthn)')).toBeVisible();
