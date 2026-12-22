@@ -60,8 +60,9 @@ const SOURCE_PATTERNS = {
     // parentheses, before the operator.
     /\b(?:kycLevel|kyc\??\.level)!?(?:\s+as\s+\w+)?(?:\s*(?:\?\?|\|\|)\s*(?:[\w.]+|'[^'\n]*'|"[^"\n]*"))?(?:\s*\))*\s*(?:>=|<=|[!=]==?|>|<)\s*(?!(?:null|undefined)\b)[\w?.[\]]+/g,
     // The mirrored form, optionally with opening parentheses or `Number(` before the level. An operand that closes a
-    // type argument list (`useState<number>(kycLevel)`, `Map<string, number>(…)`) is no comparison.
-    /(?<![\w?.[\]])(?<!<[\w\s,|.[\]]*)(?!(?:null|undefined)\b)[\w?.[\]]+\s*(?:>=|<=|[!=]==?|(?<![=-])>|<)\s*(?:\(\s*|Number\(\s*)*[\w?.]*\b(?:kycLevel|kyc\??\.level)\b/g,
+    // type argument list (`useState<number>(kycLevel)`, `Map<string, number>(…)`) is no comparison: such a list opens
+    // with `<` directly after a name and holds only names, commas and single `|` on one line, never `||`.
+    /(?<![\w?.[\]])(?<!\w<(?:[\w.[\]]|[ \t]*,[ \t]*|[ \t]*\|(?!\|)[ \t]*)*)(?!(?:null|undefined)\b)[\w?.[\]]+\s*(?:>=|<=|[!=]==?|(?<![=-])>|<)\s*(?:\(\s*|Number\(\s*)*[\w?.]*\b(?:kycLevel|kyc\??\.level)\b/g,
     /\b(?:const|let|var)\s+(?<key>[A-Z0-9_]*KYC_LEVEL[A-Z0-9_]*)\s*(?::\s*number\s*)?=\s*\d/g,
   ],
   'error-text-control-flow': [
