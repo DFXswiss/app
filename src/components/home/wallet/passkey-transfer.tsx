@@ -65,7 +65,14 @@ import {
 import PasskeySheet from './passkey-sheet';
 import { LightningBackContext } from './passkey-send-back';
 import { useSendPageStep } from './passkey-wallet-page';
-import { formatFiatValue, reviewFiat, useFiatValue, type PrepareFiat, type SendFiat } from './passkey-fiat-value';
+import {
+  formatFiatValue,
+  PRICES_NOT_CURRENT,
+  reviewFiat,
+  useFiatValue,
+  type PrepareFiat,
+  type SendFiat,
+} from './passkey-fiat-value';
 import { TEST_VALUE_HINT } from './passkey-wallet-card';
 import {
   entrySats,
@@ -2270,13 +2277,19 @@ export function PasskeySendPanel({
       : undefined,
   );
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
-  // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it.
-  const fiatLine = (value: string, testValue: boolean, className: string, testId: string) => (
+  // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it, and a value whose price is
+  // not current (wallet-api's `stale`) the mark the portfolio chart shows for such prices (DFXswiss/app#2106).
+  const fiatLine = (value: string, testValue: boolean, className: string, testId: string, stale: boolean) => (
     <p className={`${className} text-sm leading-[1.43] tabular-nums text-dfxGray-800`} data-testid={testId}>
       {formatFiatValue(value, (fiat as SendFiat).currency, locale)}
       {testValue ? (
         <span className="block" data-testid={`${testId}-test`}>
           {t(TEST_VALUE_HINT)}
+        </span>
+      ) : null}
+      {stale ? (
+        <span className="block" data-testid={`${testId}-stale`}>
+          {t(PRICES_NOT_CURRENT)}
         </span>
       ) : null}
     </p>
@@ -2730,7 +2743,11 @@ export function PasskeySendPanel({
         headingId={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
         title={t('Payment sent')}
         amount={shownAmount(review.amount)}
-        extra={doneFiat ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat') : null}
+        extra={
+          doneFiat
+            ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat', doneFiat.stale)
+            : null
+        }
         notice={
           result.alreadySubmitted ? (
             <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
@@ -2812,6 +2829,14 @@ export function PasskeySendPanel({
                 >
                   {formatFiatValue(shownFiat.fee, (fiat as SendFiat).currency, locale)}
                 </span>
+                {shownFiat.stale ? (
+                  <span
+                    className="text-sm font-normal leading-[1.43] text-dfxGray-800"
+                    data-testid="passkey-review-fee-fiat-stale"
+                  >
+                    {t(PRICES_NOT_CURRENT)}
+                  </span>
+                ) : null}
               </span>
             ) : (
               <span key="fee">{`${review.fee} ${t('sats')}`}</span>
@@ -2930,7 +2955,9 @@ export function PasskeySendPanel({
                 tight={customPending}
                 value={shownAmount(review.amount)}
                 extra={
-                  shownFiat ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat') : null
+                  shownFiat
+                    ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat', shownFiat.stale)
+                    : null
                 }
               />
             ) : null}
@@ -3273,7 +3300,7 @@ export function PasskeySendPanel({
             </p>
           ) : null}
           {amountFiat !== undefined
-            ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat')
+            ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat', amountFiat.stale)
             : null}
           {enteredBtc !== undefined ? (
             <p
@@ -3286,6 +3313,13 @@ export function PasskeySendPanel({
                   {t(TEST_VALUE_HINT)}
                 </span>
               ) : null}
+            </p>
+          ) : null}
+          {/* The BTC of a fiat entry and the balance in that currency come from the price of one bitcoin: a price
+              that is not current (wallet-api's `stale`) carries the mark of the other values (DFXswiss/app#2106). */}
+          {fiatPrice?.stale ? (
+            <p className="text-center text-sm leading-[1.43] text-dfxGray-800" data-testid="passkey-amount-price-stale">
+              {t(PRICES_NOT_CURRENT)}
             </p>
           ) : null}
           {amountFromCode && !sendMax ? (

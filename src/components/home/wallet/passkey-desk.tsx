@@ -2192,6 +2192,11 @@ export default function PasskeyDesk({
   const bitcoinOn = families?.includes('bitcoin') === true;
   // Mainnet's home page: its card, chart, assets and history.
   const bitcoinHome = mainnetShown && !hostedChain;
+  // Mainnet's home where wallet-api offers it no network (its config answered): the page says so (passkey-no-network).
+  const mainnetNoNetwork = mainnetShown && networkPolicy !== undefined && !mainnetOffered(open);
+  // The card's balance (total, its test-value line and chart) only where Mainnet offers a network: without one nothing
+  // is held on an offered network, so the card shows no value of wallet-api's portfolio or of the account.
+  const balanceShown = bitcoinHome && !mainnetNoNetwork;
   // The asset list holds only the registry networks wallet-api offers (assetRows).
   const mainnetAssets = bitcoinHome;
   // The history (the wallet's Bitcoin rows and the business rows of its Bitcoin) needs the session chain's network
@@ -2507,17 +2512,18 @@ export default function PasskeyDesk({
         // Mainnet's total and chart only while the wallet shows Mainnet (switch walletExpertMode): not on Testnet, and not
         // while the mode is read.
         // The portfolio's total is wallet-api's, of the holdings of its effective networks; the account's own total is
-        // Bitcoin's and is gone once Bitcoin Onchain is not offered (loadAccount).
-        total={bitcoinHome ? total : undefined}
+        // Bitcoin's and is gone once Bitcoin Onchain is not offered (loadAccount). Without any network offered on Mainnet
+        // the card shows no balance at all (balanceShown).
+        total={balanceShown ? total : undefined}
         busy={busy || submissionPending}
         currency={currentSymbol}
         testValue={
-          bitcoinHome ? (portfolioOn ? shownPortfolio?.data?.testValue : shownChart?.data?.testValue) : undefined
+          balanceShown ? (portfolioOn ? shownPortfolio?.data?.testValue : shownChart?.data?.testValue) : undefined
         }
-        syncing={bitcoinHome && portfolioOn && shownPortfolio?.data?.state === 'syncing'}
+        syncing={balanceShown && portfolioOn && shownPortfolio?.data?.state === 'syncing'}
         chartAlways={portfolioOn}
         chart={
-          !bitcoinHome ? undefined : portfolioOn ? (
+          !balanceShown ? undefined : portfolioOn ? (
             <PasskeyPortfolioChart
               history={shownPortfolioHistory?.data}
               failed={shownPortfolioHistory?.failed}
@@ -2561,7 +2567,7 @@ export default function PasskeyDesk({
           onCopyAddress={(address) => void copyAddress(address)}
         />
       )}
-      {mainnetShown && networkPolicy !== undefined && !mainnetOffered(open) && (
+      {mainnetNoNetwork && (
         <p role="status" data-testid="passkey-no-network" className="mt-6 px-4 text-center text-base text-dfxGray-800">
           {t(NO_NETWORK)}
         </p>

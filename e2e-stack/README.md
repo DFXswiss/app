@@ -246,8 +246,10 @@ so:
   `specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-business-history.spec.ts`,
   `specs/passkey-business-history-cases.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
   `specs/passkey-offline-password.spec.ts`, the link case of `specs/passkey-fiat-balances.spec.ts`,
-  `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`, the
-  password case of `specs/passkey-spark-identity-proof.spec.ts` and the password wallet cases of
+  `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`,
+  `specs/passkey-btc-amount.spec.ts`, `specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts`
+  and `specs/passkey-cancel-cases.spec.ts` (their send flow is `specs/fixtures/passkey-send-flow.ts`), the password
+  case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
   `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
   `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`);
 - the one onchain case that needs STG's switches (`transactionPasskeyConfirmation` off, in
@@ -383,11 +385,14 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. Three exceptions: the case with a failing price source deletes
-points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
-case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
-for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
-the harness" in `docs/test-architecture.md`); and the Waystone registration case
+starting state; it does not write wallet-api's tables. Four exceptions: the case with a failing price source
+(`passkey-wallet.spec.ts`) deletes points of the EUR price series so that the sync service asks for the series again,
+and then puts them back; the case without a stored price (`passkey-fiat-values-cases.spec.ts`) deletes every row of
+`price_quote` of wallet-api of DEV's profile while the price source fails (`whilePriceSource('error', …)`), puts nothing back
+itself, and waits until the sync service's job `price-quotes` has stored the prices again once the source answers
+(the value route answers 200 again); the case of a failure without a sentence of its own (`passkey-wallet.spec.ts`)
+adds a constraint to `passkey_diagnostic` for a moment and drops it again, so wallet-api's write fails with 500 (see
+the reality declaration "wallet-api in the harness" in `docs/test-architecture.md`); and the Waystone registration case
 (`passkey-waystone-registration.spec.ts`) writes the row of a Waystone network that is up as its starting condition,
 puts the earlier row back, and adds a constraint to `waystone_live_address` for a while (see "Waystone registration in
 the harness" there).
