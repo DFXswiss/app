@@ -37,9 +37,6 @@ jest.mock('src/components/confirm-dialog', () => ({
       </div>
     ) : null,
 }));
-jest.mock('src/hooks/guard.hook', () => ({
-  useRealunitGuard: () => undefined,
-}));
 // the fallback error and the insider answer are translated: the mock answers them in German under their namespace,
 // every other key as itself
 const mockGerman: Record<string, string> = {

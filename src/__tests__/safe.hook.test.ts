@@ -81,16 +81,26 @@ const BALANCE = {
 const HISTORY = [{ date: '2026-12-01', value: { chf: 1, eur: 1, usd: 1 } }];
 const ORDERS = [{ orderId: 1 }];
 
-const OWN: CustodyAccount = { id: 6, title: 'Own', isLegacy: false, accessLevel: 'Write' } as CustodyAccount;
+const OWN: CustodyAccount = { id: 6, title: 'Own', isLegacy: false, accessLevel: 'Write', isOwner: true };
+// The API sends the owner on the caller's own accounts as well; only isOwner tells them apart.
+const OWN_WITH_OWNER: CustodyAccount = { ...OWN, id: 9, title: 'Own with owner', owner: { id: 100 } };
 const FOREIGN_READ = {
   id: 5,
   title: 'Foreign',
   isLegacy: false,
   accessLevel: 'Read',
+  isOwner: false,
   owner: { id: 1, name: 'Other' },
 } as unknown as CustodyAccount;
-const LEGACY = { id: null, title: 'Legacy', isLegacy: true, accessLevel: 'Write' } as CustodyAccount;
-const NULL_ID = { id: null, title: 'No id', isLegacy: false, accessLevel: 'Write' } as CustodyAccount;
+const FOREIGN_WRITE: CustodyAccount = {
+  id: 4,
+  title: 'Mandate',
+  isLegacy: false,
+  accessLevel: 'Write',
+  isOwner: false,
+};
+const LEGACY: CustodyAccount = { id: null, title: 'Legacy', isLegacy: true, accessLevel: 'Write', isOwner: true };
+const NULL_ID: CustodyAccount = { id: null, title: 'No id', isLegacy: false, accessLevel: 'Write', isOwner: true };
 
 let mockAccounts: CustodyAccount[] = [OWN];
 // answers a test sets for one request ("METHOD url"), else the defaults of route()
@@ -278,6 +288,21 @@ describe('useSafe accounts and loads', () => {
     expect(result.current.portfolio).toEqual(BALANCE);
     expect(result.current.history).toEqual(HISTORY);
     expect(result.current.orderHistory).toEqual(ORDERS);
+  });
+
+  it('selects the own account the API marks with isOwner even when it carries its owner', async () => {
+    mockAccounts = [FOREIGN_READ, OWN_WITH_OWNER];
+    const { result } = await renderLoaded();
+
+    expect(result.current.selectedAccount).toBe(OWN_WITH_OWNER);
+    expect(urls('GET')).toEqual(expect.arrayContaining(['custody/account/9/balance']));
+  });
+
+  it('does not take a foreign write mandate without owner for the own account', async () => {
+    mockAccounts = [FOREIGN_READ, FOREIGN_WRITE, OWN];
+    const { result } = await renderLoaded();
+
+    expect(result.current.selectedAccount).toBe(OWN);
   });
 
   it('takes the first account when only foreign ones are listed; Read access cannot transact', async () => {

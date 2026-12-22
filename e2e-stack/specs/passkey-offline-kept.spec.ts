@@ -4,8 +4,8 @@
  * reload while wallet-api cannot be reached shows the display copy kept beside the reload entry, read-only, without an
  * open session; a new start does so only while the switch `walletPasskeyOnOpen` is off (PW-XI-003 below).
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
- * http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying parties"), as
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * http://localhost:3005 against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as
  * passkey-reload.spec.ts does, because a reload entry of a PRF wallet needs wallet-api's feature `sessionReloadSecret`
  * (its value is in wallet-api's configuration).
  *
@@ -33,14 +33,14 @@
  * Every case follows the app switches `walletReload` and `walletOfflineView` (the start case also `pwaAppShell` and
  * `walletPasskeyOnOpen`) of the
  * switch set the harness builds with (fixtures/switch-positions.ts) and wallet-api's feature `sessionReloadSecret` as
- * the GET /v1/wallet/config of the wallet-api behind front-api-dev names it (walletApiFeatureOn of
+ * the GET /v1/wallet/config of the wallet-api-locdev behind front-api-locdev names it (walletApiFeatureOn of
  * fixtures/password-wallet.ts): while one is off it proves that nothing is kept for the offline view (with the feature
  * off, wallet-api refuses the reload secret itself) and a reload without wallet-api shows only the login form (and,
  * with `pwaAppShell` off, that the page registers no service worker).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * What the tests plant: the outage of front-api-dev's link to its wallet-api (fixtures/wallet-api.ts), and for
+ * What the tests plant: the outage of front-api-locdev's link to its wallet-api (fixtures/wallet-api.ts), and for
  * PW-OF-005 a DFX session of a new EVM account in the second tab (a signature login, fixtures/auth.ts). Outcomes are
  * checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
  *
@@ -69,11 +69,11 @@ import { followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build, which these cases run against (header). */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build, which these cases run against (header). */
+const ENV = 'locdev';
 const OFFLINE_LINE = /^Last synchronized on .+/;
 /** The idle limit of a kept entry (SEC-260, RELOAD_IDLE_MS of passkey-reload.ts). */
 const IDLE_MS = 15 * 60_000;
@@ -81,9 +81,9 @@ const IDLE_MS = 15 * 60_000;
 const RELOAD_ACTIVE = 'dfx.wallet.reload.active.v1';
 
 /**
- * Registers a new PRF wallet on the DEV build and returns origin, address and whether this build keeps it for the
+ * Registers a new PRF wallet on the isolated loc build and returns origin, address and whether this build keeps it for the
  * offline view: both app switches `walletReload` and `walletOfflineView` on (fixtures/switch-positions.ts) and
- * wallet-api's feature `sessionReloadSecret` on, as the GET /v1/wallet/config of the wallet-api behind front-api-dev
+ * wallet-api's feature `sessionReloadSecret` on, as the GET /v1/wallet/config of the wallet-api-locdev behind front-api-locdev
  * names it (walletApiFeatureOn of fixtures/password-wallet.ts): a PRF wallet keeps its entry only under the session's
  * reload secret. While that feature is off, wallet-api refuses the secret itself (403 WalletFeatureDisabled), so nothing
  * is kept. When the wallet is kept, waits until the display copy is.
@@ -125,7 +125,7 @@ async function expectNoKeptOfflineView(page: Page): Promise<void> {
   expect(await keptDisplayCopy(page)).toBeUndefined();
 }
 
-/** Reloads while the wallet-api behind front-api-dev cannot be reached and waits for the offline view of the kept wallet. */
+/** Reloads while the wallet-api-locdev behind front-api-locdev cannot be reached and waits for the offline view of the kept wallet. */
 async function reloadIntoOfflineView(page: Page): Promise<void> {
   await setWalletApiReachable(false, ENV);
   await page.reload();

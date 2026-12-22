@@ -69,7 +69,9 @@ permissions:
 # One run per app target (the input app, else the input branch): a newer run of the same target cancels the
 # older one, and heavy-cancel-full-stack-e2e.yml cancels it without a runner on a push of that branch or when
 # its pull request is closed (CONTRIBUTING.md, "CI start rule"). Start it with the branch name as `app` so a
-# newer commit cancels it; a run for a pull request number, a tag or a SHA is not cancelled by a push.
+# newer commit cancels it; a run for a pull request number, a tag or a SHA is not cancelled by a push. A push of
+# develop, staging or main cancels nothing: a run for those branches (the input branch without `app`) goes on to
+# its end when a pull request is merged meanwhile.
 concurrency:
   group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}
   cancel-in-progress: true
@@ -290,6 +292,8 @@ jobs:
             repository: wallet-api
             context: src
             file: src/Dockerfile
+            # The test-only build target with the start command `sync-hermetic` of wallet-sync-dev (e2e-stack/compose.yml).
+            target: e2e
             tag: dfx-wallet-api:e2e
           # A Rust build of several minutes when its Dockerfile changed; otherwise it comes from the cache.
           - image: electrs
@@ -322,6 +326,9 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
+          target: ${{ matrix.target || '' }}
+          # front-api's /version and image label name the commit it is built from (specs/front-api-version.spec.ts).
+          build-args: ${{ matrix.image == 'front-api' && format('GIT_COMMIT={0}', needs.heads.outputs.front_api) || '' }}
           tags: ${{ matrix.tag }}
           outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.image }}.tar
           cache-from: type=gha,scope=e2e-${{ matrix.image }}

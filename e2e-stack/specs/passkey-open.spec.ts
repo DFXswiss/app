@@ -52,8 +52,8 @@
  * while the two secrets of the e-mail login are set (compose.yml gives them to `wallet-api-dev`); the case "wallet-api
  * in DEV offers the e-mail account" checks that it does.
  *
- * The cases run on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against wallet-api
- * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"): only wallet-api's `dev` environment hands out
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev, test.json) on http://localhost:3005 against wallet-api
+ * of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"): only wallet-api's `dev` environment hands out
  * the reload secret (`sessionReloadSecret`) a reload of a PRF wallet needs, and has `passwordWallet` on.
  *
  * The device is a Chromium virtual authenticator (fixtures/passkey-wallet.ts). Its passkey lives in one page; a case
@@ -100,7 +100,7 @@ import { countPasskeySignIns, expectDesk, type StoredPasskey, walletPage } from 
 import { testSwitch } from './fixtures/feature-switches';
 import { setWalletApiReachable, walletApiGet, walletDb } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const OFFLINE_VIEW = testSwitch('walletOfflineView');
@@ -569,7 +569,7 @@ function newEmailAddress(): string {
 type OpenedEmail = { origin: string; accountId: string; address: string };
 
 /**
- * A new e-mail wallet, kept unlocked on this device, open on `page` with its reload entry kept: /wallet of the DEV build,
+ * A new e-mail wallet, kept unlocked on this device, open on `page` with its reload entry kept: /wallet of the isolated loc build,
  * "Use e-mail and password", then the create step (as passkey-email.spec.ts creates one). No authenticator: the page has
  * no passkey.
  */

@@ -12,15 +12,16 @@ import {
 } from 'react';
 import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
-import { CustodyAssets } from 'src/components/home/wallet/connect-address';
+import { CustodyAssets } from 'src/components/home/wallet/custody-assets';
 import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
 import { PasskeyGlyph } from 'src/components/home/wallet/passkey-glyph';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { WalletChoice } from 'src/components/home/wallet/passkey-wallet-choice';
-import { isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
+import { isWalletNewPath, isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Service } from '../App';
+import { FeatureFlags } from '../config/feature-flags';
 import { ConnectWrapper } from '../components/home/connect-wrapper';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSettingsContext } from '../contexts/settings.context';
@@ -33,7 +34,7 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 import { loginTarget } from '../util/login-redirect';
-import { loginReturnPath } from '../util/login-return';
+import { loginReturnPath, pendingLoginReturn } from '../util/login-return';
 import { Stack } from '../util/stack';
 
 export default function HomeScreen(): JSX.Element {
@@ -168,6 +169,13 @@ function HomeScreenContent(): JSX.Element {
   // Counts the restarts of the wallet on a wallet page: Cancel and Back start the passkey wallet over
   // instead of leaving it.
   const [walletStart, setWalletStart] = useState(0);
+  // Counts the arrivals on /wallet/new (switch walletNewEntry): each one starts the wallet screen fresh on its welcome
+  // step, while leaving it for /wallet (the existing-customer login, or the wallet just created) keeps the screen, so a
+  // wallet that opened there stays open and nothing of it is dropped.
+  const newEntryRef = useRef({ arrivals: 0, on: false });
+  const onNewEntry = FeatureFlags.walletNewEntry && isWalletNewPath(pathname);
+  if (onNewEntry && !newEntryRef.current.on) newEntryRef.current.arrivals += 1;
+  newEntryRef.current.on = onNewEntry;
 
   const currentPageId = pages.current?.page;
   const allowedTiles = pages.current?.allowedTiles;
@@ -250,10 +258,10 @@ function HomeScreenContent(): JSX.Element {
 
   // tile handling
   function handleNext(tile: Tile) {
-    if (tile.link && tile.walletType === WalletType.PASSKEY && loginReturnPath(redirectPath)) {
+    if (tile.link && tile.walletType === WalletType.PASSKEY && passkeyLoginReturn()) {
       // A page of LOGIN_RETURN_PATHS asked for this sign-in: the passkey signs in here and its prompt opens at once
-      // (autoLogin), instead of the link to the wallet's own login card; the wallet then signs in to DFX and returns to
-      // that page (passkey-desk.tsx).
+      // (loginReturn), instead of the link to the wallet's own login card; the wallet then signs in to DFX and returns
+      // to that page (passkey-desk.tsx).
       const wallet = { type: WalletType.PASSKEY };
       connectToRef.current = wallet;
       setConnectTo(wallet);
@@ -298,14 +306,28 @@ function HomeScreenContent(): JSX.Element {
     }
   }
 
+  // The page the in-place passkey sign-in returns to: the waiting target of this screen, while this tab still keeps it
+  // fresh (pendingLoginReturn: at most 30 minutes, not consumed or replaced). The wallet gets it as a prop and reads no
+  // target itself.
+  function passkeyLoginReturn(): string | undefined {
+    const target = loginReturnPath(redirectPath);
+    return target !== undefined && target === pendingLoginReturn() ? target : undefined;
+  }
+
   function start() {
     // The page of LOGIN_RETURN_PATHS that sent the visitor to sign in opens directly, in place of the sign-in in the
-    // history and without the start page in between; its target is consumed here.
-    const loginReturn = loginReturnPath(redirectPath);
-    if (loginReturn) {
+    // history and without the start page in between, while the target is fresh (passkeyLoginReturn: at most 30
+    // minutes); its target is consumed here. A stale target is dropped, and the sign-in continues as a plain one.
+    // Freshness is read before the target is cleared: clearing it also removes the stored target.
+    const waiting = loginReturnPath(redirectPath);
+    const fresh = passkeyLoginReturn();
+    const target = waiting === undefined ? redirectPath : undefined;
+    if (waiting !== undefined) {
       setRedirectPath(undefined);
-      navigate(loginReturn, { replace: true });
-      return;
+      if (waiting === fresh) {
+        navigate(waiting, { replace: true });
+        return;
+      }
     }
 
     switch (specialMode) {
@@ -316,7 +338,7 @@ function HomeScreenContent(): JSX.Element {
         navigate('/');
 
       default:
-        const path = loginTarget(redirectPath, pathname) ?? (session?.address ? '/account' : undefined);
+        const path = loginTarget(target, pathname) ?? (session?.address ? '/account' : undefined);
         path && navigate(path);
         break;
     }
@@ -374,16 +396,22 @@ function HomeScreenContent(): JSX.Element {
     currentPage?.id === 'login' && connectTo == null ? 'Choose how to continue' : 'Choose a wallet to continue',
   );
 
+  // walletLoginResilience: the browser wallet screen counts its attempt as a success only once the session applies, and
+  // shows "Loading your account …" while the user loads after its sign-in. The spinner of the user load must not
+  // unmount it then: its clean-up would count the attempt as cancelled, and the screen mounted again would start the
+  // login over and count a second attempt (#2225, login metrics).
+  const keepsWalletLogin = FeatureFlags.walletLoginResilience && connectTo?.type === WalletType.META_MASK;
+
   const connectContent = connectTo ? (
     <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
       <ConnectWrapper
         // On a wallet page Cancel remounts the wallet at its start; elsewhere the key stays the same.
-        key={walletOnly ? `wallet-${walletStart}` : undefined}
+        key={walletOnly ? `wallet-${walletStart}-${newEntryRef.current.arrivals}` : undefined}
         rootRef={rootRef}
         wallet={connectTo.type}
         blockchain={selectedBlockchain}
         isConnect={specialMode === SpecialMode.CONNECT}
-        autoLogin={!walletOnly && connectTo.type === WalletType.PASSKEY && loginReturnPath(redirectPath) != null}
+        loginReturn={!walletOnly && connectTo.type === WalletType.PASSKEY ? passkeyLoginReturn() : undefined}
         onLogin={() => setLoginSuccessful(true)}
         onCancel={() => (walletOnly ? restartWallet() : setConnectTo(undefined))}
         // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.
@@ -404,7 +432,10 @@ function HomeScreenContent(): JSX.Element {
 
   return (
     <>
-      {!isInitialized || (isUserLoading && !loginSuccessful) || !currentPage || waitingForSession ? (
+      {!isInitialized ||
+      (isUserLoading && !loginSuccessful && !keepsWalletLogin) ||
+      !currentPage ||
+      waitingForSession ? (
         <div className="mt-4">
           <StyledLoadingSpinner size={SpinnerSize.LG} />
         </div>

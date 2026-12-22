@@ -63,6 +63,27 @@ describe('PasskeyWelcome', () => {
     expect(onCreate).toHaveBeenCalledWith('DFX Wallet 2026-11-28 09:05');
   });
 
+  // Only on /wallet/new: the visible switch to the login of an existing wallet, after Create wallet; it creates nothing.
+  it('offers the login of an existing wallet only when asked to, without creating anything', () => {
+    const onExisting = jest.fn();
+    render(
+      <PasskeyWelcome
+        name="DFX Wallet"
+        onNameChange={jest.fn()}
+        onCreate={onCreate}
+        onBack={onBack}
+        onExisting={onExisting}
+      />,
+    );
+    expect(
+      screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).toEqual(['Back', 'Create wallet', 'Log in with existing wallet']);
+    fireEvent.click(screen.getByRole('button', { name: 'Log in with existing wallet' }));
+    expect(onExisting).toHaveBeenCalledTimes(1);
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
   it('opens the help page in the language of the app', () => {
     mockLanguage = { symbol: 'DE' };
     render(<Harness initial="DFX Wallet" />);
