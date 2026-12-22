@@ -678,24 +678,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the switch is off included.
 - `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
   `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
-- `complianceOrganizationEdit`: the app no longer reads it; it is removed in #2208. The DFX API's switch
-  `userDataLinkedOrganizationEdit` decides instead, through the staff permissions of `GET /v1/support/:id`: while it
-  is off, `editableOrganizationFields` is empty, so the Organization Data section of the compliance dossier stays read
-  only, with no "Edit organization data" entry point and no request to `PUT /v1/userData/:id/operatorMutation` with
-  the organization keys. `src/__tests__/user-data-panel.test.tsx` tests both answers.
 - `complianceCustomerBankData`: when it is off, the BankData Review tab of the compliance review lists only bank data
   in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
   own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
-- `complianceBankTxStaffAssign`: the app no longer reads it; it is removed in #2208. The DFX API's switch
-  `bankTxStaffAssignment` (DFXswiss/backend#6945) decides instead, through the capability `canAssignBankTxToBuy` of
-  `GET /v2/user`: while the API grants it, `/compliance/bank-tx/unassigned` offers Assign to Support and Compliance as
-  well as Admin, sends a BuyCrypto assignment to `PUT /v1/bankTx/:id/assign`, shows the reason of each buy suggestion
-  with a link to the suggested account and pre-fills the form with it. While the switch is off, the API withholds it:
-  only a session with `canAssignBankTx` (Admin) sees Assign, every assignment goes to `PUT /v1/bankTx/:id` and no
-  request is made to the buy route. `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both answers.
-  The app switch widened a role list of the app and mirrored the API's switch, the shape of DFXswiss/app#2184 that
-  [The app holds no authority](#the-app-holds-no-authority) forbids.
 - `walletEntryPoints` (the entry points of the passkey wallet in the main app): when it is on, the menu entry Wallet,
   the home Wallet tile, the passkey login tile of `/login` and the DFX Wallet tile of the wallet selection show to every
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
