@@ -92,7 +92,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
         )
       ).map((row) => row.fee_rate);
 
-    const amount = await openSendAmount(page, await receiverAddress());
+    const amount = await openSendAmount(page, await receiverAddress(), ENV);
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
