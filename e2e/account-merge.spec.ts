@@ -181,7 +181,7 @@ test.describe('Account Merge - UI Flow', () => {
     await openMergeLink(page);
     await page.getByRole('button', { name: 'Reject wallet address', exact: true }).click({ timeout: 15000 });
 
-    await expect(page.getByText('Wallet address rejected', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Request rejected', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Nothing was merged. The accounts stay separate.', { exact: true })).toBeVisible();
     expect(calls).toEqual({ confirm: 0, reject: 1 });
     await expectScreenshot(page, 'account-merge-rejected.png');
@@ -261,6 +261,42 @@ test.describe('Account Merge - UI Flow', () => {
       await expectScreenshot(page, screenshot);
     });
   }
+
+  test('opens the rejection prompt of the mail link and changes nothing before the click', async ({ page }) => {
+    const calls = await installRoutes(page);
+
+    await page.goto(`/account-merge?otp=${OTP}&action=reject&lang=en`);
+
+    await expect(page.getByRole('button', { name: 'Reject request', exact: true })).toBeEnabled({ timeout: 15000 });
+    await expect(page.getByRole('button', { name: 'Review request', exact: true })).toBeEnabled();
+    await expect(page.getByText('If you did not make this request, reject it. Never confirm it.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+    expect(calls).toEqual({ confirm: 0, reject: 0 });
+    await expectScreenshot(page, 'account-merge-reject-prompt.png');
+  });
+
+  test('shows the rejection prompt on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const calls = await installRoutes(page);
+
+    await page.goto(`/account-merge?otp=${OTP}&action=reject&lang=en`);
+
+    await expect(page.getByRole('button', { name: 'Reject request', exact: true })).toBeEnabled({ timeout: 15000 });
+    expect(calls).toEqual({ confirm: 0, reject: 0 });
+    await expectScreenshot(page, 'account-merge-reject-prompt-mobile.png');
+  });
+
+  test('rejects from the prompt with the keyboard and shows the outcome', async ({ page }) => {
+    const calls = await installRoutes(page);
+
+    await page.goto(`/account-merge?otp=${OTP}&action=reject&lang=en`);
+    await page.getByRole('button', { name: 'Reject request', exact: true }).focus({ timeout: 15000 });
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByText('Request rejected', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Nothing was merged. The accounts stay separate.', { exact: true })).toBeVisible();
+    expect(calls).toEqual({ confirm: 0, reject: 1 });
+  });
 
   test('keeps the preview and shows the error when the merge fails for another reason', async ({ page }) => {
     const calls = await installRoutes(page, { ...OPEN, confirm: apiError(400, 'The merge failed for another reason') });
