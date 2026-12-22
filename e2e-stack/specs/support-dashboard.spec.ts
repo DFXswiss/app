@@ -757,11 +757,15 @@ test.describe('Support dashboard (staff)', () => {
     }
     await expect(card.getByText(content, { exact: true })).toBeVisible();
 
+    // In the editor the subject is only an input's value, which `hasText` does not match, so the editor is found as
+    // the page's one open form: the composer is closed, and the list opens one editor at a time.
     await card.getByTitle('Edit').click();
-    const textarea = card.locator('textarea');
+    const textarea = page.locator('textarea');
+    await expect(textarea).toHaveCount(1);
     await expect(textarea).toHaveValue(content);
+    await expect(page.getByPlaceholder('Betreff (optional)')).toHaveValue(subject);
     await textarea.fill(edited);
-    await card.getByRole('button', { name: 'Speichern' }).click();
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click();
 
     const saved = await waitForMatchingRow<{ content: string }>(
       `SELECT content FROM support_note WHERE id = $1`,
