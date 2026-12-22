@@ -879,7 +879,12 @@ test.describe('Auth area e2e', () => {
   test('an AI agent creates a key file and signs back in from a clean browser context', async ({ page, browser }) => {
     test.setTimeout(90000);
     const tile = '[data-dfx-tile="login-with-agent"]';
+    // The harness's page host frontend.e2e.test is no test host, so the feature tree offers the agent tile there only
+    // with ?feature=Agent (src/config/feature-tree.ts); without it the login card has no agent tile.
     await page.goto('/login?lang=en');
+    await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(tile)).toHaveCount(0);
+    await page.goto('/login?lang=en&feature=Agent');
     if (!testSwitch('agentWalletLogin')) {
       await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
       await expect(page.locator(tile)).toHaveCount(0);
@@ -887,7 +892,7 @@ test.describe('Auth area e2e', () => {
     }
     await page.locator(tile).click();
     await page.getByRole('button', { name: 'Create an agent wallet' }).click();
-    const password = ethers.hexlify(ethers.randomBytes(24));
+    const password = ethers.utils.hexlify(ethers.utils.randomBytes(24));
     await page.getByLabel('New password', { exact: false }).fill(password);
     await page.getByLabel('Repeat the key file password').fill(password);
     const download = page.waitForEvent('download');
@@ -895,7 +900,7 @@ test.describe('Auth area e2e', () => {
     const saved = await download;
     const keyFile = await saved.path();
     const address = saved.suggestedFilename().slice('dfx-agent-'.length, -'.json'.length);
-    expect(ethers.isAddress(address)).toBe(true);
+    expect(ethers.utils.isAddress(address)).toBe(true);
     const sql = 'SELECT id, "userDataId" FROM "user" WHERE LOWER(address) = LOWER($1)';
     expect(await queryRows(sql, [address])).toHaveLength(0);
 
@@ -922,7 +927,7 @@ test.describe('Auth area e2e', () => {
     try {
       const returning = await fresh.newPage();
       await isolateFromExternalHosts(returning);
-      await returning.goto(new URL('/login?lang=en', page.url()).href);
+      await returning.goto(new URL('/login?lang=en&feature=Agent', page.url()).href);
       await returning.locator(tile).click();
       await signIn(returning);
       expect(await queryRows(sql, [address])).toEqual([account]);
