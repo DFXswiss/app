@@ -10,7 +10,7 @@ import {
   passkeyErrorCode,
   speedUpErrorMessage,
 } from './passkey-error-text';
-import { formatFiatValue, reviewFiat, withPrepareFiat } from './passkey-fiat-value';
+import { formatFiatValue, PRICES_NOT_CURRENT, reviewFiat, withPrepareFiat } from './passkey-fiat-value';
 import { holdWalletLock } from './passkey-guard';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { SALE_SPEED_UP_RATE_EVERYTHING, SALE_SPEED_UP_REVIEW_BODY, SALE_SPEED_UP_REVIEW_TITLE } from './passkey-sale';
@@ -291,8 +291,8 @@ function replacedVersion(prepared: PreparedBitcoinSpeedUp): string | undefined {
 }
 
 // The same speed-up as the one shown: every figure the review shows is the same (shownFigures, also the values in the
-// display currency and the test-value hint), of the same direction, replacing the same version, with the same output to
-// the same address. Anything else is shown anew before anything is signed.
+// display currency, the test-value hint and the mark of a price that is not current), of the same direction, replacing
+// the same version, with the same output to the same address. Anything else is shown anew before anything is signed.
 export function sameSpeedUp(
   next: PreparedBitcoinSpeedUp,
   shown: PreparedBitcoinSpeedUp,
@@ -306,6 +306,7 @@ export function sameSpeedUp(
       amount: prepared.prepare.amount,
       figures: shownFigures(prepared, currency),
       testValue: speedUpFiat(prepared, currency)?.testValue === true,
+      stale: speedUpFiat(prepared, currency)?.stale === true,
     });
   return key(next) === key(shown);
 }
@@ -924,6 +925,13 @@ function SpeedUpFigures({
             <dd className={`min-w-0 text-right font-semibold ${row.address ? 'break-all' : 'whitespace-nowrap'}`}>
               {row.value}
               {row.extra && <span className="block text-sm font-normal text-dfxGray-800">{row.extra}</span>}
+              {/* A value whose price is not current (wallet-api's `stale`) carries the mark of the send review next to
+                  it (DFXswiss/app#2106). */}
+              {row.extra && fiat?.stale ? (
+                <span className="block text-sm font-normal text-dfxGray-800" data-testid="passkey-speed-up-fiat-stale">
+                  {t(PRICES_NOT_CURRENT)}
+                </span>
+              ) : null}
             </dd>
           </div>
         ))}

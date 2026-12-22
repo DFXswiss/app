@@ -453,7 +453,9 @@ entscheidet. Es gilt das neueste Wort von wallet-api zu den Grenzen: die `feeRat
 einer Ablehnung und für die höchste Rate), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
 **Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Mit dem Schalter
 `walletFiatValues` stehen die neue Gesamtgebühr und der Betrag auch in der Anzeigewährung, aber nur, wenn die Werte von
-wallet-api genau zu den geprüften Sats passen; sonst steht keiner der beiden Werte. Bereitet wallet-api beim Bestätigen
+wallet-api genau zu den geprüften Sats passen; sonst steht keiner der beiden Werte. Ist ein Kurs nicht aktuell (`stale`
+der Vorbereitung), steht unter jedem dieser Werte **Prices are not current.**, wie bei **Check the payment** (DFXswiss/app#2106);
+ändert sich das zwischen der gezeigten Vorbereitung und der beim Bestätigen, zeigt die Prüfung es zuerst neu. Bereitet wallet-api beim Bestätigen
 etwas anderes vor als gezeigt (irgendeine der gezeigten Zahlen), zeigt die Prüfung zuerst die neuen Zahlen. Die Rate lässt sich in
 den angezeigten Grenzen ändern (**Apply** bereitet neu vor); eine hohe Gebühr muss eigens bestätigt werden. **Speed up**
 signiert und sendet (**Sending the speed-up…**): das Gerät signiert nie mehr als die angezeigte Gebühr, und bereitet

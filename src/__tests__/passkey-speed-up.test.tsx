@@ -221,6 +221,7 @@ import {
   HIGH_FEE_SHARE_TEXT,
   HIGH_FEE_TITLE,
 } from '../components/home/wallet/passkey-transfer';
+import { PRICES_NOT_CURRENT } from '../components/home/wallet/passkey-fiat-value';
 import { TEST_VALUE_HINT } from '../components/home/wallet/passkey-wallet-card';
 import { createWalletClient } from '../components/home/wallet/wallet-client';
 import * as cancelTexts from '../components/home/wallet/passkey-cancel-payment';
@@ -3170,6 +3171,162 @@ describe('the guards of the review', () => {
     await openReview();
     const hint = screen.getByText(TEST_VALUE_HINT);
     expect([hint.tagName, hint.className]).toEqual(['P', 'pt-1 text-sm text-dfxGray-800']);
+  });
+
+  // wallet-api marks values computed from a price that is not current (`stale` of the oldest price, DFXswiss/app#2106):
+  // the review marks each shown value as the send review does, and a change of that mark is shown again before signing.
+  describe('a value whose price is not current', () => {
+    const STALE_ID = 'passkey-speed-up-fiat-stale';
+    const chf = (marks: Record<string, unknown>, amount = '29.01', fee = '1.02') => ({
+      fiat: { chf: { amount, fee }, sourceTime: 't', ...marks },
+    });
+
+    function showCurrency(): void {
+      flags.walletFiatValues = true;
+      flags.walletDataCentral = true;
+      mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    }
+
+    // The incoming payment PARENT, unconfirmed, whose page offers Speed up (a child).
+    function incomingAccount(): void {
+      mockReceiveAccount.mockResolvedValue(
+        account(
+          [
+            {
+              txid: PARENT,
+              confirmed: false,
+              height: null,
+              time: null,
+              netAmount: 60_000,
+              fee: null,
+              direction: 'incoming',
+              speedUp: { possible: true },
+            },
+          ],
+          [],
+        ),
+      );
+    }
+
+    // The review of a payment (fee and amount carry a value) or of an incoming payment (the fee carries one; the child's
+    // output of 57,631 sat and its fee of 2,369 sat at 41.80 and 1.72).
+    async function openWith(direction: 'outgoing' | 'incoming', marks: Record<string, unknown>) {
+      if (direction === 'incoming') {
+        incomingAccount();
+        mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild(chf(marks, '41.80', '1.72')));
+        await renderPage(PARENT);
+      } else {
+        mockPrepareSpeedUp.mockResolvedValueOnce(prepared(chf(marks)));
+        await renderPage();
+      }
+      await openReview();
+      return screen.getByTestId('passkey-speed-up');
+    }
+
+    it.each([
+      ['outgoing', [SPEED_UP_TOTAL_FEE, SPEED_UP_AMOUNT]],
+      ['incoming', [SPEED_UP_TOTAL_FEE]],
+    ] as const)(
+      'marks each value of a %s review, next to the value, as the send review does',
+      async (direction, labels) => {
+        showCurrency();
+        const review = await openWith(direction, { stale: true });
+        const marks = within(review).getAllByTestId(STALE_ID);
+        expect(marks).toHaveLength(labels.length);
+        labels.forEach((label, index) => {
+          const value = within(review).getByText(label).nextSibling as HTMLElement;
+          // Below the value in the display currency, in the same line of the figure, in the same small grey type.
+          expect(value).toContainElement(marks[index]);
+          expect(marks[index].previousSibling).toHaveTextContent(/≈/);
+          expect(marks[index]).toHaveTextContent(PRICES_NOT_CURRENT);
+          expect([marks[index].tagName, marks[index].className]).toEqual([
+            'SPAN',
+            'block text-sm font-normal text-dfxGray-800',
+          ]);
+        });
+        // The rows without a value of wallet-api carry no mark.
+        expect(
+          within(within(review).getByText(SPEED_UP_ADDITIONAL_FEE).nextSibling as HTMLElement).queryByTestId(STALE_ID),
+        ).toBeNull();
+      },
+    );
+
+    it.each([
+      ['outgoing', { stale: false }],
+      ['outgoing', {}],
+      ['incoming', { stale: false }],
+      ['incoming', {}],
+    ] as const)('shows no mark on a %s review whose prices are current (%o)', async (direction, marks) => {
+      showCurrency();
+      const review = await openWith(direction, marks);
+      expect(review.textContent).toMatch(/≈/);
+      expect(within(review).queryByTestId(STALE_ID)).toBeNull();
+      expect(review.textContent).not.toContain(PRICES_NOT_CURRENT);
+    });
+
+    it('shows no mark where no value in the display currency is shown', async () => {
+      // A pair that does not fit the checked sats shows no value, and so no mark.
+      showCurrency();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared(chf({ stale: true }, '29.01', '500.00')));
+      const page = await renderPage();
+      await openReview();
+      let review = screen.getByTestId('passkey-speed-up');
+      expect(review.textContent).not.toMatch(/≈|CHF/);
+      expect(within(review).queryByTestId(STALE_ID)).toBeNull();
+      expect(review.textContent).not.toContain(PRICES_NOT_CURRENT);
+      page.unmount();
+      // The switch walletFiatValues off: no display currency, no value, no mark.
+      flags.walletFiatValues = false;
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared(chf({ stale: true })));
+      await renderPage();
+      await openReview();
+      review = screen.getByTestId('passkey-speed-up');
+      expect(review.textContent).not.toMatch(/≈|CHF/);
+      expect(review.textContent).not.toContain(PRICES_NOT_CURRENT);
+    });
+
+    it.each([
+      ['outgoing', false, true],
+      ['outgoing', true, false],
+      ['incoming', false, true],
+      ['incoming', true, false],
+    ] as const)(
+      'signs nothing when only the mark changes before the confirmation (%s, stale %s to %s), and shows it again',
+      async (direction, before, after) => {
+        showCurrency();
+        const review = await openWith(direction, { stale: before });
+        expect(within(review).queryAllByTestId(STALE_ID)).toHaveLength(before ? (direction === 'outgoing' ? 2 : 1) : 0);
+        // The confirmation's prepare has the same sats and values; only the mark of the price differs.
+        const again = (id: string) =>
+          direction === 'incoming'
+            ? preparedChild(chf({ stale: after }, '41.80', '1.72'), id)
+            : prepared(chf({ stale: after }), id);
+        mockPrepareSpeedUp.mockResolvedValueOnce(again('su-2')).mockResolvedValueOnce(again('su-3'));
+        fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+        await settle();
+        expect(mockSign).not.toHaveBeenCalled();
+        expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
+        // The review now shows the new mark, to be confirmed again.
+        expect(within(screen.getByTestId('passkey-speed-up')).queryAllByTestId(STALE_ID)).toHaveLength(
+          after ? (direction === 'outgoing' ? 2 : 1) : 0,
+        );
+      },
+    );
+
+    it('compares the mark of the price, and only while a value is shown', () => {
+      const shown = prepared(chf({ stale: false })) as never;
+      expect(sameSpeedUp(prepared(chf({ stale: true }), 'x') as never, shown, 'CHF')).toBe(false);
+      expect(sameSpeedUp(prepared(chf({ stale: false }), 'x') as never, shown, 'CHF')).toBe(true);
+      // No flag and `false` both show no mark: the same review.
+      expect(sameSpeedUp(prepared(chf({}), 'x') as never, shown, 'CHF')).toBe(true);
+      // Without a display currency no value and no mark is shown, so none is compared.
+      expect(sameSpeedUp(prepared(chf({ stale: true }), 'x') as never, shown)).toBe(true);
+      const child = preparedChild(chf({ stale: true }, '41.80', '1.72')) as never;
+      expect(sameSpeedUp(preparedChild(chf({ stale: false }, '41.80', '1.72'), 'x') as never, child, 'CHF')).toBe(
+        false,
+      );
+      expect(sameSpeedUp(preparedChild(chf({ stale: true }, '41.80', '1.72'), 'x') as never, child, 'CHF')).toBe(true);
+    });
   });
 
   it('reads no display currency and shows no value of wallet-api while walletFiatValues is off', async () => {
