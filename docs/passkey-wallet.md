@@ -1475,8 +1475,9 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der angebotenen Netze des Modus (bei einem
   einzigen Netz gleich dessen Ansicht, ohne Wahl), danach dieselbe Ansicht für
   jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den
-  **Copy** und **Share** weitergeben, dieser Text (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück),
-  Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
+  **Copy** und **Share** weitergeben (bei einer Lightning-Adresse stattdessen der https-Zahlungslink ihrer LNURL,
+  `https://<App-Host>/pl?lightning=LNURL1…`, während Text, Copy und Share die Adresse selbst behalten), dieser Text
+  (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück), Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
   gleich aus. Mainnet bietet zusätzlich **Bank purchase**, wo wallet-api Bitcoin Onchain anbietet (nicht auf einer
   Testkette eines ausgelieferten Builds), Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
   aber nur, wenn wallet-api es im gezeigten Modus anbietet; sonst sagt die Seite, dass es nicht verfügbar ist. **Send**

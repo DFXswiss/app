@@ -141,7 +141,7 @@
   },
   "compliance-bank-tx-unassigned": {
     "title": "Compliance: Unzugeordnete Bankeingänge",
-    "description": "Liste unzugeordneter Bankeingänge mit hervorgehobener Lastschrift-Zeile und das aufgeklappte Zuordnungsformular für die Admin-Rolle, dazu die Liste für die Support-Rolle: mit Zuordnen in jeder Zeile, solange die Mitarbeiter-Zuordnung eingeschaltet ist, sonst nur lesend."
+    "description": "Liste unzugeordneter Bankeingänge mit hervorgehobener Lastschrift-Zeile und das aufgeklappte Zuordnungsformular für die Admin-Rolle, dazu die Liste für die Support-Rolle: mit Zuordnen in jeder Zeile, solange die Mitarbeiter-Zuordnung eingeschaltet ist, sonst nur lesend. Sendet die API die Kaufrouten des vorgeschlagenen Kunden, wählt das Formular Kunde und Kaufroute aus einer Liste: der vorgeschlagene Kunde mit mehreren Kaufrouten, die Kundensuche mit dem zum Absender passenden Namen zuerst und ein Kunde ohne aktive Kaufroute, der nicht gespeichert werden kann."
   },
   "compliance-call-queue-outcome": {
     "title": "Compliance: Call-Queue-Outcome",

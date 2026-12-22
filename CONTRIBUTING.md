@@ -704,6 +704,13 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
   from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
   entries and nothing else.
+- The buy route picker of `/compliance/bank-tx/unassigned` has no switch in this app: it follows the DFX API switch
+  `bankTxRoutePicker` (DFXswiss/backend#7085) through the field `buyCandidateRoutes` of `GET /v1/bankTx/unassigned`.
+  While the API sends the field, a BuyCrypto assignment picks the customer (the suggested one, or one found with
+  `GET /v1/support?key=`) and one of its active routes (`GET /v1/support/:id` for a searched customer). While the
+  field is absent, the form keeps the typed Buy ID as before and makes neither request.
+  `src/__tests__/bank-tx-route-picker.test.tsx` and `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` test
+  both positions.
 - `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
@@ -2463,6 +2470,29 @@ no role list, switch or prerequisite of its own for it.
   `realunit-referral-detail.screen.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
   `e2e-stack/specs/hardware-key.spec.ts` run on the real answers of the e2e API, which grants the RealUnit role its
   areas; what that leaves unproven is listed in `docs/test-architecture.md`.
+
+## Every page and every API call within 100 ms
+
+Rule of the owner, verbatim: "die 100 ms regel will ich auch für app.dfx.swiss" and "Ich will keine RUnner Schwankungs
+ausreden, ich will eine top performante api". The decision record is `docs/100-ms-rule.md` (a path, not a link, for
+the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
+
+- **Every API call within 100 ms.** No request this app sends to `api.dfx.swiss` takes longer than 100 ms, for every
+  single request, measured end to end at front-api, the server that receives it: from the request line and headers
+  received to the last byte of the answer handed to the transport, every wait included, also the forwarding to the
+  DFX backend or wallet-api and their work. One request over 100 ms breaks the rule; a percentile is never the bound.
+- **Every page within 100 ms.** A signed-in visitor who opens a page inside the app sees its content within 100 ms of
+  the navigation, measured in the full-stack harness. Every request a page waits for answers within 50 ms at its
+  server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
+- **A violation is a product defect.** It is repaired in a pull request of its own with the figures before and after,
+  never explained with the noise of a test machine and never answered with a higher bound. Work that needs longer is
+  rebuilt (an index, a figure kept up to date, a result prepared in the background, accept and return, a call to
+  another system moved into a job); only the owner exempts a call.
+- **Every review checks it.** A pull request that adds or changes a page or an API call the app makes shows that it
+  holds the rule at a volume like production's (the rows of the tables it reads, as production has them); a
+  measurement on an empty or small database is no proof.
+- **No exemption without the owner.** A call that cannot answer within 100 ms by its nature (a held wait, a live
+  channel, a whole file) is open until the owner decides on it; `docs/100-ms-inventory.md` lists it.
 
 ## Testing
 

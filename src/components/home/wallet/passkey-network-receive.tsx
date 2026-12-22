@@ -35,8 +35,9 @@ import type { MutinynetAccount } from './wallet-client';
 // The one Receive flow and the one Send of every network of the wallet (switch walletExpertMode, owner
 // order of 2026-12-20): /wallet, Receive, the choice of the networks of the account's mode (Mainnet: Bitcoin Onchain,
 // Spark, Lightning; Testnet: Bitcoin Testnet (Mutinynet), Waystone; passkey-network-mode.ts), then the same deposit view
-// for each: the network's name, the QR code of exactly what Copy and Share hand over, that text, Copy, Share and the way
-// back at the top left of the page. The same steps, components and states (loading, unavailable, failed with Try again)
+// for each: the network's name, the QR code of exactly what Copy and Share hand over (for a Lightning address the https
+// payment link `https://<app host>/pl?lightning=LNURL1…` instead, while Copy and Share still hand over the plain
+// address), that text, Copy, Share and the way back at the top left of the page. The same steps, components and states (loading, unavailable, failed with Try again)
 // for every network, on the phone and on the desktop. On Receive, a network the wallet cannot offer here
 // shows the same unavailable state, never another network in its place. Testnet has no Bank purchase. The networks are
 // those wallet-api offers (`networks` of GET /v1/wallet/config, networksOf): with one, Receive shows no choice and opens

@@ -1,6 +1,7 @@
 // The one Receive flow and the one Send of every network (switch walletExpertMode,
 // passkey-network-receive.tsx): the exact choices of each mode, the same deposit view, steps and states for all five
-// networks, the QR code that decodes to exactly what Copy and Share hand over, the unavailable state, Try again, and late
+// networks, the QR code that decodes to exactly what Copy and Share hand over (for a Lightning address its https payment
+// link), the unavailable state, Try again, and late
 // answers after the mode changed. Waystone's own wallet is tested in passkey-waystone-deposit.test.tsx; here it is the
 // deposit the Waystone source hands over.
 const mockWaystoneDeposit = jest.fn();
@@ -68,6 +69,7 @@ import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import { SendPageStepContext } from '../components/home/wallet/passkey-wallet-page';
 import * as featureFlagsModule from '../config/feature-flags';
 import { FeatureFlags } from '../config/feature-flags';
+import { Lnurl } from '../util/lnurl';
 
 const configuredFlags = { ...FeatureFlags };
 const writeText = jest.fn();
@@ -170,7 +172,7 @@ async function renderReceive(
 }
 
 // One receive flow: the number of steps from the page to the copied address, the same for every network.
-async function receiveFlow(mode: 'mainnet' | 'testnet', label: string, expected: string) {
+async function receiveFlow(mode: 'mainnet' | 'testnet', label: string, expected: string, expectedQr = expected) {
   const steps: string[] = [];
   await renderReceive(mode);
   steps.push('choice');
@@ -181,7 +183,7 @@ async function receiveFlow(mode: 'mainnet' | 'testnet', label: string, expected:
   expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent(label);
   expect(address).toHaveAttribute('aria-label', expected);
   expect(address.textContent).toBe(expected);
-  expect(decodeQr(card)).toBe(expected);
+  expect(decodeQr(card)).toBe(expectedQr);
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
   });
@@ -220,7 +222,6 @@ describe('PasskeyNetworkReceive', () => {
 
   it.each([
     ['mainnet', 'Bitcoin Onchain', BITCOIN],
-    ['mainnet', 'Lightning', LIGHTNING],
     ['testnet', 'Bitcoin Testnet (Mutinynet)', MUTINYNET],
     ['testnet', 'Waystone', WAYSTONE],
   ] as const)(
@@ -229,6 +230,16 @@ describe('PasskeyNetworkReceive', () => {
       expect(await receiveFlow(mode, label, expected)).toEqual(['choice', 'deposit', 'copy']);
     },
   );
+
+  it('receives on Lightning with the same steps: the QR code decodes to the https payment link of the address', async () => {
+    const link = Lnurl.addressToPaymentLink(LIGHTNING);
+    expect(await receiveFlow('mainnet', 'Lightning', LIGHTNING, link)).toEqual(['choice', 'deposit', 'copy']);
+    const qr = new URL(link);
+    expect(qr.pathname).toBe('/pl');
+    expect(Lnurl.decode(qr.searchParams.get('lightning') as string)).toBe(
+      'https://dfx.swiss/.well-known/lnurlp/satoshi',
+    );
+  });
 
   it("shows wallet-api's Lightning receive under Spark, never an address the device derives", async () => {
     await renderReceive('mainnet');
