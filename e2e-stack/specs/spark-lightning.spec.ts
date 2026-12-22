@@ -37,7 +37,9 @@
  * 9. the wallet's own Lightning address on Receive (wallet-api feature `lightningAddress`): its QR code decodes to the
  *    DEV build's `https://<app host>/pl?lightning=` link with the LNURL of `https://<domain>/.well-known/lnurlp/<name>`,
  *    and Copy hands over the plain address. The harness registers the address under the DEV build's own domain
- *    `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off.
+ *    `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off;
+ * 10. the same checks as 9 for a password session: an e-mail account, whose seed its wallet password opens
+ *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -48,7 +50,7 @@
  *   network, a real passkey provider, and mainnet: the simulator stands in for all of them.
  */
 
-import type { Browser, Locator } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { allowHostedNames, HOSTED } from './fixtures/hosted-wallet';
@@ -580,68 +582,100 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
   test("9. the wallet's own Lightning address on Receive: its QR code is the https payment link of its LNURL, Copy hands over the address", async () => {
     test.setTimeout(300_000);
     await followFeature('lightningAddress');
-    const page = a.page;
+    // A PRF session (the passkey wallet A).
+    await expectOwnLightningAddressQr(a.page);
+  });
 
-    // wallet-api answers the address once its registration ended; the Receive page reads it each time it opens. The
-    // harness builds have Expert mode's switch on (test.json) and these pages keep it, so Receive -> Lightning is the
-    // network page, whose deposit view shows the address card, or the note that it is being set up or not available.
-    const card = page.getByTestId('passkey-receive-card');
-    const unavailable = page.getByTestId('passkey-deposit-unavailable');
-    const failed = page.getByTestId('passkey-deposit-error');
-    let state = 'unread';
-    const until = Date.now() + 180_000;
-    while (Date.now() < until) {
-      // Receive, then the network Lightning of the choice (as depositAddress of fixtures/expert-mode.ts does); the
-      // Lightning page of the network choice is LightningDeposit, not the Spark family panel of openSparkReceive.
-      await page
-        .getByRole('navigation', { name: 'Actions' })
-        .getByRole('button', { name: 'Receive', exact: true })
-        .click();
-      const choice = page.getByRole('group', { name: 'Network' });
-      await expect(choice).toBeVisible({ timeout: 120_000 });
-      await choice.getByRole('button', { name: 'Lightning', exact: true }).click();
-      await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Lightning');
-      await expect(card.or(unavailable).or(failed)).toBeVisible({ timeout: 30_000 });
-      if (await card.isVisible()) {
-        state = 'registered';
-        break;
-      }
-      // The notes of passkey-lightning-address.tsx (LIGHTNING_ADDRESS_PENDING, LIGHTNING_ADDRESS_FAILED).
-      const text = (await failed.isVisible()) ? undefined : ((await unavailable.textContent()) ?? '');
-      if (text === undefined) state = 'read-failed';
-      else if (text.includes('Your Lightning address is being set up.')) state = 'pending';
-      else if (text.includes('Your Lightning address is not available right now.')) state = 'failed';
-      else state = 'off';
-      if (state !== 'pending') break;
-      await leaveReceive(page);
-      await page.waitForTimeout(10_000);
-    }
-    test.info().annotations.push({ type: 'lightning-address', description: state });
-    // The harness registers under the DEV build's own domain (compose.yml, wallet-sync-dev), so the address shows.
-    expect(state, 'the Lightning address of this wallet is registered and accepted by the DEV build').toBe(
-      'registered',
-    );
-
-    const address = (await card.getByTestId('passkey-receive-address').getAttribute('aria-label')) ?? '';
-    const [name, domain] = address.split('@');
-    expect(name).toMatch(/^[0-9a-f]{16}$/);
-    expect(domain).toBe('dev.dfx.swiss');
-
-    // The QR code: the DEV build's own payment page with the LNURL of the address's well-known URL, not the address.
-    const qr = new URL((await renderedQr(card)) ?? '');
-    expect(qr.origin).toBe(`https://${HOSTED[SPARK_ENV].appHost}`);
-    expect(qr.pathname).toBe('/pl');
-    expect([...qr.searchParams.keys()]).toEqual(['lightning']);
-    const lnurl = qr.searchParams.get('lightning') ?? '';
-    expect(lnurl).toMatch(/^LNURL1[0-9A-Z]+$/);
-    expect(lnurl).toBe(lnurlEncode(`https://${domain}/.well-known/lnurlp/${name}`));
-
-    // Copy still hands over the plain address.
-    await page.getByRole('region', { name: 'Receive' }).getByRole('button', { name: 'Copy', exact: true }).click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
-    await leaveReceive(page);
+  test('10. the same Lightning address QR and Copy for a password session (an e-mail account)', async () => {
+    test.setTimeout(600_000);
+    await followFeature('lightningAddress');
+    await followFeature('emailPasswordLogin');
+    const password = 'correct horse battery';
+    const context = await browser.newContext();
+    extra.push({ close: () => context.close() });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: await sparkOrigin() });
+    const page = await context.newPage();
+    await isolateFromExternalHosts(page);
+    await allowHostedNames(page);
+    // An e-mail account keeps its seed under its wallet password; no authenticator on this device.
+    await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
+    await page.getByRole('button', { name: 'Use e-mail and password' }).click({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await page
+      .getByLabel('E-mail address')
+      .fill(`spark-ln-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`);
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByLabel('Confirm password').fill(password);
+    await page.getByLabel('Wallet name').fill('Lightning address e-mail');
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    await expectDesk(page);
+    await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+    await expectOwnLightningAddressQr(page);
   });
 });
+
+/**
+ * Receive -> Lightning of the wallet on `page`: its own Lightning address shows, its QR code decodes to the DEV build's
+ * `/pl?lightning=` link with the LNURL of the address's well-known URL, and Copy hands over the plain address.
+ */
+async function expectOwnLightningAddressQr(page: Page): Promise<void> {
+  // wallet-api answers the address once its registration ended; the Receive page reads it each time it opens. The
+  // harness builds have Expert mode's switch on (test.json) and these pages keep it, so Receive -> Lightning is the
+  // network page, whose deposit view shows the address card, or the note that it is being set up or not available.
+  const card = page.getByTestId('passkey-receive-card');
+  const unavailable = page.getByTestId('passkey-deposit-unavailable');
+  const failed = page.getByTestId('passkey-deposit-error');
+  let state = 'unread';
+  const until = Date.now() + 180_000;
+  while (Date.now() < until) {
+    // Receive, then the network Lightning of the choice (as depositAddress of fixtures/expert-mode.ts does); the
+    // Lightning page of the network choice is LightningDeposit, not the Spark family panel of openSparkReceive.
+    await page
+      .getByRole('navigation', { name: 'Actions' })
+      .getByRole('button', { name: 'Receive', exact: true })
+      .click();
+    const choice = page.getByRole('group', { name: 'Network' });
+    await expect(choice).toBeVisible({ timeout: 120_000 });
+    await choice.getByRole('button', { name: 'Lightning', exact: true }).click();
+    await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Lightning');
+    await expect(card.or(unavailable).or(failed)).toBeVisible({ timeout: 30_000 });
+    if (await card.isVisible()) {
+      state = 'registered';
+      break;
+    }
+    // The notes of passkey-lightning-address.tsx (LIGHTNING_ADDRESS_PENDING, LIGHTNING_ADDRESS_FAILED).
+    const text = (await failed.isVisible()) ? undefined : ((await unavailable.textContent()) ?? '');
+    if (text === undefined) state = 'read-failed';
+    else if (text.includes('Your Lightning address is being set up.')) state = 'pending';
+    else if (text.includes('Your Lightning address is not available right now.')) state = 'failed';
+    else state = 'off';
+    if (state !== 'pending') break;
+    await leaveReceive(page);
+    await page.waitForTimeout(10_000);
+  }
+  test.info().annotations.push({ type: 'lightning-address', description: state });
+  // The harness registers under the DEV build's own domain (compose.yml, wallet-sync-dev), so the address shows.
+  expect(state, 'the Lightning address of this wallet is registered and accepted by the DEV build').toBe('registered');
+
+  const address = (await card.getByTestId('passkey-receive-address').getAttribute('aria-label')) ?? '';
+  const [name, domain] = address.split('@');
+  expect(name).toMatch(/^[0-9a-f]{16}$/);
+  expect(domain).toBe('dev.dfx.swiss');
+
+  // The QR code: the DEV build's own payment page with the LNURL of the address's well-known URL, not the address.
+  const qr = new URL((await renderedQr(card)) ?? '');
+  expect(qr.origin).toBe(`https://${HOSTED[SPARK_ENV].appHost}`);
+  expect(qr.pathname).toBe('/pl');
+  expect([...qr.searchParams.keys()]).toEqual(['lightning']);
+  const lnurl = qr.searchParams.get('lightning') ?? '';
+  expect(lnurl).toMatch(/^LNURL1[0-9A-Z]+$/);
+  expect(lnurl).toBe(lnurlEncode(`https://${domain}/.well-known/lnurlp/${name}`));
+
+  // Copy still hands over the plain address.
+  await page.getByRole('region', { name: 'Receive' }).getByRole('button', { name: 'Copy', exact: true }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+  await leaveReceive(page);
+}
 
 /**
  * The text of the QR code `card` renders: react-qr-code draws each dark module as `M x y …` in a view box of one unit
