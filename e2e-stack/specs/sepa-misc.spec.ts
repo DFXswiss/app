@@ -7,7 +7,18 @@
  */
 
 import type { Page } from '@playwright/test';
-import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, required, test, waitForRow } from './fixtures';
+import {
+  apiGet,
+  autofill,
+  expect,
+  gotoWithSession,
+  loginAs,
+  normPath,
+  openScreen,
+  required,
+  test,
+  waitForRow,
+} from './fixtures';
 import {
   cleanupCreatedData,
   createPaymentLink,
@@ -180,6 +191,38 @@ async function fillSepaManualRequiredFields(
   await page.getByPlaceholder('XXXX-XXXX-XXXX').fill(`E2E-SEPA-${e2eMail('rmt').split('@')[0]}`);
 }
 
+/** The hint a country field shows for a text that names no country of its list (src/hooks/country-field.hook.ts). */
+const COUNTRY_HINT = 'Please select a country from the list';
+
+/**
+ * Clicks Upload on a filled /sepa/manual form and returns the bank_tx row of exactly that upload, found by the
+ * reference the builder generated into the file the browser sent.
+ */
+async function uploadSepaManual(page: Page): Promise<{ remittanceInfo: string | null; country: string | null }> {
+  const responsePromise = page.waitForResponse(
+    (r) => r.url().includes('/bankTx/manual') && r.request().method() === 'POST',
+    { timeout: 12000 },
+  );
+  await page.getByRole('button', { name: 'Upload' }).click();
+
+  const bankTxRes = required(await responsePromise.catch(() => null), '/sepa/manual Upload must POST /bankTx/manual');
+  const status = bankTxRes.status();
+  const body = await bankTxRes.text().catch(() => '');
+  expect(status, `POST /bankTx/manual must succeed: HTTP ${status} -- ${body.slice(0, 400)}`).toBe(201);
+  await expect(page.getByPlaceholder('XXXX-XXXX-XXXX')).toHaveValue('', { timeout: 15000 });
+
+  // The browser sends the form fields as JSON; the API builds the statement and its reference and answers without a
+  // body, so the row is found by the remittance marker of this upload (unique per call of
+  // fillSepaManualRequiredFields).
+  const sent = JSON.parse(bankTxRes.request().postData() ?? '{}') as { remittanceInfo?: string };
+  return waitForRow<{ remittanceInfo: string | null; country: string | null }>(
+    `SELECT "remittanceInfo" AS "remittanceInfo", country FROM bank_tx WHERE "remittanceInfo" = $1
+     ORDER BY id DESC LIMIT 1`,
+    [required(sent.remittanceInfo, 'the JSON body must carry the remittance')],
+    20000,
+  );
+}
+
 test.describe.configure({ mode: 'serial' });
 
 test.describe('SEPA + misc e2e', () => {
@@ -343,11 +386,13 @@ test.describe('SEPA + misc e2e', () => {
     await expect(page.getByText('Booking date', { exact: true })).toBeVisible();
     await expect(page.getByText('Account IBAN', { exact: true })).toBeVisible();
     await expect(page.getByText('Remittance info', { exact: true })).toBeVisible();
+    // The button stays enabled and focusable; an empty form shows no hint until the first submit attempt.
     await expect(page.getByRole('button', { name: 'Upload' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Upload' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Upload' })).toBeEnabled();
+    await expect(page.getByText('Please complete the marked fields.', { exact: true })).toHaveCount(0);
   });
 
-  test('/sepa/manual invalid IBAN keeps Upload disabled', async ({ page }) => {
+  test('/sepa/manual invalid IBAN names the reason on Upload and sends nothing', async ({ page }) => {
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/sepa/manual', jwt);
 
@@ -356,8 +401,14 @@ test.describe('SEPA + misc e2e', () => {
       counterpartyIban: 'ALSO-INVALID',
     });
 
-    // Validations.Iban on accountIban + iban — submit must stay disabled.
-    await expect(page.getByRole('button', { name: 'Upload' })).toBeDisabled();
+    // Validations.Iban on accountIban + iban: the click validates and names the reason, no POST /bankTx is made.
+    const uploads: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().includes('/bankTx')) uploads.push(request.url());
+    });
+    await page.getByRole('button', { name: 'Upload' }).click();
+    await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    expect(uploads).toEqual([]);
   });
 
   test('/sepa/manual valid form upload stores bank_tx', async ({ page }) => {
@@ -418,6 +469,39 @@ test.describe('SEPA + misc e2e', () => {
     expect(Number(row.amount)).toBe(42.5);
     expect(row.currency).toBe('EUR');
     expect(row.ref).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+
+  // The counterparty country goes into the statement the API builds as <Ctry> of the counterparty's postal address, and the API stores it
+  // as text in bank_tx.country (backend sepa-parser.service.ts getRelatedPartyInfo / getAddress: `country:
+  // this.toString(address?.Ctry)`). The country is optional on this form.
+  test('/sepa/manual stores a counterparty country autofilled in French as its symbol', async ({ page }) => {
+    test.setTimeout(45000);
+    const { jwt } = await loginAs('Admin');
+    await openScreen(page, '/sepa/manual', jwt);
+
+    await fillSepaManualRequiredFields(page, { accountIban: TEST_IBAN, counterpartyIban: TEST_COUNTERPARTY_IBAN });
+    await autofill(page.locator('input[name="country"]'), 'Allemagne');
+    await expect(page.getByText(COUNTRY_HINT, { exact: true })).toHaveCount(0);
+
+    const row = await uploadSepaManual(page);
+    expect(row.country).toBe('DE');
+  });
+
+  // A text that names no country leaves the optional field empty: the field shows its hint, and the upload goes out
+  // without a country, so the API stores none.
+  test('/sepa/manual with an unknown counterparty country shows the hint and uploads without a country', async ({
+    page,
+  }) => {
+    test.setTimeout(45000);
+    const { jwt } = await loginAs('Admin');
+    await openScreen(page, '/sepa/manual', jwt);
+
+    await fillSepaManualRequiredFields(page, { accountIban: TEST_IBAN, counterpartyIban: TEST_COUNTERPARTY_IBAN });
+    await autofill(page.locator('input[name="country"]'), 'Allemagn');
+    await expect(page.getByText(COUNTRY_HINT, { exact: true })).toBeVisible();
+
+    const row = await uploadSepaManual(page);
+    expect(row.country).toBeNull();
   });
 
   // ---------------------------------------------------------------------------

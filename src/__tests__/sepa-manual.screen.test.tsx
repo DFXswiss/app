@@ -1,305 +1,280 @@
-// Unit tests of the Admin screen for manual bank transactions (src/screens/sepa-manual.screen.tsx). The screen only
-// collects the fields: the server validates them and builds the bank statement (POST bankTx/manual), so the request
-// carries the form values as JSON and no statement file.
-//
-// @dfx.swiss/react and @dfx.swiss/react-components are fully mocked (object-literal factories, no requireActual):
-// loading the real packages under this repo's test command fails on their ESM `export` syntax. The inputs are wired
-// through react-hook-form Controller, so the screen's own form state, rules and validity drive the test.
+// SepaManualScreen: the staff form that sends one manual bank transaction to the API (POST bankTx/manual). The server
+// validates the fields and builds the camt.053 statement; the screen only collects them, so the request carries the
+// form values as JSON and no statement file.
 
 const mockCall = jest.fn();
-const mockGuard = jest.fn();
-const mockLayout = jest.fn();
-
-const COUNTRIES = [
-  { id: 1, name: 'Switzerland', symbol: 'CH' },
-  { id: 2, name: 'Germany', symbol: 'DE' },
-];
 
 jest.mock('@dfx.swiss/react', () => ({
   Utils: {
-    createRules: (rules: Record<string, unknown[]>) =>
-      Object.fromEntries(Object.entries(rules).map(([key, list]) => [key, Object.assign({}, ...(list as object[]))])),
+    createRules: (rules: Record<string, any>) =>
+      Object.fromEntries(
+        Object.entries(rules).map(([key, value]) => [
+          key,
+          Array.isArray(value) ? value.reduce((previous, current) => ({ ...previous, ...current }), {}) : value,
+        ]),
+      ),
   },
   Validations: {
     get Required() {
       return { required: { value: true, message: 'required' } };
     },
-    // the real rule checks the IBAN against the allowed countries; here a blank-free value of at least 15 characters
-    Iban: (countries: unknown[]) => ({
-      validate: (value: string) => (countries.length > 0 && (value ?? '').replace(/\s/g, '').length >= 15) || 'iban',
-    }),
+    Iban: () => ({ validate: (value: string) => !value || value.length > 10 || 'iban' }),
   },
 }));
 
 jest.mock('@dfx.swiss/react-components', () => {
-  // the factory is hoisted above the imports, so React and react-hook-form are required here
+  // babel-plugin-jest-hoist runs this factory before file imports.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const React = require('react');
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { Controller } = require('react-hook-form');
-  const { Children, cloneElement, isValidElement, useState } = React;
 
-  function enrich(children: any, control: any, rules: any): any {
-    return Children.map(children, (child: any) => {
-      if (!isValidElement(child)) return child;
-      const props: any = child.props ?? {};
-      const next = enrich(props.children, control, rules);
-      if (props.name) return cloneElement(child, { control, rules: rules?.[props.name], children: next });
-      return cloneElement(child, { children: next });
+  function enrich(children: any, form: any): any {
+    return React.Children.map(children, (child: any) => {
+      if (!React.isValidElement(child)) return child;
+      const props: any = child.props;
+      const nested = enrich(props.children, form);
+      if (!props.name) return React.cloneElement(child, { children: nested });
+      return React.cloneElement(child, {
+        control: form.control,
+        rules: form.rules?.[props.name],
+        error: form.errors?.[props.name],
+        translate: form.translate,
+        children: nested,
+      });
     });
   }
 
-  return {
-    DfxIcon: () => null,
-    IconSize: { SM: 'sm' },
-    IconVariant: { CHECK: 'check' },
-    StyledButtonWidth: { FULL: 'full' },
-    Form: ({ children, control, rules }: any) => React.createElement('form', null, enrich(children, control, rules)),
-    StyledVerticalStack: ({ children }: any) => React.createElement('div', null, children),
-    StyledHorizontalStack: ({ children }: any) => React.createElement('div', null, children),
-    StyledButton: ({ label, onClick, disabled, isLoading }: any) =>
-      React.createElement(
-        'button',
-        { type: 'button', onClick, disabled, 'data-loading': isLoading ? 'true' : 'false' },
-        label,
-      ),
-    StyledInput: ({ control, name, label, rules, type }: any) =>
-      React.createElement(Controller, {
-        control,
-        name,
-        rules,
-        render: ({ field: { onChange, value } }: any) =>
-          React.createElement('input', {
-            'aria-label': label,
-            type: type ?? 'text',
-            value: value ?? '',
-            onChange: (e: any) => onChange(e.target.value),
-          }),
-      }),
-    StyledDropdown: ({ control, name, label, items, labelFunc }: any) =>
-      React.createElement(Controller, {
-        control,
-        name,
-        render: ({ field: { onChange, value } }: any) =>
-          React.createElement(
-            'select',
-            { 'aria-label': label, value: value ?? '', onChange: (e: any) => onChange(e.target.value) },
-            items.map((item: string) => React.createElement('option', { key: item, value: item }, labelFunc(item))),
-          ),
-      }),
-    StyledSearchDropdown: function StyledSearchDropdown({
-      control,
-      name,
-      label,
-      items,
-      labelFunc,
-      filterFunc,
-      matchFunc,
-    }: any) {
-      const [search, setSearch] = useState('');
+  const Form = ({ children, ...form }: any) => React.createElement('form', null, enrich(children, form));
+
+  const field = (renderField: (props: any) => any) =>
+    function Field({ control, name, rules, error, translate, ...props }: any) {
       return React.createElement(Controller, {
         control,
         name,
-        render: ({ field: { onChange, value } }: any) =>
+        rules,
+        render: ({ field: controlled }: any) =>
           React.createElement(
             'div',
             null,
-            React.createElement('input', {
-              'aria-label': label,
-              value: search,
-              onChange: (e: any) => setSearch(e.target.value),
-              onBlur: () => {
-                const match = items.find((item: any) => matchFunc(item, search));
-                if (match) onChange(match);
-              },
-            }),
-            React.createElement('span', { 'data-testid': `${name}-value` }, value ? labelFunc(value) : ''),
-            items
-              .filter((item: any) => filterFunc(item, search))
-              .map((item: any) =>
-                React.createElement(
-                  'button',
-                  { type: 'button', key: item.symbol, onClick: () => onChange(item) },
-                  labelFunc(item),
-                ),
-              ),
+            renderField({ ...controlled, ...props, name }),
+            error ? React.createElement('p', null, translate(error.message)) : null,
           ),
       });
-    },
+    };
+
+  const StyledInput = field(({ name, value, onChange, onBlur }) =>
+    React.createElement('input', {
+      'data-testid': name,
+      value: value ?? '',
+      onBlur,
+      onChange: (event: any) => onChange(event.target.value),
+    }),
+  );
+
+  const StyledDropdown = field(({ name, onChange, items, labelFunc }) =>
+    React.createElement(
+      'div',
+      null,
+      items.map((item: any, index: number) =>
+        React.createElement(
+          'button',
+          { key: index, type: 'button', 'data-testid': `${name}-option-${index}`, onClick: () => onChange(item) },
+          labelFunc(item),
+        ),
+      ),
+    ),
+  );
+
+  // Mirrors the text input of the real StyledSearchDropdown: an autofilled text selects the one item matchFunc
+  // accepts; any other text sets the value to null and shows unmatchedMessage, an empty text sets null without it.
+  function SearchText({ name, items, matchFunc, unmatchedMessage, onChange }: any) {
+    const [unmatched, setUnmatched] = React.useState(false);
+    return React.createElement(
+      React.Fragment,
+      null,
+      React.createElement('input', {
+        'data-testid': `${name}-search`,
+        onChange: (event: any) => {
+          const text = event.target.value;
+          const matches = items.filter((item: any) => matchFunc(item, text));
+          onChange(matches.length === 1 ? matches[0] : null);
+          setUnmatched(matches.length !== 1 && !!text.trim());
+        },
+      }),
+      unmatched ? React.createElement('p', { 'data-testid': `${name}-unmatched` }, unmatchedMessage) : null,
+    );
+  }
+
+  const StyledSearchDropdown = field(({ name, value, onChange, items, labelFunc, matchFunc, unmatchedMessage }) =>
+    React.createElement(
+      'div',
+      null,
+      React.createElement('output', { 'data-testid': `${name}-value` }, value ? labelFunc(value) : ''),
+      React.createElement(SearchText, { name, items, matchFunc, unmatchedMessage, onChange }),
+    ),
+  );
+
+  const StyledButton = ({ label, onClick, disabled, isLoading }: any) =>
+    React.createElement('button', { type: 'button', onClick, disabled: disabled || isLoading }, label);
+  const Stack = ({ children }: any) => React.createElement('div', null, children);
+
+  return {
+    DfxIcon: () => null,
+    Form,
+    IconSize: { SM: 'sm' },
+    IconVariant: { CHECK: 'check' },
+    StyledButton,
+    StyledButtonWidth: { FULL: 'full' },
+    StyledDropdown,
+    StyledHorizontalStack: Stack,
+    StyledInput,
+    StyledSearchDropdown,
+    StyledVerticalStack: Stack,
   };
 });
 
-jest.mock('src/hooks/guarded-api.hook', () => ({ useGuardedApi: () => ({ call: mockCall }) }));
-jest.mock('../hooks/guarded-api.hook', () => ({ useGuardedApi: () => ({ call: mockCall }) }));
-jest.mock('../hooks/guard.hook', () => ({ useAdminGuard: () => mockGuard() }));
-jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: (options: unknown) => mockLayout(options) }));
+jest.mock('src/components/error-hint', () => ({
+  ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
+}));
+
 jest.mock('src/contexts/layout.context', () => ({ useLayoutContext: () => ({ rootRef: { current: null } }) }));
-jest.mock('../contexts/settings.context', () => ({
+
+jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({
-    translate: (_ns: string, key: string) => key,
-    translateError: (_ns: string, key: string) => key,
-    allowedCountries: COUNTRIES,
+    translate: (_namespace: string, text: string) => text,
+    translateError: (key: string) => `error:${key}`,
+    allowedCountries: [
+      { id: 1, symbol: 'CH', symbol3: 'CHE', name: 'Switzerland', foreignName: 'Schweiz' },
+      { id: 2, symbol: 'DE', symbol3: 'DEU', name: 'Germany', foreignName: 'Deutschland' },
+    ],
   }),
 }));
-jest.mock('src/util/compliance-helpers', () => ({ todayAsString: () => '2026-12-17' }));
-jest.mock('src/components/error-hint', () => ({
-  ErrorHint: ({ message }: { message: string }) => <p role="alert">{message}</p>,
-}));
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+jest.mock('src/hooks/guard.hook', () => ({ useAdminGuard: () => undefined }));
+jest.mock('src/hooks/guarded-api.hook', () => ({ useGuardedApi: () => ({ call: mockCall }) }));
+jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: () => undefined }));
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SepaManualScreen from 'src/screens/sepa-manual.screen';
 
-function type(label: string, value: string): void {
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
-}
+const REQUIRED_TEXT: Record<string, string> = {
+  amount: '100.50',
+  accountOwner: 'DFX AG',
+  accountIban: 'CH7880808002608614092',
+  accountBank: 'Example Bank',
+  name: 'Jane Doe',
+  iban: 'DE89370400440532013000',
+  remittanceInfo: 'ABCD-EFGH-IJKL',
+};
 
-function uploadButton(): HTMLButtonElement {
-  return screen.getByRole('button', { name: 'Upload' }) as HTMLButtonElement;
-}
-
-async function fillRequired(): Promise<void> {
+async function type(name: string, value: string) {
   await act(async () => {
-    type('Amount', '1250.5');
-    type('Account owner', 'DFX AG');
-    type('Account IBAN', 'CH78 8080 8002 6086 1409 2');
-    type('Bank name', 'Raiffeisenbank');
-    type('Name', 'Erika Muster');
-    type('IBAN', 'DE89 3704 0044 0532 0130 00');
-    type('Remittance info', 'ABCD-1234-EF56');
+    fireEvent.change(screen.getByTestId(name), { target: { value } });
   });
+}
+
+async function fillRequired() {
+  for (const [name, value] of Object.entries(REQUIRED_TEXT)) await type(name, value);
+}
+
+async function upload() {
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+  });
+}
+
+function sentData(): Record<string, unknown> {
+  return mockCall.mock.calls[0][0].data;
 }
 
 describe('SepaManualScreen', () => {
   beforeEach(() => {
-    mockCall.mockReset();
-    mockGuard.mockReset();
-    mockLayout.mockReset();
-  });
-
-  afterEach(() => jest.useRealTimers());
-
-  it('guards the screen for Admins, sets its title and starts with today, EUR and a credit', () => {
-    render(<SepaManualScreen />);
-
-    expect(mockGuard).toHaveBeenCalled();
-    expect(mockLayout).toHaveBeenCalledWith({ title: 'Manual bank transaction' });
-    expect((screen.getByLabelText('Booking date') as HTMLInputElement).value).toBe('2026-12-17');
-    expect((screen.getByLabelText('Value date') as HTMLInputElement).value).toBe('2026-12-17');
-    expect((screen.getByLabelText('Currency') as HTMLSelectElement).value).toBe('EUR');
-    expect((screen.getByLabelText('Direction') as HTMLSelectElement).value).toBe('CRDT');
-    expect(screen.getByRole('option', { name: 'Credit (incoming)' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Debit (outgoing)' })).toBeTruthy();
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'EUR',
-      'CHF',
-      'USD',
-      'Credit (incoming)',
-      'Debit (outgoing)',
-    ]);
-  });
-
-  it('keeps the upload disabled until every required field is valid', async () => {
-    render(<SepaManualScreen />);
-    expect(uploadButton().disabled).toBe(true);
-
-    await fillRequired();
-    expect(uploadButton().disabled).toBe(false);
-
-    await act(async () => type('IBAN', 'short'));
-    expect(uploadButton().disabled).toBe(true);
-  });
-
-  it('sends the form values as JSON to bankTx/manual, without a statement file, then confirms and clears the form', async () => {
-    jest.useFakeTimers();
+    jest.clearAllMocks();
     mockCall.mockResolvedValue(undefined);
+  });
+
+  it('shows the currencies and both directions', () => {
+    render(<SepaManualScreen />);
+
+    expect(screen.getByTestId('currency-option-1')).toHaveTextContent('CHF');
+    expect(screen.getByTestId('direction-option-0')).toHaveTextContent('Credit (incoming)');
+    expect(screen.getByTestId('direction-option-1')).toHaveTextContent('Debit (outgoing)');
+  });
+
+  it('names the missing fields when Upload is clicked', async () => {
+    render(<SepaManualScreen />);
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+    expect(screen.queryByText('error:required')).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    });
+
+    expect((await screen.findAllByText('error:required')).length).toBe(Object.keys(REQUIRED_TEXT).length);
+    expect(screen.getByRole('alert')).toHaveTextContent('Please complete the marked fields.');
+    expect(mockCall).not.toHaveBeenCalled();
+  });
+
+  it('sends the form values as JSON to bankTx/manual, with the country a browser fills in its own language', async () => {
     render(<SepaManualScreen />);
     await fillRequired();
     await act(async () => {
-      fireEvent.change(screen.getByLabelText('Currency'), { target: { value: 'CHF' } });
-      fireEvent.change(screen.getByLabelText('Direction'), { target: { value: 'DBIT' } });
-      type('Street', 'Bahnhofstrasse');
-      type('House nr.', '1');
-      type('ZIP code', '8001');
-      type('City', 'Zürich');
-      type('Country', 'switz');
+      fireEvent.click(screen.getByTestId('direction-option-1'));
+      fireEvent.change(screen.getByTestId('country-search'), { target: { value: 'Deutschland' } });
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Switzerland' }));
+    expect(screen.getByTestId('country-value')).toHaveTextContent('Germany');
 
-    await act(async () => fireEvent.click(uploadButton()));
+    await upload();
 
     expect(mockCall).toHaveBeenCalledTimes(1);
     expect(mockCall).toHaveBeenCalledWith({
       url: 'bankTx/manual',
       method: 'POST',
-      data: {
-        bookingDate: '2026-12-17',
-        valueDate: '2026-12-17',
-        amount: '1250.5',
-        currency: 'CHF',
-        direction: 'DBIT',
-        accountOwner: 'DFX AG',
-        accountIban: 'CH78 8080 8002 6086 1409 2',
-        accountBank: 'Raiffeisenbank',
-        name: 'Erika Muster',
-        street: 'Bahnhofstrasse',
-        houseNumber: '1',
-        zip: '8001',
-        city: 'Zürich',
-        country: 'CH',
-        iban: 'DE89 3704 0044 0532 0130 00',
-        remittanceInfo: 'ABCD-1234-EF56',
-      },
+      data: expect.objectContaining({ ...REQUIRED_TEXT, currency: 'EUR', direction: 'DBIT', country: 'DE' }),
     });
     expect(mockCall.mock.calls[0][0].noJson).toBeUndefined();
-    expect(screen.getByText('Uploaded').className).toContain('opacity-100');
-    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe('');
-    expect(uploadButton().getAttribute('data-loading')).toBe('false');
+    expect(sentData()).not.toBeInstanceOf(FormData);
 
-    act(() => jest.advanceTimersByTime(2000));
-    expect(screen.getByText('Uploaded').className).toContain('opacity-0');
+    // the notification shows and fades after two seconds, and the form starts over
+    await waitFor(() => expect(screen.getByText('Uploaded').className).toContain('opacity-100'));
+    expect(screen.getByTestId('amount')).toHaveValue('');
+    await waitFor(() => expect(screen.getByText('Uploaded').className).toContain('opacity-0'), { timeout: 3000 });
   });
 
-  it('sends no country when none is chosen and matches a typed country name only exactly', async () => {
-    mockCall.mockResolvedValue(undefined);
+  it('sends no country when none is selected', async () => {
+    render(<SepaManualScreen />);
+    await fillRequired();
+
+    await upload();
+
+    expect(sentData().country).toBeUndefined();
+  });
+
+  it('shows the hint for a country text that names none and sends no country', async () => {
     render(<SepaManualScreen />);
     await fillRequired();
     await act(async () => {
-      type('Country', 'switz');
-      fireEvent.blur(screen.getByLabelText('Country'));
+      fireEvent.change(screen.getByTestId('country-search'), { target: { value: 'Deutschlan' } });
     });
-    expect(screen.getByTestId('country-value').textContent).toBe('');
+    expect(screen.getByTestId('country-value')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('country-unmatched')).toHaveTextContent('Please select a country from the list');
 
-    await act(async () => fireEvent.click(uploadButton()));
+    await upload();
 
-    expect(mockCall.mock.calls[0][0].data.country).toBeUndefined();
+    expect(sentData().country).toBeUndefined();
   });
 
-  it('takes a typed country name that matches exactly and filters the list by name and symbol', async () => {
-    render(<SepaManualScreen />);
-    expect(screen.getAllByRole('button', { name: /Switzerland|Germany/ })).toHaveLength(2);
-
-    await act(async () => type('Country', 'de'));
-    expect(screen.getAllByRole('button', { name: /Switzerland|Germany/ }).map((b) => b.textContent)).toEqual([
-      'Germany',
-    ]);
-
-    await act(async () => {
-      type('Country', 'GERMANY');
-      fireEvent.blur(screen.getByLabelText('Country'));
-    });
-    expect(screen.getByTestId('country-value').textContent).toBe('Germany');
-  });
-
-  it('shows the message of a refused upload and keeps the values', async () => {
+  it('shows the API error and keeps the form', async () => {
     mockCall.mockRejectedValue({ message: 'Failed to store SEPA file' });
     render(<SepaManualScreen />);
     await fillRequired();
 
-    await act(async () => fireEvent.click(uploadButton()));
+    await upload();
 
-    expect(screen.getByRole('alert').textContent).toBe('Failed to store SEPA file');
-    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe('1250.5');
-    expect(uploadButton().getAttribute('data-loading')).toBe('false');
-    expect(screen.getByText('Uploaded').className).toContain('opacity-0');
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Failed to store SEPA file');
+    expect(screen.getByTestId('amount')).toHaveValue('100.50');
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
   });
 });

@@ -12,10 +12,12 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
+import { SubmitReason } from 'src/components/submit-reason';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import { useCountryField } from 'src/hooks/country-field.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { todayAsString } from 'src/util/compliance-helpers';
 import { useSettingsContext } from '../contexts/settings.context';
@@ -41,7 +43,7 @@ interface ManualBankTxForm {
   houseNumber: string;
   zip: string;
   city: string;
-  country: Country;
+  country?: Country | null; // null: the field was cleared or holds a text that names no country
   iban: string;
   remittanceInfo: string;
 }
@@ -50,6 +52,7 @@ const CURRENCIES = ['EUR', 'CHF', 'USD'];
 
 export default function SepaManualScreen(): JSX.Element {
   const { translate, translateError, allowedCountries } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
   const { call } = useGuardedApi();
   const { rootRef } = useLayoutContext();
 
@@ -63,7 +66,7 @@ export default function SepaManualScreen(): JSX.Element {
     control,
     handleSubmit,
     reset,
-    formState: { isValid, errors },
+    formState: { errors, isSubmitted },
   } = useForm<ManualBankTxForm>({
     mode: 'onChange',
     defaultValues: {
@@ -248,10 +251,7 @@ export default function SepaManualScreen(): JSX.Element {
             autocomplete="country"
             label={translate('screens/kyc', 'Country')}
             placeholder={translate('general/actions', 'Select') + '...'}
-            items={allowedCountries}
-            labelFunc={(item) => item.name}
-            filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-            matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+            {...countryField}
             full
             smallLabel
           />
@@ -284,11 +284,11 @@ export default function SepaManualScreen(): JSX.Element {
           </div>
         )}
 
+        <SubmitReason isSubmitted={isSubmitted} errors={errors} />
         <StyledButton
           label={translate('general/actions', 'Upload')}
           onClick={handleSubmit(onSubmit)}
           width={StyledButtonWidth.FULL}
-          disabled={!isValid}
           isLoading={isUploading}
         />
       </StyledVerticalStack>

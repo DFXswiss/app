@@ -165,6 +165,13 @@ jest.mock('src/components/compliance/staff-identity', () => ({
   staffNameLoadError: (error: string) => `Staff name error: ${error}`,
 }));
 
+// The API's answer for the session (capabilities of GET /v2/user), standing in for the session's role.
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({
+    user: jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockSession.role),
+  }),
+}));
+
 jest.mock('src/hooks/guard.hook', () => ({ useSupportDashboardGuard: () => undefined }));
 
 jest.mock('src/hooks/support-dashboard.hook', () => ({

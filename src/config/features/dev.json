@@ -26,10 +26,8 @@
   "lastPasskeyWarning": true,
   "walletSeedImport": true,
   "optionalMails": true,
-  "complianceOrganizationEdit": true,
   "walletSettingsGroups": true,
   "complianceCustomerBankData": true,
-  "complianceBankTxStaffAssign": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
   "buyPriceEstimate": true,
@@ -40,6 +38,7 @@
   "walletLoginResilience": true,
   "walletLoginMetrics": true,
   "walletNewEntry": true,
+  "agentWalletLogin": true,
   "walletLoginCreate": true,
   "walletExpertMode": true,
   "walletReferral": true

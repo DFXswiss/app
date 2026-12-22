@@ -3,7 +3,8 @@
 // package (`lnurlDirectCheck` of SparkDeviceSession, @dfx.swiss/wallet, README "Scan to pay"). The package decides
 // which URL is asked: its own fixed host list per environment, host and link id from the scanned text, never from a
 // server answer. For a Lightning address or an LNURL-pay of any server (owner decision D2 of 17.12.) the package asks
-// the scanned server for its pay request and callback the same way. This file only sends each GET. It is the named exception of the wallet client rule
+// the scanned server for its pay request, and the callback that pay request names (on that host or, since
+// @dfx.swiss/wallet 2.0.0-beta.5, another public https host), the same way. This file only sends each GET. It is the named exception of the wallet client rule
 // (CONTRIBUTING.md, "Wallet client rule") and the second exception to rule 8 of wallet-api's REVIEW.md: the only wallet
 // file that may use `fetch`, for this request only.
 
