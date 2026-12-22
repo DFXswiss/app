@@ -2745,7 +2745,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   No case of the spec skips. Outside describe 'approval by an admin' the cases run on processes that force the API
   switch `hardwareKeyAdminApproval` off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no
   registration there waits for an approval;
-  every planted key carries an approval as its starting state. Describe 'approval by an admin' covers the switch, on
+  an Active key the harness plants is approved by default (`approvedAt` set, no admin of the run gave it), so it counts
+  in both positions of the switch; a case about the approval plants an Active key without approval, and Pending,
+  Revoked and Rejected keys carry none. Describe 'approval by an admin' covers the switch, on
   `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9438
   (`HARDWARE_KEY_STAFF_WALLETS` in `specs/fixtures/test-data.ts`, one per account of a case). `useApprovalApi`
   (`specs/fixtures/hardware-key-approval.ts`) sends the page's API requests (`http://localhost:3000`, except
@@ -3009,9 +3011,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     file with only this switch turned off, so every other setting of those files is not exercised;
   - the cases outside describe 'approval by an admin' with the API switch `hardwareKeyAdminApproval` as backend
     `src/config/environments/loc.ts` sets it: every API process but `api-approval` turns it off
-    (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), and every planted key carries an approval
-    (`approvedAt`) that no admin of the run gave, so the approval of those keys is a starting state, not a tested
-    outcome; only the approval cases on `api-approval` (the one process without that override) exercise the switch
+    (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), and an Active key the harness plants is
+    approved by default (`approvedAt` set, no admin of the run gave it), so the approval of those keys is a starting
+    state, not a tested outcome (a case about the approval plants an Active key without approval, and Pending, Revoked
+    and Rejected keys carry none); only the approval cases on `api-approval` (the one process without that override) exercise the switch
     without the override, and none exercises it as the `dev`, `stg` or `prd` environment file of the API sets it;
   - which refusal a real API sends for a key that disappears: the case for the general refusal text of the admin page
     deletes the key's `hardware_key_event` and `hardware_key` rows with SQL while the page lists it, and the product

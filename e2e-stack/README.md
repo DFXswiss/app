@@ -169,8 +169,9 @@ them at once, as an environment with the switch off does. `api-approval` is one 
 same database (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`) that clears that override and so runs the switch as the API's
 `loc` file sets it. It has the WebAuthn origin and both test chain roots of `api-webauthn`, so the helper and the
 WebAuthn path register there. The approval cases of `specs/hardware-key.spec.ts` send their page's API requests there
-(`specs/fixtures/hardware-key-approval.ts`). Every key the harness plants is approved as part of its starting state
-(`specs/fixtures/hardware-key-proof.ts`), so a planted key counts in both positions of the switch.
+(`specs/fixtures/hardware-key-approval.ts`). An Active key the harness plants is approved by default (`approvedAt` set,
+no admin of the run gave it; `specs/fixtures/hardware-key-proof.ts`), so it counts in both positions of the switch; a
+case about the approval plants an Active key without approval, and Pending, Revoked and Rejected keys carry none.
 
 ## api-dev-login
 

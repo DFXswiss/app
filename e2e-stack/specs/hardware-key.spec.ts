@@ -59,9 +59,10 @@
  *
  * The API switch hardwareKeyAdminApproval (a key counts only after an admin of another account approved it) is off in
  * every API process above (env/api.env, LOC_HARDWARE_KEY_ADMIN_APPROVAL=off), so the cases above register keys and sign
- * in with them at once; every planted key carries an approval as part of its starting state
- * (fixtures/hardware-key-proof.ts). describe 'approval by an admin' covers the switch: an admin approves the waiting key
- * of another account on the admin page and is refused for a key of the own account; the admin page names a key another
+ * in with them at once. An Active key the harness plants is approved by default (approvedAt set, no admin of the run
+ * gave it; fixtures/hardware-key-proof.ts), so it counts in both positions of the switch; a case about the approval
+ * plants an Active key without approval, and Pending, Revoked and Rejected keys carry none.
+ * describe 'approval by an admin' covers the switch: an admin approves the waiting key of another account on the admin page and is refused for a key of the own account; the admin page names a key another
  * admin approved meanwhile (HardwareKeyStatusConflict), shows its general text for a refusal without its own text, asks
  * to sign out and in again with a YubiKey that counts when the admin's own key no longer counts at the decision
  * (HardwareKeyProofRequired), and
