@@ -450,7 +450,7 @@ describe('ComplianceUserScreen', () => {
         viewKycFiles: false,
         viewKycLogs: false,
         viewIpLogs: false,
-        viewSupportIssues: false,
+        viewSupportIssues: true,
       },
       transactions: undefined,
       users: undefined,

@@ -1,5 +1,6 @@
 import { expect, Page, Route, test } from './visual/fixtures';
 import { captureExpandedPage } from './helpers/full-page-png';
+import { withStaffCapabilities } from './helpers/staff-capabilities';
 
 /**
  * Visual regression for the Kundengelder year extract (/dashboard/financial/kundengelder):
@@ -27,12 +28,14 @@ const SALDO = SOLL_SUM - BANK_FEE;
 const SAMPLE_IBAN = 'CH3500000123456789012';
 const QUIET_IBAN = 'CH2100000000000000002';
 
+const STAFF_ROLE = 'Admin';
+
 function jwt(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: 1,
     user: 1,
-    role: 'Admin',
+    role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: 2000000000,
   })}.synthetic`;
@@ -199,13 +202,19 @@ async function installRoutes(page: Page, extract: unknown = EXTRACT, banks: unkn
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === 'GET' && path === '/v2/user') {
-      return json(route, {
-        id: 1,
-        activeAddress: { address: '0x0000000000000000000000000000000000000001', wallet: 'DFX' },
-        addresses: [],
-        kyc: { level: 50, status: 'Completed' },
-        language: { id: 1, name: 'Deutsch', symbol: 'DE' },
-      });
+      return json(
+        route,
+        withStaffCapabilities(
+          {
+            id: 1,
+            activeAddress: { address: '0x0000000000000000000000000000000000000001', wallet: 'DFX' },
+            addresses: [],
+            kyc: { level: 50, status: 'Completed' },
+            language: { id: 1, name: 'Deutsch', symbol: 'DE' },
+          },
+          STAFF_ROLE,
+        ),
+      );
     }
     return json(route, {});
   });
