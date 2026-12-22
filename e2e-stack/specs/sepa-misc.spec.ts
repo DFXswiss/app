@@ -195,8 +195,8 @@ async function fillSepaManualRequiredFields(
 const COUNTRY_HINT = 'Please select a country from the list';
 
 /**
- * Clicks Upload on a filled /sepa/manual form and returns the bank_tx row of exactly that upload, found by the
- * reference the builder generated into the file the browser sent.
+ * Clicks Upload on a filled /sepa/manual form, expects POST /bankTx/manual to answer 201 and returns the newest
+ * bank_tx row with the remittance the browser sent in its JSON body.
  */
 async function uploadSepaManual(page: Page): Promise<{ remittanceInfo: string | null; country: string | null }> {
   const responsePromise = page.waitForResponse(
@@ -471,9 +471,9 @@ test.describe('SEPA + misc e2e', () => {
     expect(row.ref).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 
-  // The counterparty country goes into the statement the API builds as <Ctry> of the counterparty's postal address, and the API stores it
-  // as text in bank_tx.country (backend sepa-parser.service.ts getRelatedPartyInfo / getAddress: `country:
-  // this.toString(address?.Ctry)`). The country is optional on this form.
+  // The counterparty country goes into the statement the API builds as <Ctry> of the counterparty's postal address,
+  // and the API stores it as text in bank_tx.country (backend sepa-parser.service.ts getRelatedPartyInfo /
+  // getAddress: `country: this.toString(address?.Ctry)`). The country is optional on this form.
   test('/sepa/manual stores a counterparty country autofilled in French as its symbol', async ({ page }) => {
     test.setTimeout(45000);
     const { jwt } = await loginAs('Admin');

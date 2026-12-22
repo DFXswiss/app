@@ -59,6 +59,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletLoginCreate', // passkey login: "Create a new wallet" under Log in on the login card unless this tab was locked for inactivity or by another tab or the wallet was signed out (a lock without a reason keeps it); off means only Log in
   'walletExpertMode', // passkey wallet settings: Expert mode with a Mainnet/Testnet choice (wallet-api settings), one receive flow for every network; off means the wallet as before
   'walletReferral', // passkey wallet: the DFX referral link and invitations on /wallet/referral with its Settings row; off means no row, no route and no request
+  'complianceBankDataReReview', // compliance BankData Review: "Erneut prüfen" sends a rejected bank data row back to ManualReview; off means no list of rejected rows and no request
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

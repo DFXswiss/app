@@ -3,6 +3,8 @@
 // form values as JSON and no statement file.
 
 const mockCall = jest.fn();
+const mockGuard = jest.fn();
+const mockLayout = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   Utils: {
@@ -151,9 +153,10 @@ jest.mock('src/contexts/settings.context', () => ({
   }),
 }));
 
-jest.mock('src/hooks/guard.hook', () => ({ useAdminGuard: () => undefined }));
+jest.mock('src/hooks/guard.hook', () => ({ useAdminGuard: () => mockGuard() }));
 jest.mock('src/hooks/guarded-api.hook', () => ({ useGuardedApi: () => ({ call: mockCall }) }));
-jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: () => undefined }));
+jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: (options: unknown) => mockLayout(options) }));
+jest.mock('src/util/compliance-helpers', () => ({ todayAsString: () => '2026-12-17' }));
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SepaManualScreen from 'src/screens/sepa-manual.screen';
@@ -195,12 +198,54 @@ describe('SepaManualScreen', () => {
     mockCall.mockResolvedValue(undefined);
   });
 
+  it('guards the screen for Admins, sets its title and starts with today', () => {
+    render(<SepaManualScreen />);
+
+    expect(mockGuard).toHaveBeenCalled();
+    expect(mockLayout).toHaveBeenCalledWith({ title: 'Manual bank transaction' });
+    expect(screen.getByTestId('bookingDate')).toHaveValue('2026-12-17');
+    expect(screen.getByTestId('valueDate')).toHaveValue('2026-12-17');
+  });
+
   it('shows the currencies and both directions', () => {
     render(<SepaManualScreen />);
 
     expect(screen.getByTestId('currency-option-1')).toHaveTextContent('CHF');
     expect(screen.getByTestId('direction-option-0')).toHaveTextContent('Credit (incoming)');
     expect(screen.getByTestId('direction-option-1')).toHaveTextContent('Debit (outgoing)');
+  });
+
+  it('sends exactly the form values as JSON, with the defaults EUR and a credit, and no statement file', async () => {
+    render(<SepaManualScreen />);
+    await fillRequired();
+    await type('street', 'Bahnhofstrasse');
+    await type('houseNumber', '1');
+    await type('zip', '8001');
+    await type('city', 'Zürich');
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('country-search'), { target: { value: 'CH' } });
+    });
+
+    await upload();
+
+    expect(mockCall).toHaveBeenCalledTimes(1);
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'bankTx/manual',
+      method: 'POST',
+      data: {
+        ...REQUIRED_TEXT,
+        bookingDate: '2026-12-17',
+        valueDate: '2026-12-17',
+        currency: 'EUR',
+        direction: 'CRDT',
+        street: 'Bahnhofstrasse',
+        houseNumber: '1',
+        zip: '8001',
+        city: 'Zürich',
+        country: 'CH',
+      },
+    });
+    expect(JSON.stringify(sentData())).not.toContain('<Document');
   });
 
   it('names the missing fields when Upload is clicked', async () => {
@@ -276,5 +321,6 @@ describe('SepaManualScreen', () => {
     expect(await screen.findByTestId('error-hint')).toHaveTextContent('Failed to store SEPA file');
     expect(screen.getByTestId('amount')).toHaveValue('100.50');
     expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+    expect(screen.getByText('Uploaded').className).toContain('opacity-0');
   });
 });
