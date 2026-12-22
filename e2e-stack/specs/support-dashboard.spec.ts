@@ -747,7 +747,9 @@ test.describe('Support dashboard (staff)', () => {
     const card = page.locator('div.rounded-lg.p-3', { hasText: subject });
     await expect(card).toBeVisible({ timeout: 15000 });
 
+    // Wait for either outcome before deciding: the text in the list, or the button that loads it.
     const showText = card.getByRole('button', { name: 'Text anzeigen' });
+    await expect(card.getByText(content, { exact: true }).or(showText)).toBeVisible();
     if (await showText.isVisible()) {
       const single = page.waitForResponse(
         (res) => res.request().method() === 'GET' && res.url().endsWith(`/support/note/${created.id}`),
@@ -777,9 +779,12 @@ test.describe('Support dashboard (staff)', () => {
 
     // After the list reloads, the note shows the saved text (loaded again where the list carries none).
     const reloaded = page.locator('div.rounded-lg.p-3', { hasText: subject });
+    // The page may still show the editor or the loading box: wait for the reloaded card with either outcome.
     const showAgain = reloaded.getByRole('button', { name: 'Text anzeigen' });
+    const editedText = reloaded.getByText(edited, { exact: true });
+    await expect(editedText.or(showAgain)).toBeVisible({ timeout: 15000 });
     if (await showAgain.isVisible()) await showAgain.click();
-    await expect(reloaded.getByText(edited, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(editedText).toBeVisible({ timeout: 15000 });
   });
 
   test('/templates creates a support_issue_template via TemplateComposer', async ({ page }) => {

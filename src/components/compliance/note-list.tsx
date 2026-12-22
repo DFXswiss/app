@@ -26,7 +26,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
   const [loadedTexts, setLoadedTexts] = useState<Record<number, string>>({});
   const [loadingIds, setLoadingIds] = useState<ReadonlySet<number>>(new Set());
 
-  // Raised on every Edit and Cancel: the answer of a text load opens the editor only if no later edit started meanwhile
+  // Raised on every Edit, Save and Cancel: the answer of a text load opens the editor only if none of them came meanwhile
   const editAttempt = useRef(0);
   const [isSaving, setIsSaving] = useState(false);
 
