@@ -6,7 +6,9 @@
 # overall, so a person sees each suite's own state there, and no name of the gate (its workflow, jobs and statuses)
 # carries the protocol's code name:
 # - `release gate / <suite>` for each heavy suite (its workflow name: Full-stack E2E, Visual regression, CodeQL
-#   Advanced, PR Review Bot, Handbook Build Check), linked to the run that decides it: `pending` "not started - start by
+#   Advanced, PR Review Bot, Handbook Build Check; the full-stack E2E of the switch set prd as `Full-stack E2E (switch
+#   set prd)`, started with `-f switch_set=prd`, only once full-stack-e2e.yml at the head declares that input), linked
+#   to the run that decides it: `pending` "not started - start by
 #   hand: gh workflow run <file> --ref staging ..." while no counted run exists, `pending` "running (attempt N)" while a
 #   counted run is queued, waiting or in progress, `success` when the newest counted run and every job of it succeeded
 #   (and the full-stack run tested staging with the app at the head), `failure` "failed: <conclusion>; start a new run by
@@ -56,7 +58,13 @@
 #   it proves legitimate): `gh workflow run <file> --ref staging` while staging is at that SHA. Full-stack E2E must have
 #   run on branch staging without an override but app = that SHA: its run name is
 #   `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <sha>`), and its summary job
-#   `Full-stack E2E (branch staging, app <sha>, api ...` (`-f branch=staging`, or also `-f app=<sha>`). The review bot
+#   `Full-stack E2E (branch staging, app <sha>, api ...` (`-f branch=staging`, or also `-f app=<sha>`). Once
+#   full-stack-e2e.yml at that SHA declares the workflow_dispatch input `switch_set` (the set of feature switches a run
+#   tests: test, the default, or prd, those of production), it must have run with both switch sets: once with the set
+#   test under these names, once with `-f switch_set=prd`, whose run name ends in ` switch set prd`; each set is a suite
+#   of its own here, and a run of one set never counts for the other. While the file at that SHA has no such input the
+#   set prd is not required (no status of it; the log and the text of `release gate` say so); an error reading the file
+#   stops the run with the status error and never counts as a missing input. The review bot
 #   must have reviewed this pull request into main: its run name is `PR Review Bot #<number> into main`
 #   (`-f pr_number=<number> -f base_ref=main`). The full run of the light checks (pr.yml started by hand without base,
 #   run name `PR CI full`: every light check, the whole Jest suite, both builds and the long CI tooling tests, which
@@ -207,6 +215,7 @@ jobs:
           item_name() {
             case "$1" in
               full-stack-e2e.yml) echo 'Full-stack E2E' ;;
+              full-stack-e2e.yml:prd) echo 'Full-stack E2E (switch set prd)' ;;
               visual.yml) echo 'Visual regression' ;;
               codeql.yml) echo 'CodeQL Advanced' ;;
               pr-review-bot.yml) echo 'PR Review Bot' ;;
@@ -332,12 +341,52 @@ jobs:
           #    Where a suite takes inputs, its run name (display_title) must show the inputs stage 3 needs: the
           #    full-stack E2E on branch staging without an override but app = this head, the review bot for this pull
           #    request into main.
-          for file in $heavy; do
-            name="$(item_name "$file")"
+          #    Once full-stack-e2e.yml at this head declares the workflow_dispatch input switch_set (the set of feature
+          #    switches a run tests: test, the default, or prd), the full-stack E2E counts twice, once per switch set:
+          #    the set test under the run name as it was, the set prd (item `Full-stack E2E (switch set prd)`) under the
+          #    same name followed by ` switch set prd`. A run of one set never counts for the other. While the file at
+          #    this head has no such input, no run of the set prd can exist, so that item is not required: it gets no
+          #    status, and the log and the overall text say so. An error reading the file stops the run (status error);
+          #    it never counts as a missing input.
+          stack="$(gh api "repos/${REPO}/contents/.github/workflows/full-stack-e2e.yml?ref=${head}")"
+          stack_yml="$(jq -r 'if .type == "file" and .encoding == "base64" and (.content | type) == "string" then .content else error("full-stack-e2e.yml is no base64 file") end' <<< "$stack" | base64 -d)"
+          # The key switch_set directly under on.workflow_dispatch.inputs, by indentation; a line that is no plain key
+          # (a blank line, a comment, a list item, text) is skipped. awk exits 0 only when the key is there.
+          prd_required=false
+          if awk '
+            {
+              indent = match($0, /[^ ]/) - 1
+              key = substr($0, indent + 1)
+              if (key !~ /^[A-Za-z_][A-Za-z0-9_-]*:([ \t]|$)/) next
+              sub(/:.*/, "", key)
+              while (depth > 0 && indent <= ind[depth]) depth--
+              depth++
+              ind[depth] = indent
+              name[depth] = key
+              if (depth == 4 && name[1] == "on" && name[2] == "workflow_dispatch" && name[3] == "inputs" && key == "switch_set") found = 1
+            }
+            END { exit !found }' <<< "$stack_yml"; then
+            prd_required=true
+          fi
+          suites="$heavy"
+          prd_note=''
+          if [ "$prd_required" = true ]; then
+            suites="${suites} full-stack-e2e.yml:prd"
+          else
+            prd_note='; prd set not required yet: no switch_set input'
+            echo "::notice::Full-stack E2E (switch set prd): not required yet, full-stack-e2e.yml at ${head} has no switch_set input."
+          fi
+          for suite in $suites; do
+            file="${suite%%:*}"
+            name="$(item_name "$suite")"
             start="gh workflow run ${file} --ref staging"
+            suffix=''
+            if [ "$suite" = 'full-stack-e2e.yml:prd' ]; then
+              suffix=' switch set prd'
+            fi
             case "$file" in
               full-stack-e2e.yml)
-                titles="$(jq -cn --arg head "$head" '["Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)", "Full-stack E2E (branch staging, app \($head), wallet-api -, front-api -, backend -)"]')"
+                titles="$(jq -cn --arg head "$head" --arg suffix "$suffix" '["Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)\($suffix)", "Full-stack E2E (branch staging, app \($head), wallet-api -, front-api -, backend -)\($suffix)"]')"
                 start="${start} -f branch=staging"
                 ;;
               pr-review-bot.yml)
@@ -350,6 +399,7 @@ jobs:
                 ;;
               *) titles='null' ;;
             esac
+            [ -z "$suffix" ] || start="${start} -f switch_set=prd"
             # Every run by hand at this head, whatever its state: a failed, cancelled, queued or running run (also a
             # re-run of an older one) must stay visible, so no older success can hide it.
             runs="$(gh api --paginate "repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&per_page=100" | jq -s '[.[].workflow_runs[]]')"
@@ -363,42 +413,42 @@ jobs:
             if [ -n "$open" ]; then
               IFS=$'\t' read -r id attempt <<< "$open"
               if ! [[ "$id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]]; then
-                echo "::error::${file}: a run at ${head} has no numeric id or attempt."
+                echo "::error::${suite}: a run at ${head} has no numeric id or attempt."
                 exit 1
               fi
-              echo "::notice::${file}: run ${id} at ${head} has not completed; the suite is pending until every run at the head has ended."
+              echo "::notice::${suite}: run ${id} at ${head} has not completed; the suite is pending until every run at the head has ended."
               item "$head" "$name" pending "running (attempt ${attempt})" "${runs_url}/${id}"
               continue
             fi
             if [ -z "$newest" ]; then
-              echo "::notice::${file}: no run by hand on ${head} with the run name stage 3 needs."
+              echo "::notice::${suite}: no run by hand on ${head} with the run name stage 3 needs."
               item "$head" "$name" pending "not started - start by hand: ${start}" "$RUN_URL"
               continue
             fi
             IFS=$'\t' read -r id conclusion <<< "$newest"
             if ! [[ "$id" =~ ^[0-9]+$ ]]; then
-              echo "::error::${file}: a run at ${head} has no numeric id."
+              echo "::error::${suite}: a run at ${head} has no numeric id."
               exit 1
             fi
             # GitHub's conclusion words only (failure, cancelled, timed_out, skipped, ...); anything else is named unknown.
             [[ "$conclusion" =~ ^[a-z_]{1,30}$ ]] || conclusion='unknown'
             if [ "$conclusion" != 'success' ]; then
-              echo "::notice::${file}: the newest run ${id} at ${head} ended ${conclusion}; an older run does not count."
+              echo "::notice::${suite}: the newest run ${id} at ${head} ended ${conclusion}; an older run does not count."
               item "$head" "$name" failure "failed: ${conclusion}; start a new run by hand" "${runs_url}/${id}"
               continue
             fi
             jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100")"
             # A skipped job counts as passed on GitHub; here it is no evidence.
             if ! jq -e '(.jobs | length) > 0 and all(.jobs[]; .conclusion == "success")' <<< "$jobs" > /dev/null; then
-              echo "::notice::${file}: run ${id} has a job that did not succeed (a skipped job is no evidence)."
+              echo "::notice::${suite}: run ${id} has a job that did not succeed (a skipped job is no evidence)."
               item "$head" "$name" failure 'failed: a job did not succeed; start a new run by hand' "${runs_url}/${id}"
             # The full-stack run tested branch staging with the app at this head, not only its harness: its summary
             # job names the branch and every resolved commit.
             elif [ "$file" = 'full-stack-e2e.yml' ] && ! jq -e --arg prefix "Full-stack E2E (branch staging, app ${head}, api " 'any(.jobs[]; .name | startswith($prefix))' <<< "$jobs" > /dev/null; then
-              echo "::notice::${file}: run ${id} did not test branch staging with the app at ${head}."
+              echo "::notice::${suite}: run ${id} did not test branch staging with the app at ${head}."
               item "$head" "$name" failure 'failed: did not test branch staging with the app at this head; start a new run by hand' "${runs_url}/${id}"
             else
-              echo "${file}: a successful run by hand on ${head}"
+              echo "${suite}: a successful run by hand on ${head}"
               item "$head" "$name" success 'passed on this head' "${runs_url}/${id}"
             fi
           done
@@ -483,13 +533,13 @@ jobs:
           # 3. The overall status: success only when every item is success, failure when any item failed, else pending.
           if [ -n "$failed" ]; then
             overall=failure
-            post "$head" "$context" failure "failed: ${failed}" "$RUN_URL"
+            post "$head" "$context" failure "failed: ${failed}${prd_note}" "$RUN_URL"
           elif [ -n "$waiting" ]; then
             overall=pending
-            post "$head" "$context" pending "waiting for: ${waiting}" "$RUN_URL"
+            post "$head" "$context" pending "waiting for: ${waiting}${prd_note}" "$RUN_URL"
           else
             overall=success
-            post "$head" "$context" success 'Every heavy suite, the release review and the Cloudflare security review passed on this head' "$RUN_URL"
+            post "$head" "$context" success "Every heavy suite, the release review and the Cloudflare security review passed on this head${prd_note}" "$RUN_URL"
           fi
           judging=''
           echo "#${NUMBER} ${head}: the release gate is ${overall}${failed:+ (failed: ${failed})}${waiting:+ (waiting for: ${waiting})}."

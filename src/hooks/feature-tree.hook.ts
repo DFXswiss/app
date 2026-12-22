@@ -63,6 +63,7 @@ export interface Next {
 }
 
 export interface Wallet {
+  agentLogin?: boolean;
   type: WalletType;
   blockchain?: Blockchain;
 }

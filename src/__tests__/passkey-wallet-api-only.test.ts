@@ -183,6 +183,9 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
+  // The QR value of the wallet's Lightning address on Receive (Lnurl.addressToPaymentLink): pure bech32 encoding of
+  // `https://<domain>/.well-known/lnurlp/<name>` into the app's own `/pl?lightning=` link; no request, no storage.
+  'util/lnurl': new Set(['Lnurl']),
   // The build-time feature switches of src/config/features/ and the name of the file the build chose (for the runtime
   // switch-off of passkey-opening.ts, read only in a development build or a build of test.json); it reads no wallet data
   // and calls no service.

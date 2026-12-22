@@ -666,6 +666,19 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
+- **The full-stack multi-account and blocked-bank refusal cases write their starting state.**
+  `e2e-stack/specs/account.spec.ts` (`/settings add bank account with a multi-account IBAN …`),
+  `e2e-stack/specs/transactions.spec.ts` (`refund to a multi-account IBAN …` and
+  `refund to an IBAN of a blocked bank …`) and `e2e-stack/specs/compliance-cases.spec.ts`
+  (`/compliance/bank-tx/:id/return shows the blocked-bank hint …` and
+  `/compliance/user/:id chargeback dialog shows the blocked-bank hint …`) list a fresh IBAN (`syntheticSwissIban()`)
+  as `MultiAccountIban`, or a BIC of their own as `BannedBic`, through the admin endpoint
+  `POST /v1/specialExternalAccount` (`e2e-stack/specs/fixtures/special-accounts.ts`). The refund cases also SQL-write
+  the payer IBAN of the seeded pending buy (`UPDATE bank_tx SET iban`), and the blocked-bank cases
+  (`blockedBankIban()`) SQL-insert a `bank_account` row for their IBAN with that BIC and `result = 'passed'`, because
+  the stack resolves no BIC for a synthetic IBAN. A green run does **not** prove how compliance lists an account, nor
+  that the external IBAN service returns that BIC for a real IBAN; these cases need a backend with
+  DFXswiss/backend#7039, which adds the `code` of the refusal.
 - **Full-stack assign specs SQL-write `bank_data.approved`.** Since DFXswiss/backend#6293 a sender IBAN proves
   ownership of an unassigned bank credit only through approved bank data. `e2e-stack/specs/transactions.spec.ts`
   (`assign route opens list with unassigned row and assigns to single buy target` and
@@ -1589,7 +1602,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   A green run does not prove Bitcoin mainnet or testnet4, real fee estimates (regtest has none, wallet-api
   answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
   Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
-  every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
+  STG and PRD, so a green run of these cases proves none of them. The DFX sign-in of the passkey address (buy and sell
   from the wallet) is not exercised by these cases yet. The case with a failing price source
   deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
   does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
@@ -1722,8 +1735,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   environment has `portfolioHistory` and `assetList` on as well since DFXswiss/wallet-api#141; what the loc desk shows
   of the portfolio for a received payment is the receive case of `passkey-wallet.spec.ts`. Its first case checks that
   both switches are on in `dev`. A green run therefore proves the desk of the DEV build, not of the loc app, and it
-  proves wallet-api with the switches of its `dev` environment (every feature switch on, Spark, EVM, LNURL and ENS
-  off), not with the `loc` set. Its outage case (wallet-link-dev cut, front-api's 503) proves the read-only offline
+  proves wallet-api with the switches of its `dev` environment (every feature switch on except `fiatBalances`; Spark and
+  the Lightning address on; EVM, LNURL and ENS off), not with the `loc` set. Its outage case (wallet-link-dev cut, front-api's 503) proves the read-only offline
   view of the switch `walletOfflineView` with the last synced state and Try again; its refusal case uses up the
   account's budget of portfolio requests so that wallet-api answers 429 `PortfolioRateLimited`, and proves that the
   desk then says "Chart not available" and "Assets not available" and draws the values again after a reload a
@@ -1734,7 +1747,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   against fixtures, so a green run proves nothing of it against the real wallet-api. It does not show the
   syncing state of a new account (it lasts until the next run of the `portfolio` job, so a screen check would race
   the job), a stale answer (it needs the job or the chain tip to stop for two minutes), or Ethereum and Spark assets
-  (their families are off in wallet-api's `dev` environment); a green run proves none of them, and its values come
+  (the EVM family is off in wallet-api's `dev` environment, and no case funds a Spark wallet); a green run proves none of them, and its values come
   from the price mock.
   The EUR and CHF balances of a linked DFX account (assets `fiat:EUR` and `fiat:CHF` of the source `fiat`,
   wallet-api#119) have no real case either: one needs wallet-api's switches `fiatBalances` and `dfxHistory` on (they
@@ -2252,7 +2265,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   keeps serving the same bytes.
 - **`src/__tests__/navigation.test.tsx`: replaced menu modules and a rewritten address.**
   The file replaces `@dfx.swiss/react`, `@dfx.swiss/react-components`, `isWebComponent`,
-  `SUPPORT_DASHBOARD_ROLES`, `useAppHandlingContext`, `useSettingsContext` (the key is the
+  `useAppHandlingContext`, `useSettingsContext` (the key is the
   label), `useNavigation` and `NavigationLink` with stubs, and fakes `getBoundingClientRect`.
   The feature-flag hook is the real one; the tests set `?feature=` with
   `window.history.replaceState` because the menu reads `window.location.search`, not the
@@ -3019,8 +3032,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - the staff sign-in (`proofFor`): a Compliance account without a key registers its first YubiKey through the helper
     (test-chain attestation, `Active`, `PivSshSignature`) and proves the role token; the page keeps the minted token,
     which carries `hardwareKey` with that key's id, and the compliance dashboard opens;
-  - the admin page (`proofFor: ['Admin']`): an Admin with an active helper key is proven by the gate by itself, one
-    `hardware_key_login` row, and the key administration lists the key;
+  - the admin page (`proofFor: ['Admin', 'SuperAdmin']`): an Admin with an active helper key is proven by the gate by
+    itself, one `hardware_key_login` row, and the key administration lists the key;
   - a client-side navigation from the open sitemap (gate without `proofFor`, unproven Admin role token) by its link
     "Hardware keys": the gate of `/admin/hardware-keys` proves through the helper before the key list shows. The
     verification is the first answer, every key-list request after it answers 200 with the proven token, the list

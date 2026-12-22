@@ -16,6 +16,9 @@
 
 import type { Locator, Page } from '@playwright/test';
 import {
+  apiGet,
+  apiPut,
+  blockedBankIban,
   decryptPii,
   expect,
   loginAs,
@@ -23,6 +26,7 @@ import {
   openScreen,
   queryOne,
   queryRows,
+  required,
   test,
   waitForMatchingRow,
   waitForRow,
@@ -41,7 +45,15 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+
+/**
+ * Whether the API grants the session the buy assignment of an unassigned credit (PUT bankTx/:id/assign), read from the
+ * capability canAssignBankTxToBuy of its GET /v2/user answer, as the app reads it.
+ */
+async function grantsBuyAssignment(jwt: string): Promise<boolean> {
+  const user = await apiGet<{ capabilities?: { canAssignBankTxToBuy?: unknown } }>('/user', { jwt, version: 'v2' });
+  return user.capabilities?.canAssignBankTxToBuy === true;
+}
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -404,8 +416,9 @@ test.describe('Compliance area (cases)', () => {
   // /compliance/bank-tx/unassigned — pending credit visible with role-based assignment action
   // -------------------------------------------------------------------------
 
-  // The assignment of Compliance follows complianceBankTxStaffAssign as the test switch set holds it (the API's loc
-  // configuration has bankTxStaffAssignment on): with it on Compliance assigns like Admin, with it off only Admin does.
+  // The assignment of Compliance follows the capability canAssignBankTxToBuy the API grants the session in
+  // GET /v2/user: granted, Compliance assigns a credit to a buy route like Admin; refused, the list offers Compliance
+  // no assignment.
   test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin and Compliance', async ({
     page,
   }) => {
@@ -429,22 +442,17 @@ test.describe('Compliance area (cases)', () => {
 
     const { jwt: complianceJwt, userId: complianceUserId } = await loginAs('Compliance');
     await ensureStaffReady(complianceUserId);
+    const granted = await grantsBuyAssignment(complianceJwt);
     await openScreen(page, '/compliance/bank-tx/unassigned', complianceJwt);
 
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
-    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(
-      testSwitch('complianceBankTxStaffAssign') ? 1 : 0,
-    );
+    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(granted ? 1 : 0);
   });
 
   test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
     page,
   }) => {
-    test.skip(
-      !testSwitch('complianceBankTxStaffAssign'),
-      'complianceBankTxStaffAssign is off in test.json: Compliance has no assignment',
-    );
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
     // the API stamps the clerk from the verified name of the staff account (StaffActorService)
@@ -470,10 +478,25 @@ test.describe('Compliance area (cases)', () => {
       [iban, btx.bankTxId],
     );
 
+    const granted = await grantsBuyAssignment(jwt);
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
 
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
+
+    if (!granted) {
+      // Refused: the list offers Compliance no assignment, and the route of the buy assignment does not exist.
+      await expect(row.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+      let status = 0;
+      await apiPut(
+        `/bankTx/${btx.bankTxId}/assign`,
+        { buyId },
+        { jwt, expectOk: false, onStatus: (code) => (status = code) },
+      );
+      expect(status, 'PUT bankTx/:id/assign without the capability').toBe(404);
+      return;
+    }
+
     await expect(row.getByText('Sender IBAN', { exact: true })).toBeVisible();
     await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
 
@@ -553,8 +576,8 @@ test.describe('Compliance area (cases)', () => {
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
-    // Whether Compliance assigns at all is decided elsewhere (the app switch complianceBankTxStaffAssign, or the API's
-    // capability once the app reads it) and tested by the cases above; this case needs the assignment.
+    // Whether Compliance assigns at all is decided by the API (the capability canAssignBankTxToBuy of GET /v2/user) and
+    // tested by the cases above; this case needs the assignment.
     const assign = row.getByRole('button', { name: 'Assign', exact: true });
     test.skip((await assign.count()) === 0, 'Compliance has no assignment in this build');
     await assign.click();
@@ -800,6 +823,118 @@ test.describe('Compliance area (cases)', () => {
     if (recall) trackRow('recall', recall.id);
 
     expect(pageErrors, `uncaught pageerror on bank-tx return: ${pageErrors.join('; ')}`).toEqual([]);
+  });
+
+  // -------------------------------------------------------------------------
+  // Staff refund to a blocked bank: the API refuses with the code BIC_NOT_ALLOWED (DFXswiss/backend#7039), and both
+  // staff refund screens show the blocked-bank hint for that code
+  // -------------------------------------------------------------------------
+
+  const BLOCKED_BANK_HINT = 'This bank is not supported by DFX. Please use an account at a different bank.';
+
+  // A pending bank buy whose payer IBAN belongs to a blocked bank. createTransaction writes the shared TEST_IBAN as the
+  // payer, so the payer IBAN is replaced by SQL: listing a BIC for TEST_IBAN would block every other case.
+  async function pendingBuyFromBlockedBank(tag: string) {
+    const iban = await blockedBankIban();
+    const customer = await createUser({ tag, kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      state: 'pending_buy',
+      tag,
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 86,
+      inputAsset: 'CHF',
+    });
+    await queryRows(`UPDATE bank_tx SET iban = $1 WHERE id = $2`, [iban, required(tx.bankTxId, 'bankTxId')]);
+    return { customer, tx, iban };
+  }
+
+  // Submits the staff refund and proves the coded refusal, the hint and that nothing was released.
+  async function expectBlockedBankRefusal(page: Page, confirm: Locator, buyCryptoId: number | undefined) {
+    const refusal = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        /^\/v1\/support\/transaction\/\d+\/refund$/.test(new URL(response.url()).pathname),
+    );
+    await expect(confirm).toBeEnabled({ timeout: 10000 });
+    await confirm.click();
+
+    const response = await refusal;
+    expect(response.status()).toBe(400);
+    expect(await response.json()).toEqual(expect.objectContaining({ code: 'BIC_NOT_ALLOWED' }));
+
+    await expect(page.getByText(BLOCKED_BANK_HINT, { exact: true })).toBeVisible({ timeout: 15000 });
+    const row = await queryOne<{
+      chargebackAmount: string | number | null;
+      chargebackIban: string | null;
+      chargebackAllowedDate: string | Date | null;
+    }>(`SELECT "chargebackAmount", "chargebackIban", "chargebackAllowedDate" FROM buy_crypto WHERE id = $1`, [
+      required(buyCryptoId, 'buyCryptoId'),
+    ]);
+    expect(row).toEqual({ chargebackAmount: null, chargebackIban: null, chargebackAllowedDate: null });
+  }
+
+  test('/compliance/bank-tx/:id/return shows the blocked-bank hint for a refund to a blocked bank', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const { tx, iban } = await pendingBuyFromBlockedBank('cmp-btx-return-bic');
+
+    await openScreen(page, `/compliance/bank-tx/${tx.transactionId}/return`, jwt);
+    await expect(page.getByText('Chargeback IBAN', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    // the same fields as the successful return above, by placeholder
+    await page.getByPlaceholder('CH...').fill(iban);
+    await page.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await page.getByPlaceholder('Street', { exact: true }).fill('Bahnhofstrasse');
+    await page.getByPlaceholder('xx', { exact: true }).fill('1');
+    await page.getByPlaceholder('12345').fill('8001');
+    await page.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const countryInput = page.locator('input[name="country"]');
+    await countryInput.click();
+    await countryInput.fill('Switzerland');
+    await page.getByText('Switzerland', { exact: true }).first().click();
+
+    await expectBlockedBankRefusal(
+      page,
+      page.getByRole('button', { name: 'Confirm refund', exact: true }),
+      tx.buyCryptoId,
+    );
+    await expect(page.getByText('Return initiated successfully', { exact: true })).toHaveCount(0);
+  });
+
+  test('/compliance/user/:id chargeback dialog shows the blocked-bank hint for a refund to a blocked bank', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const { customer, tx, iban } = await pendingBuyFromBlockedBank('cmp-chargeback-bic');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    // the transactions tab opens first; the uid opens the detail with its actions
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Chargeback', exact: true }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Transaction refund' });
+    await expect(dialog.getByPlaceholder('CH...')).toBeVisible({ timeout: 20000 });
+    await dialog.getByPlaceholder('CH...').fill(iban);
+    await dialog.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await dialog.getByPlaceholder('Musterstrasse 1').fill('Bahnhofstrasse 1');
+    await dialog.getByPlaceholder('10115').fill('8001');
+    await dialog.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const countryInput = dialog.getByPlaceholder('Select...');
+    await countryInput.click();
+    await countryInput.fill('Switzerland');
+    await dialog.getByText('Switzerland', { exact: true }).first().click();
+
+    await expectBlockedBankRefusal(
+      page,
+      dialog.getByRole('button', { name: 'Confirm refund', exact: true }),
+      tx.buyCryptoId,
+    );
+    await expect(dialog).toBeVisible();
   });
 
   // -------------------------------------------------------------------------

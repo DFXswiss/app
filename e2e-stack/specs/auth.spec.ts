@@ -876,6 +876,70 @@ test.describe('Auth area e2e', () => {
     expect(normPath(new URL(page.url()).pathname)).toBe('/account');
   });
 
+  test('an AI agent creates a key file and signs back in from a clean browser context', async ({ page, browser }) => {
+    test.setTimeout(90000);
+    const tile = '[data-dfx-tile="login-with-agent"]';
+    // The harness's page host frontend.e2e.test is no test host, so the feature tree offers the agent tile there only
+    // with ?feature=Agent (src/config/feature-tree.ts); without it the login card has no agent tile. A frontend on a
+    // test host (E2E_FRONTEND_URL on localhost) shows the tile anyway, so the absence is checked only on another host.
+    await page.goto('/login?lang=en');
+    await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible({ timeout: 15000 });
+    if (!['localhost', '127.0.0.1'].includes(new URL(page.url()).hostname)) {
+      await expect(page.locator(tile)).toHaveCount(0);
+    }
+    await page.goto('/login?lang=en&feature=Agent');
+    if (!testSwitch('agentWalletLogin')) {
+      await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
+      await expect(page.locator(tile)).toHaveCount(0);
+      return;
+    }
+    await page.locator(tile).click();
+    await page.getByRole('button', { name: 'Create an agent wallet' }).click();
+    const password = ethers.utils.hexlify(ethers.utils.randomBytes(24));
+    await page.getByLabel('New password', { exact: false }).fill(password);
+    await page.getByLabel('Repeat the key file password').fill(password);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Create wallet and save file' }).click();
+    const saved = await download;
+    const keyFile = await saved.path();
+    const address = saved.suggestedFilename().slice('dfx-agent-'.length, -'.json'.length);
+    expect(ethers.utils.isAddress(address)).toBe(true);
+    const sql = 'SELECT id, "userDataId" FROM "user" WHERE LOWER(address) = LOWER($1)';
+    expect(await queryRows(sql, [address])).toHaveLength(0);
+
+    async function signIn(tab: Page) {
+      await tab.getByLabel('Encrypted key file').setInputFiles(keyFile);
+      await tab.getByLabel('Key file password', { exact: true }).fill(password);
+      const response = tab.waitForResponse(
+        (res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/v1/auth',
+      );
+      await tab.locator('[data-dfx-agent="login"] button[type="submit"]').click();
+      const result = await response;
+      expect(result.ok()).toBe(true);
+      const body = result.request().postDataJSON();
+      expect(body.address.toLowerCase()).toBe(address.toLowerCase());
+      expect(JSON.stringify(body).includes(password)).toBe(false);
+      expect(Object.keys(body).some((key) => /private|password|cipher|keystore/i.test(key))).toBe(false);
+      await expect.poll(() => normPath(new URL(tab.url()).pathname), { timeout: 20000 }).toBe('/account');
+    }
+
+    await signIn(page);
+    const account = await waitForRow<{ id: number; userDataId: number }>(sql, [address], 20000);
+    trackRow('user_data', account.userDataId);
+    const fresh = await browser.newContext();
+    try {
+      const returning = await fresh.newPage();
+      await isolateFromExternalHosts(returning);
+      await returning.goto(new URL('/login?lang=en&feature=Agent', page.url()).href);
+      await returning.locator(tile).click();
+      await signIn(returning);
+      expect(await queryRows(sql, [address])).toEqual([account]);
+    } finally {
+      await fresh.close();
+      await saved.delete();
+    }
+  });
+
   test('command-line wallet login trims a signature pasted with surrounding whitespace', async ({ page }) => {
     test.setTimeout(90000);
 
@@ -2884,7 +2948,7 @@ test.describe('Auth area e2e', () => {
   async function openPreview(page: Page, code: string, slaveId: number) {
     await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
 
-    await expect(page.getByRole('heading', { name: 'Add wallet address', exact: true })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Account merge request', exact: true })).toBeVisible({
       timeout: 30000,
     });
     await expect(page.getByText(/will be added to the account .+:$/)).toBeVisible();
@@ -2960,7 +3024,7 @@ test.describe('Auth area e2e', () => {
 
     await page.getByRole('button', { name: 'Reject wallet address', exact: true }).click();
 
-    await expect(page.getByText('Wallet address rejected', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Request rejected', { exact: true })).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('Nothing was merged. The accounts stay separate.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
 
@@ -2979,6 +3043,116 @@ test.describe('Auth area e2e', () => {
     await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
     await expect(page.getByText('Request rejected', { exact: true })).toBeVisible({ timeout: 30000 });
     await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toHaveCount(0);
+  });
+
+  /** The merge log rows of an account that carry the possible-abuse signal of a rejected request. */
+  async function abuseSignals(userDataId: number): Promise<number> {
+    const row = await queryOne<{ c: string }>(
+      `SELECT COUNT(*) AS c FROM kyc_log
+       WHERE "userDataId" = $1 AND type = 'MergeLog' AND comment LIKE 'Possible abuse:%'`,
+      [userDataId],
+    );
+    return Number(row?.c ?? 0);
+  }
+
+  test('/account-merge?otp=…&action=reject only opens the prompt, rejects on the explicit click, one signal (UI + Postgres)', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    // the mail is read on a phone
+    await page.setViewportSize({ width: 375, height: 812 });
+    const { userA, userB, code } = await requestMerge(page, 'merge-reject-link');
+    const rejectLink = `/account-merge?otp=${encodeURIComponent(code)}&action=reject`;
+
+    // A mail scanner, a prefetch and repeated opens: the page only reads the request.
+    for (let i = 0; i < 2; i++) {
+      await page.goto(rejectLink);
+      await expect(page.getByRole('button', { name: 'Reject request', exact: true })).toBeEnabled({ timeout: 30000 });
+    }
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Account merge request', exact: true })).toBeVisible({
+      timeout: 30000,
+    });
+    await expect(
+      page.getByText('If you did not make this request, reject it. Never confirm it.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review request', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+
+    // both buttons fit the phone width
+    for (const name of ['Reject request', 'Review request']) {
+      const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+      expect(box && box.x >= 0 && box.x + box.width <= 375).toBe(true);
+    }
+
+    const untouched = await queryOne<{ isCompleted: boolean; rejectedAt: Date | null }>(
+      `SELECT "isCompleted" AS "isCompleted", "rejectedAt" AS "rejectedAt" FROM account_merge WHERE code = $1`,
+      [code],
+    );
+    expect(untouched).toEqual({ isCompleted: false, rejectedAt: null });
+    expect(await abuseSignals(userA.userDataId)).toBe(0);
+    expect(await abuseSignals(userB.userDataId)).toBe(0);
+
+    // the explicit final action, by keyboard
+    await page.getByRole('button', { name: 'Reject request', exact: true }).focus();
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByText('Request rejected', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Nothing was merged. The accounts stay separate.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reject request', exact: true })).toHaveCount(0);
+
+    const rejected = await waitForRow<{ isCompleted: boolean }>(
+      `SELECT "isCompleted" AS "isCompleted" FROM account_merge WHERE code = $1 AND "rejectedAt" IS NOT NULL`,
+      [code],
+      20000,
+    );
+    expect(rejected.isCompleted).toBe(false);
+
+    // B set A's mail, so B initiated the request: one signal on B, none on A, and no code or link in the log
+    expect(await abuseSignals(userB.userDataId)).toBe(1);
+    expect(await abuseSignals(userA.userDataId)).toBe(0);
+    const logged = await queryRows<{ result: string; comment: string | null }>(
+      `SELECT result, comment FROM kyc_log WHERE "userDataId" IN ($1, $2) AND type = 'MergeLog' AND result LIKE '%rejected%'`,
+      [userA.userDataId, userB.userDataId],
+    );
+    expect(logged).toHaveLength(2);
+    for (const { result, comment } of logged) {
+      expect(`${result} ${comment ?? ''}`).not.toContain(code);
+      expect(`${result} ${comment ?? ''}`).not.toMatch(/@|account-merge/);
+    }
+
+    // Opening either link again shows the rejected request: no confirmation, no second signal.
+    await page.goto(rejectLink);
+    await expect(page.getByText('Request rejected', { exact: true })).toBeVisible({ timeout: 30000 });
+    await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
+    await expect(page.getByText('Request rejected', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+    expect(await abuseSignals(userB.userDataId)).toBe(1);
+    const slave = await queryOne<{ status: string }>(`SELECT status FROM user_data WHERE id = $1`, [userB.userDataId]);
+    expect(slave?.status).not.toBe('Merged');
+  });
+
+  test('/account-merge?otp=…&action=reject leads to the review and confirms there only on the click (UI + Postgres)', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const { userB, code } = await requestMerge(page, 'merge-reject-review');
+    await page.goto(`/account-merge?otp=${encodeURIComponent(code)}&action=reject`);
+    await page.getByRole('button', { name: 'Review request', exact: true }).click({ timeout: 30000 });
+
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toBeEnabled({ timeout: 30000 });
+    const untouched = await queryOne<{ isCompleted: boolean; rejectedAt: Date | null }>(
+      `SELECT "isCompleted" AS "isCompleted", "rejectedAt" AS "rejectedAt" FROM account_merge WHERE code = $1`,
+      [code],
+    );
+    expect(untouched).toEqual({ isCompleted: false, rejectedAt: null });
+
+    await page.getByRole('button', { name: 'Add wallet address', exact: true }).click();
+    await expect(page.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30000 });
+    await waitForRow(`SELECT status FROM user_data WHERE id = $1 AND status = 'Merged'`, [userB.userDataId], 20000);
+    expect(await abuseSignals(userB.userDataId)).toBe(0);
   });
 
   test('/account-merge?otp=… shows an expired request as final and merges nothing (UI + Postgres)', async ({

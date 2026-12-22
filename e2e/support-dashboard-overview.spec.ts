@@ -10,8 +10,8 @@ import { createTestCredentials } from './test-wallet';
  * list moved to /support/dashboard/all) and its statistics tab.
  *
  * Like the compliance specs, this authenticates with the ADMIN_SEED from the API
- * .env file and opens the page with a real session token (?session=). ADMIN is one
- * of SUPPORT_DASHBOARD_ROLES, so the support-clerk guard passes. Tickets and
+ * .env file and opens the page with a real session token (?session=). The API grants
+ * an ADMIN session canOpenSupportDashboard, so the support dashboard guard passes. Tickets and
  * statistics come from the local API/seed data — no preview/sample-data scaffolding.
  * Run `npm run setup` in the API directory first to create the admin user.
  *
@@ -19,7 +19,7 @@ import { createTestCredentials } from './test-wallet';
  * run in CI.
  */
 
-const API_URL = process.env.REACT_APP_API_URL! + '/v1';
+const API_URL = `${process.env.REACT_APP_API_URL}/v1`;
 
 /**
  * Read ADMIN_SEED from the API .env file

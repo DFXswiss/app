@@ -21,7 +21,6 @@ import { OrderPaymentData, OrderPaymentInfo } from 'src/dto/order.dto';
 import { deepEqual } from 'src/util/utils';
 import { useAppParams } from './app-params.hook';
 import { useBlockchain } from './blockchain.hook';
-import { useNavigation } from './navigation.hook';
 import { useTxHelper } from './tx-helper.hook';
 
 export enum OrderType {
@@ -96,7 +95,6 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   const { user } = useUserContext();
   const { session } = useAuthContext();
   const { getBalances } = useTxHelper();
-  const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
   const { toString: blockchainToString } = useBlockchain();
   const { isEmbedded, isDfxHosted } = useAppHandlingContext();
@@ -124,10 +122,9 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   // ---- Fetch crypto balances (across source and target assets) ----
 
   useEffect(() => {
-    let cryptoAssets = isBuy ? targetAssets ?? [] : isSell ? sourceAssets ?? [] : [];
-    cryptoAssets ??= isSwap ? (sourceAssets ?? []).concat(targetAssets ?? []) : [];
+    const cryptoAssets = isBuy ? targetAssets ?? [] : isSell ? sourceAssets ?? [] : [];
 
-    if (cryptoAssets && selectedAddress?.address) {
+    if (selectedAddress?.address) {
       getBalances(cryptoAssets as Asset[], selectedAddress.address, selectedAddress.chain).then((balances) =>
         setCryptoBalances(balances ?? []),
       );
@@ -242,12 +239,10 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
             !editedSource && setValue('sourceAmount', undefined);
             editedSource && setValue('targetAmount', undefined);
             lastFetchedDataRef.current = null;
-            if (error.statusCode === 400 && error.message === 'Ident data incomplete') {
-              navigate('/profile');
-            } else {
-              setPaymentInfo(undefined);
-              setPaymentInfoError(error.message ?? 'Unknown error');
-            }
+            // The custody order of the order interfaces sends no ident-data rejection (its withdrawal creates the sale
+            // through the same payment info path as PUT /v1/sell/paymentInfos), so every rejection shows its message.
+            setPaymentInfo(undefined);
+            setPaymentInfoError(error.message ?? 'Unknown error');
           }
         })
         .finally(() => isRunning && setIsFetchingPaymentInfo(false));
