@@ -18,6 +18,16 @@ export interface UnassignedBankTx {
   // Account of the suggested route, or the account holding the sender IBAN when no route is unambiguous.
   buyCandidateUserDataId?: number;
   buyCandidateReason?: BuyCandidateReason;
+  // The active buy routes of buyCandidateUserDataId (empty without a suggested account). The API sends the field only
+  // while its route picker is on (DFXswiss/backend switch bankTxRoutePicker); without it the form keeps the manual id.
+  buyCandidateRoutes?: BuyCandidateRoute[];
+}
+
+export interface BuyCandidateRoute {
+  id: number;
+  assetName?: string;
+  blockchain?: string;
+  bankUsage: string;
 }
 
 // Why the API suggests a buy route or an account (DFXswiss/backend, BuyCandidateReason): the reference carries the

@@ -7,8 +7,9 @@
  * - on: the challenge is asked once for the account's own identity, every address upsert answers 200, and wallet-api
  *   holds the Spark address next to the Bitcoin one;
  * - off: no challenge is asked and no Spark address is sent or stored.
- * It runs on the DEV pair (wallet-api-dev, where the spark family is on) and the STG pair (wallet-api-stg), with a PRF
- * passkey and with a password account (the password pair is DEV), the two paths that sync the addresses.
+ * It runs on the DEV pair (wallet-api-dev, where the spark family is on) and the STG pair (wallet-api-stg) with a PRF
+ * passkey, where the Bitcoin address is a mainnet one (no hosted Regtest), and with a password account on the isolated
+ * loc build of DEV's profile (the password pair, fixtures/password-wallet.ts), the two paths that sync the addresses.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts.
  *
@@ -144,7 +145,10 @@ test.describe('Passkey wallet: the Spark address is stored with the proof of its
       await openWalletAt(page, `https://${appHost}`);
       await registerWallet(page, `E2E spark proof ${env}`);
 
-      await expectAddressSync(sync, env, env === 'dev' ? await accountOfDevice(device, env) : undefined);
+      const accountId = env === 'dev' ? await accountOfDevice(device, env) : undefined;
+      await expectAddressSync(sync, env, accountId);
+      // The STG and DEV builds are Bitcoin mainnet, as deployed (no hosted Regtest): their Bitcoin address is a mainnet one.
+      if (accountId) expect((await registeredAddresses(accountId, 'dev')).bitcoin).toMatch(/^bc1q[02-9ac-hj-np-z]+$/);
     });
   }
 

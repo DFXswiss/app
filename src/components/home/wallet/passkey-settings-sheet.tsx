@@ -5,6 +5,15 @@ import { useNavigation } from '../../../hooks/navigation.hook';
 import type { BusinessHistoryClient } from './passkey-business';
 import { PasskeyCoinTrackingExport } from './passkey-business-history';
 import { passkeySupportUrl } from './passkey-help-links';
+import {
+  MODE_LABELS,
+  MODE_LOADING,
+  MODE_READ_FAILED,
+  MODE_UNAVAILABLE,
+  NETWORK_MODES,
+  type ModeState,
+  type NetworkMode,
+} from './passkey-network-mode';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
 
@@ -29,6 +38,9 @@ interface PasskeySettingsSheetProps {
   onSignOut: () => void;
   // DFX Ultra; without it (switch `ultra` off) the entry is not shown.
   onUltra?: () => void;
+  // The referral link and invitations (/wallet/referral); without it (switch `walletReferral` off) the entry is not
+  // shown.
+  onReferral?: () => void;
   // The CoinTracking exports in the Export group, only while the home page shows the merged history (switch
   // walletBusinessHistory).
   exportClient?: BusinessHistoryClient;
@@ -39,6 +51,18 @@ interface PasskeySettingsSheetProps {
   // An account of an e-mail address and a password (wallet-api feature emailPasswordLogin): it has no passkey, so the sheet names its
   // factor and offers no passkey status, no "Use another passkey" and no Block passkey; Change password and Sign out stay.
   emailAccount?: boolean;
+  // Switch walletExpertMode: Expert mode and, while it is on, the choice of Mainnet or Testnet (passkey-network-mode.ts).
+  // Without it (switch off) the Display group has neither.
+  expert?: ExpertSettings;
+}
+
+export interface ExpertSettings {
+  // The mode of the open session, undefined before its read started.
+  state: ModeState | undefined;
+  onExpertMode: (on: boolean) => void;
+  onNetworkMode: (mode: NetworkMode) => void;
+  // Reads the mode again after a failed read.
+  onRetry: () => void;
 }
 
 const icons = {
@@ -56,6 +80,7 @@ const icons = {
   ultra: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
   hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
   support: 'M12 3a9 9 0 110 18 9 9 0 010-18zM9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.5M12 17h.01',
+  referral: 'M9 11a4 4 0 100-8 4 4 0 000 8zM3 21v-1a6 6 0 0112 0v1M16 3.13a4 4 0 010 7.75M21 21v-1a6 6 0 00-4-5.65',
 };
 
 function Icon({ path, danger = false }: { path: string; danger?: boolean }): JSX.Element {
@@ -159,6 +184,115 @@ function SettingsGroup({ id, title, toggle, className, children }: SettingsGroup
   );
 }
 
+// Expert mode in the Display group, with the same choice buttons as the currency and the language: Off and On, and while
+// it is on, Mainnet and Testnet. A choice shows as made only once wallet-api stored it; until then, while the mode is
+// read and where it cannot be stored, the buttons wait and a line says why. There is no Expert mode of this tab alone.
+function ExpertModeChoice({
+  expert,
+  busy,
+  t,
+  choices,
+  choice,
+}: {
+  expert: ExpertSettings;
+  busy: boolean;
+  t: (key: string) => string;
+  choices: string;
+  choice: (selected: boolean) => string;
+}): JSX.Element {
+  const { state } = expert;
+  const ready = state?.status === 'ready' ? state : undefined;
+  const on = ready?.settings.expertMode === true;
+  const disabled = busy || ready === undefined || ready.saving !== undefined;
+  // Where Expert mode cannot be stored it is off: Off shows as the choice, disabled, with the reason as its description.
+  const unavailable = state?.status === 'unavailable';
+  const pressed = (value: boolean) => (ready !== undefined ? on === value : unavailable && !value);
+  const line = 'px-4 pb-3 text-sm leading-[1.43]';
+  return (
+    <div data-testid="passkey-settings-expert">
+      <p id="passkey-settings-expert-mode" className="px-4 pb-2 pt-1 text-base font-medium">
+        {t('Expert mode')}
+      </p>
+      <div
+        role="group"
+        aria-labelledby="passkey-settings-expert-mode"
+        aria-describedby={unavailable ? 'passkey-settings-expert-unavailable' : undefined}
+        className={choices}
+      >
+        {[false, true].map((value) => (
+          <button
+            key={String(value)}
+            aria-pressed={pressed(value)}
+            disabled={disabled}
+            className={`${choice(pressed(value))} disabled:opacity-60`}
+            onClick={() => {
+              if (on !== value) expert.onExpertMode(value);
+            }}
+          >
+            {t(value ? 'On' : 'Off')}
+          </button>
+        ))}
+      </div>
+      {(state === undefined || state.status === 'loading') && (
+        <p role="status" className={`${line} text-dfxBlue-400`}>
+          {t(MODE_LOADING)}
+        </p>
+      )}
+      {unavailable && (
+        <p
+          id="passkey-settings-expert-unavailable"
+          data-testid="passkey-settings-expert-unavailable"
+          className={`${line} text-dfxBlue-400`}
+        >
+          {t(MODE_UNAVAILABLE)}
+        </p>
+      )}
+      {state?.status === 'failed' && (
+        <div className="flex items-center justify-between gap-3 px-4 pb-3">
+          <p role="alert" className="text-sm leading-[1.43] text-dfxRedBlue-400">
+            {t(MODE_READ_FAILED)}
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            className="min-h-11 shrink-0 rounded-[12px] border-0 bg-white px-3 text-sm font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+            onClick={expert.onRetry}
+          >
+            {t('Try again')}
+          </button>
+        </div>
+      )}
+      {ready?.error && (
+        <p role="alert" className={`${line} text-dfxRedBlue-400`}>
+          {t(ready.error)}
+        </p>
+      )}
+      {ready?.settings.expertMode && (
+        <>
+          <p id="passkey-settings-network-mode" className="px-4 pb-2 pt-1 text-base font-medium">
+            {t('Network')}
+          </p>
+          <div role="group" aria-labelledby="passkey-settings-network-mode" className={choices}>
+            {NETWORK_MODES.map((mode) => (
+              <button
+                key={mode}
+                aria-pressed={ready.settings.networkMode === mode}
+                disabled={disabled}
+                className={`${choice(ready.settings.networkMode === mode)} disabled:opacity-60`}
+                onClick={() => {
+                  if (ready.settings.networkMode !== mode) expert.onNetworkMode(mode);
+                }}
+              >
+                {t(MODE_LABELS[mode])}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): JSX.Element {
   const { translate, availableLanguages, language, changeLanguage } = useSettingsContext();
   const { navigate } = useNavigation();
@@ -207,7 +341,9 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   }, [alertText]);
   return (
     <PasskeySheet title={t('Settings')} onClose={props.onClose} busy={props.busy}>
-      <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4">
+      <div
+        className={`${props.onReferral ? 'mb-3' : 'mb-5'} flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4`}
+      >
         <Icon path={icons.key} />
         <div>
           <b className="block text-base font-semibold">
@@ -218,6 +354,20 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
         </div>
       </div>
+      {/* Switch walletReferral: the DFX referral link and invitations, a box of its own right below the tile, without a
+          group heading, for every kind of account. Without it there is no entry, as there is no route. */}
+      {props.onReferral && (
+        <div className={`${card} mb-5`}>
+          <button className={row} disabled={props.busy} onClick={props.onReferral}>
+            <Icon path={icons.referral} />
+            <span className={text}>
+              {t('Recommendations')}
+              <small className={sub}>{t('Referral link and invitations')}</small>
+            </span>
+            <Chevron />
+          </button>
+        </div>
+      )}
       {alertText && (
         <p ref={alertRef} role="alert" className="my-3 scroll-mt-[84px] break-words text-dfxRedBlue-400">
           {t(alertText)}
@@ -256,6 +406,9 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
             </button>
           ))}
         </div>
+        {props.expert && (
+          <ExpertModeChoice expert={props.expert} busy={props.busy} t={t} choices={choices} choice={choice} />
+        )}
       </div>
       {props.onWallets && (
         <>

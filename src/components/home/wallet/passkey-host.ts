@@ -39,6 +39,18 @@ export function passkeySeedMismatch(error: unknown): boolean {
   return error instanceof Error && error.message === PASSKEY_SEED_MISMATCH;
 }
 
+// wallet-api's config names a Spark network this device refuses (an unknown value, or regtest where the environment
+// does not allow it). The wallet package then fails the sign-in closed instead of going on without Lightning, and the
+// app shows that as a state of its own: nothing was derived, read or registered.
+export const PASSKEY_NETWORK_REFUSED =
+  'The wallet service runs on a network this app does not accept. The wallet was not opened.';
+const NETWORK_REFUSED_CODES = ['invalid-network', 'network-not-allowed'];
+
+export function passkeyNetworkRefused(error: unknown): boolean {
+  const code = errorRecord(error)?.code;
+  return typeof code === 'string' && NETWORK_REFUSED_CODES.includes(code);
+}
+
 // The page host is not the relying party of its environment (a host the installed wallet package does not name):
 // the browser would refuse the ceremony, so none starts.
 export const PASSKEY_WRONG_HOST = 'The wallet is not available on this host.';

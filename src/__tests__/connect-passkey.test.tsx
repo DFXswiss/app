@@ -52,7 +52,10 @@ let mockRealBusinessDetail = false;
 const mockUseWalletApi = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
   ...jest.requireActual('@dfx.swiss/react'),
-  useWalletApi: (token?: string) => mockUseWalletApi(token),
+  useWalletApi: (token?: string) => ({
+    getConfig: async () => ({ families: { evm: false }, networks: { BitcoinRegtest: true, Waystone: true } }),
+    ...mockUseWalletApi(token),
+  }),
 }));
 jest.mock('../components/home/wallet/passkey-business-detail', () => ({
   __esModule: true,
@@ -99,8 +102,11 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     seedState: (...args: unknown[]) => mockSeedState(...args),
     createPasswordWallet: (...args: unknown[]) => mockCreatePasswordWallet(...args),
     unlockWithPassword: (...args: unknown[]) => mockUnlockWithPassword(...args),
+    walletSettings: (...args: unknown[]) => mockWalletSettings(...args),
   }),
 }));
+// The account's settings (switch walletExpertMode): only the cases of the transaction page in Expert mode read them.
+const mockWalletSettings = jest.fn();
 
 // The guards of the wallet (idle lock, session end, one tab): passkey-guard.test.ts covers them; here the screen
 // installs them once, claims the tab before a ceremony and shows what the claim answers. The install runs when
@@ -244,6 +250,7 @@ import { FeatureFlags } from '../config/feature-flags';
 import {
   passkeyDismissed,
   passkeyMessage,
+  passkeyNetworkRefused,
   passkeyOsTooOld,
   passkeyPlatformView,
   passkeyPrfUnsupported,
@@ -254,6 +261,7 @@ import {
 } from '../components/home/wallet/passkey-host';
 import { getWalletLockReason, lockOfflineView, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { resetModeState } from '../components/home/wallet/passkey-network-mode';
 
 const preparingStatus = (): HTMLElement | undefined =>
   screen.queryAllByRole('status').find((el) => el.textContent === 'Preparing your login…');
@@ -271,6 +279,7 @@ const UNREACHABLE =
   'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.';
 const RATE_LIMITED = 'Too many attempts in a short time. Please wait a few minutes and try again.';
 const FALLBACK = 'Something went wrong. Your bitcoin is safe. Please try again.';
+const NETWORK_REFUSED = 'The wallet service runs on a network this app does not accept. The wallet was not opened.';
 const DID_NOT_UNLOCK = 'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
 const NAME_REJECTED = 'This wallet name cannot be used. Please choose another name.';
 
@@ -343,6 +352,16 @@ async function createWalletBack(): Promise<void> {
 }
 
 const DEFAULT_NAME = /^DFX Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+
+// Expert mode (switch walletExpertMode) is off in every case of this file but the block of the transaction page in Expert
+// mode; passkey-desk.test.tsx and passkey-network-receive.test.tsx cover it.
+const expertModeConfigured = FeatureFlags.walletExpertMode;
+beforeEach(() => {
+  FeatureFlags.walletExpertMode = false;
+});
+afterAll(() => {
+  FeatureFlags.walletExpertMode = expertModeConfigured;
+});
 
 describe('ConnectPasskey', () => {
   beforeEach(() => {
@@ -556,6 +575,40 @@ describe('ConnectPasskey', () => {
     });
   });
 
+  describe('the transaction page in Expert mode', () => {
+    beforeEach(() => {
+      FeatureFlags.walletExpertMode = true;
+      resetModeState();
+      mockWalletSettings.mockReset();
+      mockParams = { txid: 'abc' };
+      mockPathname = '/wallet/tx/abc';
+      mockState = { payment: true };
+      setOpenPasskey(session());
+    });
+
+    afterEach(() => {
+      mockPathname = '/login';
+      mockState = null;
+      mockNavigate.mockReset();
+    });
+
+    it('shows a transaction of Mainnet once the account is on Mainnet', async () => {
+      mockWalletSettings.mockResolvedValue({ currency: 'CHF', expertMode: false, networkMode: 'mainnet' });
+      renderPasskey();
+      await act(async () => undefined);
+      expect(mockWalletSettings).toHaveBeenCalledWith(expect.objectContaining({ token: 'wallet-token' }));
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
+    });
+
+    it('leaves for the wallet home on Testnet and shows nothing of the transaction', async () => {
+      mockWalletSettings.mockResolvedValue({ currency: 'CHF', expertMode: true, networkMode: 'testnet' });
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true });
+    });
+  });
+
   describe('the hand-off of a payment from the home screen', () => {
     beforeEach(() => {
       mockParams = { txid: 'abc' };
@@ -575,7 +628,7 @@ describe('ConnectPasskey', () => {
     it('opens the transaction page of an open wallet and takes the hand-off out of the history', async () => {
       setOpenPasskey(session());
       renderPasskey();
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
       expect(mockState).toBeNull();
     });
@@ -585,7 +638,7 @@ describe('ConnectPasskey', () => {
       await renderReady();
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
       await click('Log in');
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     });
 
     // The home screen has no Cancel payment of its own any more: the old hand-off `{ cancel: true }` is no hand-off.
@@ -593,7 +646,7 @@ describe('ConnectPasskey', () => {
       mockState = { cancel: true };
       setOpenPasskey(session());
       renderPasskey();
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(mockState).toEqual({ cancel: true });
     });
@@ -863,7 +916,7 @@ describe('ConnectPasskey', () => {
     expect(screen.getByRole('button', { name: 'Log in' }).querySelector('svg')).not.toBeNull();
     expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     await click('Log in');
-    expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'tx-back' }));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet');
@@ -3204,6 +3257,35 @@ describe('passkey ceremony helpers', () => {
     expect(getOpenPasskey()).toBe(opened);
   });
 
+  it.each([['invalid-network'], ['network-not-allowed']])(
+    'shows a sign-in the package failed closed with %s as a state of its own and opens nothing',
+    async (code) => {
+      setOpenPasskey(undefined);
+      mockLogin.mockReset();
+      mockLogin.mockRejectedValueOnce(Object.assign(new Error(`The Spark network is refused: ${code}`), { code }));
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByRole('alert')).toHaveTextContent(NETWORK_REFUSED);
+      expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
+      expect(getOpenPasskey()).toBeUndefined();
+      // Try again asks wallet-api again; a config that names an accepted network then opens the wallet.
+      const opened = session();
+      mockLogin.mockResolvedValueOnce(opened);
+      await click('Try again');
+      expect(getOpenPasskey()).toBe(opened);
+    },
+  );
+
+  it('reads a refused network only from the code of the package', () => {
+    expect(passkeyNetworkRefused({ code: 'invalid-network' })).toBe(true);
+    expect(passkeyNetworkRefused(Object.assign(new Error('x'), { code: 'network-not-allowed' }))).toBe(true);
+    expect(passkeyNetworkRefused(new Error('invalid-network'))).toBe(false);
+    expect(passkeyNetworkRefused({ code: 'seed-mismatch' })).toBe(false);
+    expect(passkeyNetworkRefused({ code: 7 })).toBe(false);
+    expect(passkeyNetworkRefused(undefined)).toBe(false);
+    expect(passkeyNetworkRefused('network-not-allowed')).toBe(false);
+  });
+
   it("treats wallet-api's PasskeyCredentialNotFound as an unknown credential", () => {
     const body = { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' };
     expect(passkeyUnknownCredential(body)).toBe(true);
@@ -3421,7 +3503,7 @@ describe('ConnectPasskey after a reload', () => {
     mockParams = { txid: 'abc' };
     mockRestore.mockResolvedValue(session());
     await renderReady();
-    expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     expect(mockLogin).not.toHaveBeenCalled();
   });
 

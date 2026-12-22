@@ -6,8 +6,8 @@
  * number its digits make, and none reaches wallet-api. Spaces around a number are no part of it. Before the fix of this
  * case the field dropped every character but digits, so 1.5 became the rate 15 and was prepared.
  *
- * The case runs on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), the wallet-api of the harness with `customFeeRate` on, with a PRF passkey
+ * The case runs on the isolated loc build of the app (compose.yml frontend-locdev) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
+ * (compose.yml, "The isolated loc build on DEV's wallet-api profile"), the wallet-api of the harness with `customFeeRate` on, with a PRF passkey
  * of the Chromium virtual authenticator. The field needs no key and no login state, so a password account gets the same
  * field. The bounds are read from the review: wallet-api derives them from its fallback rates while the regtest node
  * has no fee estimates, and from the node's estimates once enough payments were mined.
@@ -43,8 +43,8 @@ import {
 // A step that cannot happen fails within a minute instead of at the end of the case.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60_000 });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `customFeeRate` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `customFeeRate` on. */
+const ENV = 'locdev';
 
 test.describe('Passkey wallet: what the Custom fee field takes', () => {
   test.beforeEach(async () => {
@@ -92,7 +92,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
         )
       ).map((row) => row.fee_rate);
 
-    const amount = await openSendAmount(page, await receiverAddress());
+    const amount = await openSendAmount(page, await receiverAddress(), ENV);
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');

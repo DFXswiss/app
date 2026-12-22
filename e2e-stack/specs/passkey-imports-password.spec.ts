@@ -5,9 +5,9 @@
  * `prf: false`), so the app opens the wallet as a password account and the password key (a `passphrase` slot) takes
  * the role the passkey's PRF slot key has for an account with PRF.
  *
- * The case runs on the DEV build of the app (API and public URL of scripts/build.sh dev, test.json; it depends on the
- * switches `passwordWallet` and `walletSeedImport`) on http://localhost:3003 against wallet-api in DEV behind
- * front-api-dev (compose.yml, "The hosted relying parties"), as passkey-wallets.spec.ts does, because it needs wallet-api's switch `passwordWallet`,
+ * The case runs on the isolated loc build of the app (compose.yml frontend-locdev, test.json; it depends on the
+ * switches `passwordWallet` and `walletSeedImport`) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind
+ * front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-wallets.spec.ts does, because it needs wallet-api's switch `passwordWallet`,
  * which its environment files set (src/config/environments/ of wallet-api). The first case checks that it is on there.
  *
  * Owns no route: the imports live in a sheet of the /wallet desk (Settings › Imported wallets), whose routes
@@ -39,12 +39,12 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-/** The wallet-api of the DEV build: the one environment of the harness with `passwordWallet` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `passwordWallet` on. */
+const ENV = 'locdev';
 const PASSWORD = 'correct horse battery';
 const NEW_PASSWORD = 'staple battery horse 2';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** Settings › Imported wallets; returns the sheet, whatever it shows first. */
