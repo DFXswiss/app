@@ -325,7 +325,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'SparkDeviceSession',
       'sparkNetworkOf',
       // Scan to pay of a third-party Lightning address or LNURL-pay (owner decision D2, reversed flow): the package
-      // chooses each URL from the scanned text and checks the answers; its only requests are the GETs of the `get`
+      // takes the pay request URL from the scanned text and the callback URL from that answer only when it passes the
+      // package's host rule, and checks the answers; its only requests are the GETs of the `get`
       // this file passes (passkey-lnurl-direct.ts, the named exception), never one of its own.
       'fetchSparkLnurlPayRequest',
       'fetchSparkLnurlInvoice',
