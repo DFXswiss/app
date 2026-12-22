@@ -1614,14 +1614,15 @@ test.describe('Staff hardware-key login', () => {
     // the first page of each role after the proof from the home page (STAFF_HOME in src/screens/hardware-key.screen.tsx;
     // SuperAdmin and the RealUnit role have none there and land on the RealUnit dashboard, which the e2e API grants both
     // in their capabilities of GET /v2/user; the landing of a role the API does not grant it is listed as unproven in
-    // docs/test-architecture.md, because the e2e API keeps its deploy-time switch realUnitStaffRoleAccess on)
+    // docs/test-architecture.md, because the e2e API keeps its deploy-time switch realUnitStaffRoleAccess on; Marketing
+    // has none either and no staff screen the API opens to it, so it lands on the root)
     const ROLES: { role: string; helper: HardwareKeyStaffWallet; webAuthn: HardwareKeyStaffWallet; home: string }[] = [
       { role: 'Admin', helper: 20, webAuthn: 26, home: '/sitemap' },
       { role: 'SuperAdmin', helper: 21, webAuthn: 27, home: '/realunit' },
       { role: 'Compliance', helper: 22, webAuthn: 28, home: '/compliance' },
       { role: 'Support', helper: 23, webAuthn: 29, home: '/support/dashboard' },
       { role: 'RealUnit', helper: 24, webAuthn: 30, home: '/realunit' },
-      { role: 'Marketing', helper: 25, webAuthn: 31, home: '/support/dashboard' },
+      { role: 'Marketing', helper: 25, webAuthn: 31, home: '/' },
     ];
 
     function visitedPaths(page: Page): string[] {

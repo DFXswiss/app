@@ -1,7 +1,8 @@
-import { CheckStatus, useAuthContext } from '@dfx.swiss/react';
+import { CheckStatus } from '@dfx.swiss/react';
 import { StyledButton, StyledButtonWidth } from '@dfx.swiss/react-components';
 import { useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import {
   AmlAction,
@@ -12,7 +13,7 @@ import {
   useCompliance,
 } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
-import { canManuallySetAmlPass } from 'src/util/aml-pass.util';
+import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 import { effectiveCallQueue } from 'src/util/call-queue.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from '../staff-identity';
 
@@ -33,9 +34,9 @@ interface Props {
 export function CallQueueOutcomeForm({ context, availableOutcomes, onSaved, title }: Props): JSX.Element {
   const { translate } = useSettingsContext();
   const { saveCallOutcome } = useCompliance();
-  const { session } = useAuthContext();
+  const { user: staffUser } = useSessionUser();
   const { name: signature, isLoading: isLoadingSignature, error: signatureError } = useStaffVerifiedName();
-  const allowPass = canManuallySetAmlPass(session?.role);
+  const allowPass = staffSessionCapabilities(staffUser).canManuallySetAmlPass;
 
   const [comment, setComment] = useState<string>('');
   const [outcome, setOutcome] = useState<CallOutcome | ''>('');

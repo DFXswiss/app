@@ -1,4 +1,5 @@
 import { test, expect, Page, Route } from './visual/fixtures';
+import { staffCapabilitiesForRole } from './helpers/staff-capabilities';
 import { RealunitStaffRole, realunitStaffCapabilities } from './visual/realunit-staff';
 
 /**
@@ -137,7 +138,7 @@ async function installQuotesRoutesWithStaffMocks(page: Page, role: RealunitStaff
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'English', symbol: 'EN' },
-        capabilities: realunitStaffCapabilities(role),
+        capabilities: { ...staffCapabilitiesForRole(role), ...realunitStaffCapabilities(role) },
       });
     }
 

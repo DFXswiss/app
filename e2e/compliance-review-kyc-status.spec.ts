@@ -1,24 +1,38 @@
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+import { withAccountPermissions, withStaffCapabilities } from './helpers/staff-capabilities';
 
+const STAFF_ROLE = 'Admin';
 const USER_DATA_ID = 322190;
 
+const READ_PERMISSIONS = {
+  viewKycFiles: true,
+  viewKycLogs: true,
+  viewIpLogs: true,
+  viewSupportIssues: true,
+  canRequestLimit: true,
+  canPerformTransactionActions: true,
+  viewRecommendation: true,
+};
+
+const customerUserData = {
+  id: USER_DATA_ID,
+  created: '2026-07-31T08:00:00.000Z',
+  status: 'Active',
+  riskStatus: 'Normal',
+  kycStatus: 'Completed',
+  kycLevel: 50,
+  accountType: 'Personal',
+  firstname: 'Test',
+  surname: 'Customer',
+  verifiedName: 'Test Customer',
+  mail: 'test.customer@example.com',
+  language: { name: 'German', symbol: 'DE' },
+  nationality: { name: 'Switzerland', symbol: 'CH' },
+};
+
 const complianceFixture = {
-  userData: {
-    id: USER_DATA_ID,
-    created: '2026-07-31T08:00:00.000Z',
-    status: 'Active',
-    riskStatus: 'Normal',
-    kycStatus: 'Completed',
-    kycLevel: 50,
-    accountType: 'Personal',
-    firstname: 'Test',
-    surname: 'Customer',
-    verifiedName: 'Test Customer',
-    mail: 'test.customer@example.com',
-    language: { name: 'German', symbol: 'DE' },
-    nationality: { name: 'Switzerland', symbol: 'CH' },
-  },
+  userData: customerUserData,
   kycFiles: [],
   kycSteps: [],
   kycLogs: [],
@@ -66,15 +80,7 @@ const complianceFixture = {
   refRewards: [],
   notifications: [],
   notes: [],
-  permissions: {
-    viewKycFiles: true,
-    viewKycLogs: true,
-    viewIpLogs: true,
-    viewSupportIssues: true,
-    canRequestLimit: true,
-    canPerformTransactionActions: true,
-    viewRecommendation: true,
-  },
+  permissions: withAccountPermissions(READ_PERMISSIONS, STAFF_ROLE, customerUserData),
 };
 
 function jwt(): string {
@@ -82,7 +88,7 @@ function jwt(): string {
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: 1,
     user: 1,
-    role: 'Admin',
+    role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
@@ -231,13 +237,19 @@ async function installSyntheticApi(
     const path = new URL(request.url()).pathname;
 
     if (request.method() === 'GET' && path === '/v2/user') {
-      await fulfillJson(route, {
-        id: 1,
-        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
-        addresses: [],
-        kyc: { level: 50, status: 'Completed' },
-        language: { id: 1, name: 'German', symbol: 'DE' },
-      });
+      await fulfillJson(
+        route,
+        withStaffCapabilities(
+          {
+            id: 1,
+            activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+            addresses: [],
+            kyc: { level: 50, status: 'Completed' },
+            language: { id: 1, name: 'German', symbol: 'DE' },
+          },
+          STAFF_ROLE,
+        ),
+      );
       return;
     }
 
@@ -607,9 +619,11 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     // A level-0 account without an account type whose Statutes step waits in ManualReview.
     const { accountType: _accountType, ...userDataWithoutAccountType } = complianceFixture.userData;
+    const statutesUserData = { ...userDataWithoutAccountType, kycLevel: 0, kycStatus: 'NA' };
     const statutesFixture: ComplianceFixture = {
       ...structuredClone(complianceFixture),
-      userData: { ...userDataWithoutAccountType, kycLevel: 0, kycStatus: 'NA' },
+      userData: statutesUserData,
+      permissions: withAccountPermissions(READ_PERMISSIONS, STAFF_ROLE, statutesUserData),
       transactions: [],
       kycSteps: [
         {
