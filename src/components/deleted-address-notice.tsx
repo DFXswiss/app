@@ -13,6 +13,7 @@ import { CloseType, useAppHandlingContext } from 'src/contexts/app-handling.cont
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { carriesLogin, isDeletedSessionAddress, shouldHoldForUser } from 'src/util/deleted-address';
 import { loginTarget } from 'src/util/login-redirect';
+import { freshRedirectPath } from 'src/util/login-return';
 import { relativeUrl } from 'src/util/utils';
 
 interface DeletedAddressGateProps extends PropsWithChildren {
@@ -68,7 +69,8 @@ function DeletedAddressNotice({ router }: { router: Router }): JSX.Element {
           if (service === Service.CONNECT) {
             closeServices({ type: CloseType.CANCEL, isComplete: true }, true);
           } else {
-            const target = loginTarget(redirectPath, pathname) ?? '/account';
+            // A page of LOGIN_RETURN_PATHS only while its target is fresh (at most 30 minutes).
+            const target = loginTarget(freshRedirectPath(redirectPath), pathname) ?? '/account';
             router.navigate(relativeUrl({ path: target, params: new URLSearchParams(router.state.location.search) }));
           }
         }

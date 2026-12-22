@@ -12,6 +12,7 @@ const mockGetAssets = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
 const mockKeepDisplay = jest.fn();
+const mockForgetDisplay = jest.fn();
 let mockOwnSession = false;
 // The history calls of wallet-api's merged history (walletBusinessHistory); absent, the desk shows the Bitcoin history.
 let mockBusiness: Record<string, jest.Mock> | undefined;
@@ -21,6 +22,8 @@ const mockClient = {
   // The settings routes of the switch walletDataCentral (GET and POST wallet/settings).
   walletSettings: jest.fn(),
   saveWalletSettings: jest.fn(),
+  // Mutinynet of the Testnet (switch walletExpertMode): not offered by this wallet-api.
+  mutinynetAccount: jest.fn(),
 };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -77,9 +80,11 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
 // The device part a reload uses (passkey-reload.ts): only the password session's cases below give it a store.
 const mockReloadDevice = jest.fn();
 const mockDeviceUnlockUntil = jest.fn();
+const mockForgetSparkPayments = jest.fn(async () => undefined);
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
   reloadDevice: () => mockReloadDevice(),
+  forgetSparkPayments: () => mockForgetSparkPayments(),
 }));
 // The receive and send pages stand in as plain panels: their camera and QR code are not what these cases test.
 jest.mock('../components/home/wallet/passkey-transfer', () => ({
@@ -97,6 +102,10 @@ jest.mock('../components/home/wallet/passkey-opening', () => ({
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-reload'),
   keepWalletDisplay: (...args: unknown[]) => mockKeepDisplay(...args),
+  forgetWalletDisplay: (...args: unknown[]) => {
+    mockForgetDisplay(...args);
+    return jest.requireActual('../components/home/wallet/passkey-reload').forgetWalletDisplay(...args);
+  },
 }));
 
 import { ApiException, DfxHttpClient } from '@dfx.swiss/core';
@@ -126,6 +135,8 @@ import {
   useOnline,
   type WalletDisplay,
 } from '../components/home/wallet/passkey-offline';
+import { resetModeState } from '../components/home/wallet/passkey-network-mode';
+import * as featureFlagsModule from '../config/feature-flags';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { clearPortfolioCache } from '../components/home/wallet/passkey-portfolio';
 import {
@@ -545,6 +556,16 @@ async function click(name: string | RegExp, root: HTMLElement = document.body): 
 // wallet-api's config answers its feature portfolioHistory on: the desk reads the pre-computed portfolio.
 function portfolioOnInWalletApi(): void {
   mockGetConfig.mockResolvedValue({
+    networks: {
+      Bitcoin: true,
+      BitcoinMutinynet: true,
+      BitcoinTestnet4: true,
+      BitcoinRegtest: true,
+      Spark: true,
+      Lightning: true,
+      Ethereum: true,
+      Waystone: true,
+    },
     families: { bitcoin: true, evm: false, spark: false },
     features: { portfolioHistory: true },
   });
@@ -557,11 +578,15 @@ function offlineLine(): string {
 describe('PasskeyDesk offline', () => {
   let now: jest.SpyInstance;
   const walletDataCentralDefault = FeatureFlags.walletDataCentral;
+  const walletExpertModeDefault = FeatureFlags.walletExpertMode;
 
   beforeEach(() => {
     FeatureFlags.walletOfflineView = true;
     // The cases keep the display currency on the device; one case below takes it from wallet-api.
     FeatureFlags.walletDataCentral = false;
+    // Expert mode (switch walletExpertMode) is off; the case "shows no offline view of Mainnet while the wallet shows
+    // Testnet" switches it on.
+    FeatureFlags.walletExpertMode = false;
     mockClient.walletSettings.mockReset();
     mockClient.saveWalletSettings.mockReset();
     FeatureFlags.walletTradePages = true;
@@ -570,7 +595,19 @@ describe('PasskeyDesk offline', () => {
     setWalletLockReason(undefined);
     mockOwnSession = false;
     now = jest.spyOn(Date, 'now').mockReturnValue(SYNCED);
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     mockGetAccount.mockImplementation(() => Promise.resolve(accountAnswer()));
     mockGetBalanceHistory.mockImplementation((blockchain: string, query: { currency: string; period: string }) =>
       balanceHistory(blockchain, query),
@@ -608,6 +645,7 @@ describe('PasskeyDesk offline', () => {
 
   afterAll(() => {
     FeatureFlags.walletDataCentral = walletDataCentralDefault;
+    FeatureFlags.walletExpertMode = walletExpertModeDefault;
   });
 
   it('keeps what it shows after a sync, without the session token, and replaces it on the next answer', async () => {
@@ -710,6 +748,132 @@ describe('PasskeyDesk offline', () => {
     localStorage.removeItem('dfx.wallet.currency');
   });
 
+  it('shows no offline copy of a hosted test chain under Mainnet', async () => {
+    const environment = featureFlagsModule.FEATURE_ENVIRONMENT;
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+    try {
+      FeatureFlags.walletExpertMode = true;
+      resetModeState();
+      mockClient.walletSettings.mockResolvedValue({ currency: 'CHF' });
+      open();
+      await renderDesk();
+      await waitFor(() => expect(screen.getByTestId('passkey-mainnet-unavailable')).toBeInTheDocument());
+      setOnline(false);
+      await act(async () => undefined);
+      expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+      expect(screen.queryByText('Received Bitcoin')).not.toBeInTheDocument();
+    } finally {
+      (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = environment;
+    }
+  });
+
+  it('shows no offline view of Mainnet while the wallet shows Testnet', async () => {
+    FeatureFlags.walletExpertMode = true;
+    resetModeState();
+    mockClient.walletSettings.mockResolvedValue({ currency: 'CHF', expertMode: true, networkMode: 'testnet' });
+    mockClient.mutinynetAccount.mockResolvedValue(undefined);
+    open();
+    await renderDesk();
+    await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
+    // The copy holds Mainnet's state: while the wallet shows Testnet the sync keeps none (forgetWalletDisplay).
+    await waitFor(() => expect(mockForgetDisplay).toHaveBeenCalled());
+    expect(getWalletDisplay()).toBeUndefined();
+    setOnline(false);
+    await act(async () => undefined);
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument();
+    expect(screen.queryByText('Received Bitcoin')).not.toBeInTheDocument();
+    // Offline, Mutinynet is not available either; nothing is read for it.
+    mockClient.mutinynetAccount.mockClear();
+    const rows = screen.getAllByTestId('passkey-asset-row');
+    expect(rows.map((row) => row.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
+    expect(rows[0]).toHaveAttribute('data-state', 'unavailable');
+    expect(rows[1]).toHaveAttribute('data-state', 'unavailable');
+    expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+  });
+
+  it('keeps no Mainnet copy once wallet-api offers Waystone alone, also for an account that stored Mainnet', async () => {
+    FeatureFlags.walletExpertMode = true;
+    resetModeState();
+    mockClient.walletSettings.mockResolvedValue({ currency: 'CHF', expertMode: false, networkMode: 'mainnet' });
+    // A sync while Bitcoin is offered keeps the copy of Mainnet.
+    open();
+    const first = await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display).toBeDefined());
+    first.unmount();
+    // wallet-api now offers Waystone alone: the next sync shows Testnet and the earlier copy goes, also from the device.
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: false,
+        BitcoinMutinynet: false,
+        BitcoinTestnet4: false,
+        BitcoinRegtest: false,
+        Spark: false,
+        Lightning: false,
+        Ethereum: false,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
+    mockKeepDisplay.mockClear();
+    mockForgetDisplay.mockClear();
+    await renderDesk();
+    await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
+    await waitFor(() => expect(mockForgetDisplay).toHaveBeenCalled());
+    expect(getWalletDisplay()).toBeUndefined();
+    expect(mockKeepDisplay).not.toHaveBeenCalled();
+    // Offline afterwards: no earlier Mainnet copy shows.
+    setOnline(false);
+    await act(async () => undefined);
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    expect(screen.queryByText('Received Bitcoin')).not.toBeInTheDocument();
+  });
+
+  it("neither writes nor removes the copy while the account's mode is still read", async () => {
+    // A copy of an earlier sync of this session.
+    open();
+    const first = await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display).toBeDefined());
+    const earlier = getWalletDisplay();
+    first.unmount();
+    // Expert mode on, the account's mode not answered yet: the config answers, the mode does not.
+    FeatureFlags.walletExpertMode = true;
+    resetModeState();
+    mockClient.walletSettings.mockReturnValue(new Promise(() => undefined));
+    mockKeepDisplay.mockClear();
+    mockForgetDisplay.mockClear();
+    await renderDesk();
+    await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(mockForgetDisplay).not.toHaveBeenCalled();
+    expect(mockKeepDisplay).not.toHaveBeenCalled();
+    expect(getWalletDisplay()).toEqual(earlier);
+  });
+
+  it('writes into the copy only what the desk shows: no Bitcoin account or history where Bitcoin is not offered', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: false,
+        BitcoinMutinynet: false,
+        BitcoinTestnet4: false,
+        BitcoinRegtest: false,
+        Spark: false,
+        Lightning: false,
+        Ethereum: true,
+        Waystone: false,
+      },
+      // Mainnet still offers the EVM address, so the copy is written; no Spark session is opened here.
+      families: { bitcoin: true, evm: true, spark: false },
+    });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display).toBeDefined());
+    const display = getWalletDisplay()?.display;
+    expect(display?.bitcoin).toBeUndefined();
+    expect(display?.history).toBeUndefined();
+    expect(display?.total).toBeUndefined();
+  });
+
   it('shows the offline view when wallet-api cannot be reached, and Try again loads again', async () => {
     open();
     await renderDesk();
@@ -719,7 +883,19 @@ describe('PasskeyDesk offline', () => {
     setOnline(true);
     await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
 
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     await click('Try again');
     await waitFor(() => expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument());
     expect(screen.getByText('Received Bitcoin')).toBeInTheDocument();
@@ -847,7 +1023,19 @@ describe('PasskeyDesk offline', () => {
     setOnline(true);
     await waitFor(() => expect(screen.getByTestId('passkey-offline')).toBeInTheDocument());
 
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     await act(async () => publishLiveVersion());
     await waitFor(() => expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument());
   });
@@ -865,7 +1053,19 @@ describe('PasskeyDesk offline', () => {
     expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
     expect(getWalletDisplay()?.display).toMatchObject({ syncedAt: SYNCED, total: 12 });
 
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     setOnline(false);
     setOnline(true);
     await waitFor(() => expect(getWalletDisplay()?.display.syncedAt).toBe(SYNCED + 60_000));
@@ -944,6 +1144,8 @@ describe('PasskeyDesk offline', () => {
     expect(getWalletLockReason()).toBe('signed-out');
     expect(getWalletDisplay()).toBeUndefined();
     expect(mockDisconnect).toHaveBeenCalled();
+    // The device's records of the Lightning payments go with it (security review A3).
+    expect(mockForgetSparkPayments).toHaveBeenCalled();
   });
 
   // A password wallet equals a PRF wallet (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): its desk keeps
@@ -1162,7 +1364,19 @@ describe('PasskeyDesk offline', () => {
     await click('Start payment');
     await loseWalletApi();
     const loads = mockGetConfig.mock.calls.length;
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
 
     // The payment went through: the page keeps showing its result while the desk asks wallet-api again.
     await click('End payment');
@@ -1230,12 +1444,14 @@ describe('PasskeyDesk offline', () => {
     mockOwnSession = true;
     mockGetConfig.mockRejectedValue(new Error('Failed to fetch'));
     const session = open();
+    // A sell payment of this session kept from before: its page stays reachable although the config read failed; a
+    // new trade page would not open without a config that offers its chain.
+    keepSellPayment(session, { failure: 'submit-unknown' });
     await renderDesk('/wallet/sell');
     await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
     await act(async () => undefined);
     const loads = mockGetConfig.mock.calls.length;
     await click('Start payment');
-    keepSellPayment(session, { failure: 'submit-unknown' });
     await click('End payment');
     await navigateTo('/wallet/send');
     expect(mockGetConfig.mock.calls.length).toBe(loads);
@@ -1272,7 +1488,19 @@ describe('PasskeyDesk offline', () => {
   });
 
   it('keeps no history or Bitcoin row of a wallet without Bitcoin', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: false, evm: true, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: false, evm: true, spark: false },
+    });
     open();
     await renderDesk();
     await waitFor(() => expect(getWalletDisplay()).toBeDefined());

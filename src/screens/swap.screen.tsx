@@ -42,7 +42,6 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import useDebounce from 'src/hooks/debounce.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { getKycErrorFromMessage } from 'src/util/api-error';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-rate';
 import { ReceivingAddress } from '../components/order/receiving-address';
@@ -489,20 +488,15 @@ export default function SwapScreen(): JSX.Element {
       })
       .catch((error: ApiError) => {
         if (!isRunning || generation !== quoteGeneration.current) return;
-        if (error.statusCode === 400 && error.message === 'Ident data incomplete') {
-          navigate('/profile');
+        // PUT /v1/swap/paymentInfos sends no coded KYC or ident-data rejection: its KYC limits come in the quote's
+        // error field (validateSwap), so every rejection here is shown with its message.
+        setPaymentInfo(undefined);
+        setIsQuoteFinal(false);
+        if (error.statusCode === 401) {
+          // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
+          setErrorMessage(SESSION_EXPIRED_ERROR);
         } else {
-          setPaymentInfo(undefined);
-          setIsQuoteFinal(false);
-          const kycErrorFromMessage = getKycErrorFromMessage(error.message);
-          if (error.statusCode === 401) {
-            // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
-            setErrorMessage(SESSION_EXPIRED_ERROR);
-          } else if (kycErrorFromMessage) {
-            setKycError(kycErrorFromMessage);
-          } else {
-            setErrorMessage(error.message ?? 'Unknown error');
-          }
+          setErrorMessage(error.message ?? 'Unknown error');
         }
       })
       .finally(() => {

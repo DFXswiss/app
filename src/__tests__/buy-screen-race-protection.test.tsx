@@ -69,8 +69,8 @@ jest.mock('@dfx.swiss/react', () => {
     receiveFor: (...args: unknown[]) => mockReceiveFor(...args),
     confirmFor: (...args: unknown[]) => mockConfirmFor(...args),
     getPersonalIbans: () => Promise.resolve(mockEmptyPersonalIbans),
+    quoteFor: () => Promise.reject(new Error('No estimate in this test')),
   };
-  const apiInterface = { call: () => Promise.reject(new Error('No estimate in this test')) };
   return {
     AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
     FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
@@ -110,7 +110,6 @@ jest.mock('@dfx.swiss/react', () => {
       getAssets: mockGetAssets,
     }),
     useAuthContext: () => ({ session: mockSession }),
-    useApi: () => apiInterface,
     useBuy: () => buyInterface,
     useFiat: () => ({
       toSymbol: () => '',
@@ -1460,6 +1459,7 @@ describe('BuyScreen cleared amount protection', () => {
     mockConfirmFor.mockRejectedValue({
       statusCode: 409,
       message: 'Transaction request is already confirmed',
+      code: 'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
     });
     render(<BuyScreen />);
     await settle(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
@@ -1469,6 +1469,26 @@ describe('BuyScreen cleared amount protection', () => {
     });
     await settle(() => expect(screen.getByTestId('buy-completion')).toBeInTheDocument());
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('treats a 409 without the already-confirmed code as an error, whatever its message says', async () => {
+    mockPersonalIban.mockReturnValue(undefined);
+    mockUseAppParams.mockReturnValue(baseAppParams());
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
+    mockConfirmFor.mockRejectedValue({
+      statusCode: 409,
+      message: 'Transaction request is already confirmed',
+    });
+    render(<BuyScreen />);
+    await settle(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+    await act(async () => {
+      screen.getByRole('button', { name: 'Click here once you have issued the transfer' }).click();
+      await Promise.resolve();
+    });
+    await settle(() =>
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('Transaction request is already confirmed'),
+    );
+    expect(screen.queryByTestId('buy-completion')).not.toBeInTheDocument();
   });
 
   it('treats a 409 deactivated response from confirm as an error', async () => {

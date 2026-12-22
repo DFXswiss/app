@@ -1,9 +1,31 @@
 import { TransactionError } from '@dfx.swiss/react';
 
 /**
+ * The stable codes the DFX API puts into the `code` field of a rejection the app acts on; the app branches on them,
+ * not on messages.
+ */
+export enum ApiErrorCode {
+  TRANSACTION_REQUEST_ALREADY_CONFIRMED = 'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
+  PAYMENT_LINK_NOT_ASSIGNED = 'PAYMENT_LINK_NOT_ASSIGNED',
+}
+
+/** The `code` of an API error or error body, or undefined when it carries none. */
+export function getApiErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+
+  const { code } = error as { code?: unknown };
+  return typeof code === 'string' ? code : undefined;
+}
+
+export function hasApiErrorCode(error: unknown, code: ApiErrorCode): boolean {
+  return getApiErrorCode(error) === code;
+}
+
+/**
  * Maps API error messages to TransactionError enum values.
- * This is needed because the API sometimes returns errors as HTTP exceptions
- * instead of successful responses with an error field.
+ *
+ * @deprecated Reads the message text. Only the buy screens still call this, in the quote branch that also handles the
+ * personal IBAN errors; it goes when they read the code the API sends with these rejections.
  */
 export function getKycErrorFromMessage(message?: string): TransactionError | undefined {
   if (!message) return undefined;
