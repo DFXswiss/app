@@ -734,17 +734,28 @@ describe('AccountMerge rejection prompt (action=reject)', () => {
   });
 
   it.each([
-    [404, 'Account merge information not found', 'Invalid link'],
-    [409, 'Merge request already used', 'Link already used'],
-    [400, 'Merge request is expired', 'Link expired'],
-  ])('ends on a final state for a %s "%s" answer to the rejection', async (statusCode, message, title) => {
+    [404, 'Account merge information not found', undefined, 'Invalid link'],
+    [409, 'Merge request already used', undefined, 'Link already used'],
+    // the reject route answers an expired request with this code (checkUsable in the API's account merge service)
+    [400, EXPIRED, AccountErrorCode.MERGE_REQUEST_EXPIRED, 'Link expired'],
+  ])('ends on a final state for a %s "%s" answer to the rejection', async (statusCode, message, code, title) => {
     await renderOpen();
-    mockRejectMerge.mockRejectedValue(apiError(statusCode, message));
+    mockRejectMerge.mockRejectedValue(apiError(statusCode, message, code));
 
     fireEvent.click(screen.getByRole('button', { name: REJECT_REQUEST }));
 
     expect(await screen.findByText(title)).toBeInTheDocument();
     expectNoButtons();
+  });
+
+  it('keeps the prompt for an expired message without its code', async () => {
+    await renderOpen();
+    mockRejectMerge.mockRejectedValueOnce(apiError(400, EXPIRED));
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT_REQUEST }));
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent(EXPIRED);
+    expect(screen.getByRole('button', { name: REJECT_REQUEST })).toBeEnabled();
   });
 
   it('keeps the prompt and shows any other error so the person can retry', async () => {
