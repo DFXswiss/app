@@ -1841,6 +1841,12 @@ describe('HardwareKeyGate', () => {
       expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
     });
 
+    it('proves a SuperAdmin on the admin page, whose list names it', async () => {
+      renderGate(jwt({ role: 'SuperAdmin', exp: inSeconds(3600) }), true, ['Admin', 'SuperAdmin']);
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+    });
+
     it('opens the screen for a role outside the list', async () => {
       renderGate(jwt({ role: 'Compliance', exp: inSeconds(3600) }), true, ['Admin']);
       expect(await tool()).toBeInTheDocument();
