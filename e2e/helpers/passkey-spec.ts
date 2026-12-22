@@ -186,7 +186,20 @@ export const DESK_CHALLENGE = {
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
 // wallet-api's feature portfolioHistory on, as the portfolio routes answer (portfolioRoute).
-const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false }, features: { portfolioHistory: true } };
+const BITCOIN_ONLY = {
+  networks: {
+    Bitcoin: true,
+    BitcoinMutinynet: true,
+    BitcoinTestnet4: true,
+    BitcoinRegtest: true,
+    Spark: true,
+    Lightning: true,
+    Ethereum: true,
+    Waystone: true,
+  },
+  families: { bitcoin: true, evm: false, spark: false },
+  features: { portfolioHistory: true },
+};
 
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
@@ -302,14 +315,19 @@ function deskAccountAnswer(raw: string | null): Record<string, unknown> {
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
 // `features`: the wallet features wallet-api names as on in its config (for example `emailPasswordLogin`); none by
 // default, as in wallet-api's answer without them.
-async function installDeskRoutes(page: Page, features?: Record<string, boolean>): Promise<void> {
+// `families`: the families wallet-api names instead of Bitcoin only (with `sparkNetwork` for the spark family).
+async function installDeskRoutes(
+  page: Page,
+  features?: Record<string, boolean>,
+  families?: { families: Record<string, boolean>; sparkNetwork?: string },
+): Promise<void> {
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
     if (method === 'GET' && path.endsWith('/wallet/config')) {
-      return fulfillJson(route, features ? { ...BITCOIN_ONLY, features } : BITCOIN_ONLY);
+      return fulfillJson(route, { ...BITCOIN_ONLY, ...(families ?? {}), ...(features ? { features } : {}) });
     }
     const portfolio = portfolioRoute(url, method);
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
@@ -397,11 +415,16 @@ export async function openDesk(
   page: Page,
   mode: 'unlocked' | 'locked',
   dismissFirstGet = false,
-  options: { borderless?: boolean; languages?: DeskLanguage[]; features?: Record<string, boolean> } = {},
+  options: {
+    borderless?: boolean;
+    languages?: DeskLanguage[];
+    features?: Record<string, boolean>;
+    families?: { families: Record<string, boolean>; sparkNetwork?: string };
+  } = {},
 ): Promise<void> {
   await installDeskAuthenticator(page, mode !== 'locked', dismissFirstGet);
   await installLoginRoutes(page, options.languages);
-  await installDeskRoutes(page, options.features);
+  await installDeskRoutes(page, options.features, options.families);
   await page.goto(`/login?feature=Passkey&lang=en${options.borderless ? '&borderless=1' : ''}`);
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
   await page.locator('[data-dfx-tile="login-with-passkey"]').click();

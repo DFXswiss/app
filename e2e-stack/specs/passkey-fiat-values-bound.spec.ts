@@ -13,8 +13,8 @@
  * answering for it in the browser would replace this service's API (CONTRIBUTING.md, "Real tests"); that refusal is
  * covered by the unit tests of withPrepareFiat and of the send panel.
  *
- * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), as passkey-fiat-values.spec.ts does. They are a file of their own so that
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
+ * (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-fiat-values.spec.ts does. They are a file of their own so that
  * they do not touch the cancel and fiat value specs of other open pull requests.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
@@ -48,8 +48,8 @@ import {
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the environment of the harness with `fiatValues` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the environment of the harness with `fiatValues` on. */
+const ENV = 'locdev';
 const AMOUNT_SATS = 15_000;
 
 /** The CHF value a fiat line shows («≈ CHF 10.88»), in hundredths. */
@@ -92,7 +92,7 @@ test.describe('Passkey wallet: the values of Check the payment are bound to the 
       await waitForChainTip(await blockCount(), 60_000, ENV);
       await waitForAccountSynced(accountId, 90_000, ENV);
 
-      const amount = await openSendAmount(page, await receiverAddress());
+      const amount = await openSendAmount(page, await receiverAddress(), ENV);
       await amount.getByLabel('Amount (BTC)').fill('0.00015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');

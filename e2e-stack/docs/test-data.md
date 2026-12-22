@@ -43,8 +43,8 @@ Elevated API endpoints (Admin / Compliance / Support / RealUnit / Debug) also re
 clearance: a non-empty `user_data.verifiedName` plus the account's `user_data.id` in the
 in-memory `staffKycClearance` set. `loginAs` sets `verifiedName` on every call.
 `global.setup.ts` seeds the `staffKycClearance` setting for the eight roles User, Admin, SuperAdmin,
-Compliance, Support, Marketing, RealUnit and Debug once per test run (a Partner does not need it on the
-Partner routes; an Admin or SuperAdmin does) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
+Compliance, Support, Marketing, RealUnit and Debug once per test run (a VipPartner does not need it on the
+routes of the onboarding-fee dashboard; an Admin or SuperAdmin does) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
 roles reach gated endpoints/screens instead of being redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**
@@ -71,7 +71,7 @@ without this workaround `PUT /v1/buy/paymentInfos` hangs or fails.
 
 **Wallet indices**
 
-- Sibling `auth.ts` reserves indices `0–7` for `loginAs` / default `testWallet`.
+- `ROLE_WALLET_INDEX` in `test-data.ts` reserves indices `0–10` for `loginAs` / default `testWallet`.
 - Factories use indices `100 + counter` so they never collide with role wallets.
 - The factory counter no longer starts at `0` in every process: once per process it is raised
   to a value derived from the DB (highest already-used `FACTORY_WALLET_INDEX_BASE`-relative
