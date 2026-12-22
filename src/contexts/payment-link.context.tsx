@@ -169,9 +169,11 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   const [urlParams, setUrlParams] = useSearchParams();
   // A `?lightning=` link of a passkey wallet's own Lightning address (the QR code of its Receive screen), read once per
   // mount like the rest of the URL: the page shows the address and loads no payment link (lightning-address-link.ts).
-  // The merchant page keeps its precedence.
+  // The merchant page keeps its precedence, and /pl/assign (the child route of this provider) handles the link as before.
   const [lightningAddress] = useState(() =>
-    urlParams.get('merchant') ? undefined : lightningAddressOfLink(urlParams.get('lightning')),
+    urlParams.get('merchant') || /^\/pl\/assign\/?$/.test(window.location.pathname)
+      ? undefined
+      : lightningAddressOfLink(urlParams.get('lightning')),
   );
   const [apiPaymentStandards, setApiPaymentStandards] = useState<Record<string, PaymentStandard>>({});
   const [paymentStandards, setPaymentStandards] = useState<PaymentStandard[]>();

@@ -113,6 +113,44 @@ test.describe('/pl with the Lightning address of a passkey wallet', () => {
     });
   }
 
+  // CONTRIBUTING.md, "Every page and every API call within 100 ms": the address view sends no request, so its time is
+  // the in-app navigation (the router's history, as docs/100-ms-inventory.md measures pages) until the address shows;
+  // five visits after one warm-up visit, each away from /pl first so the provider mounts again.
+  test('the DEV build shows the address within 100 ms of an in-app navigation', async ({ page }) => {
+    const origin = await ensureLocalBuildPage('dev');
+    const target = `/pl?lightning=${encodeURIComponent(lnurlEncode(WELL_KNOWN))}`;
+    await allowHostedNames(page);
+    await page.goto(`${origin}/sitemap`);
+    await expect(page.getByTestId('pl-lightning-address')).toHaveCount(0);
+
+    const visits: number[] = [];
+    for (let visit = 0; visit < 6; visit += 1) {
+      const elapsed = await page.evaluate(
+        ([url, address]) =>
+          new Promise<number>((resolve) => {
+            const shown = () =>
+              document.querySelector('[data-testid="pl-lightning-address-value"]')?.textContent === address;
+            const start = performance.now();
+            window.history.pushState({}, '', url);
+            window.dispatchEvent(new PopStateEvent('popstate'));
+            const check = () => (shown() ? resolve(performance.now() - start) : requestAnimationFrame(check));
+            requestAnimationFrame(check);
+          }),
+        [target, ADDRESS] as const,
+      );
+      if (visit > 0) visits.push(elapsed);
+      await page.evaluate(() => {
+        window.history.pushState({}, '', '/sitemap');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await expect(page.getByTestId('pl-lightning-address')).toHaveCount(0);
+    }
+    test
+      .info()
+      .annotations.push({ type: '100-ms', description: `ms: ${visits.map((ms) => ms.toFixed(1)).join(', ')}` });
+    expect(Math.max(...visits)).toBeLessThan(100);
+  });
+
   test('the STG build, which has no address domain, ends the link in "Invalid payment link" without a request', async ({
     page,
   }) => {
