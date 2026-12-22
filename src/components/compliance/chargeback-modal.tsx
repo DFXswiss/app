@@ -21,6 +21,7 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { TransactionRefundData, useCompliance } from 'src/hooks/compliance.hook';
 import { useCountryField } from 'src/hooks/country-field.hook';
+import { apiRejectionCode } from 'src/util/known-rejections';
 import { mapRefundApiError } from 'src/util/refund-error';
 import { ZipValidation } from 'src/util/validation-rules';
 
@@ -45,6 +46,17 @@ interface ChargebackFormData {
 
 type RefundMode = 'bank' | 'crypto' | 'card';
 
+interface ModalError {
+  message: string;
+  code?: string; // the API's code, so ErrorHint shows the hint of a known refusal (e.g. BIC_NOT_ALLOWED)
+}
+
+function refundError(e: unknown, fallback: string, translate: (ns: string, key: string) => string): ModalError {
+  const raw = e instanceof Error ? e.message : fallback;
+  const mapped = mapRefundApiError(raw);
+  return { message: mapped !== raw.trim() ? translate('screens/compliance', mapped) : raw, code: apiRejectionCode(e) };
+}
+
 function getRefundMode(transactionType?: string, sourceType?: string): RefundMode {
   if (transactionType === 'BuyFiat') return 'crypto';
   if (sourceType === 'CryptoInput') return 'crypto';
@@ -67,7 +79,7 @@ export function ChargebackModal({
 
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<ModalError>();
   const [refundData, setRefundData] = useState<TransactionRefundData>();
   const [manualAmount, setManualAmount] = useState<string>('');
 
@@ -118,9 +130,7 @@ export function ChargebackModal({
         if (data.refundTarget) setValue('refundAddress', data.refundTarget);
       }
     } catch (e) {
-      const raw = e instanceof Error ? e.message : 'Failed to load refund data';
-      const mapped = mapRefundApiError(raw);
-      setError(mapped !== raw.trim() ? translate('screens/compliance', mapped) : raw);
+      setError(refundError(e, 'Failed to load refund data', translate));
     } finally {
       setIsLoading(false);
     }
@@ -153,9 +163,7 @@ export function ChargebackModal({
       });
       onSuccess();
     } catch (e) {
-      const raw = e instanceof Error ? e.message : 'Chargeback failed';
-      const mapped = mapRefundApiError(raw);
-      setError(mapped !== raw.trim() ? translate('screens/compliance', mapped) : raw);
+      setError(refundError(e, 'Chargeback failed', translate));
     } finally {
       setIsSubmitting(false);
     }
@@ -204,7 +212,7 @@ export function ChargebackModal({
           </div>
         ) : !refundData ? (
           <StyledVerticalStack gap={4} full>
-            {error && <ErrorHint message={error} />}
+            {error && <ErrorHint message={error.message} code={error.code} />}
           </StyledVerticalStack>
         ) : (
           <StyledVerticalStack gap={4} full>
@@ -328,7 +336,7 @@ export function ChargebackModal({
                     )}
                 </div>
 
-                {error && <ErrorHint message={error} />}
+                {error && <ErrorHint message={error.message} code={error.code} />}
 
                 <div className="flex gap-2 w-full">
                   <StyledButton

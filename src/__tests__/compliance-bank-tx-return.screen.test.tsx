@@ -69,7 +69,11 @@ jest.mock('react-router-dom', () => ({
 }));
 
 jest.mock('src/components/error-hint', () => ({
-  ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
+  ErrorHint: ({ message, code }: { message: string; code?: string }) => (
+    <div data-testid="error-hint" data-code={code}>
+      {message}
+    </div>
+  ),
 }));
 
 jest.mock('src/components/refund/refund-creditor-fields', () => ({
@@ -401,5 +405,38 @@ describe('ComplianceBankTxReturnScreen', () => {
     render(<ComplianceBankTxReturnScreen />);
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm refund' }));
     expect(await screen.findByTestId('error-hint')).toHaveTextContent('Unknown error');
+  });
+
+  // ErrorHint finds the blocked-bank hint by the code (BIC_NOT_ALLOWED); the screen hands it on with the message.
+  it('passes the code of a coded submit refusal on to the error hint', async () => {
+    mockChargebackTransaction.mockRejectedValueOnce(
+      Object.assign(new Error('BIC not allowed'), { statusCode: 400, code: 'BIC_NOT_ALLOWED' }),
+    );
+    render(<ComplianceBankTxReturnScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm refund' }));
+
+    const hint = await screen.findByTestId('error-hint');
+    expect(hint).toHaveTextContent('BIC not allowed');
+    expect(hint).toHaveAttribute('data-code', 'BIC_NOT_ALLOWED');
+  });
+
+  it('passes the code of a coded loading refusal on to the error hint', async () => {
+    mockGetTransactionRefundData.mockRejectedValueOnce(
+      Object.assign(new Error('BIC not allowed'), { statusCode: 400, code: 'BIC_NOT_ALLOWED' }),
+    );
+    render(<ComplianceBankTxReturnScreen />);
+
+    expect(await screen.findByTestId('error-hint')).toHaveAttribute('data-code', 'BIC_NOT_ALLOWED');
+  });
+
+  // A refusal without a code is shown with its message only: the bare 'BIC not allowed' is no known refusal then.
+  it('passes no code for a submit refusal without one, also for the bare blocked-bank message', async () => {
+    mockChargebackTransaction.mockRejectedValueOnce(new Error('BIC not allowed'));
+    render(<ComplianceBankTxReturnScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm refund' }));
+
+    const hint = await screen.findByTestId('error-hint');
+    expect(hint).toHaveTextContent('BIC not allowed');
+    expect(hint).not.toHaveAttribute('data-code');
   });
 });

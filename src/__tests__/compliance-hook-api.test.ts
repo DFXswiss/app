@@ -258,6 +258,25 @@ describe('useCompliance API wrappers', () => {
     expect(lastCall()).toEqual(expected);
   });
 
+  it('getRecommendationGraphNeighbors pages only when asked and returns the graph of the answer', async () => {
+    const graph = { nodes: [{ id: 8 }], edges: [] };
+    mockCall.mockResolvedValue(graph);
+    const a = api();
+
+    await expect(a.getRecommendationGraphNeighbors(7)).resolves.toBe(graph);
+    expect(lastCall()).toEqual({ url: 'support/recommendation-graph/7/neighbors', method: 'GET' });
+
+    // 0 is a page position like any other, not a missing one
+    await expect(a.getRecommendationGraphNeighbors(7, 0, 25)).resolves.toBe(graph);
+    expect(lastCall()).toEqual({ url: 'support/recommendation-graph/7/neighbors?skip=0&take=25', method: 'GET' });
+  });
+
+  it('getRecommendationGraphNeighbors passes a failed request on', async () => {
+    mockCall.mockRejectedValue(new Error('graph down'));
+    await expect(api().getRecommendationGraphNeighbors(7, 50)).rejects.toThrow('graph down');
+    expect(lastCall()).toEqual({ url: 'support/recommendation-graph/7/neighbors?skip=50', method: 'GET' });
+  });
+
   it('search encodes the key and normalises a formatted IBAN', async () => {
     const a = api();
     await a.search('max müller');
@@ -454,6 +473,135 @@ describe('useCompliance() limit-request notes', () => {
       requestedLimit: 1000,
     });
     expect(res).toEqual({ success: false, failedStep: 'report', completedSteps: [], message: 'pdf down' });
+  });
+
+  it('decideLimitRequest refuses a granting decision without the limit it grants and sends nothing', async () => {
+    const res = await api().decideLimitRequest(context, LimitRequestDecision.ACCEPTED, {
+      clerk: 'JR',
+      requestedLimit: 1000,
+    });
+    expect(res).toEqual({
+      success: false,
+      failedStep: 'limitRequest',
+      completedSteps: [],
+      message: 'An accepted limit request needs the limit it grants',
+    });
+    expect(mockCall).not.toHaveBeenCalled();
+  });
+
+  it('decideLimitRequest files the report, grants the limit with the decision and files the note', async () => {
+    const res = await api().decideLimitRequest(context, LimitRequestDecision.PARTIALLY_ACCEPTED, {
+      clerk: ' JR ',
+      requestedLimit: 1000,
+      grantedLimit: 500,
+      currentDepositLimit: 100,
+      comment: 'ok',
+      fundOrigin: 'Salary',
+      investmentDate: 'Now',
+      attachment: { data: 'd', name: 'proof.pdf' },
+    });
+
+    expect(res).toEqual({ success: true, completedSteps: ['report', 'limitRequest', 'log'] });
+    expect(mockCall.mock.calls.map(([cfg]) => cfg)).toEqual([
+      {
+        url: 'support/7/limit-request-pdf',
+        method: 'POST',
+        data: {
+          decision: 'PartiallyAccepted',
+          clerk: 'JR',
+          requestedLimit: 1000,
+          grantedLimit: 500,
+          previousLimit: 100,
+          fundOrigin: 'Salary',
+          investmentDate: 'Now',
+          note: 'ok',
+        },
+      },
+      {
+        url: 'limitRequest/11',
+        method: 'PUT',
+        data: {
+          decision: 'PartiallyAccepted',
+          acceptedLimit: 500,
+          grantedDepositLimit: 500,
+          clerk: 'JR',
+          edited: expect.any(String),
+        },
+      },
+      {
+        url: 'kyc/admin/log',
+        method: 'POST',
+        data: {
+          type: 'ManualLog',
+          userData: { id: 7 },
+          comment:
+            'Services - LimitRequest; Editor: JR; result: userData-depositLimit-500, ' +
+            'limitRequest-decision-PartiallyAccepted; comment: ok',
+          file: 'd',
+          fileName: 'proof.pdf',
+        },
+      },
+    ]);
+  });
+
+  it('decideLimitRequest sends neither a granted nor an accepted limit with a rejection', async () => {
+    const res = await api().decideLimitRequest(context, LimitRequestDecision.REJECTED, {
+      clerk: 'JR',
+      requestedLimit: 1000,
+      grantedLimit: 500,
+    });
+
+    expect(res).toEqual({ success: true, completedSteps: ['report', 'limitRequest', 'log'] });
+    expect(mockCall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'support/7/limit-request-pdf',
+        data: expect.objectContaining({ grantedLimit: undefined }),
+      }),
+    );
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'limitRequest/11',
+      method: 'PUT',
+      data: { decision: 'Rejected', clerk: 'JR', edited: expect.any(String) },
+    });
+    expect(mockCall).toHaveBeenLastCalledWith({
+      url: 'kyc/admin/log',
+      method: 'POST',
+      data: {
+        type: 'ManualLog',
+        userData: { id: 7 },
+        comment: 'Services - LimitRequest; Editor: JR; result: limitRequest-decision-Rejected',
+      },
+    });
+  });
+
+  it('decideLimitRequest reports a failed decision after the filed report', async () => {
+    mockCall.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('already final'));
+    const res = await api().decideLimitRequest(context, LimitRequestDecision.ACCEPTED, {
+      clerk: 'JR',
+      requestedLimit: 1000,
+      grantedLimit: 1000,
+    });
+    expect(res).toEqual({
+      success: false,
+      failedStep: 'limitRequest',
+      completedSteps: ['report'],
+      message: 'already final',
+    });
+    expect(mockCall).toHaveBeenCalledTimes(2);
+  });
+
+  it('decideLimitRequest reports a failed note after the recorded decision', async () => {
+    mockCall.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('log down'));
+    const res = await api().decideLimitRequest(context, LimitRequestDecision.REJECTED, {
+      clerk: 'JR',
+      requestedLimit: 1000,
+    });
+    expect(res).toEqual({
+      success: false,
+      failedStep: 'log',
+      completedSteps: ['report', 'limitRequest'],
+      message: 'log down',
+    });
   });
 
   it('fileLimitRequestNote anchors the note to a clerk decision, or to the request otherwise', async () => {

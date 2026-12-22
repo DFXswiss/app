@@ -65,6 +65,8 @@ export interface PaymentLinkPayTerminal {
   statusCode?: number;
   message?: string;
   error?: string;
+  // stable machine-readable code of the error, e.g. PAYMENT_LINK_NOT_ASSIGNED
+  code?: string;
 }
 
 export enum NoPaymentLinkPaymentStatus {

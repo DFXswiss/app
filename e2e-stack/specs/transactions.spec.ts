@@ -1,5 +1,16 @@
 import { createHash } from 'node:crypto';
-import { autofill, expect, openScreen, queryOne, queryRows, required, test } from './fixtures';
+import type { Page } from '@playwright/test';
+import {
+  addSpecialExternalAccount,
+  autofill,
+  blockedBankIban,
+  expect,
+  openScreen,
+  queryOne,
+  queryRows,
+  required,
+  test,
+} from './fixtures';
 import {
   createUser,
   createBankAccount,
@@ -15,6 +26,61 @@ const ACTION_SECRET = 'ab'.repeat(32);
 async function seedActionSecret(uid: string, secret = ACTION_SECRET): Promise<void> {
   const actionSecretHash = createHash('sha256').update(secret).digest('hex');
   await queryRows(`UPDATE transaction SET "actionSecretHash" = $1 WHERE uid = $2`, [actionSecretHash, uid]);
+}
+
+// A pending bank buy whose payer IBAN is `iban`: createTransaction writes the shared TEST_IBAN as the payer, and a case
+// that lists its payer IBAN must not list that one.
+async function pendingBuyPaidFrom(tag: string, iban: string) {
+  const user = await createUser({ tag, kycLevel: 30, completePersonalData: true });
+  const tx = await createTransaction({
+    state: 'pending_buy',
+    tag,
+    userId: user.userId,
+    userDataId: user.userDataId,
+    jwt: user.jwt,
+    amount: 187,
+    inputAsset: 'CHF',
+  });
+  await queryRows(`UPDATE bank_tx SET iban = $1 WHERE id = $2`, [iban, required(tx.bankTxId, 'bankTxId')]);
+  await seedActionSecret(tx.uid);
+  return tx;
+}
+
+// The guest refund of a payer IBAN the API refuses: the API offers no refund target for it, so the form asks for an IBAN,
+// and the customer enters the payer IBAN.
+async function requestRefundTo(page: Page, uid: string, iban: string): Promise<void> {
+  await page.context().clearCookies();
+  await page.goto(`/tx/${uid}/${ACTION_SECRET}/refund`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByText('Transaction refund', { exact: true })).toBeVisible();
+
+  const ibanInput = page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X');
+  await expect(ibanInput, 'the API offers no refund target for a refused payer IBAN').toBeVisible();
+  await ibanInput.fill(iban);
+  await page.locator('input[placeholder="John Doe"]').fill('Test User');
+  await page.locator('input[name="street"]').fill('Bahnhofstrasse');
+  await page.locator('input[name="house-number"]').fill('1');
+  await page.locator('input[name="zip"]').fill('8001');
+  await page.locator('input[name="city"]').fill('Zurich');
+  await page.locator('input[name="country"]').fill('Switzerland');
+  await page.getByText('Transaction refund', { exact: true }).click();
+
+  const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
+  await expect(submit).toBeEnabled();
+  await submit.click();
+}
+
+async function expectNoChargeback(buyCryptoId: number | undefined): Promise<void> {
+  const row = await queryOne<{
+    chargebackAmount: string | number | null;
+    chargebackIban: string | null;
+    chargebackAllowedDateUser: string | Date | null;
+  }>(`SELECT "chargebackAmount", "chargebackIban", "chargebackAllowedDateUser" FROM buy_crypto WHERE id = $1`, [
+    required(buyCryptoId, 'buyCryptoId'),
+  ]);
+  expect(row?.chargebackAmount).toBeNull();
+  expect(row?.chargebackIban).toBeNull();
+  expect(row?.chargebackAllowedDateUser).toBeNull();
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -1002,6 +1068,41 @@ test('refund form with invalid ZIP names the reason on submit and leaves buy_cry
   expect(row?.chargebackAmount).toBeNull();
   expect(row?.chargebackIban).toBeNull();
   expect(row?.chargebackAllowedDateUser).toBeNull();
+});
+
+// The two refusals below carry the API's code (DFXswiss/backend#7039): the screen keeps the form and shows its own hint.
+test('refund to a multi-account IBAN shows the personal-account hint and leaves buy_crypto unchanged', async ({
+  page,
+}) => {
+  const iban = syntheticSwissIban();
+  await addSpecialExternalAccount('MultiAccountIban', iban);
+  const tx = await pendingBuyPaidFrom('tx-refund-multi', iban);
+
+  await requestRefundTo(page, tx.uid, iban);
+
+  await expect(
+    page.getByText('This IBAN cannot be used for refunds. Please select a personal bank account.', { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await expectNoChargeback(tx.buyCryptoId);
+});
+
+test('refund to an IBAN of a blocked bank shows the blocked-bank hint and leaves buy_crypto unchanged', async ({
+  page,
+}) => {
+  // Starting state: a fresh IBAN of a blocked bank (fixtures/special-accounts.ts).
+  const iban = await blockedBankIban();
+  const tx = await pendingBuyPaidFrom('tx-refund-bic', iban);
+
+  await requestRefundTo(page, tx.uid, iban);
+
+  await expect(
+    page.getByText('This bank is not supported by DFX. Please use an account at a different bank.', { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await expectNoChargeback(tx.buyCryptoId);
 });
 
 test('completed buy is not refundable and shows ErrorHint with DB unchanged', async ({ page }) => {
