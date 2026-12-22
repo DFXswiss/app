@@ -39,6 +39,16 @@ const session: OpenPasskey = { token: 'token', credentialId: 'credential', bitco
 // (passkey-transaction-gate.ts) ends with the session.
 describe('the kept state of the passkey confirmation', () => {
   const config = {
+    networks: {
+      Bitcoin: true,
+      BitcoinMutinynet: true,
+      BitcoinTestnet4: true,
+      BitcoinRegtest: true,
+      Spark: true,
+      Lightning: true,
+      Ethereum: true,
+      Waystone: true,
+    },
     families: { bitcoin: true, evm: false, spark: false },
     features: { transactionPasskeyConfirmation: true },
   };
@@ -157,14 +167,16 @@ describe('installHandbookSessionHook', () => {
     installHandbookSessionHook(target, 'production');
     expect('__dfxSetOpenPasskey' in target).toBe(false);
     expect('__dfxGetOpenPasskey' in target).toBe(false);
+    expect('__dfxReserveDeskSend' in target).toBe(false);
     expect(() => installHandbookSessionHook(undefined, 'test')).not.toThrow();
   });
 
-  it('installs setOpenPasskey and getOpenPasskey when env is test', () => {
+  it('installs setOpenPasskey, getOpenPasskey and reserveDeskSend when env is test', () => {
     const target = {} as Window;
     installHandbookSessionHook(target, 'test');
     expect(target.__dfxSetOpenPasskey).toBe(setOpenPasskey);
     expect(target.__dfxGetOpenPasskey).toBe(getOpenPasskey);
+    expect(target.__dfxReserveDeskSend).toBe(reserveDeskSend);
   });
 
   it('skips the hook when the bundle is a production build', () => {
@@ -174,6 +186,7 @@ describe('installHandbookSessionHook', () => {
       const target = {} as Window;
       installHandbookSessionHook(target, 'test');
       expect('__dfxSetOpenPasskey' in target).toBe(false);
+      expect('__dfxReserveDeskSend' in target).toBe(false);
     } finally {
       process.env.NODE_ENV = previous;
     }

@@ -15,7 +15,7 @@ export interface TestWallet {
  * Source: api/src/shared/auth/user-role.enum.ts lines 1–22
  *   User='User', Admin='Admin', Compliance='Compliance',
  *   Support='Support', Marketing='Marketing', RealUnit='RealUnit', Partner='Partner', Debug='Debug',
- *   SuperAdmin='SuperAdmin'.
+ *   SuperAdmin='SuperAdmin', VipPartner='VipPartner' (the onboarding-fee dashboard role; Partner is the legacy value).
  * Keys of ROLE_WALLET_INDEX keep this union in lockstep with test-data.ts.
  */
 export type TestRole = keyof typeof ROLE_WALLET_INDEX;

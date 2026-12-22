@@ -46,6 +46,12 @@ describe('businessExplorerTxUrl', () => {
     );
   });
 
+  it('links a transaction of Bitcoin Testnet (Mutinynet) on its own explorer', () => {
+    expect(businessExplorerTxUrl('BitcoinMutinynet', 'a'.repeat(64))).toBe(
+      `https://mutinynet.com/tx/${'a'.repeat(64)}`,
+    );
+  });
+
   it('gives no link on a regtest chain, another chain or a name the map does not list itself', () => {
     expect(businessExplorerTxUrl('BitcoinRegtest', 'c'.repeat(64))).toBeUndefined();
     expect(businessExplorerTxUrl('Ethereum', `0x${'d'.repeat(64)}`)).toBeUndefined();

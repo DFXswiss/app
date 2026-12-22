@@ -16,6 +16,7 @@ import {
   countPasskeySignIns,
   expectDesk,
   installPrfAuthenticator,
+  bitcoinReceiveAddress,
   openReceiveAddress,
   registerWallet,
   reloadUntilShown,
@@ -31,6 +32,7 @@ import {
   walletApiFeatureOn,
 } from './password-wallet';
 import { blockCount, mineBlocks, payTo } from './regtest';
+import { isOnPath } from './url-path';
 import { waitFor, waitForChainTip, walletAccountOfCredential } from './wallet-api';
 
 export const ENV = PASSWORD_ENV;
@@ -95,7 +97,7 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
   {
     path: '/wallet/receive',
     shows: async (page) => {
-      await expect(walletPage(page, 'Receive').getByTestId('passkey-receive-address')).toBeVisible({ timeout: 30_000 });
+      await expect(await bitcoinReceiveAddress(walletPage(page, 'Receive'))).toBeVisible({ timeout: 30_000 });
     },
   },
   {
@@ -130,10 +132,9 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
 
 /**
  * The wallet's own buy or sell page with the open wallet (no "unlock the wallet" notice), as the switch
- * walletTradePages says (CONTRIBUTING.md, `walletTradePages`). Its DFX sign-in is not judged here. Against an API that
- * hands out the loc login text the DEV build cannot sign in (passkey-password-functions.spec.ts), so the page stays at
- * its sign-in in either position; with api-dev-login on an API image with DFXswiss/backend#6964 (compose.yml) the
- * sign-in can succeed. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
+ * walletTradePages says (CONTRIBUTING.md, `walletTradePages`). Its DFX sign-in is not judged here: the isolated loc build
+ * signs the `loc` login text of the harness's `api` through front-api-locdev (compose.yml), so the page may wait for
+ * that sign-in or pass it. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
  * /sell only after that sign-in; the case proves that no form and no trade screen of the wallet's own shows. The pages
  * after the sign-in, in either position, are tracked in DFXswiss/app#2108.
  */
@@ -152,7 +153,7 @@ async function tradePageShows(page: Page, title: 'Buy' | 'Sell'): Promise<void> 
 
 /** The page shows the open wallet: no login, no password step, and `shows` of the page. */
 export async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Promise<void>): Promise<void> {
-  await expect(page).toHaveURL(new RegExp(`${path.replace(/\//g, '\\/')}(\\?|$)`), { timeout: 30_000 });
+  await expect(page).toHaveURL((url) => isOnPath(url, path), { timeout: 30_000 });
   await shows(page);
   await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);

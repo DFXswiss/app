@@ -62,17 +62,17 @@
  * the idle limit move the clock of a new tab 20 minutes ahead instead of waiting.
  *
  * The case of PW-RL-011 runs on the loc app and its wallet-api (http://localhost:3001), whose DFX sign-in works in the
- * harness with every API image; the DEV build of the password pair signs in to DFX only through api-dev-login once the
- * harness's API image has DFXswiss/backend#6964 (compose.yml). Every other case runs on the password pair.
+ * harness with every API image; the isolated loc build of the password pair signs the same `loc` login text through
+ * front-api-locdev (compose.yml), but the case is written for the loc pair. Every other case runs on the password pair.
  *
  * Not covered here:
  * - a reload while wallet-api answers slower than RESTORE_CHECK_MS (PW-RL-007): wallet-link of the harness can only cut
  *   the link, not slow it; the unit tests of passkey-reload.ts and connect-passkey.tsx cover it meanwhile
  *   (DFXswiss/app#2108);
  * - PW-RL-011 for a password account, and on the password pair: the signer of a hosted build signs only its own
- *   environment's login text (DFXswiss/app#2091); the STG build cannot sign in to DFX in the harness, and the DEV build
- *   only through api-dev-login once the harness's API image has DFXswiss/backend#6964 (compose.yml); the case is not
- *   written yet (DFXswiss/app#2108);
+ *   environment's login text (DFXswiss/app#2091); the STG build cannot sign in to DFX in the harness; on the isolated
+ *   loc build of the password pair, which signs the `loc` login text through front-api-locdev, the case is not written
+ *   yet (DFXswiss/app#2108);
  * - the wallet's own buy and sell pages after the DFX sign-in (walletTradePages on: the form; off: the hand-off to /buy
  *   and /sell), for the same reason (DFXswiss/app#2108); tradePageShows of fixtures/reload-pages.ts proves the page
  *   before the sign-in.
@@ -87,8 +87,10 @@ import {
   backToDesk,
   countPasskeySignIns,
   expectDesk,
+  bitcoinReceiveAddress,
   installPrfAuthenticator,
   openReceiveAddress,
+  openSendAmount,
   openWallet,
   registerWallet,
   walletPage,
@@ -265,11 +267,9 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
       }
       await expectOpenOn(next, '/wallet/receive', PAGES[1].shows);
       expect(signIns()).toBe(0);
-      await expect(walletPage(next, 'Receive').getByTestId('passkey-receive-address')).toHaveAttribute(
-        'aria-label',
-        address,
-        { timeout: 30_000 },
-      );
+      await expect(await bitcoinReceiveAddress(walletPage(next, 'Receive'))).toHaveAttribute('aria-label', address, {
+        timeout: 30_000,
+      });
     });
   }
 
@@ -315,8 +315,8 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
   // PW-RL-011: a DFX logout on another page removes the kept entry and ends its session in wallet-api, also on a page
   // that never opened the wallet. It needs a kept entry and a DFX session in one browser; the wallet's own DFX sign-in
   // was possible only on the loc app in this harness (a hosted build's signer refuses the loc API's login text,
-  // DFXswiss/app#2091; the DEV build signs in through api-dev-login once the API image has DFXswiss/backend#6964), so
-  // this case runs on the loc pair and follows its positions: the app switch walletReload and the
+  // DFXswiss/app#2091; the isolated loc build signs the same `loc` login text through front-api-locdev, but this case
+  // was written for the loc pair), so this case runs on the loc pair and follows its positions: the app switch walletReload and the
   // loc wallet-api's sessionReloadSecret, which a PRF wallet needs to be kept. While one is off it proves that the loc
   // pair keeps no entry and ends.
   test('PRF on the loc pair: a DFX logout on another page removes the kept entry and ends its wallet-api session, as the positions of that pair allow (PW-RL-011)', async ({
@@ -590,13 +590,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
       const opened = await openWalletOf(page, kind, `E2E reload send ${kind}`);
       if (!opened) return;
       const { origin, accountId } = opened;
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
-      await walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Enter address' });
-      await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(await receiverAddress());
-      await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-      const amount = page.getByTestId('passkey-send-amount');
-      await expect(amount).toBeVisible();
+      const amount = await openSendAmount(page, await receiverAddress(), ENV);
       const unit = switchOn('walletBtcAmount') ? 'Amount (BTC)' : 'Amount (sats)';
       await amount.getByLabel(unit).fill(switchOn('walletBtcAmount') ? '0.0001' : '10000');
       const path = new URL(page.url()).pathname;

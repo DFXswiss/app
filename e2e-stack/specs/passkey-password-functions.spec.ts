@@ -30,9 +30,8 @@
  * passkey-invitation.spec.ts, and PW-TR-006 (the wallet's own buy and sell pages) in passkey-wallet.spec.ts, next to
  * their PRF cases. The signer of a build (LoginAutoSigner of @dfx.swiss/wallet) signs only the login text of the build's
  * environment and refuses any other before `POST /v1/auth`; the loc build signs the `loc` text of the harness's `api`.
- * On the build of the password pair, front-api-dev reaches the API process `api-dev-login` (compose.yml), which hands
- * out the `dev` login text once the harness's API image has the loc-only setting LOC_LOGIN_MESSAGE_ENVIRONMENT
- * (DFXswiss/backend#6964); these twins are not written for that build.
+ * The password pair runs the isolated loc build (compose.yml frontend-locdev), whose front-api-locdev reaches the
+ * harness's `api` and its `loc` login text, as the loc build does.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -43,7 +42,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import { backToDesk, expectDesk, openReceiveAddress, reloadUntilShown, walletPage } from './fixtures/passkey-wallet';
+import {
+  backToDesk,
+  expectDesk,
+  openReceiveAddress,
+  openSendAmount,
+  reloadUntilShown,
+} from './fixtures/passkey-wallet';
 import {
   expectNoRequestOfExcludedFeatures,
   expectPasswordSettings,
@@ -123,21 +128,9 @@ async function preparedReview(page: Page, accountId: string): Promise<{ review: 
   return { review, confirm };
 }
 
-/** Opens Send, enters the destination by hand and returns the amount step. */
-async function openSendAmount(page: Page, destination: string): Promise<Locator> {
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Enter address' });
-  await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(destination);
-  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-  const amount = page.getByTestId('passkey-send-amount');
-  await expect(amount).toBeVisible();
-  return amount;
-}
-
 /** Sends 15 000 sats to a receiver outside the wallet and waits until it is broadcast; returns its txid. */
 async function sendUnconfirmed(page: Page, accountId: string): Promise<string> {
-  const amount = await openSendAmount(page, await receiverAddress());
+  const amount = await openSendAmount(page, await receiverAddress(), ENV);
   if (switchOn('walletBtcAmount')) await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
   await amount.getByLabel('Amount (sats)').fill('15000');
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -347,7 +340,7 @@ test.describe('Every wallet function with a password account', () => {
     if (fiat) await waitForSyncJobSuccess('price-quotes', 120_000, ENV);
 
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     const amountFiat = amount.getByTestId('passkey-amount-fiat');
     if (btc) {
       // The amount in BTC, the unit button to sats and back.

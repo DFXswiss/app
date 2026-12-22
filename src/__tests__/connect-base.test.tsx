@@ -23,14 +23,35 @@ jest.mock('@dfx.swiss/react', () => ({
 
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'lg' },
+  StyledButtonColor: { GRAY_OUTLINE: 'gray-outline' },
+  StyledButtonWidth: { MIN: 'min' },
   StyledLoadingSpinner: () => <div>loading</div>,
+  StyledButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
+    <button type="button" onClick={onClick}>
+      {label}
+    </button>
+  ),
+}));
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({ translate: (_key: string, text: string) => text }),
 }));
 
 jest.mock('../contexts/wallet.context', () => {
   const WalletBlockchains: Record<string, string[] | undefined> = { MetaMask: ['Ethereum', 'Polygon'] };
 
   return {
-    WalletType: { META_MASK: 'MetaMask', WALLET_CONNECT: 'WalletConnect', MAIL: 'Mail' },
+    WalletType: {
+      META_MASK: 'MetaMask',
+      WALLET_CONNECT: 'WalletConnect',
+      MAIL: 'Mail',
+      LEDGER_BTC: 'LedgerBtc',
+      LEDGER_ETH: 'LedgerEth',
+      TREZOR_BTC: 'TrezorBtc',
+      TREZOR_ETH: 'TrezorEth',
+      BITBOX_BTC: 'BitBoxBtc',
+      BITBOX_ETH: 'BitBoxEth',
+    },
     WalletBlockchains,
     supportsBlockchain: (wallet: string, blockchain: string) => {
       const chains = WalletBlockchains[wallet];
@@ -58,10 +79,15 @@ jest.mock('../components/home/sign-hint', () => ({
 }));
 
 import { Blockchain } from '@dfx.swiss/react';
-import { act, render, screen, waitFor } from '@testing-library/react';
-import { ComponentProps, createRef } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ComponentProps, createRef, type JSX } from 'react';
 import { BitcoinAddressType } from '../config/key-path';
-import { ConnectBase } from '../components/home/connect-base';
+import { ConnectBase, USER_PACED_DEADLINE, boundedErrorText } from '../components/home/connect-base';
+// USER_PACED_WALLETS of connect-base.tsx: WalletConnect (and DFX Taro) get USER_PACED_DEADLINE for the account step
+import { FeatureFlags } from '../config/feature-flags';
+import { WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
+import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
+import { UserRejectedError } from '../util/user-rejection';
 import { ConnectContentProps } from '../components/home/connect-shared';
 import { WalletType } from '../contexts/wallet.context';
 import { AbortError } from '../util/abort-error';
@@ -111,7 +137,15 @@ async function renderReady(overrides: Partial<ComponentProps<typeof ConnectBase>
   return result;
 }
 
+// The cases up to the describe of walletLoginResilience cover the path with the switch off, which is the earlier path
+// unchanged; that describe switches it on for itself.
+const resilience = FeatureFlags.walletLoginResilience;
+afterAll(() => {
+  FeatureFlags.walletLoginResilience = resilience;
+});
+
 beforeEach(() => {
+  FeatureFlags.walletLoginResilience = false;
   jest.clearAllMocks();
   contentProps = undefined;
   mockActiveWallet = undefined;
@@ -558,5 +592,400 @@ describe('ConnectBase login', () => {
       undefined,
       undefined,
     );
+  });
+});
+
+// walletLoginResilience: the common connect path of every wallet on ConnectBase (hardware wallets, WalletConnect,
+// Phantom, Trust, TronLink, the command line, DFX Taro) is bounded per phase and cancel-safe, and keeps the
+// wallet-specific errors (a rejection, a switch of the wallet, the wallet's own text).
+describe('ConnectBase with walletLoginResilience', () => {
+  type Steps = { run: <T>(phase: string, task: () => Promise<T>) => Promise<T>; isCurrent: () => boolean };
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((res) => (resolve = res));
+    return { promise, resolve };
+  }
+
+  // the login of the wallet context, as it runs its steps: the challenge, then the signature, then the sign-in
+  function loginRunsSteps(auth: () => Promise<unknown> = () => Promise.resolve('token')) {
+    mockLogin.mockImplementation(
+      async (
+        _w: string,
+        address: string,
+        _c: string,
+        sign: (a: string, m: string) => Promise<string>,
+        ...rest: unknown[]
+      ) => {
+        const steps = rest[3] as Steps;
+        await steps.run('challenge', () => Promise.resolve());
+        await steps.run('signing', () => sign(address, 'message'));
+        await steps.run('auth', auth);
+      },
+    );
+  }
+
+  async function advance(ms: number) {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  }
+
+  beforeEach(() => {
+    FeatureFlags.walletLoginResilience = true;
+    mockSignMessage.mockResolvedValue('wallet-signature');
+    loginRunsSteps();
+  });
+
+  afterEach(() => jest.useRealTimers());
+
+  it('signs in through the bounded steps and hands them to the login', async () => {
+    await renderReady();
+
+    await act(() => content().connect());
+
+    expect(mockLogout).toHaveBeenCalledTimes(1);
+    expect(mockLogin.mock.calls[0][7]).toEqual({ run: expect.any(Function), isCurrent: expect.any(Function) });
+    expect(mockSignMessage).toHaveBeenCalledTimes(1);
+    expect(mockOnLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends an account step that never answers after two minutes, and its late answer signs nothing in', async () => {
+    jest.useFakeTimers();
+    const late = deferred<{ address: string }>();
+    mockGetAccount.mockReturnValue(late.promise);
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    await advance(119_999);
+    expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
+    await advance(1);
+
+    expect(
+      screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.'),
+    ).toBeInTheDocument();
+    await act(async () => late.resolve({ address: '0xabc' }));
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+  });
+
+  it('gives a step the user paces outside the app (a QR code, an LNURL) its own longer deadline', async () => {
+    jest.useFakeTimers();
+    mockGetAccount.mockReturnValue(new Promise(() => undefined));
+    await renderReady({ wallet: WalletType.WALLET_CONNECT });
+
+    act(() => {
+      content().connect();
+    });
+    await advance(120_000);
+    expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
+    await advance(USER_PACED_DEADLINE - 120_000);
+
+    expect(
+      screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.'),
+    ).toBeInTheDocument();
+  });
+
+  // the user picks the address of a hardware wallet on DFX's own screen, at their own pace (connect-ledger.tsx,
+  // connect-trezor.tsx, connect-bitbox.tsx): no deadline cuts that off, and Back still ends the attempt
+  it.each([['LedgerEth'], ['TrezorBtc'], ['BitBoxEth']])(
+    'lets the user choose the address of a hardware wallet without a deadline (%s), then bounds the rest',
+    async (hardware) => {
+      jest.useFakeTimers();
+      const chosen = deferred<{ address: string }>();
+      mockGetAccount.mockReturnValue(chosen.promise);
+      mockSignMessage.mockReturnValue(new Promise(() => undefined));
+      await renderReady({ wallet: hardware as WalletType });
+
+      act(() => {
+        content().connect();
+      });
+      await advance(USER_PACED_DEADLINE + 60_000);
+      expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
+
+      await act(async () => chosen.resolve({ address: '0xabc' }));
+      await advance(0);
+      expect(mockLogout).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('sign hint')).toBeInTheDocument();
+      // the signature on the device keeps its own deadline
+      await advance(120_000);
+      expect(
+        screen.getByText(
+          'error: Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+        ),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it('ends the address choice of a hardware wallet with Back, and the address chosen afterwards signs nothing in', async () => {
+    const chosen = deferred<{ address: string }>();
+    mockGetAccount.mockReturnValue(chosen.promise);
+    await renderReady({ wallet: 'LedgerBtc' as WalletType });
+
+    act(() => {
+      content().connect();
+    });
+    act(() => content().back());
+    await act(async () => chosen.resolve({ address: 'bc1qabc' }));
+
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it('ends a logout that never answers by its deadline', async () => {
+    jest.useFakeTimers();
+    mockLogout.mockReturnValue(new Promise(() => undefined));
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    await advance(0);
+    await advance(15_000);
+
+    expect(screen.getByText('error: DFX did not answer in time. Please try again.')).toBeInTheDocument();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it('never asks for a signature again by itself: one that never answers ends by its deadline', async () => {
+    jest.useFakeTimers();
+    mockSignMessage.mockReturnValue(new Promise(() => undefined));
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    await advance(0);
+    expect(screen.getByText('sign hint')).toBeInTheDocument();
+    await advance(120_000);
+    await advance(600_000);
+
+    // #2225: the text asks for an answer to the signature request that ran out of time
+    expect(
+      screen.getByText(
+        'error: Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+      ),
+    ).toBeInTheDocument();
+    expect(mockSignMessage).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+    expect(screen.getByText(/^error:/).closest('.hidden')).toBeNull();
+  });
+
+  it('keeps the new signing hint when a timed-out signature arrives during a retry', async () => {
+    jest.useFakeTimers();
+    const first = deferred<string>();
+    const retry = deferred<string>();
+    mockSignMessage.mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    await advance(0);
+    await advance(120_000);
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+
+    act(() => {
+      content().connect();
+    });
+    await advance(0);
+    expect(mockSignMessage).toHaveBeenCalledTimes(2);
+    await act(async () => first.resolve('late'));
+    expect(screen.getByText('sign hint')).toBeInTheDocument();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    await act(async () => retry.resolve('current'));
+    await advance(0);
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+    expect(mockOnLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a waiting signature with Cancel: back to the selection, the late signature signs nothing in', async () => {
+    const signature = deferred<string>();
+    mockSignMessage.mockReturnValue(signature.promise);
+    let steps: Steps | undefined;
+    mockLogin.mockImplementation(
+      async (
+        _w: string,
+        address: string,
+        _c: string,
+        sign: (a: string, m: string) => Promise<string>,
+        ...rest: unknown[]
+      ) => {
+        steps = rest[3] as Steps;
+        await steps.run('signing', () => sign(address, 'message'));
+      },
+    );
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    fireEvent.click(await screen.findByText('Cancel'));
+
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(steps?.isCurrent()).toBe(false);
+    await act(async () => signature.resolve('late'));
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
+  });
+
+  it('goes back with the content back button and ignores the late account', async () => {
+    const late = deferred<{ address: string }>();
+    mockGetAccount.mockReturnValue(late.promise);
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    act(() => content().back());
+    await act(async () => late.resolve({ address: '0xabc' }));
+
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
+  });
+
+  it('calls no login done when the attempt ended while a login that ignores its steps still ran', async () => {
+    const done = deferred<void>();
+    mockLogin.mockReturnValue(done.promise);
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    await waitFor(() => expect(mockLogin).toHaveBeenCalled());
+    act(() => content().back());
+    await act(async () => done.resolve());
+
+    expect(mockOnLogin).not.toHaveBeenCalled();
+  });
+
+  it('runs one attempt at a time: a new connect ends the one before, whose late answer is ignored', async () => {
+    const first = deferred<{ address: string }>();
+    mockGetAccount.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ address: '0xdef' });
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    await act(() => content().connect());
+    await act(async () => first.resolve({ address: '0xabc' }));
+
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(mockLogin.mock.calls[0][1]).toBe('0xdef');
+    expect(mockOnLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses nothing a closed screen still waited for', async () => {
+    const late = deferred<{ address: string }>();
+    mockGetAccount.mockReturnValue(late.promise);
+    const { unmount } = await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    unmount();
+    await act(async () => late.resolve({ address: '0xabc' }));
+
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockOnCancel).not.toHaveBeenCalled();
+  });
+
+  it('explains the loss of the network while DFX is asked', async () => {
+    loginRunsSteps(() => new Promise(() => undefined));
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    await waitFor(() => expect(mockLogin).toHaveBeenCalled());
+    await act(async () => {
+      await Promise.resolve();
+      window.dispatchEvent(new Event('offline'));
+    });
+
+    expect(
+      await screen.findByText('error: You are offline. Check your internet connection and try again.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says DFX cannot be reached, not offline, when a DFX request reaches no server while the browser is online', async () => {
+    loginRunsSteps(() => Promise.reject({ statusCode: 0, message: 'Network error' }));
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+
+    expect(
+      await screen.findByText('error: DFX cannot be reached right now. Please try again in a moment.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/offline/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the wallet-specific answers: a rejection goes back, a switch of the wallet switches, a text shows', async () => {
+    mockGetAccount.mockRejectedValueOnce(new UserRejectedError());
+    await renderReady();
+    await act(() => content().connect());
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
+
+    mockGetAccount
+      .mockRejectedValueOnce(new WalletSwitchError(WalletType.WALLET_CONNECT))
+      .mockResolvedValueOnce({ address: '0xabc' });
+    await act(() => content().connect());
+    expect(mockOnSwitch).toHaveBeenCalledWith(WalletType.WALLET_CONNECT);
+
+    mockGetAccount.mockRejectedValueOnce(new Error('Ledger device locked'));
+    await act(() => content().connect());
+    expect(screen.getByText('error: Ledger device locked')).toBeInTheDocument();
+
+    mockGetAccount.mockImplementationOnce(() => {
+      throw new Error('thrown at once');
+    });
+    await act(() => content().connect());
+    expect(screen.getByText('error: thrown at once')).toBeInTheDocument();
+  });
+
+  it('sets a session the wallet returns as before', async () => {
+    mockGetAccount.mockResolvedValueOnce({ session: 'access-token' });
+    await renderReady();
+    await act(() => content().connect());
+
+    expect(mockSetSession).toHaveBeenCalledWith('access-token', WalletType.META_MASK, Blockchain.ETHEREUM);
+    expect(mockOnLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches the chain of the same session as before', async () => {
+    mockActiveWallet = WalletType.META_MASK;
+    mockSession = { address: '0xABC' };
+    mockGetAccount.mockResolvedValueOnce({ address: '0xabc' });
+    await renderReady();
+    await act(() => content().connect(Blockchain.POLYGON));
+
+    expect(mockSwitchBlockchain).toHaveBeenCalledWith(Blockchain.POLYGON);
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+});
+
+describe('boundedErrorText', () => {
+  const text = (kind: WalletLoginErrorKind, phase: WalletLoginPhase) =>
+    boundedErrorText(new WalletLoginError(kind, phase));
+
+  it('explains a deadline by the side that did not answer, the loss of the network and an expiry, nothing else', () => {
+    expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.SIGNING)).toContain('Your wallet did not answer');
+    expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.SIGNING)).toContain('signature request');
+    expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.PERMISSION)).toBe(
+      'Your wallet did not answer in time. Check your wallet and try again.',
+    );
+    expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.AUTH)).toContain('DFX did not answer');
+    expect(text(WalletLoginErrorKind.OFFLINE, WalletLoginPhase.AUTH)).toContain('offline');
+    expect(text(WalletLoginErrorKind.EXPIRED, WalletLoginPhase.AUTH)).toContain('expired');
+    expect(text(WalletLoginErrorKind.UNKNOWN, WalletLoginPhase.AUTH)).toBeUndefined();
   });
 });

@@ -1,0 +1,576 @@
+// The adapter of the Waystone network of the main wallet (util/waystone-wallet.ts): where it opens the wallet's triple
+// Waystone wallet of @dfx.swiss/wallet (DFXswiss/packages#392), what it hands the package, how it waits for and cancels
+// the key generation, and how it reads wallet-api's answers. The package's WaystoneTripleWallet is replaced by a
+// stand-in with its contract (its own tests are the package's); the adapter takes it by its named export. No other
+// Waystone class of the package exists in the stand-in, so any use of one fails here.
+const mockMake = jest.fn();
+jest.mock('@dfx.swiss/wallet', () => ({
+  WaystoneTripleWallet: {
+    open: (options: unknown, control: unknown) => mockMake(options, control),
+  },
+}));
+const mockEnv = jest.fn();
+jest.mock('../components/home/wallet/passkey-host', () => ({
+  walletEnvForHost: (...args: unknown[]) => mockEnv(...args),
+}));
+const mockBuild = { value: 'dev' };
+jest.mock('../config/feature-flags', () => ({
+  get FEATURE_ENVIRONMENT() {
+    return mockBuild.value;
+  },
+}));
+
+import { type KeyRing } from '@dfx.swiss/wallet';
+import {
+  openWaystoneWallet,
+  waystoneBalance,
+  waystoneEnvironmentAllowed,
+  waystoneExplorerLink,
+  waystoneGrantRetired,
+  waystoneIncoming,
+  waystoneMode,
+  waystoneSwitchOn,
+  waystoneWelcomeGrant,
+  WAYSTONE_DESTINATION,
+  type WaystoneAccount,
+  type WaystoneConfig,
+  type WaystoneConfirmable,
+} from '../util/waystone-wallet';
+
+// wallet-api's config answer, as far as the adapter reads it (the families do not matter here).
+const CONFIG = {
+  networks: {
+    Bitcoin: true,
+    BitcoinMutinynet: true,
+    BitcoinTestnet4: true,
+    BitcoinRegtest: true,
+    Spark: true,
+    Lightning: true,
+    Ethereum: true,
+    Waystone: true,
+  },
+  families: {},
+  features: { waystoneRegtest: true },
+} as unknown as WaystoneConfig;
+const KEYS = { wiped: false } as unknown as KeyRing;
+const PAYMENT: WaystoneConfirmable = {
+  blockchain: 'BitcoinRegtest',
+  version: 'waystone-triple/v2' as WaystoneConfirmable['version'],
+  prepareId: 'prep-1',
+  txid: 'ab'.repeat(32),
+  from: 'bcrt1zown',
+  destination: 'bcrt1zdest',
+  amountSats: 2_000,
+  feeSats: 1_000,
+  changeSats: 7_000,
+};
+
+function apiWith() {
+  return {
+    waystoneLiveAddress: jest.fn().mockResolvedValue('address'),
+    waystoneLiveAccount: jest.fn().mockResolvedValue('account'),
+    waystoneLivePrepare: jest.fn().mockResolvedValue('prepare'),
+    waystoneLiveSubmit: jest.fn().mockResolvedValue('submit'),
+    waystoneLiveFaucet: jest.fn(),
+  };
+}
+
+type Options = {
+  api: Record<string, (...args: unknown[]) => Promise<unknown>>;
+  confirmPayment: (p: WaystoneConfirmable) => Promise<unknown>;
+} & Record<string, unknown>;
+
+type Control = { signal: AbortSignal };
+
+function instanceWith(behaviour: Partial<Record<'address' | 'account' | 'send' | 'dispose', jest.Mock>> = {}) {
+  return {
+    version: 'waystone-triple/v2',
+    keyType: 'secp256k1+secp521r1+shrincs',
+    ownAddress: 'bcrt1zown',
+    address: behaviour.address ?? jest.fn().mockResolvedValue({ address: 'bcrt1zown', welcomeGrant: null }),
+    account: behaviour.account ?? jest.fn().mockResolvedValue({ address: 'bcrt1zown' }),
+    send:
+      behaviour.send ??
+      jest.fn().mockResolvedValue({ paymentId: 'p', txid: 't', status: 'queued', confirmedTxid: 't' }),
+    dispose: behaviour.dispose ?? jest.fn(),
+  };
+}
+
+// The stand-in of WaystoneTripleWallet.open for the next opens: records its options and control, and resolves with a
+// wallet of the given behaviour, or refuses as the package's key generation does.
+function packageWith(
+  behaviour: Partial<Record<'address' | 'account' | 'send' | 'dispose', jest.Mock>> = {},
+  refuse?: unknown,
+) {
+  const made: Options[] = [];
+  const controls: Control[] = [];
+  mockMake.mockImplementation(async (options: Options, control: Control) => {
+    made.push(options);
+    controls.push(control);
+    if (refuse) throw refuse;
+    return instanceWith(behaviour);
+  });
+  return { made, controls };
+}
+
+// A key generation that runs until the test ends it.
+function slowPackage() {
+  let finish: (wallet: ReturnType<typeof instanceWith>) => void = () => undefined;
+  let fail: (error: unknown) => void = () => undefined;
+  const controls: Control[] = [];
+  mockMake.mockImplementation(
+    (_options: Options, control: Control) =>
+      new Promise((resolve, reject) => {
+        controls.push(control);
+        finish = resolve;
+        fail = reject;
+      }),
+  );
+  return { controls, finish: (wallet = instanceWith()) => finish(wallet), fail: (error: unknown) => fail(error) };
+}
+
+function openWallet(confirm: jest.Mock = jest.fn(), api = apiWith()) {
+  const opened = openWaystoneWallet({ api, config: CONFIG, keys: KEYS, confirm });
+  if (opened.kind !== 'open') throw new Error('not open');
+  return opened.wallet;
+}
+
+function refusal(code: string, retryAfter?: number) {
+  return Object.assign(new Error(code), { code, ...(retryAfter === undefined ? {} : { cause: { retryAfter } }) });
+}
+
+beforeEach(() => {
+  mockEnv.mockReturnValue('dev');
+  mockBuild.value = 'dev';
+  mockMake.mockReset();
+});
+
+describe('where Waystone runs', () => {
+  it('runs only for a DEV or test build on the DEV host itself', () => {
+    expect(waystoneEnvironmentAllowed()).toBe(true);
+    // The page's own host decides, without the mapping of a local page onto the API it talks to.
+    expect(mockEnv).toHaveBeenCalledWith(window.location.hostname, '');
+    for (const env of ['loc', 'stg', 'prd']) {
+      mockEnv.mockReturnValue(env);
+      expect(waystoneEnvironmentAllowed()).toBe(false);
+    }
+    mockEnv.mockReturnValue('dev');
+    // The harness's test build on the DEV host runs it; a local build is no DEV, nor STG or PRD.
+    mockBuild.value = 'test';
+    expect(waystoneEnvironmentAllowed()).toBe(true);
+    for (const build of ['loc', 'stg', 'prd']) {
+      mockBuild.value = build;
+      expect(waystoneEnvironmentAllowed()).toBe(false);
+    }
+    mockBuild.value = 'test';
+    mockEnv.mockReturnValue('loc');
+    expect(waystoneEnvironmentAllowed()).toBe(false);
+  });
+
+  it.each([
+    ['on', CONFIG, true],
+    ['off', { features: { waystoneRegtest: false } }, false],
+    ['as text', { features: { waystoneRegtest: 'true' } }, false],
+    ['absent', { features: {} }, false],
+    [
+      'without features',
+      {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: {},
+      },
+      false,
+    ],
+    ['with features null', { features: null }, false],
+    ['not loaded', undefined, false],
+    // The wallet's one switch reader counts only a switch wallet-api names itself.
+    ['only inherited', { features: Object.create({ waystoneRegtest: true }) }, false],
+  ])('reads the switch %s', (_case, config, on) => {
+    expect(waystoneSwitchOn(config)).toBe(on);
+  });
+
+  it("opens the package's WaystoneTripleWallet once, at once, with a signal that ends with the session", () => {
+    const { controls } = packageWith();
+    expect(openWaystoneWallet({ api: apiWith(), config: CONFIG, keys: KEYS, confirm: jest.fn() }).kind).toBe('open');
+    expect(mockMake).toHaveBeenCalledTimes(1);
+    expect(controls[0].signal).toBeInstanceOf(AbortSignal);
+    expect(controls[0].signal.aborted).toBe(false);
+  });
+});
+
+describe('openWaystoneWallet', () => {
+  const confirm = jest.fn();
+
+  it.each([
+    ['environment', () => mockEnv.mockReturnValue('stg'), {}],
+    ['switch-off', () => undefined, { config: { features: {} } as unknown as WaystoneConfig }],
+    // The function on, but wallet-api does not offer the network Waystone (`networks`), or names no networks at all.
+    [
+      'switch-off',
+      () => undefined,
+      { config: { features: { waystoneRegtest: true }, networks: { Waystone: false } } as unknown as WaystoneConfig },
+    ],
+    ['switch-off', () => undefined, { config: { features: { waystoneRegtest: true } } as unknown as WaystoneConfig }],
+    ['locked', () => undefined, { keys: undefined }],
+    ['locked', () => undefined, { keys: { wiped: true } as unknown as KeyRing }],
+    ['client', () => undefined, { api: { waystoneLiveAddress: jest.fn() } }],
+    ['client', () => undefined, { api: null }],
+  ] as const)('answers %s and makes no wallet', (reason, arrange, overrides) => {
+    arrange();
+    const { made } = packageWith();
+    expect(openWaystoneWallet({ api: apiWith(), config: CONFIG, keys: KEYS, confirm, ...overrides })).toEqual({
+      kind: 'unavailable',
+      reason,
+    });
+    expect(made).toHaveLength(0);
+  });
+
+  it.each([
+    ['waystone-triple-unavailable', 'waystone-triple-unavailable'],
+    ['waystone-regtest-unavailable', 'waystone-regtest-unavailable'],
+    ['waystone-feature-disabled', 'waystone-feature-disabled'],
+    ['waystone-triple-locked', 'waystone-triple-locked'],
+    ['waystone-triple-key-type', 'waystone-triple-key-type'],
+    ['something else', 'failed'],
+  ])(
+    'answers the calls with the refusal %s of the key generation as %s, each later call trying again',
+    async (thrown, code) => {
+      packageWith({}, refusal(thrown));
+      const wallet = openWallet(confirm);
+      // The first call waits for the generation the open started.
+      await expect(wallet.account()).resolves.toEqual({ kind: 'error', code });
+      expect(mockMake).toHaveBeenCalledTimes(1);
+      await expect(wallet.address()).resolves.toEqual({ kind: 'error', code });
+      await expect(wallet.send({ destination: 'bcrt1zdest', amountSats: 2000 })).resolves.toEqual({
+        kind: 'error',
+        code,
+      });
+      expect(mockMake).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it('uses the wallet of a generation that succeeded after a refused one, and makes no further keys', async () => {
+    const inner = instanceWith();
+    mockMake.mockRejectedValueOnce(refusal('waystone-node-unavailable')).mockResolvedValue(inner);
+    const wallet = openWallet(confirm);
+    await expect(wallet.account()).resolves.toEqual({ kind: 'error', code: 'waystone-node-unavailable' });
+    await expect(wallet.account()).resolves.toEqual({ kind: 'ok', value: { address: 'bcrt1zown' } });
+    await expect(wallet.address()).resolves.toEqual({
+      kind: 'ok',
+      value: { address: 'bcrt1zown', welcomeGrant: null },
+    });
+    expect(mockMake).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets every call wait for the key generation, and makes the keys only once', async () => {
+    const slow = slowPackage();
+    const wallet = openWallet(confirm);
+    const account = wallet.account();
+    const address = wallet.address();
+    const inner = instanceWith();
+    slow.finish(inner);
+    await expect(account).resolves.toEqual({ kind: 'ok', value: { address: 'bcrt1zown' } });
+    await expect(address).resolves.toEqual({ kind: 'ok', value: { address: 'bcrt1zown', welcomeGrant: null } });
+    await expect(wallet.account()).resolves.toEqual({ kind: 'ok', value: { address: 'bcrt1zown' } });
+    expect(mockMake).toHaveBeenCalledTimes(1);
+    expect(inner.account).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels a running key generation when the session ends, and drops a wallet it still answers', async () => {
+    const slow = slowPackage();
+    const wallet = openWallet(confirm);
+    const account = wallet.account();
+    wallet.dispose();
+    expect(slow.controls[0].signal.aborted).toBe(true);
+    const late = instanceWith();
+    slow.finish(late);
+    await expect(account).resolves.toEqual({ kind: 'error', code: 'waystone-triple-locked' });
+    // The late wallet is disposed at once and never asked for anything.
+    expect(late.dispose).toHaveBeenCalledTimes(1);
+    expect(late.account).not.toHaveBeenCalled();
+    // A second dispose changes nothing.
+    wallet.dispose();
+    expect(late.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a key generation that ends in its abort, and every call after the end, as locked', async () => {
+    const slow = slowPackage();
+    const wallet = openWallet(confirm);
+    const pending = wallet.address();
+    wallet.dispose();
+    // The package's answer to the abort (DFXswiss/packages#392): its own code, read as the end of the session.
+    slow.fail(refusal('waystone-triple-aborted'));
+    await expect(pending).resolves.toEqual({ kind: 'error', code: 'waystone-triple-locked' });
+    await expect(wallet.account()).resolves.toEqual({ kind: 'error', code: 'waystone-triple-locked' });
+  });
+
+  it('disposes an opened wallet with the session, and asks it for nothing afterwards', async () => {
+    const dispose = jest.fn();
+    const account = jest.fn().mockResolvedValue({ address: 'bcrt1zown' });
+    packageWith({ dispose, account });
+    const wallet = openWallet(confirm);
+    await expect(wallet.account()).resolves.toEqual({ kind: 'ok', value: { address: 'bcrt1zown' } });
+    wallet.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    await expect(wallet.account()).resolves.toEqual({ kind: 'error', code: 'waystone-triple-locked' });
+    expect(account).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the package only the four calls of the session, the key ring, DEV with its regtest list, the config and the confirmation', async () => {
+    const api = apiWith();
+    const { made } = packageWith();
+    const opened = openWaystoneWallet({ api, config: CONFIG, keys: KEYS, confirm });
+    expect(opened.kind).toBe('open');
+    const options = made[0];
+    // Only these options: no key type, version or other choice of identity. `regtestEnvs` names DEV as Waystone's
+    // regtest environment (DFXswiss/packages#393 admits regtest only on LOC by default); it chooses no identity.
+    expect(Object.keys(options).sort()).toEqual(['api', 'config', 'confirmPayment', 'env', 'keys', 'regtestEnvs']);
+    expect(Object.keys(options.api).sort()).toEqual([
+      'waystoneLiveAccount',
+      'waystoneLiveAddress',
+      'waystoneLivePrepare',
+      'waystoneLiveSubmit',
+    ]);
+    expect(options.keys).toBe(KEYS);
+    expect(options.env).toBe('dev');
+    // Regtest for Waystone alone, on DEV only.
+    expect(options.regtestEnvs).toEqual(['dev']);
+    expect(options.config).toBe(CONFIG);
+    await options.api.waystoneLiveAddress({ stableAddress: true });
+    expect(api.waystoneLiveAddress).toHaveBeenCalledWith({ stableAddress: true });
+    // Each call reaches the client on its own object (Jest records the `this` of every call in `mock.instances`).
+    await options.api.waystoneLiveAccount();
+    expect(api.waystoneLiveAccount.mock.instances[0]).toBe(api);
+    await options.api.waystoneLivePrepare({ destination: 'bcrt1zdest', amountSats: 2_000 });
+    expect(api.waystoneLivePrepare).toHaveBeenCalledWith({ destination: 'bcrt1zdest', amountSats: 2_000 });
+    expect(api.waystoneLivePrepare.mock.instances[0]).toBe(api);
+    await options.api.waystoneLiveSubmit({ prepareId: 'prep-1' });
+    expect(api.waystoneLiveSubmit).toHaveBeenCalledWith({ prepareId: 'prep-1' });
+
+    // The package's confirmPayment reaches the caller's confirm with the payment, and its answer goes back unchanged.
+    const confirmation = { signature: 'sig' };
+    confirm.mockResolvedValue(confirmation);
+    await expect(options.confirmPayment(PAYMENT)).resolves.toBe(confirmation);
+    expect(confirm).toHaveBeenCalledWith(PAYMENT);
+    confirm.mockRejectedValue(new Error('cancelled'));
+    await expect(options.confirmPayment(PAYMENT)).rejects.toThrow('cancelled');
+  });
+
+  it('answers each call of the package as a result, its refusals by code with wallet-api retryAfter', async () => {
+    const send = jest
+      .fn()
+      .mockRejectedValueOnce(refusal('waystone-live-utxo-locked', 30))
+      .mockRejectedValueOnce(refusal('waystone-triple-confirmation-refused'))
+      .mockRejectedValueOnce(new Error('unknown'))
+      .mockRejectedValueOnce('not an object')
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'waystone-live-utxo-locked', cause: 'text' }))
+      .mockResolvedValue({ paymentId: 'p', txid: 't', status: 'queued', confirmedTxid: 't' });
+    const dispose = jest.fn(() => {
+      throw new Error('gone');
+    });
+    packageWith({ send, dispose });
+    const wallet = openWallet(confirm);
+
+    await expect(wallet.address()).resolves.toEqual({
+      kind: 'ok',
+      value: { address: 'bcrt1zown', welcomeGrant: null },
+    });
+    await expect(wallet.account()).resolves.toEqual({ kind: 'ok', value: { address: 'bcrt1zown' } });
+    const request = { destination: 'bcrt1zdest', amountSats: 2000 };
+    await expect(wallet.send(request)).resolves.toEqual({
+      kind: 'error',
+      code: 'waystone-live-utxo-locked',
+      retryAfter: 30,
+    });
+    await expect(wallet.send(request)).resolves.toEqual({
+      kind: 'error',
+      code: 'waystone-triple-confirmation-refused',
+    });
+    await expect(wallet.send(request)).resolves.toEqual({ kind: 'error', code: 'failed' });
+    // A thrown value that is no object, and a cause without retryAfter.
+    await expect(wallet.send(request)).resolves.toEqual({ kind: 'error', code: 'failed' });
+    await expect(wallet.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-live-utxo-locked' });
+    await expect(wallet.send(request)).resolves.toEqual({
+      kind: 'ok',
+      value: { paymentId: 'p', txid: 't', status: 'queued', confirmedTxid: 't' },
+    });
+    expect(send).toHaveBeenCalledWith(request);
+
+    // wallet-api's 409 of a locked stable address: the package answers waystone-request-failed with wallet-api's error
+    // as the cause; the adapter names it by its own code. Another cause code stays the package's code.
+    const address = jest
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), {
+          code: 'waystone-request-failed',
+          cause: { code: 'WaystoneStableAddressLocked', statusCode: 409 },
+        }),
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'SomethingElse' } }),
+      );
+    packageWith({ address });
+    const locked = openWallet(confirm);
+    await expect(locked.address()).resolves.toEqual({ kind: 'error', code: 'waystone-stable-address-locked' });
+    await expect(locked.address()).resolves.toEqual({ kind: 'error', code: 'waystone-request-failed' });
+
+    // The refusals of the hard cut (DFXswiss/wallet-api#231), which the released package does not map either: a stale
+    // prepare, and a key wallet-api refuses. A cause code that is no string, or an inherited name, maps to nothing.
+    const send409 = jest
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'WaystonePrepareStale' } }),
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'WaystoneKeyTypeRetired' } }),
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), {
+          code: 'waystone-request-failed',
+          cause: { code: 'WaystoneStableAddressRequired' },
+        }),
+      )
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 409 } }))
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'toString' } }),
+      );
+    packageWith({ send: send409 });
+    const hardCut = openWallet(confirm);
+    await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-prepare-stale' });
+    await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-key-refused' });
+    await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-key-refused' });
+    await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-request-failed' });
+    await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-request-failed' });
+
+    // Leaving never throws, also where the package's dispose does.
+    expect(() => wallet.dispose()).not.toThrow();
+    expect(dispose).toHaveBeenCalled();
+  });
+});
+
+describe("reading wallet-api's answers", () => {
+  const account = (patch: Record<string, unknown> = {}) =>
+    ({
+      address: 'bcrt1zown',
+      keyType: 'secp521r1',
+      balanceSats: 999_999,
+      utxos: [
+        { txid: 'aa'.repeat(32), vout: 0, amountSats: 10_000, height: 101, confirmations: 3 },
+        { txid: 'bb'.repeat(32), vout: 1, amountSats: 2_500, height: 0, confirmations: 0 },
+      ],
+      faucet: { remaining: 0, nextAt: null, requests: [] },
+      payments: [],
+      node: { status: 'ok', height: 103 },
+      explorerUrl: 'https://waystone.info/',
+      mode: 'shared',
+      ...patch,
+    }) as unknown as WaystoneAccount;
+
+  it('reads the mode only as shared or isolated', () => {
+    expect(waystoneMode(account())).toBe('shared');
+    expect(waystoneMode(account({ mode: 'isolated' }))).toBe('isolated');
+    for (const mode of [undefined, null, 'Shared', 'public', 1])
+      expect(waystoneMode(account({ mode }))).toBeUndefined();
+    expect(waystoneMode(undefined)).toBeUndefined();
+  });
+
+  it('counts the coins only, confirmed and not yet confirmed apart, never balanceSats or the grant', () => {
+    const answer = account({
+      welcomeGrant: {
+        status: 'queued',
+        amountSats: 10_000,
+        address: 'bcrt1zown',
+        txid: null,
+        height: null,
+        confirmations: null,
+        reason: null,
+      },
+    });
+    expect(waystoneBalance(answer)).toEqual({ confirmedSats: 10_000, unconfirmedSats: 2_500 });
+    expect(waystoneBalance(account({ utxos: [] }))).toEqual({ confirmedSats: 0, unconfirmedSats: 0 });
+  });
+
+  it('reads the incoming outputs only in their known shape, and none from a wallet-api without them', () => {
+    const row = { txid: 'aa'.repeat(32), vout: 0, amountSats: 5_000, height: 110, confirmations: 2, kind: 'received' };
+    expect(
+      waystoneIncoming(
+        account({
+          incoming: [
+            row,
+            null,
+            'row',
+            { ...row, kind: 'faucet' },
+            { ...row, amountSats: '5000' },
+            { ...row, vout: undefined },
+            { ...row, height: null },
+            { ...row, confirmations: '2' },
+            { ...row, txid: 1 },
+          ],
+        }),
+      ),
+    ).toEqual([row]);
+    expect(waystoneIncoming(account())).toEqual([]);
+    expect(waystoneIncoming(account({ incoming: 'none' }))).toEqual([]);
+    expect(waystoneIncoming(undefined)).toEqual([]);
+  });
+
+  it('reads a welcome grant only in its known shape', () => {
+    const grant = {
+      status: 'confirmed',
+      amountSats: 10_000,
+      address: 'a',
+      txid: 'cc'.repeat(32),
+      height: 104,
+      confirmations: 1,
+      reason: null,
+    };
+    expect(waystoneWelcomeGrant({ welcomeGrant: grant })).toBe(grant);
+    for (const welcomeGrant of [
+      null,
+      undefined,
+      'x',
+      { ...grant, status: 'paid' },
+      { ...grant, amountSats: '10000' },
+    ]) {
+      expect(waystoneWelcomeGrant({ welcomeGrant })).toBeUndefined();
+    }
+    expect(waystoneWelcomeGrant(undefined)).toBeUndefined();
+  });
+
+  it('reads a grant as retired only where wallet-api names it so with exactly true', () => {
+    const grant = { status: 'confirmed', amountSats: 10_000, address: 'a', txid: null, height: 1, confirmations: 1 };
+    const read = (patch: Record<string, unknown>) =>
+      waystoneGrantRetired({ ...grant, ...patch } as unknown as Parameters<typeof waystoneGrantRetired>[0]);
+    expect(read({ retired: true })).toBe(true);
+    for (const retired of [false, 'true', 1, null, undefined]) expect(read({ retired })).toBe(false);
+    expect(read({})).toBe(false);
+  });
+
+  it('links only https://waystone.info/ in the shared mode, and only a hash of 64 hexadecimal characters', () => {
+    const hash = 'aB'.repeat(32);
+    expect(waystoneExplorerLink(account(), 'tx', hash)).toBe(`https://waystone.info/tx/${hash}`);
+    expect(waystoneExplorerLink(account(), 'block', hash)).toBe(`https://waystone.info/block/${hash}`);
+    expect(waystoneExplorerLink(account({ mode: 'isolated' }), 'tx', hash)).toBeUndefined();
+    expect(waystoneExplorerLink(account({ mode: undefined }), 'tx', hash)).toBeUndefined();
+    expect(waystoneExplorerLink(account({ explorerUrl: 'http://127.0.0.1:3002/' }), 'tx', hash)).toBeUndefined();
+    expect(waystoneExplorerLink(account({ explorerUrl: 'https://waystone.info/evil/' }), 'tx', hash)).toBeUndefined();
+    expect(waystoneExplorerLink(undefined, 'tx', hash)).toBeUndefined();
+    for (const bad of [null, undefined, '', 'ab', `${hash}/../x`, 'zz'.repeat(32)]) {
+      expect(waystoneExplorerLink(account(), 'tx', bad)).toBeUndefined();
+    }
+  });
+
+  it('takes only a P2MR test address as a destination', () => {
+    expect(WAYSTONE_DESTINATION.test('bcrt1zqpzry9x8gf2tvdw0s3jn54khce6mua7l')).toBe(true);
+    expect(WAYSTONE_DESTINATION.test('bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080')).toBe(false);
+    expect(WAYSTONE_DESTINATION.test('bc1zqpzry9x8gf2tvdw0s3jn54khce6mua7l')).toBe(false);
+  });
+});
