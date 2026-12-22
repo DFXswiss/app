@@ -91,7 +91,7 @@ export function hasApprovalColumns(): Promise<boolean> {
  * approval columns only approvedAt decides whether an Active key counts (backend HardwareKey.counts). A case that needs
  * a planted Active key without approval passes approved false (plantHardwareKey, plantWebAuthnKey); where the case
  * then approves it, an admin does so on the admin page or another admin through the API (approveAsOtherAdmin in
- * hardware-key.spec.ts), and a case about a refused approval leaves it without one.
+ * hardware-key.spec.ts).
  */
 export async function approvePlantedKey(id: number): Promise<void> {
   if (!(await hasApprovalColumns())) return;
