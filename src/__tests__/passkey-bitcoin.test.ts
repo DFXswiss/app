@@ -44,9 +44,11 @@ describe('passkey bitcoin helpers', () => {
     expect(bitcoinBlockchain('mainnet')).toBe('Bitcoin');
     expect(bitcoinBlockchain('testnet4')).toBe('BitcoinTestnet4');
     expect(bitcoinBlockchain('regtest')).toBe('BitcoinRegtest');
+    expect(bitcoinBlockchain('mutinynet')).toBe('BitcoinMutinynet');
     expect(bitcoinLabel('mainnet')).toBe('Bitcoin');
     expect(bitcoinLabel('testnet4')).toBe('Bitcoin Testnet4');
     expect(bitcoinLabel('regtest')).toBe('Bitcoin Regtest');
+    expect(bitcoinLabel('mutinynet')).toBe('Bitcoin Testnet (Mutinynet)');
   });
 
   it('derives a receive address on account 0', () => {
@@ -287,6 +289,7 @@ describe('passkey bitcoin helpers', () => {
     expect(bitcoinExplorerTxUrl('mainnet', 'abc')).toBe('https://mempool.space/tx/abc');
     expect(bitcoinExplorerTxUrl('testnet4', 'abc')).toBe('https://mempool.space/testnet4/tx/abc');
     expect(bitcoinExplorerTxUrl('regtest', 'abc')).toBeUndefined();
+    expect(bitcoinExplorerTxUrl('mutinynet', 'abc')).toBe('https://mutinynet.com/tx/abc');
     expect(bitcoinExplorerTxUrl('mainnet', 'a/b')).toBe('https://mempool.space/tx/a%2Fb');
     expect(walletTxPath('abc')).toBe('/wallet/tx/abc');
     expect(walletTxPath('a/b?c')).toBe('/wallet/tx/a%2Fb%3Fc');
@@ -375,6 +378,7 @@ describe('passkey bitcoin helpers', () => {
     expect(bitcoinAddressHint('mainnet')).toBe('Starts with bc1, 1 or 3.');
     expect(bitcoinAddressHint('testnet4')).toBe('Starts with tb1, m, n or 2.');
     expect(bitcoinAddressHint('regtest')).toBe('Starts with bcrt1.');
+    expect(bitcoinAddressHint('mutinynet')).toBe('Starts with tb1, m, n or 2.');
   });
 
   it('shortens a long value in the middle and keeps a short one whole', () => {

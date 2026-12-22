@@ -35,8 +35,9 @@ export interface LightningAddressSource {
 // @dfx.swiss/wallet).
 export const LIGHTNING_ADDRESS_MISMATCH = 'address-mismatch';
 
-// wallet-api's answers that the address is switched off: its feature `lightningAddress`, or the spark family before it.
-const OFF_CODES = ['WalletFeatureDisabled', 'WalletFamilyDisabled'];
+// wallet-api's answers that the address is switched off: its feature `lightningAddress`, the spark family before it, or
+// the network Lightning (`networks`, 403 WalletNetworkDisabled, DFXswiss/wallet-api#233).
+const OFF_CODES = ['WalletFeatureDisabled', 'WalletFamilyDisabled', 'WalletNetworkDisabled'];
 
 const OFF: LightningAddressState = { status: 'off' };
 

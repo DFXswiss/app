@@ -146,7 +146,19 @@ async function installOfflineRoutes(
         return fulfillJson(route, { result: 'Ok' });
       }
       if (method === 'GET' && path === '/v1/wallet/config') {
-        return fulfillJson(route, { families: { bitcoin: false, evm: true, spark: false } });
+        return fulfillJson(route, {
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: { bitcoin: false, evm: true, spark: false },
+        });
       }
       if (method === 'GET' && path === '/v2/user') {
         return fulfillJson(route, visualUser(options.kycRequired ? 0 : 30));

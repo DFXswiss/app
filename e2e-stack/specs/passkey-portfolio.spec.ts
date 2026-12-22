@@ -5,9 +5,9 @@
  * registry, the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
- * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
- * relying parties"), whose wallet-api runs its `dev` environment with the switches `portfolioHistory` and `assetList`
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * http://localhost:3005, whose relying party is `localhost`, against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev on http://localhost:3015 (compose.yml, "The isolated loc build on
+ * DEV's wallet-api profile"), whose wallet-api runs its `dev` environment with the switches `portfolioHistory` and `assetList`
  * on, as Develop runs them. The first case checks that before any screen. wallet-api's `loc` environment, which the
  * loc app of this harness uses, has them on as well since DFXswiss/wallet-api#141; what the loc desk shows of the
  * portfolio for a received payment is passkey-wallet.spec.ts ("a payment to the receive address shows up").
@@ -66,11 +66,11 @@ import {
   whileWalletApiUnreachable,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the one environment of the harness with the portfolio switches on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with the portfolio switches on. */
+const ENV = 'locdev';
 
 /** The job of wallet-api's sync service that pre-computes the portfolio (DFXswiss/wallet-api#87). */
 const PORTFOLIO_JOB = 'portfolio';
@@ -312,7 +312,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
 
     // The account uses up wallet-api's budget of portfolio requests (60 a minute per account, both portfolio routes
     // together): wallet-api answers 429 PortfolioRateLimited, a refusal of its own, not an outage. The requests leave
-    // the page, as its own do: only this browser resolves dev.api.dfx.swiss.
+    // the page, as its own do, to the build's local API http://localhost:3015.
     const status = await page.evaluate(
       async ({ url, authorization }) => {
         let last = 0;

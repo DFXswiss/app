@@ -1,6 +1,7 @@
 import { test as base, expect, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { gotoWithSession, signatureLogin, testWallet } from './auth';
 import { normPath, recordVisitedRoute } from './routes';
+import { switchExpertModeOff } from './expert-mode';
 
 export * from './api-client';
 export * from './auth';
@@ -147,6 +148,8 @@ export async function isolateContextFromExternalHosts(context: BrowserContext): 
 export const test = base.extend<AuthFixtures>({
   page: async ({ page }, use, testInfo) => {
     await isolateFromExternalHosts(page);
+    // The wallet as a build with the switch walletExpertMode off has it (fixtures/expert-mode.ts).
+    await switchExpertModeOff(page.context());
     // Record where the browser actually went, together with the spec file that drove the page.
     // The coverage gate requires every claimed route to have been opened by the claiming suite —
     // not merely by any suite that happened to land on the same path.
