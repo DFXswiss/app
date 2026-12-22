@@ -666,6 +666,19 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
+- **The full-stack multi-account and blocked-bank refusal cases write their starting state.**
+  `e2e-stack/specs/account.spec.ts` (`/settings add bank account with a multi-account IBAN …`),
+  `e2e-stack/specs/transactions.spec.ts` (`refund to a multi-account IBAN …` and
+  `refund to an IBAN of a blocked bank …`) and `e2e-stack/specs/compliance-cases.spec.ts`
+  (`/compliance/bank-tx/:id/return shows the blocked-bank hint …` and
+  `/compliance/user/:id chargeback dialog shows the blocked-bank hint …`) list a fresh IBAN (`syntheticSwissIban()`)
+  as `MultiAccountIban`, or a BIC of their own as `BannedBic`, through the admin endpoint
+  `POST /v1/specialExternalAccount` (`e2e-stack/specs/fixtures/special-accounts.ts`). The refund cases also SQL-write
+  the payer IBAN of the seeded pending buy (`UPDATE bank_tx SET iban`), and the blocked-bank cases
+  (`blockedBankIban()`) SQL-insert a `bank_account` row for their IBAN with that BIC and `result = 'passed'`, because
+  the stack resolves no BIC for a synthetic IBAN. A green run does **not** prove how compliance lists an account, nor
+  that the external IBAN service returns that BIC for a real IBAN; these cases need a backend with
+  DFXswiss/backend#7039, which adds the `code` of the refusal.
 - **Full-stack assign specs SQL-write `bank_data.approved`.** Since DFXswiss/backend#6293 a sender IBAN proves
   ownership of an unassigned bank credit only through approved bank data. `e2e-stack/specs/transactions.spec.ts`
   (`assign route opens list with unassigned row and assigns to single buy target` and
@@ -681,6 +694,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   writes `user_data.verifiedName`. The decision itself runs through the screen and `PUT /v1/bankData/:id`. A green run
   does **not** prove that the API leaves a customer-entered row in exactly that state, nor that an approved row then
   assigns an incoming bank transfer to the customer (no bank transfer runs in these cases).
+- **The full-stack staff assignment specs of unassigned credits SQL-write the credit and the clerk name.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/bank-tx/unassigned suggests the route of the sender IBAN and
+Compliance assigns it` and `… searches the customer of an unknown sender and assigns a picked route`) books the credit
+  with the `createBankTx` factory and sets `senderAccount`, `remittanceInfo`, `txAmount` and `txCurrency` with SQL, and
+  writes the Compliance account's `user_data.verifiedName` by SQL, because no identification runs in the stack. The
+  customer search, the route list and the assignment run through the screen, `GET /v1/support`, `GET /v1/support/:id`
+  and `PUT /v1/bankTx/:id/assign`. A green run does **not** prove that a bank statement import books such a credit with
+  that sender account, nor that an identification sets the clerk name.
 - **Full-stack buy specs SQL-write `user_data.depositLimit`.**
   `e2e-stack/specs/buy.spec.ts` (`openQuoteCapableBuy` and older quote cases) updates the limit
   directly so `LIMIT_EXCEEDED` does not hide payment info. A green run does **not** prove that a
@@ -1328,6 +1349,22 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   exactly the hint's key. A green run does not prove the wallet's balance section (see the next entry), a buy or payout
   the API accepts, the payment of a sale from the passkey wallet, that a real wallet rejects with that text, or the
   paused answer of the fiat balance routes.
+- **`e2e-stack/specs/passkey-referral.spec.ts`: the verified account, the recommender and the request are starting rows.**
+  A new passkey wallet is registered through the screen and opens the referral page from its settings, which signs in to
+  the DFX API with the wallet's own login; the hint of an unverified account is read on the screen. Then the case writes
+  into the DFX account the wallet signed in to first `kycLevel` 50, `tradeApprovalDate`, no trade volume and a ref code
+  generated for the run (the page shows the ref code, and the commission, the user count and the active user count of
+  `GET /v2/user/ref` of the same session, volume, credit and paid credit read only as EUR amounts, and copies the
+  referral link; an invitation is refused for the missing trade history and nothing is stored), then `buyVolume`, as
+  `fixtures/invitation.ts` writes a referrer. It creates two customers with the factories, gives each a KYC step
+  Recommendation by SQL and sends the wallet's ref code through the real `PUT /v2/kyc/data/recommendation/:id`.
+  Confirm, Reject and Create Invitation without and with an e-mail address run on the screen, and their outcome is read
+  on the screen, in the clipboard and in the `recommendation` table. The password case runs on the build of the password
+  pair, reads the hint of the unverified account, goes Back and finds Settings focused. A green run does not prove how an
+  account reaches KYC level 50, its trade approval or its trade history (they are written), the other refusals of
+  `POST /v1/recommendation` (Jest shows each known message), the invitation mail, the page while the DFX API does not
+  answer, or the page with the switch `walletReferral` off (the harness builds with every switch on; Jest covers that
+  position).
 - **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: the link case accepts notSynced or the balances; skipped while
   wallet-api does not offer them.**
   The cases register a new passkey wallet through the screen and plant nothing. The first two run on the local build:
@@ -1397,6 +1434,12 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `createWalletClient().bitcoinSend` returns a stub whose `send` resolves a fixed txid and whose `submit` resolves or rejects as the test sets, and `tx-helper` gets every wallet hook as a stub. A green run proves the request the app builds (blockchain, own addresses, change address, destination, sats, fee choice) and that a resubmit passes the kept `prepared` and `signed` with `outcomeUnknown` for `submit-unknown` and never calls `send`; it does not prove the SDK checks, the signature, the broadcast or that wallet-api answers a repeated submit idempotently.
 - **`src/__tests__/tx-helper-passkey.test.ts`: DFX session and key-ring substitutes.**
   `useAuthContext` returns a test-controlled session address, `@dfx.swiss/wallet` and `walletEnvForHost` are stubs, and the key ring derives fake `bcrt1qlogin<chain>-<index>` addresses; `dfxLoginAddress` itself runs for real. A green run proves that a swap is never handed to `sendPasskeyPayment` and a sell only when the session address equals the open wallet's DFX login address; it does not prove that a real DFX session from the URL carries that address, nor that the real ring derives it.
+- **`src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-spark.test.tsx` and `src/__tests__/passkey-spark-switch.test.tsx`: the Spark network wallet-api names.**
+  `wallet-client.test.ts` replaces the package, so `sparkNetworkOf` answers or throws what the test sets; `passkey-spark.test.tsx` replaces the wallet client; `passkey-spark-switch.test.tsx` runs the real package as a loc build (the page host of Jest is localhost) with the Breez module and `fetch` replaced. A green run proves that the session gets exactly the network the package read for the environment of the build and no SSP or operators of a server, and that the real package refuses an unknown network while nothing is loaded or sent; it does not prove the refusal of a DEV, STG or PRD build against the real package (that is the package's own test), nor a Lightning payment, which `e2e-stack/specs/spark-lightning.spec.ts` runs against wallet-api's Spark simulator.
+- **`src/__tests__/passkey-spark-send.test.tsx`, `src/__tests__/passkey-spark.test.tsx`, `src/__tests__/passkey-error-text.test.ts` and `src/__tests__/passkey-desk.test.tsx`: the leaf swap of a Lightning payment and its codes.**
+  The Spark wallet of the package's hook is a test object whose `sending` state the test sets (a prepared send with `swapSats`, the stage `swapping`, a failure with a code, a final send with wallet-api's `errorCode`), the value route is a stub, and the desk test replaces the Lightning view by a marker; the cap sentence and `SPARK_SWAP_MAX_SATS` are read from the installed build of `@dfx.swiss/wallet`. A green run proves what the confirm step shows for a swap (value in sats, the value route's answer for those sats, the explanation, the limit and the binding fee), that the swap stage and every code of this round get their sentence and no code shows, and that a changed package after the swap offers a new payment and no Try again; it does not prove that the published package refuses a swap above the cap before asking, that wallet-api stores the send without a package and swaps only after the confirmation, the swap with a real service provider, nor the signature of the package after it; wallet-api's Spark simulator of the Full-stack test has no leaves and swaps none, so no test of this repository shows them.
+- **`src/__tests__/passkey-spark-send-email.test.tsx` and `src/__tests__/passkey-spark-send-back.test.tsx`: the wording of an e-mail account's Lightning send, and a confirmed payment of an earlier code.**
+  Both run the real Spark wallet store of `@dfx.swiss/react` on a session object that prepares every send, asks the confirm step and ends the send as the case says; the e-mail test runs it inside the real Spark scope of an open session of the shape an e-mail account has (its address and password wallet, no passkey), shown as the handbook's session, with the wallet client, the HTTP routes of wallet-api and the binding to the scanned text replaced. A green run proves that such a session's send page names the wallet password and no passkey on the confirm step, while the confirmation is asked, in its failures and when it starts again, that a passkey session keeps the passkey's words, and that a confirmed payment of an earlier code is followed to its end and shown, never announced as being closed; it does not prove the package's own password gate (`emailSparkSendConfirmer`, the package's test, and case 4 of `e2e-stack/specs/spark-lightning.spec.ts`) nor the device's signature.
 - **`src/__tests__/passkey-send-review.test.ts`, `src/__tests__/passkey-payment.test.ts` and `src/__tests__/passkey-desk.test.tsx`: placeholder PSBT summaries.**
   The verified summaries are hand-built objects whose output addresses have the shape of a real address type (prefix, witness version and length) but placeholder program characters and no valid checksum, and whose inputs carry no scripts. Some are manipulated on purpose (another destination, another amount, an extra output, outputs that do not add up). A green run proves the vsize and fee rate the device derives from the input count and the output address types, and that the review takes destination, amount and change from the outputs and refuses those manipulations before anything is shown or signed; it does not prove that the published SDK hands over output addresses in the same normalised form the request used, nor that the published SDK names the output field `address`, that a real signed transaction has exactly that vsize (the review and the fee cap both count each signature at its 72-byte maximum), that the SDK signer never produces a signature longer than 72 bytes, nor how much shorter real signatures are; a real signed transaction can be smaller than the vsize used, or that the network accepts it at that rate.
 - **`src/__tests__/tx-helper.test.tsx`: wallet-hook, SDK and context substitutes.**
@@ -1467,6 +1510,37 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   After the words are shown, the recovery shot replaces `crypto.getRandomValues` in the page with one that returns zero bytes, so the self-check always asks positions 1, 2 and 3 and offers the choices in one order (desktop and mobile); a green run does not prove the random positions and choices a user gets.
 - **`e2e/passkey-login.spec.ts` and `src/__tests__/passkey-welcome.test.tsx`: the welcome help link is not followed.**
   Both check only the `href` of «How to open your wallet with your 12 words, without DFX» (`https://docs.dfx.swiss/<language>/wallet-exit.html`) and its new-tab attributes, and so does the full-stack case of `e2e-stack/specs/passkey-wallet.spec.ts`; a green run does not prove that docs.dfx.swiss serves that page.
+- **`e2e-stack/specs/spark-lightning.spec.ts`: Lightning and Spark against wallet-api's Spark simulator, and a
+  third-party LNURL server that is a route of the browser.**
+  The cases run the DEV build of the app against wallet-api in DEV, whose sync service (`wallet-sync-dev`) runs
+  wallet-api's Spark simulator through the test-only start command `sync-hermetic` of its build target `e2e` instead of
+  the Breez SDK (wallet-api `docs/sync-service.md`, "Spark simulator: a test double only"). The simulator keeps a
+  play-money ledger of its own with the shapes of mainnet (`spark1…`, `lnbc…`), signs as three simulated operators,
+  pays a Spark address or a BOLT11 invoice of another of its wallets inside that ledger, any other BOLT11 invoice at
+  once to a simulated external sink, and an invoice the visitor describes `faucet` from a simulated external payer at
+  the wallet's next sync. The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
+  `https://merchant.e2e.test/lnurlp/plain` are answered by a route of the browser (`fixtures/third-party.ts`), which
+  issues BOLT11 invoices with the description hash of its metadata, signed by a test key of that file; the device
+  sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV and is skipped with the
+  reason while one it needs is off (the spark family for every case, `destinationCheck` for every case that starts a
+  payment from a scan, the LNURL lookup `walletLookups.lnurl` for the Lightning address and the LNURL-pay, which
+  `GET /v1/wallet/config` does not name and the case reads from the refusal of the lookup route,
+  `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
+  sats and in CHF, paid by the faucet, shown paid by itself, with balance and history; payments started from a QR image
+  in front of the camera to a BOLT11 invoice, BIP-21 with `lightning=` and a Spark address of a second wallet, each
+  shown paid on that wallet's screen, and to a Lightning address and an LNURL-pay whose invoice the device fetched
+  itself; the passkey confirmation of a send with the right key and its refusal with a wrong one; the wallet password
+  of an e-mail account as the confirmation of its send; taking up and declining an unfinished payment; and the refusal
+  of an expired invoice and of an LNURL over plain http. It does not prove: real Spark leaves, leaf swaps and FROST
+  signing rounds, the cryptographic check of the device's transfer signature (the simulator checks its shape only), a
+  real Lightning network or service provider, Breez, mainnet, nor how the app ends when a real third-party server's
+  CORS refuses the device's request (Chromium applies no CORS check to the answer of a route, so that case is not
+  here; `src/__tests__/passkey-spark-device-lnurl.test.tsx` covers the sentence). A DFX payment link (OpenCryptoPay)
+  scanned from the camera runs with what the harness answers today: while the lookup is off, wallet-api's destination
+  check refuses it and nothing is looked up or created; while it is on, the lookup ends without an offer and nothing is
+  signed. A DFX payment link paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice
+  for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
+  link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
 - **`e2e-stack/specs/passkey-transaction-confirmation.spec.ts`: the passkey confirmation against the harness's
   wallet-api.** The cases run against the harness's wallet-api of the DEV and the STG build and skip, with the reason,
   unless they find `transactionPasskeyConfirmation` in the position they need. What they replace or plant: the
@@ -1497,6 +1571,28 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   authenticator of its own runs them. So a cancelled ceremony is the last ceremony of its case (`CANCELLED_LAST` in the
   spec), each in a case of its own after the payments it does not stop, and no passkey is moved; a green run does not
   prove that a person who closed the prompt once can confirm the next payment in the same browser.
+- **Isolated wallet-api network profiles: a rebuilt wallet-api with changed `loc.ts` network booleans.**
+  The cases "Isolated wallet-api network profile" of `e2e-stack/specs/passkey-wallet-networks.spec.ts` (zero networks,
+  Waystone as the only network, and Bitcoin with Lightning alone or with Spark alone) run only through
+  `e2e-stack/scripts/test-wallet-network-profiles.sh`, never through `full-stack-e2e.yml`: the spec defines them only
+  while `E2E_WALLET_NETWORK_PROFILE` is set. The script builds a disposable wallet-api image from the given wallet-api
+  revision in which only the `walletNetworks` booleans of `src/config/environments/loc.ts` are rewritten (all false,
+  only `Waystone` true, `Bitcoin` and `Lightning` true, or `Bitcoin` and `Spark` true), and runs it as
+  `wallet-api-dev-waystone` behind the real front-api, wallet-link-dev and DEV's database, with the hosted DEV build
+  of the app; nothing of the config is stubbed, and the case reads `networks` from the answer the app loads. The
+  Lightning and Spark profiles use the one Spark session on the Spark simulator of `wallet-sync-dev` ("Spark in DEV" of
+  `e2e-stack/README.md`): the receive of the offered network only, the refusal of a scanned destination of the other
+  network with nothing prepared (wallet-api's destination check refuses it first; the app's own gate of the same rule
+  is proved by Jest in `src/__tests__/passkey-desk.test.tsx`), and the opening of a scanned destination of the offered
+  network, not confirmed. A second case changes the switches between the start and the take-up of one payment: the
+  wallet prepares a send of the network the profile switches off on the regular wallet-api in DEV (both networks
+  offered), sees it offered for take-up, and after the hand-over to the profile's wallet-api (same database, same
+  simulator) the reloaded wallet no longer offers it and sends no request for it, and the send stays unsigned. A
+  green run does not prove that any shipped wallet-api profile (`dev`, `stg`, `prd`) serves those values, nor any other
+  combination of networks, nor Breez, a real Lightning network or a payment. It also does not prove the app's own gate
+  for a list of unfinished payments read before the switch changed: after the change wallet-api itself no longer lists
+  such a send (it filters its list by the send's stored network), so a fresh read never reaches that gate; Jest proves
+  it (`src/__tests__/passkey-spark-open.test.tsx`, `src/__tests__/passkey-spark-send.test.tsx`).
 - **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
   `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
   the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.
@@ -1506,7 +1602,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   A green run does not prove Bitcoin mainnet or testnet4, real fee estimates (regtest has none, wallet-api
   answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
   Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
-  every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
+  STG and PRD, so a green run of these cases proves none of them. The DFX sign-in of the passkey address (buy and sell
   from the wallet) is not exercised by these cases yet. The case with a failing price source
   deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
   does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
@@ -1718,6 +1814,75 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   (the display currency stays CHF), a stale price (`stale`), the values on mainnet (no `testValue`) or with a real
   price source, the values with a custom fee rate, or the loc app, and it proves wallet-api with the switches of its
   `dev` environment.
+  Four further specs run the send flow the same way on the DEV build, each case with a PRF passkey or a passkey without
+  PRF (a password account), with `e2e-stack/specs/fixtures/passkey-send-flow.ts`. Each case follows the switches it
+  depends on in the switch set of the run (`followAppSwitch`, recorded as the annotation `switch`): it runs its function
+  while a switch is on and proves the feature unreachable while it is off (no BTC field or unit chip without
+  `walletBtcAmount`, no value and no request to the value route without `walletFiatValues`, no Custom option without
+  `walletCustomFee`, no Cancel payment and no request to the cancel route without `walletBitcoinCancel`, the app's
+  refusal of a passkey without PRF without `passwordWallet`). It follows the wallet-api features it depends on the same
+  way (`walletApiFeatureOn`, recorded as `wallet-api:<name>` from wallet-api's GET /v1/wallet/config): while one is off
+  it proves from outside that the feature is unreachable (`fiatValues`: the value route refuses with 403
+  `WalletFeatureDisabled` and no value shows; `customFeeRate`: wallet-api answers as before the feature, so the Custom field
+  names no bounds, the prepare answer carries no `feeRateLimits`, and a custom rate is prepared at that rate;
+  `bitcoinCancel`: the cancel route refuses with 403 `WalletFeatureDisabled` and
+  the page offers no Cancel payment; `passwordWallet`: wallet-api refuses the registration with seedProtection
+  `password` (POST /v1/wallet/register/finish, 403 `WalletFeatureDisabled`), no wallet is created, and its seed route
+  refuses as well). They also follow `transactionPasskeyConfirmation`, the only switch of the app's passkey gate
+  (`passkey-transaction-gate.ts`): while it is on, every payment and cancellation is confirmed by a ceremony of the
+  virtual authenticator after its review and before the device signs. The positions themselves are those of the switch set of the run in `src/config/features/` and of that config, read at
+  run time; a run proves only the branch of the position it met.
+  `e2e-stack/specs/passkey-btc-amount.spec.ts` (switch `walletBtcAmount`) proves the switch between BTC and sats on
+  the amount step (back to BTC through the display currencies of `walletFiatAmount`, keeping the sats), the review and
+  the result in the unit chosen and whole sats in the outbox and at the receiver; that a text with a comma in English
+  (the browser is en-US), nine decimals, a sign, an exponent or letters is no amount; an amount below the dust limit
+  refused at the amount field in BTC without a prepare; the whole balance without room for the fee as wallet-api's
+  refusal in its words; Send everything with no change; that a new prepare releases the one before
+  (wallet-api#135); and the comma and the German separator in German.
+  `e2e-stack/specs/passkey-fiat-values-cases.spec.ts` proves the values of an amount in sats and their rounding (1 and
+  7 sats, more than 21 million BTC, which has none), EUR and USD as display currency on a 390-pixel screen, and a send
+  without any stored price: that case deletes `price_quote` of wallet-api in DEV while the price source fails and lets
+  the sync service store the prices again. Its values are those wallet-api returns; none is a value the app would have
+  to hide. It also lets the stored price age past wallet-api's 60 seconds while the price source fails, so the value
+  route and prepare's `fiat` answer `stale: true`, and asserts the mark «Prices are not current.» that the send flow
+  shows for such an answer on the amount step's value, on the values of the amount and the fee on «Check the payment»
+  and on the value on «Payment sent», and with `walletFiatAmount` below the BTC of an amount typed in CHF in a new send
+  (DFXswiss/app#2106; the unit tests are in `src/__tests__/passkey-fiat-value.test.tsx` and
+  `src/__tests__/passkey-fiat-amount.test.tsx`).
+  `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed (read
+  from the screen, also as the field's description), the lowest and the highest rate of the bounds prepared at them,
+  the highest sent and paid at it after the confirmation of a high fee (switch `walletUltraFee`; the case derives the
+  expected reasons from the fee and the rates on the screen), the way back from Custom to Fast and Normal with the
+  prepared rate of each, a connection that drops on the review (the offline view replaces it, the next prepare
+  releases the earlier one), and 429 `PrepareRateLimited` after wallet-api's ten prepares per minute; what the Custom
+  field takes (empty, 0, rates in steps of 0.1, finer fractions, signs, letters) is `passkey-custom-fee-entry.spec.ts`.
+  `e2e-stack/specs/passkey-cancel-cases.spec.ts` opens Cancel payment on the payment's transaction page, as a visitor
+  does, and proves the refund and the new fee of wallet-api's replacement on a 390-pixel screen, the cancellation of a
+  payment sent at a custom rate, a password account, a confirmation that arrives while the cancellation is shown (409
+  `PaymentConfirmed`, nothing queued), a reload while it is shown, two devices of one password account (the later
+  cancellation wins, the earlier one answers 410 `PrepareExpired`, and once its page has read wallet-api again it shows
+  «Cancelling…» with no Cancel payment), a payment too small to cancel (422 `CancelNotAffordable`: a confirmed coin of
+  450 sats and an unconfirmed incoming one; a first review of a large amount, which only the unconfirmed coin pays, where
+  Custom 1 sat/vB is chosen; Back keeps that choice, and the payment of 300 sats is paid by the confirmed coin alone,
+  confirmed coins being selected first, with a fee of 150 as its remainder under the dust limit goes to the fee; its
+  replacement costs at least the fee plus 0.1 sat/vB of its size, so the refund is under the dust limit at any market
+  rate, and the page refuses with nothing replaced) and a cancellation shown longer than wallet-api's 10 minutes. For
+  the ended cancellation of two devices and the expired one it follows `transactionPasskeyConfirmation`: on, the begin
+  of the passkey confirmation answers 410 `PrepareExpired`, the review shows the gate's «Your passkey could not confirm
+  this. Nothing was sent. Please try again.» and nothing is submitted; off, wallet-api refuses the submit with 410
+  `PrepareExpired` and the review says that the cancellation has expired; either way the cancellation stays unsubmitted.
+  The expired one stays out of the mempool; the ended one of two devices can be the same transaction as the one the
+  other device sent (same inputs, output and fee), so there the outbox holds that one replacement only. It asserts nothing
+  of the row «Network fee paid so far». They do not prove 409 `CancelPending` on the screen (a Cancel payment tapped on a
+  page that still offers it while another device's cancellation is being sent: the page reads wallet-api again by
+  itself and after Close, and that re-read cannot be held back without a mock; DFXswiss/app#2093, covered by
+  `src/__tests__/passkey-cancel-payment.test.tsx`), 409 `PaymentHasDescendants` (the transaction page offers
+  Cancel payment only while wallet-api calls the payment cancellable, which a payment with a descendant is not), 409
+  `PaymentNotBroadcast` (the harness cannot hold the broadcaster back), the values on mainnet (the harness runs regtest,
+  whose values wallet-api always marks `testValue`), the loc app (the harness runs no loc app against these
+  features), the bounds of a custom rate from real fee estimates (the regtest node never gives those of a busy chain), or the
+  sell's fee choice (its payment needs a DFX sell route with KYC that the harness's sell cases do not reach with a funded
+  passkey wallet at a chosen fee); each of these needs a harness change, DFXswiss/app#2107.
   `e2e-stack/specs/passkey-fiat-values-bound.spec.ts` (SEC-277) runs the same way on the DEV build, for the same
   reason, once with a PRF passkey and once with a password account. A green run proves that the values of the amount
   and the fee on «Check the payment», as the real wallet-api sends them, pass the device's bound to the verified sats
@@ -1730,8 +1895,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   environment has `portfolioHistory` and `assetList` on as well since DFXswiss/wallet-api#141; what the loc desk shows
   of the portfolio for a received payment is the receive case of `passkey-wallet.spec.ts`. Its first case checks that
   both switches are on in `dev`. A green run therefore proves the desk of the DEV build, not of the loc app, and it
-  proves wallet-api with the switches of its `dev` environment (every feature switch on, Spark, EVM, LNURL and ENS
-  off), not with the `loc` set. Its outage case (wallet-link-dev cut, front-api's 503) proves the read-only offline
+  proves wallet-api with the switches of its `dev` environment (every feature switch on except `fiatBalances`; Spark and
+  the Lightning address on; EVM, LNURL and ENS off), not with the `loc` set. Its outage case (wallet-link-dev cut, front-api's 503) proves the read-only offline
   view of the switch `walletOfflineView` with the last synced state and Try again; its refusal case uses up the
   account's budget of portfolio requests so that wallet-api answers 429 `PortfolioRateLimited`, and proves that the
   desk then says "Chart not available" and "Assets not available" and draws the values again after a reload a
@@ -1742,7 +1907,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   against fixtures, so a green run proves nothing of it against the real wallet-api. It does not show the
   syncing state of a new account (it lasts until the next run of the `portfolio` job, so a screen check would race
   the job), a stale answer (it needs the job or the chain tip to stop for two minutes), or Ethereum and Spark assets
-  (their families are off in wallet-api's `dev` environment); a green run proves none of them, and its values come
+  (the EVM family is off in wallet-api's `dev` environment, and no case funds a Spark wallet); a green run proves none of them, and its values come
   from the price mock.
   The EUR and CHF balances of a linked DFX account (assets `fiat:EUR` and `fiat:CHF` of the source `fiat`,
   wallet-api#119) have no real case either: one needs wallet-api's switches `fiatBalances` and `dfxHistory` on (they
@@ -1750,6 +1915,11 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` and the visual state `passkey-home-fiat`
   of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
   real test.
+  `e2e-stack/specs/passkey-wallet-networks-dev.spec.ts` runs on the DEV build against wallet-api with its `dev`
+  profile, where several networks per mode are offered, and checks the network choice, the stored mode and links to
+  the other mode's networks against `networks` of the config answer the app loads; its loc counterpart
+  `e2e-stack/specs/passkey-wallet-networks.spec.ts` checks one network on Mainnet, and its isolated cases are described
+  under "Isolated wallet-api network profiles".
   `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) the same
   way, on the DEV build against wallet-api in its `dev` environment, because wallet-api's `loc` environment keeps
   `opaqueHistoryIds` off and has no switch to turn it on; its first case checks both environments. The cases read the
@@ -2254,7 +2424,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   keeps serving the same bytes.
 - **`src/__tests__/navigation.test.tsx`: replaced menu modules and a rewritten address.**
   The file replaces `@dfx.swiss/react`, `@dfx.swiss/react-components`, `isWebComponent`,
-  `SUPPORT_DASHBOARD_ROLES`, `useAppHandlingContext`, `useSettingsContext` (the key is the
+  `useAppHandlingContext`, `useSettingsContext` (the key is the
   label), `useNavigation` and `NavigationLink` with stubs, and fakes `getBoundingClientRect`.
   The feature-flag hook is the real one; the tests set `?feature=` with
   `window.history.replaceState` because the menu reads `window.location.search`, not the
@@ -3015,8 +3185,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - the staff sign-in (`proofFor`): a Compliance account without a key registers its first YubiKey through the helper
     (test-chain attestation, `Active`, `PivSshSignature`) and proves the role token; the page keeps the minted token,
     which carries `hardwareKey` with that key's id, and the compliance dashboard opens;
-  - the admin page (`proofFor: ['Admin']`): an Admin with an active helper key is proven by the gate by itself, one
-    `hardware_key_login` row, and the key administration lists the key;
+  - the admin page (`proofFor: ['Admin', 'SuperAdmin']`): an Admin with an active helper key is proven by the gate by
+    itself, one `hardware_key_login` row, and the key administration lists the key;
   - a client-side navigation from the open sitemap (gate without `proofFor`, unproven Admin role token) by its link
     "Hardware keys": the gate of `/admin/hardware-keys` proves through the helper before the key list shows. The
     verification is the first answer, every key-list request after it answers 200 with the proven token, the list
@@ -3192,8 +3362,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
   `passkey-spark-identity-proof.spec.ts` (also the STG build), `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
   `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`,
-  `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts` and `offline-start.spec.ts`, and the password
-  wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`. Of these only
+  `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts`, `offline-start.spec.ts`,
+  `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts` and
+  `passkey-cancel-cases.spec.ts`, and the password wallet cases of `passkey-last-passkey.spec.ts` and
+  `passkey-exit.spec.ts`. Of these only
   `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` (each waits until the DEV build's
   worker controls the page and reloads offline under it) and the app-shell case of `passkey-offline-kept.spec.ts`
   (PW-XI-003, a start while the browser is offline, checking that the document came from the worker; the start is an

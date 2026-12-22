@@ -170,7 +170,19 @@ beforeEach(() => {
   jest.clearAllMocks();
   flags.walletBitcoinCancel = true;
   open();
-  mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+  mockGetConfig.mockResolvedValue({
+    networks: {
+      Bitcoin: true,
+      BitcoinMutinynet: true,
+      BitcoinTestnet4: true,
+      BitcoinRegtest: true,
+      Spark: true,
+      Lightning: true,
+      Ethereum: true,
+      Waystone: true,
+    },
+    families: { bitcoin: true },
+  });
   mockReceiveAccount.mockResolvedValue({ history: [chainRow()], historyComplete: true, outgoing: [payment()] });
   mockFees.mockResolvedValue({ rates: { fast: 3, normal: 2, slow: 1 } });
 });

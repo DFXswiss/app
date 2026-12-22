@@ -482,23 +482,31 @@ describe('PaymentLinkProvider', () => {
 
   describe('fetchPayRequest', () => {
     it('opens the assign screen for a link that is not assigned', async () => {
-      await renderWithPayRequest({ statusCode: 400, message: 'Payment link not assigned' });
+      await renderWithPayRequest({
+        statusCode: 400,
+        message: 'Payment link not assigned',
+        code: 'PAYMENT_LINK_NOT_ASSIGNED',
+      });
 
       expect(mockNavigate).toHaveBeenCalledWith('/pl/assign');
       expect(mockPaymentPolling.init).not.toHaveBeenCalled();
     });
 
-    it.each([[{ statusCode: 400, message: 'Bad request' }], [{ statusCode: 400 }], [{ id: 'pl-1' }]])(
-      'polls a request without a quote: %j',
-      async (payRequest) => {
-        const context = await renderWithPayRequest(payRequest);
+    it.each([
+      [{ statusCode: 400, message: 'Bad request' }],
+      [{ statusCode: 400 }],
+      [{ id: 'pl-1' }],
+      // the code decides, not the message: an answer without it takes the normal path
+      [{ statusCode: 400, message: 'Payment link not assigned' }],
+      [{ statusCode: 400, message: 'Bad request', code: 'SomethingElse' }],
+    ])('polls a request without a quote: %j', async (payRequest) => {
+      const context = await renderWithPayRequest(payRequest);
 
-        expect(context.current().paymentStatus).toBe('NoPayment');
-        expect(mockNavigate).not.toHaveBeenCalled();
-        expect(mockPaymentPolling.init).toHaveBeenCalledTimes(1);
-        expect(mockPaymentPolling.init.mock.calls[0][0].toString()).toContain('timeout=10');
-      },
-    );
+      expect(context.current().paymentStatus).toBe('NoPayment');
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockPaymentPolling.init).toHaveBeenCalledTimes(1);
+      expect(mockPaymentPolling.init.mock.calls[0][0].toString()).toContain('timeout=10');
+    });
 
     it('marks a completed payment and follows the polling responses', async () => {
       const context = await renderWithPayRequest({ id: 'pl-1', message: 'Payment complete' });
@@ -1525,6 +1533,7 @@ describe('PaymentLinkProvider', () => {
       externalId: 'ext-1',
       statusCode: 400,
       message: 'Payment link not assigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockResolvedValue(undefined);
     const calls = mockFetchJson.mock.calls.length;
@@ -1544,6 +1553,7 @@ describe('PaymentLinkProvider', () => {
       id: 'pl_blank2',
       statusCode: 400,
       message: 'Payment link not assigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockResolvedValue(undefined);
 
@@ -1564,6 +1574,7 @@ describe('PaymentLinkProvider', () => {
       externalId: null,
       statusCode: 400,
       message: 'Payment link not assigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockResolvedValue(undefined);
     const calls = mockFetchJson.mock.calls.length;
@@ -1583,6 +1594,7 @@ describe('PaymentLinkProvider', () => {
       id: 'pl_blank4',
       statusCode: 400,
       message: 'Payment link not assigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockRejectedValue({ statusCode: 404, message: 'Payment link not found' });
     const calls = mockFetchJson.mock.calls.length;

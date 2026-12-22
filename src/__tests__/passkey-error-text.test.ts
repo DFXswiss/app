@@ -19,6 +19,7 @@ import {
   PASSKEY_ERROR_IN_APP,
   PASSKEY_ERROR_LOGIN_MISMATCH,
   PASSKEY_ERROR_NOT_CONFIRMED,
+  PASSKEY_ERROR_NOT_VERIFIED,
   PASSKEY_ERROR_NOT_SENT,
   PASSKEY_ERROR_OUTCOME_UNKNOWN,
   PASSKEY_ERROR_PAYMENT_MISMATCH,
@@ -33,14 +34,22 @@ import {
   PASSKEY_ERROR_WALLET_NAME,
   PASSKEY_ERROR_WRONG_HOST,
   PASSKEY_ERROR_WRONG_NETWORK,
+  isFeeRateRefusal,
   passkeyErrorCode,
   passkeyErrorMessage,
   passkeyErrorText,
   passkeyLoginErrorText,
+  passkeyPasswordWrong,
+  passwordConfirmationText,
+  PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED,
+  PASSKEY_ERROR_SWAP_CAP,
   resetUnshownErrorCode,
+  SPARK_SEND_REFUSAL_TEXTS,
+  SPARK_SEND_SWAP_ERROR_TEXTS,
   WALLET_API_ERROR_TEXTS,
   WALLET_PACKAGE_ERROR_TEXTS,
 } from '../components/home/wallet/passkey-error-text';
+import { WALLET_SPARK_SEND_SWAP_ERROR_CODES } from '@dfx.swiss/core';
 import {
   PASSKEY_IN_APP_HEADING,
   PASSKEY_PLATFORM_BLOCK,
@@ -56,6 +65,27 @@ import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
 
 beforeEach(() => resetUnshownErrorCode());
+
+describe('isFeeRateRefusal', () => {
+  it("is wallet-api's FeeRateOutOfRange or the package's invalid-fee-rate, also wrapped, and nothing else", () => {
+    expect(isFeeRateRefusal(Object.assign(new Error('x'), { code: 'FeeRateOutOfRange' }))).toBe(true);
+    expect(isFeeRateRefusal(Object.assign(new Error('x'), { code: 'invalid-fee-rate' }))).toBe(true);
+    const inner = Object.assign(new Error('inner'), { code: 'FeeRateOutOfRange' });
+    expect(isFeeRateRefusal(Object.assign(new Error('outer'), { code: 'submit-refused', cause: inner }))).toBe(true);
+    expect(isFeeRateRefusal(Object.assign(new Error('x'), { code: 'InsufficientFunds' }))).toBe(false);
+    expect(isFeeRateRefusal(new Error('no code'))).toBe(false);
+  });
+});
+
+describe('passkeyPasswordWrong', () => {
+  it('is only the encrypted secret that the password could not open', () => {
+    expect(passkeyPasswordWrong({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' })).toBe(true);
+    expect(passkeyPasswordWrong({ code: 'encrypted-secret-unreadable', reason: 'corrupt' })).toBe(false);
+    expect(passkeyPasswordWrong({ code: 'other', reason: 'slot-auth-failed' })).toBe(false);
+    expect(passkeyPasswordWrong(null)).toBe(false);
+    expect(passkeyPasswordWrong('slot-auth-failed')).toBe(false);
+  });
+});
 
 // The shapes the packages throw, as in their sources: @dfx.swiss/core's ApiException (statusCode, message, code;
 // packages/core/src/definitions/error.ts) and @dfx.swiss/wallet's WalletError (code, message, cause;
@@ -242,9 +272,24 @@ describe('wallet package codes', () => {
     // WalletError and every subclass with a code argument (for example ImportMnemonicError, which passes its code on),
     // and the factories that build one (signerError of the Spark device signer, proofError of the Spark identity
     // proof); the built-in errors and the subclasses that take a reason under a fixed code (SparkSendMismatchError,
-    // EncryptedSecretUnreadableError with `encrypted-secret-unreadable`) are left out.
+    // EncryptedSecretUnreadableError with `encrypted-secret-unreadable`, SparkSighashError with
+    // `spark-sighash-mismatch`, SparkReceiveMismatchError with `spark-receive-mismatch`; their fixed code is found
+    // through `super`) are left out.
     const pattern = /(?:new (\w*)Error|super|signerError|proofError)\(\s*'([a-z0-9-]+)'/g;
-    const notCodes = ['', 'Type', 'Range', 'Syntax', 'Reference', 'SparkSendMismatch', 'EncryptedSecretUnreadable'];
+    const notCodes = [
+      '',
+      'Type',
+      'Range',
+      'Syntax',
+      'Reference',
+      'SparkSendMismatch',
+      'EncryptedSecretUnreadable',
+      'SparkSighash',
+      'SparkReceiveMismatch',
+      // SparkLnurlMismatchError takes the part of a scan-to-pay check that failed (for example `lnurl-offer`) under its
+      // fixed code `spark-lnurl-mismatch`.
+      'SparkLnurlMismatch',
+    ];
     const codes = new Set<string>();
     for (const file of files) {
       for (const match of readFileSync(file, 'utf8').matchAll(pattern)) {
@@ -260,6 +305,78 @@ describe('wallet package codes', () => {
     expect(codes.size).toBeGreaterThan(40);
     const missing = [...codes].filter((code) => !(code in WALLET_PACKAGE_ERROR_TEXTS));
     expect(missing).toEqual([]);
+  });
+
+  // The cap of a leaf swap: the app shows the package's ready sentence for it (SPARK_SWAP_TOO_LARGE_MESSAGE), with the
+  // package's cap (SPARK_SWAP_MAX_SATS). Read from the installed build, which this Jest setup does not load.
+  it('shows the sentence and the cap of a leaf swap exactly as the installed @dfx.swiss/wallet names them', () => {
+    const root = join(__dirname, '../../node_modules/@dfx.swiss/wallet/dist');
+    const source = readFileSync(join(root, 'spark/device/spark-sighash-rule.js'), 'utf8');
+    const literal = /SPARK_SWAP_TOO_LARGE_MESSAGE\s*=\s*((?:'[^']*'\s*\+?\s*)+);/.exec(source)?.[1] ?? '';
+    const message = [...literal.matchAll(/'([^']*)'/g)].map((match) => match[1]).join('');
+    expect(message).not.toBe('');
+    expect(PASSKEY_ERROR_SWAP_CAP).toBe(message);
+    const cap = /SPARK_SWAP_MAX_SATS\s*=\s*BigInt\(([\d_]+)\)/.exec(source)?.[1] ?? '';
+    expect(Number(cap.replace(/_/g, '')).toLocaleString('en-US')).toBe('1,000,000');
+    expect(PASSKEY_ERROR_SWAP_CAP).toContain('1,000,000 sats');
+    expect(WALLET_PACKAGE_ERROR_TEXTS['spark-swap-too-large']).toBe(PASSKEY_ERROR_SWAP_CAP);
+    expect(SPARK_SEND_SWAP_ERROR_TEXTS['swap-cap']).toBe(PASSKEY_ERROR_SWAP_CAP);
+  });
+
+  // The codes of this round whose sentence no screen test reads: each in its own words, never the fallback.
+  it.each([
+    [
+      'spark-receive-mismatch',
+      new WalletError('spark-receive-mismatch', 'payment-request'),
+      "This payment request is not your wallet's own.",
+    ],
+    [
+      'spark-swap-changed',
+      new WalletError('spark-swap-changed', 'changed'),
+      'The payment no longer matches what you confirmed.',
+    ],
+    [
+      'SparkAnswerTooLarge',
+      apiError('SparkAnswerTooLarge', 413),
+      'The signature of your device for this payment was too large to be stored. Nothing was sent.',
+    ],
+    [
+      'answer-too-large',
+      new WalletError('answer-too-large', 'answer'),
+      'The signature of your device for this payment was too large to be stored. Nothing was sent.',
+    ],
+    ['leaf-limit', new WalletError('leaf-limit', 'leaves'), 'This amount is too large to send in one payment.'],
+    [
+      'spark-send-too-large',
+      new WalletError('spark-send-too-large', 'leaves'),
+      'This amount is too large to send in one payment.',
+    ],
+  ])('shows its own sentence for %s', (_code, error, sentence) => {
+    expect(passkeyErrorMessage(error)).toContain(sentence);
+    expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+
+  // An answer of the device that wallet-api could not store is not an amount that is too large: the amount sentence
+  // would send the user to a smaller amount that fails the same way.
+  it.each([apiError('SparkAnswerTooLarge', 413), new WalletError('answer-too-large', 'answer')])(
+    'never shows the amount sentence for an answer too large to store (%#)',
+    (error) => {
+      expect(passkeyErrorMessage(error)).not.toContain('This amount is too large');
+    },
+  );
+
+  it('has a sentence for every swap code of the installed @dfx.swiss/core, and for every refusal a send carries', () => {
+    expect(Object.keys(SPARK_SEND_SWAP_ERROR_TEXTS).sort()).toEqual([...WALLET_SPARK_SEND_SWAP_ERROR_CODES].sort());
+    for (const text of [...Object.values(SPARK_SEND_SWAP_ERROR_TEXTS), ...Object.values(SPARK_SEND_REFUSAL_TEXTS)]) {
+      expect(text).toMatch(/^[A-Z].*\.$/);
+      expect(text).not.toMatch(/[a-z]+-[a-z]+/);
+    }
+    expect(Object.keys(SPARK_SEND_REFUSAL_TEXTS).sort()).toEqual([
+      'never-signed',
+      'renew-context',
+      'renew-job',
+      'signer-refused',
+    ]);
   });
 
   it("has a text for every code of the installed @dfx.swiss/core's WalletApiErrorCode", () => {
@@ -315,6 +432,31 @@ describe('the confirmation of an e-mail session', () => {
   it('marks nothing that is no object', () => {
     expect(() => markPasswordConfirmation(undefined)).not.toThrow();
     expect(() => markPasswordConfirmation('text')).not.toThrow();
+  });
+
+  // A Lightning send reaches the page as a code of the package's state, not as an error the client marked.
+  it('words every code of a Lightning send whose text names the passkey as the password confirmation', () => {
+    expect(passwordConfirmationText('passkey-declined')).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED);
+    for (const code of [
+      'TransactionConfirmationRequired',
+      'TransactionConfirmationInvalid',
+      'confirmation-required',
+      'transaction-confirmation-restart',
+      'passkey-challenge-expired',
+      'passkey-challenge-used',
+      'passkey-not-started',
+      'ChallengeInvalid',
+    ]) {
+      expect([code, passwordConfirmationText(code)]).toEqual([code, PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED]);
+      expect(passkeyErrorMessage({ code })).toMatch(/passkey/i);
+    }
+    // Every other code keeps its own text, which names no passkey.
+    expect(passwordConfirmationText('spark-send-expired')).toBeUndefined();
+    expect(passwordConfirmationText('toString')).toBeUndefined();
+    expect(passwordConfirmationText(undefined)).toBeUndefined();
+    for (const text of [PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED, PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED]) {
+      expect(text).not.toMatch(/passkey/i);
+    }
   });
 });
 
@@ -495,6 +637,19 @@ describe('wrapped errors', () => {
   it('reads a passkey error and a DOMException by name', () => {
     expect(passkeyMessage(new PasskeyError('ceremony-cancelled', 'x'))).toBe(PASSKEY_ERROR_NOT_CONFIRMED);
     expect(passkeyMessage(new DOMException('denied', 'NotAllowedError'))).toBe(PASSKEY_ERROR_NOT_CONFIRMED);
+  });
+
+  // A passkey whose answer wallet-api cannot verify (the key of another passkey under this credential id, or a
+  // challenge that ran out): its own sentence, not the general one, and nothing for the next diagnostic.
+  it('names an assertion wallet-api could not verify (ChallengeInvalid), also inside a send failure', () => {
+    resetUnshownErrorCode();
+    const refused = { statusCode: 400, code: 'ChallengeInvalid', message: 'ChallengeInvalid' };
+    expect(passkeyMessage(refused)).toBe(PASSKEY_ERROR_NOT_VERIFIED);
+    expect(passkeyErrorMessage({ code: 'ChallengeInvalid' })).toBe(PASSKEY_ERROR_NOT_VERIFIED);
+    // As the Spark send of the package hands it on (`code` of the failure), and wrapped by a call without a code.
+    expect(passkeyErrorMessage({ cause: refused })).toBe(PASSKEY_ERROR_NOT_VERIFIED);
+    expect(PASSKEY_ERROR_NOT_VERIFIED).not.toBe(PASSKEY_ERROR_FALLBACK);
+    expect(lastUnshownErrorCode()).toBeUndefined();
   });
 });
 
