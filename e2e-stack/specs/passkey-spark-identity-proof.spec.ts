@@ -134,9 +134,11 @@ async function expectAddressSync(
     // Only the Spark address carries a proof, and wallet-api took it.
     expect(sync.addresses.filter((answer) => answer.proof).map((answer) => answer.chain)).toEqual(['spark']);
     expect(sync.addresses.find((answer) => answer.chain === 'spark')?.status).toBe(200);
-    expect(sync.challenges).toHaveLength(1);
-    expect(sync.challenges[0]).toMatchObject({ status: 201, purpose: 'address' });
-    expect(sync.challenges[0].identityPublicKey).toMatch(/^0[23][0-9a-f]{64}$/);
+    // One challenge of the address proof; the Spark device session asks challenges of its own (purpose `session`).
+    const proofs = sync.challenges.filter((answer) => answer.purpose === 'address');
+    expect(proofs).toHaveLength(1);
+    expect(proofs[0]).toMatchObject({ status: 201, purpose: 'address' });
+    expect(proofs[0].identityPublicKey).toMatch(/^0[23][0-9a-f]{64}$/);
     if (accountId) {
       await expect.poll(() => registeredAddresses(accountId, dbEnv), { timeout: 30_000 }).toHaveProperty('spark');
       expect((await registeredAddresses(accountId, dbEnv)).spark).toMatch(/^spark1[02-9ac-hj-np-z]+$/);
