@@ -133,7 +133,8 @@ test('every front-api service starts with the selected FEATURE_ENV, not a fixed 
 // The other start-up configuration of the harness that follows a switch of a service it runs (in this file because the
 // workflow runs it as the check of the harness's start configuration): wallet-api switched Spark and the Lightning
 // address on in DEV (DFXswiss/wallet-api#216), and run 50381241895 stopped in every shard at wallet-sync-dev with
-// `SPARK_BREEZ_API_KEY is required`. Deployed DEV, STG and PRD run Spark on mainnet; this isolated harness runs the sync
+// `SPARK_BREEZ_API_KEY is required`. Deployed DEV, STG and PRD run Spark on mainnet with the Breez SDK wherever their
+// environment switches Spark on (today DEV only); this isolated harness runs the sync
 // service of its DEV pair on wallet-api's Spark simulator, which exists for isolated automated tests only.
 function serviceBlock(compose, name) {
   const start = compose.indexOf(`\n  ${name}:\n`);
@@ -166,13 +167,14 @@ test('wallet-sync-dev runs the test-only simulator entrypoint with its own stora
   }
 });
 
-test('the Lightning address domain of wallet-sync-dev resolves only in its container, to a private address', () => {
+test("the Lightning address domain of wallet-sync-dev is the DEV build's, pinned in its container to a private address", () => {
   const block = serviceBlock(read('e2e-stack/compose.yml'), 'wallet-sync-dev');
   const domain = block.match(/\n {6}SPARK_LIGHTNING_ADDRESS_DOMAIN: (\S+)\n/)?.[1];
   const address = block.match(/\n {6}SPARK_LNURL_SERVER_ADDRESS: (\S+)\n/)?.[1];
 
   assert.ok(domain && address, 'wallet-sync-dev sets the domain and the LNURL server address');
-  assert.match(domain, /\.invalid$/, 'a reserved name that never resolves outside the container');
+  // LIGHTNING_ADDRESS_DOMAINS.dev of @dfx.swiss/wallet: the domain the DEV build accepts as the device's own address.
+  assert.equal(domain, 'dev.dfx.swiss', "the DEV build's Lightning address domain");
   assert.match(address, PRIVATE_IPV4);
   assert.ok(
     block.includes(`\n    extra_hosts:\n      - "${domain}:${address}"\n`),
@@ -226,6 +228,11 @@ test('the wallet-api image of the harness is built with the test-only target e2e
   const workflow = read('.github/workflows/full-stack-e2e.yml');
   assert.match(workflow, /\n {10}- image: wallet-api\n(?: {12}.*\n)*? {12}target: e2e\n/);
   assert.match(workflow, /\n {10}target: \$\{\{ matrix\.target \|\| '' \}\}\n/);
+
+  // A pre-built image must be the same target: the README says so where it offers E2E_WALLET_API_IMAGE.
+  const readme = read('e2e-stack/README.md');
+  assert.match(readme, /\| `E2E_WALLET_API_IMAGE` +\|[^\n]*`e2e` target/);
+  assert.match(readme, /pre-built `E2E_WALLET_API_IMAGE` must be built with `docker build --target e2e`/);
 });
 
 test('up.sh chooses the set from the front-api image once it is known and records it for every compose call', () => {

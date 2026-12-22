@@ -107,7 +107,7 @@ async function fiatValuesOn(page: Page): Promise<boolean> {
       `/v1/wallet/prices/btc/value?sats=15000&currency=chf&blockchain=${REGTEST}`,
     );
   }
-  const step = await openSendAmount(page, await receiverAddress());
+  const step = await openSendAmount(page, await receiverAddress(), ENV);
   const amountFiat = step.getByTestId('passkey-amount-fiat');
   if (appOn) {
     // Only wallet-api's feature off: the page asks the value route for the typed 15 000 sats (FIAT_VALUE_DEBOUNCE_MS
@@ -145,7 +145,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       const { accountId } = await fundedWallet(page, `E2E sats value ${kind}`, kind);
       if (!(await fiatValuesOn(page))) return;
       const destination = await receiverAddress();
-      const step = await openSendAmount(page, destination);
+      const step = await openSendAmount(page, destination, ENV);
       const field = await amountInSats(step);
       const amountFiat = step.getByTestId('passkey-amount-fiat');
 
@@ -218,7 +218,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
         );
 
         const destination = await receiverAddress();
-        const step = await openSendAmount(page, destination);
+        const step = await openSendAmount(page, destination, ENV);
         await fillAmount(step, 15_000);
         const amountFiat = step.getByTestId('passkey-amount-fiat');
         await expect(amountFiat).toContainText(`${symbol} ${fiatOf(15_000, key)}`, { timeout: 30_000 });
@@ -254,7 +254,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
     const { accountId } = await fundedWallet(page, 'E2E no price wallet');
     if (!(await fiatValuesOn(page))) return;
     const destination = await receiverAddress();
-    const step = await openSendAmount(page, destination);
+    const step = await openSendAmount(page, destination, ENV);
     await fillAmount(step, 15_000);
     const amountFiat = step.getByTestId('passkey-amount-fiat');
     await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
@@ -309,7 +309,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
     const { accountId } = await fundedWallet(page, 'E2E stale price wallet');
     if (!(await fiatValuesOn(page))) return;
     const destination = await receiverAddress();
-    const step = await openSendAmount(page, destination);
+    const step = await openSendAmount(page, destination, ENV);
     const amountFiat = step.getByTestId('passkey-amount-fiat');
     await fillAmount(step, 15_000);
     await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
@@ -358,7 +358,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
         // unit chip of a new send goes BTC, sats and back to BTC (with walletBtcAmount; without it there is no chip),
         // never to CHF, and no mark of the price of one bitcoin shows.
         await doneToDesk(page, done);
-        const again = await openSendAmount(page, destination);
+        const again = await openSendAmount(page, destination, ENV);
         if (!followAppSwitch('walletFiatAmount')) {
           const chip = again.locator('button.passkey-amount-unit');
           if (followAppSwitch('walletBtcAmount')) {

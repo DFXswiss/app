@@ -128,7 +128,7 @@ export async function fillAmount(step: Locator, sats: number): Promise<string> {
  * amount step and proves it. The cases of the switch call it in its off position and end there.
  */
 export async function expectNoBtcAmount(page: Page, destination: string): Promise<void> {
-  const step = await openSendAmount(page, destination);
+  const step = await openSendAmount(page, destination, ENV);
   await expect(step.getByLabel('Amount (sats)', { exact: true })).toBeVisible();
   await expect(step.getByLabel('Amount (BTC)', { exact: true })).toHaveCount(0);
   await expect(step.locator('button.passkey-amount-unit')).toHaveCount(0);
@@ -328,7 +328,7 @@ export async function reviewPayment(
   destination: string,
   sats: number,
 ): Promise<Locator> {
-  const step = await openSendAmount(page, destination);
+  const step = await openSendAmount(page, destination, ENV);
   await fillAmount(step, sats);
   await step.getByRole('button', { name: 'Continue', exact: true }).click();
   return preparedReview(page, accountId);

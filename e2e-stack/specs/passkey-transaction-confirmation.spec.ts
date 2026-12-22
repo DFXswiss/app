@@ -104,7 +104,8 @@ const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still wai
 type Kind = 'prf' | 'password';
 const KINDS: Kind[] = ['prf', 'password'];
 
-type Wallet = { page: Page; device: VirtualPasskeyDevice; accountId: string; address: string };
+/** A funded wallet on the build `env`, whose wallet-api decides the label of Send's recipient field (openSendAmount). */
+type Wallet = { page: Page; device: VirtualPasskeyDevice; accountId: string; address: string; env: BuildPage };
 
 type Outbox = { txid: string; status: string; replaces_txid: string | null; destination: string };
 
@@ -163,7 +164,7 @@ async function fundedWallet(page: Page, kind: Kind, name: string, env: BuildPage
   if (env !== ENV) {
     // The wallet-api of the STG build has no database helper here: the desk shows the coins once its sync service has them.
     await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }), 180_000);
-    return { page, device, accountId: '', address };
+    return { page, device, accountId: '', address, env };
   }
   await waitForChainTip(await blockCount(), 60_000, ENV);
   const credentialId = await device.onlyCredentialId();
@@ -173,13 +174,13 @@ async function fundedWallet(page: Page, kind: Kind, name: string, env: BuildPage
     (row) => row !== undefined,
   );
   await waitForAccountSynced(account!.wallet_account_id, 90_000, ENV);
-  return { page, device, accountId: account!.wallet_account_id, address };
+  return { page, device, accountId: account!.wallet_account_id, address, env };
 }
 
 /** Send, a destination and 15 000 sats, up to "Check the payment" with Confirm and send. */
 async function reviewPayment(wallet: Wallet, destination: string): Promise<void> {
   const { page } = wallet;
-  const amount = await openSendAmount(page, destination);
+  const amount = await openSendAmount(page, destination, wallet.env);
   await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
   await amount.getByLabel('Amount (sats)').fill('15000');
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();

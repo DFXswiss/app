@@ -124,7 +124,7 @@ async function sendPayment(
   options: { sats: string; custom?: number },
 ): Promise<string> {
   const before = (await outbox(accountId)).length;
-  const step = await openSendAmount(page, destination);
+  const step = await openSendAmount(page, destination, ENV);
   await (await amountInSats(step)).fill(options.sats);
   await step.getByRole('button', { name: 'Continue', exact: true }).click();
   const review = await preparedReview(page, accountId);
@@ -562,7 +562,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     // A first review of 50 000 sats at the preselected rate: only the unconfirmed coin pays it. preparedReview tries
     // again only while wallet-api answers 409 AccountSyncPending, at most five times.
     const destination = await receiverAddress();
-    const step = await openSendAmount(page, destination);
+    const step = await openSendAmount(page, destination, ENV);
     await fillAmount(step, 50_000);
     await step.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = await preparedReview(page, accountId);

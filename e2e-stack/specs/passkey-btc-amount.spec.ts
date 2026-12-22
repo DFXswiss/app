@@ -74,7 +74,7 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
       const { accountId } = await fundedWallet(page, `E2E amount unit ${kind}`, kind);
       const destination = await receiverAddress();
       if (!followAppSwitch('walletBtcAmount')) return expectNoBtcAmount(page, destination);
-      const step = await openSendAmount(page, destination);
+      const step = await openSendAmount(page, destination, ENV);
 
       // The amount step opens in BTC with the balance in BTC.
       const btc = step.getByLabel('Amount (BTC)');
@@ -124,7 +124,7 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     const { accountId } = await fundedWallet(page, 'E2E amount edges');
     const destination = await receiverAddress();
     if (!followAppSwitch('walletBtcAmount')) return expectNoBtcAmount(page, destination);
-    const step = await openSendAmount(page, destination);
+    const step = await openSendAmount(page, destination, ENV);
     const field = step.getByLabel('Amount (BTC)');
     const proceed = step.getByRole('button', { name: 'Continue', exact: true });
 

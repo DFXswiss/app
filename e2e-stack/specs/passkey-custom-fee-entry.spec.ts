@@ -109,7 +109,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
 
     // The amount in the unit of the switch walletBtcAmount (fillAmount); prepared as the visitor does, trying again while
     // the sync service has not read the addresses Send asked about (preparedReview).
-    const amount = await openSendAmount(page, await receiverAddress());
+    const amount = await openSendAmount(page, await receiverAddress(), ENV);
     const shownAmount = await fillAmount(amount, 15_000);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = await preparedReview(page, accountId);
