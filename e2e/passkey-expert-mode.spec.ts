@@ -6,6 +6,7 @@ import {
   BITCOIN_ONLY,
   openDesk,
   registerThroughGuidance,
+  walletNetworks,
   type WalletConfigFixture,
 } from './helpers/passkey-wallet';
 import {
@@ -25,8 +26,9 @@ import {
 // /v1/wallet/settings) are answered by the gate (helpers/passkey-wallet.ts, `settings`); a POST changes only the field
 // it names. Mutinynet is the seed's own Mutinynet ring, its account answered by the gate (`mutinynet`); without that answer,
 // as on the gate's local host Lightning and Waystone, it shows the unavailable state every network shares;
-// Waystone itself runs on the DEV host, where the wallet offers it (helpers/passkey-waystone.ts). Every state is listed
-// in e2e/visual/passkey-catalog.json.
+// Waystone itself runs on the DEV host, where the wallet offers it (helpers/passkey-waystone.ts). The network cases name
+// wallet-api's whole `networks` table (helpers/passkey-wallet.ts, walletNetworks): none offered, one alone, a link to one
+// not offered and a config that cannot be read. Every state is listed in e2e/visual/passkey-catalog.json.
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -137,16 +139,80 @@ function assetRow(page: Page, network: string) {
   return page.getByRole('region', { name: 'Your assets' }).locator(`[data-network="${network}"]`);
 }
 
-/** The desk on the DEV host on Testnet, where the wallet offers Waystone, with the Waystone answers of `patch`. */
-async function openDevTestnet(page: Page, size: Size, patch: Partial<WaystoneFixture> = {}): Promise<WaystoneRoutes> {
+/**
+ * The desk on the DEV host on Testnet, where the wallet offers Waystone, with the Waystone answers of `patch` and
+ * wallet-api's `config` (WAYSTONE_CONFIG unless named).
+ */
+async function openDevTestnet(
+  page: Page,
+  size: Size,
+  patch: Partial<WaystoneFixture> = {},
+  config: WalletConfigFixture = WAYSTONE_CONFIG,
+): Promise<WaystoneRoutes> {
   await page.setViewportSize(SIZES[size]);
   await switchOn(page);
   await openCameraFixture(page);
   await serveDevHost(page);
-  await openDesk(page, 'unlocked', true, { origin: DEV_ORIGIN, config: WAYSTONE_CONFIG, settings: TESTNET });
+  await openDesk(page, 'unlocked', true, { origin: DEV_ORIGIN, config, settings: TESTNET });
   const routes = await installWaystoneRoutes(page, patch);
   await registerThroughGuidance(page);
   return routes;
+}
+
+/**
+ * The desk on the gate's local host whose wallet-api offers exactly `networks` (`networks` of GET /v1/wallet/config, the
+ * Bitcoin family only), with the account's `settings` and the answers of the case (`answers`, registered after the
+ * gate's own, so they answer their paths first). Without a Spark session: the spark family is off.
+ */
+async function openNetworks(
+  page: Page,
+  size: Size,
+  settings: Record<string, unknown>,
+  networks: Record<string, boolean>,
+  answers?: (page: Page) => Promise<void>,
+): Promise<void> {
+  await page.setViewportSize(SIZES[size]);
+  await switchOn(page);
+  await openCameraFixture(page);
+  await openDesk(page, 'unlocked', true, { config: { ...BITCOIN_ONLY, networks }, settings });
+  await answers?.(page);
+  await registerThroughGuidance(page);
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  await expect(page.getByTestId('passkey-mode-loading')).toHaveCount(0);
+}
+
+/**
+ * GET /v1/wallet/config answers a server error once the passkey was registered: the sign-in had its config (the wallet
+ * package reads it before register/finish), the desk's own read of it fails.
+ */
+async function failConfigAfterSignIn(page: Page): Promise<void> {
+  let registered = false;
+  await page.route(
+    (url) => url.pathname.endsWith('/register/finish'),
+    (route) => {
+      registered = true;
+      return route.fallback();
+    },
+  );
+  await page.route(
+    (url) => url.pathname.endsWith('/wallet/config'),
+    (route) =>
+      registered && route.request().method() === 'GET'
+        ? route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ statusCode: 500, message: 'Internal server error' }),
+          })
+        : route.fallback(),
+  );
+}
+
+/** An in-app navigation, as a link inside the app makes it: the wallet stays unlocked. */
+async function navigateInApp(page: Page, path: string): Promise<void> {
+  await page.evaluate((target) => {
+    window.history.pushState({}, '', target);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
 }
 
 /**
@@ -567,6 +633,102 @@ for (const size of Object.keys(SIZES) as Size[]) {
         'Buying and selling with your bank is only available on Mainnet.',
       );
       await shot(page, `passkey-expert-${size}-trade-testnet.png`);
+    });
+
+    // wallet-api's `networks` decide alone which networks the wallet offers (passkey-network-mode.ts): one opens without a
+    // choice, none says so, and a link to a network it does not offer opens nothing in its place.
+    test('no network offered on Mainnet: the home page, Receive and Send say so', async ({ page }) => {
+      await openNetworks(page, size, MAINNET, walletNetworks());
+      const none = 'No network is available for this wallet right now.';
+      await expect(page.getByTestId('passkey-no-network')).toHaveText(none);
+      await shot(page, `passkey-expert-${size}-no-network-home.png`);
+      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await expect(walletPage(page, 'Receive').getByTestId('passkey-no-network')).toHaveText(none);
+      await expect(choices(page)).toHaveCount(0);
+      await shot(page, `passkey-expert-${size}-no-network-receive.png`);
+      await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(walletPage(page, 'Send').getByTestId('passkey-no-network')).toHaveText(none);
+      await expect(choices(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Enter', exact: true })).toHaveCount(0);
+      await shot(page, `passkey-expert-${size}-no-network-send.png`);
+    });
+
+    test('no network offered on Testnet: its home page says so', async ({ page }) => {
+      await openNetworks(page, size, TESTNET, walletNetworks());
+      await expect(page.getByTestId('passkey-no-network')).toHaveText(
+        'No network is available for this wallet right now.',
+      );
+      await expect(assetRows(page)).toHaveCount(0);
+      await shot(page, `passkey-expert-${size}-no-network-testnet-home.png`);
+    });
+
+    test('Receive after the config read failed: the wallet could not be loaded, with Try again', async ({ page }) => {
+      await openNetworks(page, size, MAINNET, walletNetworks('Bitcoin', 'BitcoinRegtest'), failConfigAfterSignIn);
+      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      const failed = walletPage(page, 'Receive').getByTestId('passkey-config-failed');
+      await expect(failed).toContainText('This wallet could not be loaded. Please try again.');
+      await expect(failed.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect(choices(page)).toHaveCount(0);
+      await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
+      await shot(page, `passkey-expert-${size}-config-failed.png`);
+    });
+
+    test('only Bitcoin offered: Receive and Send open it without a choice; a link to another network is refused', async ({
+      page,
+    }) => {
+      await openNetworks(page, size, MAINNET, walletNetworks('Bitcoin', 'BitcoinRegtest'));
+      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await expect(choices(page)).toHaveCount(0);
+      await expect(page.getByTestId('passkey-deposit-network')).toHaveText(GATE_BITCOIN);
+      await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^bcrt1/);
+      await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
+      await shot(page, `passkey-expert-${size}-receive-bitcoin-only.png`);
+
+      await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(choices(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeVisible();
+      await shot(page, `passkey-expert-${size}-send-bitcoin-only.png`);
+
+      // A link to Lightning, which wallet-api does not offer here: the page says so and opens no other network.
+      await navigateInApp(page, '/wallet/receive?network=lightning');
+      const refused = page.getByTestId('passkey-link-unavailable');
+      await expect(refused).toHaveText('Lightning is not available for this wallet right now.');
+      await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
+      await expect(choices(page)).toHaveCount(0);
+      await shot(page, `passkey-expert-${size}-link-unavailable.png`);
+    });
+
+    test('Waystone alone on Testnet of the DEV host: its home page, Receive and Send without a choice', async ({
+      page,
+    }) => {
+      // DEV: Mainnet as everywhere, Testnet Waystone alone (no Mutinynet). The DEV build's Bitcoin is Bitcoin mainnet.
+      const routes = await openDevTestnet(
+        page,
+        size,
+        {},
+        { ...WAYSTONE_CONFIG, networks: walletNetworks('Bitcoin', 'Spark', 'Lightning', 'Ethereum', 'Waystone') },
+      );
+      await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
+      await expect(assetRows(page)).toHaveCount(1);
+      await expect(assetRow(page, 'mutinynet')).toHaveCount(0);
+      await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1);
+      await shot(page, `passkey-expert-${size}-testnet-home-waystone-only.png`);
+
+      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await expect(choices(page)).toHaveCount(0);
+      await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Waystone');
+      await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', routes.own() ?? '');
+      await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
+      await shot(page, `passkey-expert-${size}-receive-waystone-only.png`);
+
+      await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(choices(page)).toHaveCount(0);
+      const send = page.getByTestId('waystone-send-inline');
+      await expect(send.getByRole('button', { name: 'Enter', exact: true })).toBeVisible();
+      await shot(page, `passkey-expert-${size}-send-waystone-only.png`);
     });
   });
 }

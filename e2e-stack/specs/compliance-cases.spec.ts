@@ -16,6 +16,8 @@
 
 import type { Locator, Page } from '@playwright/test';
 import {
+  apiGet,
+  apiPut,
   blockedBankIban,
   decryptPii,
   expect,
@@ -43,8 +45,26 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
-import { followSwitch } from './fixtures/feature-switches';
+import { followSwitch, SWITCH_ANNOTATION } from './fixtures/feature-switches';
 import { recordRequests } from './fixtures/switch-off';
+
+/**
+ * Whether the API grants the session the buy assignment of an unassigned credit (PUT bankTx/:id/assign), read from the
+ * capability canAssignBankTxToBuy of its GET /v2/user answer, as the app reads it, and recorded on the running case as
+ * the DFX API's switch behind it (`api:bankTxStaffAssignment=on|off`, scripts/switch-report.mjs): the API grants it to
+ * Support and Compliance exactly while bankTxStaffAssignment is on. The app switch complianceBankTxStaffAssign, which
+ * the app no longer reads (removed in #2208), is recorded as well (followSwitch), so the switch report still finds a
+ * case for it; the outcome follows the capability in either position of it.
+ */
+async function followBuyAssignment(jwt: string): Promise<boolean> {
+  followSwitch('complianceBankTxStaffAssign');
+  const user = await apiGet<{ capabilities?: { canAssignBankTxToBuy?: unknown } }>('/user', { jwt, version: 'v2' });
+  const granted = user.capabilities?.canAssignBankTxToBuy === true;
+  test
+    .info()
+    .annotations.push({ type: SWITCH_ANNOTATION, description: `api:bankTxStaffAssignment=${granted ? 'on' : 'off'}` });
+  return granted;
+}
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -423,13 +443,12 @@ test.describe('Compliance area (cases)', () => {
   // /compliance/bank-tx/unassigned — pending credit visible with role-based assignment action
   // -------------------------------------------------------------------------
 
-  // The assignment of Compliance follows complianceBankTxStaffAssign as the switch set of the run holds it (followSwitch,
-  // recorded on the case; the API's loc configuration has bankTxStaffAssignment on): with it on Compliance assigns like
-  // Admin, with it off only Admin does.
+  // The assignment of Compliance follows the capability canAssignBankTxToBuy the API grants the session in
+  // GET /v2/user (followBuyAssignment, recorded on the case): granted, Compliance assigns a credit to a buy route like
+  // Admin; refused, the list offers Compliance no assignment.
   test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin and Compliance', async ({
     page,
   }) => {
-    const complianceAssigns = followSwitch('complianceBankTxStaffAssign');
     const { jwt, userId } = await loginAs('Admin');
     await ensureStaffReady(userId);
 
@@ -450,22 +469,21 @@ test.describe('Compliance area (cases)', () => {
 
     const { jwt: complianceJwt, userId: complianceUserId } = await loginAs('Compliance');
     await ensureStaffReady(complianceUserId);
+    const granted = await followBuyAssignment(complianceJwt);
     await openScreen(page, '/compliance/bank-tx/unassigned', complianceJwt);
 
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
-    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(
-      complianceAssigns ? 1 : 0,
-    );
+    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(granted ? 1 : 0);
   });
 
-  // Follows complianceBankTxStaffAssign (followSwitch, recorded on the case) and never skips: while it is on Compliance
-  // assigns the credit to the suggested route; while it is off Compliance sees the credit without the suggestion and
-  // without an assignment, sends no assignment, and the credit stays pending.
+  // Follows the capability canAssignBankTxToBuy (followBuyAssignment, recorded on the case) and never skips: granted,
+  // Compliance assigns the credit to the suggested route; refused, Compliance sees the credit without the suggestion and
+  // without an assignment, the app sends no assignment, the API refuses the buy assignment, and the credit stays
+  // pending.
   test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
     page,
   }) => {
-    const complianceAssigns = followSwitch('complianceBankTxStaffAssign');
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
     // the API stamps the clerk from the verified name of the staff account (StaffActorService)
@@ -491,20 +509,29 @@ test.describe('Compliance area (cases)', () => {
       [iban, btx.bankTxId],
     );
 
+    const granted = await followBuyAssignment(jwt);
     const bankTxWrites = recordRequests(page, ['/v1/bankTx/']);
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
 
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
 
-    // Switch off: the screen shows Compliance neither the suggestion nor an assignment (canAssign and the candidate
-    // columns of compliance-bank-tx-unassigned.screen.tsx), sends no assignment, and the credit stays pending.
-    if (!complianceAssigns) {
+    // Refused: the screen shows Compliance neither the suggestion nor an assignment (canAssign and the candidate
+    // columns of compliance-bank-tx-unassigned.screen.tsx), sends no assignment, the route of the buy assignment does
+    // not exist for the session, and the credit stays pending.
+    if (!granted) {
       await expect(row.getByText('Sender IBAN', { exact: true })).toHaveCount(0);
       await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toHaveCount(0);
       await expect(row.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
       await expect(styledInput(page, 'Buy ID')).toHaveCount(0);
       expect(bankTxWrites.filter((request) => request.startsWith('PUT '))).toEqual([]);
+      let status = 0;
+      await apiPut(
+        `/bankTx/${btx.bankTxId}/assign`,
+        { buyId },
+        { jwt, expectOk: false, onStatus: (code) => (status = code) },
+      );
+      expect(status, 'PUT bankTx/:id/assign without the capability').toBe(404);
       const untouched = await queryOne<{ type: string }>(`SELECT type FROM bank_tx WHERE id = $1`, [btx.bankTxId]);
       expect(untouched).toEqual({ type: 'Pending' });
       return;
@@ -586,16 +613,18 @@ test.describe('Compliance area (cases)', () => {
       [syntheticSwissIban(), btx.bankTxId],
     );
 
+    const granted = await followBuyAssignment(jwt);
     const bankTxWrites = recordRequests(page, ['/v1/bankTx/']);
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
     const assign = row.getByRole('button', { name: 'Assign', exact: true });
 
-    // Whether Compliance assigns at all follows complianceBankTxStaffAssign (followSwitch, recorded on the case); the case
-    // never skips. Switch off: Compliance sees the credit without an assignment (canAssign of
-    // compliance-bank-tx-unassigned.screen.tsx), sends no assignment, and the credit stays pending.
-    if (!followSwitch('complianceBankTxStaffAssign')) {
+    // Whether Compliance assigns at all is decided by the API (the capability canAssignBankTxToBuy of GET /v2/user,
+    // followBuyAssignment, recorded on the case); the case never skips. Refused: Compliance sees the credit without an
+    // assignment (canAssign of compliance-bank-tx-unassigned.screen.tsx), sends no assignment, and the credit stays
+    // pending.
+    if (!granted) {
       await expect(assign).toHaveCount(0);
       await expect(page.getByLabel('Search customer', { exact: true })).toHaveCount(0);
       expect(bankTxWrites.filter((request) => request.startsWith('PUT '))).toEqual([]);

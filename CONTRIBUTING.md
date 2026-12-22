@@ -716,20 +716,22 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the switch is off included.
 - `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
   `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
-- `complianceOrganizationEdit`: when it is off, the Organization Data section of the compliance dossier stays read
-  only: no "Edit organization data" entry point, the form cannot open and no request goes to
-  `PUT /v1/userData/:id/operatorMutation` with the organization keys; it has no route of its own, and
-  `src/__tests__/user-data-panel.test.tsx` tests both positions.
+- `complianceOrganizationEdit`: the app no longer reads it; it is removed in #2208. The DFX API's switch
+  `userDataLinkedOrganizationEdit` decides instead, through the staff permissions of `GET /v1/support/:id`: while it
+  is off, `editableOrganizationFields` is empty, so the Organization Data section of the compliance dossier stays read
+  only, with no "Edit organization data" entry point and no request to `PUT /v1/userData/:id/operatorMutation` with
+  the organization keys. `src/__tests__/user-data-panel.test.tsx` tests both answers.
 - `complianceCustomerBankData`: when it is off, the BankData Review tab of the compliance review lists only bank data
   in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
   own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
-- `complianceBankTxStaffAssign` (DFX API switch `bankTxStaffAssignment`, DFXswiss/backend#6945): when it is on,
-  `/compliance/bank-tx/unassigned` offers Assign to Support and Compliance as well as Admin, sends a BuyCrypto
-  assignment to `PUT /v1/bankTx/:id/assign`, shows the reason of each buy suggestion with a link to the suggested
-  account and pre-fills the form with it. When it is off, only Admin sees Assign, every assignment goes to
-  `PUT /v1/bankTx/:id` as before and no request is made to the new route; it has no route or menu entry of its own.
-  `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both positions.
+- `complianceBankTxStaffAssign`: the app no longer reads it; it is removed in #2208. The DFX API's switch
+  `bankTxStaffAssignment` (DFXswiss/backend#6945) decides instead, through the capability `canAssignBankTxToBuy` of
+  `GET /v2/user`: while the API grants it, `/compliance/bank-tx/unassigned` offers Assign to Support and Compliance as
+  well as Admin, sends a BuyCrypto assignment to `PUT /v1/bankTx/:id/assign`, shows the reason of each buy suggestion
+  with a link to the suggested account and pre-fills the form with it. While the switch is off, the API withholds it:
+  only a session with `canAssignBankTx` (Admin) sees Assign, every assignment goes to `PUT /v1/bankTx/:id` and no
+  request is made to the buy route. `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both answers.
 - `walletEntryPoints` (the entry points of the passkey wallet in the main app): when it is on, the menu entry Wallet,
   the home Wallet tile, the passkey login tile of `/login` and the DFX Wallet tile of the wallet selection show to every
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
@@ -2466,9 +2468,13 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
 
 ## Staff screens
 
-- **No SuperAdmin role.** SuperAdmin is not a session role in this app: `Admin` covers it, and the
-  page guard (`SUPPORT_DASHBOARD_ROLES`) does not admit it. When the API admits SuperAdmin, the
-  screen's role check admits `Admin` and never lists SuperAdmin separately (#1684).
+- **No role checks.** A staff page, menu link or action is shown from what the API returns, never
+  from the session's role: the staff capabilities of `GET /v2/user` (pages, menu links and the
+  actions of the session) and the permissions of `GET /v1/support/:id` (the actions on that
+  account), read through `src/util/staff-action-capability.util.ts`, which fails closed. The API
+  decides every role there, SuperAdmin included, by the same guard as the endpoint the page or
+  action uses. A new staff action without such a field states in its pull request what the API must
+  return (see [Where the logic lives](#where-the-logic-lives)).
 - **One audited operation.** A staff change that needs a reason and a log entry is sent as one API
   operation that writes both, for example `PUT userData/:id/operatorMutation`. Do not send the log
   and the change as two browser requests: a browser that switches customers, reloads or closes
