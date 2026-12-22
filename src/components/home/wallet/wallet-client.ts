@@ -533,10 +533,6 @@ export function createWalletClient() {
     return session.accountId;
   }
 
-  // Registers the addresses of a ring the password wallet opened, as after a PRF login: a stored address of another
-  // seed is a seed mismatch, and then the ring is wiped and the data key dropped. The session itself stays the
-  // caller's, which holds it as its locked session: the login screen ends it on wallet-api when it never opens the
-  // wallet (connect-passkey.tsx), for a seed mismatch as for every other reason.
   // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived. A Spark address
   // is stored with the proof of its identity, which names the session's account, while wallet-api has the spark family
   // on (the app has no switch of its own for Spark: owner rule of 2026-12-15).
@@ -544,14 +540,30 @@ export function createWalletClient() {
     return auth.syncAddresses(session.token, keys, undefined, session.accountId);
   }
 
+  // Registers the addresses of a ring the password wallet opened, held to what a PRF login gets (CONTRIBUTING.md,
+  // "Password wallets are equal to PRF wallets"). First the seed check, as the PRF login of the package runs it before
+  // anything is registered: the account's addresses are read and a stored address of another seed is a seed mismatch;
+  // every family is narrowed off, so nothing is registered in this step. A failure here (a seed mismatch, or addresses
+  // that cannot be read, so the seed is not checked) wipes the ring and drops the data key, and so does a seed mismatch
+  // in the registration that follows. Any other failure of the registration (a Spark identity proof wallet-api
+  // refuses, say) is what the package returns as `addressSyncError` for a PRF login: the wallet opens, and the desk's
+  // own address sync of the opened keys tries again and shows the error (passkey-desk.tsx). The session itself stays
+  // the caller's, which holds it as its locked session: the login screen ends it on wallet-api when it never opens the
+  // wallet (connect-passkey.tsx).
   async function syncPasswordRing(session: OpenPasskey, wallet: PasswordWallet, keys: KeyRing): Promise<void> {
-    try {
-      await syncRing(session, keys);
-    } catch (error) {
+    const refuse = (error: unknown): never => {
       keys.wipe();
       wallet.lock();
       if ((error as { code?: unknown })?.code === 'seed-mismatch') throw new Error(PASSKEY_SEED_MISMATCH);
       throw error;
+    };
+    await auth
+      .syncAddresses(session.token, keys, { bitcoin: false, spark: false, evm: false }, session.accountId)
+      .catch(refuse);
+    try {
+      await syncRing(session, keys);
+    } catch (error) {
+      if ((error as { code?: unknown })?.code === 'seed-mismatch') refuse(error);
     }
   }
 
