@@ -368,8 +368,12 @@ test.describe('Passkey wallet support', () => {
     const file = opened.getByRole('link', { name: /screenshot\.png/ });
     await expect(file).toBeVisible({ timeout: 30_000 });
     expect(await file.getAttribute('href')).toMatch(/^blob:/);
+    // The DFX API answers the stored name of the file, which ends with the uploaded one (as support-dashboard.spec.ts
+    // reads it); the link saves the file under that name (the browser may only replace characters a file name cannot
+    // hold, so the end is what is checked).
+    expect(await file.getAttribute('download')).toMatch(/screenshot\.png$/);
     const [download] = await Promise.all([page.waitForEvent('download'), file.click()]);
-    expect(download.suggestedFilename()).toBe('screenshot.png');
+    expect(download.suggestedFilename()).toMatch(/screenshot\.png$/);
 
     // The support closes the ticket on its real staff screen; the list and the chat show it as closed.
     const closer = await browser.newPage();

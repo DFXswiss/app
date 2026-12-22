@@ -9014,7 +9014,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
   });
 
   // The support pages are the DFX account's, which the wallet's login address names in every mode (switch walletSupport):
-  // unlike the bank purchase and sale they sign in while the mode is read, on Testnet and on a hosted test chain.
+  // unlike the bank purchase and sale they sign in while the mode is read, on Testnet, on a hosted test chain and
+  // whatever wallet-api's config says of Bitcoin Onchain (not offered, its read failed or still open).
   describe('support pages in every mode', () => {
     const originalSupport = FeatureFlags.walletSupport;
     const support = (current: SupportPage) => <div data-testid={`support-${current}`} />;
@@ -9055,6 +9056,82 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await browse('/wallet/support/new');
       expect(screen.getByTestId('support-support-new')).toBeInTheDocument();
       expect(screen.queryByTestId('passkey-trade-unavailable')).toBeNull();
+    });
+
+    it('signs in and shows the support where wallet-api does not offer Bitcoin Onchain, a trade page does not', async () => {
+      mockGetConfig.mockResolvedValue({
+        networks: {
+          Bitcoin: false,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: false, evm: false, spark: false },
+      });
+      mockGetWalletSettings.mockResolvedValue(OFF);
+      const session = open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ support }, '/wallet/support');
+      await act(async () => undefined);
+      expect(mockGetConfig).toHaveBeenCalled();
+      expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
+      mockOwnSession = true;
+      await browse('/wallet/support/new');
+      expect(screen.getByTestId('support-support-new')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-trade-unavailable')).toBeNull();
+      expect(screen.queryByTestId('passkey-mode-loading')).toBeNull();
+      expect(screen.queryByTestId('passkey-config-failed')).toBeNull();
+      mockOwnSession = false;
+      mockConnect.mockClear();
+      await browse('/wallet/sell');
+      expect(screen.getByTestId('passkey-trade-unavailable')).toHaveTextContent(
+        'Bitcoin Onchain is not available for this wallet right now.',
+      );
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('signs in and shows the support when the config read fails, where a trade page offers Try again', async () => {
+      mockGetConfig.mockRejectedValue(Object.assign(new Error('no answer'), { statusCode: 504 }));
+      mockGetWalletSettings.mockResolvedValue(OFF);
+      const session = open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ support }, '/wallet/support');
+      await act(async () => undefined);
+      expect(mockGetConfig).toHaveBeenCalled();
+      expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
+      mockOwnSession = true;
+      await browse('/wallet/support/new');
+      expect(screen.getByTestId('support-support-new')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-config-failed')).toBeNull();
+      expect(screen.queryByTestId('passkey-mode-loading')).toBeNull();
+      mockOwnSession = false;
+      mockConnect.mockClear();
+      await browse('/wallet/sell');
+      expect(screen.getByTestId('passkey-config-failed')).toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('signs in and shows the support while the config read stays open, where a trade page waits', async () => {
+      mockGetConfig.mockReturnValue(new Promise(() => undefined));
+      mockGetWalletSettings.mockResolvedValue(OFF);
+      const session = open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ support }, '/wallet/support');
+      await act(async () => undefined);
+      expect(mockGetConfig).toHaveBeenCalled();
+      expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
+      mockOwnSession = true;
+      await browse('/wallet/support/new');
+      expect(screen.getByTestId('support-support-new')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-config-failed')).toBeNull();
+      expect(screen.queryByTestId('passkey-mode-loading')).toBeNull();
+      mockOwnSession = false;
+      mockConnect.mockClear();
+      await browse('/wallet/sell');
+      expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-config-failed')).toBeNull();
+      expect(mockConnect).not.toHaveBeenCalled();
     });
   });
 
