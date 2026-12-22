@@ -259,7 +259,10 @@ test.describe('Passkey wallet: a failed Spark identity proof after the seed chec
     await expect.poll(() => registeredAddresses(accountId, env), { timeout: 30_000 }).toHaveProperty('spark');
     expect((await registeredAddresses(accountId, env)).spark).toMatch(/^spark1[02-9ac-hj-np-z]+$/);
     expect(sync.addresses.filter((answer) => answer.chain === 'spark').map((answer) => answer.status)).toEqual([200]);
-    expect(sync.challenges.map((answer) => answer.status)).toEqual([201]);
+    // One challenge of the address proof; the Spark device session asks challenges of its own (purpose `session`).
+    expect(sync.challenges.filter((answer) => answer.purpose === 'address').map((answer) => answer.status)).toEqual([
+      201,
+    ]);
   }
 
   test.beforeEach(async () => {
