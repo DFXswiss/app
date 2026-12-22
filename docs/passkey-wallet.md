@@ -1485,7 +1485,19 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den
   **Copy** und **Share** weitergeben (bei einer Lightning-Adresse stattdessen der https-Zahlungslink ihrer LNURL,
   `https://<App-Host>/pl?lightning=LNURL1…`, während Text, Copy und Share die Adresse selbst behalten), dieser Text
-  (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück), Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
+  (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück), Copy, Share und der Weg zurück oben links. Ein
+  Lightning-Wallet liest aus diesem Link den Parameter `lightning`; eine gewöhnliche Handykamera öffnet die Seite `/pl`,
+  die dann die Adresse `name@domain` zeigt, mit **Open in a Lightning wallet** (die URI `lightning:` der LNURL),
+  **Copy address** und dem Satz, die Adresse in einem Lightning-Wallet zu öffnen oder einzufügen, wo der Betrag
+  eingegeben wird. Das gilt nur, wenn die LNURL genau `https://<Adress-Domain>/.well-known/lnurlp/<Name>` ergibt: https,
+  genau die Lightning-Adress-Domain dieses Builds (`LIGHTNING_ADDRESS_DOMAINS` von `@dfx.swiss/wallet` für die
+  Umgebung des Seiten-Hosts, dieselbe Quelle wie Receive; `dfx.swiss` auf PRD, `dev.dfx.swiss` auf DEV), ohne Port,
+  Zugangsdaten, Query oder Fragment, und ein Name aus 16 Hex-Zeichen wie bei einer registrierten Adresse. Die Seite
+  fragt die Adress-Domain nichts, prüft nicht, ob die Adresse existiert, lädt keinen Zahlungslink und schreibt nichts in
+  den Sitzungsspeicher der Zahlungslinks; ein dort gespeicherter älterer Zahlungslink erscheint nicht an ihrer Stelle.
+  Jeder andere fremde oder fehlerhafte Link und jeder solche Link auf einem Build ohne Adress-Domain (STG, lokal) endet
+  wie bisher in «Invalid payment link», ohne geladen zu werden (`isDfxPaymentUrl` bleibt unverändert). Betrag,
+  Rechnung und Bezahlen aus dem DFX-Wallet gibt es auf dieser Seite nicht. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
   gleich aus. Mainnet bietet zusätzlich **Bank purchase**, wo wallet-api Bitcoin Onchain anbietet (nicht auf einer
   Testkette eines ausgelieferten Builds), Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
   aber nur, wenn wallet-api es im gezeigten Modus anbietet; sonst sagt die Seite, dass es nicht verfügbar ist. **Send**
