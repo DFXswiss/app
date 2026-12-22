@@ -1,4 +1,4 @@
-import { sparkStateSignError } from '@dfx.swiss/core';
+import { isWalletNetworkEnabled, sparkStateSignError, type WalletConfig } from '@dfx.swiss/core';
 import type { SparkWalletSession, SparkWalletStopReason, WalletDestination } from '@dfx.swiss/core';
 import { useSparkWallet, useWalletApi } from '@dfx.swiss/react';
 import type { SparkWalletInterface } from '@dfx.swiss/react';
@@ -43,10 +43,23 @@ function handbookSession(): SparkWalletSession | undefined {
   return process.env.NODE_ENV !== 'production' ? window.__dfxHandbookSpark : undefined;
 }
 
-// Spark is on exactly when wallet-api's config has the spark family on: the app has no switch of its own for it (owner
-// rule of 2026-12-15, CONTRIBUTING.md "The DFX feature configuration model").
+// The Spark session (its balance and every receive and send of it) is on exactly when wallet-api's config has the spark
+// family on and offers the network Spark or the network Lightning (`networks`), which the one session serves: the app
+// has no switch of its own for it (owner rule of 2026-12-15, CONTRIBUTING.md "The DFX feature configuration model").
+// Within it a Lightning invoice, LNURL or Lightning address needs Lightning and a Spark address needs Spark
+// (sparkNetworkFor, sparkReceiveMethods).
 export function sparkOn(config: SparkSessionConfig | undefined): boolean {
-  return config?.families.spark === true;
+  return (
+    config?.families.spark === true &&
+    (isWalletNetworkEnabled(config as WalletConfig, 'Spark') ||
+      isWalletNetworkEnabled(config as WalletConfig, 'Lightning'))
+  );
+}
+
+// The network a destination of the Spark family is paid on: a Spark address on Spark, a Lightning invoice, LNURL-pay or
+// Lightning address on Lightning. The same holds for an unfinished send wallet-api lists, by the kind it stored.
+export function sparkNetworkFor(destination: { kind: WalletDestination['kind'] | string }): 'Spark' | 'Lightning' {
+  return destination.kind === 'sparkAddress' ? 'Spark' : 'Lightning';
 }
 
 // `unavailable`: the session could not be built or started on this device (for example a network wallet-api names

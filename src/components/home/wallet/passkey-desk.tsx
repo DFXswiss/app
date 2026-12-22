@@ -1,3 +1,10 @@
+import {
+  isWalletNetworkEnabled,
+  isWalletNetworkId,
+  walletNetworkAvailability,
+  type WalletNetworkAvailability,
+  type WalletNetworkId,
+} from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import type { WalletAssetRegistry, WalletPortfolio, WalletPortfolioHistory } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
@@ -19,6 +26,7 @@ import {
   txPageId,
   walletTxPath,
   type PasskeyBitcoinBlockchain,
+  type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
 import {
   DISPLAY_VERSION,
@@ -90,7 +98,7 @@ import { sendReview } from './passkey-send-review';
 import { rememberWalletConfig } from './passkey-transaction-gate';
 import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
-import { keepWalletDisplay } from './passkey-reload';
+import { forgetWalletDisplay, keepWalletDisplay } from './passkey-reload';
 import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
@@ -112,10 +120,16 @@ import {
 import { PasskeyPasswordSheet, passkeyPasswordError } from './passkey-password';
 import PasskeySettingsSheet from './passkey-settings-sheet';
 import { spendableSats } from './passkey-spendable';
-import { PasskeySparkBalance, PasskeySparkScope, sparkOn, type SparkDestinationCheck } from './passkey-spark';
+import {
+  PasskeySparkBalance,
+  PasskeySparkScope,
+  sparkNetworkFor,
+  sparkOn,
+  type SparkDestinationCheck,
+} from './passkey-spark';
 import PasskeySparkHistory from './passkey-spark-history';
 import { askSparkOpenSends, PasskeySparkOpenHint, sparkOpenSendsAsked } from './passkey-spark-open';
-import PasskeySparkReceive from './passkey-spark-receive';
+import PasskeySparkReceive, { sparkReceiveMethods } from './passkey-spark-receive';
 import PasskeySparkSend from './passkey-spark-send';
 import {
   PasskeyReceivePanel,
@@ -168,7 +182,11 @@ import {
   modeReadFailed,
   modeReading,
   modeStateOf,
-  networkInMode,
+  knownNetwork,
+  networksOf,
+  NO_NETWORK,
+  offeredMode,
+  offersMode,
   saveMode,
   shownMode,
   useModeState,
@@ -380,10 +398,35 @@ function canUseKeys(open: OpenPasskey): open is OpenPasskey & { keys: KeyRing } 
   return open.keys !== undefined;
 }
 
-// The app offers exactly the families GET /v1/wallet/config enables; none is assumed. Spark follows wallet-api's spark
-// family alone (the app has no switch of its own for it): off, the wallet shows nothing of it.
-export function enabledFamilies(config: WalletConfig): ReceiveFamily[] {
-  return RECEIVE_FAMILIES.filter((family) => config.families[family] === true);
+// The networks a family serves on this session: Bitcoin on the chain the session runs on, the EVM address on Ethereum,
+// and the Spark family (one wallet-api session and balance) both Spark and Lightning.
+export function familyNetworks(family: ReceiveFamily, bitcoinNetwork: PasskeyBitcoinNetwork): WalletNetworkId[] {
+  if (family === 'bitcoin') return [bitcoinBlockchain(bitcoinNetwork)];
+  return family === 'spark' ? ['Spark', 'Lightning'] : ['Ethereum'];
+}
+
+// The app offers exactly the families GET /v1/wallet/config enables and of which it offers a network (`networks`,
+// `isWalletNetworkEnabled` of @dfx.swiss/core); none is assumed. A family off, or none of its networks offered, means no
+// address, account read, balance, chart, history or receive view of it. Within the Spark family a Lightning invoice
+// needs the network Lightning and a Spark address the network Spark (sparkReceiveMethods, the send's destination).
+export function enabledFamilies(config: WalletConfig, bitcoinNetwork: PasskeyBitcoinNetwork): ReceiveFamily[] {
+  return RECEIVE_FAMILIES.filter(
+    (family) =>
+      config.families[family] === true &&
+      familyNetworks(family, bitcoinNetwork).some((network) => isWalletNetworkEnabled(config, network)),
+  );
+}
+
+// The Lightning address: wallet-api's feature lightningAddress and its own network Lightning (independent of the network
+// Spark). wallet-api refuses it itself where the Spark family it is made with is off (passkey-lightning-address.tsx).
+export function lightningOffered(config: WalletConfig): boolean {
+  return isWalletFeatureEnabled(config, 'lightningAddress') && isWalletNetworkEnabled(config, 'Lightning');
+}
+
+// Whether wallet-api offers the registry network of a portfolio or registry row (its `network` text): never one the
+// packages do not know.
+function registryNetworkOffered(availability: WalletNetworkAvailability, network: string): boolean {
+  return isWalletNetworkId(network) && availability[network];
 }
 
 // Spark has no address of this device: wallet-api answers it (see passkey-spark-receive.tsx).
@@ -568,6 +611,15 @@ export default function PasskeyDesk({
   // The public exit data, derived once when its sheet opens.
   const [exit, setExit] = useState<ExitDetails>();
   const [families, setFamilies] = useState<ReceiveFamily[]>();
+  // The session (token) whose last config read failed, until a read answers: its network and bank pages offer Try again.
+  const [configFailed, setConfigFailed] = useState<string>();
+  // Whether the read of the Bitcoin account (which names the receive index) has not yet ended for this session: until
+  // it ends, Receive loads the Bitcoin address; after a refused or failed read it says the address is not known yet.
+  const [accountReading, setAccountReading] = useState(true);
+  // The networks wallet-api offers (`networks` of the same config answer), and whether its Bitcoin family is on (the
+  // capability Mutinynet's addresses need); unknown until that answer.
+  const [networkPolicy, setNetworkPolicy] = useState<WalletNetworkAvailability>();
+  const [bitcoinFamily, setBitcoinFamily] = useState(false);
   // Whether transaction pages open with wallet-api's opaque history id (opaqueTxLinks), from the same config answer as
   // the families; the account rows it applies to come only after it.
   const [opaqueIds, setOpaqueIds] = useState(false);
@@ -853,24 +905,55 @@ export default function PasskeyDesk({
     background: boolean,
   ): Promise<void> {
     const api = walletApiRef.current;
-    const config = await api.getConfig();
+    let config: Awaited<ReturnType<typeof api.getConfig>>;
+    try {
+      config = await api.getConfig();
+    } catch (caught) {
+      // No config answer: the network and bank pages say so with Try again instead of loading without end.
+      if (newest() && isLive(session)) {
+        setConfigFailed(session.token);
+        setAccountReading(false);
+      }
+      throw caught;
+    }
     // The passkey gate of the next payment follows wallet-api's transactionPasskeyConfirmation of this answer, without a
     // request of its own (passkey-transaction-gate.ts).
     rememberWalletConfig(session.token, config);
     if (!newest() || !isLive(session)) return;
-    const enabled = enabledFamilies(config);
+    setConfigFailed(undefined);
+    const enabled = enabledFamilies(config, session.bitcoinNetwork);
     setFamilies(enabled);
+    setNetworkPolicy(walletNetworkAvailability(config));
+    setBitcoinFamily(config.families.bitcoin === true);
     setOpaqueIds(opaqueTxLinks(config));
     setWalletConfig(config);
     setPortfolioFeature(isWalletFeatureEnabled(config, 'portfolioHistory'));
-    setLightningFeature(isWalletFeatureEnabled(config, 'lightningAddress'));
+    setLightningFeature(lightningOffered(config));
     if (fiat.pending) {
       fiat.pending = false;
       void loadFiat(session, isWalletFeatureEnabled(config, 'fiatBalances'));
     }
-    if (!enabled.includes('bitcoin') || !canUseKeys(session)) return;
+    if (!enabled.includes('bitcoin')) {
+      // Bitcoin Onchain not (or no longer) offered: nothing of an earlier load stays - no account, payments, balance or
+      // chart of it, also when a reload or a live event finds it switched off.
+      setAccount(undefined);
+      setChartSource(undefined);
+      setChart(undefined);
+      setAccountReading(false);
+      return;
+    }
+    if (!canUseKeys(session)) {
+      setAccountReading(false);
+      return;
+    }
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
-    const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
+    setAccountReading(true);
+    const answer = await Promise.resolve(
+      createWalletClient().bitcoinSend(session, session.keys).receiveAccount(),
+    ).finally(() => {
+      // The read ended, answered or refused (AccountRateLimited, ...): Receive stops loading the address.
+      if (newest() && isLive(session)) setAccountReading(false);
+    });
     if (!newest()) return;
     const receiveIndex = answeredReceiveIndex(session.keys, answer);
     // Stored on the session even when this desk is gone, so a later payment still uses this receive index. An answer
@@ -1085,6 +1168,10 @@ export default function PasskeyDesk({
     const session = getOpenPasskey();
     if (!session) return;
     setFamilies(undefined);
+    setConfigFailed(undefined);
+    setAccountReading(true);
+    setNetworkPolicy(undefined);
+    setBitcoinFamily(false);
     setWalletConfig(undefined);
     setAccount(undefined);
     setChartSource(undefined);
@@ -1215,17 +1302,20 @@ export default function PasskeyDesk({
   // startDfx reads: the replacement renders before busy=true does. An own session ends the attempt, so a session that
   // later stops being the wallet's own on the same page (expired, another account signed in) gets a new sign-in.
   // The referral page signs in the same way; it shows its content over the wallet's own session whatever
-  // walletTradePages is. It pays nothing to or from the wallet's chain, so the Mainnet gate of the trade pages
-  // (switch walletExpertMode) does not apply to it.
+  // walletTradePages is. It pays nothing to or from the wallet's chain, so the network gate of the trade pages does
+  // not apply to it.
   useEffect(() => {
-    // Switch walletExpertMode: the bank purchase and sale are Mainnet's; on Testnet, and while the mode is read, a trade
-    // page signs in to nothing.
+    // A linked trade page may start sign-in only for a network the page can actually use. A held payment can still
+    // show its result while the config loads, without starting another sign-in.
     const session = getOpenPasskey();
     if (
       !isDfxPage(page) ||
       (isTradePage(page) &&
-        (shownMode(modeState, token) !== 'mainnet' ||
-          (session !== undefined && hostedTestChain(session.bitcoinNetwork))))
+        (!session ||
+          session.token !== token ||
+          !families?.includes('bitcoin') ||
+          deskMode(session) !== 'mainnet' ||
+          hostedTestChain(session.bitcoinNetwork)))
     ) {
       pageAttempt.current = undefined;
       return;
@@ -1237,7 +1327,7 @@ export default function PasskeyDesk({
     }
     if (pageAttempt.current === `${page}:${getOpenPasskey()?.token}`) return;
     startDfx(page, 'page');
-  }, [page, token, busy, deskSend, ownDfx, modeState]);
+  }, [page, token, busy, deskSend, ownDfx, modeState, families, networkPolicy]);
 
   // An invitation link signs in to DFX as soon as the passkey is open, until a sign-in of the passkey wallet has
   // carried the invitation: it then belongs to the DFX account on the server, also when the customer buys only days
@@ -1247,6 +1337,9 @@ export default function PasskeyDesk({
   // sign-in of the same passkey. The run signs in the passkey open when it starts, as the bank sign-in does.
   useEffect(() => {
     if (!dfxAccount.invitationPending || !token || !keys || busy || invitationAttempt.current === token) return;
+    // On a trade page the page's own sign-in carries the invitation, and it waits for the config answer (the network
+    // gate above): wait for that answer too, so the page signs in once.
+    if (isTradePage(page) && families === undefined) return;
     void run(async (_client, session) => {
       invitationAttempt.current = session.token;
       if (!canUseKeys(session)) return;
@@ -1259,7 +1352,7 @@ export default function PasskeyDesk({
         if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
       }
     });
-  }, [dfxAccount.invitationPending, token, keys, busy]);
+  }, [dfxAccount.invitationPending, token, keys, busy, page, families]);
 
   // A sign-in the main app asked for: a page of LOGIN_RETURN_PATHS sent the signed-out visitor to /login, whose Passkey
   // tile opened this wallet in place (`returnTo`). As soon as the passkey is open the wallet signs in to DFX with its
@@ -1404,15 +1497,42 @@ export default function PasskeyDesk({
     );
   }
 
+  // Whether wallet-api offers the Bitcoin chain `session` runs on (`networks` of a config answer of this session): what
+  // holds that chain's coins or rows (its history, also in the display copy) needs it.
+  function bitcoinNetworkOffered(session: OpenPasskey): boolean {
+    return networkPolicy !== undefined && networkPolicy[bitcoinBlockchain(session.bitcoinNetwork)];
+  }
+
+  // Whether Mainnet offers anything on `session`: a network of its choice, or the EVM address (network Ethereum).
+  function mainnetOffered(session: OpenPasskey): boolean {
+    return offersMode('mainnet', networkPolicy, session.bitcoinNetwork, families?.includes('evm') === true);
+  }
+
+  // The mode the wallet shows for `session`, undefined while the account's mode is read: the account's mode (switch
+  // walletExpertMode; Mainnet without it), or, once wallet-api named its networks, the other mode where only that one
+  // offers any (offeredMode), also with the switch off, which only decides whether the account can choose a mode in the
+  // settings. The account's stored mode itself never changes by it.
+  function deskMode(session: OpenPasskey): NetworkMode | undefined {
+    const chosen = shownMode(modeState, session.token);
+    if (networkPolicy === undefined) return chosen;
+    return offeredMode(chosen, (shown) =>
+      offersMode(shown, networkPolicy, session.bitcoinNetwork, families?.includes('evm') === true),
+    );
+  }
+
   // What the home page shows of wallet-api's answers, as the display copy of the offline view: the total and the rows of
-  // the shown currency, and the rows of the shown history list. The chart is left out.
+  // the shown currency, and the rows of the shown history list. The chart is left out. Only what the desk itself shows:
+  // wallet-api's portfolio (which answers only the holdings of its effective networks, with their total), the rows of
+  // the registry networks it offers, and Bitcoin's account and history only while Bitcoin Onchain is offered.
   function deskDisplay(session: OpenPasskey, at: number): WalletDisplay {
     const portfolioData = portfolio?.key === currentSymbol ? portfolio.data : undefined;
+    const offered = (id: string) => networkPolicy !== undefined && registryNetworkOffered(networkPolicy, id);
     const chartData =
       chartSource && chart?.key === chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period)
         ? chart.data
         : undefined;
     const listShown = portfolioOn && !registry?.disabled;
+    const bitcoinShown = families?.includes('bitcoin') === true;
     return {
       v: DISPLAY_VERSION,
       accountId: session.accountId as string,
@@ -1423,10 +1543,13 @@ export default function PasskeyDesk({
       testValue: portfolioOn ? portfolioData?.testValue : chartData?.testValue,
       assets:
         listShown && portfolioData && registry?.data
-          ? displayAssetRows(assetRows(portfolioData, registry.data))
+          ? displayAssetRows(assetRows(portfolioData, registry.data, offered))
           : undefined,
-      bitcoin: !listShown && account ? { sats: String(account.balance.total), fiat: chartData?.total } : undefined,
-      history: deskHistory(session),
+      bitcoin:
+        !listShown && bitcoinShown && account
+          ? { sats: String(account.balance.total), fiat: chartData?.total }
+          : undefined,
+      history: bitcoinNetworkOffered(session) ? deskHistory(session) : undefined,
     };
   }
 
@@ -1439,11 +1562,23 @@ export default function PasskeyDesk({
   useEffect(() => {
     const session = getOpenPasskey();
     if (!FeatureFlags.walletOfflineView || handbookValues || reloading) return;
-    if (!session || syncedAt === undefined || !online || unreachable) return;
+    if (!session || syncedAt === undefined || !online || unreachable || networkPolicy === undefined) return;
+    // The copy holds Mainnet's state: where the wallet does not show Mainnet, or Mainnet offers nothing, by wallet-api's
+    // networks of this sync, no copy stays (also none of an earlier state, on the device either). While the account's
+    // mode is still read, the copy is neither written nor removed.
+    const shown = deskMode(session);
+    if (shown === undefined) return;
+    if (shown !== 'mainnet' || !mainnetOffered(session)) {
+      void forgetWalletDisplay(session);
+      return;
+    }
     const display = deskDisplay(session, syncedAt);
     showWalletDisplay({ token: session.token, display });
     void keepWalletDisplay(session, display);
   }, [
+    networkPolicy,
+    families,
+    modeState,
     syncedAt,
     online,
     unreachable,
@@ -1519,8 +1654,9 @@ export default function PasskeyDesk({
     !tradeBusy &&
     !sendOutcomeShown &&
     !tradeOutcomeShown &&
-    // The display copy holds Mainnet's state: it never shows while the wallet shows Testnet or reads its mode.
-    shownMode(modeState, open.token) === 'mainnet' &&
+    // The display copy holds Mainnet's state: it never shows while the wallet shows Testnet (also where only Testnet is
+    // offered, deskMode) or reads its mode.
+    deskMode(open) === 'mainnet' &&
     !hostedTestChain(open.bitcoinNetwork)
       ? shownDisplay?.token === open.token && shownDisplay.display
       : undefined;
@@ -1541,10 +1677,21 @@ export default function PasskeyDesk({
   const t = (key: string) => translate('screens/home', key);
   const network = open.bitcoinNetwork;
   const receiveIndex = open.receiveIndex;
-  // The mode the wallet shows (switch walletExpertMode; Mainnet without it), undefined while the account's mode is read.
-  const mode = shownMode(modeState, open.token);
-  const mainnetShown = mode === 'mainnet';
+  // The networks wallet-api offers in a mode on this session (none before its config answered).
+  const modeNetworks = (shown: NetworkMode) => networksOf(shown, networkPolicy, network);
   const shownFamilies = families ?? [];
+  // The mode the wallet shows (deskMode).
+  const mode = deskMode(open);
+  const mainnetShown = mode === 'mainnet';
+  // Receive and Send as the pages of the networks wallet-api offers (networkPage): always in Expert mode; without it
+  // wherever wallet-api's networks decide the page - Testnet, or a Mainnet with one network or none and no EVM address
+  // (one opens at once, none says so). A Mainnet that also offers the EVM address (network Ethereum, which has no page of
+  // its own) keeps the receive panel of the families, so that address stays reachable, and so does a Mainnet with
+  // several networks; the Bitcoin send panel stays with it.
+  const mainnetOptions = modeNetworks('mainnet').length + (shownFamilies.includes('evm') ? 1 : 0);
+  const networkPages =
+    expertModeOn() ||
+    (networkPolicy !== undefined && (mode === 'testnet' || (mainnetOptions < 2 && !shownFamilies.includes('evm'))));
   const openSheet = (next: typeof sheet) => {
     if (sheetRef.current === undefined) sheetOrigin.current = document.activeElement as HTMLElement | null;
     sheetGeneration.current += 1;
@@ -1833,7 +1980,9 @@ export default function PasskeyDesk({
   const shownKey = chartSource && chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
   const shownChart = chart?.key === shownKey ? chart : undefined;
   const accountTotal = shownChart?.data?.total;
-  // The portfolio answers of the shown currency and period; the state of an older key is not shown.
+  // The portfolio answers of the shown currency and period; the state of an older key is not shown. wallet-api answers
+  // only the holdings of its effective networks with their total, and no history point while one is left out
+  // (DFXswiss/wallet-api#233): the desk shows its answers as they come.
   const shownPortfolio = portfolio?.key === currentSymbol ? portfolio : undefined;
   const shownPortfolioHistory =
     portfolioHistory?.key === historyKey(currentSymbol, period) ? portfolioHistory : undefined;
@@ -1970,66 +2119,118 @@ export default function PasskeyDesk({
   // build (DEV, STG, PRD) never shows under the name of Mainnet.
   const build: string = FEATURE_ENVIRONMENT;
   const localChain = build === 'loc' || build === 'test';
+  // What the Spark session receives: a Lightning invoice where wallet-api offers the network Lightning, the Spark
+  // address where it offers the network Spark.
+  const sparkMethods = sparkReceiveMethods(networkPolicy?.Lightning === true, networkPolicy?.Spark === true);
   const networkSources: NetworkSources = {
     bitcoinLabel: network === 'mainnet' || !localChain ? 'Bitcoin Onchain' : bitcoinLabel(network),
     bitcoin:
       bitcoinEnabled && (network === 'mainnet' || localChain)
-        ? { read: () => readReceive('bitcoin'), receiveIndex }
+        ? { read: () => readReceive('bitcoin'), receiveIndex, reading: accountReading }
         : undefined,
-    // The device derives no Spark address (DerivedReceiveFamily): Spark shows wallet-api's Lightning receive, its invoice
-    // and its Spark address from wallet-api's receive answer, on the network wallet-api runs on, as on the Receive page
-    // without Expert mode.
-    spark: shownFamilies.includes('spark') ? { view: <PasskeySparkReceive currency={currentSymbol} /> } : undefined,
+    // The device derives no Spark address (DerivedReceiveFamily): the page of the network Spark shows wallet-api's
+    // receive of the Spark session, its Spark address and, where the network Lightning is offered too, its invoice.
+    spark:
+      shownFamilies.includes('spark') && networkPolicy?.Spark === true
+        ? { view: <PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} /> }
+        : undefined,
+    // Lightning by its own network entry (lightningOffered), also where wallet-api does not offer the network Spark.
     lightning: lightningFeature && shownFamilies.includes('spark') ? readLightningAddress : undefined,
+    // Without the network Spark (no Spark page), the Lightning page offers the Spark session's invoice itself.
+    invoice:
+      shownFamilies.includes('spark') && networkPolicy?.Lightning === true && networkPolicy.Spark !== true ? (
+        <PasskeySparkReceive currency={currentSymbol} methods={['bolt11']} />
+      ) : undefined,
     // Bitcoin Testnet (Mutinynet) of the open wallet's seed (wallet-client.ts mutinynetAccount), only while it is unlocked:
-    // the reader holds the session and the ring it was built with (a lock builds the page again, without it).
+    // the reader holds the session and the ring it was built with (a lock builds the page again, without it). Only while
+    // wallet-api offers BitcoinMutinynet and its Bitcoin family: otherwise nothing reads it.
     mutinynet:
-      bitcoinEnabled && keys
+      bitcoinFamily && keys && networkPolicy?.BitcoinMutinynet === true
         ? (): Promise<MutinynetAccount | undefined> => createWalletClient().mutinynetAccount(open, keys)
         : undefined,
     waystone: { open, walletApi },
   };
-  // A network named by a link (`?network=`) is chosen only when it belongs to the shown mode; the Bitcoin address pages
-  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain, which only Mainnet has.
-  const linkedNetwork = (shown: NetworkMode, current: WalletSubpage): WalletNetwork | undefined =>
-    networkInMode(
-      current === 'receive-address' || current === 'send-address'
-        ? 'bitcoin'
-        : new URLSearchParams(location.search).get('network'),
-      shown,
-    );
+  // The network a link names (`?network=`), whatever the mode or the policy; the Bitcoin address pages
+  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain. The page opens it only where it is offered and
+  // never another network in its place (pageStart).
+  const linkedNetwork = (current: WalletSubpage): WalletNetwork | undefined =>
+    current === 'receive-address' || current === 'send-address'
+      ? 'bitcoin'
+      : knownNetwork(new URLSearchParams(location.search).get('network'));
   const modeLoadingView = (
     <div role="status" data-testid="passkey-mode-loading" className="grid justify-items-center gap-3 pt-8 text-center">
       <StyledLoadingSpinner size={SpinnerSize.LG} />
       <span className="sr-only">{t(MODE_LOADING)}</span>
     </div>
   );
+  // The config read of this session failed: nothing loads by itself any more, so the page says so and offers Try again
+  // (the reload of Reload data), instead of the loading state without end. Nothing of a network opens on a guess.
+  const configFailedNow = configFailed !== undefined && configFailed === open?.token && families === undefined;
+  const configFailedView = (
+    <div
+      role="status"
+      data-testid="passkey-config-failed"
+      className="grid justify-items-center gap-3 px-4 pt-8 text-center"
+    >
+      <p className="text-base text-dfxGray-800">{t('This wallet could not be loaded. Please try again.')}</p>
+      <button
+        type="button"
+        disabled={busy || refreshing}
+        onClick={refreshHome}
+        className="min-h-[44px] rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-dfxGray-500 disabled:text-dfxGray-800"
+      >
+        {t('Try again')}
+      </button>
+    </div>
+  );
+  const waitingView = configFailedNow ? configFailedView : modeLoadingView;
   // A test chain of a hosted build under Mainnet (passkey-network-mode.ts): its coins, chart, assets and history never
   // show under the name of Mainnet; the home page says that Bitcoin Onchain is not available.
   const hostedChain = hostedTestChain(network);
-  // Mainnet's Bitcoin on the home page: its total, chart, assets and history.
+  // Whether Bitcoin Onchain is offered: its family and the session chain's entry of `networks` in a config answer of this
+  // session. Not before that answer, and not when it failed: nothing of a chain opens on a guess.
+  const bitcoinOn = families?.includes('bitcoin') === true;
+  // Mainnet's home page: its card, chart, assets and history.
   const bitcoinHome = mainnetShown && !hostedChain;
+  // The asset list holds only the registry networks wallet-api offers (assetRows).
+  const mainnetAssets = bitcoinHome;
+  // The history (the wallet's Bitcoin rows and the business rows of its Bitcoin) needs the session chain's network
+  // offered by a config answer of this session (`networks`); the Bitcoin family off alone keeps it, as before.
+  const bitcoinValues = bitcoinHome && bitcoinNetworkOffered(open);
+  // The bank purchase of Receive pays out to Bitcoin Onchain: offered only where the trade page could open (Mainnet
+  // shown, Bitcoin Onchain offered by a config answer, no hosted test chain), so it never starts a DFX sign-in for a
+  // trade the page then refuses.
+  const bankBuy = mode === 'mainnet' && bitcoinOn && !hostedChain ? () => onBank('buy') : undefined;
   // Expert mode's network page (Receive or Send), new for each mode, so nothing of a form or an address of the other mode
   // stays; while the mode is read, the loading state.
   function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
-    if (mode === undefined) return modeLoadingView;
+    // Nothing of a network before wallet-api named the networks it offers.
+    if (mode === undefined || networkPolicy === undefined) return waitingView;
+    const networks = modeNetworks(mode);
+    // A new page for each mode, each set of offered networks and each linked network: nothing of another mode or network
+    // stays, and a link that changes on the same page (`?network=`) starts the page again, so the page never shows
+    // another network than the one its link names.
+    const linked = linkedNetwork(current);
+    const pageKey = `${open?.token}:${mode}:${networks.join(',')}:${linked ?? ''}`;
     return current === 'receive' || current === 'receive-address' ? (
       <PasskeyNetworkReceive
-        key={`${open?.token}:${mode}`}
+        key={pageKey}
         mode={mode}
-        preselected={linkedNetwork(mode, current)}
+        networks={networks}
+        linked={linked}
         sources={networkSources}
         scrollRef={scrollRef}
-        onBuy={() => onBank('buy')}
+        onBuy={bankBuy}
         buyDisabled={busy || submissionPending}
         dfxUnreachable={noteKind === 'dfx'}
         bitcoinNote={reuseHint('passkey-receive-reuse')}
       />
     ) : (
       <PasskeyNetworkSend
-        key={`${open?.token}:${mode}`}
+        key={pageKey}
         mode={mode}
-        preselected={linkedNetwork(mode, current)}
+        networks={networks}
+        linked={linked}
         sources={networkSources}
         bitcoin={sendPanel}
         onDone={() => navigate(WALLET_PATHS.home)}
@@ -2042,8 +2243,7 @@ export default function PasskeyDesk({
     // The referral page holds DFX account data, not the wallet's chain: it shows in every mode.
     if (current === 'referral') return tradePage(current);
     if (isTradePage(current)) {
-      // Switch walletExpertMode: the bank purchase and sale are Mainnet's; never on Testnet, nothing while the mode is
-      // read. Without the switch the mode is always Mainnet.
+      // Bank trades are available only on the effective Mainnet, after resolving the account preference.
       if (mode === undefined) return modeLoadingView;
       if (mode === 'testnet') {
         return (
@@ -2052,8 +2252,14 @@ export default function PasskeyDesk({
           </p>
         );
       }
-      // A bank purchase pays out to the wallet's chain and a sale is paid from it: never on a hosted test chain.
-      if (hostedChain) {
+      // A bank purchase pays out to the wallet's chain and a sale is paid from it: nothing before wallet-api's config said
+      // whether it offers Bitcoin Onchain, and never on a hosted test chain or where it does not offer it (a link to the
+      // page then says so; it opens nothing else).
+      // Before a config answer (also after a failed read), a payment of this session that a trade page holds or kept
+      // keeps its page (as offline): it was started on an offered chain, and its result or its resubmission must stay
+      // reachable. Once a config answer says that Bitcoin Onchain is not offered, the page says so, held payment or not.
+      if (families === undefined && !tradeBusy && !tradeOutcomeShown) return waitingView;
+      if (hostedChain || (families !== undefined && !bitcoinOn)) {
         return (
           <p role="status" data-testid="passkey-trade-unavailable" className="px-4 pt-4 text-base text-dfxGray-800">
             {translate('screens/home', NETWORK_UNAVAILABLE, { network: t('Bitcoin Onchain') })}
@@ -2062,7 +2268,11 @@ export default function PasskeyDesk({
       }
       return tradePage(current);
     }
-    if (expertModeOn() && (current === 'receive' || current === 'receive-address')) {
+    // A link to a disabled network must never fall through to the family panel's automatic choice (for example an
+    // Ethereum address for /wallet/receive/address). Use the same unavailable view as the network pages.
+    const linked = linkedNetwork(current);
+    const unavailableLink = linked && (!mode || !modeNetworks(mode).includes(linked));
+    if ((networkPages || unavailableLink) && (current === 'receive' || current === 'receive-address')) {
       return (
         <>
           {pageAlert()}
@@ -2085,10 +2295,11 @@ export default function PasskeyDesk({
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);
             }}
-            onBuy={() => onBank('buy')}
+            onBuy={bankBuy}
             buyDisabled={busy || submissionPending}
             dfxUnreachable={noteKind === 'dfx'}
-            spark={<PasskeySparkReceive currency={currentSymbol} />}
+            spark={<PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} />}
+            sparkLabel={networkPolicy?.Lightning === true ? 'Lightning' : 'Spark'}
           />
           <div className="shrink-0">{reuseHint('passkey-receive-reuse')}</div>
         </>
@@ -2096,7 +2307,9 @@ export default function PasskeyDesk({
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
     const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
-    if (expertModeOn()) {
+    // On Send every link that names a network (`?network=`, offered or not) is the network page: the family path has
+    // only Bitcoin's send form, which must never stand in for another network.
+    if (networkPages || linked !== undefined) {
       return (
         <>
           {pageAlert()}
@@ -2155,18 +2368,35 @@ export default function PasskeyDesk({
                 walletApiRef.current.checkDestination({ input, blockchain: bitcoinBlockchain(network) })
             : undefined
         }
-        // Lightning needs wallet-api's spark family; without it a Spark answer is unsupported.
+        // Lightning needs wallet-api's spark family with the network Spark or Lightning; without it a Spark answer is
+        // unsupported. A destination pays only on its own network (sparkNetworkFor): a Spark address needs Spark, an
+        // invoice or LNURL needs Lightning; otherwise the page says that network is not available and pays nothing.
         lightning={
           sparkOn(walletConfig)
-            ? (target, back) => (
-                <PasskeySparkSend
-                  destination={target}
-                  currency={currentSymbol}
-                  fiat={sendFiat}
-                  onBack={back}
-                  onDone={() => navigate(WALLET_PATHS.home)}
-                />
-              )
+            ? (target, back) =>
+                target === undefined || networkPolicy?.[sparkNetworkFor(target)] === true ? (
+                  <PasskeySparkSend
+                    destination={target}
+                    currency={currentSymbol}
+                    fiat={sendFiat}
+                    networks={{ Spark: networkPolicy?.Spark === true, Lightning: networkPolicy?.Lightning === true }}
+                    onBack={back}
+                    onDone={() => navigate(WALLET_PATHS.home)}
+                  />
+                ) : (
+                  <div className="grid gap-3 px-4 pt-4" data-testid="passkey-spark-destination-unavailable">
+                    <p role="status" className="text-base text-dfxGray-800">
+                      {translate('screens/home', NETWORK_UNAVAILABLE, { network: t(sparkNetworkFor(target)) })}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={back}
+                      className="min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-semibold text-dfxBlue-800"
+                    >
+                      {t('Back')}
+                    </button>
+                  </div>
+                )
             : undefined
         }
         // An unfinished Lightning payment is what wallet-api lists (the hint reads the list of the Spark session);
@@ -2276,6 +2506,8 @@ export default function PasskeyDesk({
         onHome={onHome}
         // Mainnet's total and chart only while the wallet shows Mainnet (switch walletExpertMode): not on Testnet, and not
         // while the mode is read.
+        // The portfolio's total is wallet-api's, of the holdings of its effective networks; the account's own total is
+        // Bitcoin's and is gone once Bitcoin Onchain is not offered (loadAccount).
         total={bitcoinHome ? total : undefined}
         busy={busy || submissionPending}
         currency={currentSymbol}
@@ -2318,15 +2550,21 @@ export default function PasskeyDesk({
         focused={leftPage && PAGE_ACTION[leftPage]}
         onAction={onAction}
       />
-      {mode === undefined && modeLoadingView}
-      {mode === 'testnet' && (
+      {(mode === undefined || (mode === 'testnet' && networkPolicy === undefined)) && waitingView}
+      {mode === 'testnet' && networkPolicy !== undefined && (
         <PasskeyTestnetAssets
           open={open}
           walletApi={walletApi}
           online={online}
+          networks={modeNetworks('testnet')}
           mutinynet={networkSources.mutinynet}
           onCopyAddress={(address) => void copyAddress(address)}
         />
+      )}
+      {mainnetShown && networkPolicy !== undefined && !mainnetOffered(open) && (
+        <p role="status" data-testid="passkey-no-network" className="mt-6 px-4 text-center text-base text-dfxGray-800">
+          {t(NO_NETWORK)}
+        </p>
       )}
       {mainnetShown && hostedChain && (
         <section data-testid="passkey-mainnet-unavailable" className="mt-6">
@@ -2340,9 +2578,13 @@ export default function PasskeyDesk({
       )}
       {mainnetShown && (
         <>
-          {bitcoinHome && assetListShown && (
+          {mainnetAssets && assetListShown && (
             <PasskeyAssetList
-              rows={shownPortfolio?.data && registry?.data ? assetRows(shownPortfolio.data, registry.data) : undefined}
+              rows={
+                shownPortfolio?.data && registry?.data && networkPolicy
+                  ? assetRows(shownPortfolio.data, registry.data, (id) => registryNetworkOffered(networkPolicy, id))
+                  : undefined
+              }
               failed={shownPortfolio?.failed || registry?.failed}
               currency={currentSymbol}
               addresses={assetAddresses}
@@ -2360,7 +2602,7 @@ export default function PasskeyDesk({
               }}
             />
           )}
-          {/* Lightning (wallet-api's spark family) belongs to Mainnet. */}
+          {/* Lightning (wallet-api's spark family, with the network Spark or Lightning) belongs to Mainnet. */}
           <PasskeySparkBalance currency={currentSymbol} />
           <PasskeySparkOpenHint
             onShow={() => {
@@ -2368,8 +2610,7 @@ export default function PasskeyDesk({
               navigate(WALLET_PATHS.send);
             }}
           />
-          {/* Waystone is only a network of Testnet (passkey-testnet-assets.tsx): Mainnet, and a wallet without Expert
-          mode or with its switch off, shows nothing of it. */}
+          {/* Waystone is only a network of Testnet (passkey-testnet-assets.tsx): Mainnet shows nothing of it. */}
           {bitcoinHome && expanded && !assetListShown && (
             <section id="passkey-wallet-details" className="mt-6">
               <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
@@ -2443,7 +2684,7 @@ export default function PasskeyDesk({
               </div>
             </section>
           )}
-          {bitcoinHome && (
+          {bitcoinValues && (
             <PasskeyBusinessHistory
               onOpen={openHistoryRow}
               reload={historyReload}

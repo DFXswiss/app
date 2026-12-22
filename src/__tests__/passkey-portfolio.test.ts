@@ -123,6 +123,17 @@ describe('passkey portfolio', () => {
     expect(rows[1].network).toBeUndefined();
   });
 
+  it('lists no holding of a registry network wallet-api does not offer', () => {
+    const offered: string[] = [];
+    const rows = assetRows(portfolio, registry, (network) => {
+      offered.push(network);
+      return network !== 'Ethereum';
+    });
+    expect(rows.map((row) => row.asset?.id)).toEqual(['Bitcoin:BTC']);
+    expect(offered).toEqual(expect.arrayContaining(['Bitcoin', 'Ethereum']));
+    expect(assetRows(portfolio, registry, () => false).filter((row) => row.asset !== undefined)).toEqual([]);
+  });
+
   it('shows every holding of an asset, one row per source, without summing them', () => {
     const rows = assetRows(
       {
