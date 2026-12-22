@@ -12,7 +12,7 @@ import {
 } from '@dfx.swiss/react';
 import browserLang from 'browser-lang';
 import i18n from 'i18next';
-import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FeatureFlags } from '../config/feature-flags';
 import { useAppParams } from '../hooks/app-params.hook';
@@ -106,6 +106,8 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   const [store, setStore] = useState<Record<string, any>>({});
   const [infoBanner, setInfoBanner] = useState<InfoBanner>();
   const [choice, setChoice] = useState<LanguageChoice>();
+  // the language last given to i18next; a catalog can arrive after the catalog of a newer change
+  const i18nLanguage = useRef<string>();
 
   // The package loads the languages once at the start and never again after a failure. While the browser is offline
   // and the package has none, this page loads them itself and repeats that until it succeeds (back online at the
@@ -193,8 +195,23 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
 
   function changeAppLanguage(lang: Language) {
     setLanguage(lang);
-    i18n.changeLanguage(lang.symbol.toLowerCase());
+    const code = lang.symbol.toLowerCase();
+    i18nLanguage.current = code;
+    changeI18nLanguage(code);
     if (!FeatureFlags.languageFromAccount) storedLanguage.set(lang.symbol);
+  }
+
+  // i18next ends every change when its catalog has arrived or failed, and then sets the language of that change, also
+  // an older one: the change whose catalog comes last wins. So every change this context makes, a correcting one
+  // too, checks when it ends whether i18next now holds a language other than the newest one and sets the newest one
+  // again. Only a change of an older language corrects, and a correction is a change of the newest language, so the
+  // corrections end.
+  function changeI18nLanguage(code: string) {
+    const settled = () => {
+      const newest = i18nLanguage.current;
+      if (newest && code !== newest && i18n.language !== newest) changeI18nLanguage(newest);
+    };
+    void Promise.resolve(i18n.changeLanguage(code)).then(settled, settled);
   }
 
   // Signed in, the choice goes to the DFX account (PUT /v2/user); before sign-in it applies on this page only.
@@ -276,6 +293,9 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
       // changeLanguage keeps the account's language with a choice: a context made before a sign-in or a logout
       // would keep the earlier account's language, and the choice would end at once
       user,
+      // the catalogs load on demand: a language change ends after the language above changed, when the catalog has
+      // arrived and useTranslation gives a new t; translate and translateError must follow it
+      t,
     ],
   );
 

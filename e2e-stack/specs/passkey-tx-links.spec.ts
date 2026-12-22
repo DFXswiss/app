@@ -5,8 +5,8 @@
  * old /wallet/tx/<txid> link opens no transaction page but the wallet home (the merged history answers
  * HistoryEntryNotFound for it, and the Bitcoin page does not look it up).
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
- * http://localhost:3003 against wallet-api in its
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * http://localhost:3005 against wallet-api in its
  * `dev` environment (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev), because
  * wallet-api's `loc` environment keeps `opaqueHistoryIds` off and has no way to switch it on. The first case checks
  * both wallet-api environments before any screen. The cases follow the app switches of test.json
@@ -47,11 +47,11 @@ import {
 import { blockCount, mineBlocks, payTo } from './fixtures/regtest';
 import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, walletDb } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `opaqueHistoryIds` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `opaqueHistoryIds` on. */
+const ENV = 'locdev';
 
 /** wallet-api's opaque id of a history entry: h- and 22 base64url characters. */
 const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;

@@ -1,4 +1,4 @@
-import { Asset, Fees, Fiat, FiatPaymentMethod, PriceStep, TransactionError, useApi } from '@dfx.swiss/react';
+import { Asset, Fees, Fiat, FiatPaymentMethod, PriceStep, TransactionError, useBuy } from '@dfx.swiss/react';
 import { useCallback, useMemo } from 'react';
 
 // The quote errors after which the buy page still shows a price: the customer can lift each of them
@@ -43,24 +43,17 @@ export interface BuyEstimateRequest {
   paymentMethod?: FiatPaymentMethod;
 }
 
-type BuyQuoteAnswer = Omit<BuyEstimate, 'currency' | 'asset'>;
-
 export function useBuyEstimate() {
-  const { call } = useApi();
+  // quoteFor of the SDK sends no token: the estimate never depends on the signed-in account.
+  const { quoteFor } = useBuy();
 
   const receiveEstimate = useCallback(
     async ({ currency, asset, amount, targetAmount, paymentMethod }: BuyEstimateRequest): Promise<BuyEstimate> => {
-      const quote = await call<BuyQuoteAnswer>({
-        url: 'buy/quote',
-        method: 'PUT',
-        // No token: the estimate never depends on the signed-in account.
-        token: false,
-        data: {
-          currency: { id: currency.id },
-          asset: { id: asset.id },
-          ...(amount !== undefined ? { amount } : { targetAmount }),
-          paymentMethod,
-        },
+      const quote = await quoteFor({
+        currency,
+        asset,
+        ...(amount !== undefined ? { amount } : { targetAmount }),
+        paymentMethod,
       });
 
       return {
@@ -74,7 +67,7 @@ export function useBuyEstimate() {
         asset,
       };
     },
-    [call],
+    [quoteFor],
   );
 
   return useMemo(() => ({ receiveEstimate }), [receiveEstimate]);

@@ -64,8 +64,9 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 //   (SEC-260) is removed by whichever page sees it, also another tab's, identified by the marker its timer read, while
 //   the stored end and the marker read after the store are still that end and the entry is still idle (removeAt); no
 //   session ends there, so B is untouched.
-// - B, whose session: this page's own session (the one it kept or restored, or the entry of its reload that it holds)
-//   may end at once; any other session ends only REPLACED_SESSION_DELAY_MS later, and not at all while it is the stored
+// - B, whose session: this page's own session (the one it kept or restored, the entry of its reload that its offline
+//   view holds, or the entry of its reload whose restore reached wallet-api and was refused or does not open,
+//   forgetRestored) may end at once; any other session ends only REPLACED_SESSION_DELAY_MS later, and not at all while it is the stored
 //   entry when that delay is over (endLater): a tab keeps it and holds the wallet, maybe in a payment. That no tab holds
 //   the wallet's Web Lock is no proof that no payment runs: a tab whose lock Use here took keeps paying without it.
 // - C, what a reload opens: a reload opens only the entry this tab itself wrote, identified by its end in the store, the
@@ -302,13 +303,14 @@ function noteOpened(): void {
 // Activity of the user on this page (ACTIVITY_EVENTS), only while the page is visible: the signal of the open session,
 // and, for the entry this page kept or restored while it has its marker and is not idle yet, the time of this activity
 // (at most once per RELOAD_ACTIVE_STEP_MS, by the time written last, which every tab shares). A hidden page writes and
-// sends nothing. An entry that is idle already is not revived: wallet-api ended its secret, and the next restore
-// removes it.
+// sends nothing. While the browser is offline the signal is not sent (the offline view sends nothing, CONTRIBUTING.md
+// `walletOfflineView`); the time of the activity is still written, and the next activity online signals. An entry that
+// is idle already is not revived: wallet-api ended its secret, and the next restore removes it.
 function noteActivity(): void {
   if (document.hidden) return;
   const now = Date.now();
   const open = getOpenPasskey();
-  if (open) {
+  if (open && navigator.onLine !== false) {
     // A time ahead of now (a clock that was set back) signals at once.
     const since = signalled?.token === open.token ? now - signalled.at : RELOAD_ACTIVE_STEP_MS;
     if (since < 0 || since >= RELOAD_ACTIVE_STEP_MS) sendSignal(open.token, now);
@@ -965,6 +967,20 @@ export function keepWalletDisplay(session: OpenPasskey, display: WalletDisplay):
   });
 }
 
+// Removes the display copy of `session`, in this tab's memory and beside its reload entry, where a sync found that the
+// wallet shows nothing a copy holds: wallet-api offers no network of Mainnet, or only the other mode's (`networks` of
+// GET /v1/wallet/config). An offline view opened later then shows no copy of an earlier state of networks that are no
+// longer offered.
+export function forgetWalletDisplay(session: OpenPasskey): Promise<void> {
+  dropWalletDisplay();
+  if (!FeatureFlags.walletReload || !FeatureFlags.walletOfflineView) return queue;
+  if (session.token !== keptToken) return queue;
+  return enqueue(async () => {
+    const { store } = await loadDevice();
+    await deleteDisplay(store);
+  });
+}
+
 // Whether the last restore ended because wallet-api could not be reached, as the desk counts it (`unreachableError`:
 // the network, 408, 502, 503, 504, no answer within RESTORE_CHECK_MS): the entry stayed, and the offline view may show
 // its display copy. Another answer that keeps the entry (500, 429) shows the sign-in as before.
@@ -1010,6 +1026,15 @@ export async function restoreWalletDisplay(): Promise<
 export function forgetRestoredEntry(token: string, end: number): Promise<void> {
   if (readMarker() === end) clearMarker();
   // The entry of this tab's reload, which this page holds: its session counts as this page's own.
+  return forget(token, true);
+}
+
+// restoreOpenPasskey after wallet-api answered for the entry: its reload secret refused, or one that does not open it.
+// The restore runs after this tab claimed the wallet's Web Lock, and with the switch walletPasskeyOnOpen on it got here
+// only for the entry of this tab's reload (Invariant C), so no other tab holds that session: it counts as this page's
+// own and ends at once, like the entry of the offline view (forgetRestoredEntry), not after the delay of Invariant B,
+// which would leave a session wallet-api refused live until it ends there when the page closes first (SEC-260).
+function forgetRestored(token: string): Promise<void> {
   return forget(token, true);
 }
 
@@ -1131,8 +1156,9 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     inner = await secretKey(await answerWithin(client.reloadSecret(session), RESTORE_CHECK_MS));
   } catch (error) {
     // wallet-api accepted the token but refuses the secret: the session ended, its secret passed wallet-api's idle
-    // limit, or the switch is off. The token may still be valid for other routes, so the session is ended as well.
-    if (refused(error)) await forgetOpenPasskey(session.token);
+    // limit, or the switch is off. The token may still be valid for other routes, so the session is ended as well, at
+    // once (forgetRestored).
+    if (refused(error)) await forgetRestored(session.token);
     else restoreUnreachable = unreachableError(error);
     return undefined;
   }
@@ -1141,8 +1167,9 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   try {
     keys = client.keysFromWords(await unseal(value.seed as SealedWords, inner));
   } catch {
-    // Another secret than the one of the entry (wallet-api made a new one), or a damaged entry: it goes with its session.
-    await forgetOpenPasskey(session.token);
+    // Another secret than the one of the entry (wallet-api made a new one), or a damaged entry: it goes with its session,
+    // at once (forgetRestored).
+    await forgetRestored(session.token);
     return undefined;
   }
   if (removals !== started) {

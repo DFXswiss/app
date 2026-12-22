@@ -5,14 +5,11 @@ import { CopyableAddress } from 'src/components/realunit/copyable-address';
 import { useRealunitContext } from 'src/contexts/realunit.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { quoteIsDeactivated } from 'src/dto/realunit.dto';
-import { useRealunitQuotesGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
 export default function RealunitQuotesScreen(): JSX.Element {
-  useRealunitQuotesGuard();
-
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { quotes, quotesLoading, quotesError, fetchQuotes } = useRealunitContext();
