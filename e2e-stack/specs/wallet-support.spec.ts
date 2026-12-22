@@ -9,7 +9,7 @@
  * support-dashboard.spec.ts does), the visitor answers in the chat (a refused file and the message without it, a file
  * chosen and removed stays behind, a message whose request is lost is marked Not sent and Try again sends it), also
  * with a file, goes back to a list whose read is lost once (Try again), opens the ticket again from the list (its read
- * lost once, Try again) with its whole conversation, opens the first file (its download lost once, a second click), and
+ * lost once, Try again) with its whole conversation, saves the first file (its download lost once, a second click), and
  * writes into the ticket after the support closed it on its staff screen, which opens it again. Further cases: the
  * account read of a new ticket lost once (Try again), the save of the address lost once, a refused file on the form, a
  * second message of the same kind joins the ticket (the DFX API adds it there), the kind chosen with the arrow keys, a
@@ -354,8 +354,9 @@ test.describe('Passkey wallet support', () => {
       await expect(opened.getByTestId('wallet-support-messages').getByText(text)).toBeVisible({ timeout: 30_000 });
     }
 
-    // Its first file opens from the page's memory. Its download is lost once (the browser aborts the one GET of the
-    // file): the attachment says Download failed, and a second click loads it from the real API.
+    // Its first file is saved from the page's memory. Its download is lost once (the browser aborts the one GET of the
+    // file): the attachment says Download failed, a second click loads it from the real API, and a click on the loaded
+    // attachment saves it under its name.
     const fileRequest = '**/v1/support/issue/*/message/*/file';
     await page.route(fileRequest, (route) => route.abort('internetdisconnected'));
     await opened.getByRole('button', { name: /screenshot\.png/ }).click();
@@ -367,6 +368,8 @@ test.describe('Passkey wallet support', () => {
     const file = opened.getByRole('link', { name: /screenshot\.png/ });
     await expect(file).toBeVisible({ timeout: 30_000 });
     expect(await file.getAttribute('href')).toMatch(/^blob:/);
+    const [download] = await Promise.all([page.waitForEvent('download'), file.click()]);
+    expect(download.suggestedFilename()).toBe('screenshot.png');
 
     // The support closes the ticket on its real staff screen; the list and the chat show it as closed.
     const closer = await browser.newPage();

@@ -1008,7 +1008,7 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(opened).toHaveBeenCalled();
   });
 
-  it('opens an attachment from the page memory, loading it first when needed', async () => {
+  it('saves an attachment from the page memory, loading it first when needed', async () => {
     chooseTicket('account-1', 'a');
     const loadFile = deferred();
     mockChat.loadFileData = jest
@@ -1029,11 +1029,12 @@ describe('the chat (/wallet/support/ticket)', () => {
     await show('support-ticket');
     const link = screen.getByRole('link', { name: /shot\.png/ });
     expect(link).toHaveAttribute('href', 'blob:http://localhost/123');
-    expect(link).toHaveAttribute('target', '_blank');
+    // A click saves the file under its name; it opens no tab.
     expect(link).toHaveAttribute('download', 'shot.png');
+    expect(link).not.toHaveAttribute('target');
     // At rest only the symbol and the name show; the action is named for a screen reader only.
-    expect(link).toHaveAccessibleName('shot.png Open file');
-    expect(within(link).getByText('Open file')).toHaveClass('sr-only');
+    expect(link).toHaveAccessibleName('shot.png Download file');
+    expect(within(link).getByText('Download file')).toHaveClass('sr-only');
 
     const load = screen.getByRole('button', { name: 'Beleg.pdf Load' });
     expect(within(load).getByText('Load')).toHaveClass('sr-only');

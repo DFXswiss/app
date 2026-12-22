@@ -341,8 +341,8 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
   );
 }
 
-// The attachment of a message: the DFX API sends it only when asked (loadFileData), then it opens in a new tab from the
-// page's memory (a blob: URL), never from another address.
+// The attachment of a message: the DFX API sends it only when asked (loadFileData), then a click saves it under its
+// name from the page's memory (a blob: URL with `download`), never from another address.
 function SupportAttachment({
   message,
   onLoad,
@@ -360,10 +360,10 @@ function SupportAttachment({
   const status = 'shrink-0 text-xs font-normal opacity-80';
   if (message.file) {
     return (
-      <a className={look} href={message.file.url} target="_blank" rel="noopener noreferrer" download={message.fileName}>
+      <a className={look} href={message.file.url} download={message.fileName}>
         <SupportSvg path={SUPPORT_ICONS.file} size={18} />
         {name}
-        <span className="sr-only">{t('Open file')}</span>
+        <span className="sr-only">{t('Download file')}</span>
       </a>
     );
   }

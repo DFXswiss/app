@@ -2233,7 +2233,7 @@ Support › "Contact support" opens `/wallet/support` with a new ticket, the DFX
 the wallet's DFX account; `/wallet/support/new` creates a ticket (with the first e-mail address of the account on the
 same page when it has none) and `/wallet/support/ticket` is its chat. No link of these pages leads into the main app.
 They live outside the wallet folder (`src/components/wallet-support/`), and `wallet-no-main-app-links.test.ts` reads
-them as well: their only declared exits are the FAQ on docs.dfx.swiss and an attachment, which opens as a `blob:` URL of
+them as well: their only declared exits are the FAQ on docs.dfx.swiss and an attachment, which a click saves from a `blob:` URL of
 the page. The chosen ticket and the draft of a message live only in the memory of the page, never in the URL, the
 history state or a store of the device; `/wallet/support/ticket` opened without one (a reload, a link) gives way to
 `/wallet/support`. The mail the DFX API sends when the support answers still links the chat of the main app

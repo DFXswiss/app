@@ -64,7 +64,7 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // The support list (switch walletSupport) links the same DFX FAQ on docs.dfx.swiss in a new tab (passkeySupportUrl),
   // the row the settings had before the wallet's own support pages.
   'support-overview.tsx href={passkeySupportUrl(language?.symbol)}': 'external FAQ on docs.dfx.swiss',
-  // An attachment of a support message opens from the page's memory: the SDK's loadFileData (or the file the customer
+  // An attachment of a support message is saved from the page's memory: the SDK's loadFileData (or the file the customer
   // just picked) gives it a blob: URL of this page (URL.createObjectURL), never an address of the app or another site.
   'support-chat.tsx href={message.file.url}': 'an attachment as a blob: URL in the page memory',
 };
