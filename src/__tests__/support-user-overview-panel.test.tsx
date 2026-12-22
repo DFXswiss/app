@@ -89,6 +89,7 @@ describe('SupportUserOverviewPanel', () => {
               tx({ id: 6, buyFiatId: 23, type: 'CryptoInputReturn', isCompleted: true }),
               tx({ id: 7, type: 'BuyCrypto', isCompleted: true }),
               tx({ id: 8, buyFiatId: 24, type: 'BuyFiat', isCompleted: true, isReturned: true }),
+              tx({ id: 9, buyCryptoId: 14, type: 'BuyCrypto', isCompleted: true, isReturned: true }),
             ],
           })}
         />,

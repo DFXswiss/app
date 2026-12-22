@@ -6,8 +6,8 @@ export function isCryptoInputReturn(tx: TransactionInfo): boolean {
   return tx.type === 'CryptoInputReturn';
 }
 
-// Other returns keep their type: a failed sale sent back by a payout order (BuyFiat) and the bank refunds
-// (BankTxRepeat, BankTxReturn). The API marks every completed return with isReturned.
+// Other returns keep their type and carry isReturned from the API once done: a failed purchase refunded by bank
+// (BuyCrypto), a failed sale sent back by a payout order (BuyFiat) and the bank refunds (BankTxRepeat, BankTxReturn).
 function isReturn(tx: TransactionInfo): boolean {
   return isCryptoInputReturn(tx) || !!tx.isReturned;
 }
