@@ -246,8 +246,10 @@ so:
   `specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-business-history.spec.ts`,
   `specs/passkey-business-history-cases.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
   `specs/passkey-offline-password.spec.ts`, the link case of `specs/passkey-fiat-balances.spec.ts`,
-  `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`, the
-  password case of `specs/passkey-spark-identity-proof.spec.ts` and the password wallet cases of
+  `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`,
+  `specs/passkey-btc-amount.spec.ts`, `specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts`
+  and `specs/passkey-cancel-cases.spec.ts` (their send flow is `specs/fixtures/passkey-send-flow.ts`), the password
+  case of `specs/passkey-spark-identity-proof.spec.ts` and the password wallet cases of
   `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts` (the password wallet's helpers are in
   `specs/fixtures/password-wallet.ts`);
 - the one onchain case that needs STG's switches (`transactionPasskeyConfirmation` off, in
@@ -383,11 +385,14 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. Three exceptions: the case with a failing price source deletes
-points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
-case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
-for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
-the harness" in `docs/test-architecture.md`); and the Waystone registration case
+starting state; it does not write wallet-api's tables. Four exceptions: the case with a failing price source
+(`passkey-wallet.spec.ts`) deletes points of the EUR price series so that the sync service asks for the series again,
+and then puts them back; the case without a stored price (`passkey-fiat-values-cases.spec.ts`) deletes every row of
+`price_quote` of wallet-api of DEV's profile while the price source fails (`whilePriceSource('error', …)`), puts nothing back
+itself, and waits until the sync service's job `price-quotes` has stored the prices again once the source answers
+(the value route answers 200 again); the case of a failure without a sentence of its own (`passkey-wallet.spec.ts`)
+adds a constraint to `passkey_diagnostic` for a moment and drops it again, so wallet-api's write fails with 500 (see
+the reality declaration "wallet-api in the harness" in `docs/test-architecture.md`); and the Waystone registration case
 (`passkey-waystone-registration.spec.ts`) writes the row of a Waystone network that is up as its starting condition,
 puts the earlier row back, and adds a constraint to `waystone_live_address` for a while (see "Waystone registration in
 the harness" there).
@@ -468,12 +473,12 @@ What the run does:
 1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
    Each turns on Settings → Expert mode and chooses Testnet (switch `walletExpertMode`, DFXswiss/app#2315), where
    Waystone is a network; wallet-api stores the choice, and every reload below checks that the wallet opens on Testnet
-   again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons, followed by the Network
-   choice of Testnet; its grant, transfers and payments are rows of the one common history with links to waystone.info.
+   again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons; Receive is followed by
+   the Network choice of Testnet, Send opens Waystone at once without a choice; its grant, transfers and payments are rows of the one common history with links to waystone.info.
 2. It waits for each wallet's welcome grant of 10,000 sats on the chain, then reloads both (waiting for the desk or the
    login, whichever comes) and checks that the address, the balance and the single grant are unchanged.
 3. It checks Receive with the QR code and Copy through the Network choice of `/wallet/receive` (Waystone's deposit view).
-4. It sends 4000 sats from A to B and 4000 sats from B to A through the Network choice of `/wallet/send` (the same
+4. It sends 4000 sats from A to B and 4000 sats from B to A on `/wallet/send`, which opens Waystone without a network choice (the same
    review and result as every network), each confirmed with the wallet's passkey. It reads each fee from the device's review and derives the
    change and the confirmed balances from it, and checks the payments, the received transfers and the explorer links.
 5. It checks the refusal of an address of another network and of an amount above the balance.

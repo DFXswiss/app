@@ -39,7 +39,7 @@ export function hostedTestChain(network: string, environment: string = FEATURE_E
   return expertModeOn() && network !== 'mainnet' && environment !== 'loc' && environment !== 'test';
 }
 
-// The networks the wallet offers, each a choice of its own on Receive and Send.
+// The networks the wallet offers, each a choice of its own on Receive; Send shows the one network that sends in the mode.
 export type WalletNetwork = 'bitcoin' | 'spark' | 'lightning' | 'mutinynet' | 'waystone';
 
 // The networks each mode can hold, in the order the choice shows them; which of them the wallet offers decides wallet-api
@@ -94,7 +94,8 @@ export function soleNetwork(networks: readonly WalletNetwork[]): WalletNetwork |
 }
 
 // A network named by a link (`?network=`) or a page's state, only when it is one of the offered networks of the shown
-// mode; undefined otherwise. The page never opens another network in its place (linkedNetwork).
+// mode; undefined otherwise. Receive never opens another network in its place; Send shows the mode's sending network
+// for an offered link and the unavailable note for one that is not offered (linkedNetwork).
 export function networkInMode(value: unknown, networks: readonly WalletNetwork[]): WalletNetwork | undefined {
   return networks.find((network) => network === value);
 }

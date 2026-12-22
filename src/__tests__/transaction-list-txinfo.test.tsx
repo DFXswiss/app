@@ -231,6 +231,7 @@ jest.mock('@dfx.swiss/react-components', () => {
     placeholder,
     rules,
     error,
+    unmatchedMessage,
   }: any) {
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState('');
@@ -264,12 +265,11 @@ jest.mock('@dfx.swiss/react-components', () => {
                   onChange: (e: any) => {
                     const val = e.target.value;
                     setSearch(val);
-                    // Mirror StyledSearchDropdown: exact matchFunc on full items auto-selects.
+                    // Mirror StyledSearchDropdown: while typing, the value follows the text (the one item matchFunc
+                    // accepts, or null for a text that names none).
                     if (matchFunc) {
                       const matches = (items ?? []).filter((i: any) => matchFunc(i, val));
-                      if (matches.length === 1) {
-                        onChange(matches[0]);
-                      }
+                      onChange(matches.length === 1 ? matches[0] : null);
                     }
                   },
                 }),
@@ -289,6 +289,9 @@ jest.mock('@dfx.swiss/react-components', () => {
                   ),
                 ),
               )
+            : null,
+          value === null && search.trim()
+            ? React.createElement('p', { 'data-testid': `${name}-unmatched` }, unmatchedMessage)
             : null,
           error ? React.createElement('p', null, error.message) : null,
         );
