@@ -113,8 +113,10 @@ interface BankDataFixture {
   type: string;
   status: string | null;
   approved: boolean | null;
+  manualApproved?: boolean | null;
   active: boolean;
   created: string;
+  comment?: string;
   alternatives?: { id: number; userDataId: number; name?: string; verifiedName?: string; type?: string }[];
 }
 
@@ -193,7 +195,7 @@ async function installSyntheticApi(
 
     const bankDataMatch = /^\/v1\/bankData\/(\d+)$/.exec(path);
     if (request.method() === 'PUT' && bankDataMatch) {
-      const body = request.postDataJSON() as { status: string; approved: boolean; manualApproved: boolean };
+      const body = request.postDataJSON() as { status: string; approved?: boolean; manualApproved?: boolean };
       mutations.push({ method: request.method(), path, body });
       if (bankDataRefusalsLeft > 0) {
         bankDataRefusalsLeft -= 1;
@@ -205,7 +207,12 @@ async function installSyntheticApi(
         return;
       }
       const row = currentFixture.bankDatas.find((b) => b.id === Number(bankDataMatch[1]));
-      if (row) Object.assign(row, { status: body.status, approved: body.approved });
+      // A re-review ("Erneut prüfen") sends the status alone; the flags it does not send stay.
+      if (row) {
+        row.status = body.status;
+        if (body.approved !== undefined) row.approved = body.approved;
+        if (body.manualApproved !== undefined) row.manualApproved = body.manualApproved;
+      }
       await fulfillJson(route, null);
       return;
     }
@@ -736,6 +743,92 @@ test.describe('Compliance review KYC and AML actions', () => {
     });
 
     // What the decision wrote is checked by the full-stack case in e2e-stack/specs/compliance-cases.spec.ts.
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  // "Erneut prüfen" (switch complianceBankDataReReview, on in the test switch set): a row Compliance rejected is listed
+  // read only and goes back to manual review. The handbook shows the list, the refused request and the row pending
+  // again; what the request wrote is checked by the full-stack case in e2e-stack/specs/compliance-cases.spec.ts.
+  const rejectedBankData: BankDataFixture = {
+    id: 81002,
+    iban: 'CH5604835012345678009',
+    name: 'Test Customer',
+    type: 'BankIn',
+    status: 'Failed',
+    approved: false,
+    manualApproved: false,
+    active: true,
+    created: '2026-11-18T14:05:00.000Z',
+    comment: 'Name mismatch',
+  };
+
+  test('lists a rejected bank data row and sends it back to manual review', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+
+    const bankDataFixture: ComplianceFixture = {
+      ...structuredClone(complianceFixture),
+      transactions: [],
+      kycSteps: [],
+      bankDatas: [structuredClone(rejectedBankData)],
+    };
+    // The first request is refused, so the screen shows its error; the second one is accepted.
+    const { unexpectedRequests } = await installSyntheticApi(page, bankDataFixture, { failedBankDataUpdates: 1 });
+    page.on('dialog', (dialog) => void dialog.accept());
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=bankDataReview`);
+
+    const reReview = page.getByRole('button', { name: 'Erneut prüfen', exact: true });
+    await expect(page.getByText('Abgelehnte Bank-Daten:')).toBeVisible();
+    await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible();
+    await expect(reReview).toBeEnabled();
+    await expect(page).toHaveScreenshot('compliance-review-bank-data-rejected.png', { fullPage: true });
+
+    await reReview.click();
+    const error = page.getByText('Bank data could not be updated');
+    await expect(error).toBeVisible();
+    await expect(reReview).toBeEnabled();
+    await error.scrollIntoViewIfNeeded();
+    await expect(page).toHaveScreenshot('compliance-review-bank-data-rejected-error.png', { fullPage: true });
+
+    await reReview.click();
+    await expect(page.getByText('Die Bank-Daten werden:')).toBeVisible();
+    await expect(page.getByText('Abgelehnte Bank-Daten:')).toHaveCount(0);
+    await expect(page.getByText('Bank data could not be updated')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('compliance-review-bank-data-rejected-pending-again.png', { fullPage: true });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('lists a rejected bank data row below a row in manual review', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
+
+    const bankDataFixture: ComplianceFixture = {
+      ...structuredClone(complianceFixture),
+      transactions: [],
+      kycSteps: [],
+      bankDatas: [
+        {
+          id: 81003,
+          iban: 'CH9300762011623852957',
+          name: 'Test Customer',
+          type: 'BankIn',
+          status: 'ManualReview',
+          approved: null,
+          active: true,
+          created: '2026-11-21T10:00:00.000Z',
+        },
+        structuredClone(rejectedBankData),
+      ],
+    };
+    const { unexpectedRequests } = await installSyntheticApi(page, bankDataFixture);
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=bankDataReview`);
+
+    await expect(page.getByText('Die Bank-Daten werden:')).toBeVisible();
+    await expect(page.getByText('Abgelehnte Bank-Daten:')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Erneut prüfen', exact: true })).toBeEnabled();
+    await expect(page).toHaveScreenshot('compliance-review-bank-data-rejected-with-pending.png', { fullPage: true });
+
     expect(unexpectedRequests).toEqual([]);
   });
 });

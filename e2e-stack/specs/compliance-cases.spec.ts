@@ -45,6 +45,7 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 
 /**
  * Whether the API grants the session the buy assignment of an unassigned credit (PUT bankTx/:id/assign), read from the
@@ -316,6 +317,68 @@ test.describe('Compliance area (cases)', () => {
       await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible({ timeout: 15000 });
     });
   }
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — a row Compliance rejected goes back to manual review ("Erneut prüfen", switch
+  // complianceBankDataReReview of the test switch set)
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id/kyc sends a rejected bank data row back to manual review via UI', async ({ page }) => {
+    test.skip(!testSwitch('complianceBankDataReReview'), 'the test switch set has complianceBankDataReReview off');
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-kyc-bd-rereview', kycLevel: 30, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "verifiedName" = $1 WHERE id = $2`, ['E2E Tester', customer.userDataId]);
+
+    // The state a Compliance rejection leaves: Failed, approved and manualApproved false.
+    const iban = syntheticSwissIban();
+    const ba = await createBankAccount(customer.jwt, { iban, label: 'E2E customer BA re-review' });
+    await queryRows(
+      `UPDATE bank_data SET type = 'BankIn', status = 'Failed', approved = false, "manualApproved" = false, name = $1
+       WHERE id = $2`,
+      ['E2E Tester', ba.bankAccountId],
+    );
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+    const bankTab = page.getByRole('button', { name: /BankData Review/ });
+    await expect(bankTab).toBeVisible({ timeout: 15000 });
+    await bankTab.click();
+
+    // The rejected row is listed read only, without a decision form.
+    await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible();
+    await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toHaveCount(0);
+
+    const reReview = page.getByRole('button', { name: 'Erneut prüfen', exact: true });
+    await expect(reReview).toBeEnabled({ timeout: 5000 });
+    page.once('dialog', (dialog) => void dialog.accept());
+    await reReview.click();
+
+    // Only the status changes; the flags stay for the next decision to overwrite.
+    const after = await waitForRow<{ status: string; approved: boolean; manualApproved: boolean }>(
+      `SELECT status, approved, "manualApproved" FROM bank_data WHERE id = $1 AND status = 'ManualReview'`,
+      [ba.bankAccountId],
+      20000,
+    );
+    expect(after).toEqual({ status: 'ManualReview', approved: false, manualApproved: false });
+    // The API writes the change's KYC log itself, with the verified name of the Compliance session.
+    await waitForMatchingRow<{ id: number; comment: string | null }>(
+      `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (row) =>
+        /^Services - BankData; Editor: .+; result: bankData-approved-false, bankData-status-ManualReview$/.test(
+          decryptPii(row.comment) ?? '',
+        ),
+      15000,
+    );
+
+    // The row is pending again: the decision form is back and the rejected list is gone.
+    await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(ibanTextPattern(iban)).first()).toBeVisible();
+    await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toHaveCount(0);
+  });
 
   // -------------------------------------------------------------------------
   // /compliance/user/:id/kyc — BuyFiat AML reset via UI + DB and KYC log proof
