@@ -59,6 +59,15 @@ include runs 1 and 2.
   from the code, not measured.
 - The passkey wallet's calls to wallet-api (`/v1/wallet/*` beyond `GET /v1/wallet/config`): they need a passkey
   ceremony the measurement did not run.
+- `POST /v1/bankTx/manual` (Admin screen `/sepa/manual`, DFXswiss/backend#7033): open, not measured. The route
+  stores one statement through the statement import (`BankTxService.storeSepaFile`): it reads the special external
+  accounts, looks for a `bank_tx` row with the same `accountServiceRef`, classifies the entry by the known bank IBANs,
+  inserts one `transaction`, one `bank_tx_batch` and one `bank_tx` row in one database transaction and reads the bank
+  of the account IBAN. The measurement it needs: the backend at the head of DFXswiss/backend#7033 in the full-stack
+  harness, with `bank_tx`, `bank_tx_batch`, `transaction` and `special_external_account` seeded to production's row
+  counts (never production data), the access line and the time of every statement of at least 20 uploads, each
+  request and each statement within 100 ms. It was not run because the work machine of the pull request had one core
+  and 2 GiB of memory, less than the backend build needs, and production's row counts were not readable there.
 - Pages whose state the measuring accounts did not reach: `/support/tickets`, `/support/issue` and `/account/mail` led
   to `/2fa`, `/account-merge` to `/kyc`, `/recommendation` to `/account`; pages with an id in the path were not opened.
 
