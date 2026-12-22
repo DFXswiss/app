@@ -132,7 +132,7 @@ Relevant environment variables:
 | ----------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `E2E_API_IMAGE`         | If set, use this pre-built API image instead of building one                                                    |
 | `E2E_API_REPO`          | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set)                          |
-| `E2E_WALLET_API_IMAGE`  | If set, use this pre-built wallet-api image instead of building one                                             |
+| `E2E_WALLET_API_IMAGE`  | If set, use this pre-built wallet-api image instead of building one; it must be the `e2e` target (see below)    |
 | `E2E_WALLET_API_REPO`   | Path to a checked-out DFXswiss/wallet-api; default `../wallet-api`                                              |
 | `E2E_ELECTRS_IMAGE`     | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`) |
 | `E2E_FRONT_API_IMAGE`   | If set, use this pre-built front-api image instead of building one                                              |
@@ -198,13 +198,17 @@ wallet-api's entrypoint runs its real migration chain as the schema owner and th
 start once electrs has indexed the chain.
 
 **Which wallet-api.** `scripts/up.sh` builds wallet-api and electrs from the checkout in
-`E2E_WALLET_API_REPO` (default `../wallet-api`), or uses `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`. The
-first electrs build compiles Rust for several minutes; Docker's layer cache keeps it afterwards. In CI
+`E2E_WALLET_API_REPO` (default `../wallet-api`), or uses `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`. A
+pre-built `E2E_WALLET_API_IMAGE` must be built with `docker build --target e2e` from a wallet-api with
+DFXswiss/wallet-api#227 or later, as `scripts/up.sh` and CI build it: `wallet-sync-dev` starts it with the test-only
+command `sync-hermetic`, which a released image does not have (it passes the command to its API start, and
+`wallet-sync-dev` fails to become healthy). The first electrs build compiles Rust for several minutes; Docker's layer cache keeps it afterwards. In CI
 (`.github/workflows/full-stack-e2e.yml`) the commit is the current head of the branch the run was started for,
 or the override given for wallet-api; the images are built once per run with the GitHub Actions cache.
 
 **What is switched off, and why that is not a gap of the harness.** wallet-api's `loc` environment, like
-every deployed one, offers Bitcoin only: Spark, Lightning and EVM answer 403 `WalletFamilyDisabled`, and
+STG and PRD, offers Bitcoin only (DEV switches Spark and the Lightning address on, see **Spark in DEV** below): Spark,
+Lightning and EVM answer 403 `WalletFamilyDisabled`, and
 the LNURL and ENS lookups answer 403 `LookupDisabled` because wallet-api does not resolve them yet (step
 7b of its sync migration plan). There is no LNURL server to mock until wallet-api's sync service contacts
 one. The sync service's fee estimates come from regtest, which has none, so wallet-api answers its fallback
@@ -274,8 +278,8 @@ and no code is confirmed.
 
 **Spark in DEV.** wallet-api switches Spark and the Lightning address on in DEV (DFXswiss/wallet-api
 `src/config/environments/dev.ts`), so `wallet-sync-dev` starts the Spark part of its sync service. Every deployed DFX
-server, DEV and STG as well as PRD, runs Spark on mainnet with the Breez SDK; the simulator is not a backend of any
-deployed environment. Only this isolated harness, which has no route out and no key, runs wallet-api's in-process
+server, DEV and STG as well as PRD, runs Spark on mainnet with the Breez SDK wherever its environment switches Spark on;
+the simulator is not a backend of any deployed environment. Only this isolated harness, which has no route out and no key, runs wallet-api's in-process
 Spark simulator, which exists for isolated automated tests only: `scripts/up.sh` and the CI build
 (`.github/workflows/full-stack-e2e.yml`) build the wallet-api image with `--target e2e`, and `wallet-sync-dev` starts
 it with the test-only command `sync-hermetic` instead of the deployed `sync`. `compose.yml` gives it a ledger directory

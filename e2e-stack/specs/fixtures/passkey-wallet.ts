@@ -290,16 +290,23 @@ export async function recoveryWords(page: Page): Promise<string> {
 /**
  * The address paragraph of the Receive page `receive`, showing the Bitcoin address. With more than one family on in
  * wallet-api (Bitcoin and Spark on the DEV pair), Receive asks which one first (`PasskeyReceivePanel`, no family
- * preselected): the Bitcoin chooser is pressed as a visitor does. With a single family the address shows at once. The
- * address is shown in groups; the paragraph carries the whole address as its accessible name.
+ * preselected): the Bitcoin chooser is pressed as a visitor does. A session change of the desk right after a reload or a
+ * new tab (new token or keys) reads wallet-api's families again and hides the chooser meanwhile; it comes back with no
+ * family chosen, so the visitor presses Bitcoin again until the choice holds, within the same 15 s. With a single family
+ * the address shows at once. The address is shown in groups; the paragraph carries the whole address as its accessible
+ * name.
  */
 export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> {
   const address = receive.getByTestId('passkey-receive-address');
   const bitcoinChoice = receive.locator('button[aria-pressed]', { hasText: /^Bitcoin/ });
   await expect(address.or(bitcoinChoice).first()).toBeVisible({ timeout: 30_000 });
-  if ((await bitcoinChoice.count()) > 0 && (await bitcoinChoice.getAttribute('aria-pressed')) !== 'true') {
-    await bitcoinChoice.click();
-    await expect(bitcoinChoice).toHaveAttribute('aria-pressed', 'true');
+  if ((await bitcoinChoice.count()) > 0) {
+    await expect(async () => {
+      if ((await bitcoinChoice.getAttribute('aria-pressed', { timeout: 2_000 })) !== 'true') {
+        await bitcoinChoice.click({ timeout: 2_000 });
+      }
+      await expect(bitcoinChoice).toHaveAttribute('aria-pressed', 'true', { timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
   }
   return address;
 }

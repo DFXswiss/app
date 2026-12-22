@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useWalletContext } from 'src/contexts/wallet.context';
 import { carriesLogin } from 'src/util/deleted-address';
+import { freshRedirectPath } from 'src/util/login-return';
 import {
   HARDWARE_KEY_ROUTE,
   HardwareKeyProofState,
@@ -40,7 +41,8 @@ export function usePendingHardwareKeyRedirect(): void {
 
   useEffect(() => {
     if (!pending || !isLoggedIn || !isInitialized || onStaffSignIn) return;
-    const target = pendingProofTarget(pathname, search, redirectPath);
+    // a page of LOGIN_RETURN_PATHS only while its target is fresh (at most 30 minutes, also within one page load)
+    const target = pendingProofTarget(pathname, search, freshRedirectPath(redirectPath));
     const state: HardwareKeyProofState | undefined = target ? { hardwareKeyTarget: target } : undefined;
     navigate(HARDWARE_KEY_ROUTE, { replace: true, state });
   }, [pending, isLoggedIn, isInitialized, onStaffSignIn, pathname, search, redirectPath, navigate]);
