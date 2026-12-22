@@ -110,6 +110,7 @@ import {
   bitcoinReceiveAddress,
   installPrfAuthenticator,
   openReceiveAddress,
+  openSendAmount,
   openWallet,
   registerWallet,
   walletPage,
@@ -651,13 +652,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
       const opened = await openWalletOf(page, kind, `E2E reload send ${kind}`);
       if (!opened) return;
       const { origin, accountId } = opened;
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
-      await walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Enter address' });
-      await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(await receiverAddress());
-      await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-      const amount = page.getByTestId('passkey-send-amount');
-      await expect(amount).toBeVisible();
+      const amount = await openSendAmount(page, await receiverAddress(), ENV);
       const unit = switchOn('walletBtcAmount') ? 'Amount (BTC)' : 'Amount (sats)';
       await amount.getByLabel(unit).fill(switchOn('walletBtcAmount') ? '0.0001' : '10000');
       const path = new URL(page.url()).pathname;

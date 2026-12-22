@@ -190,7 +190,7 @@ async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{
   const accountId = account!.wallet_account_id;
   await waitForAccountSynced(accountId, 90_000, ENV);
 
-  const amount = await openSendAmount(page, await receiverAddress());
+  const amount = await openSendAmount(page, await receiverAddress(), ENV);
   await fillSendAmount(amount, 15_000);
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });

@@ -375,6 +375,21 @@ export async function walletApiFeature(name: string, env: WalletApiEnv = 'loc'):
   return on;
 }
 
+/**
+ * Every wallet-api of the harness whose GET /v1/wallet/config a case reads: those of {@link WalletApiEnv}, which names
+ * `wallet-api-stg` behind the STG build (`stg`) and `wallet-api-locstg` behind the isolated loc build of STG's profile
+ * (`locstg`) as well. The names `stg`, `dev`, `locdev` and `locstg` are those of the builds (BuildPage of
+ * fixtures/hosted-wallet.ts) whose wallet-api they name.
+ */
+export type WalletApiConfigEnv = WalletApiEnv;
+
+/** GET /v1/wallet/config of the wallet-api of `env`, as the app of that wallet-api reads it. */
+export async function walletApiConfig(env: WalletApiConfigEnv): Promise<unknown> {
+  const answer = await walletApiGet('/v1/wallet/config', env);
+  if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${answer.status}`);
+  return answer.body;
+}
+
 /** Counts the passkey confirmations of a payment the page begins from now on (`prepare/:prepareId/confirm/begin`). */
 export function countPaymentConfirmations(page: import('@playwright/test').Page): () => number {
   let begins = 0;

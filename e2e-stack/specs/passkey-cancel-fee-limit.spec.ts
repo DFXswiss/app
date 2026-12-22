@@ -203,7 +203,7 @@ async function walletWithUnconfirmedPayment(
   const accountId = account!.wallet_account_id;
   await waitForAccountSynced(accountId, 90_000, ENV);
 
-  const amount = await openSendAmount(page, await receiverAddress());
+  const amount = await openSendAmount(page, await receiverAddress(), ENV);
   // In the unit of the switch walletBtcAmount (fillSendAmount).
   await fillSendAmount(amount, 15_000);
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();

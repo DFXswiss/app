@@ -115,6 +115,7 @@ const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still wai
 type Kind = 'prf' | 'password';
 const KINDS: Kind[] = ['prf', 'password'];
 
+/** A funded wallet on the build of the pair (ENV), whose wallet-api decides the label of Send's recipient field. */
 type Wallet = { page: Page; device: VirtualPasskeyDevice; accountId: string; address: string };
 
 type Outbox = { txid: string; status: string; replaces_txid: string | null; destination: string };
@@ -185,7 +186,7 @@ async function fundedWallet(page: Page, kind: Kind, name: string): Promise<Walle
 /** Send, a destination and 15 000 sats, up to "Check the payment" with Confirm and send. */
 async function reviewPayment(wallet: Wallet, destination: string): Promise<void> {
   const { page } = wallet;
-  const amount = await openSendAmount(page, destination);
+  const amount = await openSendAmount(page, destination, ENV);
   // In the unit of the switch walletBtcAmount (followed in the switch set of the run).
   await fillSendAmount(amount, 15_000);
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();

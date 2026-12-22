@@ -42,7 +42,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import { backToDesk, expectDesk, openReceiveAddress, reloadUntilShown, walletPage } from './fixtures/passkey-wallet';
+import {
+  backToDesk,
+  expectDesk,
+  openReceiveAddress,
+  openSendAmount,
+  reloadUntilShown,
+} from './fixtures/passkey-wallet';
 import {
   expectNoRequestOfExcludedFeatures,
   expectPasswordSettings,
@@ -122,21 +128,9 @@ async function preparedReview(page: Page, accountId: string): Promise<{ review: 
   return { review, confirm };
 }
 
-/** Opens Send, enters the destination by hand and returns the amount step. */
-async function openSendAmount(page: Page, destination: string): Promise<Locator> {
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Enter address' });
-  await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(destination);
-  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-  const amount = page.getByTestId('passkey-send-amount');
-  await expect(amount).toBeVisible();
-  return amount;
-}
-
 /** Sends 15 000 sats to a receiver outside the wallet and waits until it is broadcast; returns its txid. */
 async function sendUnconfirmed(page: Page, accountId: string): Promise<string> {
-  const amount = await openSendAmount(page, await receiverAddress());
+  const amount = await openSendAmount(page, await receiverAddress(), ENV);
   if (switchOn('walletBtcAmount')) await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
   await amount.getByLabel('Amount (sats)').fill('15000');
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -351,7 +345,7 @@ test.describe('Every wallet function with a password account', () => {
     if (fiat) await waitForSyncJobSuccess('price-quotes', 120_000, ENV);
 
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     const amountFiat = amount.getByTestId('passkey-amount-fiat');
     if (btc) {
       // The amount in BTC, the unit button to sats and back.

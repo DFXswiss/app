@@ -305,7 +305,12 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
       20_000,
     );
     await row.click();
-    await expect(referral.getByText(created.code, { exact: true })).toBeVisible();
+    // The code as the Code detail shows it, beside its Copy code control: the Link detail ends in the same code (its
+    // whole end, wallet-referral.tsx Detail keepFrom), so the page holds that text twice.
+    const codeDetail = referral
+      .getByRole('definition')
+      .filter({ has: page.getByRole('button', { name: 'Copy code', exact: true }) });
+    await expect(codeDetail.getByText(created.code, { exact: true })).toBeVisible();
     await referral.getByRole('button', { name: 'Copy code' }).click();
     await expect(referral.getByRole('button', { name: 'Copied' })).toBeVisible();
     expect(await clipboardText(page)).toBe(created.code);

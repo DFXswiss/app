@@ -243,7 +243,7 @@ test.describe('Wallet with e-mail and password', () => {
 
     // Send: wallet-api prepares, the device signs, the sync service broadcasts.
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     await amount.getByLabel('Amount (BTC)').fill('0.0001');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');

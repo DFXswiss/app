@@ -80,6 +80,8 @@ services:
       # Where images/playwright/entrypoint.sh forwards the browser's localhost:3000: front-api, which answers its
       # own routes, forwards /v1/wallet/* to wallet-api and every other path to the API.
       E2E_LOOPBACK_UPSTREAM: ${E2E_LOOPBACK_UPSTREAM:-http://front-api:3000}
+      # The commit front-api's image was built from (scripts/up.sh reads its label; specs/front-api-version.spec.ts).
+      E2E_FRONT_API_COMMIT: ${E2E_FRONT_API_COMMIT:-}
       # The passkey wallet's backend (specs/fixtures/wallet-api.ts, specs/fixtures/regtest.ts).
       E2E_WALLET_API_URL: ${E2E_WALLET_API_URL:-http://wallet-api:3000}
       E2E_WALLET_LINK_CONTROL_URL: ${E2E_WALLET_LINK_CONTROL_URL:-http://wallet-link:3999}

@@ -101,7 +101,7 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await waitForAccountSynced(accountId, 90_000, ENV);
 
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     // In the unit of the switch walletBtcAmount; the review shows the amount as typed.
     const shownAmount = await fillSendAmount(amount, 15_000);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();

@@ -135,7 +135,7 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     // The amount step opens in the unit of walletBtcAmount (fillSendAmount follows it). It asks the value route for the
     // whole sats of the typed amount and shows its answer with the test-value mark; in sats the value is the same.
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     const shownAmount = await fillSendAmount(amount, 15_000);
     const amountFiat = amount.getByTestId('passkey-amount-fiat');
     // Recorded in every position (no short circuit): walletBtcAmount, and walletFiatAmount, which acts only together

@@ -20,6 +20,7 @@ import { resetModeState } from '../components/home/wallet/passkey-network-mode';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTestnetAssets, {
   mutinynetExplorerLink,
+  mutinynetHistory,
   testnetHistory,
 } from '../components/home/wallet/passkey-testnet-assets';
 import type { PasskeyTx } from '../components/home/wallet/passkey-wallet-history';
@@ -54,6 +55,9 @@ function row(network: string): HTMLElement {
   return found;
 }
 
+// Both test networks, as a wallet-api that offers them names them, unless a case names its own.
+const BOTH = ['mutinynet', 'waystone'] as const;
+
 beforeEach(() => {
   resetModeState();
   mockWaystoneNetwork.mockReset().mockReturnValue({
@@ -68,7 +72,13 @@ beforeEach(() => {
 describe('PasskeyTestnetAssets', () => {
   it('lists exactly Mutinynet and Waystone as rows of the one asset list, with one Testnet warning', async () => {
     render(
-      <PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={jest.fn().mockResolvedValue(undefined)} />,
+      <PasskeyTestnetAssets
+        networks={BOTH}
+        open={SESSION}
+        walletApi={{}}
+        online
+        mutinynet={jest.fn().mockResolvedValue(undefined)}
+      />,
     );
     await act(async () => undefined);
     expect(rows().map((item) => item.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
@@ -81,7 +91,13 @@ describe('PasskeyTestnetAssets', () => {
 
   it('keeps the rows apart: Mutinynet not offered (404 EsploraNotConfigured) leaves Waystone usable', async () => {
     render(
-      <PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={jest.fn().mockResolvedValue(undefined)} />,
+      <PasskeyTestnetAssets
+        networks={BOTH}
+        open={SESSION}
+        walletApi={{}}
+        online
+        mutinynet={jest.fn().mockResolvedValue(undefined)}
+      />,
     );
     await act(async () => undefined);
     expect(row('mutinynet')).toHaveAttribute('data-state', 'unavailable');
@@ -105,7 +121,7 @@ describe('PasskeyTestnetAssets', () => {
       balanceSats: 125000,
       history: [{ txid: TXID, confirmed: true, time: 1_766_000_000, netAmount: 125000, direction: 'incoming' }],
     });
-    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={read} />);
+    render(<PasskeyTestnetAssets networks={BOTH} open={SESSION} walletApi={{}} online mutinynet={read} />);
     await act(async () => undefined);
     expect(row('mutinynet')).toHaveAttribute('data-state', 'ready');
     expect(within(row('mutinynet')).getByTestId('passkey-asset-balance')).toHaveTextContent('0.00125 BTC');
@@ -129,7 +145,7 @@ describe('PasskeyTestnetAssets', () => {
         balanceSats: 1,
         history: [{ txid: TXID, confirmed: false, time: null, netAmount: 1, direction: 'incoming' }],
       });
-    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={read} />);
+    render(<PasskeyTestnetAssets networks={BOTH} open={SESSION} walletApi={{}} online mutinynet={read} />);
     await act(async () => undefined);
     expect(row('mutinynet')).toHaveAttribute('data-state', 'error');
     await act(async () => fireEvent.click(within(row('mutinynet')).getByRole('button', { name: 'Try again' })));
@@ -141,19 +157,21 @@ describe('PasskeyTestnetAssets', () => {
 
   it('reads nothing offline and while locked: every row unavailable', () => {
     const read = jest.fn();
-    const view = render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online={false} mutinynet={read} />);
+    const view = render(
+      <PasskeyTestnetAssets networks={BOTH} open={SESSION} walletApi={{}} online={false} mutinynet={read} />,
+    );
     expect(read).not.toHaveBeenCalled();
     expect(mockWaystoneNetwork).not.toHaveBeenCalled();
     expect(rows().map((item) => item.getAttribute('data-state'))).toEqual(['unavailable', 'unavailable']);
     view.unmount();
-    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online />);
+    render(<PasskeyTestnetAssets networks={BOTH} open={SESSION} walletApi={{}} online />);
     expect(row('mutinynet')).toHaveAttribute('data-state', 'unavailable');
     expect(row('waystone')).toHaveAttribute('data-state', 'ready');
   });
 
   it('reads and shows no Testnet data while the wallet is locked (before a password unlocks it)', () => {
     const read = jest.fn();
-    render(<PasskeyTestnetAssets open={LOCKED} walletApi={{}} online mutinynet={read} />);
+    render(<PasskeyTestnetAssets networks={BOTH} open={LOCKED} walletApi={{}} online mutinynet={read} />);
     expect(read).not.toHaveBeenCalled();
     expect(mockWaystoneNetwork).not.toHaveBeenCalled();
     expect(rows().map((item) => item.getAttribute('data-state'))).toEqual(['unavailable', 'unavailable']);
@@ -162,12 +180,85 @@ describe('PasskeyTestnetAssets', () => {
 
   it('shows Waystone loading and stopped in the generic states', () => {
     mockWaystoneNetwork.mockReturnValue({ status: 'loading' });
-    const view = render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online />);
+    const view = render(<PasskeyTestnetAssets networks={BOTH} open={SESSION} walletApi={{}} online />);
     expect(row('waystone')).toHaveAttribute('data-state', 'loading');
     view.unmount();
     mockWaystoneNetwork.mockReturnValue({ status: 'unavailable', text: 'Waystone stopped.' });
-    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online />);
+    render(<PasskeyTestnetAssets networks={BOTH} open={SESSION} walletApi={{}} online />);
     expect(row('waystone')).toHaveTextContent('Waystone is not available for this wallet right now.');
+  });
+});
+
+describe('PasskeyTestnetAssets with the test networks wallet-api offers', () => {
+  // DEV: Waystone alone on Testnet.
+  const DEV = ['waystone'] as const;
+
+  it('lists Waystone as the one row with its balance and history, and never reads Mutinynet', async () => {
+    const read = jest.fn().mockResolvedValue({
+      address: 'tb1qown',
+      balanceSats: 125000,
+      history: [{ txid: TXID, confirmed: true, time: 1_766_000_000, netAmount: 125000, direction: 'incoming' }],
+    });
+    const onCopy = jest.fn();
+    render(
+      <PasskeyTestnetAssets
+        networks={DEV}
+        open={SESSION}
+        walletApi={{}}
+        online
+        mutinynet={read}
+        onCopyAddress={onCopy}
+      />,
+    );
+    await act(async () => undefined);
+    expect(read).not.toHaveBeenCalled();
+    expect(rows().map((item) => item.getAttribute('data-network'))).toEqual(['waystone']);
+    expect(within(row('waystone')).getByTestId('passkey-asset-balance')).toHaveTextContent('10000 sats');
+    expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    expect(screen.queryByText(/Mutinynet/)).toBeNull();
+    // The common history holds Waystone's rows only.
+    const links = screen.getAllByTestId('passkey-history-link');
+    expect(links.map((item) => item.getAttribute('data-network'))).toEqual(['waystone']);
+    // The row's address and Copy, as on every row.
+    fireEvent.click(within(row('waystone')).getByRole('button', { expanded: false }));
+    fireEvent.click(within(row('waystone')).getByRole('button', { name: /^Copy address/ }));
+    expect(onCopy).toHaveBeenLastCalledWith(WAYSTONE_ADDRESS);
+  });
+
+  it('shows the one Waystone row unavailable offline and while locked, reading nothing', () => {
+    const read = jest.fn();
+    const view = render(
+      <PasskeyTestnetAssets networks={DEV} open={SESSION} walletApi={{}} online={false} mutinynet={read} />,
+    );
+    expect(rows().map((item) => item.getAttribute('data-network'))).toEqual(['waystone']);
+    expect(row('waystone')).toHaveAttribute('data-state', 'unavailable');
+    view.unmount();
+    render(<PasskeyTestnetAssets networks={DEV} open={LOCKED} walletApi={{}} online mutinynet={read} />);
+    expect(rows().map((item) => item.getAttribute('data-state'))).toEqual(['unavailable']);
+    expect(read).not.toHaveBeenCalled();
+    expect(mockWaystoneNetwork).not.toHaveBeenCalled();
+  });
+
+  it('lists Mutinynet alone where wallet-api offers only it, and never reads Waystone', async () => {
+    const read = jest.fn().mockResolvedValue({ address: 'tb1qown', balanceSats: 1, history: [] });
+    render(<PasskeyTestnetAssets networks={['mutinynet']} open={SESSION} walletApi={{}} online mutinynet={read} />);
+    await act(async () => undefined);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(mockWaystoneNetwork).not.toHaveBeenCalled();
+    expect(rows().map((item) => item.getAttribute('data-network'))).toEqual(['mutinynet']);
+    expect(screen.queryByText(/Waystone/)).toBeNull();
+  });
+
+  it('says that no network is available where wallet-api offers none, and reads nothing', () => {
+    const read = jest.fn();
+    render(<PasskeyTestnetAssets networks={[]} open={SESSION} walletApi={{}} online mutinynet={read} />);
+    expect(screen.getByTestId('passkey-no-network')).toHaveTextContent(
+      'No network is available for this wallet right now.',
+    );
+    expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    expect(screen.queryByRole('region', { name: 'Your assets' })).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    expect(mockWaystoneNetwork).not.toHaveBeenCalled();
   });
 });
 
@@ -175,7 +266,16 @@ describe('the same row as Mainnet', () => {
   it("expands a ready row to the wallet's address on that network with Copy, and only a ready one", async () => {
     const onCopy = jest.fn();
     const read = jest.fn().mockResolvedValue({ address: 'tb1qmutinynetownaddress00', balanceSats: 1, history: [] });
-    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={read} onCopyAddress={onCopy} />);
+    render(
+      <PasskeyTestnetAssets
+        networks={BOTH}
+        open={SESSION}
+        walletApi={{}}
+        online
+        mutinynet={read}
+        onCopyAddress={onCopy}
+      />,
+    );
     await act(async () => undefined);
     for (const [network, address] of [
       ['waystone', WAYSTONE_ADDRESS],
@@ -195,6 +295,7 @@ describe('the same row as Mainnet', () => {
     mockWaystoneNetwork.mockReturnValue({ status: 'loading' });
     render(
       <PasskeyTestnetAssets
+        networks={BOTH}
         open={SESSION}
         walletApi={{}}
         online
@@ -215,7 +316,7 @@ describe('the same row as Mainnet', () => {
       retryAfter: 30,
       retry: jest.fn(),
     });
-    const { unmount } = render(<PasskeyTestnetAssets {...props} onCopyAddress={jest.fn()} />);
+    const { unmount } = render(<PasskeyTestnetAssets networks={BOTH} {...props} onCopyAddress={jest.fn()} />);
     await act(async () => undefined);
     expect(row('waystone')).toHaveAttribute('data-state', 'error');
     expect(within(row('waystone')).getByRole('alert')).toHaveTextContent(
@@ -229,7 +330,7 @@ describe('the same row as Mainnet', () => {
       unconfirmedSats: 500,
       history: [],
     });
-    render(<PasskeyTestnetAssets {...props} onCopyAddress={jest.fn()} />);
+    render(<PasskeyTestnetAssets networks={BOTH} {...props} onCopyAddress={jest.fn()} />);
     await act(async () => undefined);
     expect(row('waystone')).toHaveAttribute('data-state', 'ready');
     expect(within(row('waystone')).getByTestId('passkey-asset-balance')).toHaveTextContent('13000 sats');
@@ -239,7 +340,7 @@ describe('the same row as Mainnet', () => {
   });
 
   it('names Waystone with the short naming of every row: no subtitle of its own', async () => {
-    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online />);
+    render(<PasskeyTestnetAssets networks={BOTH} open={SESSION} walletApi={{}} online />);
     expect(row('waystone')).toHaveTextContent(/^Waystone/);
     expect(screen.queryByText('Official public test network of waystone.info')).toBeNull();
   });
@@ -250,6 +351,12 @@ describe('helpers', () => {
     expect(mutinynetExplorerLink(TXID)).toBe(`https://mutinynet.com/tx/${TXID}`);
     expect(mutinynetExplorerLink('nothex')).toBeUndefined();
     expect(mutinynetExplorerLink(undefined)).toBeUndefined();
+  });
+
+  it('lists no Mutinynet history where its account names none, or before it is read', () => {
+    const t = (key: string) => key;
+    expect(mutinynetHistory({ status: 'ready', account: { address: 'tb1qown', balanceSats: 0 } }, t, 'en')).toEqual([]);
+    expect(mutinynetHistory(undefined, t, 'en')).toEqual([]);
   });
 
   it('puts the pending rows of every network first', () => {

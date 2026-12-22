@@ -164,7 +164,19 @@ describe('PasskeyTxDetail', () => {
     mockUseWalletApi.mockImplementation(() => ({
       getConfig: mockGetConfig,
     }));
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true },
+    });
     mockGetAccount.mockImplementation(answer([incoming, outgoing, toSelf]));
   });
 
@@ -183,7 +195,20 @@ describe('PasskeyTxDetail', () => {
   // the config this page loads anyway, without a config request of its own (passkey-transaction-gate.ts).
   it.each([true, false])('hands the gate the transaction confirmation of its config (%s)', async (on) => {
     forgetTransactionConfirmationState('wallet-token');
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { transactionPasskeyConfirmation: on } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true },
+      features: { transactionPasskeyConfirmation: on },
+    });
     open();
     await renderDetail('in1');
     const load = jest.fn(async () => {
@@ -346,14 +371,48 @@ describe('PasskeyTxDetail', () => {
   });
 
   it('finds nothing when Bitcoin is off or the ring is locked', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: false },
+    });
     open();
     const first = await renderDetail('in1');
     expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
     expect(mockGetAccount).not.toHaveBeenCalled();
     first.unmount();
 
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    // The Bitcoin family on, but wallet-api does not offer the session's Bitcoin chain (`networks`): nothing is read.
+    mockGetConfig.mockResolvedValue({
+      networks: { Bitcoin: false, BitcoinRegtest: false, BitcoinTestnet4: false, BitcoinMutinynet: true },
+      families: { bitcoin: true },
+    });
+    const off = await renderDetail('in1');
+    expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
+    expect(mockGetAccount).not.toHaveBeenCalled();
+    off.unmount();
+
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true },
+    });
     open({ keys: undefined });
     await renderDetail('in1');
     expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
@@ -443,7 +502,21 @@ describe('PasskeyTxDetail', () => {
     open();
     const first = render(<PasskeyTxDetail id="in1" onBack={onBack} onUnknown={onUnknown} />);
     first.unmount();
-    await act(async () => config.resolve({ families: { bitcoin: true } }));
+    await act(async () =>
+      config.resolve({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+      }),
+    );
     expect(mockGetAccount).not.toHaveBeenCalled();
 
     const account = deferred<unknown>();
@@ -795,7 +868,20 @@ describe('PasskeyTxDetail', () => {
 
     beforeEach(() => {
       FeatureFlags.walletOpaqueTxIds = true;
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { opaqueHistoryIds: true } });
+      mockGetConfig.mockResolvedValue({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+        features: { opaqueHistoryIds: true },
+      });
       mockGetAccount.mockImplementation(
         answer(
           [
@@ -904,7 +990,20 @@ describe('PasskeyTxDetail', () => {
       second.unmount();
 
       FeatureFlags.walletOpaqueTxIds = true;
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { opaqueHistoryIds: false } });
+      mockGetConfig.mockResolvedValue({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+        features: { opaqueHistoryIds: false },
+      });
       await renderDetail('out1');
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
       expect(onUnknown).not.toHaveBeenCalled();

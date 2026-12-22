@@ -814,19 +814,23 @@ services:
       SYNC_DFX_API_URL: http://front-api-dev:3000
       SYNC_DFX_CREDENTIAL_KEY: ${E2E_SYNC_DFX_CREDENTIAL_KEY:-}
       # Spark and the Lightning address are on in DEV (wallet-api src/config/environments/dev.ts), so the sync service
-      # needs its Spark backend. Every deployed DFX server (DEV, STG and PRD) runs Spark on mainnet with the Breez SDK;
+      # needs its Spark backend. Every deployed DFX server (DEV, STG and PRD) runs Spark on mainnet with the Breez SDK
+      # wherever its environment switches Spark on;
       # this isolated harness runs wallet-api's in-process Spark simulator instead, which exists for isolated automated
       # tests only: the start command `sync-hermetic` of the image's `e2e` build target (scripts/up.sh builds it with
       # `--target e2e`), never the deployed `sync`. No Breez key, no SDK, nothing of it reaches a network. Its play-money
       # ledger is a file below the container's /tmp, fresh every run.
       SPARK_STORAGE: /tmp/spark-simulator
       # The address domain of the Lightning addresses and the LNURL server's private address it must resolve to in this
-      # container (the host entry below). The simulator keeps the addresses in its ledger and calls no LNURL server, so
-      # nothing ever answers or is asked on that address; `.invalid` never resolves outside this container.
-      SPARK_LIGHTNING_ADDRESS_DOMAIN: ln.dev-app.e2e.invalid
+      # container (the host entry below). The domain is the one the DEV build accepts as the device's own
+      # (LIGHTNING_ADDRESS_DOMAINS.dev of @dfx.swiss/wallet), so the build under test shows the registered address
+      # (spark-lightning.spec.ts, case 9). The simulator keeps the addresses in its ledger and calls no LNURL server, so
+      # nothing ever answers or is asked on that address; the host entry pins the name to the private address inside
+      # this container, and the sandbox network has no route out.
+      SPARK_LIGHTNING_ADDRESS_DOMAIN: dev.dfx.swiss
       SPARK_LNURL_SERVER_ADDRESS: 10.255.255.1
     extra_hosts:
-      - "ln.dev-app.e2e.invalid:10.255.255.1"
+      - "dev.dfx.swiss:10.255.255.1"
     depends_on:
       wallet-api-dev:
         condition: service_healthy

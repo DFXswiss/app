@@ -93,6 +93,7 @@ import {
   installPrfAuthenticator,
   loginWallet,
   openReceiveAddress,
+  openManualRecipient,
   openSendAmount,
   openSettingsGroup,
   openWallet,
@@ -1199,7 +1200,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // wallet-api the exact whole sats, and the review and the result show the BTC the visitor typed. While it is off
     // the visitor types sats, with no unit button, and the review and the result show sats.
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, 'loc');
     const btcUnit = followSwitch('walletBtcAmount');
     await expect(
       amount.getByText(btcUnit ? 'Available 0.002 BTC' : 'Available 200000 sats', { exact: true }),
@@ -1342,7 +1343,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // (The wallet's sell page checks the amount against the balance without the fee, a declared deviation of app#2017;
     // see "a sell above the wallet balance" below.)
     // In sats, after the unit button of walletBtcAmount; the BTC text the button converts is exact.
-    const amount = await openSendAmount(page, await receiverAddress());
+    const amount = await openSendAmount(page, await receiverAddress(), 'loc');
     await fillSendAmount(amount, 900_000);
     // Both recorded in every position (no short circuit).
     const btcUnit = followSwitch('walletBtcAmount');
@@ -1422,7 +1423,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await waitForAccountSynced(account!.wallet_account_id);
 
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, 'loc');
     await fillSendAmount(amount, 15_000);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
@@ -1474,7 +1475,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    const amount = await openSendAmount(page, await receiverAddress());
+    const amount = await openSendAmount(page, await receiverAddress(), 'loc');
     await fillSendAmount(amount, 15_000);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
@@ -1631,10 +1632,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // A mainnet address (BIP-173 test vector) on the regtest wallet, bare and as a BIP21 URI.
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    const send = walletPage(page, 'Send');
-    await send.getByRole('button', { name: 'Enter', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Enter address' });
-    const field = dialog.getByRole('textbox', { name: 'Bitcoin address' });
+    const { dialog, field } = await openManualRecipient(page, 'loc');
     for (const entered of [
       'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
       'bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.0001',
@@ -1671,7 +1669,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const destination = await receiverAddress();
     const shown = `${destination.slice(0, 10)}…${destination.slice(-8)}`;
-    const amount = await openSendAmount(page, `bitcoin:${destination}?amount=0.000001&label=E2E%20shop`);
+    const amount = await openSendAmount(page, `bitcoin:${destination}?amount=0.000001&label=E2E%20shop`, 'loc');
     await expect(amount.getByText(shown, { exact: true })).toBeVisible();
     await expect(amount.getByText(/bitcoin:/)).toHaveCount(0);
     // While the switch walletBtcAmount is on the amount step opens in BTC and its unit button shows the same amount in
@@ -1692,10 +1690,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // The same receiver as a URI without an amount, in the capitals of a QR code: the amount the user types is sent.
     await amount.getByRole('button', { name: 'Change', exact: true }).click();
-    const send = walletPage(page, 'Send');
-    await send.getByRole('button', { name: 'Enter', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Enter address' });
-    await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(`BITCOIN:${destination.toUpperCase()}`);
+    const { dialog, field } = await openManualRecipient(page, 'loc');
+    await field.fill(`BITCOIN:${destination.toUpperCase()}`);
     await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(amount.getByText(shown, { exact: true })).toBeVisible();
     await amount.getByLabel('Amount (sats)').fill('15000');

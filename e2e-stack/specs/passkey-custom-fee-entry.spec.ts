@@ -109,7 +109,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
         )
       ).map((row) => row.fee_rate);
 
-    const amount = await openSendAmount(page, await receiverAddress());
+    const amount = await openSendAmount(page, await receiverAddress(), ENV);
     // In the unit of the switch walletBtcAmount; the review shows the amount as typed.
     const shownAmount = await fillSendAmount(amount, 15_000);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
