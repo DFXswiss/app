@@ -880,10 +880,13 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(90000);
     const tile = '[data-dfx-tile="login-with-agent"]';
     // The harness's page host frontend.e2e.test is no test host, so the feature tree offers the agent tile there only
-    // with ?feature=Agent (src/config/feature-tree.ts); without it the login card has no agent tile.
+    // with ?feature=Agent (src/config/feature-tree.ts); without it the login card has no agent tile. A frontend on a
+    // test host (E2E_FRONTEND_URL on localhost) shows the tile anyway, so the absence is checked only on another host.
     await page.goto('/login?lang=en');
     await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(page.locator(tile)).toHaveCount(0);
+    if (!['localhost', '127.0.0.1'].includes(new URL(page.url()).hostname)) {
+      await expect(page.locator(tile)).toHaveCount(0);
+    }
     await page.goto('/login?lang=en&feature=Agent');
     if (!testSwitch('agentWalletLogin')) {
       await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();

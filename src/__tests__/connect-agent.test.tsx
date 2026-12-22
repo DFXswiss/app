@@ -207,6 +207,26 @@ describe('agent sign-in form', () => {
     expect(mockLogin).not.toHaveBeenCalled();
   });
 
+  it('hides the error of an earlier sign-in after a form switch or a new wallet until the next sign-in', async () => {
+    await open();
+    mockRead.mockRejectedValueOnce(new Error('Check the key file and its password.'));
+    submitFile();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check the key file and its password.');
+    // to the creation and back: the earlier error stays hidden
+    fireEvent.click(screen.getByText('Create an agent wallet'));
+    fireEvent.click(screen.getByText('Open an existing wallet'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    // a new wallet: its first-login view shows no earlier error
+    fireEvent.click(screen.getByText('Create an agent wallet'));
+    enterPassword();
+    await screen.findByText('Open the file you just saved to complete your first login.');
+    expect(screen.queryByRole('alert')).toBeNull();
+    // the next sign-in shows its own error again
+    mockRead.mockRejectedValueOnce(new Error('Could not verify the DFX sign-in request. Try again.'));
+    submitFile();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify the DFX sign-in request. Try again.');
+  });
+
   it('keeps only the newest sign-in attempt current and ends it on Cancel', async () => {
     await open();
     mockRead.mockRejectedValueOnce(new Error('Check the key file and its password.'));

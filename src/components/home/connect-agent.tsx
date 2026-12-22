@@ -28,6 +28,7 @@ export default function ConnectAgent(props: ConnectProps): JSX.Element {
   const [created, setCreated] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const [showSignInError, setShowSignInError] = useState(true);
   const fileInput = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const confirmation = useRef<HTMLInputElement>(null);
@@ -97,9 +98,12 @@ export default function ConnectAgent(props: ConnectProps): JSX.Element {
       }}
       renderContent={({ connect, isConnecting, error, back }) => {
         const busy = saving || isConnecting;
+        // The error of a sign-in belongs to that attempt: once the visitor switches the form or creates a wallet it is
+        // hidden until the next sign-in, which clears or replaces it (ConnectBase).
         const message =
           failure ??
           (!creating &&
+            showSignInError &&
             error &&
             (error === 'Check the key file and its password.' ||
             error === 'Could not verify the DFX sign-in request. Try again.'
@@ -117,7 +121,9 @@ export default function ConnectAgent(props: ConnectProps): JSX.Element {
                 ? create
                 : (event) => {
                     event.preventDefault();
-                    if (!busy) void connect(Blockchain.ETHEREUM);
+                    if (busy) return;
+                    setShowSignInError(true);
+                    void connect(Blockchain.ETHEREUM);
                   }
             }
           >
@@ -181,6 +187,7 @@ export default function ConnectAgent(props: ConnectProps): JSX.Element {
                 setCreated(undefined);
                 setCreating(!creating && !created);
                 setFailure(undefined);
+                setShowSignInError(false);
               }}
             >
               {creating || created ? t('Open an existing wallet') : t('Create an agent wallet')}
