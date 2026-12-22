@@ -33,7 +33,11 @@
  * 8. a DFX payment link (OpenCryptoPay) scanned from the camera: what the harness answers today. While the lookup is
  *    off, wallet-api's destination check refuses it and nothing is looked up or created; while it is on, the lookup ends
  *    without an offer, because the DFX API of the harness issues no Lightning invoice for a payment link, and nothing is
- *    signed.
+ *    signed;
+ * 9. the wallet's own Lightning address on Receive (wallet-api feature `lightningAddress`): its QR code decodes to the
+ *    DEV build's `https://<app host>/pl?lightning=` link with the LNURL of `https://<domain>/.well-known/lnurlp/<name>`,
+ *    and Copy hands over the plain address. Skipped with the state it found while wallet-api answers no address the
+ *    DEV build accepts as the device's own.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -45,6 +49,7 @@
  */
 
 import type { Browser, Locator } from '@playwright/test';
+import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { allowHostedNames, HOSTED } from './fixtures/hosted-wallet';
 import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from './fixtures/passkey-wallet';
@@ -62,6 +67,7 @@ import {
   leaveReceive,
   newSparkWallet,
   openSparkAddress,
+  openSparkReceive,
   openSparkWallet,
   readSparkOffer,
   receiveFromFaucet,
@@ -571,4 +577,84 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await backToDesk(page);
     expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(0);
   });
+
+  test("9. the wallet's own Lightning address on Receive: its QR code is the https payment link of its LNURL, Copy hands over the address", async () => {
+    test.setTimeout(300_000);
+    await followFeature('lightningAddress');
+    const page = a.page;
+
+    // wallet-api answers the address once its registration ended; the Receive page reads it each time it opens.
+    const choice = page.getByRole('button', { name: 'Lightning address', exact: true });
+    const note = page.getByTestId('passkey-lightning-address-note');
+    let state = 'unread';
+    const until = Date.now() + 180_000;
+    while (Date.now() < until) {
+      await openSparkReceive(page);
+      await expect(choice.or(note)).toBeVisible({ timeout: 30_000 });
+      if (await choice.isVisible()) {
+        state = 'registered';
+        break;
+      }
+      state = (await note.getAttribute('data-state')) ?? 'unknown';
+      if (state === 'failed') break;
+      await leaveReceive(page);
+      await page.waitForTimeout(10_000);
+    }
+    test.info().annotations.push({ type: 'lightning-address', description: state });
+    test.skip(
+      state !== 'registered',
+      `wallet-api in ${SPARK_ENV} has no Lightning address of this wallet that the DEV build accepts (state ${state})`,
+    );
+
+    await choice.click();
+    const card = page.getByTestId('passkey-receive-card');
+    const address = (await card.getByTestId('passkey-receive-address').getAttribute('aria-label')) ?? '';
+    const [name, domain] = address.split('@');
+    expect(name).toMatch(/^[0-9a-f]{16}$/);
+
+    // The QR code: the DEV build's own payment page with the LNURL of the address's well-known URL, not the address.
+    const qr = new URL((await renderedQr(card)) ?? '');
+    expect(qr.origin).toBe(`https://${HOSTED[SPARK_ENV].appHost}`);
+    expect(qr.pathname).toBe('/pl');
+    expect([...qr.searchParams.keys()]).toEqual(['lightning']);
+    const lnurl = qr.searchParams.get('lightning') ?? '';
+    expect(lnurl).toMatch(/^LNURL1[0-9A-Z]+$/);
+    expect(lnurl).toBe(lnurlEncode(`https://${domain}/.well-known/lnurlp/${name}`));
+
+    // Copy still hands over the plain address.
+    await page.getByRole('region', { name: 'Receive' }).getByRole('button', { name: 'Copy', exact: true }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+    await leaveReceive(page);
+  });
 });
+
+/**
+ * The text of the QR code `card` renders: react-qr-code draws each dark module as `M x y …` in a view box of one unit
+ * per module; the modules are painted with a quiet zone into an RGBA image, which jsQR reads.
+ */
+async function renderedQr(card: Locator): Promise<string | undefined> {
+  const { size, dark } = await card
+    .locator('svg')
+    .first()
+    .evaluate((svg) => {
+      const paths = svg.querySelectorAll('path');
+      return {
+        size: Number(svg.getAttribute('viewBox')?.split(' ')[2]),
+        dark: paths[paths.length - 1]?.getAttribute('d') ?? '',
+      };
+    });
+  const scale = 6;
+  const quiet = 4;
+  const side = (size + 2 * quiet) * scale;
+  const pixels = new Uint8ClampedArray(side * side * 4).fill(255);
+  for (const match of dark.matchAll(/M (\d+) (\d+)/g)) {
+    const [x, y] = [Number(match[1]), Number(match[2])];
+    for (let dy = 0; dy < scale; dy++) {
+      for (let dx = 0; dx < scale; dx++) {
+        const offset = (((y + quiet) * scale + dy) * side + (x + quiet) * scale + dx) * 4;
+        pixels.fill(0, offset, offset + 3);
+      }
+    }
+  }
+  return jsQR(pixels, side, side)?.data;
+}
