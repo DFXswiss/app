@@ -2773,12 +2773,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     the API's re-read of the proof in the decision (`assertProven`) refuses it with `HardwareKeyProofRequired` while its
     allowlist (refreshed every 30 seconds) still names the key. Should a refresh fall into that gap, the API refuses the
     token before the decision with 401 and drops the key from its allowlist; it looks a missing key up again only on a
-    request with that token, at most once per 5 seconds. Only on a 401 does the harness retry: it sets the key `Active`
-    again, waits 6 seconds, sends one `GET auth/hardwareKey/status` with the page's proven token (the `Authorization`
-    header of the intercepted approval, whose `hardwareKey` claim names the key; the first-factor token of the sign-in
-    names none, so the API would look nothing up for it) to the same API (`api`), which must answer 200 with
-    `proven: true` (its lookup re-admits the key), then sets the key `Revoked` and sends the approval again, at most
-    three attempts in all; the page only receives the last answer. Every earlier answer must be a 401, every
+    request whose token names that key, at most once per 5 seconds per key. Only on a 401 does the harness retry: it
+    sets the key `Active` again, waits 6 seconds, sends one `GET auth/hardwareKey/status` with the page's proven token
+    (the `Authorization` header of the intercepted approval, whose `hardwareKey` claim names the key; the first-factor
+    token of the sign-in names none, so the API would look nothing up for it) to the same API (`api`), which must answer
+    200 with `proven: true` (its lookup re-admits the key), then sets the key `Revoked` and sends the approval again, at
+    most three attempts in all; the page only receives the last answer. Every earlier answer must be a 401, every
     re-admission 200 with `proven: true`, and the last answer 403 `HardwareKeyProofRequired`. The page shows its text
     that the sign-in no longer counts and asks to sign out and in again with a YubiKey that counts (a reload would keep
     the proven token and confirm nothing again), and nothing is approved (no `approvedAt`, no `Approved` event);
