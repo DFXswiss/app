@@ -59,6 +59,14 @@ include runs 1 and 2.
   from the code, not measured.
 - The passkey wallet's calls to wallet-api (`/v1/wallet/*` beyond `GET /v1/wallet/config`): they need a passkey
   ceremony the measurement did not run.
+- The Kundengelder page (`/dashboard/financial/kundengelder`) and its `GET /v1/dashboard/financial/kundengelder`:
+  open. The call reads a whole year of `bank_tx` and `buy_crypto` rows on every request, without a cache, and only
+  a volume like production's shows its time, which no local stack here holds (production's counts could not be read
+  either). DFXswiss/app#2196 makes the page send one request instead of two (it no longer requests `GET /v1/bank`);
+  the account completion and the diff names it moves into that call (DFXswiss/backend#7034) add no database
+  statement, since the call loads the bank rows already. That added step, timed alone per call on one core:
+  median 0.04 ms at the seed's shape (10 banks, 12 sheets, 15 diffs; production's bank table is of that size), 2.3 ms
+  (slowest 6.1 ms) at ten times that shape, and 5.6 to 19.9 ms on the first call of a fresh process.
 - Pages whose state the measuring accounts did not reach: `/support/tickets`, `/support/issue` and `/account/mail` led
   to `/2fa`, `/account-merge` to `/kyc`, `/recommendation` to `/account`; pages with an id in the path were not opened.
 
