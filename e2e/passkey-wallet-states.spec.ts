@@ -762,6 +762,51 @@ test.describe('Passkey receive and send states', () => {
     await shot(page, 'passkey-send-done-fiat.png');
   });
 
+  // The same values while wallet-api's stored price is older than its freshness limit: the value route and prepare's
+  // `fiat` answer `stale: true`, and every value carries the mark of a price that is not current (DFXswiss/app#2106).
+  test('marks the fiat values of a stale price on the amount, the review and the sent payment', async ({ page }) => {
+    await openLoadedWallet(page, { prepare: true, submit: 'ok', fiat: true, fiatStale: true });
+    const amount = await openSendAmount(page);
+    await amount.getByLabel('Amount (BTC)').fill(SEND_AMOUNT_BTC);
+    const hint = 'Test value at the Bitcoin price';
+    const mark = 'Prices are not current.';
+    await expect(amount.getByTestId('passkey-amount-fiat')).toHaveText(`≈ CHF ${SEND_FIAT_VALUE}${hint}${mark}`);
+    await expect(amount.getByTestId('passkey-amount-fiat-stale')).toHaveText(mark);
+    await shot(page, 'passkey-send-amount-fiat-stale.png');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const review = page.getByTestId('passkey-send-review');
+    await expect(review.getByTestId('passkey-review-fiat')).toHaveText(
+      `≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}${mark}`,
+    );
+    await expect(review.getByTestId('passkey-review-fee-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.fee}`);
+    await expect(review.getByTestId('passkey-review-fee-fiat-stale')).toHaveText(mark);
+    await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+    await shot(page, 'passkey-send-review-fiat-stale.png');
+    await review.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByText('Payment sent', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-send-done-fiat')).toHaveText(
+      `≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}${mark}`,
+    );
+    await shot(page, 'passkey-send-done-fiat-stale.png');
+  });
+
+  // An amount typed in CHF (switch walletFiatAmount, test.json) at a stale price of one bitcoin: the value route answers
+  // the desk's placeholder value (SEND_FIAT_VALUE) for one bitcoin, marked `stale`, so the BTC the CHF amount names and
+  // the balance in CHF carry the same mark (DFXswiss/app#2106).
+  test('marks the BTC and the balance of an amount typed in CHF at a stale price', async ({ page }) => {
+    await openLoadedWallet(page, { prepare: true, submit: 'ok', fiat: true, fiatStale: true });
+    const amount = await openSendAmount(page);
+    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await amount.getByRole('button', { name: 'sats, switch to CHF' }).click();
+    // CHF 0.10 at CHF 108.77 per bitcoin: 91 937 sats (half up), below the desk's balance.
+    await amount.getByLabel('Amount (CHF)').fill('0.10');
+    await expect(amount.getByTestId('passkey-amount-btc')).toHaveText('0.00091937 BTCTest value at the Bitcoin price');
+    await expect(amount.getByTestId('passkey-amount-fiat')).toHaveCount(0);
+    await expect(amount.getByTestId('passkey-amount-price-stale')).toHaveText('Prices are not current.');
+    await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveCount(0);
+    await shot(page, 'passkey-send-amount-chf-stale.png');
+  });
+
   test('shows a payment that was already submitted', async ({ page }) => {
     await openLoadedWallet(page, { prepare: true, submit: 'already' });
     await preparePayment(page);
