@@ -8,7 +8,9 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # (E2E_API_IMAGE, E2E_WALLET_API_IMAGE and E2E_ELECTRS_IMAGE, E2E_FRONT_API_IMAGE); otherwise it is built from a
 # checkout: E2E_API_REPO, E2E_WALLET_API_REPO and E2E_FRONT_API_REPO, by default the sibling directories `api`,
 # `wallet-api` and `front-api` next to this repository. There is no pinned revision: the caller decides which
-# commit each checkout holds (CI builds the images of the resolved commits and passes them as E2E_*_IMAGE).
+# commit each checkout holds (CI builds the images of the resolved commits and passes them as E2E_*_IMAGE). A
+# pre-built E2E_WALLET_API_IMAGE must be wallet-api's test-only build target `e2e` (wallet-sync-dev runs its
+# `sync-hermetic`, README "Which wallet-api"); a released image does not start wallet-sync-dev.
 resolve_repo() {
   local raw=$1 marker=$2 what=$3 variable=$4 dir
   if [[ "$raw" = /* ]]; then
