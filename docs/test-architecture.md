@@ -2833,8 +2833,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - the wait on the helper path (wallet 9435) whose re-check's status read is held on the way (`page.route` without an
     answer) while the browser's clock moves past the end of the sign-in token (`page.clock.fastForward`): "Please sign
     in again"; the held read, released then (`route.fetch()` to `api-approval`), moves nothing (no wait again, no
-    request of the page, no signature, no login row). A green run does not prove the page when the API itself refuses
-    the late read (401): only the browser's clock passes the end of the token, the API still accepts it;
+    hardware-key request of the page, no signature, no login row). A green run does not prove the page when the API
+    itself refuses the late read (401): only the browser's clock passes the end of the token, the API still accepts it;
   - the first YubiKey added through the helper: registered (enrollment signature only), the login challenge refused
     with `HardwareKeyApprovalPending`, the wait, no login row;
   - `/hardware-key/add` through the helper: "added", with the text that the new YubiKey waits for an admin, stored
