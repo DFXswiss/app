@@ -159,7 +159,7 @@ test.describe('Passkey wallet on the hosted relying parties', () => {
       const origin = await ensureLocalBuildPage(env);
       await registerAndLogInAgain(page, env, origin, 'localhost');
       await backToDesk(page, 'Receive');
-      const amount = await openSendAmount(page, MAINNET_DESTINATION);
+      const amount = await openSendAmount(page, MAINNET_DESTINATION, env);
       await expect(amount.getByText('Fee estimates are not available.')).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText(/regtest/i)).toHaveCount(0);
     });

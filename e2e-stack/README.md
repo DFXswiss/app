@@ -280,8 +280,9 @@ Spark simulator, which exists for isolated automated tests only: `scripts/up.sh`
 (`.github/workflows/full-stack-e2e.yml`) build the wallet-api image with `--target e2e`, and `wallet-sync-dev` starts
 it with the test-only command `sync-hermetic` instead of the deployed `sync`. `compose.yml` gives it a ledger directory
 below the container's `/tmp` (`SPARK_STORAGE`) and no Breez key; no service of the harness sets `SPARK_BACKEND` or
-`SPARK_BREEZ_API_KEY`. The Lightning address domain `ln.dev-app.e2e.invalid` resolves only in that container, through
-its host entry, to the private address in `SPARK_LNURL_SERVER_ADDRESS`; the simulator keeps the addresses in its
+`SPARK_BREEZ_API_KEY`. The Lightning address domain is `dev.dfx.swiss`, the one the DEV build accepts as the device's
+own (`LIGHTNING_ADDRESS_DOMAINS.dev` of `@dfx.swiss/wallet`), so the build under test shows the registered address. In
+that container it resolves, through its host entry, to the private address in `SPARK_LNURL_SERVER_ADDRESS`; the simulator keeps the addresses in its
 ledger and asks no LNURL server, so nothing of Spark leaves the container. A wallet-api without the `e2e` target and
 `sync-hermetic` (DFXswiss/wallet-api#227) does not build or start in this harness.
 `scripts/checks/e2e-stack-front-api-feature-env.test.mjs` checks this configuration.

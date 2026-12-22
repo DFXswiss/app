@@ -1,0 +1,2930 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Concept: one sign-in for the DFX account and the DFX Wallet</title>
+    <meta
+      name="description"
+      content="Investigation and concept for one sign-in across the DFX account and the DFX Wallet, covering every login method, migration, threats, rollout and tests."
+    />
+    <style>
+      :root {
+        --text: #072440;
+        --muted: #4a5a6a;
+        --line: #c9d3dd;
+        --accent: #0a5fd8;
+        --bg: #ffffff;
+        --soft: #f2f5f8;
+        --warn: #8a4b00;
+        --ok: #1d6b32;
+      }
+      html {
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          Arial,
+          sans-serif;
+        color: var(--text);
+        background: var(--bg);
+        line-height: 1.55;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 72rem;
+        padding: 0 1.25rem 4rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      a:focus-visible,
+      summary:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .skip {
+        position: absolute;
+        left: -999px;
+      }
+      .skip:focus {
+        left: 1rem;
+        top: 1rem;
+        background: var(--bg);
+        padding: 0.5rem;
+      }
+      header {
+        border-bottom: 2px solid var(--line);
+        margin-bottom: 1.5rem;
+      }
+      h1 {
+        font-size: 1.9rem;
+        margin: 1.5rem 0 0.5rem;
+      }
+      h2 {
+        font-size: 1.45rem;
+        margin-top: 2.5rem;
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 0.25rem;
+      }
+      h3 {
+        font-size: 1.15rem;
+        margin-top: 1.75rem;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin: 1rem 0;
+        font-size: 0.92rem;
+      }
+      caption {
+        text-align: left;
+        font-weight: 600;
+        padding: 0.4rem 0;
+      }
+      th,
+      td {
+        border: 1px solid var(--line);
+        padding: 0.4rem 0.5rem;
+        vertical-align: top;
+        text-align: left;
+      }
+      thead th {
+        background: var(--soft);
+      }
+      .wide {
+        overflow-x: auto;
+      }
+      pre {
+        background: var(--soft);
+        border: 1px solid var(--line);
+        padding: 0.75rem;
+        overflow-x: auto;
+        font-size: 0.85rem;
+        line-height: 1.35;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.9em;
+      }
+      .note {
+        border-left: 4px solid var(--accent);
+        background: var(--soft);
+        padding: 0.6rem 0.9rem;
+        margin: 1rem 0;
+      }
+      .warn {
+        border-left-color: var(--warn);
+      }
+      .tag {
+        display: inline-block;
+        font-size: 0.78rem;
+        font-weight: 600;
+        border: 1px solid currentColor;
+        padding: 0 0.35rem;
+        border-radius: 0.2rem;
+        white-space: nowrap;
+      }
+      .released,
+      .merged {
+        color: var(--ok);
+      }
+      .proposed {
+        color: var(--warn);
+      }
+      .deprecated {
+        color: var(--muted);
+      }
+      nav ol {
+        columns: 2;
+        column-gap: 2rem;
+      }
+      figure {
+        margin: 1.25rem 0;
+      }
+      figcaption {
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+      @media (max-width: 40rem) {
+        nav ol {
+          columns: 1;
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #e7edf3;
+          --muted: #a9b6c3;
+          --line: #3b4b5b;
+          --accent: #7fb2ff;
+          --bg: #0d1620;
+          --soft: #16222e;
+          --warn: #ffb86b;
+          --ok: #7fd895;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <header>
+      <h1>Concept: one sign-in for the DFX account and the DFX Wallet</h1>
+      <p>
+        Investigation and concept for <a href="https://github.com/DFXswiss/app/pull/2313">DFXswiss/app#2313</a>, base
+        <code>develop</code>. Status: <strong>concept for review, nothing implemented</strong>. Written on 2026-12-20.
+        Everything below describes the code at the pinned commits; it changes no rule of any repository by itself.
+      </p>
+      <table>
+        <caption>
+          Evidence base: the commits every source link of this document points to
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Repository</th>
+            <th scope="col">Branch</th>
+            <th scope="col">Commit</th>
+            <th scope="col">Role here</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>DFXswiss/app</td>
+            <td><code>develop</code></td>
+            <td><code>8969f16f98dae8d9035a09a7051d864919e6c637</code></td>
+            <td>
+              the DFX account screens (<code>/login</code>, <code>/account</code>) and the DFX Wallet
+              (<code>/wallet</code>)
+            </td>
+          </tr>
+          <tr>
+            <td>DFXswiss/backend (DFX API, private)</td>
+            <td><code>develop</code></td>
+            <td><code>9265128060ac963e9a44c2b230394b89cb10b3ad</code></td>
+            <td>DFX customer identity, the DFX JWT, KYC, 2FA, merges, history grants</td>
+          </tr>
+          <tr>
+            <td>DFXswiss/wallet-api</td>
+            <td><code>develop</code></td>
+            <td><code>229ada7bca060c9dd5361d7eb0fa10021e6471dc</code></td>
+            <td>wallet accounts, passkeys, wallet sessions, the DFX history link</td>
+          </tr>
+          <tr>
+            <td>DFXswiss/packages</td>
+            <td><code>develop</code></td>
+            <td><code>816582e9970686bd99026390ec7796f7cc8a5c7c</code></td>
+            <td><code>@dfx.swiss/core</code>, <code>@dfx.swiss/react</code>, <code>@dfx.swiss/wallet</code></td>
+          </tr>
+          <tr>
+            <td>DFXswiss/front-api</td>
+            <td><code>develop</code></td>
+            <td><code>6160330f258efc1f1516395db8a1fbc0771e44c1</code></td>
+            <td>the public edge in front of both APIs; no sign-in of its own</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        Labels used throughout: <span class="tag released">released</span> also on <code>main</code>, the branch the PRD
+        deployment is built from (table below); <span class="tag merged">merged</span> on <code>develop</code> at the
+        pinned commit but not on <code>main</code>; <span class="tag proposed">proposed</span> in an open pull request
+        (pinned to its head) or a document marked as a draft; and <span class="tag deprecated">deprecated</span> code
+        that is still present but being removed. Whether a feature is switched on in an environment is the line of its
+        switch in that environment's configuration file, which this document names but does not restate (A38 quality
+        rule 6). Links into DFXswiss/backend need read access to that private repository.
+      </p>
+      <table>
+        <caption>
+          Released state: the
+          <code>main</code>
+          heads read on 2026-12-20 and what they contain of this concept's subject
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Repository</th>
+            <th scope="col"><code>main</code> commit</th>
+            <th scope="col">Contains</th>
+            <th scope="col">Not yet on <code>main</code></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>DFXswiss/app</td>
+            <td><code>d810bd6dfba661b7e13871b59ae190adc4bd7fa7</code></td>
+            <td>
+              the passkey wallet with its DFX login and history grant (<code>passkey-dfx-account.ts</code>), reload, the
+              e-mail account screens, the transaction gate, <code>LOGIN_RETURN_PATHS</code>, the lock on a DFX logout
+            </td>
+            <td>nothing this concept relies on</td>
+          </tr>
+          <tr>
+            <td>DFXswiss/backend</td>
+            <td><code>d1071dcda130985f60a80b8481dbb523700b8aa8</code></td>
+            <td>
+              address sign-in with the static message, <code>ADDRESS_LINKED_TO_OTHER_ACCOUNT</code>, history grants,
+              pending invites, the staff YubiKey proof
+            </td>
+            <td>the single-use challenge (still proposed, #6214)</td>
+          </tr>
+          <tr>
+            <td>DFXswiss/wallet-api</td>
+            <td>
+              <code>4188024d5e3291952f507801220245447417499c</code> (its PRD image build and channel promotion
+              succeeded)
+            </td>
+            <td>passkey accounts and sessions, password wallets, the DFX history link, the reload secret</td>
+            <td>
+              the e-mail and password accounts (<code>src/email-login/</code>) and the per-payment approval
+              (<code>src/bitcoin/transaction-confirmations.ts</code>): merged on <code>develop</code> only
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        The release state was read from the commits only; that the PRD hosts run exactly these commits was not verified.
+      </p>
+    </header>
+
+    <nav aria-labelledby="toc-title">
+      <h2 id="toc-title">Contents</h2>
+      <ol>
+        <li><a href="#summary">Summary and recommendation</a></li>
+        <li><a href="#terms">Terms and scope</a></li>
+        <li><a href="#today">How sign-in works today</a></li>
+        <li><a href="#inventory">Inventory of every login method</a></li>
+        <li><a href="#gaps">Gaps found</a></li>
+        <li><a href="#journey">Recommended user journey</a></li>
+        <li><a href="#architecture">Recommended architecture and trust boundaries</a></li>
+        <li><a href="#matrix">Per-method matrix</a></li>
+        <li><a href="#sessions">API and session binding, logout and device changes</a></li>
+        <li><a href="#privilege">Least privilege, step-up and key management</a></li>
+        <li><a href="#alternatives">Alternatives and trade-offs</a></li>
+        <li><a href="#rules">Rules this concept would supersede</a></li>
+        <li><a href="#migration">Migration of existing identities</a></li>
+        <li><a href="#threats">Threat model</a></li>
+        <li><a href="#dependencies">Cross-repository dependencies</a></li>
+        <li><a href="#rollout">Phased rollout, DEV first</a></li>
+        <li><a href="#tests">Acceptance and security test matrix</a></li>
+        <li><a href="#decisions">Decisions required</a></li>
+        <li><a href="#verification">Completeness check and status</a></li>
+      </ol>
+    </nav>
+
+    <main id="main">
+      <!-- ============================================================ -->
+      <section id="summary" aria-labelledby="summary-title">
+        <h2 id="summary-title">1. Summary and recommendation</h2>
+        <p>
+          Today the DFX account and the DFX Wallet are two separate identities with two separate sign-ins. The DFX
+          account is a <code>user_data</code> row of the DFX API, reached by an address signature or a mail link. The
+          DFX Wallet is a <code>wallet_account</code> of wallet-api, reached by a passkey or by its own e-mail and
+          password. The wallet becomes a DFX customer only when buy, sell or an invitation needs it: it then signs the
+          static DFX login text with its Bitcoin address at BIP-84 index 0/0. No stored mapping joins the two, and no
+          token of one system is accepted by the other (<a href="#today">section 3</a>).
+        </p>
+        <p><strong>Recommendation: “one ceremony, two sessions, the wallet key as the bridge”.</strong></p>
+        <ol>
+          <li>
+            <strong>One identity.</strong> The person is the DFX account. A DFX Wallet belongs to it through its DFX
+            login address, which is a <code>user</code> of that account, proven only by a signature of the wallet key
+            over a single-use challenge. wallet-api keeps no DFX identity, and the DFX API keeps no wallet credential:
+            the product boundary decided on 2026-11-04 stays as it is.
+          </li>
+          <li>
+            <strong>One ceremony at either door.</strong> <code>/login</code> (Passkey tile) and
+            <code>/wallet</code> run the same ceremony. The wallet factor (a passkey with PRF, the wallet password for a
+            passkey without PRF, or the e-mail and password of a wallet e-mail account) opens the seed on the device;
+            the device then holds a wallet-api session and, with the same user action, signs the DFX challenge and holds
+            a DFX session of the account its login address belongs to. Both doors land on the same identity and the same
+            wallet.
+          </li>
+          <li>
+            <strong>Switching is free in both directions.</strong> The open wallet gets an exit to the DFX account, and
+            the DFX account opens the wallet. No second sign-in of the identity is ever asked; the only prompt that can
+            appear is the wallet factor when the keys are not open on this device, because only that factor may give
+            signing authority.
+          </li>
+          <li>
+            <strong>Every other login method signs in to the DFX account and finds its wallet.</strong> Mail, external
+            wallets, hardware wallets, the command line, Lightning and the proposed agent key pair sign in to the
+            account as today. If the account has a DFX Wallet, <code>/wallet</code> offers “Unlock your wallet” with the
+            wallet's own factor; after the unlock the app checks that the wallet's login address belongs to the
+            signed-in account and refuses to continue otherwise.
+          </li>
+          <li>
+            <strong>Nothing is linked silently.</strong> A wallet joins an account only by the user's explicit action
+            with a fresh proof of both sides; two existing accounts join only through the existing, mail-confirmed
+            account merge. Same e-mail address or same address is never a reason to link.
+          </li>
+          <li>
+            <strong>Sign out is one action; lock is keys only.</strong> Sign out ends both sessions on their servers.
+            The idle lock wipes the keys and ends the wallet session; a DFX session the wallet ceremony opened ends with
+            it.
+          </li>
+        </ol>
+        <p>
+          It needs prerequisites outside this app, chiefly the single-use DFX sign-in challenge (DFXswiss/backend#6214,
+          open), a challenge-aware <code>LoginAutoSigner</code>, a server-side DFX logout, and the owner's decisions of
+          <a href="#decisions">section 18</a>, among them the change of the rule that the wallet leads nowhere into the
+          main app (<a href="#rules">section 12</a>).
+        </p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="terms" aria-labelledby="terms-title">
+        <h2 id="terms-title">2. Terms and scope</h2>
+        <dl>
+          <dt><strong>Sign-in</strong></dt>
+          <dd>
+            Proves who the person is to a server and yields a session: a DFX JWT (DFX API) or a wallet session token
+            (wallet-api). A sign-in alone never moves funds.
+          </dd>
+          <dt><strong>Wallet unlock</strong></dt>
+          <dd>
+            Makes the seed usable on this device: the PRF output of the passkey derives it, or the password opens its
+            ciphertext. Only an unlocked wallet can sign a payment or the DFX login of its address.
+          </dd>
+          <dt><strong>Approval of a transaction</strong></dt>
+          <dd>
+            A per-payment confirmation bound to the digest of one prepared payment: wallet-api's
+            <code>transactionPasskeyConfirmation</code> (the passkey, or for an e-mail account the password-derived
+            Ed25519 key), on top of the unlocked keys.
+          </dd>
+          <dt><strong>DFX login address</strong></dt>
+          <dd>
+            The address of the DFX Wallet that signs its DFX login: BIP-84 receive chain 0, index 0 of the ring's
+            network (<code>bc1q…</code> on PRD, <code>bcrt1q…</code> on DEV and STG,
+            <a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-dfx-account.ts#L7-L10"
+              >passkey-dfx-account.ts:7-10</a
+            >).
+          </dd>
+          <dt><strong>Joint session</strong></dt>
+          <dd>
+            This concept's name for the state where the tab holds a wallet session and a DFX session whose account owns
+            the wallet's DFX login address.
+          </dd>
+        </dl>
+        <p>
+          In scope: every customer login method of the app, both products, first use, later use on the same and on
+          another device, switching both ways, links, invitations, widgets and redirects. Out of scope: the staff
+          sign-in with a YubiKey (tier 1 of
+          <a
+            href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/login-factor-policy.md#L7-L39"
+            >login-factor-policy.md</a
+          >), which this concept must not weaken and does not change; the logins of client companies
+          (<code>ClientCompany</code>, <code>KycClientCompany</code>); implementation. Per-device rules for staff keys
+          (the YubiKey rules and the DFX YubiKey app) stay exactly as they are: the wallet ceremony is a first factor
+          like any address signature, and no tier 1 role is reached without the YubiKey proof (<a href="#privilege"
+            >section 10</a
+          >).
+        </p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="today" aria-labelledby="today-title">
+        <h2 id="today-title">3. How sign-in works today</h2>
+
+        <h3 id="today-decisions">3.1 Decisions and documents that bind this concept</h3>
+        <ul>
+          <li>
+            <span class="tag released">released</span> <strong>Two products, two sessions</strong> (decision of
+            2026-11-04): “A wallet session is not a customer session.” The only bridge is that “the wallet signs an
+            address” and the DFX API accepts it like any external wallet; wallet-api “does not create a DFX user and
+            does not issue a DFX JWT”, and no passkey ceremony or credential may be added to the DFX API (<a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/wallet-api.md#L10-L27"
+              >backend docs/wallet-api.md:10-27</a
+            >,
+            <a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/wallet-api.md#L69-L80"
+              >:69-80</a
+            >,
+            <a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/wallet-api.md#L168-L181"
+              >:168-181</a
+            >).
+          </li>
+          <li>
+            <span class="tag released">released</span> <strong>Wallet client rule</strong>: the wallet talks to
+            wallet-api only; the narrow exception is the DFX login for buy, sell, the fiat-balance orders and the
+            history grant (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L1736-L1771"
+              >app CONTRIBUTING.md:1736-1771</a
+            >; wallet-api
+            <a
+              href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/docs/architecture-rule.md"
+              >docs/architecture-rule.md</a
+            >).
+          </li>
+          <li>
+            <span class="tag released">released</span> <strong>The wallet is a product of its own</strong>:
+            <code>/wallet</code> leads nowhere into the main app; a new exit needs the owner's decision (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2053-L2096"
+              >CONTRIBUTING.md:2053-2096</a
+            >).
+          </li>
+          <li>
+            <span class="tag released">released</span> <strong>Permanent RP ID and frozen derivations</strong> (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L1914-L2003"
+              >CONTRIBUTING.md:1914-2003</a
+            >), <strong>password wallets equal PRF wallets</strong> (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2098-L2153"
+              >:2098-2153</a
+            >), <strong>the device never stores wallet data</strong> (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L1598-L1734"
+              >:1598-1734</a
+            >), <strong>launch state</strong> (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2005-L2051"
+              >:2005-2051</a
+            >), <strong>reload</strong> and <strong>passkey on every opening</strong> (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2892-L3035"
+              >:2892-3035</a
+            >).
+          </li>
+          <li>
+            <span class="tag released">released</span>
+            <strong>wallet-api owns its database and session tokens</strong> and implements no customer identity for
+            another service (<a
+              href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/CONTRIBUTING.md#L336-L344"
+              >wallet-api CONTRIBUTING.md:336-344</a
+            >).
+          </li>
+          <li>
+            <span class="tag proposed">proposed</span> <strong>Login factor policy</strong>, tier 3 for customers: “SSH
+            key, PRF passkey or passphrase signature”, “not built yet” (<a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/login-factor-policy.md#L57-L86"
+              >login-factor-policy.md:57-86</a
+            >). The recommended ceremony is such a login: the PRF passkey (or the passphrase) produces the signature.
+          </li>
+          <li>
+            <span class="tag proposed">proposed</span> <strong>Passkey seed wallet spec</strong> with a passkey account
+            token on the DFX API, superseded for its server side by the 2026-11-04 decision (<a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/specs/passkey-seed-wallet.md"
+              >backend docs/specs/passkey-seed-wallet.md</a
+            >).
+          </li>
+          <li>
+            <span class="tag proposed">proposed</span>
+            <a href="https://github.com/DFXswiss/backend/pull/6214">DFXswiss/backend#6214</a> at head
+            <code>c747388de91e2575a178d52fccb686559ac3766a</code>, single-use, short-lived sign-in signatures (draft;
+            GitHub reports a conflict with its base on 2026-12-20, so it needs work before it can merge);
+            <a href="https://github.com/DFXswiss/app/pull/2185">DFXswiss/app#2185</a> at head
+            <code>4287b739c4a7a0992b1102118dd701270171d5c9</code>, the Passkey tile of <code>/login</code> opens the
+            passkey prompt (draft); <a href="https://github.com/DFXswiss/app/pull/2312">DFXswiss/app#2312</a> at head
+            <code>54ade720790bcc2a8424d214c36d23cffea964b3</code>, the AI agent key pair (draft; see
+            <a href="#inventory">section 4</a>).
+          </li>
+          <li>
+            Open scenario decisions PW-LG-008 to PW-LG-014 (no passkey on the device, passkey without PRF, a mail
+            session of another account, the wallet's own DFX session, deep links, invitations) in
+            <a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/docs/passkey-wallet-scenarios.md#L140-L172"
+              >docs/passkey-wallet-scenarios.md:140-172</a
+            >; this concept answers them in <a href="#matrix">section 8</a>.
+          </li>
+        </ul>
+
+        <h3 id="today-identity">3.2 Identity: two models without a common key</h3>
+        <div class="wide">
+          <table>
+            <caption>
+              Who the person is in each system
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Aspect</th>
+                <th scope="col">DFX API (DFX account)</th>
+                <th scope="col">wallet-api (DFX Wallet)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Anchor</th>
+                <td>
+                  <code>user_data</code> (person, KYC, mail not unique); one <code>user</code> per address, unique (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/user/user.entity.ts#L28-L29"
+                    >user.entity.ts:28-29</a
+                  >,
+                  <a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/user/user.entity.ts#L140-L141"
+                    >:140-141</a
+                  >)
+                </td>
+                <td>
+                  <code>wallet_account</code>: id, <code>seed_protection</code> (<code>prf</code> or
+                  <code>password</code>), no e-mail, no DFX id, no address (<a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/entities/wallet-account.entity.ts#L7-L27"
+                    >wallet-account.entity.ts:7-27</a
+                  >)
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Credential</th>
+                <td>
+                  address signature over the static login text (challenge only proposed), mail link or code, LNURL-auth
+                  (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.controller.ts#L64-L111"
+                    >auth.controller.ts:64-111</a
+                  >)
+                </td>
+                <td>
+                  platform passkey on the fixed RP ID, or e-mail plus a device-derived login proof (<a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/config/relying-party.ts#L8-L13"
+                    >relying-party.ts:8-13</a
+                  >,
+                  <a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/email-login/email-login.controller.ts#L45-L86"
+                    >email-login.controller.ts:45-86</a
+                  >)
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Join to the other side</th>
+                <td>
+                  the wallet's DFX login address is a <code>user</code> like any external wallet's; a new address joins
+                  an account by <code>POST /v1/auth</code> with any account token, 409
+                  <code>ADDRESS_LINKED_TO_OTHER_ACCOUNT</code> when it belongs to another account (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L169-L190"
+                    >auth.service.ts:169-190</a
+                  >)
+                </td>
+                <td>
+                  only <code>dfx_link</code>: a sealed, read-only history credential, one per wallet account, no DFX
+                  user or account id (<a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/migrations/1798950000000-DfxHistory.ts#L34-L48"
+                    >1798950000000-DfxHistory.ts:34-48</a
+                  >)
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">E-mail</th>
+                <td>
+                  verified by link or code; an unknown mail creates a <code>user_data</code> (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L467-L482"
+                    >auth.service.ts:467-482</a
+                  >)
+                </td>
+                <td>
+                  never verified, stored only as an HMAC, explicitly not linked to a DFX account (<a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/README.md#L3765-L3770"
+                    >README.md:3765-3770</a
+                  >)
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Merge</th>
+                <td>
+                  account merge by mail, ident document, IBAN or KYC transfer (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/account-merge/account-merge.entity.ts#L20-L25"
+                    >account-merge.entity.ts:20-25</a
+                  >), always confirmed by a mailed code (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.controller.ts#L172-L213"
+                    >auth.controller.ts:172-213</a
+                  >)
+                </td>
+                <td>
+                  none; a passkey cannot even be added to an existing wallet account (the only insert is in account
+                  creation,
+                  <a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/passkey/passkey.service.ts#L330-L351"
+                    >passkey.service.ts:330-351</a
+                  >)
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="today-sessions">3.3 Sessions and their lifecycle</h3>
+        <div class="wide">
+          <table>
+            <caption>
+              The two sessions side by side
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Aspect</th>
+                <th scope="col">DFX session</th>
+                <th scope="col">Wallet session</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Token</th>
+                <td>
+                  HS256 JWT with <code>account</code>, <code>user</code>, <code>address</code>, <code>role</code>,
+                  <code>signedAddress</code>…; USER token per address, ACCOUNT token after a mail login (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/shared/auth/jwt-payload.interface.ts#L6-L22"
+                    >jwt-payload.interface.ts:6-22</a
+                  >)
+                </td>
+                <td>
+                  HS256 JWT, issuer <code>wallet-api</code>, audience <code>wallet</code>, <code>sub</code> = wallet
+                  account, <code>jti</code> = session row (<a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/auth/session.service.ts#L7-L34"
+                    >session.service.ts:7-34</a
+                  >)
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Lifetime</th>
+                <td>
+                  2 days by default, no refresh, no idle limit (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/config/config.ts#L639"
+                    >config.ts:639</a
+                  >)
+                </td>
+                <td>12 hours; reload secret erased after 15 minutes idle (same file, lines 9-17)</td>
+              </tr>
+              <tr>
+                <th scope="row">Stored on the device</th>
+                <td>
+                  <code>localStorage['dfx.authenticationToken']</code> and <code>dfx.srv.activeWallet</code> (<a
+                    href="https://github.com/DFXswiss/packages/blob/816582e9970686bd99026390ec7796f7cc8a5c7c/packages/react/src/hooks/store.hook.ts#L11-L35"
+                    >store.hook.ts:11-35</a
+                  >; app
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/util/stored-session.ts#L7"
+                    >stored-session.ts:7</a
+                  >)
+                </td>
+                <td>
+                  tab memory; a reload entry in IndexedDB under the reload rules (<a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-session.ts#L6-L12"
+                    >passkey-session.ts:6-12</a
+                  >)
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Logout</th>
+                <td>
+                  client only: the token is dropped, no server call; revocation only by the settings denylists of
+                  addresses and accounts, refreshed about every 30 s (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/shared/auth/jwt.strategy.ts#L71-L74"
+                    >jwt.strategy.ts:71-74</a
+                  >)
+                </td>
+                <td>
+                  <code>POST /v1/wallet/logout</code> ends that session; revoking a passkey ends all sessions of the
+                  account (<a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/auth/session.controller.ts#L16-L27"
+                    >session.controller.ts:16-27</a
+                  >,
+                  <a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/passkey/passkey.service.ts#L823"
+                    >passkey.service.ts:823</a
+                  >)
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Lock</th>
+                <td>none</td>
+                <td>
+                  idle lock after 15 minutes, one open wallet per browser (Web Lock), lock on back/forward cache (<a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-guard.ts#L8-L11"
+                    >passkey-guard.ts:8-11</a
+                  >,
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-guard.ts#L63-L77"
+                    >:63-77</a
+                  >,
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-guard.ts#L155-L163"
+                    >:155-163</a
+                  >)
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>How the two sessions affect each other in the app today:</p>
+        <ul>
+          <li>
+            A DFX logout locks the open wallet (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/contexts/wallet.context.tsx#L279-L285"
+              >wallet.context.tsx:279-285</a
+            >).
+          </li>
+          <li>
+            A main-app sign-in logs out first and does not ask, so it replaces another account's session and locks an
+            open wallet as a side effect (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/connect-base.tsx#L228-L232"
+              >connect-base.tsx:228-232</a
+            >).
+          </li>
+          <li>
+            The wallet's DFX sign-in asks before it replaces another account's session and refuses without a yes (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-dfx-account.ts#L103-L133"
+              >passkey-dfx-account.ts:103-133</a
+            >).
+          </li>
+          <li>
+            The wallet's Sign out ends the DFX session only when the wallet opened it (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-dfx-account.ts#L166-L169"
+              >passkey-dfx-account.ts:166-169</a
+            >).
+          </li>
+          <li>
+            Right after its DFX sign-in the wallet asks for the read-only history grant and stores it with wallet-api; a
+            grant wallet-api did not store is revoked (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-dfx-account.ts#L135-L164"
+              >passkey-dfx-account.ts:135-164</a
+            >).
+          </li>
+        </ul>
+
+        <h3 id="today-routes">3.4 Routes and navigation</h3>
+        <p>
+          All routes are in one table (<a
+            href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/App.tsx#L155-L803"
+            >App.tsx:155-803</a
+          >). <code>/login</code>, <code>/login/mail</code> and <code>/login/wallet</code> (<a
+            href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/App.tsx#L185-L196"
+            >:185-196</a
+          >) and every <code>/wallet</code> path (<a
+            href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/App.tsx#L197-L256"
+            >:197-256</a
+          >) render <code>HomeScreen</code>; <code>/mail-login</code> redeems the mail link (<a
+            href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/App.tsx#L261-L264"
+            >:261-264</a
+          >). A bare <code>/</code> goes to <code>/account</code> or <code>/login</code> (<a
+            href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/root-route.tsx#L11-L29"
+            >root-route.tsx:11-29</a
+          >). <code>isWalletArea</code> hides the main app's header on every wallet path (<a
+            href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-wallet-routes.ts#L98-L101"
+            >passkey-wallet-routes.ts:98-101</a
+          >). The Passkey tile of <code>/login</code> is a link to <code>/wallet</code>, not a sign-in, except for the
+          one return path of <code>LOGIN_RETURN_PATHS</code> (<a
+            href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/util/login-return.ts#L8"
+            >login-return.ts:8</a
+          >). With an integrator's <code>redirect-uri</code> or in a frame the app offers no wallet entry at all (<a
+            href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/screens/home.screen.tsx#L353-L377"
+            >home.screen.tsx:353-377</a
+          >).
+        </p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="inventory" aria-labelledby="inventory-title">
+        <h2 id="inventory-title">4. Inventory of every login method</h2>
+        <p>
+          Each method was traced from the screen to the server. “Signs” says whether the method can sign a payment of
+          the DFX Wallet; a DFX sign-in by an external wallet signs only for that external wallet.
+        </p>
+        <div class="wide">
+          <table>
+            <caption>
+              Login methods at the pinned commits
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Method</th>
+                <th scope="col">State</th>
+                <th scope="col">Where (app → server)</th>
+                <th scope="col">Session it creates</th>
+                <th scope="col">Signs for the DFX Wallet</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>M1</td>
+                <th scope="row">Passkey with PRF</th>
+                <td><span class="tag released">released</span></td>
+                <td>
+                  <code>connect-passkey.tsx</code>, <code>wallet-client.ts</code> → wallet-api
+                  <code>register|authenticate/begin|finish</code>
+                  (<a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/passkey/passkey.controller.ts#L60-L135"
+                    >passkey.controller.ts:60-135</a
+                  >)
+                </td>
+                <td>wallet session; a DFX session only for buy, sell, invitation, return path</td>
+                <td>yes, seed from the PRF output (frozen v1)</td>
+              </tr>
+              <tr>
+                <td>M2</td>
+                <th scope="row">Passkey without PRF (password wallet)</th>
+                <td>
+                  <span class="tag released">released</span>; switch <code>passwordWallet</code> (app
+                  <code>src/config/features/&lt;env&gt;.json</code>, wallet-api
+                  <code>src/config/environments/&lt;env&gt;.ts</code>)
+                </td>
+                <td>
+                  <code>passkey-password.tsx</code> → wallet-api passkey routes and <code>GET /v1/wallet/seed</code> (<a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/encrypted-secret/wallet-seed.controller.ts#L57-L109"
+                    >wallet-seed.controller.ts:57-109</a
+                  >)
+                </td>
+                <td>wallet session; “keep unlocked” up to 7 days on the device</td>
+                <td>yes, after the password</td>
+              </tr>
+              <tr>
+                <td>M3</td>
+                <th scope="row">E-mail and password wallet account</th>
+                <td>
+                  <span class="tag merged">merged</span> (the app screens are released, the wallet-api routes are not on
+                  <code>main</code>); wallet-api switch
+                  <code>emailPasswordLogin</code> (<code>src/config/environments/&lt;env&gt;.ts</code>)
+                </td>
+                <td>
+                  <code>passkey-email.tsx</code> → <code>/v1/wallet/email/prelogin|register|login</code> (<a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/email-login/email-login.service.ts#L93-L173"
+                    >email-login.service.ts:93-173</a
+                  >)
+                </td>
+                <td>wallet session (password wallet)</td>
+                <td>yes; payments confirmed with the password</td>
+              </tr>
+              <tr>
+                <td>M4</td>
+                <th scope="row">DFX mail link and code</th>
+                <td><span class="tag released">released</span></td>
+                <td>
+                  <code>connect-mail.tsx</code> → <code>POST /v1/auth/mail</code>, <code>GET auth/mail/redirect</code> →
+                  <code>/mail-login?…</code> → <code>?session=</code> (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L581-L615"
+                    >auth.service.ts:581-615</a
+                  >)
+                </td>
+                <td>DFX ACCOUNT token (no address)</td>
+                <td>no</td>
+              </tr>
+              <tr>
+                <td>M5</td>
+                <th scope="row">Browser EVM wallets (MetaMask, Rabby, WalletConnect, in-app browsers)</th>
+                <td><span class="tag released">released</span></td>
+                <td>
+                  <code>connect-metamask.tsx</code>, <code>connect-wallet-connect.tsx</code> →
+                  <code>GET auth/signMessage</code>, <code>POST /v1/auth</code> (<a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/contexts/wallet.context.tsx#L446-L528"
+                    >wallet.context.tsx:446-528</a
+                  >)
+                </td>
+                <td>DFX USER token</td>
+                <td>no (signs for its own address)</td>
+              </tr>
+              <tr>
+                <td>M6</td>
+                <th scope="row">Solana and Tron wallets (Phantom, Trust, TronLink)</th>
+                <td><span class="tag released">released</span></td>
+                <td>same path as M5</td>
+                <td>DFX USER token</td>
+                <td>no</td>
+              </tr>
+              <tr>
+                <td>M7</td>
+                <th scope="row">Hardware wallet as a DFX sign-in (Ledger, Trezor, BitBox; BTC and ETH)</th>
+                <td><span class="tag released">released</span></td>
+                <td>
+                  <code>connect-ledger.tsx</code>, <code>connect-trezor.tsx</code>, <code>connect-bitbox.tsx</code> →
+                  same path as M5
+                </td>
+                <td>DFX USER token</td>
+                <td>no</td>
+              </tr>
+              <tr>
+                <td>M8</td>
+                <th scope="row">Hardware wallet inside the DFX Wallet</th>
+                <td>
+                  <span class="tag released">released</span>; switch <code>hardwareWallets</code> (app and wallet-api
+                  configuration files)
+                </td>
+                <td>
+                  <code>/wallet/hardware</code> → wallet-api xpub accounts (<a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/docs/hardware-wallets.md#L3-L21"
+                    >docs/hardware-wallets.md:3-21</a
+                  >)
+                </td>
+                <td>none (watch-only inside the wallet session)</td>
+                <td>
+                  no: today the page adds an xpub account and checks its receive address and signs nothing; sending with
+                  the device is planned (<a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/docs/hardware-wallets.md#L17-L21"
+                    >docs/hardware-wallets.md:17-21</a
+                  >); no login signature
+                </td>
+              </tr>
+              <tr>
+                <td>M9</td>
+                <th scope="row">
+                  Command-line signature (BTC, Spark, Ark, Firo, LN, XMR, Zano, ICP, ETH, ADA, AR, SOL, TRX)
+                </th>
+                <td><span class="tag released">released</span></td>
+                <td>
+                  <code>connect-cli.tsx</code> → <code>auth/signMessage</code> challenge, <code>POST /v1/auth</code>
+                </td>
+                <td>DFX USER token</td>
+                <td>no</td>
+              </tr>
+              <tr>
+                <td>M10</td>
+                <th scope="row">Lightning LNURL-auth (DFX Taro)</th>
+                <td><span class="tag released">released</span></td>
+                <td>
+                  <code>connect-taro.tsx</code> → <code>/v1/lnurla</code> (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth-lnurl.controller.ts#L18-L37"
+                    >auth-lnurl.controller.ts:18-37</a
+                  >)
+                </td>
+                <td>DFX USER token</td>
+                <td>no</td>
+              </tr>
+              <tr>
+                <td>M11</td>
+                <th scope="row">Stored-secret logins (custodial Lightning address, DeFiChain)</th>
+                <td>
+                  <span class="tag released">released</span>; backend switch
+                  <code>storedSecretLogin</code> (<code>src/config/environments/&lt;env&gt;.ts</code>)
+                </td>
+                <td>
+                  static message; the signature is compared with the one stored at sign-up (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L927-L962"
+                    >auth.service.ts:927-962</a
+                  >)
+                </td>
+                <td>DFX USER token</td>
+                <td>no</td>
+              </tr>
+              <tr>
+                <td>M12</td>
+                <th scope="row">Monero wallets (Cake, Monero Wallet)</th>
+                <td><span class="tag released">released</span>, single-page tiles disabled</td>
+                <td><code>connect-monero.tsx</code>; CLI path of M9 remains</td>
+                <td>DFX USER token via M9</td>
+                <td>no</td>
+              </tr>
+              <tr>
+                <td>M13</td>
+                <th scope="row">Recovery words and seed import</th>
+                <td>
+                  <span class="tag released">released</span>; app switch
+                  <code>walletSeedImport</code> (<code>src/config/features/&lt;env&gt;.json</code>)
+                </td>
+                <td>
+                  imported seeds encrypted on the device, stored by wallet-api (<a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/encrypted-secret/imported-seed.controller.ts#L55-L108"
+                    >imported-seed.controller.ts:55-108</a
+                  >)
+                </td>
+                <td>none of its own; inside the wallet session</td>
+                <td>yes, as a further wallet; it is not the account's DFX login address</td>
+              </tr>
+              <tr>
+                <td>M14</td>
+                <th scope="row">Launch links <code>?session=</code> and <code>?address=&amp;signature=</code></th>
+                <td><span class="tag released">released</span></td>
+                <td>
+                  read before React (<a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/util/url-login.ts#L118-L183"
+                    >url-login.ts:118-183</a
+                  >), keep-or-switch gate of SEC-083
+                </td>
+                <td>DFX token of the link</td>
+                <td>no</td>
+              </tr>
+              <tr>
+                <td>M15</td>
+                <th scope="row">Invitation links (<code>?invite=</code>)</th>
+                <td>
+                  <span class="tag released">released</span>; backend switch
+                  <code>pendingInvite</code> (<code>src/config/environments/&lt;env&gt;.ts</code>)
+                </td>
+                <td>
+                  <code>POST /v1/auth/invite</code>, key carried as <code>inviteKey</code> on the next sign-in (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/wallet-api.md#L111-L162"
+                    >wallet-api.md:111-162</a
+                  >)
+                </td>
+                <td>none by itself</td>
+                <td>no</td>
+              </tr>
+              <tr>
+                <td>M16</td>
+                <th scope="row">Widget, iframe and a WalletPartner's redirect (<code>redirect-uri</code>)</th>
+                <td><span class="tag released">released</span></td>
+                <td>
+                  the widget clears the stored DFX session at mount (<a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/hooks/widget-session.hook.ts#L11-L27"
+                    >widget-session.hook.ts:11-27</a
+                  >); no wallet entry with a redirect or in a frame
+                </td>
+                <td>DFX token of the chosen method</td>
+                <td>no</td>
+              </tr>
+              <tr>
+                <td>M17</td>
+                <th scope="row">AI agent key pair (Ethereum key in an encrypted Web3 V3 file)</th>
+                <td>
+                  <span class="tag proposed">proposed</span>: DFXswiss/app#2312, draft, behind its app switch
+                  <code>agentWalletLogin</code>; its text asks for a DEV rollout only
+                </td>
+                <td>
+                  the Ethereum CLI sign-in path of M9 with a key the browser creates and the agent keeps as a file (<a
+                    href="https://github.com/DFXswiss/app/blob/54ade720790bcc2a8424d214c36d23cffea964b3/src/components/home/agent-wallet.ts#L8-L13"
+                    >agent-wallet.ts:8-13</a
+                  >: an Ethereum key encrypted as a Web3 secret-storage file;
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/54ade720790bcc2a8424d214c36d23cffea964b3/src/components/home/agent-wallet.ts#L56-L72"
+                    >:56-72</a
+                  >: it signs only the login text or a well-formed single-use challenge)
+                </td>
+                <td>DFX USER token</td>
+                <td>no; it states that the passkey wallet stays a separate product</td>
+              </tr>
+              <tr>
+                <td>M18</td>
+                <th scope="row">Custody account (server-held EVM key)</th>
+                <td>
+                  <span class="tag released">released</span>; backend switch
+                  <code>custodyWalletLogin</code> (<code>src/config/environments/&lt;env&gt;.ts</code>)
+                </td>
+                <td>
+                  <code>POST /v1/custody</code>
+                  (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/core/custody/controllers/custody.controller.ts#L70-L80"
+                    >custody.controller.ts:70-80</a
+                  >)
+                </td>
+                <td>DFX CUSTODY token (refused while <code>custodyWalletLogin</code> is off)</td>
+                <td>no (custodial)</td>
+              </tr>
+              <tr>
+                <td>M19</td>
+                <th scope="row">Client company challenge, CT API key, <code>x-kyc-code</code></th>
+                <td><span class="tag released">released</span></td>
+                <td>
+                  company challenge (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L617-L638"
+                    >auth.service.ts:617-638</a
+                  >), read-only API key, KYC code header
+                </td>
+                <td>company token, read access, KYC routes</td>
+                <td>no</td>
+              </tr>
+              <tr>
+                <td>M20</td>
+                <th scope="row">Backend passkey login (<code>PasskeyAuth</code>, <code>auth/passkey/*</code>)</th>
+                <td><span class="tag deprecated">deprecated</span>, not on the API's <code>develop</code></td>
+                <td>
+                  still exported by <code>@dfx.swiss/wallet</code> (<a
+                    href="https://github.com/DFXswiss/packages/blob/816582e9970686bd99026390ec7796f7cc8a5c7c/packages/wallet/src/session/passkey-auth.ts#L141-L158"
+                    >passkey-auth.ts:141-158</a
+                  >)
+                </td>
+                <td>would be a DFX token from an assertion</td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <td>M21</td>
+                <th scope="row">Staff YubiKey proof</th>
+                <td>
+                  <span class="tag released">released</span>; backend switch
+                  <code>hardwareKeyLogin</code> (<code>src/config/environments/&lt;env&gt;.ts</code>)
+                </td>
+                <td>
+                  <code>auth/hardwareKey/*</code> after the first factor (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/hardware-key-login.md#L201-L239"
+                    >hardware-key-login.md:201-239</a
+                  >)
+                </td>
+                <td>staff role token (12 h)</td>
+                <td>no; out of scope and unchanged</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Additional paths found: the address switch <code>POST /v1/user/change</code>, which mints a USER token for any
+          address of the account without a signature of that address (<a
+            href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L640-L658"
+            >auth.service.ts:640-658</a
+          >), the address-less session that gets an address on <code>/connect</code>, the account-merge confirmation
+          that returns a new token (<a
+            href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.controller.ts#L216-L230"
+            >auth.controller.ts:216-230</a
+          >), and the read-only history grant (<code>dfxh_</code> token) used by wallet-api's sync service.
+        </p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="gaps" aria-labelledby="gaps-title">
+        <h2 id="gaps-title">5. Gaps found</h2>
+        <ol>
+          <li id="gap-1">
+            <strong>No shared identity record.</strong> wallet-api stores no DFX id and the DFX API stores no wallet id;
+            one DFX account may serve several wallets unnoticed (<a
+              href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/README.md#L3158-L3173"
+              >wallet-api README.md:3158-3173</a
+            >).
+          </li>
+          <li id="gap-2">
+            <strong>The bridge signs a replayable text.</strong> The DFX login of the wallet signs the static message;
+            <code>LoginAutoSigner</code> refuses any other text, so it cannot sign a single-use challenge (<a
+              href="https://github.com/DFXswiss/packages/blob/816582e9970686bd99026390ec7796f7cc8a5c7c/packages/wallet/src/signing/auto-signer.ts#L35-L52"
+              >auto-signer.ts:35-52</a
+            >; the declared exception in
+            <a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2039-L2046"
+              >CONTRIBUTING.md:2039-2046</a
+            >). The React session path passes no challenge either (<a
+              href="https://github.com/DFXswiss/packages/blob/816582e9970686bd99026390ec7796f7cc8a5c7c/packages/react/src/hooks/api-session.hook.ts#L43-L96"
+              >api-session.hook.ts:43-96</a
+            >).
+          </li>
+          <li id="gap-3">
+            <strong>No server-side DFX logout and no per-session revocation.</strong> A dropped token stays valid for up
+            to two days.
+          </li>
+          <li id="gap-4">
+            <strong>Linking needs no fresh proof.</strong> Any account token, also a two-day mail ACCOUNT token,
+            attaches a new address through <code>POST /v1/auth</code>, and <code>/v1/user/change</code> then mints USER
+            tokens for every linked address without that address's signature (the wallet's DFX login address included).
+          </li>
+          <li id="gap-5">
+            <strong>Two meanings of e-mail.</strong> The DFX mail login is verified; the wallet's e-mail account is not
+            and is explicitly unlinked. The same address can name two unrelated identities.
+          </li>
+          <li id="gap-6">
+            <strong>Uneven session replacement.</strong> The main app replaces another account's session without a
+            question; the wallet asks.
+          </li>
+          <li id="gap-7">
+            <strong>Uneven logout.</strong> A DFX logout locks the wallet; the wallet's Sign out leaves a DFX session
+            the wallet did not open.
+          </li>
+          <li id="gap-8">
+            <strong>A wallet account cannot add a passkey</strong> for a new device; a PRF wallet whose passkey does not
+            sync lives only through its exported words.
+          </li>
+          <li id="gap-9">
+            <strong>Restoring from words gives a different DFX login address.</strong> An import becomes a further
+            wallet of a new wallet account, whose own seed and DFX login address differ, so the DFX account of the old
+            wallet is not reached by the restored one without a new link.
+          </li>
+          <li id="gap-10">
+            <strong>Per-payment approval is not released and depends on a switch.</strong> wallet-api's
+            <code>transactionPasskeyConfirmation</code> (its line in each
+            <a
+              href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/config/environments/prd.ts#L25-L41"
+              >wallet-api <code>src/config/environments/&lt;env&gt;.ts</code></a
+            >) is merged on <code>develop</code> only; in every environment where it is not in force, a payment needs
+            only the open keys within a 12-hour session.
+          </li>
+          <li id="gap-11">
+            <strong>Session lifetimes do not match</strong>: 2 days without idle limit (DFX) against 12 hours with a
+            15-minute idle lock (wallet), and whether a new tab asks for the passkey depends on the app switch
+            <code>walletPasskeyOnOpen</code> (<code>src/config/features/&lt;env&gt;.json</code>), which differs between
+            environments.
+          </li>
+          <li id="gap-12">
+            <strong>Challenges, mail keys and codes of the DFX API live in per-process memory</strong>
+            (<a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L107-L111"
+              >auth.service.ts:107-111</a
+            >), which a single-use challenge across several API processes must account for.
+          </li>
+          <li id="gap-13">
+            <strong>Open defects on the seams</strong>: DFXswiss/app#2154 (passkey asked again after a reload), #2149
+            (balances “not linked yet” until a reload), #2271 (reload entry after Sign out), #1647 (widget session
+            binding), #1348 (redirect URI check).
+          </li>
+          <li id="gap-14">
+            <strong>The SDK's <code>authenticate</code> links or switches silently</strong> (pre-existing bug, found by
+            Review 1 of this pull request). It sends the stored DFX token by default and retries without it on a 409 (<a
+              href="https://github.com/DFXswiss/packages/blob/816582e9970686bd99026390ec7796f7cc8a5c7c/packages/react/src/hooks/auth.hook.ts#L170-L176"
+              >auth.hook.ts:170-176</a
+            >). A caller that does not log out first therefore links an unknown address into the stored account (a mail
+            ACCOUNT token is enough), and for an address of another account it switches to that account without asking.
+            The app's main sign-in logs out first and so avoids it today (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/connect-base.tsx#L228-L232"
+              >connect-base.tsx:228-232</a
+            >).
+          </li>
+          <li id="gap-15">
+            <strong>A stale comment contradicts the owner's decision on payment approval</strong> (pre-existing, found
+            by Review 1): it reads “E-08: no extra passkey per payment, the lock is the protection” (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-guard.ts#L8-L9"
+              >passkey-guard.ts:8-9</a
+            >), while the owner decided on 2026-12-15 that every transaction is confirmed with the passkey (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2130-L2138"
+              >CONTRIBUTING.md:2130-2138</a
+            >).
+          </li>
+        </ol>
+        <p>
+          Gaps 14 and 15 are reported here and in the pull request text. This pull request changes no code, so it fixes
+          neither; each needs a fix in its own repository's pull request.
+        </p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="journey" aria-labelledby="journey-title">
+        <h2 id="journey-title">6. Recommended user journey</h2>
+        <p>
+          One journey, two doors. <code>/login</code> keeps its tiles; the Passkey tile runs the ceremony in place (as
+          DFXswiss/app#2185 proposes) instead of linking away. <code>/wallet</code> shows the same ceremony first.
+        </p>
+
+        <h3 id="journey-first">6.1 First use</h3>
+        <ol>
+          <li>
+            <strong>At <code>/wallet</code> or the Passkey tile, no wallet yet.</strong> “Create your DFX Wallet”: the
+            passkey is created on the fixed RP ID; with PRF the seed is derived, without PRF the user sets a wallet
+            password; where wallet-api offers it, “Use e-mail and password” creates an e-mail wallet account. One screen
+            then asks once for consent to use DFX services with this wallet (terms, data use). With consent, the same
+            ceremony signs the DFX challenge with the DFX login address and the DFX API creates the account (sign-up of
+            the address). Without consent the wallet works alone and the question returns at the first buy, sell or
+            account screen (owner decision <a href="#d3">D3</a>).
+          </li>
+          <li>
+            <strong>At <code>/login</code> with another method, no account yet.</strong> Mail, crypto wallet, hardware
+            wallet, command line, Lightning and the agent key pair create the DFX account as today. The account page
+            then offers “Create your DFX Wallet”, which runs the wallet creation and links the new DFX login address
+            into the signed-in account (<a href="#sessions-link">9.4</a>).
+          </li>
+          <li>
+            <strong>Through an invitation.</strong> The pending-invite key is carried by the first DFX sign-in of either
+            door, the wallet ceremony included, as today.
+          </li>
+        </ol>
+
+        <h3 id="journey-later">6.2 Later access on the same device</h3>
+        <ul>
+          <li>
+            <strong>Either door, wallet method.</strong> One passkey prompt (or the password, or e-mail and password):
+            the joint session opens and the user lands where the door leads (<code>/account</code> or the wallet desk).
+          </li>
+          <li>
+            <strong>Other method.</strong> The DFX account opens. <code>/wallet</code> then shows “Unlock your wallet”
+            for the account's wallet with its own factor. This is not a second login of the identity: the identity is
+            known and kept; only the keys open. After the unlock the app compares the wallet's DFX login address with
+            the session's account (<a href="#sessions-guard">9.3</a>).
+          </li>
+          <li>
+            <strong>Reload of the same tab</strong> keeps both sessions within the reload rules; a new tab or a new
+            opening asks for the wallet factor while <code>walletPasskeyOnOpen</code> is on.
+          </li>
+        </ul>
+
+        <h3 id="journey-device">6.3 Another device</h3>
+        <ul>
+          <li>
+            A synced passkey (or a passkey from a phone through the browser's cross-device prompt) opens both as above.
+          </li>
+          <li>
+            A password wallet and an e-mail wallet account open anywhere with their factor; wallet-api holds the
+            ciphertext.
+          </li>
+          <li>
+            A PRF passkey that is not on the device and cannot be reached: the DFX account still opens with any other
+            linked method, and the wallet shows its recovery options (exported words); restoring the words as the
+            account's primary wallet is a gap (<a href="#gap-9">gap 9</a>, decision <a href="#d11">D11</a>).
+          </li>
+        </ul>
+
+        <h3 id="journey-switch">6.4 Switching between account and wallet</h3>
+        <ul>
+          <li>
+            <strong>Account → wallet:</strong> the menu entry and the home tile “Wallet” open <code>/wallet</code>; with
+            a joint session open in this tab the desk shows at once, otherwise the unlock.
+          </li>
+          <li>
+            <strong>Wallet → account:</strong> a new entry “DFX account” in the wallet's settings and desk opens
+            <code>/account</code> with the joint session's DFX session; no prompt. This exit needs the owner's decision
+            (<a href="#d1">D1</a>). The wallet's own buy and sell pages keep working as today.
+          </li>
+          <li>
+            <strong>WalletPartner and embedded flows</strong> (redirect, widget, frame) keep offering no wallet entry;
+            the wallet never returns to an integrator.
+          </li>
+        </ul>
+
+        <figure aria-labelledby="fig-journey-caption">
+          <pre role="img" aria-labelledby="fig-journey-caption">
+           /login                                   /wallet
+             |                                         |
+   +---------+-----------+                  +----------+---------+
+   | tile: Passkey       |                  | Unlock / Create    |
+   | (wallet ceremony)   |------ same ------| (wallet ceremony)  |
+   +---------+-----------+                  +----------+---------+
+             |  other tiles: mail, wallets, CLI, LN, agent         |
+             v                                         v
+     DFX session only                         wallet session + DFX session
+     (account pages)                          (joint session)
+             |                                         ^
+             |  open /wallet -&gt; "Unlock your wallet"   |
+             +---- wallet factor, then account check --+
+          </pre>
+          <figcaption id="fig-journey-caption">
+            Figure 1. Both doors run the same wallet ceremony and end in the joint session; other methods open the DFX
+            account and reach the wallet through the unlock with the wallet's own factor.
+          </figcaption>
+        </figure>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="architecture" aria-labelledby="architecture-title">
+        <h2 id="architecture-title">7. Recommended architecture and trust boundaries</h2>
+        <figure aria-labelledby="fig-arch-caption">
+          <pre role="img" aria-labelledby="fig-arch-caption">
+ +--------------------------- device (trust: the user) ----------------------------+
+ |  authenticator (passkey, PRF)      tab memory: seed, keys, wallet token         |
+ |        |                             |   DFX token (localStorage, as today)     |
+ |        v                             v                                          |
+ |  @dfx.swiss/wallet: derive seed -&gt; LoginAutoSigner (strict challenge format)    |
+ +-------------|--------------------------------------------|----------------------+
+               | (1) WebAuthn assertion                     | (2) signature of the
+               v                                            v     DFX challenge
+ +---------- wallet-api ----------+            +------------ DFX API -------------+
+ | wallet_account, passkeys,      |            | user_data (person, KYC, 2FA)     |
+ | wallet_session (12 h, idle)    |            | user = DFX login address         |
+ | no DFX identity, no DFX JWT    |   (3) dfxh | DFX JWT (USER of login address)  |
+ | dfx_link: sealed history grant |&lt;-----------| historyGrant (read-only)         |
+ +--------------------------------+            +----------------------------------+
+        both behind front-api (pass-through of Authorization; no sign-in logic)
+          </pre>
+          <figcaption id="fig-arch-caption">
+            Figure 2. The device is the only place where the two sessions meet. wallet-api and the DFX API never
+            exchange tokens; the only cross-service credential stays the read-only history grant.
+          </figcaption>
+        </figure>
+        <h3 id="arch-boundaries">7.1 Trust boundaries</h3>
+        <ol>
+          <li>
+            <strong>Authenticator ↔ page.</strong> The RP ID is fixed per environment and never a parent domain; the PRF
+            output never leaves the tab.
+          </li>
+          <li>
+            <strong>Page ↔ wallet-api.</strong> Only the wallet session token; wallet-api never receives a DFX JWT, the
+            seed or the password.
+          </li>
+          <li>
+            <strong>Page ↔ DFX API.</strong> Only the DFX token and the signature of the DFX login address over a
+            single-use challenge; the DFX API never receives a wallet token, a passkey assertion or key material.
+          </li>
+          <li>
+            <strong>wallet-api ↔ DFX API.</strong> Only the read-only history grant through wallet-api's sync service.
+            Unchanged.
+          </li>
+          <li>
+            <strong>App origin ↔ third parties.</strong> No third-party code under <code>app.dfx.swiss</code>; a
+            WalletPartner's site embeds only the widget, which offers no wallet.
+          </li>
+        </ol>
+        <h3 id="arch-why">7.2 Why the device is the bridge</h3>
+        <p>
+          The two binding rules (two products, the wallet client rule) forbid a server-side token exchange. The device
+          already holds both proofs at the moment of unlock: the passkey proves the wallet account to wallet-api, and
+          the seed proves the DFX login address to the DFX API. Running both in one user action gives one sign-in
+          without widening either service and without a new credential store. The PRF passkey becomes, in effect, the
+          customer “PRF passkey” factor of tier 3 of the login factor policy, without any passkey code in the DFX API.
+        </p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="matrix" aria-labelledby="matrix-title">
+        <h2 id="matrix-title">8. Per-method matrix</h2>
+        <p>
+          The recommended behaviour per method. “Wallet” means the DFX Wallet; “factor” means the wallet's own unlock
+          factor. No row gives signing authority from a DFX sign-in alone.
+        </p>
+        <div class="wide">
+          <table>
+            <caption>
+              First use, sign-in, access to both products, recovery and signing per method
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Method</th>
+                <th scope="col">First use</th>
+                <th scope="col">Sign-in</th>
+                <th scope="col">DFX account</th>
+                <th scope="col">DFX Wallet</th>
+                <th scope="col">Recovery</th>
+                <th scope="col">Signing</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">M1 Passkey with PRF</th>
+                <td>create wallet; consent opens the DFX account of the login address</td>
+                <td>one prompt → joint session</td>
+                <td>yes, same ceremony</td>
+                <td>yes</td>
+                <td>synced passkey; exported words; DFX account by any other linked method</td>
+                <td>wallet payments: open keys plus per-payment approval; DFX login: challenge</td>
+              </tr>
+              <tr>
+                <th scope="row">M2 Passkey without PRF</th>
+                <td>create wallet with a password; consent as M1</td>
+                <td>passkey + password (or kept device unlock) → joint session</td>
+                <td>yes</td>
+                <td>yes</td>
+                <td>password on any device; exported words; no password reset</td>
+                <td>as M1; approval by passkey (owner decision of 2026-12-15)</td>
+              </tr>
+              <tr>
+                <th scope="row">M3 E-mail and password wallet</th>
+                <td>create e-mail wallet account; consent as M1</td>
+                <td>e-mail + password → joint session</td>
+                <td>yes; its e-mail is never used to find a DFX account</td>
+                <td>yes</td>
+                <td>password on any device; exported words; no reset</td>
+                <td>as M1; approval by the password</td>
+              </tr>
+              <tr>
+                <th scope="row">M4 DFX mail link or code</th>
+                <td>creates the account (as today); offer “Create your DFX Wallet”</td>
+                <td>ACCOUNT token</td>
+                <td>yes</td>
+                <td>unlock with the factor; account check</td>
+                <td>account: mail; wallet: its own factor</td>
+                <td>none for the wallet</td>
+              </tr>
+              <tr>
+                <th scope="row">M5–M7, M9, M10, M12 external signers</th>
+                <td>creates the account (as today); offer the wallet</td>
+                <td>USER token via challenge</td>
+                <td>yes</td>
+                <td>unlock with the factor; account check</td>
+                <td>account: the external key or mail; wallet: its own factor</td>
+                <td>only for the external wallet</td>
+              </tr>
+              <tr>
+                <th scope="row">M8 Hardware inside the wallet</th>
+                <td>added inside an open wallet</td>
+                <td>not a sign-in</td>
+                <td>via the joint session</td>
+                <td>yes (watch-only accounts)</td>
+                <td>the device's own backup</td>
+                <td>none today; on the device per payment once the planned device send lands (proposed)</td>
+              </tr>
+              <tr>
+                <th scope="row">M11 Stored-secret logins</th>
+                <td>as today</td>
+                <td>USER token (static message)</td>
+                <td>yes</td>
+                <td>unlock with the factor; account check</td>
+                <td>as today</td>
+                <td>none for the wallet</td>
+              </tr>
+              <tr>
+                <th scope="row">M13 Recovery words</th>
+                <td>—</td>
+                <td>not a sign-in</td>
+                <td>through the wallet it restores (after <a href="#d11">D11</a>)</td>
+                <td>restores keys</td>
+                <td>is the recovery</td>
+                <td>yes, after import</td>
+              </tr>
+              <tr>
+                <th scope="row">M14 Launch links</th>
+                <td>—</td>
+                <td>DFX token of the link; SEC-083 gate</td>
+                <td>yes</td>
+                <td>unlock with the factor; a link never opens the wallet</td>
+                <td>—</td>
+                <td>none</td>
+              </tr>
+              <tr>
+                <th scope="row">M15 Invitations</th>
+                <td>carried by the first DFX sign-in of either door</td>
+                <td>—</td>
+                <td>yes</td>
+                <td>yes</td>
+                <td>—</td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <th scope="row">M16 Widget, iframe, redirect</th>
+                <td>as today</td>
+                <td>as the chosen method</td>
+                <td>yes</td>
+                <td>not offered</td>
+                <td>—</td>
+                <td>external wallet only</td>
+              </tr>
+              <tr>
+                <th scope="row">M17 Agent key pair (proposed)</th>
+                <td>creates the account where its switch allows (its text asks for DEV only)</td>
+                <td>USER token; must use the single-use challenge before it leaves DEV</td>
+                <td>yes</td>
+                <td>not offered (an agent has no DFX Wallet; <a href="#d9">D9</a>)</td>
+                <td>the key file and its password</td>
+                <td>only for its own key</td>
+              </tr>
+              <tr>
+                <th scope="row">M18 Custody, M19 client companies and keys</th>
+                <td>as today</td>
+                <td>as today</td>
+                <td>as today</td>
+                <td>not offered</td>
+                <td>as today</td>
+                <td>as today</td>
+              </tr>
+              <tr>
+                <th scope="row">M20 Backend passkey login</th>
+                <td colspan="6">removed with <code>PasskeyAuth</code>; no path depends on it</td>
+              </tr>
+              <tr>
+                <th scope="row">M21 Staff YubiKey</th>
+                <td colspan="6">
+                  unchanged: the ceremony is a first factor like any address signature; a tier 1 role gets the pending
+                  account token while <code>hardwareKeyLogin</code> is in force and only the YubiKey proof elevates it;
+                  a tier 2 role would get its role token from the signature as today, which the recommended restriction
+                  of ceremony tokens to customer roles removes (<a href="#d13">D13</a>)
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Answers to the open scenario decisions of <code>docs/passkey-wallet-scenarios.md</code>:</p>
+        <ul>
+          <li>
+            <strong>PW-LG-008</strong> (no passkey on the device): offer creation, the cross-device prompt, or the other
+            methods for the account.
+          </li>
+          <li><strong>PW-LG-009</strong> (passkey without PRF): password wallet, equal to PRF (unchanged rule).</li>
+          <li>
+            <strong>PW-LG-010</strong> (mail session of another account): the wrong-account guard stops and offers keep
+            or switch (<a href="#sessions-guard">9.3</a>).
+          </li>
+          <li><strong>PW-LG-011</strong> (DFX session of this wallet): it is the joint session; nothing is asked.</li>
+          <li>
+            <strong>PW-LG-013</strong> (deep link through the login): the target is kept for this tab only, as
+            <code>LOGIN_RETURN_PATHS</code> does today.
+          </li>
+          <li><strong>PW-LG-014</strong> (invitation): carried by the ceremony's DFX sign-in.</li>
+        </ul>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="sessions" aria-labelledby="sessions-title">
+        <h2 id="sessions-title">9. API and session binding, logout and device changes</h2>
+
+        <h3 id="sessions-ceremony">9.1 The joint ceremony, step by step</h3>
+        <ol>
+          <li>The app asks wallet-api for the authentication options (discoverable) and runs the passkey prompt.</li>
+          <li>
+            wallet-api verifies the assertion and issues the wallet session; the PRF output derives the seed in the tab.
+          </li>
+          <li>
+            The app asks the DFX API for a single-use challenge for the DFX login address (<code
+              >GET auth/signMessage</code
+            >
+            with the challenge of DFXswiss/backend#6214).
+          </li>
+          <li>
+            <code>LoginAutoSigner</code> checks the challenge text against the strict format (environment prefix, the
+            login text, the address, the purpose, expiry, nonce) and signs it; any other text is refused. The purpose is
+            one of two values: <code>sign-in</code>, or <code>link to account &lt;id&gt;</code> for the explicit link of
+            <a href="#sessions-link">9.4</a>, where the app shows that account id before the wallet signs. The DFX API
+            accepts a challenge only for the route of its purpose: a sign-in challenge never links, and a link challenge
+            never signs in or links to another account.
+          </li>
+          <li>
+            The app signs in <strong>without any bearer token</strong> through the sign-in-only route
+            <code>POST /v1/auth/signIn</code>, which takes no token and answers 404 for an address without an account
+            (<a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.controller.ts#L84-L90"
+              >auth.controller.ts:84-90</a
+            >,
+            <a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L314-L331"
+              >auth.service.ts:314-331</a
+            >). It returns the USER token of the account that owns the address. A 404 creates nothing: the sign-up
+            (<code>POST /v1/auth/signUp</code>) runs only after the consent of <a href="#journey-first">6.1</a>. The
+            ceremony never calls <code>POST /v1/auth</code> with a stored token, because that route links an unknown
+            address into the token's account (<a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L169-L190"
+              >auth.service.ts:169-190</a
+            >), and the SDK's <code>authenticate</code> sends the stored token and retries without it on a 409 (<a
+              href="https://github.com/DFXswiss/packages/blob/816582e9970686bd99026390ec7796f7cc8a5c7c/packages/react/src/hooks/auth.hook.ts#L170-L176"
+              >auth.hook.ts:170-176</a
+            >), which would link or switch silently.
+          </li>
+          <li>
+            The app stores the joint binding in tab memory: wallet account id, DFX login address, DFX account id from
+            the token. If the history link is missing, the existing grant step runs once.
+          </li>
+        </ol>
+        <p>
+          Interrupted after step 2: the wallet is open and the DFX part retries at the next DFX need or the next unlock;
+          the wallet never waits for the DFX API to show itself. Interrupted after step 5: the history grant step is
+          idempotent per wallet account (<code>DfxLinkActive</code> on a second save, revocation of an unstored grant).
+        </p>
+
+        <h3 id="sessions-binding">9.2 Binding rules</h3>
+        <ul>
+          <li>
+            The joint binding lives in tab memory only and is never written to the device (the device-storage rule
+            holds).
+          </li>
+          <li>
+            A DFX token minted by the ceremony carries <code>signedAddress</code> = the DFX login address; the app
+            treats the pair as joint only while <code>activeWallet</code> is the passkey wallet and the token's address
+            equals the derived login address (as <code>isOwnSession</code> does today).
+          </li>
+          <li>
+            The DFX token of the ceremony should not outlive the wallet session: recommended lifetime 12 hours, ended
+            with the wallet's lock (decision <a href="#d4">D4</a>, backend change).
+          </li>
+          <li>No new token type, no token exchange, no shared secret between the services.</li>
+        </ul>
+
+        <h3 id="sessions-guard">9.3 Wrong-account guard</h3>
+        <p>
+          Whenever a wallet unlocks while a DFX session of another origin is open, the app compares the account of the
+          derived DFX login address with the session's account. The DFX API answers which account an address belongs to
+          only after a signature, so the comparison is a probe: sign the challenge, send it to the tokenless
+          <code>POST /v1/auth/signIn</code> of <a href="#sessions-ceremony">9.1</a> (never with the stored token of
+          account A, never through the SDK's retrying <code>authenticate</code>), read the account of the returned token
+          in memory, and keep A's session stored until the user decides. A 404 (the address has no account yet) creates
+          nothing and leads to the consent of <a href="#journey-first">6.1</a>, never to a sign-up into A. Different
+          accounts: nothing is merged and nothing is linked; the sheet offers “Stay in account A” (the wallet stays open
+          without a DFX session) or “Switch to the wallet's account B” (the earlier session ends). This replaces the
+          uneven behaviour of <a href="#gap-6">gap 6</a> for every sign-in, also those of the main app.
+        </p>
+
+        <h3 id="sessions-link">9.4 Explicit linking of a wallet to an account</h3>
+        <ol>
+          <li>The user is signed in to account A and asks “Use my DFX Wallet with this account”.</li>
+          <li>
+            The account proves itself freshly: a mail code or 2FA within the last minutes (step-up,
+            <a href="#d6">D6</a>).
+          </li>
+          <li>
+            The wallet unlocks with its factor and signs a challenge whose purpose is
+            <code>link to account A</code> (the strict format of <a href="#sessions-ceremony">9.1</a>, step 4).
+          </li>
+          <li>
+            <code>POST /v1/auth</code> with A's token, explicitly and without the SDK's automatic tokenless retry, links
+            the address; if it belongs to account B, the API answers 409 <code>ADDRESS_LINKED_TO_OTHER_ACCOUNT</code>,
+            the app receives that 409 unchanged and offers the existing, mail-confirmed account merge instead. Never
+            automatic; the retry of <code>auth.hook.ts:170-176</code> must not run here (packages dependency,
+            <a href="#dependencies">section 15</a>).
+          </li>
+          <li>Repeating the link is idempotent: the same address in the same account is a sign-in.</li>
+        </ol>
+
+        <h3 id="sessions-logout">9.5 Logout, lock, timeout and revocation</h3>
+        <div class="wide">
+          <table>
+            <caption>
+              What each event ends
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Event</th>
+                <th scope="col">Wallet keys</th>
+                <th scope="col">Wallet session</th>
+                <th scope="col">DFX session opened by the ceremony</th>
+                <th scope="col">DFX session opened by another method</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Sign out (either product)</th>
+                <td>wiped</td>
+                <td>ended (<code>POST wallet/logout</code>)</td>
+                <td>ended on the server (new DFX logout)</td>
+                <td>ended on the server</td>
+              </tr>
+              <tr>
+                <th scope="row">Idle lock (15 min), tab lock, back/forward cache</th>
+                <td>wiped</td>
+                <td>ended</td>
+                <td>ended (<a href="#d4">D4</a>)</td>
+                <td>kept</td>
+              </tr>
+              <tr>
+                <th scope="row">DFX session expires or is refused (401)</th>
+                <td>wiped (as today)</td>
+                <td>ended</td>
+                <td>—</td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <th scope="row">Passkey revoked (Block passkey)</th>
+                <td>wiped</td>
+                <td>all sessions of the account ended</td>
+                <td>ended; DFX tokens of that login address refused (new revocation by address)</td>
+                <td>kept</td>
+              </tr>
+              <tr>
+                <th scope="row">Account blocked or address denylisted at DFX</th>
+                <td>wiped: it reaches the app as the 401 of the row above</td>
+                <td>ended, as for every refused DFX session</td>
+                <td>refused</td>
+                <td>refused</td>
+              </tr>
+              <tr>
+                <th scope="row">Reload of the same tab</th>
+                <td colspan="4">kept within the reload rules; the DFX token is read again from storage</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Today the DFX API has no logout route (<a href="#gap-3">gap 3</a>); the recommended backend change is a
+          session id (<code>jti</code>) per token with a server-side end and a revocation by address, within the API's
+          own response-time limits.
+        </p>
+
+        <h3 id="sessions-device">9.6 Device changes</h3>
+        <ul>
+          <li>New device with a synced passkey: as on the first device.</li>
+          <li>
+            New device without the passkey: the DFX account opens with any linked method; the wallet asks for its factor
+            or recovery.
+          </li>
+          <li>
+            Adding a passkey for a new device to an existing wallet account needs a wallet-api route that does not exist
+            (<a href="#gap-8">gap 8</a>, <a href="#d10">D10</a>); until then a non-synced PRF passkey stays tied to its
+            authenticator.
+          </li>
+          <li>Removing a device: Block passkey (wallet) and the new DFX logout of that device's tokens.</li>
+        </ul>
+
+        <h3 id="sessions-mobile">9.7 Mobile and desktop</h3>
+        <ul>
+          <li>
+            <strong>Authenticator.</strong> wallet-api registers only a platform authenticator with a discoverable
+            credential and user verification, and refuses a cross-device registration (<a
+              href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/passkey/passkey.service.ts#L283-L287"
+              >passkey.service.ts:283-287</a
+            >,
+            <a
+              href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/src/passkey/passkey.service.ts#L315-L317"
+              >:315-317</a
+            >). A wallet is therefore created on the phone or computer that holds the passkey. On a phone the passkey
+            usually syncs with the platform's password manager; on a desktop it may be bound to that computer. The
+            sign-in from a desktop with a phone's passkey (the browser's cross-device prompt) is a sign-in, not a
+            registration; that wallet-api accepts such an assertion and that the PRF output arrives through it is not
+            proven by the code read here and is tested first (USI-A20).
+          </li>
+          <li>
+            <strong>Browsers without passkeys.</strong> In-app browsers, old operating systems and hosts that are not
+            the passkey host show the wallet's platform notice with “Back to DFX” (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2069-L2076"
+              >CONTRIBUTING.md:2069-2076</a
+            >). The DFX account still opens there with every other method; the wallet stays unreachable in that browser,
+            and the unlock offers to open the page in the system browser.
+          </li>
+          <li>
+            <strong>Installed app.</strong> The wallet installs as an app with start URL <code>/wallet</code> (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2225-L2236"
+              >CONTRIBUTING.md:2225-2236</a
+            >). A home-screen app may keep its storage apart from the browser, so a DFX session of the browser is not
+            seen there; the ceremony opens both sessions inside the installed app with one prompt, which is the point of
+            the joint ceremony.
+          </li>
+          <li>
+            <strong>Hardware wallets.</strong> No hardware wallet works from a browser on iPhone or iPad (<a
+              href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/docs/hardware-wallets.md#L81-L85"
+              >docs/hardware-wallets.md:81-85</a
+            >); on iOS M7 and M8 are not offered, on desktop and Android they work as today.
+          </li>
+          <li>
+            <strong>Layout.</strong> The login card, the unlock, the consent screen and the keep-or-switch sheet fit a
+            phone width of 390 pixels and keep a way back on every view (navigation rule of the sign-in).
+          </li>
+        </ul>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="privilege" aria-labelledby="privilege-title">
+        <h2 id="privilege-title">10. Least privilege, step-up and key management</h2>
+        <h3 id="privilege-least">10.1 Least privilege</h3>
+        <ul>
+          <li>
+            Today the token of an address sign-in carries the role of that address's <code>user</code> row (<a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/user/user.entity.ts#L70-L71"
+              >user.entity.ts:70-71</a
+            >). A tier 1 role (Admin, Compliance, Support, …) gets only the pending account token while
+            <code>hardwareKeyLogin</code> is in force, and only the YubiKey proof elevates it; a tier 2 role (Debug,
+            VipPartner, the client company roles) gets its role token from the signature alone (<a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/login-factor-policy.md#L41-L55"
+              >login-factor-policy.md:41-55</a
+            >,
+            <a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/hardware-key-login.md#L161-L171"
+              >hardware-key-login.md:161-171</a
+            >; the latter's table has no row for VipPartner, a gap of that document). The wallet ceremony is such a
+            sign-in and would inherit both.
+          </li>
+          <li>
+            Recommended: a token minted from a DFX Wallet's login address carries a customer role only
+            (<code>USER</code>,
+            <code>VIP</code>, <code>BETA</code>); a login address whose <code>user</code> holds any other role gets the
+            customer-role token or none, never its staff or tier 2 role (backend change, <a href="#d13">D13</a>, test
+            USI-S18). Tier 1 stays exactly as it is: the YubiKey proof remains the only way to a tier 1 role, and the
+            per-device YubiKey rules and the DFX YubiKey app are untouched.
+          </li>
+          <li>wallet-api never receives a DFX JWT; the history grant stays read-only and revocable.</li>
+          <li>
+            <code>/v1/user/change</code> should not mint a token for a DFX login address of a DFX Wallet without that
+            address's signature, as it already refuses wallet-only roles (<a href="#d7">D7</a>).
+          </li>
+          <li>WalletPartner and embedded flows get no wallet and no joint session.</li>
+        </ul>
+        <h3 id="privilege-stepup">10.2 Step-up</h3>
+        <div class="wide">
+          <table>
+            <caption>
+              Actions and the proof they need
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Action</th>
+                <th scope="col">Proof</th>
+                <th scope="col">State</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Wallet payment</td>
+                <td>open keys plus per-payment approval (passkey; password for an e-mail account)</td>
+                <td>
+                  merged on wallet-api <code>develop</code>, not released; in force before the joint ceremony reaches
+                  STG and PRD (<a href="#d8">D8</a>)
+                </td>
+              </tr>
+              <tr>
+                <td>Export of recovery words, password change</td>
+                <td>the wallet factor (existing step-up)</td>
+                <td>built</td>
+              </tr>
+              <tr>
+                <td>Link a wallet or any address to an account</td>
+                <td>fresh account proof plus the address's signature of a purpose-bound challenge</td>
+                <td>new (<a href="#d6">D6</a>)</td>
+              </tr>
+              <tr>
+                <td>Mail change, KYC and support actions</td>
+                <td>2FA as today</td>
+                <td>built</td>
+              </tr>
+              <tr>
+                <td>Account merge</td>
+                <td>mailed code as today</td>
+                <td>built</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h3 id="privilege-keys">10.3 Non-custodial key management</h3>
+        <ul>
+          <li>
+            The seed and every private key stay on the device; wallet-api holds only ciphertexts made on the device.
+          </li>
+          <li>The RP IDs and derivation v1 stay frozen; the concept adds no input to any derivation.</li>
+          <li>
+            The DFX login address stays BIP-84 0/0 of the ring's network; a challenge-aware
+            <code>LoginAutoSigner</code> is a new signer behaviour in the package, verified against a strict format, not
+            a change of a frozen format.
+          </li>
+          <li>A DFX sign-in never derives, opens or receives key material.</li>
+        </ul>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="alternatives" aria-labelledby="alternatives-title">
+        <h2 id="alternatives-title">11. Alternatives and trade-offs</h2>
+        <div class="wide">
+          <table>
+            <caption>
+              Options considered
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Option</th>
+                <th scope="col">Idea</th>
+                <th scope="col">For</th>
+                <th scope="col">Against</th>
+                <th scope="col">Verdict</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">A. Polish today's flow</th>
+                <td>the Passkey tile prompts (#2185), better texts</td>
+                <td>cheap, no backend work</td>
+                <td>still two logins and uneven logout; static message stays</td>
+                <td>insufficient</td>
+              </tr>
+              <tr>
+                <th scope="row">B. One ceremony, two sessions (recommended)</th>
+                <td>the device runs both proofs in one action</td>
+                <td>keeps both product rules, no new credential store, non-custodial, covers tier 3</td>
+                <td>needs the challenge, a DFX logout, app rule changes; no wallet access without the factor</td>
+                <td>recommended</td>
+              </tr>
+              <tr>
+                <th scope="row">C. DFX API as identity provider for wallet-api</th>
+                <td>wallet-api accepts a DFX token or an exchanged token</td>
+                <td>one server session</td>
+                <td>breaks “a wallet session is not a customer session”; a DFX sign-in would unlock wallet sessions</td>
+                <td>rejected unless the owner reverses 2026-11-04</td>
+              </tr>
+              <tr>
+                <th scope="row">D. wallet-api as identity provider for the DFX API</th>
+                <td>a passkey assertion yields a DFX token (the deprecated <code>PasskeyAuth</code>)</td>
+                <td>no address signature</td>
+                <td>breaks “the only bridge”; puts passkeys into DFX identity again</td>
+                <td>rejected</td>
+              </tr>
+              <tr>
+                <th scope="row">E. Customer passkey in the DFX API</th>
+                <td>tier 3 PRF passkey stored by the DFX API</td>
+                <td>DFX login without the wallet</td>
+                <td>forbidden by <code>docs/wallet-api.md</code>; two passkey stores on one RP ID</td>
+                <td>rejected; B gives the same factor</td>
+              </tr>
+              <tr>
+                <th scope="row">F. E-mail as the join key</th>
+                <td>link accounts with the same address</td>
+                <td>simple for users</td>
+                <td>wallet e-mail is unverified; silent linking</td>
+                <td>rejected</td>
+              </tr>
+              <tr>
+                <th scope="row">G. Read-only wallet view for any DFX session</th>
+                <td>a revocable read grant from the wallet to the account</td>
+                <td>“wallet access” without the factor</td>
+                <td>new cross-service credential; privacy</td>
+                <td>later option (<a href="#d5">D5</a>)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Main trade-off of B: “every login method works for both” is met as “every method reaches the same identity and
+          finds its wallet”, while opening the wallet's keys always needs the wallet's own factor. That is the price of
+          “a shared login must not silently confer signing authority”.
+        </p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="rules" aria-labelledby="rules-title">
+        <h2 id="rules-title">12. Rules this concept would supersede</h2>
+        <p>
+          This pull request edits none of them. Each change needs the owner's decision, written into the rule's own
+          section by its implementation pull request.
+        </p>
+        <div class="wide">
+          <table>
+            <caption>
+              Rules touched
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Rule</th>
+                <th scope="col">Where</th>
+                <th scope="col">Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>The wallet is a product of its own (separation of <code>/wallet</code>)</td>
+                <td>
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2053-L2096"
+                    >app CONTRIBUTING.md:2053-2096</a
+                  >
+                </td>
+                <td>superseded in part: one new exit “DFX account” from the open wallet (<a href="#d1">D1</a>)</td>
+              </tr>
+              <tr>
+                <td>Wallet client rule, DFX login exception</td>
+                <td>
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L1757-L1771"
+                    >app CONTRIBUTING.md:1757-1771</a
+                  >
+                </td>
+                <td>
+                  extended: the DFX login of the wallet happens at every unlock, not only for buy, sell and invitations
+                  (<a href="#d2">D2</a>); wallet data still only from wallet-api
+                </td>
+              </tr>
+              <tr>
+                <td>Launch state, static message of the passkey wallet</td>
+                <td>
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2039-L2046"
+                    >app CONTRIBUTING.md:2039-2046</a
+                  >
+                </td>
+                <td>superseded: the passkey wallet signs the single-use challenge (exception removed)</td>
+              </tr>
+              <tr>
+                <td>The Passkey tile of <code>/login</code> is a link</td>
+                <td>
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/config/feature-tree.ts#L1636-L1648"
+                    >feature-tree.ts:1636-1648</a
+                  >; its exceptions in
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2078-L2088"
+                    >app CONTRIBUTING.md:2078-2088</a
+                  >
+                </td>
+                <td>superseded: it runs the ceremony in place</td>
+              </tr>
+              <tr>
+                <td>Two products, the only bridge</td>
+                <td>
+                  <a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/wallet-api.md#L69-L80"
+                    >backend docs/wallet-api.md:69-80</a
+                  >
+                </td>
+                <td>kept unchanged</td>
+              </tr>
+              <tr>
+                <td>wallet-api implements no customer identity</td>
+                <td>
+                  <a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/CONTRIBUTING.md#L336-L344"
+                    >wallet-api CONTRIBUTING.md:336-344</a
+                  >
+                </td>
+                <td>kept unchanged</td>
+              </tr>
+              <tr>
+                <td>E-mail account not linked to the DFX account</td>
+                <td>
+                  <a
+                    href="https://github.com/DFXswiss/wallet-api/blob/229ada7bca060c9dd5361d7eb0fa10021e6471dc/README.md#L3765-L3770"
+                    >wallet-api README.md:3765-3770</a
+                  >
+                </td>
+                <td>kept: the e-mail account joins only through its wallet key, never by its address</td>
+              </tr>
+              <tr>
+                <td>
+                  RP ID, frozen derivations, password equal to PRF, no device storage, reload, passkey on every opening
+                </td>
+                <td>app CONTRIBUTING.md (<a href="#today-decisions">3.1</a>)</td>
+                <td>kept unchanged</td>
+              </tr>
+              <tr>
+                <td>Login factor policy, tier 3</td>
+                <td>
+                  <a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/login-factor-policy.md#L57-L86"
+                    >login-factor-policy.md:57-86</a
+                  >
+                </td>
+                <td>aligned: the ceremony is a PRF passkey or passphrase login; tiers 1 and 2 unchanged</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="migration" aria-labelledby="migration-title">
+        <h2 id="migration-title">13. Migration of existing identities</h2>
+        <p>
+          No data is migrated in bulk. Every change happens at the user's next sign-in, is additive (a
+          <code>user</code> row or a session), and repeats safely. No derivation, address, balance or history changes.
+        </p>
+        <div class="wide">
+          <table>
+            <caption>
+              Identity classes and their path
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Class</th>
+                <th scope="col">Recognised by</th>
+                <th scope="col">Path</th>
+                <th scope="col">Idempotence and safety</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">New</th>
+                <td>no passkey, no session</td>
+                <td>first use of <a href="#journey-first">6.1</a></td>
+                <td>
+                  a passkey registration creates one wallet account. A repeated attempt runs the tokenless
+                  <code>POST /v1/auth/signIn</code> of <a href="#sessions-ceremony">9.1</a> first and finds an account
+                  that an earlier attempt created. <code>POST /v1/auth/signUp</code> answers 409 “User already exists”
+                  for an existing address (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L198-L199"
+                    >auth.service.ts:198-199</a
+                  >) and signs in only the loser of a concurrent sign-up (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L271-L288"
+                    >:271-288</a
+                  >); the app answers that 409 by repeating the sign-in, so nothing is created twice (USI-S19)
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Account-only</th>
+                <td>DFX account without a DFX Wallet address</td>
+                <td>
+                  keeps every method; offered “Create your DFX Wallet” with explicit linking (<a href="#sessions-link"
+                    >9.4</a
+                  >)
+                </td>
+                <td>linking the same address again is a sign-in; KYC stays on the account</td>
+              </tr>
+              <tr>
+                <th scope="row">Wallet-only</th>
+                <td>wallet account whose login address never signed in to DFX</td>
+                <td>consent screen at the next unlock or DFX need; sign-up of the address</td>
+                <td>declining keeps today's behaviour; asked again only at a DFX need</td>
+              </tr>
+              <tr>
+                <th scope="row">Linked</th>
+                <td>the login address is a <code>user</code> of account X (today's buy and sell users)</td>
+                <td>nothing to do; the next unlock opens the joint session into X</td>
+                <td>a plain sign-in; history link kept</td>
+              </tr>
+              <tr>
+                <th scope="row">Multiple accounts of one person</th>
+                <td>account A (mail, KYC) and account B (wallet login address)</td>
+                <td>the ceremony opens B; joining A and B only by the existing merge (mailed code, KYC rules)</td>
+                <td>never automatic; the merge's direction and checks are those of the API</td>
+              </tr>
+              <tr>
+                <th scope="row">Multiple wallets</th>
+                <td>several wallet accounts (several passkeys) or further wallets inside one</td>
+                <td>
+                  each wallet account has its own login address; the passkey chosen decides; further wallets are not
+                  login addresses
+                </td>
+                <td>each address is its own <code>user</code>; they may share one account after explicit linking</td>
+              </tr>
+              <tr>
+                <th scope="row">Conflicting</th>
+                <td>
+                  wallet login address in B while a session of A is open; same e-mail on both sides; merged account
+                </td>
+                <td>
+                  wrong-account guard (<a href="#sessions-guard">9.3</a>); e-mail ignored; a merged account's token is
+                  refused and the user signs in to the surviving account
+                </td>
+                <td>nothing changes without the user's choice</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h3 id="migration-failure">13.1 Interrupted, concurrent and failed steps</h3>
+        <ul>
+          <li>
+            Interrupted ceremony: the wallet part stands alone; the DFX part retries later (<a href="#sessions-ceremony"
+              >9.1</a
+            >).
+          </li>
+          <li>
+            Concurrent creation in two tabs: the tab lock keeps one open wallet per browser; a second registration would
+            create a second wallet account, so creation should hold the Web Lock for its whole ceremony.
+          </li>
+          <li>
+            Concurrent linking of one address to two accounts: the API's unique address and the 409 decide; one wins.
+          </li>
+          <li>
+            Key loss: the DFX account stays reachable with other linked methods; funds at the lost wallet's addresses
+            need its words.
+          </li>
+          <li>
+            Rollback: each phase goes back by its own switch in the repository that owns it (<a href="#rollout"
+              >section 16</a
+            >); switching the app's switch back returns the app to today's two flows; created <code>user</code> rows are
+            those today's wallet sign-in creates as well, and stay valid.
+          </li>
+        </ul>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="threats" aria-labelledby="threats-title">
+        <h2 id="threats-title">14. Threat model</h2>
+        <div class="wide">
+          <table>
+            <caption>
+              Threats and answers
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Threat</th>
+                <th scope="col">Answer</th>
+                <th scope="col">Residual</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Replay of a captured login signature</td>
+                <td>
+                  single-use, expiring challenge (backend#6214) shared across API processes; the static message off for
+                  the wallet
+                </td>
+                <td>other methods on the static message until it is retired</td>
+              </tr>
+              <tr>
+                <td>A malicious page or server text asks the wallet to sign</td>
+                <td>
+                  fixed RP ID; <code>LoginAutoSigner</code> signs only the strict challenge format with its purpose
+                  (<code>sign-in</code> or <code>link to account &lt;id&gt;</code>), and the API binds each purpose to
+                  its route; other paths refuse login texts
+                </td>
+                <td>a compromised app origin (below)</td>
+              </tr>
+              <tr>
+                <td>Wrong-account access (session of A, wallet of B)</td>
+                <td>account check after every unlock; keep-or-switch sheet; no merge, no link</td>
+                <td>user confusion; clear texts and tests</td>
+              </tr>
+              <tr>
+                <td>Session fixation by a launch link</td>
+                <td>SEC-083 gate; a link never opens the wallet</td>
+                <td>a visitor without a session is signed in by a link (known)</td>
+              </tr>
+              <tr>
+                <td>Stolen mailbox links an attacker's wallet or reads the victim's wallet</td>
+                <td>
+                  step-up for linking; a DFX session never unlocks a wallet; <code>/user/change</code> restricted for
+                  wallet login addresses
+                </td>
+                <td>the account itself is exposed as today</td>
+              </tr>
+              <tr>
+                <td>Cross-site scripting or a malicious extension on the app origin</td>
+                <td>
+                  no third-party code on the origin; wallet token in memory; DFX token lifetime aligned to the wallet
+                </td>
+                <td>a script can use both sessions while they live, as today</td>
+              </tr>
+              <tr>
+                <td>Stolen or dropped DFX token stays valid</td>
+                <td>server-side logout and revocation by address</td>
+                <td>until built: up to 2 days</td>
+              </tr>
+              <tr>
+                <td>Concurrent or interrupted enrollment</td>
+                <td>Web Lock during creation; idempotent sign-in, link and grant steps</td>
+                <td>a duplicate wallet account if the lock is unavailable</td>
+              </tr>
+              <tr>
+                <td>Key loss</td>
+                <td>synced passkeys, password and e-mail wallets on any device, exported words</td>
+                <td>
+                  a non-synced PRF passkey without exported words loses the wallet (no forced backup, owner decision)
+                </td>
+              </tr>
+              <tr>
+                <td>Staff role through the wallet</td>
+                <td>
+                  tier 1 unchanged: only the YubiKey proof elevates; ceremony tokens restricted to customer roles (<a
+                    href="#d13"
+                    >D13</a
+                  >)
+                </td>
+                <td>
+                  until D13 is built, a tier 2 role whose address is a DFX Wallet login address signs in with the wallet
+                  as with any wallet today
+                </td>
+              </tr>
+              <tr>
+                <td>Phishing of the passkey on a sibling host</td>
+                <td>RP ID is the exact host, never <code>dfx.swiss</code></td>
+                <td>none new</td>
+              </tr>
+              <tr>
+                <td>Rollback leaves inconsistent state</td>
+                <td>
+                  additive changes only; each phase is switched back by the switch of the repository that owns it (<a
+                    href="#rollout"
+                    >section 16</a
+                  >), the app's switch restoring today's flows
+                </td>
+                <td>none</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="dependencies" aria-labelledby="dependencies-title">
+        <h2 id="dependencies-title">15. Cross-repository dependencies</h2>
+        <div class="wide">
+          <table>
+            <caption>
+              Work per repository for a future implementation
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Repository</th>
+                <th scope="col">Work</th>
+                <th scope="col">Needed for</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>DFXswiss/backend</td>
+                <td>
+                  merge and enforce the single-use challenge (#6214) with a store shared by every API process, with a
+                  purpose (<code>sign-in</code> or <code>link to account &lt;id&gt;</code>) bound to its route;
+                  server-side logout and revocation by address; lifetime of a ceremony token; step-up for linking
+                  addresses; restriction of <code>/v1/user/change</code> for DFX Wallet login addresses; customer roles
+                  only for tokens of a DFX Wallet login address (<a href="#d13">D13</a>); tier 3 text of the login
+                  factor policy
+                </td>
+                <td>phases 1, 3, 4</td>
+              </tr>
+              <tr>
+                <td>DFXswiss/packages</td>
+                <td>
+                  <code>LoginAutoSigner</code> signs the strict challenge format with its purpose, sign-in or link to a
+                  named account (new behaviour beside the static one, with vectors); the React session path forwards the
+                  challenge; <code>authenticate</code> without the automatic tokenless retry on 409 and with an explicit
+                  choice of the token it sends (<a href="#gap-14">gap 14</a>); remove the deprecated
+                  <code>PasskeyAuth</code>
+                </td>
+                <td>phase 1</td>
+              </tr>
+              <tr>
+                <td>DFXswiss/wallet-api</td>
+                <td>
+                  <code>transactionPasskeyConfirmation</code> on for STG and PRD; optional: add a passkey to an existing
+                  account (<a href="#d10">D10</a>); no DFX identity added
+                </td>
+                <td>phase 5; device changes</td>
+              </tr>
+              <tr>
+                <td>DFXswiss/app</td>
+                <td>
+                  the joint ceremony behind one switch, the Passkey tile in place, the “DFX account” exit, unified Sign
+                  out, the wrong-account guard for every sign-in, the consent screen, the link flow, the CONTRIBUTING
+                  changes of <a href="#rules">section 12</a>
+                </td>
+                <td>phases 2 to 5</td>
+              </tr>
+              <tr>
+                <td>DFXswiss/front-api</td>
+                <td>
+                  none; it passes <code>Authorization</code> through (<a
+                    href="https://github.com/DFXswiss/front-api/blob/6160330f258efc1f1516395db8a1fbc0771e44c1/src/forward/backend-forward.service.ts#L59"
+                    >backend-forward.service.ts:59</a
+                  >)
+                </td>
+                <td>—</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="rollout" aria-labelledby="rollout-title">
+        <h2 id="rollout-title">16. Phased rollout, DEV first</h2>
+        <ol>
+          <li id="phase-0">
+            <strong>Phase 0 – decisions.</strong> The owner decides <a href="#decisions">section 18</a>; this concept is
+            merged; a separate implementation task starts from the merged text.
+          </li>
+          <li id="phase-1">
+            <strong>Phase 1 – challenge for the wallet (DEV).</strong> backend#6214 on DEV; the package signs the
+            challenge; the app's passkey DFX login uses it. Rollback: the backend still issues the static text while its
+            switch allows it.
+          </li>
+          <li id="phase-2">
+            <strong>Phase 2 – joint ceremony (DEV).</strong> One new app switch in <code>src/config/features/</code>,
+            switched for loc, test and DEV first, each by its one line: Passkey tile in place, joint session, “DFX
+            account” exit, wrong-account guard. Rollback: the same line back.
+          </li>
+          <li id="phase-3">
+            <strong>Phase 3 – logout and revocation (DEV).</strong> Server-side DFX logout and revocation by address;
+            unified Sign out.
+          </li>
+          <li id="phase-4">
+            <strong>Phase 4 – linking and step-up (DEV).</strong> Explicit link flow, purpose-bound challenge, step-up,
+            <code>/v1/user/change</code> restriction, consent screen.
+          </li>
+          <li id="phase-5">
+            <strong>Phase 5 – STG, then PRD.</strong> Only after the full test matrix passed on DEV, per-payment
+            approval is released and in force in that environment, a security review of the released range, and the
+            owner's release order.
+          </li>
+        </ol>
+        <p>
+          Each phase is its own pull request per repository, behind a switch that lives in the repository that owns the
+          behaviour.
+        </p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="tests" aria-labelledby="tests-title">
+        <h2 id="tests-title">17. Acceptance and security test matrix</h2>
+        <p>
+          For the future implementation. Layers: <em>unit</em> (Jest in each repository), <em>e2e</em> (Playwright with
+          mocked APIs), <em>stack</em> (the app's full-stack harness against DFX API and wallet-api). Every wallet case
+          runs with a PRF session and a password session (rule “password wallets are equal to PRF wallets”).
+        </p>
+        <div class="wide">
+          <table>
+            <caption>
+              Acceptance cases
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">ID</th>
+                <th scope="col">Case</th>
+                <th scope="col">Expected</th>
+                <th scope="col">Layer</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>USI-A01</td>
+                <td>First use at <code>/wallet</code> with consent (PRF; password; e-mail account)</td>
+                <td>wallet session and DFX USER token of the login address after one action</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A02</td>
+                <td>First use at <code>/wallet</code> without consent</td>
+                <td>wallet works; no DFX request; question at the first DFX need</td>
+                <td>e2e</td>
+              </tr>
+              <tr>
+                <td>USI-A03</td>
+                <td>Passkey tile at <code>/login</code>, existing wallet</td>
+                <td>one prompt, lands on <code>/account</code> in the joint session</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A04</td>
+                <td>Later access at <code>/wallet</code></td>
+                <td>same identity and wallet as USI-A03</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A05</td>
+                <td>Mail login, then <code>/wallet</code> of a linked wallet</td>
+                <td>unlock with the factor; same account kept; no second DFX sign-in prompt</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A06</td>
+                <td>External wallet login, then <code>/wallet</code></td>
+                <td>as USI-A05</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A07</td>
+                <td>Wallet → “DFX account” → back to wallet</td>
+                <td>no prompt either way while the keys are open</td>
+                <td>e2e</td>
+              </tr>
+              <tr>
+                <td>USI-A08</td>
+                <td>Account-only user creates a wallet</td>
+                <td>address linked to the signed-in account after step-up</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A09</td>
+                <td>Linked user before and after the switch</td>
+                <td>same account, history link kept</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A10</td>
+                <td>Second device with a synced passkey; with a password wallet</td>
+                <td>joint session as on the first device</td>
+                <td>e2e</td>
+              </tr>
+              <tr>
+                <td>USI-A11</td>
+                <td>Sign out from the wallet; from the account</td>
+                <td>both sessions ended on their servers</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A12</td>
+                <td>Idle lock</td>
+                <td>keys wiped, wallet session and the ceremony's DFX session ended; a mail session kept</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A13</td>
+                <td>Reload of the same tab; new tab with <code>walletPasskeyOnOpen</code></td>
+                <td>kept; asks the factor</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A14</td>
+                <td>Invitation link through the ceremony</td>
+                <td>invite redeemed by the ceremony's sign-in</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A15</td>
+                <td>Widget, frame, <code>redirect-uri</code></td>
+                <td>no wallet entry, unchanged flows</td>
+                <td>e2e</td>
+              </tr>
+              <tr>
+                <td>USI-A16</td>
+                <td>Every method M1–M19 at <code>/login</code></td>
+                <td>signs in to the account as before; wallet offered per <a href="#matrix">section 8</a></td>
+                <td>e2e</td>
+              </tr>
+              <tr>
+                <td>USI-A17</td>
+                <td>Switch off</td>
+                <td>today's two flows exactly</td>
+                <td>e2e, stack</td>
+              </tr>
+              <tr>
+                <td>USI-A18</td>
+                <td>Screens, keyboard, screen reader names, every language of the app</td>
+                <td>visual baselines per state; accessible names</td>
+                <td>visual</td>
+              </tr>
+              <tr>
+                <td>USI-A19</td>
+                <td>Phone width of 390 pixels: login card, unlock, consent screen, keep-or-switch sheet</td>
+                <td>every view fits and keeps a way back</td>
+                <td>visual, e2e</td>
+              </tr>
+              <tr>
+                <td>USI-A20</td>
+                <td>Desktop sign-in with a phone's passkey through the browser's cross-device prompt</td>
+                <td>
+                  wallet-api accepts the assertion and the PRF output arrives, or the case is documented as unsupported
+                </td>
+                <td>manual on real devices, then stack</td>
+              </tr>
+              <tr>
+                <td>USI-A21</td>
+                <td>In-app browser or a browser without passkey support</td>
+                <td>
+                  the DFX account opens with the other methods; the wallet shows its platform notice with a way out
+                </td>
+                <td>e2e</td>
+              </tr>
+              <tr>
+                <td>USI-A22</td>
+                <td>Installed app started at <code>/wallet</code></td>
+                <td>one prompt opens the joint session inside the installed app</td>
+                <td>stack (installed-app specs)</td>
+              </tr>
+              <tr>
+                <td>USI-A23</td>
+                <td>M8: a hardware wallet account inside the joint session</td>
+                <td>
+                  added and its receive address checked as today; no payment and no DFX sign-in by the device; iOS
+                  offers none
+                </td>
+                <td>e2e</td>
+              </tr>
+              <tr>
+                <td>USI-A24</td>
+                <td>M13: restore from recovery words</td>
+                <td>
+                  today: a further wallet whose keys work, the account's DFX login address unchanged (gap 9); after D11
+                  the restored wallet reaches the same DFX account
+                </td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-A25</td>
+                <td>Key loss: the passkey is gone, the account has a mail login</td>
+                <td>
+                  the DFX account opens by mail; the wallet shows its recovery options; nothing is linked or created
+                </td>
+                <td>stack</td>
+              </tr>
+            </tbody>
+          </table>
+          <table>
+            <caption>
+              Security cases
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">ID</th>
+                <th scope="col">Case</th>
+                <th scope="col">Expected</th>
+                <th scope="col">Layer</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>USI-S01</td>
+                <td>Replay a used challenge signature</td>
+                <td>refused</td>
+                <td>unit (backend), stack</td>
+              </tr>
+              <tr>
+                <td>USI-S02</td>
+                <td>
+                  Expired challenge; challenge of another address or environment; a sign-in challenge used for a link; a
+                  link challenge used for sign-in or for another account
+                </td>
+                <td>refused by the signer and the API</td>
+                <td>unit (packages, backend)</td>
+              </tr>
+              <tr>
+                <td>USI-S03</td>
+                <td>Server sends a non-login text to the wallet signer</td>
+                <td>nothing signed</td>
+                <td>unit (packages)</td>
+              </tr>
+              <tr>
+                <td>USI-S04</td>
+                <td>Session of account A, wallet of account B</td>
+                <td>keep-or-switch; nothing linked or merged</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-S05</td>
+                <td>Mail session links an address without step-up</td>
+                <td>refused</td>
+                <td>unit (backend), stack</td>
+              </tr>
+              <tr>
+                <td>USI-S06</td>
+                <td><code>/v1/user/change</code> into a DFX Wallet login address without its signature</td>
+                <td>refused</td>
+                <td>unit (backend)</td>
+              </tr>
+              <tr>
+                <td>USI-S07</td>
+                <td>DFX token used after Sign out or passkey revocation</td>
+                <td>401</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-S08</td>
+                <td>Two tabs create a wallet at once</td>
+                <td>one wallet account</td>
+                <td>e2e</td>
+              </tr>
+              <tr>
+                <td>USI-S09</td>
+                <td>Ceremony interrupted after the wallet step, after the DFX step, after the grant</td>
+                <td>consistent state; retry completes once</td>
+                <td>unit (app), stack</td>
+              </tr>
+              <tr>
+                <td>USI-S10</td>
+                <td>Same e-mail on a wallet e-mail account and a DFX account</td>
+                <td>no link, no merge</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-S11</td>
+                <td>Staff account uses the ceremony with <code>hardwareKeyLogin</code> on</td>
+                <td>pending token only; YubiKey proof required</td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-S12</td>
+                <td>Launch link of another account while the joint session is open</td>
+                <td>SEC-083 gate; wallet stays locked to its own account</td>
+                <td>e2e</td>
+              </tr>
+              <tr>
+                <td>USI-S13</td>
+                <td>Wallet payment with the joint session but without approval (switch on)</td>
+                <td>403 <code>TransactionConfirmationRequired</code></td>
+                <td>stack</td>
+              </tr>
+              <tr>
+                <td>USI-S14</td>
+                <td>Device storage after sign-in and after Sign out</td>
+                <td>only the places the device-storage rule names</td>
+                <td>e2e</td>
+              </tr>
+              <tr>
+                <td>USI-S15</td>
+                <td>Wallet client rule check over the changed wallet files</td>
+                <td>passes</td>
+                <td>unit (app)</td>
+              </tr>
+              <tr>
+                <td>USI-S16</td>
+                <td>Wrong-account probe while a session of account A is stored, for an address without an account</td>
+                <td>404, nothing created; no link into A; A's session unchanged</td>
+                <td>unit (app), stack</td>
+              </tr>
+              <tr>
+                <td>USI-S17</td>
+                <td>Explicit link of an address that belongs to account B</td>
+                <td>the 409 reaches the app; no tokenless retry, no switch to B; merge offered</td>
+                <td>unit (packages, app), stack</td>
+              </tr>
+              <tr>
+                <td>USI-S18</td>
+                <td>Wallet ceremony for a login address whose user holds a tier 2 role (for example Debug)</td>
+                <td>customer-role token or none, never the tier 2 role (after D13)</td>
+                <td>unit (backend), stack</td>
+              </tr>
+              <tr>
+                <td>USI-S19</td>
+                <td>
+                  A first-use sign-up interrupted after its commit, then retried; two tabs signing up the same address
+                  at once
+                </td>
+                <td>
+                  the retry's sign-in finds the account; a 409 of the sign-up leads to the sign-in; one account, nothing
+                  created twice
+                </td>
+                <td>unit (app), stack</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="decisions" aria-labelledby="decisions-title">
+        <h2 id="decisions-title">18. Decisions required</h2>
+        <table>
+          <caption>
+            Open decisions of the owner, with the recommendation
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Question</th>
+              <th scope="col">Recommendation</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr id="d1">
+              <td>D1</td>
+              <td>
+                May the open wallet get an exit “DFX account” (supersedes part of “the wallet is a product of its own”)?
+              </td>
+              <td>yes, one exit</td>
+            </tr>
+            <tr id="d2">
+              <td>D2</td>
+              <td>May the wallet sign in to DFX at every unlock (extends the wallet client rule's DFX exception)?</td>
+              <td>yes, after consent</td>
+            </tr>
+            <tr id="d3">
+              <td>D3</td>
+              <td>Consent to DFX services at wallet creation: asked at creation, or only at the first DFX need?</td>
+              <td>ask once at creation, skippable</td>
+            </tr>
+            <tr id="d4">
+              <td>D4</td>
+              <td>Lifetime of the ceremony's DFX token and whether the wallet's lock ends it</td>
+              <td>12 h at most, ended with the lock</td>
+            </tr>
+            <tr id="d5">
+              <td>D5</td>
+              <td>Read-only wallet view for a DFX session without the factor (option G)</td>
+              <td>not now</td>
+            </tr>
+            <tr id="d6">
+              <td>D6</td>
+              <td>Step-up for linking any address with an account token (changes existing flows)</td>
+              <td>yes</td>
+            </tr>
+            <tr id="d7">
+              <td>D7</td>
+              <td>Restrict <code>/v1/user/change</code> for DFX Wallet login addresses</td>
+              <td>yes</td>
+            </tr>
+            <tr id="d8">
+              <td>D8</td>
+              <td>Per-payment approval on before the joint ceremony reaches STG and PRD</td>
+              <td>yes</td>
+            </tr>
+            <tr id="d9">
+              <td>D9</td>
+              <td>The agent key pair stays a DFX-account method without a DFX Wallet</td>
+              <td>yes; challenge before it leaves DEV</td>
+            </tr>
+            <tr id="d10">
+              <td>D10</td>
+              <td>Add a passkey to an existing wallet account (wallet-api)</td>
+              <td>yes, with a step-up by an existing factor</td>
+            </tr>
+            <tr id="d11">
+              <td>D11</td>
+              <td>Restore from words as the account's primary wallet, keeping its DFX login address</td>
+              <td>yes, as a wallet-api and package design of its own</td>
+            </tr>
+            <tr id="d12">
+              <td>D12</td>
+              <td>Date to retire the static login message for all methods</td>
+              <td>after phase 1 is on PRD</td>
+            </tr>
+            <tr id="d13">
+              <td>D13</td>
+              <td>
+                Tokens minted from a DFX Wallet's login address carry customer roles only (no tier 2 role from the
+                wallet signature)
+              </td>
+              <td>yes</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- ============================================================ -->
+      <section id="verification" aria-labelledby="verification-title">
+        <h2 id="verification-title">19. Completeness check and status</h2>
+        <h3 id="verification-done">19.1 What was checked</h3>
+        <ul>
+          <li>
+            Every method of <a href="#inventory">section 4</a> has a row in <a href="#matrix">section 8</a> and a test
+            in <a href="#tests">section 17</a>: M1–M3 USI-A01 to A13; M4–M7, M9–M12, M14, M16–M19 at <code>/login</code>
+            USI-A16 with A05 and A06; M8 USI-A23; M13 USI-A24; M15 USI-A14; M20 has none because it is removed; M21
+            USI-S11. Recovery and key loss: USI-A24 and A25; mobile and desktop: USI-A19 to A22.
+          </li>
+          <li>
+            Source links point to the five pinned <code>develop</code> commits, except the two links into the pinned
+            head of DFXswiss/app#2312, which were checked against that pull request's diff; each other linked file and
+            line range was checked to exist in the checkout of that commit, and the key statements were read again in
+            the source (identity, sessions, linking, logout, the signer, the history link).
+          </li>
+          <li>
+            The document is one self-contained HTML file: no script, no external resource, every in-page link targets an
+            existing id, ids are unique.
+          </li>
+          <li>
+            Accessibility: <code>lang</code>, a skip link, one <code>h1</code> and ordered headings, captions and header
+            cells on every table, text diagrams with a role, a name and a caption, visible focus, a dark colour scheme.
+          </li>
+          <li>
+            The released state was read from the <code>main</code> heads of app, backend and wallet-api (table at the
+            top). Not checked: that the STG and PRD hosts run exactly those commits, the <code>main</code> heads of
+            packages and front-api, and closed pull requests of the five repositories.
+          </li>
+        </ul>
+        <h3 id="verification-status">19.2 Status</h3>
+        <ul>
+          <li>
+            Pull request: <a href="https://github.com/DFXswiss/app/pull/2313">DFXswiss/app#2313</a>, draft, base
+            <code>develop</code>.
+          </li>
+          <li>
+            Change: this one file under <code>docs/</code>; no code, configuration, credential, workflow or deployment
+            change.
+          </li>
+          <li>
+            Checks: none run before Review 1 (the repository's CI start rule); the independent Review 1 and Review 2 are
+            posted on the pull request for its exact head, which this file cannot name for itself.
+          </li>
+          <li>
+            Merge: not requested; no auto-merge. An implementation task may start only after a verified merge of this
+            concept.
+          </li>
+          <li>The agent key pair draft (DFXswiss/app#2312) and its task are not changed by this concept.</li>
+        </ul>
+      </section>
+    </main>
+  </body>
+</html>
