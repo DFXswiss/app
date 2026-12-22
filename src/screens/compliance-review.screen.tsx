@@ -426,7 +426,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
         await loadData({ throwOnError: true });
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Unknown error';
-        setError(`KYC status was changed to Check, but the data refresh failed: ${message}`);
+        if (isSameAccount()) setError(`KYC status was changed to Check, but the data refresh failed: ${message}`);
       }
     } finally {
       setIsSaving(false);
@@ -504,7 +504,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
         if (logWarning && isSameAccount()) setError(logWarning);
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Unknown error';
-        setError(`${logWarning ? `${logWarning}. ` : 'AML check was reset, but '}Data refresh failed: ${message}`);
+        if (isSameAccount()) {
+          setError(`${logWarning ? `${logWarning}. ` : 'AML check was reset, but '}Data refresh failed: ${message}`);
+        }
       }
     } finally {
       setIsSaving(false);
@@ -536,7 +538,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
         await loadData({ throwOnError: true });
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Unknown error';
-        setError(`AML check was reset, but the data refresh failed: ${message}`);
+        if (isSameAccount()) setError(`AML check was reset, but the data refresh failed: ${message}`);
       }
     } finally {
       setIsSaving(false);

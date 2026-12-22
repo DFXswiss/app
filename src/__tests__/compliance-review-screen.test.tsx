@@ -2175,6 +2175,53 @@ describe('failed actions across an account change', () => {
     expect(errorShown()).toBe(false);
   });
 
+  // The action succeeds only after the switch: its reload then loads the account now open. When that load fails, the
+  // open account shows its own load error, never the first account's "…, but the data refresh failed" message.
+  it.each([
+    [
+      'the KYC status action',
+      (pending: Promise<void>) => mockSetKycStatusCheck.mockReturnValueOnce(pending),
+      () => mockHeaderProps?.onSetKycStatusCheck() ?? Promise.resolve(),
+    ],
+    [
+      'the AML reset',
+      (pending: Promise<void>) => mockResetBuyCryptoReviewAml.mockReturnValueOnce(pending),
+      () => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve(),
+    ],
+    [
+      'the AML review reset',
+      (pending: Promise<void>) => mockResetBuyCryptoReviewAml.mockReturnValueOnce(pending),
+      () => mockAmlProps?.onReviewReset(mockTransaction()) ?? Promise.resolve(),
+    ],
+  ])(
+    '%s succeeds after the clerk opened another account and the reload of that account fails',
+    async (_name, hold, start) => {
+      mockTabParam = 'amlPending';
+      const view = await renderLoaded();
+      const action = deferred<void>();
+      hold(action.promise);
+      let acting!: Promise<void>;
+      act(() => {
+        acting = start();
+      });
+
+      mockRouteId = '43';
+      mockGetUserData.mockResolvedValueOnce(account43());
+      view.rerender(<ComplianceReviewScreen />);
+      expect(await screen.findByText('account-43')).toBeInTheDocument();
+
+      mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
+      await act(async () => {
+        action.resolve();
+        await acting;
+      });
+
+      expect(mockGetUserData).toHaveBeenLastCalledWith(43);
+      expect(screen.getByText('error:load failed')).toBeInTheDocument();
+      expect(screen.queryByText(/but the data refresh failed|Data refresh failed/)).not.toBeInTheDocument();
+    },
+  );
+
   it('shows no KYC log warning of an AML reset on the account opened before its reload answers', async () => {
     mockTabParam = 'amlPending';
     const view = await renderLoaded();
