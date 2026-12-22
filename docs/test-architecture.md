@@ -2759,7 +2759,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     that override) approves the waiting active key of another
     account: `approvedAt`, `approvedBy` = the admin's account, one `Approved` row in `hardware_key_event`, the row
     names "by #<account>" and offers no Approve any more; for a key of the admin's own account it shows the refusal
-    `HardwareKeySelfApproval` and nothing is written;
+    `HardwareKeySelfApproval`, no approval is stored on the key, the key stays `Active` and no `Approved` event is
+    written;
   - the admin page (on `api`) with a waiting key that another admin approves meanwhile (`PUT hardwareKey/:id/approve` on
     `api-approval` with that admin's proven session): Approve on the page answers 409 `HardwareKeyStatusConflict`, the
     page shows its text for a key no longer in a state for the change, the other admin's approval stays and the
@@ -2786,33 +2787,33 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - without the helper, an account whose only key is revoked (status `nextStep: Register`, `paths: []`): the
     registration screen at once, no request for the WebAuthn login options and no "Connection problem"; the touch
     stores the new YubiKey, which waits for an admin, and the revoked key stays `Revoked`;
-  - a key without approval (status `nextStep: Approval`), plugged into the helper: the keys of the account list it as
-    active and not approved, so the wait on the helper path, no signature, no login row, the session stays pending;
-    after another admin approved it (`PUT hardwareKey/:id/approve` with that admin's proven session) "Check again"
-    signs in by itself;
+  - a key without approval (status `nextStep: Approval`), plugged into the helper: the wait on the helper path, no
+    signature, no login row, the session stays pending; after another admin approved it (`PUT hardwareKey/:id/approve`
+    with that admin's proven session) "Check again" signs in through the helper (one login signature, one login row,
+    the role token names the key);
   - the same status (the account's only active key waits) with a helper YubiKey that is no key of the account: the
     wrong-key screen with the link to `/hardware-key/add`, without the wait, no login challenge request, no signature
     and no login row;
-  - a YubiKey added in the browser: the registration answers 201 without a token, the page waits, the key is stored
+  - a YubiKey added in the browser: the registration answers without a token, the page waits, the key is stored
     `Active` without approval and without a login row; after the approval "Check again" leads to the touch, which signs
     in;
   - the same with an outdated helper (it lists both namespaces and refuses the registration namespace,
     `refuse-enrollment`): the registration screen with the hint to set the helper up again, the browser registration
-    answers without a token and the page waits; two re-checks by themselves (15 seconds each) read only the status: no
-    request to the helper, no signature, no `POST auth/hardwareKey/challenge`, no registration challenge, no request for
-    the WebAuthn options, no login row, and the waiting screen is the only screen of the gate the page shows ("Checking
-    your YubiKey" never); after another admin approved the key, the next re-check by itself shows the touch screen with
-    the hint, still without a request to the helper, and the touch signs in (one login row, the role token names the
-    key);
+    answers without a token and the page waits; two re-checks by themselves (15 seconds each) read the status and send
+    no other hardware-key request: no request to the helper, no signature, no `POST auth/hardwareKey/challenge`, no
+    registration challenge, no request for the WebAuthn options, no login row, and the waiting screen is the only screen
+    of the gate the page shows ("Checking your YubiKey" never); after another admin approved the key, the next re-check
+    by itself shows the touch screen with the hint, still without a request to the helper, and the touch signs in (one
+    login row, the role token names the key);
   - the same wait of an outdated helper after the browser registration, but the helper is quit (the stand-in helper's
-    mode `down`) and "Check again" is pressed: the gate asks the helper, finds none, and the status read still names
-    the wait (`nextStep: Approval`), so the waiting screen stays; that check forgets the outdated helper, so after
-    another admin approved the key the next re-check by itself shows the touch screen without the hint to set the
-    helper up again, and the touch signs in (one login row, no helper signature, the role token names the key);
+    mode `down`) and "Check again" is pressed: its status read answers and the waiting screen stays; that check
+    forgets the outdated helper, so after another admin approved the key the next re-check by itself shows the touch
+    screen without the hint to set the helper up again, and the touch signs in (one login row, no helper signature,
+    the role token names the key);
   - the same wait of an outdated helper after the browser registration (wallet 9434) whose status reads get no answer
     (`route.abort('connectionreset')` on the way): an aborted re-check by itself keeps the wait, asks the helper nothing
     and asks for no challenge, and the next re-check reads the status again; the aborted status read of "Check again"
-    (which asks the helper once) shows the connection problem, which looks again by itself without the helper and
+    (which asks the helper) shows the connection problem, which looks again by itself without the helper and
     returns to the wait; after another admin approved the key, the next re-check by itself shows the touch screen with
     the hint, still without a further request to the helper, and the touch signs in (one login row, the role token
     names the key);
@@ -2836,16 +2837,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     in again"; the held read, released then (`route.fetch()` to `api-approval`), moves nothing (no wait again, no
     hardware-key request of the page, no signature, no login row). A green run does not prove the page when the API
     itself refuses the late read (401): only the browser's clock passes the end of the token, the API still accepts it;
-  - the first YubiKey added through the helper: registered (enrollment signature only), the login challenge refused
-    with `HardwareKeyApprovalPending`, the wait, no login row;
+  - the first YubiKey added through the helper: registered (enrollment signature only, no login signature), stored
+    `Active` without approval, the wait, no login row;
   - `/hardware-key/add` through the helper: "added", with the text that the new YubiKey waits for an admin, stored
     without approval; the staff sign-in after it waits for that key after one signed sign-in, and its re-check reads
-    the keys of the account (`GET auth/hardwareKey`) and signs nothing more; in the browser: 201 without a token, the same text,
-    the session stays the pending one;
-  - the end of that wait without a click: once another admin approved the new YubiKey, the re-check finds it approved
-    and signs in with it (a second login signature, its login row, the role token names the key); once another admin
-    revoked it (`PUT hardwareKey/:id/revoke` with that admin's proven session), the re-check signs again and the refusal
-    `HardwareKeyRevoked` shows the wrong-key screen without the link to `/hardware-key/add`, no login row;
+    the keys of the account (`GET auth/hardwareKey`) and signs nothing more; in the browser: answered without a token,
+    the same text, the session stays the pending one;
+  - the end of that wait without a click: once another admin approved the new YubiKey, the re-check signs in with it
+    (a second login signature, its login row, the role token names the key); once another admin revoked it
+    (`PUT hardwareKey/:id/revoke` with that admin's proven session), the re-check signs again (a second login
+    signature) and the wrong-key screen shows without the link to `/hardware-key/add`, no login row, the session stays
+    pending;
   - `/hardware-key/add` through the helper whose status read after the registration gets no answer: the registration
     reaches `api-approval` (`route.fetch()`) and its answer the page, the status read after it is aborted on the way
     (`route.abort('connectionreset')`); "added" with the neutral text, neither "counts at once" nor the wait, the key
@@ -2879,7 +2881,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     role token names it); without the helper, an account with an approved WebAuthn credential only whose prompt is
     cancelled: one read of the keys of the account (the approved credential only), the cancelled screen with "Try
     again" and the link, without that sentence and without the wait; a new browser credential next to an approved helper key is registered once,
-    then the page waits, also after its own re-check, and never offers that registration again;
+    then the page waits, still 17 seconds later (past one re-check interval), and does not offer that registration
+    again;
   - on `api` (with `LOC_HARDWARE_KEY_ADMIN_APPROVAL=off`): a key without approval signs in at once.
 
   Covered on the staff sign-in on `api`, which runs `hardwareKeyLogin` as backend `src/config/environments/loc.ts` sets

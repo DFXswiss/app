@@ -73,8 +73,8 @@
  * the touch by itself after the approval, also when status reads of that wait get no answer: by itself the wait stays,
  * on "Check again" the connection problem looks again without the helper; "Check again" after the helper was quit whose
  * status read gets no answer shows the connection problem and, after the approval, the touch without the hint; an
- * outdated helper's step whose login options get no answer shows the connection problem with the hint and asks nothing
- * by itself until "Try again"), a status read of the wait and, on
+ * outdated helper's step whose login options get no answer shows the connection problem with the hint and sends no
+ * hardware-key request and no request to the helper by itself until "Try again"), a status read of the wait and, on
  * /hardware-key/add, the status read after a helper registration that answer only after the sign-in ran out leave
  * "Please sign in again", the first YubiKey added through the helper waits without a login, /hardware-key/add
  * says that the new YubiKey waits (through the helper, and in the browser, which answers without a token) and says
@@ -1981,16 +1981,22 @@ test.describe('Staff hardware-key login', () => {
       await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
       await provenByHelper(page);
       const row = activeRow(page, own.fingerprint);
+      const refusal = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith(`/hardwareKey/${keyId}/approve`) && r.request().method() === 'PUT',
+      );
       await row.getByRole('button', { name: 'Approve' }).click({ timeout: 15000 });
       await page
         .getByRole('dialog', { name: 'Approve this YubiKey?' })
         .getByRole('button', { name: 'Approve' })
         .click();
 
+      const answer = await refusal;
+      expect(answer.ok()).toBe(false);
+      expect(((await answer.json()) as { code?: string }).code).toBe('HardwareKeySelfApproval');
       await expect(page.getByRole('alert')).toHaveText(
         'You cannot approve a YubiKey of your own account. Another administrator has to approve it.',
       );
-      // nothing is written: no approval on the key and no Approved event
+      // no approval is stored on the key, the key stays Active and no Approved event is written
       const approval = await approvalOf(keyId);
       expect(approval?.approvedAt).toBeNull();
       expect(approval?.approvedBy).toBeNull();
@@ -2149,7 +2155,7 @@ test.describe('Staff hardware-key login', () => {
       // a retry only ever followed a 401, and each re-admission succeeded
       expect(answers.slice(0, -1).map(({ status }) => status)).toEqual(answers.slice(0, -1).map(() => 401));
       expect(readmissions).toEqual(answers.slice(0, -1).map(() => ({ status: 200, proven: true })));
-      // nothing decided: no approval, no Approved event
+      // no approval is stored on the key, the key stays Active and no Approved event is written
       expect((await approvalOf(keyId))?.approvedAt).toBeNull();
       expect(await keyStatus(keyId)).toBe('Active');
       const events = await queryRows<{ id: number }>(
@@ -2222,7 +2228,7 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByText(/signed in right after/)).toHaveCount(0);
 
       await page.getByRole('button', { name: 'Add this YubiKey' }).click();
-      // stored without a token: the new YubiKey waits for an admin; the revoked one stays revoked
+      // stored without approval: the page waits for an admin; the revoked key stays revoked
       await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
       const stored = await webAuthnKeyOf(staff.account, webAuthn.key);
       if (!stored) throw new Error('the registration stored no key');
@@ -2374,7 +2380,8 @@ test.describe('Staff hardware-key login', () => {
       const statusMark = statusReads;
       const webAuthnMark = staff.webAuthn.requests.length;
 
-      // two re-checks by itself pass: each reads the status, and nothing else
+      // two re-checks by itself pass: they read the status and send no other hardware-key request and no request to the
+      // helper
       await expect
         .poll(() => statusReads - statusMark, { timeout: 40000, intervals: [1000] })
         .toBeGreaterThanOrEqual(2);
@@ -2414,9 +2421,9 @@ test.describe('Staff hardware-key login', () => {
       );
     });
 
-    // as above, but the person quits the outdated helper during the wait and presses "Check again": the gate asks the
-    // helper, finds none, and the status still names the wait (Approval). That check forgets the outdated helper: once
-    // another admin approved the key, the touch of the browser names no outdated helper, and the touch signs in
+    // as above, but the person quits the outdated helper during the wait and presses "Check again": its status read
+    // answers and the waiting screen stays. That check forgets the outdated helper: once another admin approved the key,
+    // the touch of the browser names no outdated helper, and the touch signs in
     test('with the switch on and an outdated helper, "Check again" without the helper during the wait forgets the outdated helper: the touch after the approval shows no hint and signs in', async ({
       page,
     }) => {
@@ -2442,7 +2449,7 @@ test.describe('Staff hardware-key login', () => {
       expect(stored.status).toBe('Active');
       expect((await approvalOf(stored.id))?.approvedAt).toBeNull();
 
-      // the helper is quit; "Check again" asks for it, finds none, and the status still names the wait
+      // the helper is quit; the status read of "Check again" answers, and the waiting screen stays
       staff.helper.mode = 'down';
       const statusRead = page.waitForResponse(
         (r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey/status') && r.request().method() === 'GET',
@@ -2533,7 +2540,7 @@ test.describe('Staff hardware-key login', () => {
       expect(apiRequests.slice(apiMark).filter((r) => r.endsWith('/challenge'))).toEqual([]);
       expect(staff.signed).toEqual([]);
 
-      // "Check again" asks the helper (once) and its status read gets no answer: the connection problem
+      // "Check again" asks the helper and its status read gets no answer: the connection problem
       abortNext = true;
       await page.getByRole('button', { name: 'Check again' }).click();
       await expect(page.getByRole('heading', { name: 'Connection problem' })).toBeVisible({ timeout: 15000 });
@@ -2650,9 +2657,10 @@ test.describe('Staff hardware-key login', () => {
     // (it lists both namespaces and refuses the registration namespace): the helper's sign-in is refused as Pending, its
     // registration is refused by the helper, and this step takes the WebAuthn path, whose login options get no answer
     // (aborted on the way). The connection problem names the outdated helper and waits for "Try again": across two
-    // re-check intervals nothing is asked by itself (no status read, no helper probe, no challenge); "Try again" runs the
-    // step once more and, with the login options answered, reaches the registration in the browser with the hint
-    test('with the switch on, an outdated helper whose step loses the login options shows the connection problem with the hint and asks nothing by itself until "Try again"', async ({
+    // re-check intervals the page sends no hardware-key request and no request to the helper by itself (no status read,
+    // no helper probe, no challenge); "Try again" runs the step once more and, with the login options answered, reaches
+    // the registration in the browser with the hint
+    test('with the switch on, an outdated helper whose step loses the login options shows the connection problem with the hint and sends no hardware-key request and no request to the helper by itself until "Try again"', async ({
       page,
     }) => {
       // two re-check intervals of 15 seconds
@@ -2708,7 +2716,7 @@ test.describe('Staff hardware-key login', () => {
       const helperMark = helperRequests.length;
       const apiMark = apiRequests.length;
 
-      // two re-check intervals pass: the page asks nothing by itself
+      // two re-check intervals pass: the page sends no hardware-key request and no request to the helper by itself
       await page.waitForTimeout(32000);
       await expect(page.getByRole('heading', { name: 'Connection problem' })).toBeVisible();
       await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
@@ -2749,7 +2757,7 @@ test.describe('Staff hardware-key login', () => {
       await gotoWithSession(page, '/hardware-key', jwt);
 
       await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
-      // registered, then the login challenge was refused before any signature: the key waits for an admin
+      // registered with the enrollment signature only, no login signature: the key waits for an admin
       expect(signed).toEqual(['enrollment@api.dfx.swiss']);
       const stored = await queryOne<{ id: number; status: string }>(
         'SELECT id, status FROM hardware_key WHERE "userDataId" = $1 AND fingerprint = $2',
@@ -2771,8 +2779,7 @@ test.describe('Staff hardware-key login', () => {
 
     /**
      * /hardware-key/add through the helper adds a new YubiKey next to the approved one the person used so far (no longer
-     * plugged in); "Continue" opens the staff sign-in, which signs once with the new YubiKey and, refused as waiting,
-     * shows the wait.
+     * plugged in); "Continue" opens the staff sign-in, which signs once with the new YubiKey and shows the wait.
      */
     async function addedThroughHelperAndWaiting(page: Page, walletIndex: HardwareKeyStaffWallet) {
       const { jwt, account } = await loginStaff(walletIndex);
@@ -2801,7 +2808,7 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
       expect(await loginCount(stored.id)).toBe(0);
       await expectPendingToken(page, jwt, account);
-      // one signed sign-in, refused as waiting
+      // one signed sign-in, then the wait
       await expect.poll(() => signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
       return { jwt, account, stored, signed };
     }
@@ -2823,8 +2830,8 @@ test.describe('Staff hardware-key login', () => {
       expect(await loginCount(stored.id)).toBe(0);
     });
 
-    // the end of that wait without a click: the re-check (every 15 seconds) reads the keys of the account, finds the new
-    // YubiKey approved and signs in with it
+    // the end of that wait without a click: once another admin approved the new YubiKey, the re-check (every 15 seconds)
+    // signs in with it
     test('with the switch on, the wait after a signed sign-in of the new YubiKey signs in by itself once another admin approved it', async ({
       page,
     }) => {
@@ -2842,8 +2849,8 @@ test.describe('Staff hardware-key login', () => {
       );
     });
 
-    // a revocation of the waiting YubiKey ends the wait as well: the re-check no longer finds it waiting, signs again, and
-    // the refusal HardwareKeyRevoked shows the wrong-key screen without the page for a further key (an admin decided)
+    // a revocation of the waiting YubiKey ends the wait as well: the re-check signs again, and the wrong-key screen shows
+    // without the page for a further key (an admin decided)
     test('with the switch on, the wait after a signed sign-in of the new YubiKey ends on the wrong-key screen once an admin revoked it', async ({
       page,
     }) => {
@@ -3459,7 +3466,8 @@ test.describe('Staff hardware-key login', () => {
       const stored = await webAuthnKeyOf(staff.account, webAuthn.key);
       if (!stored) throw new Error('the registration stored no key');
       expect((await approvalOf(stored.id))?.approvedAt).toBeNull();
-      // the page looks again by itself (every 15 seconds) and keeps waiting: never the registration of that credential
+      // 17 seconds later (past one re-check interval of 15 seconds) the page still waits: never the registration of that
+      // credential
       await page.waitForTimeout(17000);
       await expect(page.getByRole('heading', { name: WAITS })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toHaveCount(0);
