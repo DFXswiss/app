@@ -3138,18 +3138,21 @@ interface SparkFixture {
 }
 
 // wallet-api names the networks it offers, and the wallet offers no network it does not name (#2322): like the other
-// configs of this spec, the Spark one names them all, so its Bitcoin wallet opens with its history.
+// configs of this spec, the Spark config and the destination-check config (CHECK_ON) name them all, so their Bitcoin
+// wallet opens with its history.
+const WALLET_NETWORKS = {
+  Bitcoin: true,
+  BitcoinMutinynet: true,
+  BitcoinTestnet4: true,
+  BitcoinRegtest: true,
+  Spark: true,
+  Lightning: true,
+  Ethereum: true,
+  Waystone: true,
+};
+
 const SPARK_FAMILIES = {
-  networks: {
-    Bitcoin: true,
-    BitcoinMutinynet: true,
-    BitcoinTestnet4: true,
-    BitcoinRegtest: true,
-    Spark: true,
-    Lightning: true,
-    Ethereum: true,
-    Waystone: true,
-  },
+  networks: WALLET_NETWORKS,
   families: { bitcoin: true, evm: false, spark: true },
   sparkNetwork: 'regtest',
 };
@@ -3776,7 +3779,11 @@ test.describe('Passkey Spark states', () => {
 // The send page with wallet-api's destination check (config feature destinationCheck on in the fixture): the typed
 // text goes to POST /v1/wallet/destination, whose answer is a fixture. The Lightning payments run in the handbook's
 // Spark session above. These shots prove neither an answer of wallet-api nor a payment.
-const CHECK_ON = { families: { bitcoin: true, evm: false, spark: false }, features: { destinationCheck: true } };
+const CHECK_ON = {
+  networks: WALLET_NETWORKS,
+  families: { bitcoin: true, evm: false, spark: false },
+  features: { destinationCheck: true },
+};
 const SPARK_CHECK_ON = { ...SPARK_FAMILIES, features: { destinationCheck: true } };
 // Checksum-valid invoices and a Spark address of regtest: the device reads the scanned text itself and pays only
 // what it read (passkey-scanned-destination.ts), so the text and the fixture answer must name the same destination.
