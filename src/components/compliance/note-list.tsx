@@ -28,6 +28,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
 
   // Raised on every Edit and Cancel: the answer of a text load opens the editor only if no later edit started meanwhile
   const editAttempt = useRef(0);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [deleteId, setDeleteId] = useState<number>();
   const [isDeleting, setIsDeleting] = useState(false);
@@ -79,17 +80,22 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
     setEditingId(undefined);
   }
 
-  // Only reachable with a text: the save button is disabled while the text is empty
+  // Only reachable with a text and no save running: the save button is disabled while the text is empty, and every
+  // Save and Edit button while a save runs (the lock). An answer after a Cancel neither closes a form nor shows a message.
   async function handleUpdate(id: number): Promise<void> {
+    const attempt = editAttempt.current;
     setError(undefined);
+    setIsSaving(true);
     try {
       const content = editContent.trim();
       await updateSupportNote(id, content, { subject: editSubject.trim() || undefined });
       setLoadedTexts((texts) => ({ ...texts, [id]: content }));
-      setEditingId(undefined);
+      if (attempt === editAttempt.current) setEditingId(undefined);
       onChange();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to update note');
+      if (attempt === editAttempt.current) setError(e instanceof Error ? e.message : 'Failed to update note');
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -157,7 +163,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
                     type="button"
                     className="p-1 text-dfxBlue-800 hover:bg-dfxGray-300 rounded transition-colors"
                     onClick={() => startEdit(note)}
-                    disabled={isLoading}
+                    disabled={isLoading || isSaving}
                     title="Edit"
                   >
                     <MdEdit size={16} />
@@ -200,7 +206,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
                     type="button"
                     className="px-3 py-1 text-xs font-medium bg-dfxBlue-800 text-white rounded hover:bg-dfxBlue-800/80 transition-colors disabled:opacity-50"
                     onClick={() => handleUpdate(note.id)}
-                    disabled={!editContent.trim()}
+                    disabled={!editContent.trim() || isSaving}
                   >
                     Speichern
                   </button>

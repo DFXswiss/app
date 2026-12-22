@@ -24,6 +24,7 @@ import {
   queryOne,
   required,
   test,
+  waitForMatchingRow,
   waitForRow,
 } from './fixtures';
 import { cleanupCreatedData, createLimitRequest, createSupportIssue, createUser } from './fixtures/factories';
@@ -723,6 +724,58 @@ test.describe('Support dashboard (staff)', () => {
     );
     expect(note.content).toBe(content);
     expect(note.subject).toBe(subject);
+  });
+
+  // Showing and editing a note on /notes. Against an API whose notes list carries the text, the text shows at once;
+  // against one whose list carries none (DFXswiss/backend#7123), the note offers "Text anzeigen", which loads it from
+  // GET /v1/support/note/:id, and Edit loads it before the editor opens. Both paths end in the same visible text.
+  test('/notes shows a note text and saves an edited text', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const subject = `E2E edit subject ${Date.now()}`;
+    const content = `E2E edit content ${Date.now()}`;
+    const edited = `E2E edited content ${Date.now()}`;
+
+    // Starting state: the note, written through the API as the composer does.
+    await apiPost('support/note', { subject, content }, { jwt });
+    const created = await waitForRow<{ id: number }>(
+      `SELECT id FROM support_note WHERE subject = $1 ORDER BY id DESC LIMIT 1`,
+      [subject],
+      15000,
+    );
+
+    await openScreen(page, '/notes', jwt);
+    const card = page.locator('div.rounded-lg.p-3', { hasText: subject });
+    await expect(card).toBeVisible({ timeout: 15000 });
+
+    const showText = card.getByRole('button', { name: 'Text anzeigen' });
+    if (await showText.isVisible()) {
+      const single = page.waitForResponse(
+        (res) => res.request().method() === 'GET' && res.url().endsWith(`/support/note/${created.id}`),
+      );
+      await showText.click();
+      expect((await single).ok()).toBe(true);
+    }
+    await expect(card.getByText(content, { exact: true })).toBeVisible();
+
+    await card.getByTitle('Edit').click();
+    const textarea = card.locator('textarea');
+    await expect(textarea).toHaveValue(content);
+    await textarea.fill(edited);
+    await card.getByRole('button', { name: 'Speichern' }).click();
+
+    const saved = await waitForMatchingRow<{ content: string }>(
+      `SELECT content FROM support_note WHERE id = $1`,
+      [created.id],
+      (row) => row.content === edited,
+      15000,
+    );
+    expect(saved.content).toBe(edited);
+
+    // After the list reloads, the note shows the saved text (loaded again where the list carries none).
+    const reloaded = page.locator('div.rounded-lg.p-3', { hasText: subject });
+    const showAgain = reloaded.getByRole('button', { name: 'Text anzeigen' });
+    if (await showAgain.isVisible()) await showAgain.click();
+    await expect(reloaded.getByText(edited, { exact: true })).toBeVisible({ timeout: 15000 });
   });
 
   test('/templates creates a support_issue_template via TemplateComposer', async ({ page }) => {

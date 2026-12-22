@@ -352,6 +352,62 @@ describe('NoteList', () => {
     expect(mockUpdateSupportNote).toHaveBeenCalledWith(5, 'Text', { subject: 'New subject' });
   });
 
+  // The lock: while a save runs, no second save and no other editor can start, so its answer closes only its own form.
+  it('locks saving and editing while a save runs', async () => {
+    let resolveSave: () => void = () => undefined;
+    mockUpdateSupportNote.mockReturnValue(new Promise<void>((resolve) => (resolveSave = resolve)));
+    const onChange = jest.fn();
+    render(
+      <NoteList notes={[note({ id: 1, content: 'Text A' }), note({ id: 2, content: 'Text B' })]} onChange={onChange} />,
+    );
+
+    fireEvent.click(screen.getAllByTitle('Edit')[0]);
+    await screen.findByDisplayValue('Text A');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
+    expect(screen.getByTitle('Edit')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(mockUpdateSupportNote).toHaveBeenCalledTimes(1);
+
+    await act(async () => resolveSave());
+
+    expect(screen.queryByRole('button', { name: 'Speichern' })).not.toBeInTheDocument();
+    expect(screen.getAllByTitle('Edit')[1]).toBeEnabled();
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads after a save that succeeds after Cancel, without reopening or closing a form', async () => {
+    let resolveSave: () => void = () => undefined;
+    mockUpdateSupportNote.mockReturnValue(new Promise<void>((resolve) => (resolveSave = resolve)));
+    const onChange = jest.fn();
+    render(<NoteList notes={[note({ content: 'Text' })]} onChange={onChange} />);
+
+    fireEvent.click(screen.getByTitle('Edit'));
+    fireEvent.change(await screen.findByDisplayValue('Text'), { target: { value: 'Saved text' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    await act(async () => resolveSave());
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Speichern' })).not.toBeInTheDocument();
+  });
+
+  it('shows no message for a save that fails after Cancel', async () => {
+    let rejectSave: (e: Error) => void = () => undefined;
+    mockUpdateSupportNote.mockReturnValue(new Promise<void>((_, reject) => (rejectSave = reject)));
+    render(<NoteList notes={[note({ content: 'Text' })]} onChange={jest.fn()} />);
+
+    fireEvent.click(screen.getByTitle('Edit'));
+    await screen.findByDisplayValue('Text');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    await act(async () => rejectSave(new Error('Forbidden')));
+
+    expect(screen.queryByText('Forbidden')).not.toBeInTheDocument();
+    expect(screen.getByTitle('Edit')).toBeEnabled();
+  });
+
   it('does not open the editor when the text cannot be loaded', async () => {
     mockGetSupportNote.mockRejectedValue(new Error('Note not found'));
     render(<NoteList notes={[note()]} onChange={jest.fn()} />);
