@@ -67,7 +67,6 @@ import {
   leaveReceive,
   newSparkWallet,
   openSparkAddress,
-  openSparkReceive,
   openSparkWallet,
   readSparkOffer,
   receiveFromFaucet,
@@ -592,7 +591,16 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     let state = 'unread';
     const until = Date.now() + 180_000;
     while (Date.now() < until) {
-      await openSparkReceive(page);
+      // Receive, then the network Lightning of the choice (as depositAddress of fixtures/expert-mode.ts does); the
+      // Lightning page of the network choice is LightningDeposit, not the Spark family panel of openSparkReceive.
+      await page
+        .getByRole('navigation', { name: 'Actions' })
+        .getByRole('button', { name: 'Receive', exact: true })
+        .click();
+      const choice = page.getByRole('group', { name: 'Network' });
+      await expect(choice).toBeVisible({ timeout: 120_000 });
+      await choice.getByRole('button', { name: 'Lightning', exact: true }).click();
+      await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Lightning');
       await expect(card.or(unavailable).or(failed)).toBeVisible({ timeout: 30_000 });
       if (await card.isVisible()) {
         state = 'registered';
