@@ -777,6 +777,16 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   from the database. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step
   for an account without a quote, nor that the review job sends a submitted step to `ManualReview`, nor that the API
   mails the customer the rejection (the harness sends no KYC mail).
+- **The full-stack harness writes the TIN settings of four countries at boot.** The API's migration
+  `SeedCountryTaxSettings1797900000001` (DFXswiss/backend#6927) writes the TIN settings of the tax self-certification,
+  and this harness builds its schema by synchronize and runs no migrations, so every country would keep the column
+  defaults (Required for both person types, no format). `e2e-stack/scripts/up.sh` therefore writes, in its boot-seed
+  block before the API restart, the values of that migration for the countries `e2e-stack/specs/kyc-tax-residence.spec.ts`
+  uses: Switzerland NotIssued for individuals and entities; Austria Optional and Required with the format
+  `\d{2}-?\d{3}/?\d{4}` and the description `9 digits (99-999/9999)`; Germany Required and Optional without a format;
+  the Netherlands Required and Required with `\d{9}` and `9 digits`. Every case of that spec that declares a country
+  depends on them. A green run does **not** prove that the migration writes these values, nor the settings of any other
+  country; they are copied from the migration by hand and change only with this block.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
   inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at

@@ -13,10 +13,11 @@
  * of an organization account, the setting `taxResidenceCutOffDate` of the gate, and for the staff decisions the review
  * job's write (status ManualReview with its reason code) on a step the customer submitted through the API's own route,
  * as the harness runs no KYC job. The country settings are the ones
- * the API's migration seeds (SeedCountryTaxSettings): Switzerland takes no TIN (NotIssued for individuals and entities),
+ * the API's migration SeedCountryTaxSettings writes; the harness runs no migrations, so scripts/up.sh writes the same
+ * values for these four countries at boot, before the API restart: Switzerland takes no TIN (NotIssued for both),
  * Austria takes a TIN in the format 99-999/9999 (optional for individuals, required for entities), and the Netherlands
- * requires one of individuals in the format of 9 digits; the case of an optional TIN sets Germany's level for
- * individuals from Required to Optional by SQL and writes it back afterwards.
+ * requires one of individuals in the format of 9 digits; Germany requires one of individuals, without a format, and the
+ * case of an optional TIN sets that level from Required to Optional by SQL and writes it back afterwards.
  */
 
 import type { Locator, Page } from '@playwright/test';

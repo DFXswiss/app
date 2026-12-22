@@ -348,6 +348,43 @@ WHERE NOT EXISTS (
   SELECT 1 FROM transaction_specification WHERE system = 'Ethereum' AND asset = 'ETH' AND direction = 'In'
 );
 SQL
+# The TIN settings of the tax self-certification (e2e-stack/specs/kyc-tax-residence.spec.ts). The API's migration
+# SeedCountryTaxSettings1797900000001 writes them, and this harness runs no migrations (schema by synchronize, see
+# README.md), so every country would keep the column defaults (Required for both person types, no format). The values
+# of the countries the spec uses are copied from that migration (DFXswiss/backend#6927): Switzerland NotIssued for
+# both; Austria Optional for individuals, Required for entities, with its format; Germany Required for individuals,
+# Optional for entities, without a format; the Netherlands the defaults Required with its format. Written before the
+# restart below, so the API's country cache never holds the defaults. The heredoc is quoted, so the shell passes the
+# backslashes of the formats through as they are, and PostgreSQL's standard strings keep them. A missing country row
+# fails the start; a second run writes the same values.
+log_info "Writing the TIN settings of the countries the tax residence spec uses..."
+compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+CREATE TEMP TABLE e2e_country_tax ("symbol", "taxTinIndividual", "taxTinEntity", "taxTinFormat", "taxTinFormatDescription") AS
+VALUES
+  ('CH', 'NotIssued', 'NotIssued', NULL::varchar, NULL::varchar),
+  ('AT', 'Optional', 'Required', '\d{2}-?\d{3}/?\d{4}', '9 digits (99-999/9999)'),
+  ('DE', 'Required', 'Optional', NULL, NULL),
+  ('NL', 'Required', 'Required', '\d{9}', '9 digits');
+DO $$
+DECLARE
+  missing text;
+BEGIN
+  SELECT string_agg(t."symbol", ', ') INTO missing
+  FROM e2e_country_tax t
+  WHERE NOT EXISTS (SELECT 1 FROM country c WHERE c."symbol" = t."symbol");
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'country rows missing for the TIN settings: %', missing;
+  END IF;
+END
+$$;
+UPDATE country c
+SET "taxTinIndividual" = t."taxTinIndividual",
+  "taxTinEntity" = t."taxTinEntity",
+  "taxTinFormat" = t."taxTinFormat",
+  "taxTinFormatDescription" = t."taxTinFormatDescription"
+FROM e2e_country_tax t
+WHERE c."symbol" = t."symbol";
+SQL
 compose restart api
 if ! wait_for_healthy api 540; then
   log_error "API failed to become healthy after the seed restart. Recent API logs:"
