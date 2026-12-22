@@ -78,6 +78,12 @@ services:
       E2E_LOOPBACK_UPSTREAM: ${E2E_LOOPBACK_UPSTREAM:-http://front-api:3000}
       # The commit front-api's image was built from (scripts/up.sh reads its label; specs/front-api-version.spec.ts).
       E2E_FRONT_API_COMMIT: ${E2E_FRONT_API_COMMIT:-}
+      # The production volume of the support tables for specs/wallet-support-timing.spec.ts (the 100 ms rule,
+      # docs/100-ms-rule.md); without all four that spec is skipped.
+      E2E_SUPPORT_ISSUE_ROWS: ${E2E_SUPPORT_ISSUE_ROWS:-}
+      E2E_SUPPORT_MESSAGE_ROWS: ${E2E_SUPPORT_MESSAGE_ROWS:-}
+      E2E_SUPPORT_ACCOUNT_TICKETS: ${E2E_SUPPORT_ACCOUNT_TICKETS:-}
+      E2E_SUPPORT_TICKET_MESSAGES: ${E2E_SUPPORT_TICKET_MESSAGES:-}
       # The passkey wallet's backend (specs/fixtures/wallet-api.ts, specs/fixtures/regtest.ts).
       E2E_WALLET_API_URL: ${E2E_WALLET_API_URL:-http://wallet-api:3000}
       E2E_WALLET_LINK_CONTROL_URL: ${E2E_WALLET_LINK_CONTROL_URL:-http://wallet-link:3999}

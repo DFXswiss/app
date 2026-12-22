@@ -80,7 +80,7 @@ jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => undefin
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { JSX } from 'react';
-import { WalletSupport } from '../components/home/wallet-support';
+import { preloadWalletSupport, WalletSupport } from '../components/home/wallet-support';
 import type { SupportPage, WalletSupportActions } from '../components/home/wallet/passkey-desk';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
@@ -319,11 +319,9 @@ describe('a new ticket (/wallet/support/new)', () => {
     mockGetUser.mockReset().mockImplementationOnce(() => first.promise);
     await show('support-new');
     expect(screen.getByRole('status', { name: 'Loading your account' })).toBeInTheDocument();
-    expect(mockChat.loadTickets).not.toHaveBeenCalled();
     await act(async () => first.reject(new Error('500')));
     expect(screen.getByRole('alert')).toHaveTextContent('Your account could not be loaded.');
     expect(screen.queryByRole('status', { name: 'Loading your account' })).not.toBeInTheDocument();
-    expect(mockChat.loadTickets).not.toHaveBeenCalled();
 
     const second = deferred<unknown>();
     mockGetUser.mockImplementationOnce(() => second.promise);
@@ -332,7 +330,40 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(screen.getByRole('status', { name: 'Loading your account' })).toBeInTheDocument();
     await act(async () => second.resolve({ mail: 'name@example.com' }));
     expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+    // The tickets were read once, on arrival; Try again of the account does not read them again.
     expect(mockChat.loadTickets).toHaveBeenCalledTimes(1);
+  });
+
+  // The 100 ms rule (docs/100-ms-rule.md): the requests a page waits for run side by side, so the tickets are not read
+  // only after the account answered.
+  it('reads the account and the tickets side by side on arrival', async () => {
+    const account = deferred<unknown>();
+    const load = deferred();
+    mockGetUser.mockReset().mockImplementationOnce(() => account.promise);
+    mockChat.loadTickets = jest.fn(() => load.promise);
+    mockChat.tickets = [ticket({ uid: 'g', type: 'GenericIssue' })];
+    await show('support-new');
+    // Both requests are out before either answered.
+    expect(mockGetUser).toHaveBeenCalledTimes(1);
+    expect(mockChat.loadTickets).toHaveBeenCalledTimes(1);
+    await act(async () => load.resolve());
+    expect(screen.getByRole('status', { name: 'Loading your account' })).toBeInTheDocument();
+    await act(async () => account.resolve({ mail: 'name@example.com' }));
+    // The form shows the note at once: the tickets were there before the account.
+    expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+    expect(screen.getByText('You already have a ticket about this. Your message will be added to it.')).toBeVisible();
+    expect(mockChat.loadTickets).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the tickets again with Try again when both reads of the arrival failed', async () => {
+    mockGetUser.mockReset().mockRejectedValueOnce(new Error('500')).mockResolvedValue({ mail: 'name@example.com' });
+    mockChat.loadTickets = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    mockChat.tickets = [ticket({ uid: 'g', type: 'GenericIssue' })];
+    await show('support-new');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your account could not be loaded.');
+    await click('Try again');
+    expect(mockChat.loadTickets).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('You already have a ticket about this. Your message will be added to it.')).toBeVisible();
   });
 
   it('asks for the first e-mail address when the account answers without one', async () => {
@@ -525,6 +556,19 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(back()).toBeEnabled();
   });
 
+  // The form gives the hold back when it goes while it sends, so the page frame it leaves never stays held.
+  it('frees the way back of the page frame when the form goes while it sends', async () => {
+    mockSupportChat.createIssue = jest.fn(() => new Promise<string>(() => undefined));
+    await show('support-new');
+    fireEvent.change(textarea(), { target: { value: 'Hello' } });
+    await click('Send');
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    current = { ...current, page: 'support' };
+    await act(async () => view.rerender(tree()));
+    expect(screen.getByRole('heading', { name: 'Your tickets' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+  });
+
   it.each([
     ['an answer', 'resolve'],
     ['a refusal', 'reject'],
@@ -616,6 +660,17 @@ describe('a new ticket (/wallet/support/new)', () => {
       // Back leaves the page again.
       fireEvent.click(backButton());
       expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    // The step held the way back while it saved; once it gave way to the account's read, the way back is free again,
+    // also when that read fails.
+    it('frees the way back once the saved address gave way to the read of the account', async () => {
+      mockGetUser.mockReset().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('500'));
+      await show('support-new');
+      await toCheck();
+      await click('Confirm');
+      expect(screen.getByRole('alert')).toHaveTextContent('Your account could not be loaded.');
+      expect(backButton()).toBeEnabled();
     });
 
     // The DFX API takes the address with 202 when the account has another one already (another client set it meanwhile,
@@ -727,16 +782,25 @@ describe('a new ticket (/wallet/support/new)', () => {
 
       it('asks to confirm the mail; Back returns to the check', async () => {
         await show('support-new');
-        await toMerge();
+        await toCheck();
+        // The visitor's focus is on Confirm when the step changes its name: the heading takes it, so a screen reader
+        // announces the new name (PasskeyWalletPage, SendPageStep.name).
+        const confirm = screen.getByRole('button', { name: 'Confirm' });
+        confirm.focus();
+        expect(confirm).toHaveFocus();
+        await act(async () => fireEvent.click(confirm));
         expect(heading()).toHaveTextContent('Confirm e-mail');
+        expect(heading()).toHaveFocus();
         expect(
           screen.getByText(
             'There is already a DFX account for this address. We have just sent you an e-mail. Click the link in it and then come back here.',
           ),
         ).toBeInTheDocument();
+        backButton().focus();
         await act(async () => fireEvent.click(backButton()));
         expect(screen.getByText('Is this email address correct?')).toBeInTheDocument();
         expect(heading()).toHaveTextContent('E-mail address');
+        expect(heading()).toHaveFocus();
       });
 
       it('signs in again, reads the account and goes on to the form once the mail is confirmed', async () => {
@@ -920,6 +984,9 @@ describe('the chat (/wallet/support/ticket)', () => {
 
     await act(async () => load.resolve());
     expect(screen.queryByText('Earlier ticket')).not.toBeInTheDocument();
+    // The visitor moved on to Back while the ticket loaded: once the chat names itself after the ticket's kind, the
+    // heading takes the focus, so a screen reader announces the new name.
+    screen.getByRole('button', { name: 'Back' }).focus();
     await update({
       supportIssue: ticket({
         uid: 'b',
@@ -929,6 +996,7 @@ describe('the chat (/wallet/support/ticket)', () => {
     });
     expect(screen.getByText('New ticket')).toBeInTheDocument();
     expect(heading()).toHaveTextContent('Bug report');
+    expect(heading()).toHaveFocus();
     expect(document.title).toBe('Bug report · DFX Wallet');
     expect(screen.getByText('Open')).toBeInTheDocument();
 
@@ -1179,6 +1247,27 @@ describe('the chat (/wallet/support/ticket)', () => {
     });
     expect(live).toHaveTextContent(/^New message from support:$/);
   });
+
+  it('moves to the end when the customer sends, also while reading further up', async () => {
+    chooseTicket('account-1', 'a');
+    const messages = [{ id: 1, author: 'Anna', message: 'Hello', created: new Date(2026, 11, 17, 9, 0) }];
+    mockChat.supportIssue = ticket({ messages });
+    await show('support-ticket');
+    const box = screen.getByTestId('wallet-support-frame').firstElementChild as HTMLDivElement;
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(box, 'clientHeight', { configurable: true, value: 300 });
+    box.scrollTop = 100;
+    fireEvent.scroll(box);
+    fireEvent.change(composer(), { target: { value: 'My answer' } });
+    await act(async () => fireEvent.click(send()));
+    // The SDK shows the sent message at once: the chat follows it to the end.
+    await update({
+      supportIssue: ticket({
+        messages: [...messages, { id: 2, message: 'My answer', created: new Date(2026, 11, 17, 9, 1) }],
+      }),
+    });
+    expect(box.scrollTop).toBe(1000);
+  });
 });
 
 describe('the slot the desk frames (components/home/wallet-support.tsx)', () => {
@@ -1187,5 +1276,12 @@ describe('the slot the desk frames (components/home/wallet-support.tsx)', () => 
     render(<WalletSupport page="support" actions={given} />);
     expect(await screen.findByRole('heading', { name: 'Your tickets' })).toBeInTheDocument();
     await waitFor(() => expect(mockChat.loadTickets).toHaveBeenCalled());
+  });
+
+  // The wallet requests the code on arrival (walletSupportCode), and the slot then uses that same request.
+  it('requests the code of the support pages once', async () => {
+    const first = preloadWalletSupport();
+    expect(preloadWalletSupport()).toBe(first);
+    expect((await first).default).toBe(WalletSupportScreen);
   });
 });

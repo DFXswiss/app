@@ -150,6 +150,7 @@ import PasskeyWalletCard from './passkey-wallet-card';
 import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
+import { walletSupportEntryOn } from './passkey-support-switch';
 import PasskeyUltra from './passkey-ultra';
 import PasskeyWalletPage from './passkey-wallet-page';
 import {
@@ -415,6 +416,9 @@ export interface PasskeyDeskProps {
   referral?: WalletReferralSlot;
   // The support pages of /wallet/support (connect-wrapper.tsx). Without it those pages stay empty.
   support?: WalletSupportSlot;
+  // Requests the code of the support pages (connect-wrapper.tsx). The desk calls it as soon as a support page is shown,
+  // beside the page's DFX sign-in, so the code is not requested only after the sign-in (docs/100-ms-rule.md).
+  supportCode?: () => void;
   onCancel: () => void;
   onHome?: () => void;
   onRevoked: () => void;
@@ -556,6 +560,7 @@ export default function PasskeyDesk({
   trade,
   referral,
   support,
+  supportCode,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
   const { navigate } = useNavigation();
@@ -1355,6 +1360,12 @@ export default function PasskeyDesk({
   // has changed gets another turn, deskSend so a page waits out a confirmed wallet payment. busyRef, not busy, is what
   // startDfx reads: the replacement renders before busy=true does. An own session ends the attempt, so a session that
   // later stops being the wallet's own on the same page (expired, another account signed in) gets a new sign-in.
+  // A support page requests its code on arrival, before the sign-in below starts, so code and sign-in run side by side
+  // (the code is requested once; a later support page finds it).
+  useEffect(() => {
+    if (isSupportPage(page)) supportCode?.();
+  }, [page]);
+
   // The referral page and the support pages sign in the same way; they show their content over the wallet's own
   // session whatever walletTradePages is. They pay nothing to or from the wallet's chain, so the network gate of the
   // trade pages does not apply to them.
@@ -2915,7 +2926,7 @@ export default function PasskeyDesk({
               : undefined
           }
           // The switch walletSupport decides whether the row exists at all; off, the support pages answer 404.
-          onSupport={FeatureFlags.walletSupport ? openSupport : undefined}
+          onSupport={walletSupportEntryOn() ? openSupport : undefined}
           onRevoke={openRevoke}
           // The X at the top left, Escape and a click beside the sheet close the sheet; they do not leave the wallet.
           onClose={requestCloseSheet}

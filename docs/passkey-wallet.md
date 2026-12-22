@@ -1408,6 +1408,55 @@ oberen Rand, wie die Banküberweisung beim Kauf. Die Seite speichert nichts auf 
 
 ![Empfehlungen in der Wallet auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-referral-page-chromium-linux.png)
 
+### Support-Tickets
+
+Mit dem Schalter `walletSupport` (Werte je Umgebung in `src/config/features/`) öffnet **Contact support** in der Gruppe
+**Support** der Einstellungen (Bild `passkey-support-settings`) die Support-Tickets des DFX-Kontos der Wallet, auf drei
+Seiten der Wallet. Ohne den Schalter gibt es die drei Seiten nicht (sie antworten wie ein unbekannter Pfad), und mit
+`walletSettingsGroups` steht in der Gruppe **Support** wieder die FAQ-Zeile (Bild `passkey-support-off-settings`). Jede
+Support-Seite meldet sich beim Öffnen wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an: solange
+steht **Connecting to your DFX account…** (Bild `passkey-support-connecting`), scheitert sie, **DFX could not be
+reached** mit **Try again** (Bild `passkey-support-dfx-error`), und über der DFX-Sitzung eines anderen Kontos fragt sie
+zuerst (**Switch your DFX login?**; **Cancel** führt zur Wallet). Die Seiten speichern nichts auf dem Gerät; welches
+Ticket der Chat zeigt, hält nur der Speicher der Seite.
+
+- **Liste (`/wallet/support`):** oben **Create ticket** und **Frequently asked questions** (die FAQ von DFX auf
+  docs.dfx.swiss in deiner Sprache, in einem neuen Tab), darunter **Your tickets**, das neueste zuerst, mit Art,
+  Erstelldatum und **Open** oder **Completed** (Bilder `passkey-support-list` auf 390×844 und
+  `passkey-support-list-small` auf 320×568). Die Liste wird bei jedem Besuch gelesen: während sie lädt, stehen ruhige
+  Platzhalter (Bild `passkey-support-loading`), ohne Tickets **No tickets yet. …** (Bild `passkey-support-empty`), und
+  lädt sie nicht, **Your tickets could not be loaded.** mit **Try again** (Bild `passkey-support-load-error`). **Back**
+  öffnet die Einstellungen wieder, wenn die Liste aus ihnen geöffnet wurde, sonst führt es zur Wallet.
+- **Neues Ticket (`/wallet/support/new`):** Die Seite liest beim Öffnen das Konto und seine Tickets nebeneinander.
+  Lädt das Konto nicht, steht **Your account could not be loaded.** mit **Try again** (Bild
+  `passkey-support-account-error`). Hat das Konto noch keine E-Mail-Adresse, fragt die Seite zuerst danach, denn die
+  Antwort des Supports kommt per Mail: das Feld **E-mail address** (Bild `passkey-support-mail`), eine ungültige Adresse
+  (Bild `passkey-support-mail-invalid`), die Prüfung **Is this email address correct?** mit **Change** und **Confirm**
+  (Bild `passkey-support-mail-check`); gehört die Adresse einem anderen DFX-Konto, der Schritt **Confirm e-mail** mit der
+  Zusammenführungs-Mail und **I have confirmed** (Bild `passkey-support-mail-merge`), vor der Bestätigung **Your e-mail
+  address is not confirmed yet. …** (Bild `passkey-support-mail-unconfirmed`), und kann die DFX API die Konten nicht
+  zusammenführen, **This address belongs to another DFX account. Please use another address.** (Bild
+  `passkey-support-mail-taken`). **Back** führt vom Adressfeld zur Liste und von jedem späteren Schritt zum Schritt
+  davor. Danach das Formular: die Art (**Generic issue**, **Bug report**, **KYC issue**) als eine Auswahl, **Your
+  message** (höchstens 4000 Zeichen) mit dem Hinweis, nie die 12 Wörter zu schreiben, und **Attach file** für ein PDF,
+  JPG oder PNG (Bilder `passkey-support-new`, `passkey-support-new-small` und ausgefüllt `passkey-support-filled`). Hat
+  das Konto ein Ticket derselben Art ohne Transaktion, sagt die Seite, dass die Nachricht dazukommt (Bild
+  `passkey-support-join`); eine andere Datei lehnt sie ab (Bild `passkey-support-file-type`). Während das Ticket
+  gesendet wird, warten Knopf, Formular und **Back** (Bild `passkey-support-sending-small`); scheitert es, bleiben Text
+  und Datei mit **That did not work. Your message is still here, please try again.** (Bild
+  `passkey-support-send-error`).
+- **Chat (`/wallet/support/ticket`):** der Chat des gewählten Tickets, im Titel nach seiner Art benannt, mit **Open**
+  oder **Completed**. Gleich nach dem Senden sagt er, dass die Nachricht angekommen ist und an welche Adresse die Antwort
+  geht (Bild `passkey-support-sent`); sonst zeigt er das Gespräch nach Tagen, mit **Support** über den Antworten und den
+  Anhängen zum Laden (Bilder `passkey-support-chat` und `passkey-support-chat-small`). Ein geschlossenes Ticket sagt,
+  dass es mit der nächsten Nachricht wieder aufgeht (Bild `passkey-support-closed`); eine Nachricht, die die DFX API
+  ablehnt, steht als **Not sent** mit **Try again** (Bild `passkey-support-not-sent`). Während das Ticket lädt, stehen
+  Platzhalter (Bild `passkey-support-chat-loading`), lädt es nicht, **The ticket could not be loaded.** mit **Try
+  again** (Bild `passkey-support-chat-error`). Nach dem Neuladen der Seite kennt die Wallet das Ticket nicht mehr, und
+  die Liste tritt an seine Stelle. **Back** führt zur Liste.
+
+![Support-Tickets in der Wallet auf dem Telefon](../screenshots/baseline/passkey-wallet-support.spec.ts-passkey-support-list-chromium-linux.png)
+
 ## Expertenmodus: Mainnet und Testnet
 
 Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Display**

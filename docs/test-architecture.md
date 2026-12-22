@@ -412,7 +412,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   be merged), `GET` and `POST /v1/support/issue`, `GET /v1/support/issue/:uid` and a refused `POST …/message` with
   fixtures, some held open or answered 500/404 for the loading and failure states (`GET /v2/user` too, for the account
   that could not be read); for the page while the wallet signs in it holds `GET /v1/auth/signMessage` open, and for the
-  failed sign-in (`passkey-support-dfx-error`) it answers it 503. The calls the desk makes around them get fixtures as
+  failed sign-in (`passkey-support-dfx-error`) it answers it 503. For the settings of a build with the switch off
+  (`passkey-support-off-settings`) it sets `window.__dfxWalletSupportOff`, the runtime switch-off that only a
+  development or test build reads (`passkey-support-switch.ts`), which takes away only the settings entry; the gate
+  builds with the switch on, so the shot does not prove the routes of a build with it off (Jest: `App.tsx`'s
+  `featureRoute`). The calls the desk makes around them get fixtures as
   well (`POST /v1/historyGrant`, `GET /v1/asset`, `GET /v1/fiat`, and `POST /v1/log/clientError` with 204). A green run
   proves how the wallet's support pages render those answers, not that the DFX API gives them;
   `e2e-stack/specs/wallet-support.spec.ts` runs them against the real API.
@@ -436,7 +440,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   new ticket), `POST /v1/support/issue/:uid/message` (the message marked Not sent), `GET /v1/support/issue` (the list),
   `GET /v1/support/issue/:uid` without `fromMessageId` (the ticket), `GET /v1/support/issue/:uid/message/:id/file` (the
   attachment), `GET /v2/user` (the account of a new ticket), `PUT /v2/user/mail` (the save of the first address) and
-  `POST /v1/auth` (the new sign-in of I have confirmed). For the held way back the browser holds one request until the
+  `POST /v1/auth` (the new sign-in of I have confirmed, and the wallet's sign-in on the arrival of a support page,
+  whose page then says that DFX could not be reached). For the held way back the browser holds one request until the
   case has checked the waiting page, then lets it go on to the real API unchanged: `POST /v1/support/issue` (Send),
   `PUT /v2/user/mail` (Confirm, also of a password wallet) and `POST /v1/auth` (the new sign-in of I have confirmed).
   The reload of the chat follows the app switch `walletReload` and the loc wallet-api's `sessionReloadSecret`: with
@@ -449,6 +454,18 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   a blocked account, nor that a mail reaches a mailbox, nor that the link in the support's answer opens the wallet's
   chat (it opens `/support/chat/<uid>` of the main app, set by the DFX API), nor how the pages behave when the DFX API itself refuses
   a message, a file, the list, the ticket or the account, nor that the refused session carries `switchToCode`.
+- **The wallet support timing spec plants the volume of production in SQL.**
+  `e2e-stack/specs/wallet-support-timing.spec.ts` (the 100 ms rule, `docs/100-ms-rule.md`) writes, after the measuring
+  wallet's own sign-in and its first address (both through the page and the real API), rows into `support_issue` and
+  `support_message` in SQL: as many tickets and messages as the run is given for production (`E2E_SUPPORT_ISSUE_ROWS`,
+  `E2E_SUPPORT_MESSAGE_ROWS`), the measuring account's own tickets (`E2E_SUPPORT_ACCOUNT_TICKETS`) and the messages of
+  its newest ticket (`E2E_SUPPORT_TICKET_MESSAGES`), the rest on one account of their own (`createUser`); without all
+  four figures it is skipped. It then opens the pages by in-app navigations (the router's history, or a click of the
+  page's own button) and reads the browser's Resource Timing; no answer is replaced. The planted rows have the shape the
+  DFX API writes (kind, reason Other, state, author, text) but none of the transactions, files or mail fields some
+  production rows have, and the schema is the one `synchronize` builds from the entities (the indexes the entities
+  declare, not necessarily production's), so a green run does not prove production's own timing; the rows of the other
+  tables (`user_data`, `user`, `wallet`) stay at the harness's volume.
 - **The RealUnit support visual spec answers the issue list and thread itself.**
   `e2e/realunit-support.spec.ts` fulfils the RealUnit support list, counts, activity, clerks,
   issue data and messages with synthetic fixtures. Auth is a synthetic unsigned Admin JWT.

@@ -295,6 +295,7 @@ import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-ac
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { walletSupportEntryOn } from '../components/home/wallet/passkey-support-switch';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -2948,6 +2949,51 @@ describe('PasskeyDesk', () => {
       expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
     });
 
+    // The settings open again once, on that one Back: a later return to the wallet home never opens them.
+    it('opens the settings again only once: closed, another page and Back keep them closed', async () => {
+      open();
+      await renderDesk({ support: mockSupport });
+      await click('Settings');
+      await click(/Contact support/, screen.getByRole('dialog', { name: 'Settings' }));
+      await click('Back', page('Support'));
+      expect(pathname()).toBe('/wallet');
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      await act(async () => {
+        fireEvent.click(within(settings).getAllByRole('button', { name: 'Close' })[0]);
+      });
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+      await browse('/wallet/receive');
+      expect(pathname()).toBe('/wallet/receive');
+      await click('Back', page('Receive'));
+      expect(pathname()).toBe('/wallet');
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    });
+
+    // The 100 ms rule (docs/100-ms-rule.md): the code of a support page is requested beside its DFX sign-in, not after it.
+    it('requests the code of the support pages on arrival, before the sign-in has answered', async () => {
+      const supportCode = jest.fn();
+      let signedIn: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            signedIn = () => {
+              mockOwnSession = true;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk({ support: mockSupport, supportCode }, '/wallet/support/new');
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(supportCode).toHaveBeenCalledTimes(1);
+      expect(mockSupportCalls).not.toHaveBeenCalled();
+      await act(async () => signedIn());
+      expect(screen.getByTestId('support-support-new')).toBeInTheDocument();
+      // Another page of the wallet requests nothing.
+      await browse('/wallet/receive');
+      expect(supportCode).toHaveBeenCalledTimes(1);
+    });
+
     it('forgets that the settings opened the support once the visitor leaves it another way', async () => {
       open();
       await renderDesk({ support: mockSupport });
@@ -3151,6 +3197,41 @@ describe('PasskeyDesk', () => {
       await renderDesk({}, '/wallet/support');
       expect(page('Support')).toBeInTheDocument();
       expect(mockSupportCalls).not.toHaveBeenCalled();
+    });
+
+    // The runtime switch-off of a development or test build (passkey-support-switch.ts), with which the visual gate shows
+    // the settings of a build with the switch off: the FAQ row of the group Support instead of Contact support.
+    it('shows the FAQ row instead of Contact support while a test build switches the support off at runtime', async () => {
+      const groups = FeatureFlags.walletSettingsGroups;
+      FeatureFlags.walletSettingsGroups = true;
+      window.__dfxWalletSupportOff = true;
+      try {
+        open();
+        await renderDesk({ support: mockSupport });
+        await click('Settings');
+        const settings = screen.getByRole('dialog', { name: 'Settings' });
+        expect(within(settings).queryByRole('button', { name: /Contact support/ })).not.toBeInTheDocument();
+        expect(within(settings).getByRole('link', { name: /Support for your questions/ })).toHaveTextContent(
+          'FAQ on docs.dfx.swiss, opens in a new tab',
+        );
+      } finally {
+        delete window.__dfxWalletSupportOff;
+        FeatureFlags.walletSettingsGroups = groups;
+      }
+    });
+
+    it('reads the runtime switch-off only in a development or test build', () => {
+      window.__dfxWalletSupportOff = true;
+      try {
+        expect(walletSupportEntryOn('development', 'loc')).toBe(false);
+        expect(walletSupportEntryOn('production', 'test')).toBe(false);
+        expect(walletSupportEntryOn('production', 'prd')).toBe(true);
+      } finally {
+        delete window.__dfxWalletSupportOff;
+      }
+      expect(walletSupportEntryOn('development', 'loc')).toBe(true);
+      FeatureFlags.walletSupport = false;
+      expect(walletSupportEntryOn('development', 'loc')).toBe(false);
     });
 
     it('has no support entry in the settings while the switch is off', async () => {

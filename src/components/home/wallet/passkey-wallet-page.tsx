@@ -34,10 +34,16 @@ export interface SendPageStep {
   // A step after the camera shows (amount, review, the sent result): the payment's network is fixed from then on, so
   // the network choice of the page (switch walletExpertMode) steps aside and the fitted stage keeps its height.
   formShown: boolean;
-  // A step whose request runs holds the page: its way back waits until the step's answer, so the request's result is
-  // never left behind. Every step that sends a request sets it: Waystone's payment steps (checked or confirmed), and the
-  // support's e-mail steps (the save of the first address, the check after the merge mail) and its ticket form (the
-  // send of a new ticket). Bitcoin's send holds the page through the desk's `busy` instead.
+  // A step whose request changes something holds the page: its way back waits until the step's answer, so that result
+  // (a refusal, the next step) is never left behind. Exactly these steps set it: Waystone's payment steps (checked or
+  // confirmed); the support's e-mail step, while it saves the first address (Confirm) and while it signs in again and
+  // reads the account after the merge mail (I have confirmed); and the support's ticket form, while it sends a new
+  // ticket. Bitcoin's send holds the page through the desk's `busy` instead. The support's reads do not set it (the
+  // account and the tickets read by the page of a new ticket, the list, the ticket of the chat): they change nothing,
+  // and a page left before their answer drops it and reads again on the next visit. Nor does a message of the chat: the
+  // SDK shows it at once and marks it Not sent with Try again when the DFX API refuses it while the chat is open; the
+  // chat does not hold its way back for it, so a message refused after the chat was left is marked nowhere, and the
+  // reopened chat shows the messages the DFX API stored.
   setBusy?: (busy: boolean) => void;
   // A page that names itself after its content (a support ticket by its type, a step of the support's e-mail) names
   // the bar and the document title with an already translated text, and may put a note beside it (the ticket's

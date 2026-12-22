@@ -13,8 +13,11 @@
  * lost once (Try again), opens the ticket again from the list (its read
  * lost once, Try again) with its whole conversation, saves the first file (its download lost once, a second click), and
  * writes into the ticket after the support closed it on its staff screen, which opens it again. Further cases: the
- * account read of a new ticket lost once (Try again), the save of the address lost once, a refused file on the form, a
- * second message of the same kind joins the ticket (the DFX API adds it there), the kind chosen with the arrow keys, a
+ * account read of a new ticket lost once (Try again), the back arrow of the address step and of the form (each to the
+ * list), Back from a list a reload opened (to the wallet home, the settings closed), the wallet's sign-in to DFX on the
+ * arrival of a support page lost once (DFX could not be reached, Try again), the save of the address lost once, a
+ * refused file on the form, a second message of the same kind joins the ticket (the DFX API adds it there), the kind
+ * chosen with the arrow keys, a
  * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page; the wallet opens
  * again by itself or after the passkey, as walletReload and wallet-api's sessionReloadSecret say), a first address
  * that belongs to another account (the merge mail, its new sign-in lost once, its confirmation on the real merge page,
@@ -539,6 +542,18 @@ test.describe('Passkey wallet support', () => {
     await page.unroute(accountRequest);
     await loading.getByRole('button', { name: 'Try again' }).click();
     const mailStep = walletPage(page, 'E-mail address');
+    // The back arrow of the address step leads to the list (the step's way back is the page's own); Create ticket then
+    // reads the account again and asks for the address again.
+    await expect(mailStep.getByRole('textbox', { name: 'E-mail address' })).toBeVisible({ timeout: 30_000 });
+    await mailStep.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
+    await expect(walletPage(page, 'Support').getByRole('heading', { name: 'Your tickets' })).toBeVisible({
+      timeout: 30_000,
+    });
+    await walletPage(page, 'Support')
+      .getByRole('button', { name: /Create ticket/ })
+      .click();
+    await expect(page).toHaveURL(/\/wallet\/support\/new(\?|$)/);
     const joinMail = testEmail('wallet-support-join');
     await mailStep.getByRole('textbox', { name: 'E-mail address' }).fill(joinMail);
     await mailStep.getByRole('button', { name: 'Next' }).click();
@@ -557,6 +572,18 @@ test.describe('Passkey wallet support', () => {
     const first = `E2E first generic ${Date.now()}`;
     const form = walletPage(page, 'Create ticket');
     await expect(form.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 30_000 });
+    // The back arrow of the form leads to the list; Create ticket opens the form again, now without the address step
+    // (the DFX API has the address).
+    await form.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
+    await expect(walletPage(page, 'Support').getByRole('heading', { name: 'Your tickets' })).toBeVisible({
+      timeout: 30_000,
+    });
+    await walletPage(page, 'Support')
+      .getByRole('button', { name: /Create ticket/ })
+      .click();
+    await expect(form.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('textbox', { name: 'E-mail address' })).toHaveCount(0);
     // A file that is no PDF, JPG or PNG is refused on the form, and nothing is attached.
     await page.getByTestId('wallet-support-file').setInputFiles({
       name: 'notes.txt',
@@ -654,6 +681,45 @@ test.describe('Passkey wallet support', () => {
     await expect(walletPage(page, 'Support').getByRole('button', { name: /KYC issue/ })).toBeVisible({
       timeout: 60_000,
     });
+
+    // This list was not opened from the settings (the reload forgot that): Back leads to the wallet home, and the
+    // settings stay closed.
+    await walletPage(page, 'Support').getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+  });
+
+  // The wallet's sign-in to DFX on the arrival of a support page fails (the browser aborts its POST /v1/auth as a lost
+  // connection): the page says that DFX could not be reached, with Try again; Try again signs in with the real API and
+  // the list follows.
+  test('the sign-in of a support page on arrival fails: DFX could not be reached, Try again, the list', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E support sign-in lost');
+    const authRequest = (url: URL) => url.pathname.endsWith('/v1/auth');
+    let aborted = 0;
+    await page.route(authRequest, (route) => {
+      if (route.request().method() !== 'POST' || aborted > 0) return route.continue();
+      aborted += 1;
+      return route.abort('internetdisconnected');
+    });
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Contact support/ }).click();
+    await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
+    const support = walletPage(page, 'Support');
+    await expect(support.getByRole('alert')).toContainText('DFX could not be reached', { timeout: 60_000 });
+    expect(aborted).toBe(1);
+    await expect(support.getByRole('heading', { name: 'Your tickets' })).toHaveCount(0);
+    await page.unroute(authRequest);
+    await support.getByRole('button', { name: 'Try again' }).click();
+    await expect(support.getByRole('heading', { name: 'Your tickets' })).toBeVisible({ timeout: 60_000 });
+    await expect(support.getByText(/No tickets yet/)).toBeVisible();
+    // The list belongs to the wallet's own DFX account: its login address signed in.
+    await walletAccount(page);
   });
 
   // The first address belongs to another DFX account already: the DFX API sends the merge mail, the visitor confirms it

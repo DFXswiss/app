@@ -71,7 +71,8 @@ export default function SupportOverview({ actions }: { actions: WalletSupportAct
       );
     }
     return (
-      <div className={SUPPORT_CARD}>
+      // The test id names the list's content for the timing spec (e2e-stack/specs/wallet-support-timing.spec.ts).
+      <div className={SUPPORT_CARD} data-testid="wallet-support-tickets">
         {newestTicketsFirst(tickets).map((ticket) => {
           const closed = isClosedTicket(ticket.state);
           return (

@@ -27,6 +27,31 @@ an exemption for each, and until then each one is open ([100-ms-rule.md](100-ms-
 | The event stream of wallet-api (switch `walletLiveUpdates`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | a live channel that stays open                                                                         | the opening and the preparation of every event within 100 ms; the time it stays open not counted                                      |
 | The file downloads: the transaction, IP-log, onboarding and limit-request PDFs of the compliance screens, invoice and receipt PDFs of a transaction, the invoice of a purchase (`PUT /v1/buy/paymentInfos/:id/invoice`), `GET /v1/balance/pdf`, `GET /v1/custody/pdf`, the transaction CSV (`PUT /v1/transaction/detail/csv`, then `GET /v1/transaction/csv`), the stickers (`GET /v1/paymentLink/stickers`), the account data ZIP (`POST /v1/userData/download`), KYC files (`GET /v2/kyc/file/:id`), message files of support (`GET /v1/support/issue/:id/message/:messageId/file`, `GET /v1/realunit/support/:id/message/:messageId/file`), the RealUnit customer files, dossier ZIP and export (`GET /v1/realunit/compliance/customers/:id/files/:uid`, `GET /v1/realunit/compliance/customers/:id/dossier`, `GET /v1/realunit/compliance/customers/export`), and wallet-api's CoinTracking export and PDF receipt (`GET /v1/wallet/history/:id/receipt`) | a whole file in one answer, its size set by the file                                                   | files small enough to hold the bound, or a bound in bytes for the owner to decide                                                     |
 
+## Pages and calls to be measured
+
+Pages and calls that pull requests add, with the spec that measures them as [100-ms-rule.md](100-ms-rule.md),
+section 2, says (the full-stack harness, the desktop profile, from the navigation to the frame in which the content
+selector is visible, at the production volume the run is given). They hold no figures until that run; its figures
+replace "to be measured" here.
+
+| Page or call                                                       | Waited for by                                     | Figures                                                | Measured by                                     |
+| ------------------------------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------- |
+| Page `/wallet/support` (content: the tickets)                      | -                                                 | to be measured by the harness run of DFXswiss/app#2180 | `e2e-stack/specs/wallet-support-timing.spec.ts` |
+| Page `/wallet/support/new` (content: the form with its note)       | -                                                 | to be measured by the harness run of DFXswiss/app#2180 | `e2e-stack/specs/wallet-support-timing.spec.ts` |
+| Page `/wallet/support/ticket` (content: the messages)              | -                                                 | to be measured by the harness run of DFXswiss/app#2180 | `e2e-stack/specs/wallet-support-timing.spec.ts` |
+| `GET /v1/support/issue`                                            | `/wallet/support`, `/wallet/support/new`          | to be measured by the harness run of DFXswiss/app#2180 | `e2e-stack/specs/wallet-support-timing.spec.ts` |
+| `GET /v2/user`                                                     | `/wallet/support/new`                             | to be measured by the harness run of DFXswiss/app#2180 | `e2e-stack/specs/wallet-support-timing.spec.ts` |
+| `GET /v1/support/issue/:uid`                                       | `/wallet/support/ticket`                          | to be measured by the harness run of DFXswiss/app#2180 | `e2e-stack/specs/wallet-support-timing.spec.ts` |
+| `GET /v1/support/issue/:uid?fromMessageId=…` (the chat's sync)     | - (every 5 s while the chat is open)              | to be measured by the harness run of DFXswiss/app#2180 | `e2e-stack/specs/wallet-support-timing.spec.ts` |
+| `PUT /v2/user/mail` (the first address)                            | - (Confirm)                                       | to be measured by the harness run of DFXswiss/app#2180 | `e2e-stack/specs/wallet-support-timing.spec.ts` |
+| `POST /v1/support/issue` (a new ticket)                            | - (Send)                                          | to be measured by the harness run of DFXswiss/app#2180 | `e2e-stack/specs/wallet-support-timing.spec.ts` |
+| `POST /v1/support/issue/:uid/message` (a message of the chat)      | - (Send)                                          | to be measured by the harness run of DFXswiss/app#2180 | `e2e-stack/specs/wallet-support-timing.spec.ts` |
+| `GET /v1/auth/signMessage`, `POST /v1/auth` (the wallet's sign-in) | every support page on arrival, before its content | to be measured by the harness run of DFXswiss/app#2180 | `e2e-stack/specs/wallet-support-timing.spec.ts` |
+
+The message files of support (`GET /v1/support/issue/:id/message/:messageId/file`), which the chat loads on a click, are
+a whole file in one answer and stay under "Open calls". The spec reads every call in the browser (Resource Timing
+through front-api, an upper bound); the DFX API's own time of each call is in its access line of the same run.
+
 ## How it was measured
 
 Measured 2026-12-17 on `develop` of this app (d9564fe), the DFX API (d63cb08), DFXswiss/wallet-api (b1b46a3) and

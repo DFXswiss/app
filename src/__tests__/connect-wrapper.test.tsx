@@ -186,9 +186,23 @@ jest.mock('../components/home/wallet-referral', () => ({
   },
 }));
 
+// The request of the support pages' code (wallet-support.tsx and wallet-support-code.test.ts test it); here only how the
+// wallet gets it.
+const mockPreloadWalletSupport = jest.fn();
+jest.mock('../components/home/wallet-support', () => ({
+  ...jest.requireActual('../components/home/wallet-support'),
+  preloadWalletSupport: () => mockPreloadWalletSupport(),
+}));
+
 import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ConnectWrapper, walletReferral, walletSupport, walletTrade } from '../components/home/connect-wrapper';
+import {
+  ConnectWrapper,
+  walletReferral,
+  walletSupport,
+  walletSupportCode,
+  walletTrade,
+} from '../components/home/connect-wrapper';
 import { WalletSupport } from '../components/home/wallet-support';
 import { WalletTrade } from '../components/home/wallet-trade';
 import { setInviteSwitches } from '../util/invite-switches';
@@ -447,6 +461,23 @@ require(path);`,
     const pages = walletSupport('support-new', actions);
     expect(pages.type).toBe(WalletSupport);
     expect(pages.props).toEqual({ page: 'support-new', actions });
+  });
+
+  // The wallet requests the code of the support pages on their arrival, beside its DFX sign-in (docs/100-ms-rule.md).
+  it('hands the request of the support code to the passkey connector, which never reports a failed request', async () => {
+    renderConnect(WalletType.PASSKEY);
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ supportCode: walletSupportCode }));
+    let failed: () => void = () => undefined;
+    const request = new Promise<void>((_resolve, reject) => {
+      failed = () => reject(new Error('offline'));
+    });
+    mockPreloadWalletSupport.mockReturnValueOnce(request);
+    expect(walletSupportCode()).toBeUndefined();
+    expect(mockPreloadWalletSupport).toHaveBeenCalledTimes(1);
+    // The failure is caught here (an unhandled rejection would fail the test run); the slot requests the code again.
+    failed();
+    await expect(request.catch(() => 'caught')).resolves.toBe('caught');
   });
 
   it('hands the referral page to the passkey connector for the wallet page /wallet/referral', async () => {

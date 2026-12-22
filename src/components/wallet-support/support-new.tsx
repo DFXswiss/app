@@ -1,4 +1,4 @@
-import { SupportIssueReason, SupportIssueType, useSupportChatContext, useUser } from '@dfx.swiss/react';
+import { SupportIssue, SupportIssueReason, SupportIssueType, useSupportChatContext, useUser } from '@dfx.swiss/react';
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { IssueTypeLabels } from '../../config/labels';
 import { useSettingsContext } from '../../contexts/settings.context';
@@ -52,6 +52,10 @@ export default function SupportNew({ actions }: { actions: WalletSupportActions 
   // (reloadUser catches nothing), so the page could not tell a failed read from one that is still running.
   const { getUser } = useUser();
   const [account, setAccount] = useState<{ mail?: string } | 'loading' | 'failed'>('loading');
+  // The tickets of the account, which the note of the form needs (a message that joins a ticket). They are read on
+  // arrival beside the account, not after it: the requests a page waits for run side by side (docs/100-ms-rule.md).
+  const { tickets, loadTickets } = useSupportChatContext();
+  const [ticketsRead, setTicketsRead] = useState<'loading' | 'failed' | 'loaded'>('loading');
 
   // Try again shows only after an answer, so no two reads overlap; an answer after the page was left changes nothing.
   function read(): void {
@@ -62,8 +66,24 @@ export default function SupportNew({ actions }: { actions: WalletSupportActions 
     );
   }
 
+  // Without the tickets the note does not show; sending works the same. A failed read is tried again with the account's
+  // Try again (never while it still runs).
+  function readTickets(): void {
+    setTicketsRead('loading');
+    loadTickets().then(
+      () => setTicketsRead('loaded'),
+      () => setTicketsRead('failed'),
+    );
+  }
+
+  function retry(): void {
+    read();
+    if (ticketsRead === 'failed') readTickets();
+  }
+
   useEffect(() => {
     read();
+    readTickets();
   }, []);
 
   if (account === 'loading') {
@@ -79,7 +99,7 @@ export default function SupportNew({ actions }: { actions: WalletSupportActions 
         <div role="alert" className={SUPPORT_DANGER}>
           {t('Your account could not be loaded.')}
         </div>
-        <button type="button" className={`${SUPPORT_BUTTON_SECOND} mt-4`} onClick={read}>
+        <button type="button" className={`${SUPPORT_BUTTON_SECOND} mt-4`} onClick={retry}>
           {t('Try again')}
         </button>
       </SupportFrame>
@@ -91,15 +111,23 @@ export default function SupportNew({ actions }: { actions: WalletSupportActions 
   if (!account.mail) {
     return <SupportMail onDone={(mail) => (mail ? setAccount({ ...account, mail }) : read())} actions={actions} />;
   }
-  return <SupportForm actions={actions} mail={account.mail} />;
+  return <SupportForm actions={actions} mail={account.mail} tickets={ticketsRead === 'loaded' ? tickets : undefined} />;
 }
 
-// `mail`: the account's address, where the DFX API writes when the support answers.
-function SupportForm({ actions, mail }: { actions: WalletSupportActions; mail: string }): JSX.Element {
+// `mail`: the account's address, where the DFX API writes when the support answers. `tickets`: the account's tickets
+// once they are read (SupportNew reads them on arrival), undefined until then or when the read failed.
+function SupportForm({
+  actions,
+  mail,
+  tickets,
+}: {
+  actions: WalletSupportActions;
+  mail: string;
+  tickets?: SupportIssue[];
+}): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const ts = (key: string) => translate('screens/support', key);
-  const { tickets, loadTickets } = useSupportChatContext();
   const { createTicket } = useSupportTicket();
   const pageStep = useSendPageStep();
   const [type, setType] = useState(SupportIssueType.GENERIC_ISSUE);
@@ -108,8 +136,6 @@ function SupportForm({ actions, mail }: { actions: WalletSupportActions; mail: s
   const [fileError, setFileError] = useState(false);
   const [sendError, setSendError] = useState(false);
   const [sending, setSending] = useState(false);
-  // The tickets of this account, loaded on this page: the note that a message joins a ticket needs them.
-  const [ticketsLoaded, setTicketsLoaded] = useState(false);
   // Whether the page is still shown: a ticket that is created after the page was left opens no chat.
   const mounted = useRef(true);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -120,11 +146,6 @@ function SupportForm({ actions, mail }: { actions: WalletSupportActions; mail: s
     // The bar shows the route's title, and Back leaves the page (to the list).
     pageStep?.name(undefined);
     pageStep?.setBack(undefined);
-    loadTickets().then(
-      () => setTicketsLoaded(true),
-      // Without the list the note does not show; sending works the same.
-      () => undefined,
-    );
     return () => {
       mounted.current = false;
       pageStep?.setBusy?.(false);
@@ -137,7 +158,7 @@ function SupportForm({ actions, mail }: { actions: WalletSupportActions; mail: s
     pageStep?.setBusy?.(sending);
   }, [sending]);
 
-  const joins = ticketsLoaded && ticketJoinedBy(tickets, type, SupportIssueReason.OTHER) !== undefined;
+  const joins = tickets !== undefined && ticketJoinedBy(tickets, type, SupportIssueReason.OTHER) !== undefined;
   const canSend = text.trim().length > 0 && !sending;
 
   async function pickFile(chosen: File | undefined): Promise<void> {
@@ -303,7 +324,7 @@ function SupportForm({ actions, mail }: { actions: WalletSupportActions; mail: s
         </p>
       )}
       {joins && (
-        <div role="status" className={`${SUPPORT_NOTICE} mt-4`}>
+        <div role="status" className={`${SUPPORT_NOTICE} mt-4`} data-testid="wallet-support-joins">
           {t('You already have a ticket about this. Your message will be added to it.')}
         </div>
       )}

@@ -3,7 +3,8 @@ import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
 import { fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 
 // Baselines of the passkey wallet's support pages (switch walletSupport, on in test.json, which this gate builds with):
-// the entry in the settings, the list (loading, empty, failed, with tickets), a new ticket with the first e-mail
+// the entry in the settings (and the FAQ row that a build with the switch off keeps), the list (loading, empty, failed,
+// with tickets), a new ticket with the first e-mail
 // address (address, its check, a refused address, the merge mail, not confirmed yet, an address of another account
 // that cannot be merged) and its account that could not be
 // read, the form (empty, filled, the note of a ticket that a message joins, sending, a refused send, a refused file)
@@ -249,6 +250,20 @@ test.describe('Passkey wallet support', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await expect(page.getByRole('button', { name: /Contact support/ })).toBeVisible();
     await shot(page, 'passkey-support-settings.png');
+  });
+
+  // The settings of a build with the switch walletSupport off and walletSettingsGroups on (as test.json has it): the group
+  // Support keeps its FAQ row. The gate builds with walletSupport on; the runtime switch-off of
+  // passkey-support-switch.ts, read only by a development or test build, takes the entry away.
+  test('shows the FAQ row of the settings while the support is off', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletSupportOff?: boolean }).__dfxWalletSupportOff = true;
+    });
+    await openWallet(page, {});
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByRole('link', { name: /Support for your questions/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Contact support/ })).toHaveCount(0);
+    await shot(page, 'passkey-support-off-settings.png');
   });
 
   test('shows the list while it loads', async ({ page }) => {

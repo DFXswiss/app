@@ -97,6 +97,12 @@
       "description": "Settings with Support › Contact support (switch walletSupport)"
     },
     {
+      "id": "support-off-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-off-settings",
+      "description": "Settings with the switch walletSupport off and walletSettingsGroups on: the group Support with its FAQ row (Support for your questions, FAQ on docs.dfx.swiss, opens in a new tab), no Contact support"
+    },
+    {
       "id": "support-loading",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-support.spec.ts-passkey-support-loading",
@@ -2584,7 +2590,7 @@
       "id": "replace-session",
       "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session",
-      "description": "The question before the wallet's DFX sign-in replaces the live DFX session of another account (Bank purchase, To bank, the actions of the EUR and CHF balances, /wallet/buy, /wallet/sell, an invitation), also one another tab signed in: Cancel or Continue, on a phone"
+      "description": "The question before the wallet's DFX sign-in replaces the live DFX session of another account (Bank purchase, To bank, the actions of the EUR and CHF balances, /wallet/buy, /wallet/sell, /wallet/referral, the support pages /wallet/support, /wallet/support/new and /wallet/support/ticket on arrival, I have confirmed after the merge mail of the support's first e-mail address, an invitation), also one another tab signed in: Cancel or Continue, on a phone"
     },
     {
       "id": "replace-session-desktop",

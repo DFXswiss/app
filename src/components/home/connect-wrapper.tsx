@@ -8,7 +8,7 @@ import { isPendingInviteOn } from '../../util/invite-switches';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
 import { WalletReferralSkeleton } from './wallet-referral-skeleton';
-import { WalletSupport } from './wallet-support';
+import { preloadWalletSupport, WalletSupport } from './wallet-support';
 import { WalletTrade, type WalletTradeKind } from './wallet-trade';
 import type { SupportPage, WalletSupportActions } from './wallet/passkey-desk';
 import './passkey-fonts.css';
@@ -44,6 +44,12 @@ export function walletTrade(
 // DFX API (the support exception of the wallet client rule).
 export function walletSupport(page: SupportPage, actions: WalletSupportActions): JSX.Element {
   return <WalletSupport page={page} actions={actions} />;
+}
+
+// Their code, requested by the wallet as soon as a support page is shown, beside its DFX sign-in. A failed request is
+// not reported here: the page's own load (WalletSupport) requests the code again and shows its state.
+export function walletSupportCode(): void {
+  preloadWalletSupport().catch(() => undefined);
 }
 
 // The referral link and invitations of the passkey wallet's own page /wallet/referral, handed to the wallet from here
@@ -139,6 +145,7 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
           trade={walletTrade}
           referral={walletReferral}
           support={walletSupport}
+          supportCode={walletSupportCode}
         />
       );
   }
