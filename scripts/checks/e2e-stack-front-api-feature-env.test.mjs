@@ -166,13 +166,14 @@ test('wallet-sync-dev runs the test-only simulator entrypoint with its own stora
   }
 });
 
-test('the Lightning address domain of wallet-sync-dev resolves only in its container, to a private address', () => {
+test("the Lightning address domain of wallet-sync-dev is the DEV build's, pinned in its container to a private address", () => {
   const block = serviceBlock(read('e2e-stack/compose.yml'), 'wallet-sync-dev');
   const domain = block.match(/\n {6}SPARK_LIGHTNING_ADDRESS_DOMAIN: (\S+)\n/)?.[1];
   const address = block.match(/\n {6}SPARK_LNURL_SERVER_ADDRESS: (\S+)\n/)?.[1];
 
   assert.ok(domain && address, 'wallet-sync-dev sets the domain and the LNURL server address');
-  assert.match(domain, /\.invalid$/, 'a reserved name that never resolves outside the container');
+  // LIGHTNING_ADDRESS_DOMAINS.dev of @dfx.swiss/wallet: the domain the DEV build accepts as the device's own address.
+  assert.equal(domain, 'dev.dfx.swiss', "the DEV build's Lightning address domain");
   assert.match(address, PRIVATE_IPV4);
   assert.ok(
     block.includes(`\n    extra_hosts:\n      - "${domain}:${address}"\n`),

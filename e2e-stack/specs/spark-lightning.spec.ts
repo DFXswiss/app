@@ -36,8 +36,8 @@
  *    signed;
  * 9. the wallet's own Lightning address on Receive (wallet-api feature `lightningAddress`): its QR code decodes to the
  *    DEV build's `https://<app host>/pl?lightning=` link with the LNURL of `https://<domain>/.well-known/lnurlp/<name>`,
- *    and Copy hands over the plain address. Skipped with the state it found while wallet-api answers no address the
- *    DEV build accepts as the device's own.
+ *    and Copy hands over the plain address. The harness registers the address under the DEV build's own domain
+ *    `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -601,9 +601,9 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       await page.waitForTimeout(10_000);
     }
     test.info().annotations.push({ type: 'lightning-address', description: state });
-    test.skip(
-      state !== 'registered',
-      `wallet-api in ${SPARK_ENV} has no Lightning address of this wallet that the DEV build accepts (state ${state})`,
+    // The harness registers under the DEV build's own domain (compose.yml, wallet-sync-dev), so the address shows.
+    expect(state, 'the Lightning address of this wallet is registered and accepted by the DEV build').toBe(
+      'registered',
     );
 
     await choice.click();
@@ -611,6 +611,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const address = (await card.getByTestId('passkey-receive-address').getAttribute('aria-label')) ?? '';
     const [name, domain] = address.split('@');
     expect(name).toMatch(/^[0-9a-f]{16}$/);
+    expect(domain).toBe('dev.dfx.swiss');
 
     // The QR code: the DEV build's own payment page with the LNURL of the address's well-known URL, not the address.
     const qr = new URL((await renderedQr(card)) ?? '');
