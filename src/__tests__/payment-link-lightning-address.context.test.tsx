@@ -30,7 +30,7 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('react-router-dom', () => ({
-  matchPath: jest.requireActual('react-router-dom').matchPath,
+  ...jest.requireActual('react-router-dom'),
   useSearchParams: () => [mockSearchParams, mockSetUrlParams],
 }));
 
@@ -76,6 +76,7 @@ jest.mock('src/util/utils', () => ({
 }));
 
 import { render, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { PaymentLinkProvider, usePaymentLinkContext } from 'src/contexts/payment-link.context';
 import { Lnurl } from 'src/util/lnurl';
 
@@ -85,7 +86,9 @@ const NAME = '0123456789abcdef';
 const ADDRESS_URL = `https://dfx.swiss/.well-known/lnurlp/${NAME}`;
 const DFX_URL = 'https://api.example.com/v1/lnurlp/pl_1';
 
-function renderProvider(): { current: () => ContextValue } {
+// The provider inside a real router at `path` (the router's own location decides the assign route); only the search
+// parameters come from the test.
+function renderProvider(path = '/pl'): { current: () => ContextValue } {
   let value: ContextValue | undefined;
 
   function Consumer(): null {
@@ -94,9 +97,11 @@ function renderProvider(): { current: () => ContextValue } {
   }
 
   render(
-    <PaymentLinkProvider>
-      <Consumer />
-    </PaymentLinkProvider>,
+    <MemoryRouter initialEntries={[path]}>
+      <PaymentLinkProvider>
+        <Consumer />
+      </PaymentLinkProvider>
+    </MemoryRouter>,
   );
 
   return { current: () => value as ContextValue };
@@ -240,26 +245,34 @@ describe('PaymentLinkProvider with the Lightning address of a passkey wallet', (
     expect(mockStoreSet).toHaveBeenCalledWith(DFX_URL);
   });
 
-  // the router matches routes without case, so every spelling of /pl/assign opens the assign screen
-  it.each([['/pl/assign'], ['/pl/ASSIGN'], ['/PL/Assign'], ['/pl/assign/'], ['/pl/assign//']])(
-    'handles the address link on %s as before: refused, and the stored link removed',
-    async (path) => {
-      window.history.pushState({}, '', path);
-      try {
-        mockStoreGet.mockReturnValue(DFX_URL);
-        mockSearchParams = new URLSearchParams({ lightning: Lnurl.encode(ADDRESS_URL) });
+  // every spelling the router opens as the assign route: case, trailing slashes and percent-encoding follow the router
+  it.each([
+    ['/pl/assign'],
+    ['/pl/ASSIGN'],
+    ['/PL/Assign'],
+    ['/pl/assign/'],
+    ['/pl/assign//'],
+    ['/pl/%61ssign'],
+    ['/%70l/assig%6E'],
+  ])('handles the address link on %s as before: refused, and the stored link removed', async (path) => {
+    mockStoreGet.mockReturnValue(DFX_URL);
+    mockSearchParams = new URLSearchParams({ lightning: Lnurl.encode(ADDRESS_URL) });
 
-        const context = renderProvider();
+    const context = renderProvider(path);
 
-        await waitFor(() => expect(context.current().error).toBe('Invalid payment link'));
-        expect(context.current().lightningAddress).toBeUndefined();
-        expect(mockStoreRemove).toHaveBeenCalled();
-        expect(mockFetchJson).not.toHaveBeenCalled();
-      } finally {
-        window.history.pushState({}, '', '/');
-      }
-    },
-  );
+    await waitFor(() => expect(context.current().error).toBe('Invalid payment link'));
+    expect(context.current().lightningAddress).toBeUndefined();
+    expect(mockStoreRemove).toHaveBeenCalled();
+    expect(mockFetchJson).not.toHaveBeenCalled();
+  });
+
+  it('recognises the address on a path the router does not open as the assign route', async () => {
+    mockSearchParams = new URLSearchParams({ lightning: Lnurl.encode(ADDRESS_URL) });
+
+    const context = renderProvider('/pl/%2561ssign');
+
+    await waitFor(() => expect(context.current().lightningAddress).toBe(`${NAME}@dfx.swiss`));
+  });
 
   it('opens /pl/assign for a DFX payment link that is not assigned, as before', async () => {
     mockFetchJson.mockResolvedValue({ statusCode: 404, code: 'PAYMENT_LINK_NOT_ASSIGNED', id: 'u1' });

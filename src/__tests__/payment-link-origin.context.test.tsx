@@ -25,7 +25,8 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('react-router-dom', () => ({
-  matchPath: jest.requireActual('react-router-dom').matchPath,
+  // rendered outside a router: never the assign route
+  useMatch: () => null,
   useSearchParams: () => [mockSearchParams, mockSetUrlParams],
 }));
 
