@@ -632,14 +632,15 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   });
 
   // The personal Bank Frick IBAN with its remittance info offers the shared collection IBAN instead (CHF:
-  // LI32088110105923K000C of FRICK_COLLECTION_IBANS); the transfer then shows it, with the way back to the personal one.
+  // LI32088110105923K000C of FRICK_COLLECTION_IBANS); the transfer then shows it, and the switch offers the next step of
+  // its cycle (nextIbanSwitchTarget): the other provider, the account's legacy Yapeal IBAN.
   test('step 2 with the collection IBAN instead of the personal IBAN', async ({ page }) => {
     await openForm(page, 'collection');
     await openTransfer(page);
     await expect(page.getByTestId('wallet-buy-bank')).toHaveText(/Bank Frick/);
     await page.getByRole('button', { name: 'Show collection IBAN' }).click();
     await expect(page.getByTestId('wallet-buy-iban')).toContainText(/LI32\s?0881/);
-    await expect(page.getByRole('button', { name: 'Show personal IBAN' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeVisible();
     await expect(page.getByTestId('wallet-buy-remittance')).toBeVisible();
     await shot(page, 'wallet-buy-transfer-collection-390.png');
     await fitsEverywhere(page, 'transfer with collection IBAN');
