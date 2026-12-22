@@ -878,6 +878,25 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-amount')).toHaveTextContent('64.07');
   });
 
+  // The summary above the transfer (hidden by the density without a QR code, so its text content is read) and the
+  // confirmation name the requested amount too, never the rounded amount of the answer.
+  it('names the requested amount in the summary and on the confirmation, not the rounded amount of the answer', async () => {
+    show(
+      quote({
+        amount: '64.07',
+        state: { kind: 'quote', buy: buy({ amount: 64.06 }), final: true, key: 'r', requested: 64.07 },
+      }),
+    );
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-summary')).toHaveTextContent('64.07 CHF');
+    expect(screen.getByTestId('wallet-buy-summary')).not.toHaveTextContent('64.06');
+
+    await transferred();
+    expect(screen.getByText('Purchase confirmed')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-done')).toHaveTextContent('As soon as your 64.07 CHF arrive at DFX');
+    expect(screen.getByTestId('wallet-buy-done')).not.toHaveTextContent('64.06');
+  });
+
   // The wallet keeps the page in place of its offline view while a transfer is held (onHolding): from step 2 on, and on
   // step 1 while the held transfer is resumed; not after New offer, the confirmation, or once the page leaves.
   it('reports a held transfer to the wallet while there is one', async () => {
@@ -977,6 +996,23 @@ describe('WalletBuyFlow', () => {
     update(quote({ state: { kind: 'quote', buy: yapeal(), final: true, key: 'y' } }));
     expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
     expect(screen.getByTestId('wallet-buy-transferred')).toBeEnabled();
+  });
+
+  // The quote of the provider switch replaces the held amount with its own requested amount, not with the rounded amount
+  // of its answer.
+  it('holds the requested amount of the switched quote, not the rounded amount of its answer', () => {
+    const { update } = show(quote({ ...personalFrick(), amount: '64.07', providerSwitchTarget: 'Yapeal' }));
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    update(
+      quote({ state: { kind: 'quote', buy: { ...yapeal(), amount: 64.06 }, final: true, key: 'y', requested: 64.07 } }),
+    );
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
+    expect(screen.getByTestId('wallet-buy-amount')).toHaveTextContent('64.07');
+    expect(screen.getByTestId('wallet-buy-amount')).not.toHaveTextContent('64.06');
+    expect(screen.getByTestId('wallet-buy-summary')).toHaveTextContent('64.07 CHF');
+    expect(screen.getByTestId('wallet-buy-summary')).not.toHaveTextContent('64.06');
   });
 
   it('leads back to the amount when the switched quote needs an acknowledgement or is no offer', () => {

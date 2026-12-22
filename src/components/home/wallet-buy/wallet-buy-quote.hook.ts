@@ -415,7 +415,14 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
         // An error code the buy does not know, or an answer marked invalid: no offer, never shown as one.
         setState({ kind: 'error', message: INVALID_OFFER, providerUnavailable: false, unreachable: false });
       } else {
-        setState({ kind: 'quote', buy, final, provider: data.personalIbanProvider, key: live, requested: data.amount });
+        setState({
+          kind: 'quote',
+          buy,
+          final,
+          provider: data.personalIbanProvider,
+          key: live,
+          requested: parsed.value,
+        });
       }
       return read.kind === 'offer';
     };
