@@ -2315,10 +2315,11 @@ export default function PasskeyDesk({
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
     const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
     // On Send every link that names a network (`?network=`, offered or not) is the network page: the family path takes
-    // no network links. The network page opens the mode's one Send field for no link or an offered link only while the
-    // mode's sending network is offered (on Mainnet Bitcoin Onchain, with its source); otherwise it says the sending
-    // network is not available. A link to a network the mode does not offer says that the linked network is not
-    // available (NoChoice).
+    // no network links. On the network page a link to a network the mode does not offer wins: NoChoice says that the
+    // linked network is not available. Otherwise the page opens the mode's one Send field (on Testnet Waystone's panel)
+    // while the mode's sending network is offered, on Mainnet only with Bitcoin Onchain's source; otherwise, while the
+    // mode offers any network, it says the sending network is not available; if it offers none, NoChoice says no network
+    // is available.
     if (networkPages || linked !== undefined) {
       return (
         <>
