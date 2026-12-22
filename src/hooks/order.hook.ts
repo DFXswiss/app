@@ -123,7 +123,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
 
   useEffect(() => {
     // a swap asks no balances
-    const cryptoAssets = isBuy ? targetAssets ?? [] : isSell ? sourceAssets ?? [] : [];
+    const cryptoAssets = isBuy ? (targetAssets ?? []) : isSell ? (sourceAssets ?? []) : [];
 
     if (selectedAddress?.address) {
       getBalances(cryptoAssets as Asset[], selectedAddress.address, selectedAddress.chain).then((balances) =>

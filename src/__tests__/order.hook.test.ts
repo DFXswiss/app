@@ -2,7 +2,6 @@
 // judges a quote, including the quote error TaxResidenceRequired in both positions of its switch.
 
 const mockGetBalances = jest.fn();
-const mockNavigate = jest.fn();
 let mockCurrencies: any[] | undefined;
 let mockSession: any;
 let mockAvailableBlockchains: string[] | undefined;
@@ -45,7 +44,6 @@ jest.mock('src/hooks/app-params.hook', () => ({
 jest.mock('src/hooks/blockchain.hook', () => ({
   useBlockchain: () => ({ toString: (chain: string) => `chain:${chain}` }),
 }));
-jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('src/hooks/tx-helper.hook', () => ({ useTxHelper: () => ({ getBalances: mockGetBalances }) }));
 
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -278,27 +276,29 @@ describe('quotes', () => {
     expect(view.result.current.paymentInfo).toBeUndefined();
   });
 
-  it('opens the profile when the ident data are incomplete', async () => {
+  // every rejection shows its message, an ident-data rejection too: the hook opens no other page
+  it('shows the message of a rejection of a quote from the target amount and clears the source', async () => {
     const { fetch, run, setValue, view } = setup();
     fetch.mockRejectedValue({ statusCode: 400, message: 'Ident data incomplete' });
     run(order(), Side.TARGET);
 
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/profile'));
+    await waitFor(() => expect(view.result.current.paymentInfoError).toBe('Ident data incomplete'));
     expect(setValue).toHaveBeenCalledWith('sourceAmount', undefined);
-    expect(view.result.current.paymentInfoError).toBeUndefined();
+    expect(setValue).not.toHaveBeenCalledWith('targetAmount', undefined);
+    expect(view.result.current.paymentInfo).toBeUndefined();
+    expect(view.result.current.isFetchingPaymentInfo).toBe(false);
   });
 
   it.each([
     [{ statusCode: 400, message: 'Other' }, 'Other'],
     [{ statusCode: 500 }, 'Unknown error'],
-  ])('shows another error and asks again next time %#', async (error, message) => {
+  ])('shows the error of a rejection and asks again next time %#', async (error, message) => {
     const { fetch, run, setValue, view } = setup();
     fetch.mockRejectedValueOnce(error).mockResolvedValue(quote());
     run(order());
 
     await waitFor(() => expect(view.result.current.paymentInfoError).toBe(message));
     expect(setValue).toHaveBeenCalledWith('targetAmount', undefined);
-    expect(mockNavigate).not.toHaveBeenCalled();
 
     run(order());
     expect(fetch).toHaveBeenCalledTimes(2);
