@@ -290,15 +290,12 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-six runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+five runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
 gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them;
-`window.__dfxLoginWalletChoiceWithoutPasskeyOff` (`loginWalletChoiceWithoutPasskeyOn` in the same file) switches
-`loginWalletChoiceWithoutPasskey` off under the same condition, so the visual gate and the full-stack harness show the
-login's wallet selection as a build with the switch off has it;
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
 `walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch
 off; and `window.__dfxWalletExpertModeOff` (`expertModeOn` in `src/components/home/wallet/passkey-network-mode.ts`)
@@ -710,19 +707,9 @@ it (`e2e/passkey-expert-mode.spec.ts`).
   in both positions (off with `window.__dfxWalletEntryPointsOff`): it opens `/wallet` by a direct link and uses each
   entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
   from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
-  entries and nothing else. The switch `loginWalletChoiceWithoutPasskey` (below) takes the DFX Wallet tile out of the
-  login's wallet selection in both positions of this one.
-- `loginWalletChoiceWithoutPasskey`: when it is on, the wallet selection of the login (`/login` -> Crypto wallet, and
-  `/login/wallet`) offers no DFX Bitcoin Wallet tile (`dfx-passkey-wallet`); its other tiles keep their order. Every
-  other wallet selection (`/connect`, Buy and Sell -> Bitcoin, the Bitcoin pages of WalletPartners, `?mode=wallets`),
-  the passkey login tile of `/login`, the home Wallet tile and the menu entry Wallet stay as `walletEntryPoints` says.
-  When it is off, it hides nothing, and the login's selection shows the tile as the rules above decide. It has no
-  route, menu entry or backend request of its own: the tile is a link to `/wallet`, which every position opens. Code
-  reads it through `loginWalletChoiceWithoutPasskeyOn` (`src/hooks/feature-flag.hook.ts`), and the runtime override
-  `window.__dfxLoginWalletChoiceWithoutPasskeyOff` switches it off (above). `src/__tests__/home-screen.test.tsx` and
-  `src/__tests__/feature-flag.test.ts` test both positions; `e2e/login-wallets.spec.ts` and
-  `e2e-stack/specs/wallet-entry-points.spec.ts` run the position on as `test.json` holds it and the position off with
-  the override.
+  entries and nothing else. The wallet selection of the login (`/login` -> Crypto wallet, and `/login/wallet`) does not
+  show the DFX Wallet tile in either position; every other wallet selection shows it as this switch says
+  (`src/__tests__/home-screen.test.tsx`).
 - The buy route picker of `/compliance/bank-tx/unassigned` has no switch in this app: it follows the DFX API switch
   `bankTxRoutePicker` (DFXswiss/backend#7085) through the field `buyCandidateRoutes` of `GET /v1/bankTx/unassigned`.
   While the API sends the field, a BuyCrypto assignment picks the customer (the suggested one, or one found with
@@ -869,7 +856,7 @@ are open bugs. Each is fixed in a pull request of its own, and changing what a p
   subpages open the passkey wallet on every host without them. Recommendation: once `walletEntryPoints` is on in every
   file, remove the URL flag, so that the entry points follow the switch alone.
 - Points 4, 5, 6 and 7, the page host: outside a frame and while `walletEntryPoints` is off, the DFX Wallet tile of
-  the wallet selection (outside the login's selection while `loginWalletChoiceWithoutPasskey` is on) shows without
+  the wallet selection (outside the login's selection, which never shows it) shows without
   the URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in
   `src/hooks/feature-tree.hook.ts`, host list
   in `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated

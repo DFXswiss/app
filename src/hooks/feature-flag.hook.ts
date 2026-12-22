@@ -5,8 +5,8 @@ import { useAppHandlingContext } from '../contexts/app-handling.context';
 /**
  * The passkey entry points: the passkey login tile, the home Wallet tile, the menu entry Wallet and the DFX
  * Wallet tile of the wallet selection (which DEV/STG/localhost show anyway). The switch `walletEntryPoints`
- * (src/config/features/) shows them to every visitor of the standalone app, except the DFX Wallet tile in the login's
- * wallet selection while the switch `loginWalletChoiceWithoutPasskey` hides it there. With it off, they show only with the
+ * (src/config/features/) shows them to every visitor of the standalone app; the login's wallet selection offers no DFX
+ * Wallet tile in either position (home.screen.tsx). With it off, they show only with the
  * URL flag `?feature=Passkey` (case-insensitive, comma-separated list). Neither gates /wallet: /wallet and its
  * subpages open the passkey wallet on every host without them.
  *
@@ -22,13 +22,7 @@ const PASSKEY_FEATURE = 'passkey';
 declare global {
   interface Window {
     __dfxWalletEntryPointsOff?: boolean;
-    __dfxLoginWalletChoiceWithoutPasskeyOff?: boolean;
   }
-}
-
-// A runtime override is read only in a development build and in a build of the test switch set (test.json).
-function overridable(nodeEnv: string | undefined, environment: string): boolean {
-  return nodeEnv !== 'production' || environment === 'test';
 }
 
 export function walletEntryPointsOn(
@@ -36,21 +30,8 @@ export function walletEntryPointsOn(
   environment: string = FEATURE_ENVIRONMENT,
 ): boolean {
   if (!FeatureFlags.walletEntryPoints) return false;
-  return !(overridable(nodeEnv, environment) && window.__dfxWalletEntryPointsOff === true);
-}
-
-/**
- * The switch `loginWalletChoiceWithoutPasskey`: the wallet selection of the login offers no DFX Bitcoin Wallet tile.
- * `window.__dfxLoginWalletChoiceWithoutPasskeyOff` switches it off at runtime, never on, under the same condition as
- * `window.__dfxWalletEntryPointsOff`, so the visual gate and the full-stack harness can show the login's selection as a
- * build with the switch off has it.
- */
-export function loginWalletChoiceWithoutPasskeyOn(
-  nodeEnv: string | undefined = process.env.NODE_ENV,
-  environment: string = FEATURE_ENVIRONMENT,
-): boolean {
-  if (!FeatureFlags.loginWalletChoiceWithoutPasskey) return false;
-  return !(overridable(nodeEnv, environment) && window.__dfxLoginWalletChoiceWithoutPasskeyOff === true);
+  const overridable = nodeEnv !== 'production' || environment === 'test';
+  return !(overridable && window.__dfxWalletEntryPointsOff === true);
 }
 
 export function useFeatureFlags(): { isEnabled: (feature: string) => boolean } {

@@ -28,7 +28,7 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { supportsBlockchain, useWalletContext, WalletType } from '../contexts/wallet.context';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useAppParams } from '../hooks/app-params.hook';
-import { loginWalletChoiceWithoutPasskeyOn, PASSKEY_FLAG } from '../hooks/feature-flag.hook';
+import { PASSKEY_FLAG } from '../hooks/feature-flag.hook';
 import { isWallet, Tile, useFeatureTree, Wallet } from '../hooks/feature-tree.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
@@ -69,12 +69,12 @@ const SpecialModes: { [m in SpecialMode]: string } = {
 
 // The passkey wallet routes (WALLET_ROUTES in passkey-wallet-routes.ts, including /wallet/tx/:txid) run
 // the wallet unlock flow; any other /wallet/... path is no special mode. Only for a standalone visitor (neither embedded
-// nor with an integrator's redirect-uri, which the home screen passes as `standalone`) and only while the switch
-// loginWalletChoiceWithoutPasskey is on are the two entries of the login's wallet choice, /login and /login/wallet,
-// compared the way the router matches them (any case, trailing slashes), so it hides the tile there too. Otherwise, and
-// always for /login/mail and /connect, the routes are compared exactly.
+// nor with an integrator's redirect-uri, which the home screen passes as `standalone`) are the two entries of the
+// login's wallet choice, /login and /login/wallet, compared the way the router matches them (any case, trailing
+// slashes), so the DFX Bitcoin Wallet tile is hidden there too. Otherwise, and always for /login/mail and /connect, the
+// routes are compared exactly.
 export function getMode(pathName: string, standalone = false): SpecialMode | undefined {
-  switch (standalone && loginWalletChoiceWithoutPasskeyOn() ? normalizeRoute(pathName) : pathName) {
+  switch (standalone ? normalizeRoute(pathName) : pathName) {
     case '/login':
       return SpecialMode.LOGIN;
     case '/login/wallet':
@@ -374,9 +374,9 @@ function HomeScreenContent(): JSX.Element {
     // The passkey wallet never returns to an integrator's redirect-uri: with one, no entry into it is offered (Wallet,
     // DFX Wallet of the wallet selection, passkey login).
     .filter((tile) => !canClose || tile.feature !== PASSKEY_FLAG)
-    // Switch loginWalletChoiceWithoutPasskey: the wallet choice of the login (/login -> Crypto wallet, /login/wallet)
-    // offers no DFX Bitcoin Wallet; the passkey keeps its own tile on /login. Every other wallet choice keeps it.
-    .filter((tile) => !(loginWalletChoice && loginWalletChoiceWithoutPasskeyOn() && tile.id === PASSKEY_WALLET_TILE))
+    // The wallet choice of the login (/login -> Crypto wallet, /login/wallet) offers no DFX Bitcoin Wallet; the passkey
+    // keeps its own tile on /login. Every other wallet choice keeps it.
+    .filter((tile) => !(loginWalletChoice && tile.id === PASSKEY_WALLET_TILE))
     .filter(
       (tile) =>
         !isWallet(tile) ||

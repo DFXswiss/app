@@ -13,23 +13,20 @@
  * WebAuthn ceremony, and the outcome is checked on the screen and in wallet-api's table of passkeys; the other cases
  * check which tiles the screen offers (their order, Back, with the integrator's wallets allowlist Passkey,MetaMask),
  * which view another spelling of a login URL (/login/, /login/wallet/, /Login/Wallet) opens, also
- * framed by another site (fixtures/embedder.ts) or with an integrator's redirect-uri (those two with
- * loginWalletChoiceWithoutPasskey as test.json holds it), or that the entry reaches /wallet. The position off is switched off by each case itself
+ * framed by another site (fixtures/embedder.ts) or with an integrator's redirect-uri, or that the entry reaches /wallet.
+ * The position off is switched off by each case itself
  * with the runtime override `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test
  * switch set read (src/hooks/feature-flag.hook.ts).
  *
- * The switch `loginWalletChoiceWithoutPasskey` (on in test.json) takes the DFX Wallet tile out of the login's wallet
- * selection (/login -> Crypto wallet, /login/wallet) only. Both of its positions run here: as test.json holds it, and
- * off with the runtime override `window.__dfxLoginWalletChoiceWithoutPasskeyOff`, which switches it off and never on,
- * under the same condition as `__dfxWalletEntryPointsOff` (src/hooks/feature-flag.hook.ts). The cases that prove another
- * rule hides the tile in the login's selection (the redirect-uri, `walletEntryPoints` off) switch the hiding off first,
- * so the tile they expect to miss would show without that rule.
+ * The login's wallet selection (/login -> Crypto wallet, /login/wallet) never offers the DFX Wallet tile; the other
+ * wallet selections do. So the DFX Wallet tile is used, and the rules that hide it (the redirect-uri, `walletEntryPoints`
+ * off) are checked, on /connect.
  *
  * Owns no route: /, /login, /login/wallet, /connect and /wallet are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * The page host decides one thing here: on `localhost` (the loc relying party, the host where this spec creates its
  * wallets) the DFX Wallet tile of the wallet selection shows anyway (`openOnTestNetwork`) in every
- * selection but the login's, and in the login's only with `loginWalletChoiceWithoutPasskey` switched off, so its
+ * selection but the login's, so its
  * position of the switch is checked on `frontend.e2e.test`, which the app treats like the production host. The
  * framed and widget cases are auth.spec.ts ("a third-party page that frames the app never gets the passkey wallet")
  * and the unit tests: an embedded app shows no entry point in either position.
@@ -66,15 +63,6 @@ async function setPosition(page: Page, position: Position): Promise<void> {
   if (position.on) return;
   await page.addInitScript(() => {
     (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
-  });
-}
-
-/** Switches loginWalletChoiceWithoutPasskey off for every document of this page: the login's selection hides nothing. */
-async function showLoginChoicePasskey(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    (
-      window as unknown as { __dfxLoginWalletChoiceWithoutPasskeyOff?: boolean }
-    ).__dfxLoginWalletChoiceWithoutPasskeyOff = true;
   });
 }
 
@@ -187,8 +175,6 @@ test.describe('Passkey wallet entry points', () => {
 
       test('an integrator visit with a redirect-uri offers no entry into the passkey wallet', async ({ page }) => {
         await setPosition(page, position);
-        // Without the redirect-uri the login's selection would show the DFX Wallet tile: only that rule hides it here.
-        await showLoginChoicePasskey(page);
         // A return target the app accepts (a local page; an https target must be a known partner page).
         const redirect = encodeURIComponent('http://localhost:4000/return');
 
@@ -201,6 +187,11 @@ test.describe('Passkey wallet entry points', () => {
         await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
         await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
 
+        // /connect offers the DFX Wallet tile without a redirect-uri (the cases below): here only that rule hides it.
+        await page.goto(`${PASSKEY_PAGE_ORIGIN}/connect${entryQuery(position)}&redirect-uri=${redirect}`);
+        await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
+        await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
+
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/${entryQuery(position)}&redirect-uri=${redirect}`);
         await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible({ timeout: 20000 });
         await expect(page.getByAltText('Wallet', { exact: true })).toHaveCount(0);
@@ -208,15 +199,9 @@ test.describe('Passkey wallet entry points', () => {
         await expect(menu.getByText('Wallet', { exact: true })).toHaveCount(0);
       });
 
-      test('the login wallet selection offers the DFX Wallet as loginWalletChoiceWithoutPasskey says', async ({
-        page,
-      }) => {
+      test('the login wallet selection offers no DFX Wallet, the other wallets in their order', async ({ page }) => {
         await setPosition(page, position);
-        // The login's wallet selection as test.json holds the switch: without the tile while it is on, the other
-        // wallets in their order.
-        const expected = testSwitch('loginWalletChoiceWithoutPasskey')
-          ? LOGIN_CHOICE
-          : ['dfx-passkey-wallet', ...LOGIN_CHOICE];
+        const expected = LOGIN_CHOICE;
 
         // /login -> "crypto wallet" -> the wallet selection, as a visitor gets there.
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
@@ -234,18 +219,14 @@ test.describe('Passkey wallet entry points', () => {
         expect(await selectionTiles(page)).toEqual(expected);
       });
 
-      // Other spellings of the login's URLs (a trailing slash, another case), which the router opens on the same screen.
-      // With loginWalletChoiceWithoutPasskey on they are the login's wallet choice without the tile; with it off the app
-      // compares them exactly, as before, so they show the start view without a sign-in step.
+      // Other spellings of the login's URLs (a trailing slash, another case), which the router opens on the same screen:
+      // for a standalone visitor they are the login's wallet choice without the tile.
       for (const url of [
         { path: '/login/wallet/', viaCryptoWallet: false },
         { path: '/Login/Wallet', viaCryptoWallet: false },
         { path: '/login/', viaCryptoWallet: true },
       ]) {
-        test(`${url.path} opens the login wallet selection without the DFX Wallet as test.json holds loginWalletChoiceWithoutPasskey`, async ({
-          page,
-        }) => {
-          expect(testSwitch('loginWalletChoiceWithoutPasskey'), 'test.json sets the switch on').toBe(true);
+        test(`${url.path} opens the login wallet selection without the DFX Wallet`, async ({ page }) => {
           await setPosition(page, position);
 
           await page.goto(`${FRONTEND}${url.path}${entryQuery(position)}`);
@@ -257,24 +238,10 @@ test.describe('Passkey wallet entry points', () => {
           await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible();
           expect(await selectionTiles(page)).toEqual(LOGIN_CHOICE);
         });
-
-        test(`${url.path} with loginWalletChoiceWithoutPasskey off shows the start view as before`, async ({
-          page,
-        }) => {
-          await setPosition(page, position);
-          await showLoginChoicePasskey(page);
-
-          await page.goto(`${FRONTEND}${url.path}${entryQuery(position)}`);
-          await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible({ timeout: 20000 });
-          await expect(page.locator('.dfx-wallet-auth-choices')).toHaveCount(0);
-          await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toHaveCount(0);
-          await expect(page.locator('[data-dfx-tile="metamask"]')).toHaveCount(0);
-          await expect(page.getByText('Choose a wallet to continue', { exact: true })).toHaveCount(0);
-        });
       }
 
       // Only a standalone visitor gets the other spellings as the login: framed by another site or with an integrator's
-      // redirect-uri, /login/wallet/ is compared exactly, as before, also with loginWalletChoiceWithoutPasskey on, while
+      // redirect-uri, /login/wallet/ is compared exactly, as before, while
       // the exact /login/wallet keeps its selection (without the tile, which the frame and redirect-uri rules hide).
       test('/login/wallet/ framed by another site shows the start view as before, /login/wallet its selection', async ({
         page,
@@ -308,62 +275,25 @@ test.describe('Passkey wallet entry points', () => {
         await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
       });
 
-      // The integrator's wallets allowlist with the passkey wallet: the login's selection keeps MetaMask, and the DFX
-      // Wallet tile only while loginWalletChoiceWithoutPasskey hides nothing.
-      for (const hiding of [
-        { name: 'as test.json holds loginWalletChoiceWithoutPasskey', off: false },
-        { name: 'with loginWalletChoiceWithoutPasskey off', off: true },
-      ]) {
-        test(`the wallets allowlist Passkey,MetaMask in the login wallet selection ${hiding.name}`, async ({
-          page,
-        }) => {
-          await setPosition(page, position);
-          if (hiding.off) await showLoginChoicePasskey(page);
-          const expected = hiding.off || !testSwitch('loginWalletChoiceWithoutPasskey') ? 1 : 0;
-          const query = `${entryQuery(position)}&wallets=Passkey,MetaMask`;
-
-          await page.goto(`${FRONTEND}/login${query}`);
-          await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
-          await expect(page.getByText('Choose a wallet to continue', { exact: true })).toBeVisible({ timeout: 20000 });
-          await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible();
-          await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(expected);
-
-          await page.goto(`${FRONTEND}/login/wallet${query}`);
-          await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
-          await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(expected);
-        });
-      }
-
-      test('with loginWalletChoiceWithoutPasskey off the DFX Wallet tile of /login -> Crypto wallet opens /wallet and a wallet is created there', async ({
-        page,
-      }) => {
-        test.setTimeout(120000);
+      // The integrator's wallets allowlist with the passkey wallet: the login's selection keeps MetaMask and offers no
+      // DFX Wallet tile; /connect, with the same allowlist, offers it.
+      test('the wallets allowlist Passkey,MetaMask in the login wallet selection and on /connect', async ({ page }) => {
         await setPosition(page, position);
-        await showLoginChoicePasskey(page);
-        const device = await installPrfAuthenticator(page);
+        const query = `${entryQuery(position)}&wallets=Passkey,MetaMask`;
 
-        await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
+        await page.goto(`${FRONTEND}/login${query}`);
         await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
-        await expect(page.getByText('Choose a wallet to continue', { exact: true })).toBeVisible({ timeout: 15000 });
-        expect(await selectionTiles(page)).toEqual(['dfx-passkey-wallet', ...LOGIN_CHOICE]);
-        const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });
-        await dfxWallet.click();
+        await expect(page.getByText('Choose a wallet to continue', { exact: true })).toBeVisible({ timeout: 20000 });
+        await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible();
+        await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
 
-        await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
-        await createWalletHere(page, device);
-      });
-
-      test('with loginWalletChoiceWithoutPasskey off /login/wallet on a production-like host offers the DFX Wallet first and it opens /wallet', async ({
-        page,
-      }) => {
-        await setPosition(page, position);
-        await showLoginChoicePasskey(page);
-
-        await page.goto(`${FRONTEND}/login/wallet${entryQuery(position)}`);
+        await page.goto(`${FRONTEND}/login/wallet${query}`);
         await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
-        expect(await selectionTiles(page)).toEqual(['dfx-passkey-wallet', ...LOGIN_CHOICE]);
-        await page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true }).click();
-        await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+        await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
+
+        await page.goto(`${FRONTEND}/connect${query}`);
+        await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
+        await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(1);
       });
 
       test('the DFX Wallet tile of the wallet selection opens /wallet and a wallet is created there', async ({
@@ -373,7 +303,7 @@ test.describe('Passkey wallet entry points', () => {
         await setPosition(page, position);
         const device = await installPrfAuthenticator(page);
 
-        // /connect, the wallet selection that keeps the DFX Wallet with the switch loginWalletChoiceWithoutPasskey on.
+        // /connect, a wallet selection that offers the DFX Wallet (the login's does not).
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/connect${entryQuery(position)}`);
         const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });
         await expect(dfxWallet).toBeVisible({ timeout: 15000 });
@@ -408,8 +338,6 @@ test.describe('Passkey wallet entry points', () => {
 
   test('with the switch off a normal visitor sees no entry point', async ({ page }) => {
     await setPosition(page, POSITIONS[1]);
-    // The login's selection hides nothing by loginWalletChoiceWithoutPasskey, so only walletEntryPoints hides the tile.
-    await showLoginChoicePasskey(page);
 
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/?lang=en`);
     await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeAttached({ timeout: 20000 });
@@ -421,12 +349,13 @@ test.describe('Passkey wallet entry points', () => {
     await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible({ timeout: 20000 });
     await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
 
-    await page.goto(`${FRONTEND}/login/wallet?lang=en`);
+    // The DFX Wallet tile on /connect, a selection that offers it (the login's never does).
+    await page.goto(`${FRONTEND}/connect?lang=en`);
     await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
     await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
 
     // Positive control: the same selection with the internal flag shows the tile, so its absence above is the switch's.
-    await page.goto(`${FRONTEND}/login/wallet?feature=Passkey&lang=en`);
+    await page.goto(`${FRONTEND}/connect?feature=Passkey&lang=en`);
     await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
     await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(1);
   });

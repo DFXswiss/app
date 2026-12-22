@@ -261,7 +261,6 @@ describe('checkedFeatureFlags', () => {
       walletLoginCreate: false,
       walletExpertMode: false,
       walletReferral: true,
-      loginWalletChoiceWithoutPasskey: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -310,7 +309,6 @@ describe('checkedFeatureFlags', () => {
       walletLoginCreate: false,
       walletExpertMode: false,
       walletReferral: true,
-      loginWalletChoiceWithoutPasskey: true,
     });
     expect(flags).not.toBe(config);
   });

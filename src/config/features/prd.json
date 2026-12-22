@@ -42,6 +42,5 @@
   "walletNewEntry": true,
   "walletLoginCreate": false,
   "walletExpertMode": false,
-  "walletReferral": false,
-  "loginWalletChoiceWithoutPasskey": false
+  "walletReferral": false
 }
