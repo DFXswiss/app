@@ -2826,10 +2826,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     (`refuse-enrollment`, wallet 9438; status `nextStep: Login`, `paths: ['Piv']`): the signed sign-in is refused with
     `HardwareKeyPending`, the helper refuses the registration namespace, and the WebAuthn login options of that step
     are aborted on the way: the connection problem with the hint; across two re-check intervals (32 seconds) the page
-    asks nothing by itself (no status read, no helper probe, no challenge, no login options); "Try again" runs the step
-    once (one status read, login challenge, verification, registration challenge and login options, one more login
-    signature and refused registration namespace), and the answered login options lead to the registration screen in
-    the browser with the hint; the `Pending` key stays `Pending`, no login row;
+    sends no hardware-key request and no request to the helper by itself (no status read, no helper probe, no
+    challenge, no login options); "Try again" runs the step once (one status read, login challenge, verification,
+    registration challenge and login options, one more login signature and refused registration namespace), and the
+    answered login options lead to the registration screen in the browser with the hint; the `Pending` key stays
+    `Pending`, no login row;
   - the wait on the helper path (wallet 9435) whose re-check's status read is held on the way (`page.route` without an
     answer) while the browser's clock moves past the end of the sign-in token (`page.clock.fastForward`): "Please sign
     in again"; the held read, released then (`route.fetch()` to `api-approval`), moves nothing (no wait again, no

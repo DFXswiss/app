@@ -231,6 +231,20 @@ async function accountLoginCount(account: number): Promise<number> {
   return Number(row?.n ?? 0);
 }
 
+/**
+ * The page still holds the pending token of that login: the user the API named in it (`hardwareKeyUser`, the user's
+ * id, not the account's), the account the login returned and no proven key.
+ */
+async function expectPendingToken(page: Page, pendingJwt: string, account: number): Promise<void> {
+  const pending = tokenClaims(pendingJwt);
+  expect(pending.hardwareKeyUser).toEqual(expect.any(Number));
+  const claims = tokenClaims((await authToken(page)) as string);
+  expect(claims.role).toBe(pending.role);
+  expect(claims.hardwareKeyUser).toBe(pending.hardwareKeyUser);
+  expect(claims.account).toBe(account);
+  expect(claims.hardwareKey).toBeUndefined();
+}
+
 /** The rows of this YubiKey (fingerprint), on any account. */
 async function rowsOfKey(fingerprint: string): Promise<{ id: number; userDataId: number; status: string }[]> {
   return queryRows<{ id: number; userDataId: number; status: string }>(
@@ -1976,7 +1990,16 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByRole('alert')).toHaveText(
         'You cannot approve a YubiKey of your own account. Another administrator has to approve it.',
       );
-      expect((await approvalOf(keyId))?.approvedAt).toBeNull();
+      // nothing is written: no approval on the key and no Approved event
+      const approval = await approvalOf(keyId);
+      expect(approval?.approvedAt).toBeNull();
+      expect(approval?.approvedBy).toBeNull();
+      expect(await keyStatus(keyId)).toBe('Active');
+      const events = await queryRows<{ actorId: number }>(
+        `SELECT "actorId" AS "actorId" FROM hardware_key_event WHERE "hardwareKeyId" = $1 AND action = 'Approved'`,
+        [keyId],
+      );
+      expect(events).toEqual([]);
       await expect(row.getByText('Not approved yet')).toBeVisible();
     });
 
@@ -2228,7 +2251,7 @@ test.describe('Staff hardware-key login', () => {
       // nothing was signed and no login was recorded: no key of the account counts yet
       expect(signed).toEqual([]);
       expect(await loginCount(keyId)).toBe(0);
-      expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(staff.account);
+      await expectPendingToken(page, staff.jwt, staff.account);
 
       await approveAsOtherAdmin(keyId);
       await page.getByRole('button', { name: 'Check again' }).click();
@@ -2270,7 +2293,7 @@ test.describe('Staff hardware-key login', () => {
       expect(stored.status).toBe('Active');
       expect((await approvalOf(stored.id))?.approvedAt).toBeNull();
       expect(await loginCount(stored.id)).toBe(0);
-      expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(staff.account);
+      await expectPendingToken(page, staff.jwt, staff.account);
       expect(webAuthn.asserted).toEqual([]);
 
       await approveAsOtherAdmin(stored.id);
@@ -2777,10 +2800,10 @@ test.describe('Staff hardware-key login', () => {
       await page.getByRole('button', { name: 'Continue' }).click();
       await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
       expect(await loginCount(stored.id)).toBe(0);
-      expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(account);
+      await expectPendingToken(page, jwt, account);
       // one signed sign-in, refused as waiting
       await expect.poll(() => signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
-      return { account, stored, signed };
+      return { jwt, account, stored, signed };
     }
 
     test('with the switch on, /hardware-key/add through the helper says the new YubiKey waits, and the sign-in waits for it', async ({
@@ -2825,7 +2848,7 @@ test.describe('Staff hardware-key login', () => {
       page,
     }) => {
       test.setTimeout(150000);
-      const { account, stored, signed } = await addedThroughHelperAndWaiting(page, 9421);
+      const { jwt, account, stored, signed } = await addedThroughHelperAndWaiting(page, 9421);
 
       await revokeAsOtherAdmin(stored.id);
 
@@ -2835,7 +2858,7 @@ test.describe('Staff hardware-key login', () => {
       expect(signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss', 'login@api.dfx.swiss']);
       expect(await keyStatus(stored.id)).toBe('Revoked');
       expect(await accountLoginCount(account)).toBe(0);
-      expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(account);
+      await expectPendingToken(page, jwt, account);
     });
 
     // the status read after a stored helper registration gets no answer: the page cannot tell whether the new YubiKey
@@ -2940,7 +2963,7 @@ test.describe('Staff hardware-key login', () => {
       expect(apiRequests.slice(mark)).toEqual([]);
       expect(signed).toEqual([]);
       expect(await loginCount(keyId)).toBe(0);
-      expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(staff.account);
+      await expectPendingToken(page, staff.jwt, staff.account);
     });
 
     // /hardware-key/add: the status read after a stored helper registration is held on the way while the browser's clock
@@ -3115,7 +3138,7 @@ test.describe('Staff hardware-key login', () => {
       expect(challenges).toEqual([]);
       expect(await loginCount(waitingId)).toBe(0);
       expect(await accountLoginCount(staff.account)).toBe(0);
-      expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(staff.account);
+      await expectPendingToken(page, staff.jwt, staff.account);
     });
 
     // the same account keys, but the helper holds a key of the account that an admin revoked: the login challenge still
@@ -3307,7 +3330,7 @@ test.describe('Staff hardware-key login', () => {
       expect(await loginCount(approvedId)).toBe(0);
       expect(await loginCount(waitingId)).toBe(0);
       expect(await accountLoginCount(staff.account)).toBe(0);
-      expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(staff.account);
+      await expectPendingToken(page, staff.jwt, staff.account);
 
       // another admin approves the waiting credential; "Try again" touches it again, now named by the login options
       await approveAsOtherAdmin(waitingId);
