@@ -2504,13 +2504,22 @@ describe('HardwareKeyGate', () => {
         expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(looks);
       });
 
-      it('signs again when the keys of the account do not list the YubiKey as waiting', async () => {
+      // the keys stop listing the YubiKey as waiting because another admin approved it: the re-check signs again, the
+      // API accepts that signature and the gate signs in
+      it('once the keys of the account list the waiting YubiKey approved, signs again and signs in', async () => {
         await signedOnceAndWaiting();
-        mockApi.getOwnKeys.mockResolvedValue([countingKey, { ...ownKey(false), fingerprint: OTHER_FINGERPRINT }]);
+        mockApi.getOwnKeys.mockResolvedValue([countingKey, ownKey(true)]);
+        mockApi.verifyLogin.mockReset();
+        mockApi.verifyLogin.mockResolvedValue({ accessToken: provenToken() });
 
         await poll();
-        await waitFor(() => expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2));
-        expect(await heading(WAITS)).toBeInTheDocument();
+        expect(await tool()).toBeInTheDocument();
+        // exactly one more signature, and its verification
+        expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2);
+        expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+        expect(mockApi.verifyLogin).toHaveBeenCalledWith('c1', '-----BEGIN SSH SIGNATURE-----');
+        expect(mockSetToken).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('heading', { name: WAITS })).not.toBeInTheDocument();
       });
 
       it('signs again when an admin revoked the waiting YubiKey meanwhile', async () => {
