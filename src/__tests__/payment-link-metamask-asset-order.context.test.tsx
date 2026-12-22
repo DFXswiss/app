@@ -24,6 +24,7 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('react-router-dom', () => ({
+  matchPath: jest.requireActual('react-router-dom').matchPath,
   useSearchParams: () => [new URLSearchParams(), jest.fn()],
 }));
 

@@ -30,6 +30,7 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('react-router-dom', () => ({
+  matchPath: jest.requireActual('react-router-dom').matchPath,
   useSearchParams: () => [mockSearchParams, mockSetUrlParams],
 }));
 
@@ -240,7 +241,7 @@ describe('PaymentLinkProvider with the Lightning address of a passkey wallet', (
   });
 
   // the router matches routes without case, so every spelling of /pl/assign opens the assign screen
-  it.each([['/pl/assign'], ['/pl/ASSIGN'], ['/PL/Assign'], ['/pl/assign/']])(
+  it.each([['/pl/assign'], ['/pl/ASSIGN'], ['/PL/Assign'], ['/pl/assign/'], ['/pl/assign//']])(
     'handles the address link on %s as before: refused, and the stored link removed',
     async (path) => {
       window.history.pushState({}, '', path);
