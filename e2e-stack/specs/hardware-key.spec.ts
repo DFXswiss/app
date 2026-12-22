@@ -1924,8 +1924,9 @@ test.describe('Staff hardware-key login', () => {
     }
 
     /**
-     * The approval of that admin at api-approval. The proof of the admin session reaches the list of proven keys of
-     * api-approval within its refresh (at most 45 seconds), so a HardwareKeyProofRequired before that is asked again.
+     * The approval of that admin at api-approval, sent again every 2 seconds for up to 60 seconds after any answer other
+     * than 200 until one answers 200 (a safety net: api-approval looks an unknown proven key up on its first request),
+     * then checked on the key.
      */
     async function approveAsOtherAdmin(keyId: number): Promise<void> {
       const adminJwt = await otherAdmin();
@@ -1935,7 +1936,7 @@ test.describe('Staff hardware-key login', () => {
       expect((await approvalOf(keyId))?.approvedAt).not.toBeNull();
     }
 
-    /** The revocation by that admin at api-approval, asked again as the approval is. */
+    /** The revocation by that admin at api-approval, sent again likewise until one answers 200, then checked. */
     async function revokeAsOtherAdmin(keyId: number): Promise<void> {
       const adminJwt = await otherAdmin();
       await expect
@@ -2010,7 +2011,7 @@ test.describe('Staff hardware-key login', () => {
     });
 
     test('the admin page says so when another admin approved the waiting key meanwhile', async ({ page }) => {
-      // the approval of the other admin may take up to 60 seconds (approveAsOtherAdmin)
+      // the approval of the other admin is sent again for up to 60 seconds (approveAsOtherAdmin)
       test.setTimeout(150000);
       const { account } = await loginStaff(9412);
       const waiting = createFakeHardwareKey();
@@ -2095,8 +2096,8 @@ test.describe('Staff hardware-key login', () => {
     // harness revokes the admin's key with SQL inside the route of the approval, right before the request goes on, so the
     // decision refuses it with HardwareKeyProofRequired. Should a refresh of the allowlist fall into that gap, the API
     // refuses the token itself before the decision (401) and drops the key from the allowlist; restoring the key alone
-    // re-admits nothing, the API looks a missing key up again only on a request with that token, at most once per 5
-    // seconds. So on a 401, and only on a 401, the harness restores the key, waits past those 5 seconds, sends one status
+    // re-admits nothing, the API looks a missing key up again only on a request whose token names that key, at most
+    // once per 5 seconds per key. So on a 401, and only on a 401, the harness restores the key, waits past those 5 seconds, sends one status
     // request with the page's proven token (the one of the intercepted approval, whose hardwareKey claim names the key;
     // the first-factor token admin.jwt names none and would look nothing up) to the same API (it must answer 200 with
     // proven true: its lookup re-admits the key), and then revokes
@@ -2240,7 +2241,7 @@ test.describe('Staff hardware-key login', () => {
     test('with the switch on, a key without approval waits on the helper path and signs in once another admin approved it', async ({
       page,
     }) => {
-      // the approval of the other admin may take up to 60 seconds (approveAsOtherAdmin)
+      // the approval of the other admin is sent again for up to 60 seconds (approveAsOtherAdmin)
       test.setTimeout(150000);
       const staff = await loginStaff(9403);
       const key = createFakeHardwareKey();
@@ -2273,7 +2274,7 @@ test.describe('Staff hardware-key login', () => {
     test('with the switch on, a YubiKey added in the browser waits without a token and signs in with a touch once approved', async ({
       page,
     }) => {
-      // the approval of the other admin may take up to 60 seconds (approveAsOtherAdmin)
+      // the approval of the other admin is sent again for up to 60 seconds (approveAsOtherAdmin)
       test.setTimeout(150000);
       const staff = await loginStaff(9405);
       await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
@@ -3298,7 +3299,7 @@ test.describe('Staff hardware-key login', () => {
     test('on api-approval without the helper, a cancelled touch next to a waiting WebAuthn credential shows the hint, and "Try again" signs in once it is approved', async ({
       page,
     }) => {
-      // the approval of the other admin may take up to 60 seconds (approveAsOtherAdmin)
+      // the approval of the other admin is sent again for up to 60 seconds (approveAsOtherAdmin)
       test.setTimeout(150000);
       const staff = await loginStaff(9428);
       const approved = new FakeYubiKey();
