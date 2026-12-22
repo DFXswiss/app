@@ -220,10 +220,11 @@ test.describe('Installable app: update path', () => {
       // The page of a is still open and opens the buy screen inside the app: its buy chunk is gone from the server.
       await followMenuLink(page, 'Buy');
 
-      // The app reloads once and the buy screen of b runs: not a blank page.
-      await expect
-        .poll(() => page.evaluate(() => document.documentElement.dataset.e2eBuyScreen ?? null), { timeout: 30000 })
-        .toBe(BUY_CHUNK_MARK);
+      // The app reloads once and the buy screen of b runs: not a blank page. The mark is read with a locator, which
+      // is resolved again on every retry: a page.evaluate inside expect.poll fails at once when that reload destroys
+      // its context (data-e2e-buy-screen is dataset.e2eBuyScreen). Only the buy chunk of b sets the mark, so it also
+      // proves that the reload happened before the reads below.
+      await expect(page.locator('html')).toHaveAttribute('data-e2e-buy-screen', BUY_CHUNK_MARK, { timeout: 30000 });
       // The buy screen of b sends a visitor without a session on to the login, as it does without the worker.
       expect(['/buy', '/login']).toContain(new URL(page.url()).pathname);
       expect(await runningMain(page)).toBe(b.main);

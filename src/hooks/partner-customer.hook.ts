@@ -54,6 +54,10 @@ export interface PartnerCustomer {
   // offers the fee actions for every customer, as the API without the account-wide overview expects.
   ref?: string;
   canManageOnboardingFee?: boolean;
+  // The customer's name and organization, as far as the API sends them; it decides whether the caller sees them.
+  firstname?: string;
+  surname?: string;
+  organizationName?: string;
 }
 
 export interface PartnerCustomerList {

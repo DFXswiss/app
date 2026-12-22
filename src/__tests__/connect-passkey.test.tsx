@@ -52,7 +52,10 @@ let mockRealBusinessDetail = false;
 const mockUseWalletApi = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
   ...jest.requireActual('@dfx.swiss/react'),
-  useWalletApi: (token?: string) => mockUseWalletApi(token),
+  useWalletApi: (token?: string) => ({
+    getConfig: async () => ({ families: { evm: false }, networks: { BitcoinRegtest: true, Waystone: true } }),
+    ...mockUseWalletApi(token),
+  }),
 }));
 jest.mock('../components/home/wallet/passkey-business-detail', () => ({
   __esModule: true,
@@ -99,8 +102,11 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     seedState: (...args: unknown[]) => mockSeedState(...args),
     createPasswordWallet: (...args: unknown[]) => mockCreatePasswordWallet(...args),
     unlockWithPassword: (...args: unknown[]) => mockUnlockWithPassword(...args),
+    walletSettings: (...args: unknown[]) => mockWalletSettings(...args),
   }),
 }));
+// The account's settings (switch walletExpertMode): only the cases of the transaction page in Expert mode read them.
+const mockWalletSettings = jest.fn();
 
 // The guards of the wallet (idle lock, session end, one tab): passkey-guard.test.ts covers them; here the screen
 // installs them once, claims the tab before a ceremony and shows what the claim answers. The install runs when
@@ -244,6 +250,7 @@ import { FeatureFlags } from '../config/feature-flags';
 import {
   passkeyDismissed,
   passkeyMessage,
+  passkeyNetworkRefused,
   passkeyOsTooOld,
   passkeyPlatformView,
   passkeyPrfUnsupported,
@@ -254,6 +261,7 @@ import {
 } from '../components/home/wallet/passkey-host';
 import { getWalletLockReason, lockOfflineView, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { resetModeState } from '../components/home/wallet/passkey-network-mode';
 
 const preparingStatus = (): HTMLElement | undefined =>
   screen.queryAllByRole('status').find((el) => el.textContent === 'Preparing your login…');
@@ -271,6 +279,7 @@ const UNREACHABLE =
   'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.';
 const RATE_LIMITED = 'Too many attempts in a short time. Please wait a few minutes and try again.';
 const FALLBACK = 'Something went wrong. Your bitcoin is safe. Please try again.';
+const NETWORK_REFUSED = 'The wallet service runs on a network this app does not accept. The wallet was not opened.';
 const DID_NOT_UNLOCK = 'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
 const NAME_REJECTED = 'This wallet name cannot be used. Please choose another name.';
 
@@ -335,7 +344,24 @@ async function createWallet(): Promise<void> {
   await click('Create wallet');
 }
 
+// "Create a new wallet" of the first-visit login card, then Back of the welcome step.
+async function createWalletBack(): Promise<void> {
+  await click('Create a new wallet');
+  expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+  await click('Back');
+}
+
 const DEFAULT_NAME = /^DFX Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+
+// Expert mode (switch walletExpertMode) is off in every case of this file but the block of the transaction page in Expert
+// mode; passkey-desk.test.tsx and passkey-network-receive.test.tsx cover it.
+const expertModeConfigured = FeatureFlags.walletExpertMode;
+beforeEach(() => {
+  FeatureFlags.walletExpertMode = false;
+});
+afterAll(() => {
+  FeatureFlags.walletExpertMode = expertModeConfigured;
+});
 
 describe('ConnectPasskey', () => {
   beforeEach(() => {
@@ -348,10 +374,125 @@ describe('ConnectPasskey', () => {
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
   });
 
+  // #2225, switch walletLoginCreate: a visitor without a passkey chooses a new wallet before any passkey prompt opens.
+  // The card is the same for every account type, as it reads nothing on the device; only the lock reasons inactivity
+  // and another tab and a sign-out of the wallet in this tab keep the single Unlock or Log in, and a lock without a
+  // reason leaves Create a new wallet visible. Log in opens the prompt at once in every case.
+  describe('the login card with the switch walletLoginCreate', () => {
+    const walletLoginCreateDefault = FeatureFlags.walletLoginCreate;
+
+    // The cases set the switch they need themselves (on here, off in the cases of the off position).
+    beforeEach(() => {
+      FeatureFlags.walletLoginCreate = true;
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletLoginCreate = walletLoginCreateDefault;
+    });
+
+    it('offers Log in and a new wallet on a first visit, before any passkey prompt', async () => {
+      await renderReady();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockRegister).not.toHaveBeenCalled();
+    });
+
+    it('opens the welcome step from the first-visit card and creates the wallet without a login prompt', async () => {
+      const opened = session();
+      mockRegister.mockResolvedValueOnce(opened);
+      await renderReady();
+      await click('Create a new wallet');
+      expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveFocus();
+      expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
+      expect(mockRegister).not.toHaveBeenCalled();
+      await click('Create wallet');
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(getOpenPasskey()).toBe(opened);
+    });
+
+    it('goes back from the welcome step to the first-visit card without a ceremony', async () => {
+      await renderReady();
+      await createWalletBack();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockRegister).not.toHaveBeenCalled();
+    });
+
+    it('returns from a dismissed registration of the first-visit card to the welcome step', async () => {
+      mockRegister.mockRejectedValueOnce({ code: 'ceremony-cancelled' });
+      await renderReady();
+      await createWallet();
+      expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+      await click('Back');
+      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
+    });
+
+    it('opens the passkey prompt with one click of Log in on a first visit and keeps the choice after a dismissal', async () => {
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await renderReady();
+      await click('Log in');
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+      expect(buttonNames()).toEqual(['Log in with existing wallet', 'Create a new wallet']);
+    });
+
+    it('opens a returning wallet with one click of Log in from the same card', async () => {
+      const opened = session();
+      mockLogin.mockResolvedValueOnce(opened);
+      await renderReady();
+      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
+      await click('Log in');
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(mockRegister).not.toHaveBeenCalled();
+      expect(getOpenPasskey()).toBe(opened);
+    });
+
+    it('offers only Log in while the switch is off, and Log in opens the passkey prompt at once', async () => {
+      FeatureFlags.walletLoginCreate = false;
+      const opened = session();
+      mockLogin.mockResolvedValueOnce(opened);
+      await renderReady();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      expect(buttonNames()).toEqual(['Log in']);
+      await click('Log in');
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(getOpenPasskey()).toBe(opened);
+    });
+
+    it('keeps the choice after a dismissed login while the switch is off, as before', async () => {
+      FeatureFlags.walletLoginCreate = false;
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+      expect(buttonNames()).toEqual(['Log in with existing wallet', 'Create a new wallet']);
+      await click('Create a new wallet');
+      await click('Back');
+      expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['signed-out', 'Log in'],
+      ['idle', 'Unlock'],
+      ['other-tab', 'Unlock'],
+    ] as const)(
+      'offers no new wallet on the card of a lock (%s), whose wallet this browser used',
+      async (reason, label) => {
+        setWalletLockReason(reason);
+        await renderReady();
+        expect(buttonNames()).toEqual([label]);
+      },
+    );
+  });
+
   // The visitor chose Passkey on /login for a page that asked for a sign-in (LOGIN_RETURN_PATHS): the prompt opens at
   // once, without the login card's Log in.
-  describe('autoLogin', () => {
-    async function renderAuto(report: unknown = READY, autoLogin = true) {
+  describe('the in-place passkey prompt (loginReturn)', () => {
+    async function renderAuto(report: unknown = READY, withReturn = true) {
+      const loginReturn = withReturn ? '/partner/onboarding-fee' : undefined;
       mockCheckPasskeyPlatform.mockResolvedValue(report);
       const view = render(
         <ConnectPasskey
@@ -359,7 +500,7 @@ describe('ConnectPasskey', () => {
           scrollRef={createRef<HTMLDivElement>()}
           wallet={'Passkey' as never}
           isConnect={false}
-          autoLogin={autoLogin}
+          loginReturn={loginReturn}
           onLogin={mockOnLogin}
           onCancel={mockOnCancel}
           onSwitch={mockOnSwitch}
@@ -376,21 +517,21 @@ describe('ConnectPasskey', () => {
       expect(screen.getByTestId('desk')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
       // the wallet opened for the page that asked for the sign-in: it signs in to DFX and returns there
-      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: true }));
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: '/partner/onboarding-fee' }));
     });
 
-    it('gives the wallet no return without autoLogin, and none on a wallet page', async () => {
+    it('gives the wallet no return without loginReturn, and none on a wallet page', async () => {
       mockLogin.mockResolvedValue(session());
       const plain = await renderAuto(READY, false);
       await click('Log in');
-      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: false }));
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: undefined }));
       plain.unmount();
       setOpenPasskey(undefined);
 
       mockPathname = '/wallet';
       try {
         await renderAuto();
-        expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: false }));
+        expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: undefined }));
       } finally {
         mockPathname = '/login';
       }
@@ -412,7 +553,7 @@ describe('ConnectPasskey', () => {
           rootRef={createRef<HTMLDivElement>()}
           wallet={'Passkey' as never}
           isConnect={false}
-          autoLogin
+          loginReturn="/partner/onboarding-fee"
           onLogin={mockOnLogin}
           onCancel={mockOnCancel}
           onSwitch={mockOnSwitch}
@@ -427,10 +568,44 @@ describe('ConnectPasskey', () => {
       expect(mockLogin).not.toHaveBeenCalled();
     });
 
-    it('keeps the login card and its Log in without autoLogin', async () => {
+    it('keeps the login card and its Log in without loginReturn', async () => {
       await renderAuto(READY, false);
       expect(mockLogin).not.toHaveBeenCalled();
       expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    });
+  });
+
+  describe('the transaction page in Expert mode', () => {
+    beforeEach(() => {
+      FeatureFlags.walletExpertMode = true;
+      resetModeState();
+      mockWalletSettings.mockReset();
+      mockParams = { txid: 'abc' };
+      mockPathname = '/wallet/tx/abc';
+      mockState = { payment: true };
+      setOpenPasskey(session());
+    });
+
+    afterEach(() => {
+      mockPathname = '/login';
+      mockState = null;
+      mockNavigate.mockReset();
+    });
+
+    it('shows a transaction of Mainnet once the account is on Mainnet', async () => {
+      mockWalletSettings.mockResolvedValue({ currency: 'CHF', expertMode: false, networkMode: 'mainnet' });
+      renderPasskey();
+      await act(async () => undefined);
+      expect(mockWalletSettings).toHaveBeenCalledWith(expect.objectContaining({ token: 'wallet-token' }));
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
+    });
+
+    it('leaves for the wallet home on Testnet and shows nothing of the transaction', async () => {
+      mockWalletSettings.mockResolvedValue({ currency: 'CHF', expertMode: true, networkMode: 'testnet' });
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true });
     });
   });
 
@@ -453,7 +628,7 @@ describe('ConnectPasskey', () => {
     it('opens the transaction page of an open wallet and takes the hand-off out of the history', async () => {
       setOpenPasskey(session());
       renderPasskey();
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
       expect(mockState).toBeNull();
     });
@@ -463,7 +638,7 @@ describe('ConnectPasskey', () => {
       await renderReady();
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
       await click('Log in');
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     });
 
     // The home screen has no Cancel payment of its own any more: the old hand-off `{ cancel: true }` is no hand-off.
@@ -471,7 +646,7 @@ describe('ConnectPasskey', () => {
       mockState = { cancel: true };
       setOpenPasskey(session());
       renderPasskey();
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(mockState).toEqual({ cancel: true });
     });
@@ -721,6 +896,13 @@ describe('ConnectPasskey', () => {
       expect(getWalletLockReason()).toBeUndefined();
       expect(screen.getByTestId('desk')).toBeInTheDocument();
     });
+
+    it('shows no source code links on the login card', async () => {
+      await renderReady();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Source code/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('navigation', { name: 'Open source' })).not.toBeInTheDocument();
+    });
   });
 
   it('unlocks on a transaction URL and then shows that transaction, with a way back to the wallet', async () => {
@@ -734,7 +916,7 @@ describe('ConnectPasskey', () => {
     expect(screen.getByRole('button', { name: 'Log in' }).querySelector('svg')).not.toBeNull();
     expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     await click('Log in');
-    expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'tx-back' }));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet');
@@ -3075,6 +3257,35 @@ describe('passkey ceremony helpers', () => {
     expect(getOpenPasskey()).toBe(opened);
   });
 
+  it.each([['invalid-network'], ['network-not-allowed']])(
+    'shows a sign-in the package failed closed with %s as a state of its own and opens nothing',
+    async (code) => {
+      setOpenPasskey(undefined);
+      mockLogin.mockReset();
+      mockLogin.mockRejectedValueOnce(Object.assign(new Error(`The Spark network is refused: ${code}`), { code }));
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByRole('alert')).toHaveTextContent(NETWORK_REFUSED);
+      expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
+      expect(getOpenPasskey()).toBeUndefined();
+      // Try again asks wallet-api again; a config that names an accepted network then opens the wallet.
+      const opened = session();
+      mockLogin.mockResolvedValueOnce(opened);
+      await click('Try again');
+      expect(getOpenPasskey()).toBe(opened);
+    },
+  );
+
+  it('reads a refused network only from the code of the package', () => {
+    expect(passkeyNetworkRefused({ code: 'invalid-network' })).toBe(true);
+    expect(passkeyNetworkRefused(Object.assign(new Error('x'), { code: 'network-not-allowed' }))).toBe(true);
+    expect(passkeyNetworkRefused(new Error('invalid-network'))).toBe(false);
+    expect(passkeyNetworkRefused({ code: 'seed-mismatch' })).toBe(false);
+    expect(passkeyNetworkRefused({ code: 7 })).toBe(false);
+    expect(passkeyNetworkRefused(undefined)).toBe(false);
+    expect(passkeyNetworkRefused('network-not-allowed')).toBe(false);
+  });
+
   it("treats wallet-api's PasskeyCredentialNotFound as an unknown credential", () => {
     const body = { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' };
     expect(passkeyUnknownCredential(body)).toBe(true);
@@ -3292,7 +3503,7 @@ describe('ConnectPasskey after a reload', () => {
     mockParams = { txid: 'abc' };
     mockRestore.mockResolvedValue(session());
     await renderReady();
-    expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     expect(mockLogin).not.toHaveBeenCalled();
   });
 

@@ -39,7 +39,11 @@ Guards (Build bricht ab bei Verletzung):
 - **PNG-Integrität:** Magic-Bytes `\x89PNG…` und Grösse > 1000 Bytes
 - **HTML-Integrität:** jedes Artefakt im Manifest muss im Ausgabeverzeichnis liegen; zusätzlich
   muss jedes lokale `src`/`href` in den gerenderten Markdown-Seiten auflösen. Die `index.html`
-  wird dafür nicht erneut geparst — ihre Artefakte deckt die Manifest-Prüfung ab
+  wird dafür nicht erneut geparst — ihre Artefakte deckt die Manifest-Prüfung ab. Ein Link auf
+  ein anderes Markdown-Dokument des Handbooks zeigt auf dessen gerenderte Seite
+  (`scripts/handbook/doc-links.js`), relativ zur Seite bzw. zur `index.html`; jeder andere Link
+  bleibt, wie er geschrieben ist. Geprüft werden weiterhin nur Links, die mit `docs/`, `assets/`
+  oder `screenshots/` beginnen; andere Schreibweisen prüft der Build noch nicht (#2256)
 
 Überschreitung der Mindestzahl ist **kein** Fehler — neue Baselines landen automatisch.
 
@@ -120,7 +124,7 @@ Ohne `HANDBOOK_USER` / `HANDBOOK_PASSWORD` startet der Container **nicht** (fail
    `visual-update.yml` (nur von Hand gestartet), nie der eigene Rechner; siehe
    „Visual regression tests (Playwright)“ in `CONTRIBUTING.md`. Manuelle Top-Level-Dateien
    unter `e2e/screenshots/` werden weiterhin von Hand committet.
-2. Nächster Handbook-Build (lokal oder CI nach Merge auf `develop`) nimmt die Datei
+2. Der nächste Handbook-Build (lokal, oder `handbook-check.yaml` von Hand) nimmt die Datei
    automatisch auf — **keine** Mapping-Tabelle und **keinen** Count anpassen.
 3. In `scripts/handbook/metadata.json` einen deutschen Titel/Beschreibung für den
    Gruppenschlüssel ergänzen (Präfix vor `.spec.ts-` bzw. gemeinsamer Präfix bei
@@ -129,10 +133,10 @@ Ohne `HANDBOOK_USER` / `HANDBOOK_PASSWORD` startet der Container **nicht** (fail
 
 ## Deployment
 
-Bei Push auf `develop` (relevante Pfade) baut `.github/workflows/handbook-deploy.yaml`
-das Image `dfxswiss/dfx-app-handbook:latest` (linux/arm64), pusht es und löst den
-serverseitigen Deploy-Hook aus. Anschliessend Smoke gegen
-`https://handbook-app.dfx.swiss/healthz`.
+`.github/workflows/handbook-deploy.yaml` ist auf GitHub deaktiviert und startet bei keinem
+Push (siehe „What runs where“ in `CONTRIBUTING.md`). Läuft er, baut er das Image
+`dfxswiss/dfx-app-handbook:latest` (linux/arm64), pusht es und löst den serverseitigen
+Deploy-Hook aus. Anschliessend Smoke gegen `https://handbook-app.dfx.swiss/healthz`.
 
 Basic-Auth-Zugangsdaten werden **ausschliesslich** in der Deployment-Umgebung als
 `HANDBOOK_USER` / `HANDBOOK_PASSWORD` gesetzt. Weder Klartext noch Hash gehören in

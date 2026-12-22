@@ -13,6 +13,8 @@ const mockConfirmer = jest.fn();
 const mockRun = jest.fn();
 const mockPasskeyConfirm = jest.fn();
 const mockSubmit = jest.fn();
+const mockSparkCreated = jest.fn((_options: unknown) => undefined);
+const mockSparkRun = jest.fn();
 
 jest.mock('@dfx.swiss/wallet', () => ({
   KeyRing: { fromMnemonic: jest.fn() },
@@ -41,6 +43,12 @@ jest.mock('@dfx.swiss/wallet', () => ({
     mockConfirmer(input);
     return (payment: unknown) => mockRun(input, payment);
   },
+  emailSparkSendConfirmer: (input: unknown) => (send: unknown) => mockSparkRun(input, send),
+  SparkDeviceSession: function SparkDeviceSession(options: unknown) {
+    mockSparkCreated(options);
+    return {};
+  },
+  sparkNetworkOf: () => 'regtest',
   walletApiBitcoinNetwork: () => 'regtest',
   IMPORT_SEND_SCAN: 1000,
   ImportedWallets: function ImportedWallets() {
@@ -153,6 +161,7 @@ describe('the payment confirmation of an e-mail session', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     mockRun.mockReset();
+    mockSparkRun.mockReset();
     mockLogin.mockReset();
     mockPasskeyConfirm.mockReset();
     Object.assign(FeatureFlags, flags, { passwordWallet: true });
@@ -396,6 +405,71 @@ describe('the payment confirmation of an e-mail session', () => {
     expect(currentConfirmationRequest()).toBeUndefined();
   });
 
+  // The same for a Lightning send, but only in the click: the begin of its confirmation answers 409 before the user is
+  // asked, and nothing is asked then, nor at a refresh of the challenge while the confirm step shows. The confirming click
+  // signs the account in again, the begin runs again, and the password just entered confirms, without a second prompt.
+  it('asks nothing on ConfirmationKeyMissing at the begin of a Lightning send or its refresh, and signs in again in the click', async () => {
+    type Prepared = { expiresAt: number; confirm: () => Promise<unknown> };
+    mockSparkRun
+      .mockRejectedValueOnce(KEY_MISSING)
+      .mockRejectedValueOnce(KEY_MISSING)
+      .mockImplementation(async (input: RunInput) => ({
+        expiresAt: 1,
+        confirm: async () => ({ ...CONFIRMATION, password: await input.askPassword() }),
+      }));
+    const signedIn = loginSucceeds();
+    createWalletClient().sparkSession(emailSession(), { families: { spark: true }, sparkNetwork: 'regtest' });
+    const gate = (mockSparkCreated.mock.calls[0][0] as { confirmTransaction: (send: unknown) => Promise<Prepared> })
+      .confirmTransaction;
+    // The begin, before the payment is shown: a confirmation for the click, and no prompt.
+    const prepared = await gate({ id: 's-1' });
+    await settle();
+    expect(prepared.expiresAt).toBeGreaterThan(Date.now());
+    expect(currentConfirmationRequest()).toBeUndefined();
+    // The refresh of the challenge while the confirm step shows: no prompt either.
+    const refreshed = await gate({ id: 's-1' });
+    await settle();
+    expect(currentConfirmationRequest()).toBeUndefined();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockSparkRun).toHaveBeenCalledTimes(2);
+    // The confirming click: the prompt of the sign-in, then the confirmation with that password.
+    const result = refreshed.confirm();
+    await settle();
+    expect(currentConfirmationRequest()).toEqual(expect.objectContaining({ askAddress: false, error: undefined }));
+    answerConfirmationPassword({ password: 'correct horse battery' });
+    await expect(result).resolves.toEqual({ ...CONFIRMATION, password: 'correct horse battery' });
+    expect(mockLogin).toHaveBeenCalledWith({ email: 'person@example.com', password: 'correct horse battery' });
+    expect(signedIn.keys.wipe).toHaveBeenCalled();
+    expect(signedIn.wallet.lock).toHaveBeenCalled();
+    expect(mockApiLogout).toHaveBeenCalledWith('second-token');
+    expect(mockSparkRun).toHaveBeenCalledTimes(3);
+    expect(currentConfirmationRequest()).toBeUndefined();
+  });
+
+  it('keeps the refusal of the begin when wallet-api switched the confirmation off before the click', async () => {
+    type Prepared = { confirm: () => Promise<unknown> };
+    mockSparkRun.mockRejectedValueOnce(KEY_MISSING).mockResolvedValueOnce(undefined);
+    loginSucceeds();
+    createWalletClient().sparkSession(emailSession(), { families: { spark: true }, sparkNetwork: 'regtest' });
+    const gate = (mockSparkCreated.mock.calls[0][0] as { confirmTransaction: (send: unknown) => Promise<Prepared> })
+      .confirmTransaction;
+    const prepared = await gate({ id: 's-1' });
+    const result = prepared.confirm();
+    await settle();
+    answerConfirmationPassword({ password: 'correct horse battery' });
+    await expect(result).rejects.toBe(KEY_MISSING);
+  });
+
+  it('passes on every other refusal of the begin of a Lightning send without a sign-in', async () => {
+    const busy = Object.assign(new Error('ChallengeLockBusy'), { statusCode: 503, code: 'ChallengeLockBusy' });
+    mockSparkRun.mockRejectedValueOnce(busy);
+    createWalletClient().sparkSession(emailSession(), { families: { spark: true }, sparkNetwork: 'regtest' });
+    const gate = (mockSparkCreated.mock.calls[0][0] as { confirmTransaction: (send: unknown) => Promise<unknown> })
+      .confirmTransaction;
+    await expect(gate({ id: 's-1' })).rejects.toBe(busy);
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
   it('asks for the address when the session knows none, and again after a refused sign-in', async () => {
     mockRun.mockRejectedValueOnce(KEY_MISSING).mockImplementation(runAsking(() => CONFIRMATION));
     mockLogin.mockRejectedValueOnce(LOGIN_FAILED).mockRejectedValueOnce(WRONG);
@@ -462,5 +536,98 @@ describe('the payment confirmation of an e-mail session', () => {
     mockRun.mockReset().mockRejectedValue(other);
     await expect(confirmerOf(createWalletClient().bitcoinSend(emailSession(), keys))(PAYMENT)).rejects.toBe(other);
     expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The confirmation of a Waystone payment (passkey-waystone.tsx, DFXswiss/wallet-api#224): the same gate as every
+// Bitcoin payment, for the confirmation target BitcoinRegtest with the prepareId and txid the package computed.
+describe('the confirmation of a Waystone payment', () => {
+  const WAYSTONE_PAYMENT = {
+    blockchain: 'BitcoinRegtest',
+    version: 'waystone-triple/v2',
+    prepareId: 'waystone-prepare-1',
+    txid: 'b'.repeat(64),
+    from: 'bcrt1zown',
+    destination: 'bcrt1zdest',
+    amountSats: 2000,
+    feeSats: 1000,
+    changeSats: 7000,
+  };
+  const TARGET = { blockchain: 'BitcoinRegtest', prepareId: 'waystone-prepare-1', txid: 'b'.repeat(64) };
+  const passkey: OpenPasskey = { token: 'passkey-token', credentialId: 'AQID', bitcoinNetwork: 'regtest' };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockRun.mockReset();
+    mockPasskeyConfirm.mockReset();
+    Object.assign(FeatureFlags, flags, { passwordWallet: true });
+    cancelConfirmationPassword();
+    resetWalletFeatures();
+    forgetTransactionConfirmationState('email-token');
+    forgetTransactionConfirmationState('passkey-token');
+    mockConfig.mockResolvedValue(ON);
+    await loadWalletFeatures();
+  });
+
+  afterAll(() => {
+    Object.assign(FeatureFlags, flags);
+    forgetTransactionConfirmationState('email-token');
+    forgetTransactionConfirmationState('passkey-token');
+  });
+
+  it("confirms with the session's passkey for BitcoinRegtest, this prepareId and this txid only", async () => {
+    mockPasskeyConfirm.mockResolvedValue({ challengeId: 'w-1', response: {} });
+    await expect(createWalletClient().waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).resolves.toEqual({
+      challengeId: 'w-1',
+      response: {},
+    });
+    expect(mockPasskeyConfirm).toHaveBeenCalledWith('passkey-token', TARGET, expect.any(Uint8Array));
+    expect(mockConfirmer).not.toHaveBeenCalled();
+  });
+
+  it('confirms an e-mail session with its password, never with a passkey', async () => {
+    mockRun.mockImplementation(runAsking(() => CONFIRMATION));
+    const result = createWalletClient().waystoneConfirmation(emailSession())(WAYSTONE_PAYMENT);
+    await settle();
+    answerConfirmationPassword({ password: 'correct horse battery' });
+    await expect(result).resolves.toBe(CONFIRMATION);
+    expect(mockRun).toHaveBeenCalledWith(expect.anything(), TARGET);
+    expect(mockPasskeyConfirm).not.toHaveBeenCalled();
+  });
+
+  it("answers no confirmation while wallet-api's payment confirmation is off", async () => {
+    mockConfig.mockResolvedValue({ features: { transactionPasskeyConfirmation: false } });
+    await expect(createWalletClient().waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).resolves.toBeUndefined();
+    expect(mockPasskeyConfirm).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the ceremony fails, so the package signs nothing', async () => {
+    mockPasskeyConfirm.mockRejectedValue(Object.assign(new Error('boom'), { code: 'confirmation-mismatch' }));
+    await expect(createWalletClient().waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).rejects.toThrow(
+      PASSKEY_ERROR_CONFIRMATION_FAILED,
+    );
+  });
+
+  it('reads the switch again after wallet-api did not take a Waystone confirmation', async () => {
+    rememberWalletConfig('passkey-token', { features: { transactionPasskeyConfirmation: false } } as never);
+    mockConfig.mockClear();
+    const client = createWalletClient();
+    await expect(client.waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).resolves.toBeUndefined();
+    expect(mockConfig).not.toHaveBeenCalled();
+
+    client.waystoneConfirmationRejected(passkey);
+    mockPasskeyConfirm.mockResolvedValue({ challengeId: 'w-2', response: {} });
+    await expect(client.waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).resolves.toEqual({
+      challengeId: 'w-2',
+      response: {},
+    });
+    expect(mockConfig).toHaveBeenCalledTimes(1);
+    expect(mockPasskeyConfirm).toHaveBeenCalledWith('passkey-token', TARGET, expect.any(Uint8Array));
+  });
+
+  it('refuses a session without its passkey while the confirmation is on', async () => {
+    const withoutPasskey: OpenPasskey = { token: 'passkey-token', bitcoinNetwork: 'regtest' };
+    await expect(createWalletClient().waystoneConfirmation(withoutPasskey)(WAYSTONE_PAYMENT)).rejects.toThrow();
+    expect(mockPasskeyConfirm).not.toHaveBeenCalled();
   });
 });

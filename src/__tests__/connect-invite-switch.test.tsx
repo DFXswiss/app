@@ -90,6 +90,17 @@ import { ConnectBase } from '../components/home/connect-base';
 import { ConnectContentProps } from '../components/home/connect-shared';
 import { AppHandlingContextProvider } from '../contexts/app-handling.context';
 import { WalletContextProvider, WalletType } from '../contexts/wallet.context';
+import { FeatureFlags } from '../config/feature-flags';
+
+// These cases pin which sign-in call the earlier path takes. With walletLoginResilience the guarded login always takes
+// the app's own call, which writes no late session, with the same values (wallet-context.test.tsx, connect-base.test.tsx).
+const resilience = FeatureFlags.walletLoginResilience;
+beforeAll(() => {
+  FeatureFlags.walletLoginResilience = false;
+});
+afterAll(() => {
+  FeatureFlags.walletLoginResilience = resilience;
+});
 import { setInviteSwitches } from '../util/invite-switches';
 
 const QUERY_PARAMS_KEY = 'dfx.srv.queryParams';
