@@ -18,7 +18,8 @@
  * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page; the wallet opens
  * again by itself or after the passkey, as walletReload and wallet-api's sessionReloadSecret say), a first address
  * that belongs to another account (the merge mail, its new sign-in lost once, its confirmation on the real merge page,
- * I have confirmed with the wallet's new sign-in, the ticket on the other account), a first address of an account the
+ * the mail sign-in of a second tab to a third account, whose session I have confirmed asks before it replaces (Cancel
+ * keeps it, Continue), I have confirmed with the wallet's new sign-in, the ticket on the other account), a first address of an account the
  * DFX API cannot merge (its sentence, Change, another address), the same merge with Back and Confirm instead (the refused
  * session locks the wallet, the passkey, the form), another account's DFX session open in the browser (the question
  * before it is replaced: Cancel leads home and keeps it, Continue signs the wallet in), and a password wallet (a passkey
@@ -27,7 +28,10 @@
  * connection (page.route); no answer of the API is replaced (docs/test-architecture.md, reality declaration).
  *
  * Planted starting state: the other account of the merge cases (createUser with its address, the way auth.spec.ts sets
- * up a merge), the account that cannot be merged (createUser with its address and KYC level -10), and in the password
+ * up a merge), the account that cannot be merged (createUser with its address and KYC level -10), the second tab of the
+ * merge case (a mail sign-in through the real API, requestMailLogin and completeMailLogin, whose session a second page of
+ * the same browser opens on the wallet's origin with gotoWithSession, so its token is the one stored on the device),
+ * and in the password
  * case the address the account gets from another client (PUT /v2/user/mail with the wallet's own DFX session) while the
  * page checks a first one; everything else comes from the visitor's own actions. The staff session is the harness's
  * Support login (loginAs). The mails the DFX API sends (the support's answer, the merge mail) are not read: the merge
@@ -654,7 +658,9 @@ test.describe('Passkey wallet support', () => {
 
   // The first address belongs to another DFX account already: the DFX API sends the merge mail, the visitor confirms it
   // on the real merge page, presses I have confirmed, the wallet signs in again with its login address (the address
-  // now belongs to the other account) and the form follows; the ticket is that account's.
+  // now belongs to the other account) and the form follows; the ticket is that account's. Before that last I have
+  // confirmed a second tab signs in to a third account by mail: the wallet asks before its new sign-in replaces that
+  // session (Cancel keeps it, Continue signs the wallet in).
   test('the first e-mail address of another account: the merge mail, I have confirmed, the form', async ({ page }) => {
     test.setTimeout(300_000);
     const mail = testEmail('wallet-support-merge');
@@ -663,7 +669,7 @@ test.describe('Passkey wallet support', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E support merge');
     await openSupport(page);
-    const { userDataId: walletAccountId } = await walletAccount(page);
+    const { userDataId: walletAccountId, address: walletAddress } = await walletAccount(page);
     await walletPage(page, 'Support')
       .getByRole('button', { name: /Create ticket/ })
       .click();
@@ -723,10 +729,60 @@ test.describe('Passkey wallet support', () => {
     await link.close();
     await waitForRow(`SELECT id FROM user_data WHERE id = $1 AND status = 'Merged'`, [walletAccountId], 20000);
 
-    // I have confirmed: the wallet signs in again, reads the account, and the form follows.
+    // Meanwhile a second tab of this browser signs in to another DFX account by mail: its token is now the session stored
+    // on this device, which the wallet's tab does not see (SEC-275). The second tab opens the app on the wallet's origin
+    // with that session (gotoWithSession), as a mail link would.
+    const otherEmail = testEmail('wallet-support-other-tab');
+    await requestMailLogin(otherEmail);
+    const otherSession = await completeMailLogin(otherEmail);
+    const otherAccount = await waitForRow<{ id: number }>(
+      `SELECT id FROM user_data WHERE mail = $1`,
+      [otherEmail],
+      20000,
+    );
+    trackRow('user_data', otherAccount.id);
+    const otherTab = await page.context().newPage();
+    await gotoWithSession(otherTab, `${PASSKEY_PAGE_ORIGIN}/?lang=en`, otherSession);
+    await otherTab.close();
+    const storedToken = () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+    expect(await storedToken()).toBe(otherSession);
+    const signIns: string[] = [];
+    page.on('request', (sent) => {
+      if (sent.method() === 'POST' && new URL(sent.url()).pathname.endsWith('/v1/auth')) signIns.push(sent.url());
+    });
+
+    // I have confirmed asks before its new sign-in replaces that session. Cancel signs nothing in: the step shows its
+    // failure text, and the other account's session stays stored on the device.
+    const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
     await walletPage(page, 'Confirm e-mail').getByRole('button', { name: 'I have confirmed' }).click();
+    await expect(replace).toBeVisible({ timeout: 30_000 });
+    await replace.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(replace).toHaveCount(0);
+    await expect(walletPage(page, 'Confirm e-mail').getByRole('alert')).toHaveText(MAIL_FAILED, { timeout: 30_000 });
+    await expect(walletPage(page, 'Confirm e-mail').getByRole('button', { name: 'I have confirmed' })).toBeEnabled();
+    expect(signIns).toEqual([]);
+    expect(await storedToken()).toBe(otherSession);
+
+    // I have confirmed again, and Continue: the wallet signs in again with its login address (replacing the other
+    // session), reads the account, and the form follows.
+    await walletPage(page, 'Confirm e-mail').getByRole('button', { name: 'I have confirmed' }).click();
+    await expect(replace).toBeVisible({ timeout: 30_000 });
+    await replace.getByRole('button', { name: 'Continue', exact: true }).click();
     const form = walletPage(page, 'Create ticket');
     await expect(form.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 60_000 });
+    expect(signIns.length).toBeGreaterThan(0);
+    expect(await storedToken()).not.toBe(otherSession);
+    // The stored session is the wallet's own again: its login address, now an address of the account it was added to.
+    const signedIn = await page.evaluate(() => {
+      const payload = (localStorage.getItem('dfx.authenticationToken') ?? '').split('.')[1] ?? '';
+      return (JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { address: string }).address;
+    });
+    expect(signedIn).toBe(walletAddress);
+    const owner = await queryOne<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [walletAddress],
+    );
+    expect(owner?.userDataId).toBe(master.userDataId);
     const message = `E2E support after merge ${Date.now()}`;
     await form.getByRole('textbox', { name: 'Your message' }).fill(message);
     await form.getByRole('button', { name: 'Send' }).click();

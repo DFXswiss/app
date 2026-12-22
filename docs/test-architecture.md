@@ -417,11 +417,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   proves how the wallet's support pages render those answers, not that the DFX API gives them;
   `e2e-stack/specs/wallet-support.spec.ts` runs them against the real API.
 - **The wallet support full-stack spec answers as staff through the harness's Support login.**
-  `e2e-stack/specs/wallet-support.spec.ts` writes three starting states: for the merge paths of the first e-mail
+  `e2e-stack/specs/wallet-support.spec.ts` writes four starting states: for the merge paths of the first e-mail
   address, the other account with that address (`createUser`, as `auth.spec.ts` sets up a merge); for the address of
   an account the DFX API cannot merge, another account with that address and KYC level -10 (`createUser` with
   `kycLevel`, written in SQL; a terminated account is blocked, so the DFX API refuses the merge and answers
-  `ACCOUNT_EXISTS`); and in the password case the address the account gets from another client while the page checks
+  `ACCOUNT_EXISTS`); in the merge case, before the last I have confirmed, a second tab of the same browser signed in to
+  a third account (a mail sign-in through the real API, `requestMailLogin` and `completeMailLogin`, whose session a
+  second page opens on the wallet's origin with `gotoWithSession` and then closes, so its token is the session stored on
+  the device that the wallet's tab does not see; the case checks the question before the wallet's new sign-in, that
+  Cancel keeps that token stored, and that Continue replaces it); and in the password case the address the account gets from another client while the page checks
   a first one (`PUT /v2/user/mail` with the wallet's own DFX session; the DFX API then refuses a second address without
   2FA). The staff answer comes from the real `/support/dashboard/issue/:id` screen with the `loginAs('Support')`
   session, and the merge is confirmed on the real `/account-merge` page with the code of its `account_merge` row, not
@@ -440,7 +444,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   After the merge mail was confirmed, Back and Confirm send the
   address over the session the DFX API now refuses (HTTP 401): the SDK drops that DFX session and the passkey wallet
   locks, as develop's rule says; the case unlocks it with the passkey and sees the form. A green run does not prove
-  that the FAQ on docs.dfx.swiss exists or what it says, nor that the DFX API refuses a merge for any other reason than
+  that the FAQ on docs.dfx.swiss exists or what it says, nor how the question behaves when the other tab signs in only
+  after it was answered, nor that the DFX API refuses a merge for any other reason than
   a blocked account, nor that a mail reaches a mailbox, nor that the link in the support's answer opens the wallet's
   chat (it opens `/support/chat/<uid>` of the main app, set by the DFX API), nor how the pages behave when the DFX API itself refuses
   a message, a file, the list, the ticket or the account, nor that the refused session carries `switchToCode`.
