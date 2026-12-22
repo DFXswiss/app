@@ -427,6 +427,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `PUT /v2/user/mail` (the save of the first address). For the held way back the browser holds one request until the
   case has checked the waiting page, then lets it go on to the real API unchanged: `POST /v1/support/issue` (Send),
   `PUT /v2/user/mail` (Confirm, also of a password wallet) and `POST /v1/auth` (the new sign-in of I have confirmed).
+  The reload of the chat follows the app switch `walletReload` and the loc wallet-api's `sessionReloadSecret`: with
+  both on the wallet opens again by itself, otherwise the case signs in with the passkey; the list follows either way.
   After the merge mail was confirmed, Back and Confirm send the
   address over the session the DFX API now refuses (HTTP 401): the SDK drops that DFX session and the passkey wallet
   locks, as develop's rule says; the case unlocks it with the passkey and sees the form. A green run does not prove

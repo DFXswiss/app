@@ -13,7 +13,8 @@
  * writes into the ticket after the support closed it on its staff screen, which opens it again. Further cases: the
  * account read of a new ticket lost once (Try again), the save of the address lost once, a refused file on the form, a
  * second message of the same kind joins the ticket (the DFX API adds it there), the kind chosen with the arrow keys, a
- * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page), a first address
+ * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page; the wallet opens
+ * again by itself or after the passkey, as walletReload and wallet-api's sessionReloadSecret say), a first address
  * that belongs to another account (the merge mail, its confirmation on the real merge page, I have confirmed with the
  * wallet's new sign-in, the ticket on the other account), the same merge with Back and Confirm instead (the refused
  * session locks the wallet, the passkey, the form), another account's DFX session open in the browser (the question
@@ -46,6 +47,7 @@ import { apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import {
   installPrfAuthenticator,
   openWallet,
@@ -534,8 +536,17 @@ test.describe('Passkey wallet support', () => {
     await expect(kycChat.getByText(third)).toBeVisible({ timeout: 30_000 });
     await expect(kycChat.getByText(first)).toHaveCount(0);
 
-    // A reload of the chat keeps the wallet (the reload of the same tab) but not the chosen ticket.
+    // A reload of the chat never keeps the chosen ticket: it lives only in the memory of the page. Whether the reload
+    // keeps the wallet follows the app switch walletReload and the loc wallet-api's sessionReloadSecret
+    // (CONTRIBUTING.md, "Reload of the passkey wallet"): with both on it opens again by itself, otherwise the visitor
+    // signs in with the passkey. Either way the list takes the chat's place.
+    const kept = switchOn('walletReload') && (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL));
     await page.reload();
+    if (!kept) {
+      const login = page.getByRole('button', { name: 'Log in' });
+      await expect(login).toBeVisible({ timeout: 60_000 });
+      await login.click();
+    }
     await expect(page).toHaveURL(/\/wallet\/support(\?|$)/, { timeout: 60_000 });
     await expect(walletPage(page, 'Support').getByRole('button', { name: /KYC issue/ })).toBeVisible({
       timeout: 60_000,
