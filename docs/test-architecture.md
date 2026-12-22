@@ -2882,6 +2882,19 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   before the API's final start, because the API reads those rows into memory at boot. The `/sell/info` amount-error
   case in `e2e-stack/specs/sell-swap.spec.ts` depends on it. A green run does not prove the production minimum
   values or how they are maintained.
+- **The full-stack harness SQL-seeds AED as a buy currency.** `e2e-stack/scripts/up.sh` runs
+  `UPDATE fiat SET sellable = true WHERE name = 'AED'` in its boot seed, before the API's final start, because the
+  API and front-api cache GET /v1/fiat. The case
+  `/buy/info: no personal IBAN is requested for a currency GET /fiat flags without one` in
+  `e2e-stack/specs/buy.spec.ts` depends on it as the payable currency without a personal IBAN.
+  A green run does not prove that a real fiat becomes sellable through the configuration of a deployed environment,
+  nor which currencies production offers on the buy screen.
+- **The personal-IBAN and collection-account full-stack cases SQL-seed the personal IBAN.**
+  `seedPersonalIban` in `e2e-stack/specs/buy.spec.ts` inserts an active CHF `virtual_iban` row of the account at
+  Bank Frick or Yapeal (`INSERT INTO virtual_iban`) and removes it after the test. The cases
+  `/buy/info: next to a personal IBAN DFX holds, the collection account and BIC shown are the ones the quote names`
+  and `/buy/info: the automatic Frick default for a legacy Yapeal holder follows canRequestPersonalIban` use it as
+  their starting state. A green run does not prove that the product's own issuance creates the virtual IBAN.
 - **The sell redirect-session full-stack case opens the later page as a second page of the same browser
   context.** The case in `e2e-stack/specs/sell-swap.spec.ts` that leaves `/sell` with a `redirect-uri` without
   confirming opens `/buy` and then `/` with a plain `goto`, without `session`, `address`/`signature` or
