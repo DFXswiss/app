@@ -424,7 +424,10 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   Confirm or click) sends it to the real API: `POST /v1/support/issue/:uid/message` (the message marked Not sent),
   `GET /v1/support/issue` (the list), `GET /v1/support/issue/:uid` without `fromMessageId` (the ticket),
   `GET /v1/support/issue/:uid/message/:id/file` (the attachment), `GET /v2/user` (the account of a new ticket) and
-  `PUT /v2/user/mail` (the save of the first address). After the merge mail was confirmed, Back and Confirm send the
+  `PUT /v2/user/mail` (the save of the first address). For the held way back the browser holds one request until the
+  case has checked the waiting page, then lets it go on to the real API unchanged: `POST /v1/support/issue` (Send),
+  `PUT /v2/user/mail` (Confirm, also of a password wallet) and `POST /v1/auth` (the new sign-in of I have confirmed).
+  After the merge mail was confirmed, Back and Confirm send the
   address over the session the DFX API now refuses (HTTP 401): the SDK drops that DFX session and the passkey wallet
   locks, as develop's rule says; the case unlocks it with the passkey and sees the form. A green run does not prove
   that a mail reaches a mailbox, nor that the link in the support's answer opens the wallet's chat (it opens

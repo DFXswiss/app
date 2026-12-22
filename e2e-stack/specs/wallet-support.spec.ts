@@ -60,6 +60,31 @@ const MINIMAL_PNG_BASE64 =
 const FILE_REFUSED = 'This file does not work. Please choose a PDF, JPG or PNG.';
 const MAIL_FAILED = 'That did not work. Please try again.';
 
+/**
+ * Holds the first request of `method` to an address `matches` accepts in the browser until the test releases it; then
+ * it goes on to the real API unchanged (no answer is replaced). Every other request passes. `held` resolves once the
+ * request was sent, so the page is in its waiting state.
+ */
+async function holdRequest(
+  page: Page,
+  method: string,
+  matches: (url: URL) => boolean,
+): Promise<{ held: Promise<void>; release: () => void }> {
+  let release = () => undefined as void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let arrived = () => undefined as void;
+  const held = new Promise<void>((resolve) => (arrived = resolve));
+  let used = false;
+  await page.route(matches, async (route) => {
+    if (used || route.request().method() !== method) return route.continue();
+    used = true;
+    arrived();
+    await released;
+    await route.continue();
+  });
+  return { held, release };
+}
+
 /** The DFX session of the wallet's tab (its own sign-in), as another client of the same account would hold it. */
 async function walletJwt(page: Page): Promise<string> {
   return page.evaluate(() => localStorage.getItem('dfx.authenticationToken') ?? '');
@@ -139,9 +164,17 @@ test.describe('Passkey wallet support', () => {
     await expect(field).toHaveValue(mail);
     await mailStep.getByRole('button', { name: 'Next' }).click();
     await expect(mailStep.getByText(mail)).toBeVisible();
+    // While the address is saved, the page holds its way back and both buttons of the step; the answer then shows.
+    const save = await holdRequest(page, 'PUT', (url) => url.pathname.endsWith('/v2/user/mail'));
     await mailStep.getByRole('button', { name: 'Confirm' }).click();
+    await save.held;
+    await expect(mailStep.getByRole('button', { name: 'Back' })).toBeDisabled();
+    await expect(mailStep.getByRole('button', { name: 'Change' })).toBeDisabled();
+    await expect(mailStep.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    save.release();
     const form = walletPage(page, 'Create ticket');
     await expect(form.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 30_000 });
+    await expect(form.getByRole('button', { name: 'Back' })).toBeEnabled();
     const saved = await waitForRow<{ mail: string }>(`SELECT mail FROM user_data WHERE id = $1 AND mail IS NOT NULL`, [
       userDataId,
     ]);
@@ -309,10 +342,12 @@ test.describe('Passkey wallet support', () => {
     );
     await list.getByRole('button', { name: /Bug report/ }).click();
     await expect(page).toHaveURL(/\/wallet\/support\/ticket(\?|$)/);
-    const opened = walletPage(page, 'Bug report');
-    await expect(opened.getByRole('alert')).toHaveText('The ticket could not be loaded.', { timeout: 30_000 });
+    // Without a loaded ticket the chat keeps the route's title; it is named after the ticket's kind once loaded.
+    const failed = walletPage(page, 'Support ticket');
+    await expect(failed.getByRole('alert')).toHaveText('The ticket could not be loaded.', { timeout: 30_000 });
     await page.unroute(ticketRequest);
-    await opened.getByRole('button', { name: 'Try again' }).click();
+    await failed.getByRole('button', { name: 'Try again' }).click();
+    const opened = walletPage(page, 'Bug report');
     for (const text of [message, reply, answer, withFile]) {
       await expect(opened.getByTestId('wallet-support-messages').getByText(text)).toBeVisible({ timeout: 30_000 });
     }
@@ -435,8 +470,17 @@ test.describe('Passkey wallet support', () => {
     await form.getByRole('button', { name: 'Remove attachment' }).click();
     await expect(form.getByText('draft.png')).toHaveCount(0);
     await form.getByRole('textbox', { name: 'Your message' }).fill(first);
+    // While the ticket is sent, the page holds its way back and the form; the chat of the ticket then takes its place.
+    const create = await holdRequest(page, 'POST', (url) => url.pathname.endsWith('/v1/support/issue'));
     await form.getByRole('button', { name: 'Send' }).click();
+    await create.held;
+    await expect(form.getByRole('button', { name: 'Back' })).toBeDisabled();
+    await expect(form.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    await expect(form.getByRole('radio', { name: /Generic issue/ })).toBeDisabled();
+    await expect(form.getByRole('textbox', { name: 'Your message' })).toBeDisabled();
+    create.release();
     await expect(walletPage(page, 'Generic issue').getByText(first)).toBeVisible({ timeout: 30_000 });
+    await expect(walletPage(page, 'Generic issue').getByRole('button', { name: 'Back' })).toBeEnabled();
     const issue = await waitForRow<{ id: number }>(
       `SELECT id FROM support_issue WHERE "userDataId" = $1 ORDER BY id DESC LIMIT 1`,
       [userDataId],
@@ -532,8 +576,14 @@ test.describe('Passkey wallet support', () => {
     );
     trackRow('account_merge', request.id);
 
-    // Before the confirmation: I have confirmed says that the address is not confirmed yet, and the step stays.
+    // Before the confirmation: I have confirmed says that the address is not confirmed yet, and the step stays. While
+    // the check signs in again (POST /v1/auth of the wallet's login address), the page holds its way back and the button.
+    const check2 = await holdRequest(page, 'POST', (url) => url.pathname.endsWith('/v1/auth'));
     await merge.getByRole('button', { name: 'I have confirmed' }).click();
+    await check2.held;
+    await expect(walletPage(page, 'Confirm e-mail').getByRole('button', { name: 'Back' })).toBeDisabled();
+    await expect(walletPage(page, 'Confirm e-mail').getByRole('button', { name: 'I have confirmed' })).toBeDisabled();
+    check2.release();
     await expect(walletPage(page, 'Confirm e-mail').getByRole('alert')).toHaveText(
       'Your e-mail address is not confirmed yet. Please click the link in our e-mail.',
       { timeout: 60_000 },
@@ -704,7 +754,13 @@ test.describe('Passkey wallet support', () => {
       { jwt: await walletJwt(page), version: 'v2', expectOk: true },
     );
     await waitForRow(`SELECT id FROM user_data WHERE id = $1 AND mail IS NOT NULL`, [userDataId], 20000);
+    // While the refused address is on its way, a password wallet holds the way back and the step's buttons as well.
+    const save = await holdRequest(page, 'PUT', (url) => url.pathname.endsWith('/v2/user/mail'));
     await mailStep.getByRole('button', { name: 'Confirm' }).click();
+    await save.held;
+    await expect(mailStep.getByRole('button', { name: 'Back' })).toBeDisabled();
+    await expect(mailStep.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    save.release();
     const form = walletPage(page, 'Create ticket');
     await expect(form.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 30_000 });
     const kept = await queryOne<{ mail: string }>(`SELECT mail FROM user_data WHERE id = $1`, [userDataId]);
