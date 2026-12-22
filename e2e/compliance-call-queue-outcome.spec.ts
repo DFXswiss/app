@@ -1,31 +1,35 @@
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+import { withAccountPermissions, withStaffCapabilities } from './helpers/staff-capabilities';
 
+const STAFF_ROLE = 'Compliance';
 const USER_DATA_ID = 2001;
 const STAFF_ACCOUNT = 9001;
 const QUEUE = 'ManualCheckPhone';
 const SIGNATURE = 'Jane Clerk';
 
+const customerUserData = {
+  id: USER_DATA_ID,
+  created: '2026-07-31T08:00:00.000Z',
+  status: 'Active',
+  riskStatus: 'Normal',
+  kycStatus: 'Completed',
+  kycLevel: 50,
+  accountType: 'Personal',
+  firstname: 'Test',
+  surname: 'Customer',
+  verifiedName: 'Test Customer',
+  mail: 'test.customer@example.com',
+  phone: '+41791234567',
+  language: { name: 'German', symbol: 'DE' },
+  nationality: { name: 'Switzerland', symbol: 'CH' },
+  country: { name: 'Switzerland', symbol: 'CH' },
+  phoneCallStatus: 'Pending',
+  phoneCallCheckDate: '2026-07-31T09:00:00.000Z',
+};
+
 const userFixture = {
-  userData: {
-    id: USER_DATA_ID,
-    created: '2026-07-31T08:00:00.000Z',
-    status: 'Active',
-    riskStatus: 'Normal',
-    kycStatus: 'Completed',
-    kycLevel: 50,
-    accountType: 'Personal',
-    firstname: 'Test',
-    surname: 'Customer',
-    verifiedName: 'Test Customer',
-    mail: 'test.customer@example.com',
-    phone: '+41791234567',
-    language: { name: 'German', symbol: 'DE' },
-    nationality: { name: 'Switzerland', symbol: 'CH' },
-    country: { name: 'Switzerland', symbol: 'CH' },
-    phoneCallStatus: 'Pending',
-    phoneCallCheckDate: '2026-07-31T09:00:00.000Z',
-  },
+  userData: customerUserData,
   kycFiles: [],
   kycSteps: [],
   kycLogs: [],
@@ -73,15 +77,19 @@ const userFixture = {
   refRewards: [],
   notifications: [],
   notes: [],
-  permissions: {
-    viewKycFiles: true,
-    viewKycLogs: true,
-    viewIpLogs: true,
-    viewSupportIssues: true,
-    canRequestLimit: true,
-    canPerformTransactionActions: true,
-    viewRecommendation: true,
-  },
+  permissions: withAccountPermissions(
+    {
+      viewKycFiles: true,
+      viewKycLogs: true,
+      viewIpLogs: true,
+      viewSupportIssues: true,
+      canRequestLimit: true,
+      canPerformTransactionActions: true,
+      viewRecommendation: true,
+    },
+    STAFF_ROLE,
+    customerUserData,
+  ),
 };
 
 function jwt(): string {
@@ -89,7 +97,7 @@ function jwt(): string {
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: STAFF_ACCOUNT,
     user: STAFF_ACCOUNT,
-    role: 'Compliance',
+    role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
@@ -150,13 +158,19 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
     const path = new URL(request.url()).pathname;
 
     if (request.method() === 'GET' && path === '/v2/user') {
-      await fulfillJson(route, {
-        id: STAFF_ACCOUNT,
-        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
-        addresses: [],
-        kyc: { level: 50, status: 'Completed' },
-        language: { id: 1, name: 'German', symbol: 'DE' },
-      });
+      await fulfillJson(
+        route,
+        withStaffCapabilities(
+          {
+            id: STAFF_ACCOUNT,
+            activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+            addresses: [],
+            kyc: { level: 50, status: 'Completed' },
+            language: { id: 1, name: 'German', symbol: 'DE' },
+          },
+          STAFF_ROLE,
+        ),
+      );
       return;
     }
 
