@@ -917,6 +917,18 @@ function SpeedUpFigures({
       {!outgoing && <IncomingHint t={t} />}
       <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
         {rows.map((row) => {
+          // An address breaks anywhere next to its label.
+          if (row.address) {
+            return (
+              <div
+                key={row.label}
+                className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3 last:border-b-0"
+              >
+                <dt className="text-dfxGray-800">{t(row.label)}</dt>
+                <dd className="min-w-0 break-all text-right font-semibold">{row.value}</dd>
+              </div>
+            );
+          }
           // A value whose price is not current (wallet-api's `stale`) carries the mark of the send review
           // (DFXswiss/app#2106) on a line of its own under the row's values, across the whole row, so the sentence wraps
           // in the row's width in every language.
@@ -924,16 +936,12 @@ function SpeedUpFigures({
           return (
             <div
               key={row.label}
-              className={`flex min-h-[52px] items-center justify-between border-b border-white px-4 py-3 last:border-b-0 ${
-                stale ? 'flex-wrap gap-x-3' : 'gap-3'
-              }`}
+              className="flex min-h-[52px] flex-wrap items-center justify-between gap-x-3 border-b border-white px-4 py-3 last:border-b-0"
             >
-              <dt className={`text-dfxGray-800${stale ? ' flex-1' : ''}`}>{t(row.label)}</dt>
-              {/* An amount never shrinks below its own width: the label wraps instead (`shrink-0`); an address breaks
-                  anywhere. */}
-              <dd
-                className={`min-w-0 text-right font-semibold ${row.address ? 'break-all' : 'shrink-0 whitespace-nowrap'}`}
-              >
+              {/* An amount never shrinks below its own width and a label keeps at least 8rem: where both do not fit
+                  in one line, the amount goes on a line of its own, at the right. */}
+              <dt className="min-w-[8rem] flex-1 text-dfxGray-800">{t(row.label)}</dt>
+              <dd className="ml-auto min-w-0 shrink-0 whitespace-nowrap text-right font-semibold">
                 {row.value}
                 {row.extra && <span className="block text-sm font-normal text-dfxGray-800">{row.extra}</span>}
               </dd>

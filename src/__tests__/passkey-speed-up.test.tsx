@@ -3256,30 +3256,53 @@ describe('the guards of the review', () => {
           // The row wraps the mark onto its own line, and the label takes the room beside the value.
           expect(term.parentElement).toHaveClass('flex', 'flex-wrap', 'gap-x-3');
           expect(term.parentElement).not.toHaveClass('gap-3');
-          expect(term).toHaveClass('flex-1');
+          expect(term).toHaveClass('min-w-[8rem]', 'flex-1');
         });
-        // The rows without a value of wallet-api carry no mark, and keep their markup.
+        // The rows without a value of wallet-api carry no mark, in the same row markup.
         const additional = within(review).getByText(SPEED_UP_ADDITIONAL_FEE);
         expect(within(additional.parentElement as HTMLElement).queryByTestId(STALE_ID)).toBeNull();
-        expect(additional.parentElement).toHaveClass('gap-3');
-        expect(additional.parentElement).not.toHaveClass('flex-wrap');
-        expect(additional).not.toHaveClass('flex-1');
+        expect(additional.parentElement).toHaveClass('flex', 'flex-wrap', 'gap-x-3');
+        expect(additional.parentElement).not.toHaveClass('gap-3');
+        expect(additional).toHaveClass('min-w-[8rem]', 'flex-1');
       },
     );
 
-    it('keeps every amount at its own width and lets the label wrap, while an address breaks anywhere', async () => {
-      showCurrency();
-      const review = await openWith('outgoing', { stale: true });
-      for (const label of [SPEED_UP_ADDITIONAL_FEE, SPEED_UP_TOTAL_FEE, SPEED_UP_AMOUNT, SPEED_UP_REMAINING]) {
-        const value = within(review).getByText(label).nextSibling as HTMLElement;
-        expect(value).toHaveClass('min-w-0', 'shrink-0', 'whitespace-nowrap');
-        expect(value).not.toHaveClass('break-all');
-      }
-      const address = within(review).getByText(SPEED_UP_RECIPIENT).nextSibling as HTMLElement;
-      expect(address).toHaveClass('min-w-0', 'break-all');
-      expect(address).not.toHaveClass('shrink-0');
-      expect(address).not.toHaveClass('whitespace-nowrap');
-    });
+    it.each([
+      ['with', { stale: true }],
+      ['without', { stale: false }],
+    ] as const)(
+      'keeps every amount whole on the right, on a line of its own where the label needs its room (%s the mark), while an address breaks anywhere',
+      async (_case, marks) => {
+        showCurrency();
+        const review = await openWith('outgoing', marks);
+        for (const label of [
+          SPEED_UP_CURRENT_RATE,
+          SPEED_UP_NEW_RATE,
+          SPEED_UP_ADDITIONAL_FEE,
+          SPEED_UP_TOTAL_FEE,
+          SPEED_UP_AMOUNT,
+          SPEED_UP_REMAINING,
+        ]) {
+          const term = within(review).getByText(label);
+          const value = term.nextSibling as HTMLElement;
+          expect(term.parentElement).toHaveClass('flex', 'flex-wrap', 'justify-between', 'gap-x-3');
+          expect(term).toHaveClass('min-w-[8rem]', 'flex-1');
+          expect(value).toHaveClass('ml-auto', 'min-w-0', 'shrink-0', 'whitespace-nowrap', 'text-right');
+          expect(value).not.toHaveClass('break-all');
+        }
+        const recipient = within(review).getByText(SPEED_UP_RECIPIENT);
+        const address = recipient.nextSibling as HTMLElement;
+        expect(recipient.parentElement).toHaveClass('flex', 'justify-between', 'gap-3');
+        expect(recipient.parentElement).not.toHaveClass('flex-wrap');
+        expect(recipient.parentElement).not.toHaveClass('gap-x-3');
+        expect(recipient).not.toHaveClass('min-w-[8rem]');
+        expect(recipient).not.toHaveClass('flex-1');
+        expect(address).toHaveClass('min-w-0', 'break-all');
+        expect(address).not.toHaveClass('shrink-0');
+        expect(address).not.toHaveClass('whitespace-nowrap');
+        expect(address).not.toHaveClass('ml-auto');
+      },
+    );
 
     it.each([
       ['de', de, 'Die Preise sind nicht aktuell.'],
