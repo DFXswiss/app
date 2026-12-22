@@ -603,7 +603,8 @@ test.describe('KYC step TaxResidence', () => {
       if (mode === 'deposit') {
         await expect(page.getByText('Standard bank transaction')).toBeVisible();
       } else {
-        // the source asset is chosen by itself (the only one with a balance): its MAX shows
+        // the source asset is chosen by itself (ZCHF, the only one with a balance): its balance "500 ZCHF" and MAX show
+        // (the swap's target shows none: the swap asks no wallet balances)
         await expect(page.getByRole('button', { name: 'MAX', exact: true })).toBeVisible();
       }
       if (mode === 'swap') {
@@ -618,6 +619,13 @@ test.describe('KYC step TaxResidence', () => {
       await expect(page.getByText(QUOTE_HINT)).toBeVisible({ timeout: 20000 });
       await expect(page.getByRole('button', { name: 'Declare tax residence' })).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole('heading', { name: 'Recent Activity' })).toBeInViewport({ ratio: 1 });
+      // the lowest content: the order of the activity list (the withdrawal's balance above reads "500 ZCHF" as well)
+      await expect(
+        page
+          .getByRole('heading', { name: 'Recent Activity' })
+          .locator('xpath=..')
+          .getByText('500 ZCHF', { exact: true }),
+      ).toBeInViewport({ ratio: 1 });
       await expect(page).toHaveScreenshot(`kyc-tax-residence-${index}-quote-safe-${mode}.png`, { fullPage: true });
     });
   }
@@ -972,6 +980,9 @@ const SAFE_USER_ADDRESS = {
   blockchains: ['Ethereum', 'Citrea'],
   isCustody: true,
 };
+// The tokens of the Safe as the API lists them, each with its chainId (the token's contract, here synthetic): the
+// order form takes an item as an asset only when it has one (isAsset, src/util/utils.ts), and only an asset shows its
+// balance and MAX (asset-input.tsx).
 const ZCHF = {
   ...USDC,
   id: 601,
@@ -979,6 +990,7 @@ const ZCHF = {
   uniqueName: 'Ethereum/ZCHF',
   description: 'Frankencoin',
   dexName: 'ZCHF',
+  chainId: '0x0000000000000000000000000000000000000601',
   decimals: 18,
   sortOrder: 6,
 };
@@ -989,6 +1001,7 @@ const DEURO = {
   uniqueName: 'Ethereum/dEURO',
   description: 'Decentralized Euro',
   dexName: 'dEURO',
+  chainId: '0x0000000000000000000000000000000000000602',
   decimals: 18,
   sortOrder: 7,
 };
