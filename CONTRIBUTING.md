@@ -4109,7 +4109,7 @@ cases that need a wallet-api feature beyond the loc app's run on an isolated loc
 `passkey-wallets.spec.ts`,
 `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
-`passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
+`passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-cancel-fee-limit.spec.ts`, `passkey-tx-links.spec.ts`,
 the password case of `passkey-spark-identity-proof.spec.ts`, `passkey-password-wallet.spec.ts`,
 `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
@@ -4117,7 +4117,10 @@ the password case of `passkey-spark-identity-proof.spec.ts`, `passkey-password-w
 `passkey-transaction-confirmation.spec.ts` and the password wallet cases of `passkey-last-passkey.spec.ts` and
 `passkey-exit.spec.ts`; the cases of the DFX link run on the isolated loc build of DEV's profile in both sets, the one
 wallet-api that holds the link key pair of the run: `passkey-business-history.spec.ts`,
-`passkey-business-history-cases.spec.ts` and the link case of `passkey-fiat-balances.spec.ts`;
+`passkey-business-history-cases.spec.ts` and the link case of `passkey-fiat-balances.spec.ts`; so do
+`passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts`,
+`passkey-custom-fee-entry.spec.ts` and `passkey-cancel-cases.spec.ts`, whose send flow is
+`e2e-stack/specs/fixtures/passkey-send-flow.ts`, following the app's switches of the run and that wallet-api's features;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

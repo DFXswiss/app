@@ -54,15 +54,17 @@ services:
       # specs/passkey-wallets.spec.ts, specs/passkey-wallets-scan.spec.ts, specs/passkey-wallets-recognition.spec.ts,
       # specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts,
       # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
-      # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
+      # specs/passkey-fiat-values.spec.ts,
       # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-cancel-fee-limit.spec.ts,
       # specs/passkey-tx-links.spec.ts, the password case of specs/passkey-spark-identity-proof.spec.ts,
       # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts, specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts, specs/passkey-offline-kept.spec.ts,
       # specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts, specs/passkey-email.spec.ts,
       # specs/passkey-transaction-confirmation.spec.ts and the password wallet cases of specs/passkey-last-passkey.spec.ts,
       # specs/passkey-exit.spec.ts and specs/passkey-referral.spec.ts; the isolated loc build of DEV's profile in both sets for
-      # specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts and the link case of
-      # specs/passkey-fiat-balances.spec.ts): tls-edge is
+      # specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts, the link case of
+      # specs/passkey-fiat-balances.spec.ts and the send flow specs of specs/fixtures/passkey-send-flow.ts,
+      # specs/passkey-btc-amount.spec.ts, specs/passkey-fiat-values-cases.spec.ts, specs/passkey-custom-fee-cases.spec.ts,
+      # specs/passkey-custom-fee-entry.spec.ts and specs/passkey-cancel-cases.spec.ts): tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
       # are healthy only after their wallet-api. scripts/up.sh starts the isolated loc builds, their front-api and
       # wallet-api processes and waits until they are healthy.
@@ -95,7 +97,8 @@ services:
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
       # The wallet-api process of DEV's profile behind the isolated loc build (compose.yml, wallet-api-locdev) and its
       # link: the onchain cases with the switch set `test` (fixtures/hosted-wallet.ts featureLocPair) and the cases of the
-      # DFX link in both sets (e2e-stack/README.md, "The hosted relying parties", lists them; env `locdev`).
+      # DFX link and of the send flow (specs/fixtures/passkey-send-flow.ts) in both sets (e2e-stack/README.md, "The
+      # hosted relying parties", lists them; env `locdev`).
       E2E_WALLET_API_LOCDEV_URL: ${E2E_WALLET_API_LOCDEV_URL:-http://wallet-api-locdev:3000}
       E2E_WALLET_LINK_LOCDEV_CONTROL_URL: ${E2E_WALLET_LINK_LOCDEV_CONTROL_URL:-http://wallet-link-locdev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}

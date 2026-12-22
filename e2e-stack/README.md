@@ -247,7 +247,7 @@ so:
   `specs/passkey-open-bfcache.spec.ts`, `specs/passkey-wallets.spec.ts`, `specs/passkey-wallets-scan.spec.ts`,
   `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
   `specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
-  `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
+  `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
   `specs/passkey-cancel.spec.ts`, `specs/passkey-cancel-fee-limit.spec.ts`, `specs/passkey-tx-links.spec.ts`,
   `specs/passkey-password-wallet.spec.ts`, `specs/passkey-password-functions.spec.ts`,
   `specs/passkey-reload-pages.spec.ts`, `specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
@@ -257,7 +257,11 @@ so:
   wallet's helpers are in `specs/fixtures/password-wallet.ts`);
 - the cases of the DFX link run on the isolated loc build of DEV's profile in both sets, the one wallet-api that holds
   the link key pair of the run: `specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`
-  and the link case of `specs/passkey-fiat-balances.spec.ts`.
+  and the link case of `specs/passkey-fiat-balances.spec.ts`;
+- the send flow specs run on the isolated loc build of DEV's profile in both sets (`ENV` of
+  `specs/fixtures/passkey-send-flow.ts`) and follow the app's switches of the run and the features of that wallet-api:
+  `specs/passkey-btc-amount.spec.ts`, `specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts`,
+  `specs/passkey-custom-fee-entry.spec.ts` and `specs/passkey-cancel-cases.spec.ts`.
 
 | Service                                    | What it is                                                                                                                                                                         |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -404,11 +408,14 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. Three exceptions: the case with a failing price source deletes
-points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
-case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
-for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
-the harness" in `docs/test-architecture.md`); and the Waystone registration case
+starting state; it does not write wallet-api's tables. Four exceptions: the case with a failing price source
+(`passkey-wallet.spec.ts`) deletes points of the EUR price series so that the sync service asks for the series again,
+and then puts them back; the case without a stored price (`passkey-fiat-values-cases.spec.ts`) deletes every row of
+`price_quote` of wallet-api of DEV's profile while the price source fails (`whilePriceSource('error', …)`), puts nothing back
+itself, and waits until the sync service's job `price-quotes` has stored the prices again once the source answers
+(the value route answers 200 again); the case of a failure without a sentence of its own (`passkey-wallet.spec.ts`)
+adds a constraint to `passkey_diagnostic` for a moment and drops it again, so wallet-api's write fails with 500 (see
+the reality declaration "wallet-api in the harness" in `docs/test-architecture.md`); and the Waystone registration case
 (`passkey-waystone-registration.spec.ts`) writes the row of a Waystone network that is up as its starting condition,
 puts the earlier row back, and adds a constraint to `waystone_live_address` for a while (see "Waystone registration in
 the harness" there).
