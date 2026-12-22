@@ -6,7 +6,7 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import PasskeyDesk, { PasskeyOfflineDesk, type WalletTradeSlot } from './passkey-desk';
+import PasskeyDesk, { PasskeyOfflineDesk, type WalletReferralSlot, type WalletTradeSlot } from './passkey-desk';
 import {
   dropWalletDisplay,
   getWalletDisplay,
@@ -33,6 +33,7 @@ import PasskeyPassword, {
   passkeyPasswordRateLimited,
 } from './passkey-password';
 import PasskeyTxDetail from './passkey-tx-detail';
+import { PasskeyMainnetOnly } from './passkey-network-receive';
 import { usePasskeyLiveUpdates } from './passkey-live';
 import type { ReceiveFamily, SendPayment } from './passkey-transfer';
 import {
@@ -45,6 +46,7 @@ import type { PasskeyHistory } from './passkey-wallet-history';
 import {
   passkeyDismissed,
   passkeyMessage,
+  passkeyNetworkRefused,
   passkeyOsTooOld,
   passkeyPlatformView,
   passkeyPrfUnsupported,
@@ -61,6 +63,7 @@ import {
   PASSKEY_IN_APP_IOS,
   PASSKEY_LINK_COPIED,
   PASSKEY_LOGIN_HEADING,
+  PASSKEY_NETWORK_REFUSED,
   PASSKEY_OPEN_BROWSER,
   PASSKEY_PLATFORM_BLOCK,
   PASSKEY_PREPARING,
@@ -239,10 +242,16 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // `invitation`: the page came through an invitation link that the passkey wallet still has to carry; `invite`: the
 // invitation the page came with, for a link to another browser (both read by the caller, outside the wallet folder).
 // `trade`: the DFX buy and sell form of /wallet/buy and /wallet/sell, handed on to the desk (see WalletTradeSlot).
+// `referral`: the referral link and invitations of /wallet/referral, handed on the same way (see WalletReferralSlot).
 export default function ConnectPasskey(
-  props: ConnectProps & { invitation?: boolean; invite?: string; trade?: WalletTradeSlot },
+  props: ConnectProps & {
+    invitation?: boolean;
+    invite?: string;
+    trade?: WalletTradeSlot;
+    referral?: WalletReferralSlot;
+  },
 ): JSX.Element {
-  const { onCancel, scrollRef, invitation, invite, trade, loginReturn } = props;
+  const { onCancel, scrollRef, invitation, invite, trade, referral, loginReturn } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -703,6 +712,12 @@ export default function ConnectPasskey(
     }
     if (passkeySeedMismatch(caught)) {
       setSheetError(PASSKEY_SEED_MISMATCH);
+      setView('error');
+      return;
+    }
+    // The wallet package failed the sign-in closed: wallet-api names a Spark network this device refuses.
+    if (passkeyNetworkRefused(caught)) {
+      setSheetError(PASSKEY_NETWORK_REFUSED);
       setView('error');
       return;
     }
@@ -1213,13 +1228,21 @@ export default function ConnectPasskey(
         onUnknown={() => navigate(WALLET_ROOT, { replace: true })}
       />
     );
+    // Switch walletExpertMode: a transaction of Mainnet never shows on Testnet (passkey-network-receive.tsx).
     return (
       <StyledVerticalStack gap={2} center full>
-        {payment || paymentTxid === txid ? (
-          bitcoinPage
-        ) : (
-          <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />
-        )}
+        <PasskeyMainnetOnly
+          token={open.token}
+          network={open.bitcoinNetwork}
+          read={() => createWalletClient().walletSettings(open)}
+          onLeave={() => navigate(WALLET_ROOT, { replace: true })}
+        >
+          {payment || paymentTxid === txid ? (
+            bitcoinPage
+          ) : (
+            <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />
+          )}
+        </PasskeyMainnetOnly>
       </StyledVerticalStack>
     );
   }
@@ -1239,6 +1262,7 @@ export default function ConnectPasskey(
           invitation={invitation}
           returnTo={onWalletPage ? undefined : loginReturn}
           trade={trade}
+          referral={referral}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
         />

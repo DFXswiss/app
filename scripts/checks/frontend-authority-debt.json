@@ -21,6 +21,11 @@
         ".message.includes('merge'": 1
       }
     },
+    "src/components/home/wallet-referral.tsx": {
+      "kyc-level-threshold": {
+        "RECOMMENDATION_KYC_LEVEL": 1
+      }
+    },
     "src/components/home/wallet/passkey-host.ts": {
       "error-text-control-flow": {
         ".message === PASSKEY_SEED_MISMATCH": 1
@@ -54,12 +59,6 @@
         "UserRole.ADMIN": 4,
         "UserRole.COMPLIANCE": 1,
         ".includes(session.role)": 2
-      }
-    },
-    "src/components/payment/add-bank-account.tsx": {
-      "error-text-control-flow": {
-        ".message?.includes('Multi-account IBAN'": 1,
-        ".message?.includes('KYC only account'": 1
       }
     },
     "src/components/sanction-hint.tsx": {
@@ -232,12 +231,6 @@
     "src/screens/tfa.screen.tsx": {
       "error-text-control-flow": {
         ".message !== '2FA already set up'": 1
-      }
-    },
-    "src/screens/transaction.screen.tsx": {
-      "error-text-control-flow": {
-        ".message?.includes(BlockedBankRejection.apiMessage": 1,
-        ".message?.includes('MultiAccountIban'": 1
       }
     },
     "src/util/account-access.util.ts": {
