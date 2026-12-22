@@ -3121,7 +3121,7 @@
       "id": "wallet-buy-transfer-collection-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-collection-390",
-      "description": "Step 2 after Show collection IBAN: the shared Bank Frick collection IBAN with the remittance info, and the switch back to the personal IBAN"
+      "description": "Step 2 after Show collection IBAN: the shared Bank Frick collection IBAN with the remittance info, and the switch to the next provider, the legacy Yapeal IBAN"
     },
     {
       "id": "wallet-buy-transfer-yapeal-390",
@@ -3224,6 +3224,12 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-personal-iban-unverified-390",
       "description": "Step 1 when the answer to the automatic Bank Frick request cannot be verified: the notice and Continue without personal IBAN, no transfer"
+    },
+    {
+      "id": "wallet-buy-personal-iban-unrecognized-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-personal-iban-unrecognized-390",
+      "description": "Step 1 when the personal IBAN provider of the link is not recognized: the notice and Continue without personal IBAN, no quote"
     },
     {
       "id": "wallet-buy-updating-390",

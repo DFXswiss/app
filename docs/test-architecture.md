@@ -2579,7 +2579,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   Frick request with its acknowledgement, the quote to the planted personal IBAN, the switch of its transfer to the
   collection account and the confirmation of exactly that quote id by the real API for an account in those planted
   states; it does not prove how an account reaches them, a personal IBAN issued by a
-  provider, the provider switch, or a bank transfer.
+  provider, the provider switch, or a bank transfer. A link whose personal IBAN selector names no known provider
+  (PW-TR-017, `walletUnrecognizedProviderCase`, PRF session, an account made ready) is reached inside the app
+  (`/wallet/buy?personal-iban=unknown` after the tile opened the page, no reload): the wallet shows that the provider is
+  not recognized and sends no quote request while it does; "Continue without personal IBAN" asks the real API without
+  a selector, and the transfer of its answer shows its IBAN and remittance info. No answer is intercepted. A green run
+  proves the notice, the absence of a quote for the unknown selector and the real quote after it; it does not prove a
+  link opened from outside the app.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

@@ -593,6 +593,80 @@ describe('trade parts', () => {
 
   // Where the menu opens (menuPlacement): the room below and above the card, the gap of 6px and a distance of 8px from
   // the edge taken off each side.
+  // The open menu's side and height hold only for the room it was measured in: a resize of the window, a resize or
+  // scroll of the visual viewport, or a scroll of the content area closes it; its listeners end with it.
+  describe('closing the open menu when its room changes', () => {
+    function openIn(): { body: HTMLElement; viewport: EventTarget } {
+      const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+      render(
+        <div className="wtk-body" data-testid="body">
+          <AmountCard label="You get about">
+            <TradeUnit
+              options={[BTC, ETH]}
+              value="Bitcoin/BTC"
+              onChange={jest.fn()}
+              menuLabel="Choose an asset"
+              changeLabel={(option) => `${option.name}, change`}
+            />
+          </AmountCard>
+        </div>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Bitcoin, change' }));
+      expect(screen.getByRole('listbox', { name: 'Choose an asset' })).toBeInTheDocument();
+      return { body: screen.getByTestId('body'), viewport };
+    }
+
+    afterEach(() => {
+      delete (window as unknown as { visualViewport?: unknown }).visualViewport;
+    });
+
+    it.each([
+      ['a resize of the window', () => window.dispatchEvent(new Event('resize'))],
+      [
+        'a resize of the visual viewport',
+        (_: HTMLElement, viewport: EventTarget) => viewport.dispatchEvent(new Event('resize')),
+      ],
+      [
+        'a scroll of the visual viewport',
+        (_: HTMLElement, viewport: EventTarget) => viewport.dispatchEvent(new Event('scroll')),
+      ],
+      ['a scroll of the content area', (body: HTMLElement) => body.dispatchEvent(new Event('scroll'))],
+    ] as [string, (body: HTMLElement, viewport: EventTarget) => void][])('closes on %s', (_, fire) => {
+      const { body, viewport } = openIn();
+      act(() => fire(body, viewport));
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+
+    it('listens no more once it is closed', () => {
+      const removed: string[] = [];
+      const track = (target: EventTarget, name: string) => {
+        const remove = target.removeEventListener.bind(target);
+        jest.spyOn(target, 'removeEventListener').mockImplementation((type, listener, options) => {
+          removed.push(`${name}:${type}`);
+          remove(type, listener, options);
+        });
+      };
+      const { body, viewport } = openIn();
+      track(window, 'window');
+      track(viewport, 'viewport');
+      track(body, 'body');
+      act(() => body.dispatchEvent(new Event('scroll')));
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(removed).toEqual(
+        expect.arrayContaining(['window:resize', 'viewport:resize', 'viewport:scroll', 'body:scroll']),
+      );
+      // Another change after the close opens nothing and closes nothing.
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+        viewport.dispatchEvent(new Event('scroll'));
+      });
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Bitcoin, change' })).toHaveAttribute('aria-expanded', 'false');
+      jest.restoreAllMocks();
+    });
+  });
+
   describe('menuPlacement', () => {
     it('opens below where the menu fits there whole, without a limit', () => {
       expect(menuPlacement({ top: 100, bottom: 150 }, 200, { top: 0, bottom: 800 })).toEqual({ up: false });

@@ -106,6 +106,7 @@ export function TradeUnit({ options, value, onChange, menuLabel, changeLabel }: 
             (button.current as HTMLButtonElement).focus();
             if (next !== current.value) onChange(next);
           }}
+          onClose={() => setOpen(false)}
         />
       ) : null}
     </span>
@@ -139,15 +140,38 @@ function UnitMenu({
   options,
   value,
   onChoose,
+  onClose,
 }: {
   id: string;
   label: string;
   options: UnitOption[];
   value: string;
   onChoose: (value: string) => void;
+  // Closes the menu without a choice.
+  onClose: () => void;
 }): JSX.Element {
   const menu = useRef<HTMLUListElement>(null);
   const [place, setPlace] = useState<{ up: boolean; maxHeight?: number }>({ up: false });
+
+  // Its side and height hold only for the room it was measured in: the menu closes as soon as that room changes (the
+  // window turns or resizes, the on-screen keyboard opens or closes, the content area scrolls). The listeners end with
+  // the menu.
+  useEffect(() => {
+    const element = menu.current as HTMLUListElement;
+    const body = element.closest('.wtk-body');
+    const viewport = window.visualViewport;
+    const close = () => onClose();
+    window.addEventListener('resize', close);
+    viewport?.addEventListener('resize', close);
+    viewport?.addEventListener('scroll', close);
+    body?.addEventListener('scroll', close);
+    return () => {
+      window.removeEventListener('resize', close);
+      viewport?.removeEventListener('resize', close);
+      viewport?.removeEventListener('scroll', close);
+      body?.removeEventListener('scroll', close);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const element = menu.current as HTMLUListElement;

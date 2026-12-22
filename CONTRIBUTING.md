@@ -470,8 +470,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   window size and orientation, the content area scrolls instead of cutting anything off; the limit is measured, not a
   fixed height. The document never scrolls, and the title bar and the primary action stay in sight. The spec checks
   this emergency scroll for every state on 568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360,
-  480×360, 568×321 and 640×360. Verification and every other reason a quote names show a notice
-  without a button (owner decision of 2026-12-17). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
+  480×360, 568×321 and 640×360. Verification, a limit, missing data and the restrictions of the account show a notice
+  without a button (owner decision of 2026-12-17); the notices of the personal IBAN keep their choice on the page ("Show
+  available IBAN", "Continue without personal IBAN"), and none of them opens a page of the app. When it is off, `/wallet/buy` frames the app's buy form as before. Neither
   position has a route or a backend request of its own: both ask the DFX API's buy quote (`PUT /v1/buy/paymentInfos`
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation
   (`PUT /v1/buy/paymentInfos/:id/confirm`). `src/__tests__/wallet-trade.test.tsx` and
@@ -2120,9 +2121,10 @@ session (`/login`), the personal IBAN of a buy (`/buy/personal-iban`), missing p
 and the support issue and `/connect` of adding a bank account (`src/components/payment/add-bank-account.tsx`).
 With the switch `walletBuyFlow` on, `/wallet/buy` shows the wallet's own bank purchase instead
 (`src/components/home/wallet-buy/`, also outside the wallet folder). It keeps none of these exceptions (owner decision
-of 2026-12-17): verification, a limit, missing data and every other reason a quote names are explained in a notice of
-its own without a button, the main button stays off, and the page opens neither the KYC steps, `/profile` nor a support
-issue; a refused DFX login locks the wallet, which signs in again, instead of `/login`.
+of 2026-12-17): verification, a limit, missing data and the restrictions of the account are explained in a notice of
+its own without a button, and the main button stays off; the notices of the personal IBAN keep their choice on the page
+("Show available IBAN", "Continue without personal IBAN"). None of them opens a page of the app: the page opens neither
+the KYC steps, `/profile` nor a support issue; a refused DFX login locks the wallet, which signs in again, instead of `/login`.
 A buy at DFX is not binding: a buy that gets no transfer drops out after the API's waiting days (7,
 `txRequestWaitingExpiryDays`). So no text of the wallet buy calls a step or the confirmation binding or "not binding
 yet" (owner decision of 2026-12-17): no sentence under "Continue to transfer", "I have transferred" or "Check again".

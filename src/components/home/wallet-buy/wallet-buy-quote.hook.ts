@@ -91,7 +91,9 @@ export type WalletBuyQuoteState =
   // The amount is below the minimum or above the maximum.
   | { kind: 'amount'; buy: Buy; error: TransactionError.AMOUNT_TOO_LOW | TransactionError.AMOUNT_TOO_HIGH }
   // Verification, data, a limit or a restriction stands before the buy; `message` replaces the standard hint.
-  | { kind: 'kyc'; error: TransactionError; message?: string; estimate?: BuyEstimate }
+  // `estimate`: the standard estimate (switch buyPriceEstimate on). `received`: with that switch off, the amount an answer
+  // with such an error names itself (never one of a refusal), shown without rate and fees.
+  | { kind: 'kyc'; error: TransactionError; message?: string; estimate?: BuyEstimate; received?: number }
   // DFX refused (its message) or could not be reached (`unreachable`: no answer, status 0, or a server fault);
   // `providerUnavailable` when the personal IBAN provider is not available.
   | { kind: 'error'; message: string; providerUnavailable: boolean; unreachable: boolean }
@@ -123,6 +125,15 @@ interface PersonalIbanChoices {
 export type ConfirmResult = 'confirmed' | 'earlier' | 'dead' | 'failed' | 'busy' | 'unknown';
 
 const ALREADY_CONFIRMED = 'Transaction request is already confirmed';
+// The DFX API confirms with a conditional update (deactivatedAt IS NULL, status neither Completed nor
+// WaitingForPayment) and answers 409 with this message when it changed no row (confirm of
+// src/subdomains/supporting/payment/services/transaction-request.service.ts in DFXswiss/api): a second confirmation of
+// the same quote that meets a first one still running (Check again after the deadline), or a deactivated quote. The
+// answer does not say whether the quote is confirmed, so its result is unknown.
+export const DEACTIVATED = 'Transaction request is deactivated';
+// The code of the DFX API's refusal while buying is switched off (CheckTransactionsAvailable of
+// src/shared/services/transaction-availability.ts in DFXswiss/api, 503): a refusal before any confirmation, no gateway.
+export const TRANSACTIONS_PAUSED = 'TRANSACTIONS_PAUSED';
 // The answers of a gateway in front of the API, after which the API may still have stored a confirmation.
 const GATEWAY_STATUSES: readonly number[] = [502, 503, 504];
 // The refusals of a confirmation that end a quote for good (400 of the DFX API).
@@ -367,9 +378,15 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
 
     // A quote refused until verification still shows its price (switch buyPriceEstimate): display only. The estimate has
     // QUOTE_TIMEOUT_MS like every quote request: a later answer changes nothing, and the notice stays without a price.
+    // With buyPriceEstimate off (CONTRIBUTING.md, buyPriceEstimate), an answer with such an error shows its own amount in
+    // "You get about", without rate and fees; a refusal (`answer` undefined) shows none.
     let estimateTimer: ReturnType<typeof setTimeout> | undefined;
-    const kycState = (error: TransactionError, message?: string) => {
-      setState({ kind: 'kyc', error, message });
+    const kycState = (error: TransactionError, message?: string, answer?: Buy) => {
+      const received =
+        !FeatureFlags.buyPriceEstimate && answer !== undefined && Number.isFinite(answer.estimatedAmount)
+          ? answer.estimatedAmount
+          : undefined;
+      setState({ kind: 'kyc', error, message, ...(received !== undefined ? { received } : {}) });
       if (!FeatureFlags.buyPriceEstimate || !isEstimateQuoteError(error)) return;
       let inTime = true;
       estimateTimer = setTimeout(() => (inTime = false), QUOTE_TIMEOUT_MS);
@@ -385,7 +402,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     const show = (buy: Buy, final: boolean): boolean => {
       const read = classifyBuy(buy);
       if (read.kind === 'amount') setState({ kind: 'amount', buy, error: read.error });
-      else if (read.kind === 'kyc') kycState(read.error);
+      else if (read.kind === 'kyc') kycState(read.error, undefined, buy);
       else if (read.kind === 'invalid') {
         // An error code the buy does not know, or an answer marked invalid: no offer, never shown as one.
         setState({ kind: 'error', message: INVALID_OFFER, providerUnavailable: false, unreachable: false });
@@ -495,12 +512,18 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     // No answer reached the browser (a network error: no status, or status 0): the request may have reached the server
     // and confirmed the quote, so its result is unknown, never a plain failure.
     if (error?.statusCode === undefined || error.statusCode === 0) return 'unknown' as const;
+    // Buying is paused (TRANSACTIONS_PAUSED, 503): the API refused before any confirmation, so it is a failure with the
+    // API's message, not a gateway; an unknown result of an earlier attempt stays.
+    if ((error as { code?: unknown }).code === TRANSACTIONS_PAUSED) return 'failed' as const;
     // A gateway answered instead of the API (502, 503, 504): the API may have stored the confirmation behind it, so the
     // result is unknown too; Check again confirms the same quote id.
     if (GATEWAY_STATUSES.includes(error.statusCode)) return 'unknown' as const;
     // The API answers 409 when the quote was confirmed already (a lost first answer); it does not say whether the order
     // still waits for the payment or is complete.
     if (error.statusCode === 409 && error.message === ALREADY_CONFIRMED) return 'earlier' as const;
+    // The API changed no row (DEACTIVATED): another confirmation of the quote ran at the same time, or the quote was
+    // deactivated. Whether it is confirmed is not known.
+    if (error.statusCode === 409 && error.message === DEACTIVATED) return 'unknown' as const;
     // A quote the API no longer takes (PUT buy/paymentInfos/:id/confirm of DFXswiss/backend: older than its waiting
     // days, or not valid) and one that is gone: no further confirmation of it.
     if (

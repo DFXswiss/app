@@ -415,6 +415,20 @@ describe('WalletBuyFlow', () => {
     expect(primary()).toBeDisabled();
   });
 
+  // buyPriceEstimate off (the hook sets `received` only then): an answer with a verification error shows its own amount
+  // in "You get about", without rate and fees; without it (a refusal) "You get about" stays 0.
+  it('shows the own amount of an answer with a verification error, without rate and fees', () => {
+    const { update } = show(quote({ state: { kind: 'kyc', error: 'KycRequired', received: 0.00114 } }));
+    expect(screen.getByTestId('wallet-buy-kyc')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0.00114');
+    expect(screen.queryByTestId('wallet-buy-rate')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-trade-fees')).not.toBeInTheDocument();
+    expect(primary()).toBeDisabled();
+
+    update(quote({ state: { kind: 'kyc', error: 'KycRequired' } }));
+    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent(/^0$/);
+  });
+
   it('says when DFX cannot be reached and tries again, and shows a refusal with its message', () => {
     const value = quote({
       state: { kind: 'error', message: 'Service Unavailable', providerUnavailable: false, unreachable: true },
@@ -1298,6 +1312,24 @@ describe('WalletBuyFlow', () => {
     });
   });
 
+  // The first attempt gets no answer; Check again meets a paused buy (the hook reads TRANSACTIONS_PAUSED as failed, with
+  // the API's message): the unknown result stays, and the pause's message shows with it.
+  it('keeps the unknown result when Check again meets a paused buy, and shows the pause', async () => {
+    const pause = 'Transactions are temporarily paused. Your account, KYC and support remain available.';
+    const confirm = jest.fn().mockResolvedValueOnce('unknown').mockResolvedValueOnce('failed');
+    const value = quote({ confirm });
+    const { update } = show(value);
+    fireEvent.click(primary());
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+    await transferred();
+    update(quote({ ...value, confirmError: pause, confirmErrorQuoteId: 4711 }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-buy-unknown')).toHaveTextContent('Result unknown');
+    expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
+    expect(screen.getByTestId('wallet-buy-confirm-error')).toHaveTextContent(pause);
+  });
+
   it.each(['failed', 'busy'])('keeps the unknown result when Check again ends %s', async (result) => {
     const confirm = jest.fn().mockResolvedValueOnce('unknown').mockResolvedValueOnce(result);
     show(
@@ -1446,6 +1478,23 @@ describe('WalletBuyFlow', () => {
     expect(primary()).toHaveTextContent('Continue to transfer');
     fireEvent.click(primary());
     expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+  });
+
+  // A quote the API called no longer valid: after a possible payment no other transfer details may show, so the IBAN
+  // switch (the collection IBAN, another provider) is held.
+  it('holds the IBAN switch of a quote the API called no longer valid', async () => {
+    const value = quote({
+      ...personalFrick(),
+      providerSwitchTarget: 'Yapeal',
+      confirm: jest.fn().mockResolvedValue('dead'),
+    });
+    const { update } = show(value);
+    fireEvent.click(primary());
+    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeEnabled();
+    await transferred();
+    update(quote({ ...value, deadQuotes: [4711] }));
+    expect(screen.getByTestId('wallet-buy-dead')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeDisabled();
   });
 
   it('names the personal IBAN, not a remittance info, for a dead quote without one', () => {

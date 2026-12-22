@@ -115,6 +115,7 @@ import {
   walletConfirmedBeforeAndDeadCase,
   walletProviderSwitchCase,
   walletProvisionalCase,
+  walletUnrecognizedProviderCase,
 } from './fixtures/wallet-buy';
 import { expectBuyOpen } from './fixtures/business-history';
 import {
@@ -2755,6 +2756,18 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const wallet = await newBuyWallet(page, 'E2E buy provider switch wallet');
     await makeBuyReady(page, wallet.address, async () => undefined);
     await walletProviderSwitchCase(page, wallet);
+  });
+
+  // PW-TR-017: a link whose personal IBAN selector names no known provider (walletUnrecognizedProviderCase): the notice
+  // without a quote, then "Continue without personal IBAN" gets the real API's quote and its transfer.
+  test('the wallet buy with an unrecognized personal IBAN provider in the link: the notice, then the quote without a selector and its transfer', async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
+    const wallet = await newBuyWallet(page, 'E2E buy unrecognized provider wallet');
+    await makeBuyReady(page, wallet.address, wallet.reopen);
+    await walletUnrecognizedProviderCase(page, wallet);
   });
 
   test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({

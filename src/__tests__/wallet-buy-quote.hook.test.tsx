@@ -664,12 +664,37 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.state).toMatchObject({ kind: 'kyc', estimate: { estimatedAmount: 0.002 } });
   });
 
+  // CONTRIBUTING.md, buyPriceEstimate: with the switch off an answer with a verification error carries its own amount
+  // and a refusal (400) carries none; with it on, the answer's amount is not taken (the standard estimate is).
+  describe('the amount of a verification error by the switch buyPriceEstimate', () => {
+    const original = FeatureFlags.buyPriceEstimate;
+    afterEach(() => {
+      FeatureFlags.buyPriceEstimate = original;
+    });
+
+    it.each([
+      [false, 'an answer', () => mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'KycRequired' })), 0.001],
+      [false, 'a refusal', () => mockReceiveFor.mockRejectedValueOnce(apiError('KYC required', 400)), undefined],
+      [true, 'an answer', () => mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'KycRequired' })), undefined],
+      [true, 'a refusal', () => mockReceiveFor.mockRejectedValueOnce(apiError('KYC required', 400)), undefined],
+    ])('with the switch %p, %s carries the amount %p', async (on, _, arrange, received) => {
+      FeatureFlags.buyPriceEstimate = on;
+      mockReceiveEstimate.mockReturnValue(new Promise(() => undefined));
+      arrange();
+      const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+      await settle();
+      expect(result.current.state).toMatchObject({ kind: 'kyc', error: 'KycRequired' });
+      expect((result.current.state as { received?: number }).received).toBe(received);
+    });
+  });
+
   it('loads no estimate with the switch off, for a restriction, after a failure or for an older amount', async () => {
     FeatureFlags.buyPriceEstimate = false;
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'KycRequired' }));
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
-    expect(result.current.state).toEqual({ kind: 'kyc', error: 'KycRequired', message: undefined });
+    // With the switch off the answer's own amount (quoteOf: 0.001), never an estimate.
+    expect(result.current.state).toEqual({ kind: 'kyc', error: 'KycRequired', message: undefined, received: 0.001 });
     expect(mockReceiveEstimate).not.toHaveBeenCalled();
 
     FeatureFlags.buyPriceEstimate = true;
@@ -1089,6 +1114,54 @@ describe('useWalletBuyQuote', () => {
       });
       expect(outcome).toBe('earlier');
       expect(mockConfirmFor).toHaveBeenNthCalledWith(2, 42);
+    });
+
+    // The API changed no row (a second confirmation met a first one still running, or the quote was deactivated): 409
+    // "Transaction request is deactivated" says nothing about the quote, so the result is unknown. Another 409 stays a
+    // failure.
+    it('calls a 409 deactivated unknown, and another 409 a failure', async () => {
+      const { result } = await ready();
+      mockConfirmFor.mockRejectedValueOnce(apiError('Transaction request is deactivated', 409));
+      let outcome: string | undefined;
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(outcome).toBe('unknown');
+      expect(result.current.confirmError).toBeUndefined();
+      expect(result.current.deadQuotes).toEqual([]);
+
+      mockConfirmFor.mockRejectedValueOnce(apiError('Some other conflict', 409));
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(outcome).toBe('failed');
+      expect(result.current.confirmError).toBe('Some other conflict');
+    });
+
+    // Buying paused (503 with the code TRANSACTIONS_PAUSED) is a refusal before any confirmation: a failure with the
+    // API's message, not a gateway. A 503 without that code stays unknown (the gateway case above).
+    it('calls a paused buy a failure with its message, and a 503 without that code unknown', async () => {
+      const { result } = await ready();
+      const paused = {
+        ...apiError('Transactions are temporarily paused. Your account, KYC and support remain available.', 503),
+        code: 'TRANSACTIONS_PAUSED',
+      };
+      mockConfirmFor.mockRejectedValueOnce(paused);
+      let outcome: string | undefined;
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(outcome).toBe('failed');
+      expect(result.current.confirmError).toBe(
+        'Transactions are temporarily paused. Your account, KYC and support remain available.',
+      );
+      expect(result.current.confirmErrorQuoteId).toBe(42);
+
+      mockConfirmFor.mockRejectedValueOnce(apiError('Service Unavailable', 503));
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(outcome).toBe('unknown');
     });
 
     // A confirmation whose request got no answer at all may have reached the server and confirmed the quote: its result

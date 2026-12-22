@@ -375,7 +375,10 @@ function BuyForm({
       ? state.buy.estimatedAmount
       : state.kind === 'kyc' && state.estimate
         ? state.estimate.estimatedAmount
-        : undefined;
+        : // With buyPriceEstimate off: the amount the answer named itself, without rate and fees (no `figures`).
+          state.kind === 'kyc'
+          ? state.received
+          : undefined;
   const ready = payable || resume !== undefined;
   // A final quote that needs no acknowledgement but may not open the transfer: known as dead, or without complete bank
   // details.
@@ -781,9 +784,10 @@ function BuyTransfer({
               className="wtk-copy"
               aria-label={ibanSwitchLabel}
               title={ibanSwitchLabel}
-              // Held while a confirmation runs, and while the result of this quote is unknown: after a possible payment
-              // no other transfer details may show (the collection IBAN or another provider).
-              disabled={confirming || unknown}
+              // Held while a confirmation runs, while the result of this quote is unknown, and once the API called the
+              // quote no longer valid: after a possible payment no other transfer details may show (the collection IBAN
+              // or another provider).
+              disabled={confirming || unknown || dead}
               onClick={() => applyIbanSwitchTarget(ibanSwitch, onShowCollectionIban)}
             >
               <SwapIcon />

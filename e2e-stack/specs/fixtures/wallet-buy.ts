@@ -780,6 +780,56 @@ function waitForExactQuote(
 }
 
 /**
+ * PW-TR-017: a link whose personal IBAN selector names no known provider (`?personal-iban=unknown`). The tile opens
+ * /wallet/buy signed in with the wallet's own DFX session; the case then goes to the link inside the app (the router
+ * reads the selector from the live URL, usePersonalIbanSelection), as a link within the app does, without a reload that
+ * would close the wallet. The wallet asks for no quote and says the provider is not recognized; "Continue without
+ * personal IBAN" asks the real API without a selector, and the transfer of its answer opens with IBAN and remittance
+ * info. No answer is intercepted.
+ */
+export async function walletUnrecognizedProviderCase(
+  page: Page,
+  { openTile }: { openTile: () => Promise<void> },
+): Promise<void> {
+  const quotes: string[] = [];
+  const recordQuote = (request: Request) => {
+    if (request.method() === 'PUT' && new URL(request.url()).pathname === '/v1/buy/paymentInfos') {
+      quotes.push(request.postData() ?? '');
+    }
+  };
+  await openTile();
+  const buy = walletPage(page, 'Buy');
+  await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
+  page.on('request', recordQuote);
+  await page.evaluate(() => {
+    window.history.pushState({}, '', '/wallet/buy?personal-iban=unknown');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page).toHaveURL(/\/wallet\/buy\?personal-iban=unknown$/);
+  const notice = buy.getByTestId('wallet-buy-unrecognized');
+  await expect(notice).toContainText('The requested personal IBAN provider is not recognized.', { timeout: 30_000 });
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+  // The selector is refused before any request: no quote while the notice shows.
+  await page.waitForTimeout(2_000);
+  expect(quotes, 'no quote for an unrecognized provider').toEqual([]);
+  page.off('request', recordQuote);
+
+  // Without the selector: the real API's quote, no provider in its request, and its transfer.
+  const plain = waitForExactQuote(page, (body) => body.personalIbanProvider === undefined);
+  await notice.getByRole('button', { name: 'Continue without personal IBAN' }).click();
+  const offer = await plain;
+  expect(offer.id, 'the quote has an id').toBeTruthy();
+  expect(offer.iban, 'the quote names an IBAN').toBeTruthy();
+  expect(offer.remittanceInfo, 'the quote names a remittance info').toBeTruthy();
+  await expect(buy.getByTestId('wallet-buy-unrecognized')).toHaveCount(0);
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  const transfer = walletPage(page, 'Transfer');
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(offer.iban.replace(/\s+/g, '')));
+  await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(offer.remittanceInfo as string);
+}
+
+/**
  * Opens the wallet's DFX account for a bank purchase, as no public endpoint can: KYC level 50, personal data, a
  * deposit limit and an IBAN (TEST_IBAN, invented per run). `reopen` then starts the DFX session again (a reload and the
  * sign-in of the session kind), so the app loads the new state. Returns the account's user data id.

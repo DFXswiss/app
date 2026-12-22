@@ -806,6 +806,20 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     await shot(page, 'wallet-buy-personal-iban-unverified-390.png');
     await fitsEverywhere(page, 'personal IBAN answer not verified');
   });
+
+  // The selector of the link names no known provider (`?personal-iban=unknown`, unsupportedSelector of
+  // personal-iban-choice.ts): the page asks for no quote and says so, with "Continue without personal IBAN".
+  test('step 1 when the personal IBAN provider of the link is not recognized', async ({ page }) => {
+    await holdLoosest(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletBuy(page, 'ok', { search: '?personal-iban=unknown' });
+    const notice = page.getByTestId('wallet-buy-unrecognized');
+    await expect(notice).toContainText('The requested personal IBAN provider is not recognized.', { timeout: 30_000 });
+    await expect(notice.getByRole('button', { name: 'Continue without personal IBAN' })).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await shot(page, 'wallet-buy-personal-iban-unrecognized-390.png');
+    await fitsEverywhere(page, 'personal IBAN provider not recognized');
+  });
 });
 
 // The sizes of SIZES held across with two columns (wallet-trade-kit.css: at most 500px high, at least 4:3 and 480px
