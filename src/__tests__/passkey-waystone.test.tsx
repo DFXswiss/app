@@ -2786,7 +2786,7 @@ describe('Waystone as a network of the shared Testnet', () => {
         </SendPageStepContext.Provider>,
       );
       await flush();
-      // The recipient: the page keeps its own heading, network choice and way back.
+      // The recipient: the page keeps its own heading, Testnet notice and way back.
       expect(step.report).toHaveBeenLastCalledWith(undefined);
       expect(step.setBack).toHaveBeenLastCalledWith(undefined);
       const panel = screen.getByTestId('waystone-send-inline');
@@ -2794,7 +2794,7 @@ describe('Waystone as a network of the shared Testnet', () => {
       field.value = DEST;
       fireEvent.keyDown(field, { key: 'Enter' });
       await flush();
-      // The amount: the network is fixed (the choice steps aside); Back returns to the recipient.
+      // The amount: the Testnet notice steps aside; Back returns to the recipient.
       expect(step.report).toHaveBeenLastCalledWith('Send', { inset: true });
       const backToRecipient = step.setBack.mock.calls[step.setBack.mock.calls.length - 1][0] as () => void;
       act(() => backToRecipient());

@@ -2243,8 +2243,9 @@ export default function PasskeyDesk({
     waystone: { open, walletApi },
   };
   // The network a link names (`?network=`), whatever the mode or the policy; the Bitcoin address pages
-  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain. The page opens it only where it is offered and
-  // never another network in its place (pageStart).
+  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain. Receive opens it only where it is offered and
+  // never another network in its place (pageStart); Send shows the mode's sending network for an offered link and says
+  // that a network not offered is not available (PasskeyNetworkSend).
   const linkedNetwork = (current: WalletSubpage): WalletNetwork | undefined =>
     current === 'receive-address' || current === 'send-address'
       ? 'bitcoin'
@@ -2305,8 +2306,9 @@ export default function PasskeyDesk({
     if (mode === undefined || networkPolicy === undefined) return waitingView;
     const networks = modeNetworks(mode);
     // A new page for each mode, each set of offered networks and each linked network: nothing of another mode or network
-    // stays, and a link that changes on the same page (`?network=`) starts the page again, so the page never shows
-    // another network than the one its link names.
+    // stays, and a link that changes on the same page (`?network=`) starts the page again: Receive never shows
+    // another network than the one its link names, and Send shows the mode's sending network for an offered link and
+    // the unavailable note for one that is not offered (PasskeyNetworkSend).
     const linked = linkedNetwork(current);
     const pageKey = `${open?.token}:${mode}:${networks.join(',')}:${linked ?? ''}`;
     return current === 'receive' || current === 'receive-address' ? (

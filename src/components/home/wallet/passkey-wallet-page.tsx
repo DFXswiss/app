@@ -31,8 +31,8 @@ export interface SendPageStep {
   report: (heading: string | null | undefined, options?: { inset?: boolean }) => void;
   setBack: (handler: (() => void) | undefined) => void;
   barHidden: boolean;
-  // A step after the camera shows (amount, review, the sent result): the payment's network is fixed from then on, so
-  // the network choice of the page (switch walletExpertMode) steps aside and the fitted stage keeps its height.
+  // A step after the camera shows (amount, review, the sent result): the Testnet notice of the page (switch
+  // walletExpertMode) steps aside and the fitted stage keeps its height.
   formShown: boolean;
   // A step whose request changes something holds the page: its way back waits until the step's answer, so that result
   // (a refusal, the next step) is never left behind. Exactly these steps set it: Waystone's payment steps (checked or
