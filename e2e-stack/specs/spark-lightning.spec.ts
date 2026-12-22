@@ -12,7 +12,8 @@
  * - without the Spark session (followSparkSession) the case proves its off position (expectSparkSessionOff: no
  *   Lightning row on the desk, Send's manual recipient takes a Bitcoin address only, no request to the Spark routes);
  * - the cases that scan a code to pay follow wallet-api's destination check (`features.destinationCheck`): while it is
- *   off the send page takes the scanned text as the Bitcoin destination and asks nothing, which the case proves;
+ *   off the send page asks nothing and refuses a scanned Lightning invoice as no Bitcoin recipient, which the case
+ *   proves;
  * - the cases of a Lightning address or an LNURL-pay follow its LNURL lookup (`walletLookupsLnurl`, the switch
  *   `walletLookups.lnurl`): while it is off its destination check refuses such a code and nothing is asked of the
  *   third-party server; the payment link case runs in both positions of the lookup;
@@ -154,9 +155,11 @@ async function followDestinationCheck(): Promise<boolean> {
 }
 
 /**
- * The off position of the destination check on `wallet`: the send page takes a scanned text as the Bitcoin destination
- * unchanged and asks nothing (CONTRIBUTING.md, the destination check of the send page), so a scanned Lightning invoice
- * asks no destination check, opens no Lightning payment and prepares no Spark send.
+ * The off position of the destination check on `wallet`: without it the send page asks wallet-api nothing and its
+ * recipient field takes Bitcoin recipients only (recipientReason as the camera's check, passkey-transfer.tsx; CONTRIBUTING.md,
+ * the destination check of the send page). A scanned Lightning invoice is refused as no Bitcoin recipient: the page shows
+ * the reason (passkey-send-recipient-invalid), asks no destination check, opens no Lightning payment and prepares no
+ * Spark send.
  */
 async function expectScanTakenAsBitcoin(wallet: SparkWalletPage): Promise<void> {
   const { page } = wallet;
@@ -164,7 +167,8 @@ async function expectScanTakenAsBitcoin(wallet: SparkWalletPage): Promise<void> 
   const since = wallet.requests.length;
   await showOnCamera(mainnetInvoice({ sats: 1_000, description: 'no destination check' }));
   await scan(page);
-  await page.waitForTimeout(10_000);
+  // The camera read the code and the field's check refused it: only then do the absences below say something.
+  await expect(page.getByTestId('passkey-send-recipient-invalid')).toBeVisible({ timeout: 60_000 });
   expect(statuses(wallet.requests, since, /^\/v1\/wallet\/destination$/)).toEqual([]);
   await expect(page.getByTestId(/^passkey-spark-(send|merchant)-confirm$/)).toHaveCount(0);
   await expect(page.getByTestId('passkey-spark-send-entry')).toHaveCount(0);
@@ -719,16 +723,44 @@ async function lightningAddressOffered(): Promise<boolean> {
 }
 
 /**
- * The off position of the own Lightning address on `page`: Receive opens, the app asks wallet-api for no Lightning
- * address (GET /v1/wallet/spark/lightning-address) and shows none (no address of the form `<name>@<domain>`).
+ * The off position of the own Lightning address on `page`. The app asks for the address and shows it only on the page
+ * of the network Lightning (LightningDeposit in deposit('lightning') of passkey-network-receive.tsx), and Receive opens
+ * on the network choice, so the proof is made on that page:
+ * - where wallet-api offers the network Lightning (recorded by followSparkSession), Receive -> Lightning shows its off
+ *   view once the page names the network Lightning: the note that Lightning is not available (no address source), or,
+ *   where wallet-api does not offer the network Spark, the Spark session's invoice without an address card; no address
+ *   card shows and the page asks wallet-api for no Lightning address (GET /v1/wallet/spark/lightning-address);
+ * - where it does not offer the network Lightning, Receive offers no Lightning in its choice and asks for no address.
  */
 async function expectNoOwnLightningAddress(page: Page, requests: SparkWalletPage['requests']): Promise<void> {
+  const { networks } = await sparkConfig();
   const since = requests.length;
   await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Receive', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Receive' })).toBeVisible({ timeout: 60_000 });
-  await page.waitForTimeout(5_000);
-  expect(statuses(requests, since, /^\/v1\/wallet\/spark\/lightning-address$/)).toEqual([]);
+  const choice = page.getByRole('group', { name: 'Network' });
+  const shown = page.getByTestId('passkey-deposit-network');
+  const card = page.getByTestId('passkey-receive-card');
+  // The choice, or the one network's page where wallet-api offers exactly one (soleNetwork): Receive has rendered.
+  await expect(choice.or(shown).first()).toBeVisible({ timeout: 120_000 });
+  if (networks?.Lightning !== true) {
+    await expect(choice.getByRole('button', { name: 'Lightning', exact: true })).toHaveCount(0);
+    await expect(shown).not.toHaveText('Lightning');
+  } else {
+    if (await choice.isVisible()) await choice.getByRole('button', { name: 'Lightning', exact: true }).click();
+    await expect(shown).toHaveText('Lightning');
+    if (networks.Spark === true) {
+      // No address source: the deposit view says that Lightning is not available.
+      await expect(page.getByTestId('passkey-deposit-unavailable')).toBeVisible({ timeout: 30_000 });
+    } else {
+      // The Spark session's invoice belongs to this page; beside it no address view.
+      const invoice = page.getByTestId('passkey-network-lightning-invoice');
+      await expect(invoice).toBeVisible({ timeout: 30_000 });
+      await expect(invoice.getByTestId('passkey-deposit-unavailable')).toHaveCount(0);
+      await expect(invoice.getByTestId('passkey-deposit-loading')).toHaveCount(0);
+    }
+  }
+  await expect(card).toHaveCount(0);
   await expect(page.locator('[data-testid="passkey-receive-address"][aria-label*="@"]')).toHaveCount(0);
+  expect(statuses(requests, since, /^\/v1\/wallet\/spark\/lightning-address$/)).toEqual([]);
   await backToDesk(page);
 }
 

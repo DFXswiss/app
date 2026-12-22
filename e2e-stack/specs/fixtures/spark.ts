@@ -88,10 +88,21 @@ export async function followSparkSession(): Promise<boolean> {
  * The off position of the Spark session on `wallet` (a wallet of the build of SPARK_ENV, its desk shown), as the app
  * defines it while wallet-api's config has no spark family with the network Spark or Lightning (CONTRIBUTING.md, Spark
  * and Lightning in the passkey wallet): the desk shows no Lightning row, Send's manual recipient field takes a Bitcoin
- * address only, and the page sent no request to wallet-api's Spark routes.
+ * address only, and the page sent no request to wallet-api's Spark routes. The app counts the Spark session off until
+ * its own GET /v1/wallet/config has answered, so the checks start only once the page holds an answer 200 of it
+ * (recorded from the page's start, recordApiAnswers), as the Waystone off proof does.
  */
 export async function expectSparkSessionOff(wallet: SparkWalletPage): Promise<void> {
   const { page } = wallet;
+  await expect
+    .poll(
+      () =>
+        wallet.requests.some(
+          (entry) => entry.method === 'GET' && entry.path.endsWith('/v1/wallet/config') && entry.status === 200,
+        ),
+      { message: "the page's own GET /v1/wallet/config answered 200", timeout: 60_000 },
+    )
+    .toBe(true);
   await expectDesk(page);
   await expect(page.getByTestId('passkey-spark-sats')).toHaveCount(0);
   await page.getByRole('button', { name: 'Send', exact: true }).click();

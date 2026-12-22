@@ -66,6 +66,23 @@ async function followBuyAssignment(jwt: string): Promise<boolean> {
   return granted;
 }
 
+/**
+ * The page's own answer of GET /v2/user, read to its end. The list offers the assignment from the capabilities of that
+ * answer (useSessionUser) and offers none before it, so an absence of Assign says something only once it is in. Call it
+ * before the page loads and await it before such a check.
+ */
+function sessionUserAnswered(page: Page): Promise<unknown> {
+  return page
+    .waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname.endsWith('/v2/user') &&
+        response.status() === 200,
+      { timeout: 30_000 },
+    )
+    .then((response) => response.finished());
+}
+
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
   return new RegExp(`^${iban.replace(/\s+/g, '').split('').join('\\s*')}$`, 'i');
@@ -470,10 +487,12 @@ test.describe('Compliance area (cases)', () => {
     const { jwt: complianceJwt, userId: complianceUserId } = await loginAs('Compliance');
     await ensureStaffReady(complianceUserId);
     const granted = await followBuyAssignment(complianceJwt);
+    const complianceUser = sessionUserAnswered(page);
     await openScreen(page, '/compliance/bank-tx/unassigned', complianceJwt);
 
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
+    await complianceUser;
     await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(granted ? 1 : 0);
   });
 
@@ -511,14 +530,17 @@ test.describe('Compliance area (cases)', () => {
 
     const granted = await followBuyAssignment(jwt);
     const bankTxWrites = recordRequests(page, ['/v1/bankTx/']);
+    const user = sessionUserAnswered(page);
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
 
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
+    await user;
 
     // Refused: the screen shows Compliance neither the suggestion nor an assignment (canAssign and the candidate
     // columns of compliance-bank-tx-unassigned.screen.tsx), sends no assignment, the route of the buy assignment does
-    // not exist for the session, and the credit stays pending.
+    // not exist for the session, and the credit stays pending. The checks run once the page holds its answer of
+    // GET /v2/user, without which it offers no assignment in either position.
     if (!granted) {
       await expect(row.getByText('Sender IBAN', { exact: true })).toHaveCount(0);
       await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toHaveCount(0);
@@ -615,15 +637,17 @@ test.describe('Compliance area (cases)', () => {
 
     const granted = await followBuyAssignment(jwt);
     const bankTxWrites = recordRequests(page, ['/v1/bankTx/']);
+    const user = sessionUserAnswered(page);
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
+    await user;
     const assign = row.getByRole('button', { name: 'Assign', exact: true });
 
     // Whether Compliance assigns at all is decided by the API (the capability canAssignBankTxToBuy of GET /v2/user,
-    // followBuyAssignment, recorded on the case); the case never skips. Refused: Compliance sees the credit without an
-    // assignment (canAssign of compliance-bank-tx-unassigned.screen.tsx), sends no assignment, and the credit stays
-    // pending.
+    // followBuyAssignment, recorded on the case); the case never skips. Refused: once the page holds its answer of
+    // GET /v2/user, Compliance sees the credit without an assignment (canAssign of
+    // compliance-bank-tx-unassigned.screen.tsx), sends no assignment, and the credit stays pending.
     if (!granted) {
       await expect(assign).toHaveCount(0);
       await expect(page.getByLabel('Search customer', { exact: true })).toHaveCount(0);

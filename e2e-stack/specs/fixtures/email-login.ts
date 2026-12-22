@@ -29,10 +29,23 @@ export async function emailLoginOn(page: Page, env: BuildPage): Promise<boolean>
     const path = new URL(request.url()).pathname;
     if (path.startsWith('/v1/wallet/email/')) emailRequests.push(`${request.method()} ${path}`);
   });
+  // The screen loads wallet-api's config on mount and would show the e-mail sign-in once it is in: the absence below
+  // says something only after the page's own GET /v1/wallet/config answered 200 (recorded from the page's start).
+  let configAnswered = false;
+  page.on('response', (response) => {
+    if (
+      response.request().method() === 'GET' &&
+      new URL(response.url()).pathname.endsWith('/v1/wallet/config') &&
+      response.status() === 200
+    ) {
+      configAnswered = true;
+    }
+  });
   await allowHostedNames(page);
   await openWalletAt(page, await ensureLocalBuildPage(env));
-  // Settled: the screen loads wallet-api's config on mount and would show the e-mail sign-in once it is in.
-  await page.waitForTimeout(5_000);
+  await expect
+    .poll(() => configAnswered, { message: "the page's own GET /v1/wallet/config answered 200", timeout: 60_000 })
+    .toBe(true);
   await expect(page.getByRole('button', { name: USE_EMAIL })).toHaveCount(0);
   expect(emailRequests, 'requests to the e-mail routes of wallet-api').toEqual([]);
   if (!walletApi) await expectEmailRoutesRefused(env);
