@@ -15,8 +15,9 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * Kriterium), of an excluded person rejected with a reason, with the error of a save the API refuses, and of a decided
  * step; the form with a second controlling person; the quote hint on /buy/info, in the Safe (deposit, withdrawal and
  * swap) and on /buy outside the wallet design (the hint on /sell/info is in sell-info.spec.ts); the open lists of the
- * classifications, of the criteria of an active entity and of an excluded person and of the roles, each whole; ten tax
- * residences without a further row; the KYC overview with the step in its list; the staff tab of a staff account
+ * classifications (whole), of the criteria of an active entity (scrolled to their end) and of an excluded person and of
+ * the roles (as they open; the lists scroll inside themselves); ten tax residences without a further row; the KYC
+ * overview with the step in its list; the staff tab of a staff account
  * without a verified name and of one whose name cannot be loaded, of a save whose KYC log fails and of a step moved to
  * another account; twenty controlling persons; and the staff tab with a rejection without a reason (Save disabled) and of
  * a failed step whose stored comment holds a reason code (shown as its label in a row of its own). The staff tabs show
@@ -109,8 +110,9 @@ interface Options {
   countries?: object[];
 }
 
-// nine synthetic countries that issue no TIN, so that ten rows fit the form with Switzerland: each country once
-const NO_TIN_COUNTRIES = Array.from({ length: 9 }, (_, i) => ({
+// ten synthetic countries that issue no TIN: nine of them fill the ten rows of the form with Switzerland, each country
+// once, and the tenth keeps a second item in the list of the last row (a search dropdown with a single item is disabled)
+const NO_TIN_COUNTRIES = Array.from({ length: 10 }, (_, i) => ({
   ...COUNTRY,
   id: 11 + i,
   symbol: `X${String.fromCharCode(65 + i)}`,
@@ -223,6 +225,14 @@ function inputAfter(page: Page, label: string, index = 0): Locator {
 
 function buttonAfter(page: Page, label: string, index = 0): Locator {
   return fieldLabel(page, label).nth(index).locator('xpath=following::button[1]');
+}
+
+// The open list of a dropdown of @dfx.swiss/react-components: an overlay at most 15rem high that scrolls inside itself,
+// so a longer list never shows all its items at once.
+function openList(item: Locator): Locator {
+  return item.locator(
+    'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " overflow-y-auto ")][1]',
+  );
 }
 
 async function chooseCountry(page: Page, index: number, name: string): Promise<void> {
@@ -568,15 +578,16 @@ test.describe('KYC step TaxResidence', () => {
   });
 
   // The three order forms of the Safe (OrderInterface with its PaymentInfo): each its own form above the same hint. The
-  // Safe scrolls inside its own container, so a full-page screenshot ends at the viewport: 1400 px hold the portfolio,
-  // the form with the hint and the activity list.
+  // Safe scrolls inside its own container, so a full-page screenshot ends at the viewport: 1600 px hold the portfolio,
+  // the form with the hint and the activity list with its one order (an empty list renders nothing, not even its
+  // heading: transaction-history.tsx), and the case checks that the list is in view.
   for (const [index, mode] of [
     [25, 'deposit'],
     [26, 'withdraw'],
     [27, 'swap'],
   ] as const) {
     test(`quote hint in the Safe on ${mode}`, async ({ page }) => {
-      await page.setViewportSize({ width: 1280, height: 1400 });
+      await page.setViewportSize({ width: 1280, height: 1600 });
       const bankAccountsLoaded = page.waitForResponse(
         (response) => new URL(response.url()).pathname === '/v1/bankAccount',
       );
@@ -627,9 +638,11 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page).toHaveScreenshot('kyc-tax-residence-28-quote-buy-headless.png', { fullPage: true });
   });
 
-  // The open lists of the form, each whole: the three classifications with their explanations, the six criteria of an
-  // active entity (case 06 ends inside that list), the six criteria of an excluded person and the thirteen roles of a
-  // controlling person. Each viewport holds the list down to its last item, and the case checks it.
+  // The open lists of the form. A list is at most 15rem high and scrolls inside itself (openList): the three
+  // classifications with their explanations fit whole; the six criteria of an active entity, the six criteria of an
+  // excluded person and the thirteen roles of a controlling person do not. The criteria of an active entity show
+  // scrolled to their end, since case 06 shows that list as it opens; the other two lists show as they open, with their
+  // first items. Each viewport holds the whole open list, and the case checks it.
   test('classifications of an organisation', async ({ page }) => {
     await openStep(page, { accountType: 'Organization' }, 1100);
     await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
@@ -652,9 +665,12 @@ test.describe('KYC step TaxResidence', () => {
     await buttonAfter(page, 'Criterion the organisation meets').click();
 
     await expect(page.getByRole('button', { name: /^Start-up in its first 24 months/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Non-profit organisation exempt from income tax/ })).toBeInViewport({
-      ratio: 1,
+    const lastCriterion = page.getByRole('button', { name: /^Non-profit organisation exempt from income tax/ });
+    await openList(lastCriterion).evaluate((list) => {
+      list.scrollTop = list.scrollHeight;
     });
+    await expect(lastCriterion).toBeInViewport({ ratio: 1 });
+    await expect(openList(lastCriterion)).toBeInViewport({ ratio: 1 });
     await expect(page).toHaveScreenshot('kyc-tax-residence-30-active-entity-all-criteria.png', { fullPage: true });
   });
 
@@ -667,8 +683,9 @@ test.describe('KYC step TaxResidence', () => {
     await page.getByRole('button', { name: /^Excluded person/ }).click();
     await buttonAfter(page, 'Criterion the organisation meets').click();
 
-    await expect(page.getByRole('button', { name: /^Its shares are regularly traded/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Financial institution', exact: true })).toBeInViewport({ ratio: 1 });
+    const firstCriterion = page.getByRole('button', { name: /^Its shares are regularly traded/ });
+    await expect(firstCriterion).toBeInViewport({ ratio: 1 });
+    await expect(openList(firstCriterion)).toBeInViewport({ ratio: 1 });
     await expect(page).toHaveScreenshot('kyc-tax-residence-31-excluded-person-criteria.png', { fullPage: true });
   });
 
@@ -682,10 +699,9 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByText('Controlling person 1', { exact: true })).toBeVisible();
     await buttonAfter(page, 'Role').click();
 
-    await expect(page.getByText('Controls the legal person by ownership', { exact: true })).toBeVisible();
-    await expect(
-      page.getByText('Other controlling person of another legal arrangement', { exact: true }),
-    ).toBeInViewport({ ratio: 1 });
+    const firstRole = page.getByText('Controls the legal person by ownership', { exact: true });
+    await expect(firstRole).toBeInViewport({ ratio: 1 });
+    await expect(openList(firstRole)).toBeInViewport({ ratio: 1 });
     await expect(page).toHaveScreenshot('kyc-tax-residence-32-controlling-person-roles.png', { fullPage: true });
   });
 
@@ -695,7 +711,7 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
 
     await chooseCountry(page, 0, 'Switzerland');
-    for (const [i, country] of NO_TIN_COUNTRIES.entries()) {
+    for (const [i, country] of NO_TIN_COUNTRIES.slice(0, 9).entries()) {
       await page.getByRole('button', { name: 'Add another country of tax residence' }).click();
       await chooseCountry(page, i + 1, country.name);
     }
@@ -707,15 +723,18 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page).toHaveScreenshot('kyc-tax-residence-33-ten-tax-residences.png', { fullPage: true });
   });
 
-  // the KYC overview with the step in its list, where the way back of the step leads
+  // the KYC overview with the step in its list, where the way back of the step leads: the steps are the expansion of
+  // the row "KYC level" (kyc-status.tsx), closed until its level is clicked
   test('KYC overview with the step', async ({ page }) => {
     await installSyntheticApi(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/kyc?code=${KYC_CODE}&lang=en`);
 
-    await expect(page.getByText('Tax residence', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Level 20', { exact: true })).toBeVisible({ timeout: 20000 });
+    await page.getByText('Level 20', { exact: true }).click();
+    await expect(page.getByText('Tax residence', { exact: true })).toBeVisible();
     await expect(page.getByText('In progress', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^(Continue|Start)$/ })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeInViewport({ ratio: 1 });
     await expect(page).toHaveScreenshot('kyc-tax-residence-34-kyc-overview.png', { fullPage: true });
   });
 
@@ -1047,7 +1066,17 @@ async function installSafeApi(page: Page): Promise<void> {
       balances: [{ asset: { name: 'ZCHF', description: 'Frankencoin' }, balance: 500, value: SAFE_VALUE }],
     },
     '/v1/custody/history': { totalValue: [] },
-    '/v1/custody/order': [],
+    // the order history of the activity list (CustodyOrderHistory): the received 500 ZCHF of the balance
+    '/v1/custody/order': [
+      {
+        type: 'Receive',
+        status: 'Completed',
+        created: '2026-12-01T09:00:00.000Z',
+        completedAt: '2026-12-01T09:05:00.000Z',
+        inputAmount: 500,
+        inputAsset: 'ZCHF',
+      },
+    ],
     '/v2/user': {
       id: 1,
       accountId: 1,
