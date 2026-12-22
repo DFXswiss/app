@@ -1408,6 +1408,27 @@ describe('ConnectPasskey', () => {
     expect(mockDeskProps.mock.calls.at(-1)?.[0].trade).toBe(trade);
   });
 
+  it('hands the referral page and the support pages it was given on to the desk', () => {
+    const referral = jest.fn();
+    const support = jest.fn();
+    setOpenPasskey(session());
+    render(
+      <ConnectPasskey
+        rootRef={createRef<HTMLDivElement>()}
+        wallet={'Passkey' as never}
+        isConnect={false}
+        referral={referral}
+        support={support}
+        onLogin={mockOnLogin}
+        onCancel={mockOnCancel}
+        onSwitch={mockOnSwitch}
+      />,
+    );
+
+    expect(mockDeskProps.mock.calls.at(-1)?.[0].referral).toBe(referral);
+    expect(mockDeskProps.mock.calls.at(-1)?.[0].support).toBe(support);
+  });
+
   it('passes handbook fixtures to the desk outside production only', async () => {
     window.__dfxHandbookPasskeyBalance = { chf: 1, eur: 2 };
     window.__dfxHandbookPasskeySend = jest.fn();

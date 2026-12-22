@@ -645,16 +645,31 @@ describe('a new ticket (/wallet/support/new)', () => {
       await waitFor(() => expect(chosenTicket('account-1')).toEqual({ uid: 'uid-old', sentTo: 'old@example.com' }));
     });
 
-    it.each([
-      ['a merged account', { statusCode: 401, switchToCode: 'master', message: 'merged' }],
-      ['another refusal', { statusCode: 400, message: 'Invalid' }],
-    ])('stays in the wallet and offers to try again after %s', async (_label, refusal) => {
-      mockUserContext.updateMail = jest.fn().mockRejectedValue(refusal);
+    it.each([['another refusal', { statusCode: 400, message: 'Invalid' }]])(
+      'stays in the wallet and offers to try again after %s',
+      async (_label, refusal) => {
+        mockUserContext.updateMail = jest.fn().mockRejectedValue(refusal);
+        await show('support-new');
+        await toCheck();
+        await click('Confirm');
+        expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
+        expect(screen.getByText('Is this email address correct?')).toBeInTheDocument();
+      },
+    );
+
+    // A merged account: the DFX API refuses the session (401 with switchToCode). In the app the SDK then drops the DFX
+    // session and the wallet locks (wallet.context.tsx), which this test of the page alone does not render; the page
+    // itself opens neither the form nor the merge step and reads no account, so nothing goes on over the refused session.
+    it('opens nothing and reads no account after the refusal of a merged account', async () => {
+      mockUserContext.updateMail = jest.fn().mockRejectedValue({ statusCode: 401, switchToCode: 'master' });
       await show('support-new');
       await toCheck();
+      const reads = mockGetUser.mock.calls.length;
       await click('Confirm');
-      expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
-      expect(screen.getByText('Is this email address correct?')).toBeInTheDocument();
+      expect(screen.queryByRole('radiogroup', { name: 'Issue type' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/There is already a DFX account/)).not.toBeInTheDocument();
+      expect(mockUserContext.reloadUser).not.toHaveBeenCalled();
+      expect(mockGetUser).toHaveBeenCalledTimes(reads);
     });
 
     describe('when another DFX account has the address', () => {

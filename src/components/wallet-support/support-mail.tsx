@@ -105,8 +105,10 @@ export default function SupportMail({
         reloadUser();
         return onDone();
       }
-      // `merged`: the session of the account was ended by the DFX API; the wallet stays where it is (no step of the
-      // app's own mail screen, which would lead out of /wallet) and the customer tries again.
+      // `merged`: the DFX API refused the session of the account (it was merged into another one). The SDK drops that
+      // DFX session, and as develop's rule says the passkey wallet of this tab locks (wallet.context.tsx), so this page
+      // is gone before it could show anything; after the passkey the page signs in again with the wallet's login
+      // address and reads the account. The app's own mail screen would lead out of /wallet, so its step is not used.
       setFailure('failed');
     } catch {
       setFailure('failed');
