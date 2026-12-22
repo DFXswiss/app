@@ -831,6 +831,10 @@
   border-radius: 16px;
   background: #fff;
   box-shadow: 0 16px 38px rgba(7, 36, 64, 0.16);
+  /* Limited to the room of its side where it does not fit whole (menuPlacement of trade-parts.tsx, an inline
+     max-height): it scrolls itself, every option stays reachable. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .wtk-menu[data-up] {

@@ -33,9 +33,12 @@ type QuoteCurrency = 'CHF' | 'EUR' | 'GBP';
 // `unverified` answers the automatic Bank Frick request of a verified account with its Yapeal IBAN by the collection
 // account, which the wallet cannot verify as Bank Frick.
 // `trading`: a complete account whose quote names TradingNotAllowed. `signin-wait` and `signin-failed`: the wallet's DFX
-// sign-in on /wallet/buy gets no answer, or a 503, before any form.
+// sign-in on /wallet/buy gets no answer, or a 503, before any form. `collection`: as `personal`, but the Bank Frick
+// answer names its remittance info, as the DFX API's personal IBAN answer does, so the wallet offers the shared
+// collection IBAN in its place (getOfferableCollectionIban).
 export type BuyScenario =
   | 'ok'
+  | 'collection'
   | 'trading'
   | 'signin-wait'
   | 'signin-failed'
@@ -279,7 +282,8 @@ export async function installBuyRoutes(
     }
     if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
     if (method === 'GET' && path === '/v1/buy/personalIban') {
-      const withYapeal = scenario === 'personal' || scenario === 'switch-wait' || scenario === 'unverified';
+      const withYapeal =
+        scenario === 'personal' || scenario === 'collection' || scenario === 'switch-wait' || scenario === 'unverified';
       return fulfillJson(route, withYapeal ? [YAPEAL_ROW] : []);
     }
     if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
@@ -307,8 +311,9 @@ export async function installBuyRoutes(
       if (scenario === 'incomplete') return fulfillJson(route, buyQuote(amount, currency, { iban: '' }));
       // `switch-wait`: the quote of the legacy Yapeal IBAN never answers, so the transfer keeps waiting for it.
       if (scenario === 'switch-wait' && body.personalIbanProvider === 'Yapeal') return;
-      if (scenario === 'personal' || scenario === 'switch-wait') {
+      if (scenario === 'personal' || scenario === 'collection' || scenario === 'switch-wait') {
         // Bank Frick when the wallet asks for it, the account's Yapeal IBAN otherwise; both placeholders of zeros.
+        // `collection` keeps the remittance info of the Bank Frick answer.
         const frick = body.personalIbanProvider === 'Frick';
         return fulfillJson(
           route,
@@ -317,7 +322,7 @@ export async function installBuyRoutes(
             bank: frick ? 'Bank Frick' : 'Yapeal',
             iban: frick ? 'LI0000000000000000000' : YAPEAL_ROW.iban,
             bic: frick ? 'XXXXLI22' : 'XXXXCHZZ',
-            remittanceInfo: undefined,
+            ...(scenario === 'collection' && frick ? {} : { remittanceInfo: undefined }),
           }),
         );
       }

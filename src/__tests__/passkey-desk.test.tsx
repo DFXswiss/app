@@ -3185,7 +3185,9 @@ describe('PasskeyDesk', () => {
       expect(page('Sell').closest('main')).not.toHaveClass('passkey-fit-main');
     });
 
+    // Both switches of the predicate on (walletTradePages by the file's beforeEach): without the slot nothing is fitted.
     it('fits no page without the predicate of the slot', async () => {
+      FeatureFlags.walletTradePages = true;
       FeatureFlags.walletBuyFlow = true;
       open();
       await renderDesk({ fitsTrade: undefined }, '/wallet/buy');

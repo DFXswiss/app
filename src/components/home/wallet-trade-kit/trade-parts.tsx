@@ -1,6 +1,6 @@
 import { AssetIconSize, AssetIconVariant, DfxAssetIcon } from '@dfx.swiss/react-components';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
-import { visibleBottom } from './fit-screen';
+import { visibleBottom, visibleTop } from './fit-screen';
 import { ArrowDownIcon, CheckIcon, ChevronDownIcon, FiatFlag, FLAG_SYMBOLS, InfoIcon } from './trade-icons';
 
 // The round symbol of a currency or an asset from the app's icon set (the variants are named by the symbol, as the
@@ -112,7 +112,27 @@ export function TradeUnit({ options, value, onChange, menuLabel, changeLabel }: 
   );
 }
 
-// The open menu of a unit: below the field, above it where the screen has no room below.
+// The space between the field and its menu (the CSS's 6px), and the distance the menu keeps from the edge of the
+// visible area.
+const MENU_GAP = 6;
+const MENU_EDGE = 8;
+
+// Where the menu of a unit opens: below the field where it fits there whole; else on the side with more room, limited
+// to that room, inside which it scrolls itself. `anchor` is the box the menu opens at, `bounds` the visible area (the
+// visual viewport, and on top the content area of the screen).
+export function menuPlacement(
+  anchor: { top: number; bottom: number },
+  menuHeight: number,
+  bounds: { top: number; bottom: number },
+): { up: boolean; maxHeight?: number } {
+  const below = bounds.bottom - anchor.bottom - MENU_GAP - MENU_EDGE;
+  const above = anchor.top - bounds.top - MENU_GAP - MENU_EDGE;
+  if (menuHeight <= below) return { up: false };
+  if (above > below) return { up: true, maxHeight: Math.max(0, above) };
+  return { up: false, maxHeight: Math.max(0, below) };
+}
+
+// The open menu of a unit: below the field, above it where there is more room (menuPlacement).
 function UnitMenu({
   id,
   label,
@@ -127,17 +147,29 @@ function UnitMenu({
   onChoose: (value: string) => void;
 }): JSX.Element {
   const menu = useRef<HTMLUListElement>(null);
-  const [up, setUp] = useState(false);
+  const [place, setPlace] = useState<{ up: boolean; maxHeight?: number }>({ up: false });
 
   useLayoutEffect(() => {
     const element = menu.current as HTMLUListElement;
-    // Measured against the visible area (an open on-screen keyboard covers the bottom of the layout viewport).
-    if (element.getBoundingClientRect().bottom > visibleBottom() - 8) setUp(true);
+    // Measured against the visible area (an open on-screen keyboard covers the bottom of the layout viewport, and the
+    // title bar the top of the screen): the card the menu opens at, and the menu's own height.
+    const anchor = (element.closest('.wtk-anchor') ?? element.parentElement) as HTMLElement;
+    const body = element.closest('.wtk-body');
+    const top = Math.max(visibleTop(), body ? body.getBoundingClientRect().top : 0);
+    setPlace(menuPlacement(anchor.getBoundingClientRect(), element.scrollHeight, { top, bottom: visibleBottom() }));
     (element.querySelector('[aria-selected="true"]') as HTMLButtonElement).focus();
   }, []);
 
   return (
-    <ul ref={menu} id={id} role="listbox" aria-label={label} className="wtk-menu" data-up={up || undefined}>
+    <ul
+      ref={menu}
+      id={id}
+      role="listbox"
+      aria-label={label}
+      className="wtk-menu"
+      data-up={place.up || undefined}
+      style={place.maxHeight === undefined ? undefined : { maxHeight: `${place.maxHeight}px` }}
+    >
       {options.map((option) => (
         <li key={option.value}>
           <button

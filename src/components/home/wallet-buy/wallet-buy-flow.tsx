@@ -200,13 +200,20 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     onBusy(true);
     const result: ConfirmResult = await quote.confirm(buy, (late) => record(buy.id, late));
     record(buy.id, result);
-    setConfirming(false);
+    // The running state and the busy state end only by the attempt they belong to, and by none after the page left.
     if (busyBy.current !== own) return;
     busyBy.current = undefined;
+    setConfirming(false);
     onBusy(false);
   }
-  // A dead answer, in time or late, is in the hook's deadQuotes as well (readConfirmation of wallet-buy-quote.hook.ts).
-  const dead = held !== undefined && quote.deadQuotes.includes(held.buy.id);
+  // The dead outcome of the held quote, from the same entry as its confirmation (outcomes.settled), and like it only
+  // once no attempt runs: a late dead answer during "Check again" keeps the held button until that attempt ends.
+  const dead = held !== undefined && !confirming && outcomes.settled[held.buy.id] === 'dead';
+  // While an attempt runs, the transfer keeps the label and notice it started with ("Check again" of an unknown
+  // result), also when a late answer of an earlier attempt settled the quote meanwhile.
+  const unknownShown =
+    held !== undefined &&
+    (outcomes.unknown.includes(held.buy.id) || (confirming && outcomes.settled[held.buy.id] !== undefined));
 
   if (quote.catalog === 'loading') {
     return (
@@ -226,7 +233,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
         buy={switching ? undefined : held.buy}
         confirming={confirming}
         dead={dead}
-        unknown={outcomes.unknown.includes(held.buy.id)}
+        unknown={unknownShown}
         showCollectionIban={collectionFor === held.buy.id}
         onShowCollectionIban={(show) => setCollectionFor(show ? held.buy.id : undefined)}
         onSwitchProvider={(provider) => {

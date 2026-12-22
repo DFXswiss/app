@@ -22,6 +22,16 @@ export function visibleBottom(): number {
   return window.innerHeight;
 }
 
+// The top of the area the customer sees, in layout-viewport coordinates: the visual viewport's offsetTop where it is
+// smaller than the window (the on-screen keyboard scrolled it), else 0 (as visibleBottom).
+export function visibleTop(): number {
+  const viewport = window.visualViewport;
+  if (viewport && viewport.scale === 1 && Math.round(viewport.height) < window.innerHeight) {
+    return Math.max(0, viewport.offsetTop);
+  }
+  return 0;
+}
+
 // The frame of the fitted page around the screen (main.passkey-fit-main of the wallet's bank purchase,
 // wallet-transfer.css) ends at the visible bottom while the on-screen keyboard shrinks the visual viewport, so the
 // pinned primary action stays in sight above the keyboard; without it the frame's CSS height counts again (as

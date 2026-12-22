@@ -36,15 +36,23 @@ import { FeatureFlags } from '../config/feature-flags';
 // The frame of the sign-in states of /wallet/buy (WalletTradeFrameSlot of passkey-desk.tsx): the FitScreen of the
 // wallet's own bank purchase, the content on top and Try again pinned as the main button; nothing for another page or
 // with walletBuyFlow off.
+// Every case sets both switches the predicate reads (walletTradePages and walletBuyFlow) itself, never relying on the
+// values loc.json gives Jest, and puts both back afterwards.
+const SWITCHES = { pages: FeatureFlags.walletTradePages, flow: FeatureFlags.walletBuyFlow };
+
+function setSwitches(flow: boolean, pages = true): void {
+  FeatureFlags.walletTradePages = pages;
+  FeatureFlags.walletBuyFlow = flow;
+}
+
+afterEach(() => {
+  FeatureFlags.walletTradePages = SWITCHES.pages;
+  FeatureFlags.walletBuyFlow = SWITCHES.flow;
+});
+
 describe('walletTradeFrame', () => {
-  const original = FeatureFlags.walletBuyFlow;
-
-  afterAll(() => {
-    FeatureFlags.walletBuyFlow = original;
-  });
-
   it('frames the sign-in states of the bank purchase in its fitted screen, the content on top', () => {
-    FeatureFlags.walletBuyFlow = true;
+    setSwitches(true);
     const onClick = jest.fn();
     const failed = walletTradeFrame('buy', {
       content: <p>DFX could not be reached</p>,
@@ -71,7 +79,7 @@ describe('walletTradeFrame', () => {
   });
 
   it('keeps a disabled Try again disabled', () => {
-    FeatureFlags.walletBuyFlow = true;
+    setSwitches(true);
     const onClick = jest.fn();
     render(
       <>{walletTradeFrame('buy', { content: <p>x</p>, action: { label: 'Try again', disabled: true, onClick } })}</>,
@@ -84,7 +92,7 @@ describe('walletTradeFrame', () => {
     ['referral', true],
     ['buy', false],
   ] as const)('frames nothing for %s with walletBuyFlow %p', (page, on) => {
-    FeatureFlags.walletBuyFlow = on;
+    setSwitches(on);
     expect(walletTradeFrame(page, { content: <p>x</p> })).toBeUndefined();
   });
 });
@@ -92,22 +100,13 @@ describe('walletTradeFrame', () => {
 // One predicate for the fitted bank purchase: the desk's page (handed in as fitsTrade) and the frame of its sign-in
 // states. walletBuyFlow counts only with walletTradePages.
 describe('walletTradeFits', () => {
-  const flow = FeatureFlags.walletBuyFlow;
-  const pages = FeatureFlags.walletTradePages;
-
-  afterEach(() => {
-    FeatureFlags.walletBuyFlow = flow;
-    FeatureFlags.walletTradePages = pages;
-  });
-
   it.each([
     [true, true, true],
     [false, true, false],
     [true, false, false],
     [false, false, false],
   ])('fits /wallet/buy with walletTradePages %p and walletBuyFlow %p: %p', (tradePages, buyFlow, fits) => {
-    FeatureFlags.walletTradePages = tradePages;
-    FeatureFlags.walletBuyFlow = buyFlow;
+    setSwitches(buyFlow, tradePages);
     expect(walletTradeFits('buy')).toBe(fits);
     expect(walletTradeFits('sell')).toBe(false);
     expect(walletTradeFits('home')).toBe(false);
@@ -117,18 +116,12 @@ describe('walletTradeFits', () => {
 });
 
 describe('WalletTrade', () => {
-  const original = FeatureFlags.walletBuyFlow;
-
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  afterAll(() => {
-    FeatureFlags.walletBuyFlow = original;
-  });
-
   it('shows the app buy form in wallet mode on the regtest chain it is given, with a spinner while it loads (switch walletBuyFlow off)', async () => {
-    FeatureFlags.walletBuyFlow = false;
+    setSwitches(false);
     const onDone = jest.fn();
     const onBusy = jest.fn();
     render(<WalletTrade kind="buy" blockchain="BitcoinRegtest" onDone={onDone} onBusy={onBusy} />);
@@ -141,20 +134,14 @@ describe('WalletTrade', () => {
 
   // After the spinner case: React.lazy keeps the module it loaded, so a buy rendered before would show no spinner there.
   it('shows the app buy form with walletTradePages off and walletBuyFlow on', async () => {
-    const pages = FeatureFlags.walletTradePages;
-    FeatureFlags.walletTradePages = false;
-    FeatureFlags.walletBuyFlow = true;
-    try {
-      render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={jest.fn()} onBusy={jest.fn()} />);
-      expect(await screen.findByTestId('buy-screen')).toBeInTheDocument();
-      expect(mockFlowProps).not.toHaveBeenCalled();
-    } finally {
-      FeatureFlags.walletTradePages = pages;
-    }
+    setSwitches(true, false);
+    render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(await screen.findByTestId('buy-screen')).toBeInTheDocument();
+    expect(mockFlowProps).not.toHaveBeenCalled();
   });
 
   it("shows the wallet's own two-step bank purchase on the chain it is given (switch walletBuyFlow on)", async () => {
-    FeatureFlags.walletBuyFlow = true;
+    setSwitches(true);
     const onDone = jest.fn();
     const onBusy = jest.fn();
     render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} />);
@@ -166,7 +153,7 @@ describe('WalletTrade', () => {
   it.each([true, false])(
     'shows the app sell form in wallet mode on the mainnet chain it is given (switch walletBuyFlow %p)',
     async (on) => {
-      FeatureFlags.walletBuyFlow = on;
+      setSwitches(on);
       const onDone = jest.fn();
       const onBusy = jest.fn();
       render(<WalletTrade kind="sell" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} />);

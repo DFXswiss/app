@@ -2795,26 +2795,31 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // With a tradable account the buy gets a real quote and an order on the wallet's own account.
     const { userDataId } = await makeTradeReady(page, address);
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
-    // The wallet's own bank purchase (switch walletBuyFlow, read from the test switch set and recorded,
-    // fixtures/wallet-buy.ts): step 1 quotes the amount against the real API, and the button opens only for the exact
-    // price of that amount. While walletBuyFlow is off, /wallet/buy shows the earlier one-step page, whose order the
-    // password twin below confirms; this case then ends here.
-    if (!switchOn('walletBuyFlow')) return;
-    const offer = await quoteInWallet(page, {
-      open: () => walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 }),
-    });
-    expect(await shownAddresses(page)).toEqual([]);
-    await expect(walletPage(page, 'Buy').getByTestId('receiving-address')).toHaveCount(0);
-    // Step 2 shows the bank details of exactly that quote, and the confirmation sets exactly that order to wait for
-    // the payment on its own route (the money itself never moves in the harness).
-    await transferAndConfirm(page, offer, address, async () => {
+    // The wallet's own bank purchase (walletBuyFlowOn of fixtures/wallet-buy.ts: the switches walletTradePages and
+    // walletBuyFlow, read from the test switch set and recorded): step 1 quotes the amount against the real API, and the
+    // button opens only for the exact price of that amount. While it is off, /wallet/buy shows the earlier one-step
+    // page, whose order the password twin below confirms; this case then skips the buy and goes on with the sell, which
+    // does not depend on it.
+    if (walletBuyFlowOn()) {
+      const offer = await quoteInWallet(page, {
+        open: () =>
+          walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 }),
+      });
       expect(await shownAddresses(page)).toEqual([]);
-    });
-    expect(await shownAddresses(page)).toEqual([]);
-    const done = walletPage(page, 'Buy');
-    // "To the wallet" of the confirmation returns into the wallet.
-    await done.getByRole('button', { name: 'To the wallet' }).click();
-    await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
+      await expect(walletPage(page, 'Buy').getByTestId('receiving-address')).toHaveCount(0);
+      // Step 2 shows the bank details of exactly that quote, and the confirmation sets exactly that order to wait for
+      // the payment on its own route (the money itself never moves in the harness).
+      await transferAndConfirm(page, offer, address, async () => {
+        expect(await shownAddresses(page)).toEqual([]);
+      });
+      expect(await shownAddresses(page)).toEqual([]);
+      const done = walletPage(page, 'Buy');
+      // "To the wallet" of the confirmation returns into the wallet.
+      await done.getByRole('button', { name: 'To the wallet' }).click();
+      await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
+    } else {
+      await backToDesk(page, 'Receive');
+    }
     await expectDesk(page);
 
     // The sell of 0.001 BTC must lie within the balance: above it the sell page shows no payment text (#2051, "a sell

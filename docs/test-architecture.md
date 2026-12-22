@@ -2505,7 +2505,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `GET /v1/fiat`, `GET /v1/asset` (or no answer at all for the case of the catalog that does not come),
   `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, or one Yapeal IBAN for the personal IBAN cases),
   `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
-  `AmountTooHigh` above 50 000, or `KycRequired`, `TradingNotAllowed`, a provisional approval, a personal Bank Frick or Yapeal IBAN, the
+  `AmountTooHigh` above 50 000, or `KycRequired`, `TradingNotAllowed`, a provisional approval, a personal Bank Frick or Yapeal IBAN (the Bank Frick one also with its remittance info, which offers the collection IBAN), the
   collection account for the automatic Bank Frick request, a GBP quote for a currency no personal IBAN serves, a quote
   without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
   `QUOTE_TIMEOUT_MS` of 30 s the page says DFX could not be reached and offers to try again, which the spec drives with
@@ -2523,7 +2523,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   allowed for a complete account (`TradingNotAllowed`: the app's verification sentence without a button), DFX not
   reachable, the catalogue that does not come, incomplete bank details, the two acknowledgements of the personal IBAN
   (the link's selector not offered for GBP, the Bank Frick answer not verified); step 2 as details, as the CHF QR bill
-  and as the EUR GiroCode, of a provisionally approved and unverified account, with the personal IBAN and with the
+  and as the EUR GiroCode, of a provisionally approved and unverified account, with the personal IBAN, with its collection IBAN and with the
   legacy Yapeal IBAN, while the switched provider answers, after a failed confirmation, with the result unknown, and of
   an offer no longer valid; the confirmation and the purchase confirmed before. Some of them also have a screenshot at
   320×568 or held across at 844×390. The exceptions: the refused DFX login (`401`) has a single screenshot and no size

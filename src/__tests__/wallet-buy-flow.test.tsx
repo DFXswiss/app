@@ -727,10 +727,10 @@ describe('WalletBuyFlow', () => {
     noBack();
     unknown.unmount();
 
-    // A dead quote: only "New offer".
-    const dead = show(quote());
+    // A dead quote (its confirmation answered dead): only "New offer".
+    const dead = show(quote({ confirm: jest.fn().mockResolvedValue('dead') }));
     fireEvent.click(primary());
-    dead.update(quote({ deadQuotes: [4711] }));
+    await transferred();
     expect(screen.getByTestId('wallet-buy-new-offer')).toBeInTheDocument();
     noBack();
     dead.unmount();
@@ -1196,6 +1196,41 @@ describe('WalletBuyFlow', () => {
       act(() => lates[1]('dead'));
       expect(screen.getByText('Purchase confirmed', { exact: true })).toBeInTheDocument();
       expect(screen.queryByTestId('wallet-buy-dead')).not.toBeInTheDocument();
+    });
+
+    // The late dead answer of attempt 1 comes while attempt 2 ("Check again") runs: no "New offer" while it runs, the
+    // held "Check again" button and the unknown notice stay; once attempt 2 ends, the dead notice and "New offer" show.
+    it('shows New offer for a late dead answer of attempt 1 only after attempt 2 has ended', async () => {
+      let firstLate!: (result: string) => void;
+      let finishSecond!: (result: string) => void;
+      const confirm = jest
+        .fn()
+        .mockImplementationOnce((_buy: unknown, onLate: (result: string) => void) => {
+          firstLate = onLate;
+          return Promise.resolve('unknown');
+        })
+        .mockImplementationOnce(() => new Promise<string>((resolve) => (finishSecond = resolve)));
+      const value = quote({ confirm });
+      const { update, onBusy } = show(value);
+      fireEvent.click(primary());
+      await transferred();
+      fireEvent.click(screen.getByTestId('wallet-buy-transferred'));
+      expect(onBusy).toHaveBeenLastCalledWith(true);
+
+      // The hook names the quote dead at once (readConfirmation); the page waits for the running attempt.
+      act(() => firstLate('dead'));
+      update(quote({ ...value, deadQuotes: [4711] }));
+      expect(screen.queryByTestId('wallet-buy-new-offer')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('wallet-buy-dead')).not.toBeInTheDocument();
+      expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
+      expect(screen.getByTestId('wallet-buy-transferred')).toBeDisabled();
+      expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+
+      await act(async () => finishSecond('dead'));
+      expect(onBusy).toHaveBeenLastCalledWith(false);
+      expect(screen.getByTestId('wallet-buy-dead')).toBeInTheDocument();
+      expect(screen.getByTestId('wallet-buy-new-offer')).toBeEnabled();
+      expect(screen.queryByTestId('wallet-buy-transferred')).not.toBeInTheDocument();
     });
 
     // A late dead answer while the transfer shows: the transfer's dead notice and New offer.

@@ -15,6 +15,7 @@ import {
   MAX_DENSITY,
   overflowOf,
   releaseFrame,
+  visibleTop,
 } from '../components/home/wallet-trade-kit/fit-screen';
 import { RateDisclosure } from '../components/home/wallet-trade-kit/rate-disclosure';
 import {
@@ -28,6 +29,7 @@ import {
 import {
   AmountCard,
   CardArrow,
+  menuPlacement,
   Segment,
   TradeNotice,
   TradeUnit,
@@ -547,10 +549,10 @@ describe('trade parts', () => {
     const button = screen.getByRole('button', { name: 'Bitcoin, change' });
     expect(button).toHaveAttribute('aria-expanded', 'false');
 
-    // Not enough room below: the menu turns upwards.
+    // Not enough room below, more above: the menu turns upwards.
     const rect = Element.prototype.getBoundingClientRect;
     Element.prototype.getBoundingClientRect = function () {
-      return { bottom: innerHeight + 50 } as DOMRect;
+      return { top: innerHeight - 100, bottom: innerHeight + 50 } as DOMRect;
     };
     fireEvent.click(button);
     Element.prototype.getBoundingClientRect = rect;
@@ -589,37 +591,96 @@ describe('trade parts', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
-  // The on-screen keyboard covers the bottom of the window: a menu that would end under it turns upwards, as FitScreen
-  // measures against the visible area (visibleBottom of fit-screen.tsx).
-  it('turns the menu upwards when it would end under the visible area of the visual viewport', () => {
+  // Where the menu opens (menuPlacement): the room below and above the card, the gap of 6px and a distance of 8px from
+  // the edge taken off each side.
+  describe('menuPlacement', () => {
+    it('opens below where the menu fits there whole, without a limit', () => {
+      expect(menuPlacement({ top: 100, bottom: 150 }, 200, { top: 0, bottom: 800 })).toEqual({ up: false });
+    });
+
+    it('opens above, limited to its room, where below is too little and above is more', () => {
+      // Below 800 - 650 - 14 = 136, above 600 - 14 = 586.
+      expect(menuPlacement({ top: 600, bottom: 650 }, 200, { top: 0, bottom: 800 })).toEqual({
+        up: true,
+        maxHeight: 586,
+      });
+    });
+
+    it('takes the larger side, limited to its room, where both are too little', () => {
+      // Below 320 - 200 - 14 = 106, above 150 - 14 = 136: above.
+      expect(menuPlacement({ top: 150, bottom: 200 }, 400, { top: 0, bottom: 320 })).toEqual({
+        up: true,
+        maxHeight: 136,
+      });
+      // Below 320 - 110 - 14 = 196, above 60 - 14 = 46: below.
+      expect(menuPlacement({ top: 60, bottom: 110 }, 400, { top: 0, bottom: 320 })).toEqual({
+        up: false,
+        maxHeight: 196,
+      });
+      // No room on either side: no negative limit.
+      expect(menuPlacement({ top: 10, bottom: 330 }, 400, { top: 0, bottom: 320 })).toEqual({
+        up: true,
+        maxHeight: 0,
+      });
+    });
+  });
+
+  // The on-screen keyboard leaves 300px of the window in sight from 40px on; the content area of the screen starts at
+  // 60px. The card of the unit stands at 200 to 280px, its menu needs 200px: below are 340 - 280 - 14 = 46px, above
+  // 200 - 60 - 14 = 126px. The menu opens above, limited to 126px, inside which it scrolls.
+  it('opens the menu on the side with more visible room and limits it there', () => {
     const viewport = {
       height: 300,
-      offsetTop: 0,
+      offsetTop: 40,
       scale: 1,
       addEventListener: jest.fn(),
       removeEventListener: jest.fn(),
     };
     Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
-    const rect = Element.prototype.getBoundingClientRect;
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+      configurable: true,
+      get() {
+        return (this as HTMLElement).getAttribute('role') === 'listbox' ? 200 : 0;
+      },
+    });
     try {
       render(
-        <TradeUnit
-          options={[BTC, ETH]}
-          value="Bitcoin/BTC"
-          onChange={jest.fn()}
-          menuLabel="Choose an asset"
-          changeLabel={(option) => `${option.name}, change`}
-        />,
+        <div className="wtk-body" data-testid="body">
+          <AmountCard label="You get about" testId="card">
+            <TradeUnit
+              options={[BTC, ETH]}
+              value="Bitcoin/BTC"
+              onChange={jest.fn()}
+              menuLabel="Choose an asset"
+              changeLabel={(option) => `${option.name}, change`}
+            />
+          </AmountCard>
+        </div>,
       );
-      // Inside the window, but 100px under the visible bottom of 300.
-      Element.prototype.getBoundingClientRect = function () {
-        return { bottom: 400 } as DOMRect;
-      };
-      expect(400).toBeLessThan(innerHeight - 8);
+      box(screen.getByTestId('body'), { top: 60, bottom: 700 });
+      box(screen.getByTestId('card'), { top: 200, bottom: 280 });
       fireEvent.click(screen.getByRole('button', { name: 'Bitcoin, change' }));
-      expect(screen.getByRole('listbox', { name: 'Choose an asset' })).toHaveAttribute('data-up', 'true');
+      const menu = screen.getByRole('listbox', { name: 'Choose an asset' });
+      expect(menu).toHaveAttribute('data-up', 'true');
+      expect(menu.style.maxHeight).toBe('126px');
     } finally {
-      Element.prototype.getBoundingClientRect = rect;
+      delete (HTMLElement.prototype as unknown as { scrollHeight?: number }).scrollHeight;
+      delete (window as unknown as { visualViewport?: unknown }).visualViewport;
+    }
+  });
+
+  it('measures the top of the visible area only while the keyboard shrinks it', () => {
+    expect(visibleTop()).toBe(0);
+    const viewport = { height: 300, offsetTop: 40, scale: 1 };
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    try {
+      expect(visibleTop()).toBe(40);
+      viewport.scale = 2;
+      expect(visibleTop()).toBe(0);
+      viewport.scale = 1;
+      viewport.height = window.innerHeight;
+      expect(visibleTop()).toBe(0);
+    } finally {
       delete (window as unknown as { visualViewport?: unknown }).visualViewport;
     }
   });

@@ -195,13 +195,19 @@ export async function transferAndConfirm(
     // id once more, and the real API answers that it is confirmed already (409).
     let release!: () => void;
     const released = new Promise<void>((resolve) => (release = resolve));
+    // Settles once exactly the held answer is handed to the page (after route.fulfill).
+    let delivered!: () => void;
+    const handedOver = new Promise<void>((resolve) => (delivered = resolve));
     let held = false;
+    let heldRequest: Request | undefined;
     const hold = async (route: Route) => {
       if (held || route.request().method() !== 'PUT') return route.fallback();
       held = true;
+      heldRequest = route.request();
       const response = await route.fetch();
       await released;
       await route.fulfill({ response });
+      delivered();
     };
     const confirmUrl = (url: URL) => url.pathname === confirmPath;
     await page.route(confirmUrl, hold);
@@ -214,7 +220,20 @@ export async function transferAndConfirm(
     expect(answer.status(), 'the real answer to a quote confirmed already').toBe(409);
     expect(((await answer.json()) as { message?: string }).message).toBe('Transaction request is already confirmed');
     await expect(done.getByText('Purchase confirmed before')).toBeVisible({ timeout: 30_000 });
+    // The held first answer (the real 200 of the first confirmation) now reaches the page, after the definite result:
+    // it changes nothing. The case waits until the browser has the whole answer, then checks the page again.
+    const finished = page.waitForEvent('requestfinished', {
+      predicate: (request) => request === heldRequest,
+      timeout: 30_000,
+    });
     release();
+    await handedOver;
+    await finished;
+    await expect(done.getByText('Purchase confirmed before')).toBeVisible();
+    await expect(done.getByText('Purchase confirmed', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'I have transferred' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Check again' })).toHaveCount(0);
+    await expect(page.getByTestId('wallet-buy-transfer')).toHaveCount(0);
     await page.unroute(confirmUrl, hold);
   } else {
     const confirmed = page.waitForResponse(isConfirm, { timeout: 30_000 });
