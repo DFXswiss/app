@@ -2084,7 +2084,7 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByRole('alert')).toHaveText(
         'The change could not be saved. The lists show the current state; please try again.',
       );
-      // the reloaded lists no longer show the key, and the admin's own key stays listed
+      // the reloaded lists no longer show the key and stay usable
       await expect(row).toHaveCount(0, { timeout: 15000 });
       await expect(page.getByRole('heading', { name: 'Active keys' })).toBeVisible();
       await expect(page.getByText('The hardware keys could not be loaded.')).toHaveCount(0);
@@ -3083,8 +3083,8 @@ test.describe('Staff hardware-key login', () => {
     });
 
     // the same account keys, but the helper holds a YubiKey that is no key of the account: the login challenge of the
-    // helper path still answers HardwareKeyApprovalPending (for the account's waiting key), and the keys of the account
-    // tell that the plugged-in YubiKey is not that one
+    // helper path still answers HardwareKeyApprovalPending (for the account's waiting key), and the page shows the
+    // wrong-key screen instead of the wait
     test('with the switch on, a YubiKey that is no key of the account gets the wrong-key screen, also while a helper key of the account waits', async ({
       page,
     }) => {
@@ -3149,8 +3149,8 @@ test.describe('Staff hardware-key login', () => {
     });
 
     // the same account keys, but the helper holds a key of the account that an admin revoked: the login challenge still
-    // answers HardwareKeyApprovalPending (for the waiting key), and the keys of the account list the plugged-in YubiKey
-    // as revoked. /hardware-key/add would refuse it as registered, so the wrong-key screen names no link to it
+    // answers HardwareKeyApprovalPending (for the waiting key). /hardware-key/add would refuse the revoked YubiKey as
+    // registered, so the wrong-key screen names no link to it
     test('with the switch on, a revoked helper key of the account gets the wrong-key screen without the page for a further key, also while a helper key of the account waits', async ({
       page,
     }) => {
@@ -3185,8 +3185,8 @@ test.describe('Staff hardware-key login', () => {
     });
 
     // the same account keys, but the helper holds the account's own Pending key: the login challenge still answers
-    // HardwareKeyApprovalPending (for the waiting key), and the keys of the account list the plugged-in YubiKey as
-    // pending. The sign-in registers no key while no key of the account counts on the helper path; the wrong-key screen
+    // HardwareKeyApprovalPending (for the waiting key). The sign-in registers no key while no key of the account counts
+    // on the helper path; the wrong-key screen
     // names /hardware-key/add, which activates the Pending key, as the API does for an own Pending key
     test('with the switch on, the own Pending helper key gets the wrong-key screen with the page for a further key, which activates it, also while a helper key of the account waits', async ({
       page,
@@ -3245,8 +3245,8 @@ test.describe('Staff hardware-key login', () => {
     });
 
     // the helper holds the account's own key, active and not approved yet, next to an approved WebAuthn key: the login
-    // challenge of the helper path answers HardwareKeyApprovalPending; another admin approves the key before the page
-    // reads the keys of the account, which then list it approved, so the page signs in with it
+    // challenge of the helper path answers HardwareKeyApprovalPending; another admin approves the key before that answer
+    // reaches the page, and the page signs in with it
     test('with the switch on, a helper key of the account approved between the refused challenge and the keys signs in', async ({
       page,
     }) => {
@@ -3293,8 +3293,8 @@ test.describe('Staff hardware-key login', () => {
     // without the helper: an approved WebAuthn credential counts and the account added a further one that waits. The
     // login options list only the approved credential, so the browser ends the touch of the waiting one like a
     // cancelled prompt (NotAllowedError), never with an assertion. The cancelled screen keeps "Try again" and the page
-    // for a further YubiKey and adds the conditional hint, because the keys of the account list a credential that
-    // waits; once another admin approved it, "Try again" signs in with it
+    // for a further YubiKey and adds the conditional hint after one read of the keys of the account; once another admin
+    // approved the waiting credential, "Try again" signs in with it
     test('on api-approval without the helper, a cancelled touch next to a waiting WebAuthn credential shows the hint, and "Try again" signs in once it is approved', async ({
       page,
     }) => {
@@ -3407,8 +3407,8 @@ test.describe('Staff hardware-key login', () => {
     });
 
     // no active key of the account on the helper path at all, next to an approved WebAuthn key: the login challenge
-    // answers HardwareKeyNotRegistered, and the keys of the account list the plugged-in YubiKey as revoked.
-    // /hardware-key/add would refuse it as registered, so the wrong-key screen names no link to it
+    // answers HardwareKeyNotRegistered for the plugged-in revoked YubiKey. /hardware-key/add would refuse it as
+    // registered, so the wrong-key screen names no link to it
     test('with the switch on, a revoked helper key of an account without an active helper key gets the wrong-key screen without the page for a further key', async ({
       page,
     }) => {
