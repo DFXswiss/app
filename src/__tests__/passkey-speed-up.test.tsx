@@ -277,8 +277,22 @@ const WALLET_API_RETRYABLE = new Set([
 ]);
 const OWN = 'bcrt1qown';
 
+// Every network wallet-api offers (`networks` of GET /v1/wallet/config), as develop's mocks give them: the transaction
+// page shows nothing of a Bitcoin chain wallet-api does not offer.
+const NETWORKS_ALL = {
+  Bitcoin: true,
+  BitcoinMutinynet: true,
+  BitcoinTestnet4: true,
+  BitcoinRegtest: true,
+  Spark: true,
+  Lightning: true,
+  Ethereum: true,
+  Waystone: true,
+};
+
 // `GET /v1/wallet/config` of wallet-api with the given `features` (none: a wallet-api without them).
 const speedUpConfig = (features?: Record<string, boolean>) => ({
+  networks: NETWORKS_ALL,
   families: { bitcoin: true },
   ...(features ? { features } : {}),
 });
@@ -5135,6 +5149,7 @@ describe('the helpers of the review', () => {
       amount: '29.01',
       fee: '1.02',
       testValue: false,
+      stale: false,
     });
     // A fee value that does not fit 1,410 sat, an amount value that does not fit 40,000 sat: neither shows.
     expect(speedUpFiat(prepared(fiatPair('29.01', '500.00')) as never, 'CHF')).toBeUndefined();
@@ -5147,6 +5162,7 @@ describe('the helpers of the review', () => {
       amount: '41.80',
       fee: '1.72',
       testValue: false,
+      stale: false,
     });
     expect(speedUpFiat(preparedChild(chf('41.80', '5.00')) as never, 'CHF')).toBeUndefined();
     // No display currency, no values, or none for the display currency.

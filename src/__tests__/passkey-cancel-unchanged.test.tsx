@@ -220,12 +220,26 @@ const CASES: [string, State, string, string, ReturnType<typeof chain>[], string,
   ],
 ];
 
+// Every network wallet-api offers (`networks` of GET /v1/wallet/config), as develop's mocks give them: the transaction
+// page shows nothing of a Bitcoin chain wallet-api does not offer.
+const NETWORKS_ALL = {
+  Bitcoin: true,
+  BitcoinMutinynet: true,
+  BitcoinTestnet4: true,
+  BitcoinRegtest: true,
+  Spark: true,
+  Lightning: true,
+  Ethereum: true,
+  Waystone: true,
+};
+
 describe.each([
   ['switch off, rows without its fields', false, false],
   ['switch on, rows with its fields, never sped up', true, true],
 ])('a cancellation never sped up shows as before the speed-up (%s)', (_name, on, fields) => {
   it.each(CASES)('%s', async (_case, state, paymentStatus, replacementStatus, history, title, note, first, second) => {
     mockGetConfig.mockResolvedValue({
+      networks: NETWORKS_ALL,
       families: { bitcoin: true },
       ...(on ? { features: { bitcoinSpeedUp: true } } : {}),
     });
@@ -254,6 +268,7 @@ describe.each([
     "%s: the cancellation's own page",
     async (_case, state, paymentStatus, replacementStatus, history, _title, _note, first, second) => {
       mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
         families: { bitcoin: true },
         ...(on ? { features: { bitcoinSpeedUp: true } } : {}),
       });
@@ -289,6 +304,7 @@ describe.each([
     "a cancellation %s, not in the chain view: the cancellation's own page",
     async (_case, state, replacementStatus, title, second) => {
       mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
         families: { bitcoin: true },
         ...(on ? { features: { bitcoinSpeedUp: true } } : {}),
       });
@@ -316,6 +332,7 @@ describe.each([
     jest.useFakeTimers();
     try {
       mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
         families: { bitcoin: true },
         ...(on ? { features: { bitcoinSpeedUp: true } } : {}),
       });
@@ -345,7 +362,7 @@ describe.each([
 // page waits for a read that succeeds (passkey-cancel-payment.test.tsx).
 describe('Cancel payment after a closed review and a failed live read, switch off', () => {
   it('offers Cancel payment again from the answer of before the review, as develop does', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    mockGetConfig.mockResolvedValue({ networks: NETWORKS_ALL, families: { bitcoin: true } });
     const sent = rows('failed', 'broadcast', 'rejected', false)[0];
     mockReceiveAccount.mockResolvedValue({
       history: [chain(P, false, 282)],
@@ -382,7 +399,7 @@ describe('Cancel payment after a closed review and a failed live read, switch of
   });
 
   it('keeps the focus on the heading after a failed reload and Try again, as develop does', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    mockGetConfig.mockResolvedValue({ networks: NETWORKS_ALL, families: { bitcoin: true } });
     const sent = rows('failed', 'broadcast', 'rejected', false)[0];
     mockReceiveAccount.mockResolvedValue({
       history: [chain(P, false, 282)],

@@ -2233,6 +2233,7 @@ describe('PasskeyDesk', () => {
     async (_name, features, on) => {
       // wallet-api's config decides; the app has no switch of its own.
       mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
         families: { bitcoin: true, evm: false, spark: false },
         ...(features ? { features } : {}),
       });
@@ -2290,6 +2291,7 @@ describe('PasskeyDesk', () => {
     const ROW_ID = `h-${'I'.repeat(22)}`;
     FeatureFlags.walletOpaqueTxIds = true;
     mockGetConfig.mockResolvedValue({
+      networks: NETWORKS_ALL,
       families: { bitcoin: true, evm: false, spark: false },
       features: { bitcoinSpeedUp: true, opaqueHistoryIds: true },
     });
@@ -2333,6 +2335,7 @@ describe('PasskeyDesk', () => {
     'opens a %s entry of the merged history on its own page although its Bitcoin transaction is unconfirmed',
     async (state) => {
       mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
         families: { bitcoin: true, evm: false, spark: false },
         features: { bitcoinSpeedUp: true },
       });
@@ -2381,6 +2384,7 @@ describe('PasskeyDesk', () => {
     "opens %s on the merged history's own page, also with wallet-api's bitcoinSpeedUp",
     async (_name, accountAnswer) => {
       mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
         families: { bitcoin: true, evm: false, spark: false },
         features: { bitcoinSpeedUp: true },
       });
@@ -2410,6 +2414,7 @@ describe('PasskeyDesk', () => {
   it("switches wallet-api's bitcoinSpeedUp off when the wallet screen cannot read wallet-api's config", async () => {
     // An earlier read (for example of the transaction page) switched the speed-up on.
     followWalletConfig({
+      networks: NETWORKS_ALL,
       families: { bitcoin: true, evm: false, spark: false },
       features: { bitcoinSpeedUp: true },
     } as Parameters<typeof followWalletConfig>[0]);
@@ -2430,6 +2435,7 @@ describe('PasskeyDesk', () => {
   // read: they say what they are by their own fields. The read only switches what is offered.
   it('keeps a sped-up payment one «Speeding up…» row after a failed refresh of the config', async () => {
     mockGetConfig.mockResolvedValue({
+      networks: NETWORKS_ALL,
       families: { bitcoin: true, evm: false, spark: false },
       features: { bitcoinSpeedUp: true },
     });
@@ -2475,6 +2481,7 @@ describe('PasskeyDesk', () => {
 
   it('lets a failed config read of a load that a newer one replaced leave the switch as the newer one read it', async () => {
     mockGetConfig.mockResolvedValue({
+      networks: NETWORKS_ALL,
       families: { bitcoin: true, evm: false, spark: false },
       features: { bitcoinSpeedUp: true },
     });
@@ -2502,6 +2509,7 @@ describe('PasskeyDesk', () => {
     'lets a config read of a session that is gone set nothing (%s)',
     async (end) => {
       followWalletConfig({
+        networks: NETWORKS_ALL,
         families: { bitcoin: true, evm: false, spark: false },
         features: { bitcoinSpeedUp: true },
       } as Parameters<typeof followWalletConfig>[0]);
@@ -2520,7 +2528,8 @@ describe('PasskeyDesk', () => {
         // The wallet is locked while the read is on its way: its answer belongs to no shown wallet.
         await act(async () => setOpenPasskey(undefined));
         await act(async () => {
-          if (end === 'resolve') resolve({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+          if (end === 'resolve')
+            resolve({ networks: NETWORKS_ALL, families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
           else reject(new Error('late failure'));
         });
         expect(speedUpEnabled()).toBe(true);

@@ -191,6 +191,19 @@ async function openReview(): Promise<void> {
   await settle();
 }
 
+// Every network wallet-api offers (`networks` of GET /v1/wallet/config), as develop's mocks give them: the transaction
+// page shows nothing of a Bitcoin chain wallet-api does not offer.
+const NETWORKS_ALL = {
+  Bitcoin: true,
+  BitcoinMutinynet: true,
+  BitcoinTestnet4: true,
+  BitcoinRegtest: true,
+  Spark: true,
+  Lightning: true,
+  Ethereum: true,
+  Waystone: true,
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   flags.walletBitcoinCancel = true;
@@ -231,7 +244,11 @@ describe('Cancel payment on the transaction page', () => {
   ])(
     'offers no Cancel payment from the answer of before the review after %s, while a live read failed (switch on)',
     async (_case, button) => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: true } });
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true },
+        features: { bitcoinSpeedUp: true },
+      });
       await renderPage();
       await openReview();
       // The reload after the close stays on its way.
@@ -409,7 +426,11 @@ describe('Cancel payment on the transaction page', () => {
     });
 
     it('cancels the live version, and after a refusal that names a newer one reloads and cancels that one', async () => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: true } });
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true },
+        features: { bitcoinSpeedUp: true },
+      });
       mockReceiveAccount.mockResolvedValue(spedUp(LIVE));
       await renderPage();
       // wallet-api's page data is out of date: a newer speed-up replaced the live version meanwhile.
@@ -430,7 +451,11 @@ describe('Cancel payment on the transaction page', () => {
     });
 
     it('reloads on any refusal that names the live version, on the error, its refusal or its cause', async () => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: true } });
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true },
+        features: { bitcoinSpeedUp: true },
+      });
       mockReceiveAccount.mockResolvedValue(spedUp(LIVE));
       await renderPage();
       for (const error of [
@@ -461,7 +486,11 @@ describe('Cancel payment on the transaction page', () => {
 
     it("cancels the payment's own txid for a row without a live version (wallet-api's switch off), as before", async () => {
       for (const features of [{ bitcoinSpeedUp: false }, undefined]) {
-        mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, ...(features ? { features } : {}) });
+        mockGetConfig.mockResolvedValue({
+          networks: NETWORKS_ALL,
+          families: { bitcoin: true },
+          ...(features ? { features } : {}),
+        });
         mockReceiveAccount.mockResolvedValue(account(payment()));
         const view = await renderPage();
         await openReview();
@@ -486,7 +515,11 @@ describe('Cancel payment on the transaction page', () => {
     };
 
     it('cancels the version a refusal names when the answer read again names none (switch off)', async () => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true },
+        features: { bitcoinSpeedUp: false },
+      });
       mockReceiveAccount.mockResolvedValue(account(payment()));
       await renderPage();
       mockPrepare.mockRejectedValueOnce(spedUpRefusal(LIVE));
@@ -502,7 +535,11 @@ describe('Cancel payment on the transaction page', () => {
     });
 
     it('cancels the newer live version the answer read again names, not the one of the refusal', async () => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: true } });
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true },
+        features: { bitcoinSpeedUp: true },
+      });
       mockReceiveAccount.mockResolvedValue(account(payment()));
       await renderPage();
       mockPrepare.mockRejectedValueOnce(spedUpRefusal(LIVE));
@@ -513,7 +550,11 @@ describe('Cancel payment on the transaction page', () => {
     });
 
     it('follows one named version per refusal, and only on the click: no loop', async () => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true },
+        features: { bitcoinSpeedUp: false },
+      });
       mockReceiveAccount.mockResolvedValue(account(payment()));
       await renderPage();
       mockPrepare.mockRejectedValueOnce(spedUpRefusal(LIVE)).mockRejectedValueOnce(spedUpRefusal(NEWER));
@@ -543,7 +584,11 @@ describe('Cancel payment on the transaction page', () => {
     });
 
     it('uses a version a refusal named only for the payment it named it for', async () => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true },
+        features: { bitcoinSpeedUp: false },
+      });
       mockReceiveAccount.mockResolvedValue(account(payment()));
       const view = await renderPage();
       mockPrepare.mockRejectedValueOnce(spedUpRefusal(LIVE));
@@ -576,7 +621,11 @@ describe('Cancel payment on the transaction page', () => {
     // Without `replacedBy` (wallet-api develop drops it) and with the switch off the page cannot request the live
     // version: every click is refused the same way, so the sentence says that the payment cannot be cancelled here now.
     it('names a refusal PaymentSpedUp without a newer version, switch off: cannot be cancelled here now', async () => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true },
+        features: { bitcoinSpeedUp: false },
+      });
       mockReceiveAccount.mockResolvedValue(account(payment()));
       await renderPage();
       mockPrepare.mockRejectedValueOnce(spedUpRefusal());
@@ -596,7 +645,11 @@ describe('Cancel payment on the transaction page', () => {
       ['switch off, the live version named', false, LIVE],
       ['switch on, none named', true, undefined],
     ] as const)('names a refusal PaymentSpedUp, %s: what takes its place', async (_case, on, named) => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: on } });
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true },
+        features: { bitcoinSpeedUp: on },
+      });
       mockReceiveAccount.mockResolvedValue(account(payment()));
       await renderPage();
       mockPrepare.mockRejectedValueOnce(spedUpRefusal(named));
@@ -610,7 +663,11 @@ describe('Cancel payment on the transaction page', () => {
     // A failed config read switches the offer off but says nothing of wallet-api's switch, which may still be on: the
     // refusal reads wallet-api again, and with the switch on its rows name the live version for the next click.
     it('names only what takes its place after a failed config read, and the next click cancels the live version', async () => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: true } });
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true },
+        features: { bitcoinSpeedUp: true },
+      });
       mockReceiveAccount.mockResolvedValue(account(payment({ currentTxid: TXID })));
       await renderPage();
       mockGetConfig.mockRejectedValueOnce(new Error('offline'));
@@ -631,7 +688,11 @@ describe('Cancel payment on the transaction page', () => {
     it.each([undefined, 'not-a-txid', 'e'.repeat(63), 'g'.repeat(64)])(
       "keeps the payment's own txid after a refusal that names no txid as the live version (%s)",
       async (named) => {
-        mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+        mockGetConfig.mockResolvedValue({
+          networks: NETWORKS_ALL,
+          families: { bitcoin: true },
+          features: { bitcoinSpeedUp: false },
+        });
         mockReceiveAccount.mockResolvedValue(account(payment()));
         await renderPage();
         mockPrepare.mockRejectedValueOnce(spedUpRefusal(named));
@@ -643,7 +704,11 @@ describe('Cancel payment on the transaction page', () => {
     );
 
     it('cancels the live version a row names, whatever the last config read says', async () => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true },
+        features: { bitcoinSpeedUp: false },
+      });
       mockReceiveAccount.mockResolvedValue(spedUp(LIVE));
       await renderPage();
       await openReview();

@@ -235,7 +235,7 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
       await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }), 180_000);
 
       // A payment of 15 000 sats from the desk, as passkey-transaction-confirmation.spec.ts sends one on this build.
-      const amount = await openSendAmount(page, await receiverAddress());
+      const amount = await openSendAmount(page, await receiverAddress(), 'locstg');
       await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
       await amount.getByLabel('Amount (sats)').fill('15000');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();

@@ -298,7 +298,7 @@ export async function sendAtRate(
 ): Promise<{ txid: string; fee: number }> {
   // The review prepares at the suggested rate, again at the custom rate, and once more for the confirmation.
   await paceForPrepares(page, 4);
-  const amount = await openSendAmount(page, destination);
+  const amount = await openSendAmount(page, destination, ENV);
   if (options.everything) {
     await amount.getByRole('button', { name: 'Send everything' }).click();
   } else {

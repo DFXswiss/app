@@ -140,7 +140,7 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
 
       // The owner sends most of it on at once: amount, then Custom with a rate above the parent's.
       const destination = await receiverAddress();
-      const amount = await openSendAmount(page, destination);
+      const amount = await openSendAmount(page, destination, ENV);
       // test.json has walletBtcAmount on: the amount step opens in BTC.
       await amount.getByLabel('Amount (BTC)').fill('0.0015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
