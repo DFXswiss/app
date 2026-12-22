@@ -56,8 +56,10 @@ const SOURCE_PATTERNS = {
     /\.includes\(\s*[\w?.]*\brole\b(?:\s+as\s+\w+|\s*\?\?\s*(?:'[^'\n]*'|"[^"\n]*"))?\s*\)/g,
   ],
   'kyc-level-threshold': [
-    /\b(?:kycLevel|kyc\??\.level)\s*(?:>=|<=|[!=]==?|>|<)\s*(?!(?:null|undefined)\b)[\w?.[\]]+/g,
-    /(?<![\w?.[\]])(?!(?:null|undefined)\b)[\w?.[\]]+\s*(?:>=|<=|[!=]==?|(?<![=-])>|<)\s*[\w?.]*\b(?:kycLevel|kyc\??\.level)\b/g,
+    // The level, optionally with a non-null assertion, a default (`?? 0`) and closing parentheses, before the operator.
+    /\b(?:kycLevel|kyc\??\.level)!?(?:\s*\?\?\s*(?:[\w.]+|'[^'\n]*'|"[^"\n]*"))?(?:\s*\))*\s*(?:>=|<=|[!=]==?|>|<)\s*(?!(?:null|undefined)\b)[\w?.[\]]+/g,
+    // The mirrored form, optionally with opening parentheses or `Number(` before the level.
+    /(?<![\w?.[\]])(?!(?:null|undefined)\b)[\w?.[\]]+\s*(?:>=|<=|[!=]==?|(?<![=-])>|<)\s*(?:\(\s*|Number\(\s*)*[\w?.]*\b(?:kycLevel|kyc\??\.level)\b/g,
     /\b(?:const|let|var)\s+(?<key>[A-Z0-9_]*KYC_LEVEL[A-Z0-9_]*)\s*(?::\s*number\s*)?=\s*\d/g,
   ],
   'error-text-control-flow': [

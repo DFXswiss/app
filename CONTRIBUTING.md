@@ -1723,15 +1723,15 @@ it declares that as a deviation and names the API work that replaces it, as
 `scripts/checks/frontend-authority.mjs` checks the browser source under `src/` (tests, mocks, declaration files and
 comments excluded) and fails on every finding that the debt list does not hold:
 
-| Rule                      | Finds                                                                                         |
-| ------------------------- | --------------------------------------------------------------------------------------------- |
-| `client-role-check`       | `UserRole.X`, a role compared with a text, `roles.includes(session.role)` and its variants    |
-| `switch-gated-authority`  | a file that checks roles and reads `FeatureFlags.x` (the #2184 shape)                         |
-| `authority-switch-name`   | a switch in `FEATURE_FLAG_NAMES` named for a role, access, a permission, admin or eligibility |
-| `kyc-level-threshold`     | `kycLevel` or `kyc.level` ordered or equal to a value, or a constant named `…KYC_LEVEL…`      |
-| `error-text-control-flow` | `.message === '...'`, `.message.includes('...')` and the like                                 |
-| `fee-or-limit-constant`   | a numeric constant named with `FEE`, or with `MIN`/`MAX`/`LIMIT` and `AMOUNT`/`VOLUME`        |
-| `secret-in-bundle`        | a `REACT_APP_` variable named for a secret, key, token or password, or a private key          |
+| Rule                      | Finds                                                                                                                               |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `client-role-check`       | `UserRole.X`, a role compared with a text, `roles.includes(session.role)` and its variants                                          |
+| `switch-gated-authority`  | a file that checks roles and reads `FeatureFlags.x` (the #2184 shape)                                                               |
+| `authority-switch-name`   | a switch in `FEATURE_FLAG_NAMES` named for a role, access, a permission, admin or eligibility                                       |
+| `kyc-level-threshold`     | `kycLevel` or `kyc.level` (also with `!`, `?? default`, `Number(…)`) ordered or equal to a value, or a constant named `…KYC_LEVEL…` |
+| `error-text-control-flow` | `.message === '...'`, `.message.includes('...')` and the like                                                                       |
+| `fee-or-limit-constant`   | a numeric constant named with `FEE`, or with `MIN`/`MAX`/`LIMIT` and `AMOUNT`/`VOLUME`                                              |
+| `secret-in-bundle`        | a `REACT_APP_` variable named for a secret, key, token or password, or a private key                                                |
 
 - It runs in the job `Lint and Markdown format` of the light checks (`.github/workflows/pr.yml`, step "Check the
   frontend authority boundary"), together with its tests (`scripts/checks/frontend-authority.test.mjs`, at full
@@ -2833,15 +2833,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
     override but `app` = the head: its run name is
     `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <head>`), and its summary
     job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>, front-api <sha>)` names every commit
-    that ran. Once `full-stack-e2e.yml` at the head declares the `workflow_dispatch` input `switch_set` (which set of
-    feature switches a run tests: `test`, the default, or `prd`, the switches of production), it counts once per
-    switch set: the set `test` under these names, the set `prd` (`-f switch_set=prd`) under the same names followed by
-    ` switch set prd`, with its own status `release gate / Full-stack E2E (switch set prd)`; each set is a suite of its
-    own, and a run of one set never counts for the other. While `full-stack-e2e.yml` at the head has no such input, the
-    set `prd` is not required: the gate posts no status for it, says so in its log and adds "prd set not required yet:
-    no switch_set input" to the text of `release gate`; an error reading that file stops the run with the status
-    `error`, it never counts as a missing input. The review bot counts only for this pull request into `main`: its run
-    name is
+    that ran. The review bot counts only for this pull request into `main`: its run name is
     `PR Review Bot #<number> into main`.
   - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
     `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.

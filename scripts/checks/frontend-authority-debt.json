@@ -23,7 +23,8 @@
     },
     "src/components/home/wallet-referral.tsx": {
       "kyc-level-threshold": {
-        "RECOMMENDATION_KYC_LEVEL": 1
+        "RECOMMENDATION_KYC_LEVEL": 1,
+        "kyc.level ?? 0) >= RECOMMENDATION_KYC_LEVEL": 1
       }
     },
     "src/components/home/wallet/passkey-host.ts": {

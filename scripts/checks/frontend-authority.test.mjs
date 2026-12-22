@@ -214,6 +214,30 @@ test('a KYC level threshold is a finding on either side of the comparison', () =
   ]);
 });
 
+test('a KYC level compared through a default, an assertion or a wrapper is a finding; a null check of it is not', () => {
+  const findings = scanSource(
+    'src/x.tsx',
+    [
+      'const a = (user?.kyc.level ?? 0) >= 50;',
+      'const b = (kycLevel ?? 0) < 30;',
+      'const c = 50 <= (user?.kyc.level ?? 0);',
+      'const d = user.kyc.level! >= 50;',
+      'const e = Number(user.kycLevel) >= 50;',
+      'const f = 30 > Number(user.kycLevel);',
+      'const g = (kycLevel ?? null) != null;',
+      "const h = (u.kycLevel ?? '-');",
+    ].join('\n'),
+  );
+  assert.deepEqual(rulesOf(findings), [
+    'kyc-level-threshold kyc.level ?? 0) >= 50',
+    'kyc-level-threshold kycLevel ?? 0) < 30',
+    'kyc-level-threshold kyc.level! >= 50',
+    'kyc-level-threshold kycLevel) >= 50',
+    'kyc-level-threshold 50 <= (user?.kyc.level',
+    'kyc-level-threshold 30 > Number(user.kycLevel',
+  ]);
+});
+
 test('control flow on an error text is a finding; a typed code, a type test and showing the text are not', () => {
   const findings = scanSource(
     'src/x.tsx',
