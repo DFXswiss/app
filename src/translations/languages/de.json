@@ -85,6 +85,7 @@
     "invoice": "DFX kennt keinen Empfänger mit dem Namen <strong>{{recipient}}</strong>. Dieser Service kann nur für Empfänger verwendet werden, die ein aktives Konto bei DFX haben und für den Rechnungsservice aktiviert sind. Solltest Du Dich als Empfänger bei DFX registrieren wollen, dann melde Dich beim Support unter <link>{{supportLink}}</link>.",
     "iban": "Dies ist eine Multi-Account-IBAN und kann nicht als persönliches Konto hinzugefügt werden. Bitte öffne ein Support-Ticket auf <1></1> und füge die Bestätigung der Banktransaktion als PDF bei.",
     "ibanKycOnly": "Ein Bankkonto kann erst hinzugefügt werden, wenn eine Wallet mit diesem Konto verknüpft ist. <1></1>",
+    "Please complete the marked fields.": "Bitte ergänze die markierten Felder.",
     "Several wallets in this browser could belong to this session. Sign in again and choose your wallet.": "Mehrere Wallets in diesem Browser könnten zu dieser Sitzung gehören. Melde Dich erneut an und wähle Deine Wallet."
   },
   "screens/kyc": {
@@ -193,6 +194,7 @@
     "ZIP code": "PLZ",
     "City": "Ort",
     "Country": "Land",
+    "Please select a country from the list": "Bitte wähle ein Land aus der Liste",
     "Email address": "E-Mail Adresse",
     "example@mail.com": "beispiel@mail.de",
     "Website": "Website",

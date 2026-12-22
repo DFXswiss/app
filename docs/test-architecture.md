@@ -666,6 +666,41 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
+- **The country autofill cases simulate the browser's autofill.** `e2e-stack/specs/fixtures/autofill.ts`, used by
+  `e2e-stack/specs/transactions.spec.ts` (`refund form takes a country autofilled in German and stores CH`, `refund
+form with an unknown country …`), `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data takes a country
+autofilled in German …`, `/kyc personal data with an unknown country …`, `/kyc personal data names the reason for
+an organization country outside the list …`, `/kyc nationality …`, `/kyc beneficial owner …`, `/kyc manual identification …`,
+  `/account address change …`), `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/user/:id chargeback …`,
+  `/compliance/bank-tx/:id/return names the reason for an unknown country …`), `e2e-stack/specs/sepa-misc.spec.ts`
+  (`/sepa/manual stores a counterparty country autofilled in French …`, `/sepa/manual with an unknown counterparty
+country …`) and `e2e-stack/specs/payment-links.spec.ts` (`/routes: Edit recipient shows the hint for an unknown
+country …`), sets a field's value without
+  focusing it and dispatches the `input` and `change` events, because Playwright cannot drive a browser's own
+  autofill. A green run does **not** prove that a particular browser's autofill fills these fields or fires exactly
+  these events; it proves that the form, the API and the database take a country filled that way.
+- **No stored organization country in the full-stack harness.** The organization address of `/kyc` personal data
+  takes its country from the countries the API opens for organizations (`kycOrganizationAllowed`, the column
+  `dfxOrganizationEnable`). The stack's seed (`migration/seed/country.csv` of DFXswiss/backend) opens none, and a
+  test cannot open one: the API keeps country rows in a five-minute cache (`CachedRepository`) and front-api answers
+  `GET /v1/country` from its own five-minute cache, so a row a test writes reaches neither the form nor the API's
+  check in `updatePersonalData` within the test. With an empty list the organization country field is disabled, so
+  no visitor or browser autofill can fill it. `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data names the reason
+for an organization country outside the list …`) therefore covers the refusal only: the field is disabled, Next
+  names the reason, and `user_data.organizationCountryId` and `organizationId` stay empty.
+  A green run does **not** prove that a localized organization country is stored in
+  `user_data.organizationCountryId` and `organization.countryId`; that needs a stack seed that opens a country for
+  organizations before the API and front-api start.
+- **The KYC country cases SQL-seed the open step.** `e2e-stack/specs/kyc.spec.ts` (`/kyc nationality …`, `/kyc
+beneficial owner …`, `/kyc manual identification …`) inserts, through `createKycStep` in
+  `e2e-stack/specs/fixtures/factories.ts`, an InProgress `kyc_step` NationalityData, BeneficialOwner or Ident of
+  type Manual as the starting state and opens it with `/kyc?code=…&step=…`. A green run does **not** prove that the
+  API opens these steps for a customer after the earlier steps of the KYC ladder.
+- **The beneficial owner case SQL-seeds a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` (`seedStrictTfa`) inserts a
+  `kyc_log` TfaLog `Strict (App)` for the addresses the browser's requests reach the API from (front-api, or the
+  tests container), because the API asks for a strict 2FA as soon as a BeneficialOwner step is open. A green run does
+  **not** prove the 2FA step in front of the beneficial owner form; the 2FA screen itself is covered in
+  `e2e-stack/specs/auth.spec.ts`.
 - **The full-stack multi-account and blocked-bank refusal cases write their starting state.**
   `e2e-stack/specs/account.spec.ts` (`/settings add bank account with a multi-account IBAN …`),
   `e2e-stack/specs/transactions.spec.ts` (`refund to a multi-account IBAN …` and

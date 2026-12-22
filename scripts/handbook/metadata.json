@@ -323,6 +323,14 @@
     "title": "Bekannte API-Ablehnungen",
     "description": "Nicht unterstützte Zeichen im KYC-Formular als Feldfehler; lehnt die API Name oder Adresse trotzdem ab, erscheint ein übersetzter Hinweis statt «Something went wrong»; eine gesperrte Bank im Rückerstattungsformular zeigt einen Hinweis, das Formular bleibt sichtbar."
   },
+  "country-field-hints": {
+    "title": "Länderfelder: Hinweise",
+    "description": "Ein Länderfeld, dessen Text kein Land der Liste nennt, zeigt beim Verlassen «Please select a country from the list» und bleibt leer. Ein Absenden mit unvollständigen Feldern markiert die Felder und zeigt «Please complete the marked fields.» über bzw. unter dem Button. Gezeigt auf der Rückerstattung des Kunden, in den KYC-Schritten Persönliche Daten (Privatperson und Organisation), Nationalität, wirtschaftlich Berechtigter (Hinweis beim Absenden der Fragen nach der Anzahl und nach dem Kontoinhaber, Adresse des Berechtigten und Adresse der Geschäftsführung), manuelle Identifikation und Adressänderung, beim Empfänger eines Zahlungslinks (nur Länderhinweis) sowie in den Mitarbeiterformularen manuelle Banktransaktion und Rückzahlung einer Banktransaktion. Die geöffnete Länderliste der Rückerstattung auf Deutsch, Französisch und Italienisch zeigt die Länder in der Sprache der App benannt und sortiert."
+  },
+  "compliance-chargeback-dialog": {
+    "title": "Compliance: Chargeback-Dialog",
+    "description": "Der Chargeback-Dialog der Compliance-Kundenansicht auf 1280 px und 390 px: geöffnet mit den geladenen Rückerstattungsdaten, mit dem Hinweis «Please select a country from the list» für einen Ländertext ohne Treffer und nach einem Absenden mit unvollständigen Feldern mit «Please complete the marked fields.»."
+  },
   "connect-address-switch": {
     "title": "Abgelehnter Adresswechsel",
     "description": "Eine Sitzung ohne Adresse (z. B. nach Mail-Login) öffnet /connect; die App wechselt automatisch auf die einzige Adresse des Kontos. Lehnt die API den Wechsel ab, wird er nicht wiederholt: über der Adressauswahl erscheint ein übersetzter Hinweis, dass diese Adresse nicht ausgewählt werden konnte (ohne den Text der API), die Auswahl ist leer und bleibt bedienbar. Weitere Varianten: ein anderer Fehler beim Wechsel (z. B. ein Serverfehler) zeigt nun den allgemeinen Fehlerhinweis über der Adressauswahl; schlägt die Safe-Eröffnung ohne Fehlertext fehl, erscheint der allgemeine Hinweis mit «Unknown error» statt eines endlosen Ladekreises."
