@@ -41,7 +41,7 @@ export async function switchPasskeyOnOpenOff(context: BrowserContext): Promise<v
   });
 }
 
-export const ENV = 'dev';
+export const ENV = 'locdev';
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
 export const LOGIN = 'Log in with your passkey';
 export const PASSWORD = 'E2E open password 1';

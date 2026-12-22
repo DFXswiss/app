@@ -42,7 +42,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FieldPath, FieldPathValue, useForm, useWatch } from 'react-hook-form';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-buy';
 import { useWindowContext } from 'src/contexts/window.context';
-import { getKycErrorFromMessage } from 'src/util/api-error';
+import { ApiErrorCode, getKycErrorFromMessage, hasApiErrorCode } from 'src/util/api-error';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { isProvisionalApproval } from 'src/util/provisional-approval';
 import { ErrorHint } from '../components/error-hint';
@@ -1071,9 +1071,10 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
         ) {
           return;
         }
-        // Backend returns 409 when already confirmed (e.g. client missed the first response). The same status
-        // is used for deactivated quotes (`Transaction request is deactivated`) and must not look like success.
-        if (error.statusCode === 409 && error.message === 'Transaction request is already confirmed') {
+        // Backend returns 409 with the code TRANSACTION_REQUEST_ALREADY_CONFIRMED when already confirmed (e.g. client
+        // missed the first response). The same status without that code is used for deactivated quotes and must not
+        // look like success.
+        if (hasApiErrorCode(error, ApiErrorCode.TRANSACTION_REQUEST_ALREADY_CONFIRMED)) {
           setCompletedPaymentInfo({
             info: confirmingPaymentInfo,
             identity: confirmingCustomerIdentity,
