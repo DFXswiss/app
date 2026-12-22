@@ -122,6 +122,30 @@ export interface WalletConfigFixture {
   features?: Record<string, boolean>;
 }
 
+// The registry networks of wallet-api's `networks` (GET /v1/wallet/config), every one a case may switch.
+export const WALLET_NETWORK_IDS = [
+  'Bitcoin',
+  'BitcoinMutinynet',
+  'BitcoinTestnet4',
+  'BitcoinRegtest',
+  'Spark',
+  'Lightning',
+  'Ethereum',
+  'Waystone',
+] as const;
+export type WalletNetworkFixtureId = (typeof WALLET_NETWORK_IDS)[number];
+
+/**
+ * wallet-api's `networks` of a case, naming every one of the eight networks: those of `on` exactly true, every other one
+ * false. On the gate's local host the session runs on BitcoinRegtest, so its Bitcoin Onchain needs that entry.
+ */
+export function walletNetworks(...on: WalletNetworkFixtureId[]): Record<WalletNetworkFixtureId, boolean> {
+  return Object.fromEntries(WALLET_NETWORK_IDS.map((id) => [id, on.includes(id)])) as Record<
+    WalletNetworkFixtureId,
+    boolean
+  >;
+}
+
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables. wallet-api's
 // transactionPasskeyConfirmation is on, so every payment state passes the passkey gate (its only switch is wallet-api's).
 export const BITCOIN_ONLY: WalletConfigFixture = {

@@ -1,4 +1,4 @@
-import { Department, SupportIssueInternalState, useAuthContext, UserRole } from '@dfx.swiss/react';
+import { Department, SupportIssueInternalState } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { InfoPanel, InfoRow, SupportMessageList } from 'src/components/support/i
 import { TicketNotePanel } from 'src/components/support/ticket-note-panel';
 import { TemplateArrayPickerModal } from 'src/components/support-templates/template-array-picker-modal';
 import { TemplatePickerModal } from 'src/components/support-templates/template-picker-modal';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { LimitRequestFinalDecisions, TransactionInfo, UserDataDetail, useCompliance } from 'src/hooks/compliance.hook';
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
@@ -31,6 +32,7 @@ import { reasonLabel, typeLabel } from 'src/util/support-helpers';
 import { writeDraft } from 'src/util/support-draft';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
+import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 
 const PLACEHOLDER_CHECK_DEBOUNCE_MS = 300;
 
@@ -45,8 +47,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
 
   const { id } = useParams();
   const { translate } = useSettingsContext();
-  const { session } = useAuthContext();
-  const canAccessCompliance = session?.role === UserRole.ADMIN || session?.role === UserRole.COMPLIANCE;
+  const { user: staffUser } = useSessionUser();
+  const canAccessCompliance = staffSessionCapabilities(staffUser).canOpenComplianceArea;
   const { getIssueData, updateIssue, sendMessage, getIssueMessages, getMessageFile, getClerks } = useSupportDashboard();
   const { getUserData } = useCompliance();
   const { resolveTemplate, checkPlaceholders } = useTemplates();
