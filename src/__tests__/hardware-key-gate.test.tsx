@@ -2166,6 +2166,11 @@ describe('HardwareKeyGate', () => {
     const approved = status({ approvalRequired: true });
     // the helper's YubiKey as a key of the account that is active and waits for the approval of an admin
     const waitingHelperKey = { id: 3, status: 'Active', path: 'Piv', fingerprint: FINGERPRINT, approved: false };
+    // the approved active PIV key of an account whose outdated helper holds the account's own Pending key (FINGERPRINT):
+    // the status names that key, the account's first active one
+    const APPROVED_PIV_FINGERPRINT = 'SHA256:approved-piv';
+    const outdatedHelperStatus = (paths: string[]) =>
+      status({ approvalRequired: true, paths, fingerprint: APPROVED_PIV_FINGERPRINT });
 
     async function poll(times = 1): Promise<void> {
       await act(async () => {
@@ -2450,7 +2455,8 @@ describe('HardwareKeyGate', () => {
 
       async function signedOnceAndWaiting(): Promise<void> {
         jest.useFakeTimers();
-        mockApi.getStatus.mockResolvedValue(approved);
+        // the status names the account's first active key, the counting key
+        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, fingerprint: countingKey.fingerprint }));
         mockApi.verifyLogin.mockRejectedValue(approvalPending());
         mockApi.getOwnKeys.mockResolvedValue([countingKey, ownKey(false)]);
         renderGate();
@@ -2557,7 +2563,7 @@ describe('HardwareKeyGate', () => {
 
       it('signs again by itself once the API no longer requires the approval', async () => {
         await signedOnceAndWaiting();
-        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: false }));
+        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: false, fingerprint: countingKey.fingerprint }));
         mockApi.verifyLogin.mockReset();
         mockApi.verifyLogin.mockResolvedValue({ accessToken: provenToken() });
 
@@ -2716,7 +2722,7 @@ describe('HardwareKeyGate', () => {
 
       it('while the API does not require the approval, a cancelled prompt does not read the keys and adds no hint', async () => {
         withoutHelper();
-        mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+        mockApi.getStatus.mockResolvedValue({ ...webAuthnOnly, fingerprint: approvedCredential.fingerprint });
         mockApi.getOwnKeys.mockResolvedValue([approvedCredential, waitingCredential]);
         mockWebAuthn.get.mockRejectedValue(promptEnded());
         renderGate();
@@ -2753,7 +2759,6 @@ describe('HardwareKeyGate', () => {
       it('a cancelled first registration does not read the keys and adds no hint', async () => {
         withoutHelper();
         mockApi.getStatus.mockResolvedValue(status({ ...noKey, approvalRequired: true }));
-        mockApi.getOwnKeys.mockResolvedValue([waitingCredential]);
         mockWebAuthn.create.mockRejectedValue(promptEnded());
         renderGate();
 
@@ -3291,7 +3296,7 @@ describe('HardwareKeyGate', () => {
     it('lost login options after the helper turned out outdated show the hint and wait for "Try again"', async () => {
       jest.useFakeTimers();
       withOutdatedHelper();
-      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['Piv'] }));
+      mockApi.getStatus.mockResolvedValue(outdatedHelperStatus(['Piv']));
       mockApi.verifyLogin.mockRejectedValue(apiError(403, 'HardwareKeyPending'));
       mockApi.createWebAuthnLoginOptions.mockRejectedValue(new TypeError('Failed to fetch'));
       renderGate();
@@ -3364,7 +3369,7 @@ describe('HardwareKeyGate', () => {
     it('login options of the outdated helper wait with a server error keep the wait; it reaches the touch once approved', async () => {
       jest.useFakeTimers();
       withOutdatedHelper();
-      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['Piv'] }));
+      mockApi.getStatus.mockResolvedValue(outdatedHelperStatus(['Piv']));
       mockApi.verifyLogin.mockRejectedValue(apiError(403, 'HardwareKeyPending'));
       mockApi.createWebAuthnLoginOptions.mockRejectedValue(approvalPending());
       renderGate();
@@ -3380,7 +3385,7 @@ describe('HardwareKeyGate', () => {
       expect(screen.queryByRole('heading', { name: 'Connection problem' })).not.toBeInTheDocument();
 
       // the admin approved the browser credential: the status names its path, and the next look reaches the touch
-      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['Piv', 'WebAuthn'] }));
+      mockApi.getStatus.mockResolvedValue(outdatedHelperStatus(['Piv', 'WebAuthn']));
       await poll();
       expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
       expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes);
@@ -3539,7 +3544,7 @@ describe('HardwareKeyGate', () => {
     it('a refusal on a re-check of the outdated helper wait shows the connection problem, which looks again by itself and reaches the touch once approved', async () => {
       jest.useFakeTimers();
       withOutdatedHelper();
-      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['Piv'] }));
+      mockApi.getStatus.mockResolvedValue(outdatedHelperStatus(['Piv']));
       mockApi.verifyLogin.mockRejectedValue(apiError(403, 'HardwareKeyPending'));
       mockApi.createWebAuthnLoginOptions.mockRejectedValue(approvalPending());
       renderGate();
@@ -3565,7 +3570,7 @@ describe('HardwareKeyGate', () => {
       expect(await heading(WAITS)).toBeInTheDocument();
 
       // the admin approved the browser credential: the status names its path, and the next look reaches the touch
-      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['Piv', 'WebAuthn'] }));
+      mockApi.getStatus.mockResolvedValue(outdatedHelperStatus(['Piv', 'WebAuthn']));
       await poll();
       expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
       expect(screen.getByTestId('hardware-key-helper-outdated')).toBeInTheDocument();
@@ -3609,7 +3614,7 @@ describe('HardwareKeyGate', () => {
     it('the wait an outdated helper step reached re-checks without signing or asking the helper path again', async () => {
       jest.useFakeTimers();
       withOutdatedHelper();
-      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['Piv'] }));
+      mockApi.getStatus.mockResolvedValue(outdatedHelperStatus(['Piv']));
       mockApi.verifyLogin.mockRejectedValue(apiError(403, 'HardwareKeyPending'));
       mockApi.createWebAuthnLoginOptions.mockRejectedValue(approvalPending());
       renderGate();
