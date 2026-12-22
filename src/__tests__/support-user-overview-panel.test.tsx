@@ -88,6 +88,7 @@ describe('SupportUserOverviewPanel', () => {
               tx({ id: 5, buyFiatId: 22, type: 'BuyFiat', isCompleted: true }),
               tx({ id: 6, buyFiatId: 23, type: 'CryptoInputReturn', isCompleted: true }),
               tx({ id: 7, type: 'BuyCrypto', isCompleted: true }),
+              tx({ id: 8, buyFiatId: 24, type: 'BuyFiat', isCompleted: true, isReturned: true }),
             ],
           })}
         />,
@@ -104,6 +105,11 @@ describe('SupportUserOverviewPanel', () => {
       ['a completed sell', { type: 'BuyFiat', isCompleted: true }, 'CHF · Completed'],
       ['an open return', { type: 'CryptoInputReturn' }, 'CHF · Processing'],
       ['a confirmed return', { type: 'CryptoInputReturn', isCompleted: true }, 'CHF · Returned to sender'],
+      [
+        'a sell returned by payout',
+        { type: 'BuyFiat', isCompleted: true, isReturned: true },
+        'CHF · Returned to sender',
+      ],
       ['a withdrawal without asset', { type: 'BuyFiat', outputAsset: undefined }, '- · Processing'],
     ])('shows %s', (_label, overrides, hint) => {
       render(
