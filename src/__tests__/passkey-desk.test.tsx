@@ -91,15 +91,17 @@ const mockDfxAccountInvitation = jest.fn();
 // The open DFX session is the wallet's own: a successful sign-in of the mock makes it so for the next render.
 let mockOwnSession = false;
 const mockIsOwnSession = jest.fn();
+// Whether the sign-in would replace the DFX session of another account (keys, renew). Unset it answers false: no DFX
+// session of another account is live, and only the cases of the support's renewal set it (passkey-replace-session.test.tsx
+// covers the question of the other sign-ins with the real hook).
+const mockReplacesSession = jest.fn();
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   DfxReplaceNotConfirmed: class DfxReplaceNotConfirmed extends Error {},
   usePasskeyDfxAccount: (invitation?: boolean) => {
     mockDfxAccountInvitation(invitation);
     return {
       connect: mockConnect,
-      // No DFX session of another account is live: no case of this file asks before the sign-in
-      // (passkey-replace-session.test.tsx covers the question with the real hook).
-      replacesSession: () => false,
+      replacesSession: (keys: unknown, renew?: boolean) => mockReplacesSession(keys, renew) === true,
       disconnect: mockDisconnect,
       isOwnSession: (keys: unknown) => mockIsOwnSession(keys),
       invitationPending: mockInvitationPending,
@@ -2996,7 +2998,85 @@ describe('PasskeyDesk', () => {
       expect(mockConnect).toHaveBeenCalledTimes(1);
 
       await click('Renew', page('Support ticket'));
+      // The renewal reads the stored session like every sign-in; over none of another account it asks nothing.
+      expect(mockReplacesSession).toHaveBeenLastCalledWith(session.keys, true);
+      expect(screen.queryByRole('dialog', { name: 'Switch your DFX login?' })).not.toBeInTheDocument();
       expect(mockConnect).toHaveBeenLastCalledWith(session.keys, false, true);
+    });
+
+    // SEC-275: another tab stored the DFX session of another account while the support page waits for I have confirmed.
+    // The renewal asks as every sign-in of the desk does: Cancel signs nothing in and rejects (the step shows its
+    // failure), Continue signs in and replaces that session.
+    it('asks before the renewal replaces the DFX session of another account', async () => {
+      const { DfxReplaceNotConfirmed } = jest.requireMock('../components/home/wallet/passkey-dfx-account');
+      mockOwnSession = true;
+      mockReplacesSession.mockImplementation((_keys: unknown, renew?: boolean) => renew === true);
+      const session = open();
+      await renderDesk({ support: mockSupport }, '/wallet/support/new');
+      expect(mockConnect).not.toHaveBeenCalled();
+      const question = () => screen.queryByRole('dialog', { name: 'Switch your DFX login?' });
+
+      // The answer is read as soon as it comes, so the refusal of Cancel is never left unhandled.
+      let cancelled: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        cancelled = lastActions()
+          .renewSignIn()
+          .then(
+            () => 'signed in',
+            (error: unknown) => error,
+          );
+      });
+      expect(question()).toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
+      await click('Cancel', question() as HTMLElement);
+      expect(await cancelled).toBeInstanceOf(DfxReplaceNotConfirmed);
+      expect(question()).not.toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
+      expect(pathname()).toBe('/wallet/support/new');
+
+      let continued: Promise<void> = Promise.resolve();
+      await act(async () => {
+        continued = lastActions().renewSignIn();
+      });
+      await click('Continue', question() as HTMLElement);
+      await expect(continued).resolves.toBeUndefined();
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(mockConnect).toHaveBeenLastCalledWith(session.keys, true, true);
+      expect(question()).not.toBeInTheDocument();
+    });
+
+    // The support stage of the desk: the support pages fill the height of the screen (fit) inside the frame of their
+    // stage (passkey-support-main, wallet-transfer.css), in every state of the page, and only they.
+    it('frames the support pages in their own stage that fills the screen, and only them', async () => {
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              mockOwnSession = true;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk({ support: mockSupport }, '/wallet/support');
+      const pending = within(page('Support')).getByTestId('passkey-trade-pending');
+      expect(pending.closest('main')).toHaveClass('passkey-support-main');
+      expect(page('Support')).toHaveClass('flex-1', 'overflow-x-hidden');
+      await act(async () => finish());
+      expect(screen.getByTestId('support-support').closest('main')).toHaveClass('passkey-support-main');
+      expect(page('Support')).toHaveClass('flex-1', 'overflow-x-hidden');
+      await browse('/wallet/support/new');
+      expect(screen.getByTestId('support-support-new').closest('main')).toHaveClass('passkey-support-main');
+      expect(page('Create ticket')).toHaveClass('flex-1', 'overflow-x-hidden');
+      await browse('/wallet/support/ticket');
+      expect(screen.getByTestId('support-support-ticket').closest('main')).toHaveClass('passkey-support-main');
+      expect(page('Support ticket')).toHaveClass('flex-1', 'overflow-x-hidden');
+
+      // Another page keeps its own frame.
+      await browse('/wallet/send');
+      expect(page('Send').closest('main')).not.toHaveClass('passkey-support-main');
+      expect(page('Send')).not.toHaveClass('flex-1');
     });
 
     it('shows the retry after a failed sign-in, and the next support page signs in on arrival', async () => {

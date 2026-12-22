@@ -4,7 +4,8 @@ import { fulfillJson, openDesk, registerThroughGuidance } from './helpers/passke
 
 // Baselines of the passkey wallet's support pages (switch walletSupport, on in test.json, which this gate builds with):
 // the entry in the settings, the list (loading, empty, failed, with tickets), a new ticket with the first e-mail
-// address (address, its check, a refused address, the merge mail, not confirmed yet) and its account that could not be
+// address (address, its check, a refused address, the merge mail, not confirmed yet, an address of another account
+// that cannot be merged) and its account that could not be
 // read, the form (empty, filled, the note of a ticket that a message joins, sending, a refused send, a refused file)
 // and the chat (just sent, a conversation, closed, loading, not loaded, a message not sent), and the page while the
 // wallet signs in to DFX and, in a test of its own, after that failed.
@@ -28,7 +29,8 @@ interface SupportFixture {
   tickets?: Ticket[] | 'hold' | 'fail';
   issue?: Ticket | 'hold' | 'fail';
   create?: 'hold' | 'fail' | string;
-  mailAnswer?: 'saved' | 'merge' | 'hold';
+  // PUT /v2/user/mail: saved (the default), the merge mail sent, or another account that cannot be merged.
+  mailAnswer?: 'saved' | 'merge' | 'taken';
   // 'fail': GET /v2/user answers 500 from now on (a test sets it after the sign-in, which reads the user too).
   userAnswer?: 'fail';
 }
@@ -141,9 +143,25 @@ async function installDfxSupport(page: Page, fixture: SupportFixture): Promise<v
       return fulfillJson(route, dfxUser(address, mail));
     }
     if (method === 'PUT' && path === '/v2/user/mail') {
-      if (fixture.mailAnswer === 'hold') return hold();
+      // The DFX API's conflicts, with the code and message of its UserMailError.
       if (fixture.mailAnswer === 'merge') {
-        return fulfillJson(route, { statusCode: 409, message: 'Account already exists, merge request sent' }, 409);
+        return fulfillJson(
+          route,
+          {
+            statusCode: 409,
+            error: 'Conflict',
+            code: 'ACCOUNT_MERGE_REQUESTED',
+            message: 'Account already exists - account merge request sent',
+          },
+          409,
+        );
+      }
+      if (fixture.mailAnswer === 'taken') {
+        return fulfillJson(
+          route,
+          { statusCode: 409, error: 'Conflict', code: 'ACCOUNT_EXISTS', message: 'Account already exists' },
+          409,
+        );
       }
       mail = (request.postDataJSON() as { mail: string }).mail;
       return route.fulfill({ status: 200, body: '' });
@@ -369,6 +387,19 @@ test.describe('Passkey wallet support', () => {
       'Your e-mail address is not confirmed yet. Please click the link in our e-mail.',
     );
     await shot(page, 'passkey-support-mail-unconfirmed.png');
+  });
+
+  test('says when the address belongs to another DFX account that cannot be merged', async ({ page }) => {
+    await openWallet(page, { tickets: [], mailAnswer: 'taken' });
+    const step = await openNewTicket(page);
+    await step.getByRole('textbox', { name: 'E-mail address' }).fill('name@example.com');
+    await step.getByRole('button', { name: 'Next' }).click();
+    await step.getByRole('button', { name: 'Confirm' }).click();
+    await expect(step.getByRole('alert')).toHaveText(
+      'This address belongs to another DFX account. Please use another address.',
+    );
+    await expect(step.getByRole('button', { name: 'Change' })).toBeEnabled();
+    await shot(page, 'passkey-support-mail-taken.png');
   });
 
   for (const [size, name] of [

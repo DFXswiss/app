@@ -31,8 +31,10 @@ export default function SupportMail({
   onDone,
 }: {
   actions: WalletSupportActions;
-  // The address the account has now: the one saved, or confirmed through the merge mail. Without one the account had
-  // another address already, and the page reads it.
+  // The address the account has now: the one confirmed through the merge mail. Without one the page reads the account
+  // again and names the address it answers: after a save (the DFX API also takes an address the account cannot have
+  // yet: with another address already it answers 202 and only sends a code to the new one), and when the account had
+  // another address already.
   onDone: (mail?: string) => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
@@ -48,8 +50,9 @@ export default function SupportMail({
   const [mail, setMail] = useState(resumed?.mail ?? '');
   const [invalid, setInvalid] = useState(false);
   const [busy, setBusy] = useState(resumed !== undefined);
-  // The last attempt failed (another refusal than the ones the steps show), or the mail is not confirmed yet.
-  const [failure, setFailure] = useState<'failed' | 'unconfirmed'>();
+  // The last attempt failed (another refusal than the ones the steps show), the address belongs to another DFX account
+  // that cannot be merged with this one, or the mail is not confirmed yet.
+  const [failure, setFailure] = useState<'failed' | 'taken' | 'unconfirmed'>();
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -98,8 +101,12 @@ export default function SupportMail({
       const { outcome } = await saveFirstMail(mail);
       // A page that was left meanwhile reads no account again and opens no form.
       if (!mounted.current) return;
-      if (outcome === 'saved') return onDone(mail);
+      // Saved: the page reads the account before it names an address (a 202 left the account's address as it was).
+      if (outcome === 'saved') return onDone();
       if (outcome === 'merge') return go('merge');
+      // Another account has the address and no merge mail was sent: trying again fails the same way, so the step says
+      // so and Change leads to another address.
+      if (outcome === 'taken') return setFailure('taken');
       if (outcome === 'exists') {
         // The account has an address already: its answer is read again, and the form follows.
         reloadUser();
@@ -173,6 +180,11 @@ export default function SupportMail({
         foot={
           <>
             {failed}
+            {failure === 'taken' && (
+              <div role="alert" className={`${SUPPORT_DANGER} mb-3`}>
+                {t('This address belongs to another DFX account. Please use another address.')}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <button type="button" className={SUPPORT_BUTTON_SECOND} disabled={busy} onClick={() => go('mail')}>
                 {translate('general/actions', 'Change')}

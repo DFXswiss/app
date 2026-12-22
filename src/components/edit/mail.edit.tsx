@@ -87,6 +87,10 @@ export function MailEdit({
         // the merge mail is already out; retrying only sends another one
         if (outcome === 'merge') return setShowLinkHint(true);
 
+        // another account has the address and cannot be merged (ACCOUNT_EXISTS): the confirmation shows the DFX API's
+        // message, as for every refusal of its own kind
+        if (outcome === 'taken') return setError((refusal as ApiError).message);
+
         // This step can only set a FIRST address: changing one needs 2FA plus a code this component
         // cannot collect. Its own screen, not ErrorHint, because retrying can never succeed.
         setShowAccountHint(true);

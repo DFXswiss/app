@@ -599,14 +599,16 @@ describe('a new ticket (/wallet/support/new)', () => {
       await click('Next');
     }
 
-    it('saves the address and goes on to the form', async () => {
+    it('saves the address, reads the account again and goes on to the form', async () => {
+      mockGetUser.mockReset().mockResolvedValueOnce({}).mockResolvedValueOnce({ mail: 'name@example.com' });
       await show('support-new');
       await toCheck();
       await click('Confirm');
       expect(mockUserContext.updateMail).toHaveBeenCalledWith('name@example.com');
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
       expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
       expect(heading()).toHaveTextContent('route:support-new');
-      // The chat of the ticket names the saved address, though the user context still holds none.
+      // The chat of the ticket names the address the account answers, though the user context still holds none.
       mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-saved');
       fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: 'Hello' } });
       await click('Send');
@@ -614,6 +616,43 @@ describe('a new ticket (/wallet/support/new)', () => {
       // Back leaves the page again.
       fireEvent.click(backButton());
       expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    // The DFX API takes the address with 202 when the account has another one already (another client set it meanwhile,
+    // with 2FA): it only sends a code to the new address, and the account keeps its address. The page names that one.
+    it('names the address the account has after a save that only sent a code', async () => {
+      mockGetUser.mockReset().mockResolvedValueOnce({}).mockResolvedValueOnce({ mail: 'old@example.com' });
+      await show('support-new');
+      await toCheck();
+      await click('Confirm');
+      expect(mockUserContext.updateMail).toHaveBeenCalledWith('name@example.com');
+      expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+      mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-kept');
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: 'Hello' } });
+      await click('Send');
+      await waitFor(() => expect(chosenTicket('account-1')).toEqual({ uid: 'uid-kept', sentTo: 'old@example.com' }));
+    });
+
+    // Another DFX account has the address and cannot be merged with this one (ACCOUNT_EXISTS): no mail was sent, and
+    // every retry fails the same way, so the step says so and Change leads to another address.
+    it('says that the address belongs to another account that cannot be merged, and Change leads on', async () => {
+      mockUserContext.updateMail = jest
+        .fn()
+        .mockRejectedValue({ statusCode: 409, code: 'ACCOUNT_EXISTS', message: 'Account already exists' });
+      await show('support-new');
+      await toCheck();
+      await click('Confirm');
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'This address belongs to another DFX account. Please use another address.',
+      );
+      expect(screen.queryByText('That did not work. Please try again.')).not.toBeInTheDocument();
+      expect(screen.getByText('Is this email address correct?')).toBeInTheDocument();
+      expect(heading()).toHaveTextContent('E-mail address');
+      expect(mockUserContext.reloadUser).not.toHaveBeenCalled();
+      expect(backButton()).toBeEnabled();
+      await click('Change');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mailField()).toHaveValue('name@example.com');
     });
 
     it('holds the way back while the address is saved, and shows the answer on the step', async () => {
@@ -674,9 +713,11 @@ describe('a new ticket (/wallet/support/new)', () => {
 
     describe('when another DFX account has the address', () => {
       beforeEach(() => {
-        mockUserContext.updateMail = jest
-          .fn()
-          .mockRejectedValue({ statusCode: 409, message: 'Account already exists, merge request sent' });
+        mockUserContext.updateMail = jest.fn().mockRejectedValue({
+          statusCode: 409,
+          code: 'ACCOUNT_MERGE_REQUESTED',
+          message: 'Account already exists - account merge request sent',
+        });
       });
 
       async function toMerge(): Promise<void> {
@@ -813,6 +854,28 @@ describe('a new ticket (/wallet/support/new)', () => {
           await remountDuringCheck('account-2');
           expect(heading()).toHaveTextContent('E-mail address');
           expect(screen.getByRole('textbox', { name: 'E-mail address' })).toHaveValue('');
+        });
+
+        // The check answers after the page that started it was gone and before the new one mounted: the page that shows
+        // then still finds it in the page memory and shows its result on the step of the merge mail.
+        it('shows the result of a check that answered between the two pages', async () => {
+          mockGetUser.mockResolvedValue({});
+          const renewed = deferred();
+          const given = await show('support-new');
+          await toMerge();
+          given.renewSignIn.mockImplementation(() => renewed.promise);
+          await click('I have confirmed');
+          view.unmount();
+          await act(async () => renewed.resolve());
+          expect(pendingMailCheck('account-1')).toBeDefined();
+          await show('support-new', given);
+          expect(heading()).toHaveTextContent('Confirm e-mail');
+          expect(screen.getByText('name@example.com')).toBeInTheDocument();
+          expect(screen.getByRole('alert')).toHaveTextContent(
+            'Your e-mail address is not confirmed yet. Please click the link in our e-mail.',
+          );
+          expect(screen.getByRole('button', { name: 'I have confirmed' })).toBeEnabled();
+          expect(pendingMailCheck('account-1')).toBeUndefined();
         });
       });
     });

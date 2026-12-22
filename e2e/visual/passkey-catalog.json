@@ -205,6 +205,12 @@
       "description": "I have confirmed before the mail was confirmed"
     },
     {
+      "id": "support-mail-taken",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail-taken",
+      "description": "Another DFX account has the address and cannot be merged: use another address"
+    },
+    {
       "id": "support-chat",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-support.spec.ts-passkey-support-chat",

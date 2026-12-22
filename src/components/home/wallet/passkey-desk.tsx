@@ -239,6 +239,7 @@ export interface WalletSupportActions {
   // returns to the list).
   replace: (page: SupportPage, keepParent: boolean) => void;
   // Signs in to DFX again with the wallet's login address, also over its own session (after the merge of its account).
+  // Over the DFX session of another account stored on this device it asks first; Cancel rejects and signs nothing in.
   renewSignIn: () => Promise<void>;
 }
 export type WalletSupportSlot = (page: SupportPage, actions: WalletSupportActions) => JSX.Element;
@@ -705,8 +706,8 @@ export default function PasskeyDesk({
   const reopenSettings = useRef(false);
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
   const invitationAttempt = useRef<string | undefined>(undefined);
-  // The question before the wallet's DFX sign-in replaces the live DFX session of another account (connectDfx): shown
-  // while it waits for its answer, which is asked again for every action (nothing remembers a yes).
+  // The question before the wallet's DFX sign-in replaces the live DFX session of another account (connectDfx,
+  // renewDfx): shown while it waits for its answer, which is asked again for every action (nothing remembers a yes).
   const [replaceAsked, setReplaceAsked] = useState(false);
   const replaceAnswer = useRef<((yes: boolean) => void) | undefined>(undefined);
   const replaceFor = useRef<OpenPasskey | undefined>(undefined);
@@ -793,10 +794,10 @@ export default function PasskeyDesk({
     resolve?.(yes);
   }
 
-  // The wallet's DFX sign-in, the only one of the desk. Over the live DFX session of another account it asks first and
-  // signs in only after Continue (SEC-275: that sign-in replaces the session and carries only this page load's own
-  // link). Cancel resolves false: no logout, no sign-in, no invitation or partner value consumed, and the other
-  // account stays signed in as before.
+  // The wallet's DFX sign-in, the only one of the desk besides the support's renewal (renewDfx, which asks the same
+  // way). Over the live DFX session of another account it asks first and signs in only after Continue (SEC-275: that
+  // sign-in replaces the session and carries only this page load's own link). Cancel resolves false: no logout, no
+  // sign-in, no invitation or partner value consumed, and the other account stays signed in as before.
   async function connectDfx(session: OpenPasskey & { keys: KeyRing }): Promise<boolean> {
     const replaces = dfxAccount.replacesSession(session.keys);
     if (replaces && !(await askReplace(session))) return false;
@@ -809,6 +810,16 @@ export default function PasskeyDesk({
       throw caught;
     }
     return true;
+  }
+
+  // The support's new sign-in after the merge mail (renewSignIn, "I have confirmed"): also over the wallet's own
+  // session, and like connectDfx it asks first when it would replace the DFX session of another account (one another
+  // tab stored meanwhile, SEC-275). Cancel signs nothing in and rejects, so the step shows its failure; Continue signs
+  // in.
+  async function renewDfx(session: OpenPasskey & { keys: KeyRing }): Promise<void> {
+    const replaces = dfxAccount.replacesSession(session.keys, true);
+    if (replaces && !(await askReplace(session))) throw new DfxReplaceNotConfirmed();
+    await dfxAccount.connect(session.keys, replaces, true);
   }
 
   useEffect(() => {
@@ -2116,7 +2127,7 @@ export default function PasskeyDesk({
       open: openPage,
       replace: (next, keepParent) =>
         navigate(WALLET_PATHS[next], { replace: true, state: keepParent ? location.state : undefined }),
-      renewSignIn: () => dfxAccount.connect(session.keys, false, true),
+      renewSignIn: () => renewDfx(session),
     });
   }
 

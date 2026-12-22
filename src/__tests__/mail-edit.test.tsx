@@ -220,8 +220,11 @@ describe('MailEdit', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('explains a sent merge mail', async () => {
-    mockUpdateMail.mockRejectedValue({ statusCode: 409, message: 'Mail exists, merge requested' });
+  it.each([
+    ['by its code', { statusCode: 409, code: 'ACCOUNT_MERGE_REQUESTED', message: 'Account already exists - sent' }],
+    ['by its message (an API without the code)', { statusCode: 409, message: 'Mail exists, merge requested' }],
+  ])('explains a sent merge mail, read %s', async (_label, apiError) => {
+    mockUpdateMail.mockRejectedValue(apiError);
     render(<MailEdit onSubmit={onSubmit} />);
     await type('existing@example.com');
     await click('Save');
@@ -230,6 +233,25 @@ describe('MailEdit', () => {
     expect(screen.getByText(/already have an account with DFX/)).toBeInTheDocument();
     await click('OK');
     expect(onSubmit).toHaveBeenCalledWith();
+  });
+
+  // Another account has the address and cannot be merged (code ACCOUNT_EXISTS): this step behaves as it did before the
+  // code was read, showing the DFX API's message on the confirmation, where Change leads to another address.
+  it('shows the message of an address that belongs to another account that cannot be merged', async () => {
+    mockUpdateMail.mockRejectedValue({ statusCode: 409, code: 'ACCOUNT_EXISTS', message: 'Account already exists' });
+    render(<MailEdit onSubmit={onSubmit} />);
+    await type('taken@example.com');
+    await click('Save');
+    await click('Confirm');
+
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Account already exists');
+    expect(screen.queryByText(/already have an account with DFX/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/already has an email address/)).not.toBeInTheDocument();
+    expect(mockHandleMergedError).not.toHaveBeenCalled();
+    await click('Change');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('email')).toHaveValue('taken@example.com');
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('explains that an existing address is changed in the account settings', async () => {

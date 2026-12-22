@@ -4,19 +4,22 @@
  *
  * Real tests against the real frontend, wallet-api, front-api, the DFX API and its Postgres: a visitor opens the
  * support from the wallet settings, the wallet signs in to DFX with its own login address on arrival, enters the first
- * e-mail address of its DFX account (a refused address, Change and the back arrow of each step on the way), sends a
- * ticket with a file, the support answers through its real staff screen (`/support/dashboard/issue/:id`, as
- * support-dashboard.spec.ts does), the visitor answers in the chat (a refused file and the message without it, a file
- * chosen and removed stays behind, a message whose request is lost is marked Not sent and Try again sends it), also
- * with a file, goes back to a list whose read is lost once (Try again), opens the ticket again from the list (its read
+ * e-mail address of its DFX account (a refused address, Change and the back arrow of each step on the way), opens the
+ * FAQ on docs.dfx.swiss in a new tab (a page of the test), sends a ticket with a file (its send lost once: text and
+ * file stay, Send again), the support answers through its real staff screen (`/support/dashboard/issue/:id`, as
+ * support-dashboard.spec.ts does; the screen reader's live region names the answer), the visitor answers in the chat
+ * (a refused file and the message without it, a file chosen and removed stays behind, a message whose request is lost
+ * is marked Not sent and Try again sends it), also with a file and with a file alone, goes back to a list whose read is
+ * lost once (Try again), opens the ticket again from the list (its read
  * lost once, Try again) with its whole conversation, saves the first file (its download lost once, a second click), and
  * writes into the ticket after the support closed it on its staff screen, which opens it again. Further cases: the
  * account read of a new ticket lost once (Try again), the save of the address lost once, a refused file on the form, a
  * second message of the same kind joins the ticket (the DFX API adds it there), the kind chosen with the arrow keys, a
  * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page; the wallet opens
  * again by itself or after the passkey, as walletReload and wallet-api's sessionReloadSecret say), a first address
- * that belongs to another account (the merge mail, its confirmation on the real merge page, I have confirmed with the
- * wallet's new sign-in, the ticket on the other account), the same merge with Back and Confirm instead (the refused
+ * that belongs to another account (the merge mail, its new sign-in lost once, its confirmation on the real merge page,
+ * I have confirmed with the wallet's new sign-in, the ticket on the other account), a first address of an account the
+ * DFX API cannot merge (its sentence, Change, another address), the same merge with Back and Confirm instead (the refused
  * session locks the wallet, the passkey, the form), another account's DFX session open in the browser (the question
  * before it is replaced: Cancel leads home and keeps it, Continue signs the wallet in), and a password wallet (a passkey
  * without PRF; Enter on the address, an address the account got meanwhile from another client, a ticket). Every
@@ -24,10 +27,12 @@
  * connection (page.route); no answer of the API is replaced (docs/test-architecture.md, reality declaration).
  *
  * Planted starting state: the other account of the merge cases (createUser with its address, the way auth.spec.ts sets
- * up a merge), and in the password case the address the account gets from another client (PUT /v2/user/mail with the
- * wallet's own DFX session) while the page checks a first one; everything else comes from the visitor's own actions. The staff session is the harness's Support login
- * (loginAs). The mails the DFX API sends (the support's answer, the merge mail) are not read: the merge link is taken
- * from its row in account_merge (docs/test-architecture.md, reality declaration).
+ * up a merge), the account that cannot be merged (createUser with its address and KYC level -10), and in the password
+ * case the address the account gets from another client (PUT /v2/user/mail with the wallet's own DFX session) while the
+ * page checks a first one; everything else comes from the visitor's own actions. The staff session is the harness's
+ * Support login (loginAs). The mails the DFX API sends (the support's answer, the merge mail) are not read: the merge
+ * link is taken from its row in account_merge. The FAQ on docs.dfx.swiss is a page the browser context answers (the
+ * harness has no route to the internet) (docs/test-architecture.md, reality declaration).
  */
 
 import type { Page } from '@playwright/test';
@@ -61,6 +66,10 @@ const MINIMAL_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const FILE_REFUSED = 'This file does not work. Please choose a PDF, JPG or PNG.';
 const MAIL_FAILED = 'That did not work. Please try again.';
+const MAIL_TAKEN = 'This address belongs to another DFX account. Please use another address.';
+const SEND_FAILED = 'That did not work. Your message is still here, please try again.';
+// The DFX FAQ in the app language (passkeySupportUrl).
+const FAQ_PAGE = /^https:\/\/docs\.dfx\.swiss\/(de|en|fr|it)\/faq\.html$/;
 
 /**
  * Holds the first request of `method` to an address `matches` accepts in the browser until the test releases it; then
@@ -130,8 +139,13 @@ test.describe('Passkey wallet support', () => {
   test('from the settings: first e-mail, a ticket with a file, the support answers, the visitor answers, the list', async ({
     page,
     browser,
+    context,
   }) => {
     test.setTimeout(300_000);
+    // The FAQ's page, answered in this browser: the harness has no route to docs.dfx.swiss.
+    await context.route(FAQ_PAGE, (route) =>
+      route.fulfill({ status: 200, contentType: 'text/html', body: '<title>DFX FAQ</title><h1>FAQ</h1>' }),
+    );
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E support wallet');
@@ -139,8 +153,22 @@ test.describe('Passkey wallet support', () => {
     const { userDataId } = await walletAccount(page);
     const support = walletPage(page, 'Support');
     await expect(support.getByText(/No tickets yet/)).toBeVisible();
+    // Frequently asked questions opens the FAQ on docs.dfx.swiss in a new tab that cannot reach the wallet's tab; the
+    // wallet's tab stays on the list.
     const faq = support.getByRole('link', { name: /Frequently asked questions/ });
-    expect(await faq.getAttribute('href')).toMatch(/^https:\/\/docs\.dfx\.swiss\/(de|en|fr|it)\/faq\.html$/);
+    const faqAddress = (await faq.getAttribute('href')) ?? '';
+    expect(faqAddress).toMatch(FAQ_PAGE);
+    await expect(faq).toHaveAttribute('target', '_blank');
+    const faqOpened = context.waitForEvent('page');
+    await faq.click();
+    const faqTab = await faqOpened;
+    await faqTab.waitForLoadState();
+    expect(faqTab.url()).toBe(faqAddress);
+    await expect(faqTab.getByRole('heading', { name: 'FAQ' })).toBeVisible();
+    expect(await faqTab.evaluate(() => window.opener)).toBeNull();
+    await faqTab.close();
+    expect(new URL(page.url()).pathname).toBe('/wallet/support');
+    await expect(support.getByText(/No tickets yet/)).toBeVisible();
 
     // The account has no address: the page asks for it first, checks it and saves it.
     await support.getByRole('button', { name: /Create ticket/ }).click();
@@ -186,12 +214,33 @@ test.describe('Passkey wallet support', () => {
     const message = `E2E wallet support message ${Date.now()}`;
     await form.getByRole('radio', { name: /Bug report/ }).click();
     await form.getByRole('textbox', { name: 'Your message' }).fill(message);
-    await page.getByTestId('wallet-support-file').setInputFiles({
+    // Attach file opens the browser's file chooser, as for a visitor.
+    const formChooser = page.waitForEvent('filechooser');
+    await form.getByRole('button', { name: /Attach file/ }).click();
+    await (
+      await formChooser
+    ).setFiles({
       name: 'screenshot.png',
       mimeType: 'image/png',
       buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),
     });
     await expect(form.getByText('screenshot.png')).toBeVisible();
+    // The send of the ticket is lost once (the browser aborts the one POST of the new ticket as a lost connection): the
+    // form says so, keeps the text and the file, and the DFX API stores no ticket. Send then sends them again.
+    const createRequest = (url: URL) => url.pathname.endsWith('/v1/support/issue');
+    await page.route(createRequest, (route) =>
+      route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.continue(),
+    );
+    await form.getByRole('button', { name: 'Send' }).click();
+    await expect(form.getByRole('alert').filter({ hasText: SEND_FAILED })).toBeVisible({ timeout: 30_000 });
+    await expect(form.getByRole('textbox', { name: 'Your message' })).toHaveValue(message);
+    await expect(form.getByText('screenshot.png')).toBeVisible();
+    await expect(form.getByRole('radio', { name: /Bug report/ })).toBeChecked();
+    const unsent = await queryOne<{ n: string }>(`SELECT COUNT(*) AS n FROM support_issue WHERE "userDataId" = $1`, [
+      userDataId,
+    ]);
+    expect(Number(unsent?.n)).toBe(0);
+    await page.unroute(createRequest);
     await form.getByRole('button', { name: 'Send' }).click();
 
     // The chat takes the place of the form, named after the ticket's kind.
@@ -208,6 +257,11 @@ test.describe('Passkey wallet support', () => {
     );
     trackRow('support_issue', issue.id);
     expect(issue).toMatchObject({ type: 'BugReport', reason: 'Other', name: 'Bug report' });
+    // The second Send stored exactly one ticket.
+    const tickets = await queryOne<{ n: string }>(`SELECT COUNT(*) AS n FROM support_issue WHERE "userDataId" = $1`, [
+      userDataId,
+    ]);
+    expect(Number(tickets?.n)).toBe(1);
     expect(new URL(page.url()).pathname).not.toContain(issue.uid);
     const first = await waitForRow<{ fileUrl: string | null }>(
       `SELECT "fileUrl" AS "fileUrl" FROM support_message WHERE "issueId" = $1 AND message = $2`,
@@ -225,9 +279,11 @@ test.describe('Passkey wallet support', () => {
     await waitForRow(`SELECT id FROM support_message WHERE "issueId" = $1 AND message = $2`, [issue.id, reply], 20000);
     await staff.close();
 
-    // The open chat asks for news by itself and shows the answer (in the messages; a screen reader also hears it).
+    // The open chat asks for news by itself and shows the answer in the messages; a screen reader hears it through the
+    // page's polite live region (visible only to assistive technology).
     await expect(chat.getByTestId('wallet-support-messages').getByText(reply)).toBeVisible({ timeout: 30_000 });
     await expect(chat.getByText('Support', { exact: true })).toBeVisible();
+    await expect(chat.locator('[aria-live="polite"].sr-only')).toHaveText(`New message from support: ${reply}`);
 
     // The visitor answers in the chat.
     const answer = `E2E customer answer ${Date.now()}`;
@@ -304,9 +360,13 @@ test.describe('Passkey wallet support', () => {
       20000,
     );
 
-    // The visitor attaches a file to the next message in the chat.
+    // The visitor attaches a file to the next message in the chat, through Attach file and the browser's file chooser.
     const withFile = `E2E customer file ${Date.now()}`;
-    await page.getByTestId('wallet-support-chat-file').setInputFiles({
+    const chatChooser = page.waitForEvent('filechooser');
+    await chat.getByRole('button', { name: 'Attach file' }).click();
+    await (
+      await chatChooser
+    ).setFiles({
       name: 'receipt.png',
       mimeType: 'image/png',
       buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),
@@ -321,6 +381,38 @@ test.describe('Passkey wallet support', () => {
       20000,
     );
     expect(attached.fileUrl).toBeTruthy();
+
+    // A picture without text: the field stays empty, Send sends the file alone. The chat shows the attachment, and the
+    // DFX API stores the message with its file and without text.
+    const fileOnly = 'photo-only.png';
+    const fileOnlyBefore = await queryOne<{ n: string }>(
+      `SELECT COUNT(*) AS n FROM support_message
+       WHERE "issueId" = $1 AND author = 'Customer' AND COALESCE(message, '') = '' AND "fileUrl" IS NOT NULL`,
+      [issue.id],
+    );
+    expect(Number(fileOnlyBefore?.n)).toBe(0);
+    await page.getByTestId('wallet-support-chat-file').setInputFiles({
+      name: fileOnly,
+      mimeType: 'image/png',
+      buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),
+    });
+    await expect(chat.getByText(fileOnly)).toBeVisible();
+    await expect(chat.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+    await chat.getByRole('button', { name: 'Send' }).click();
+    // The attachment's name (the DFX API may answer its stored name, which ends with the uploaded one).
+    await expect(chat.getByTestId('wallet-support-messages').getByText(/photo-only\.png/)).toHaveCount(1, {
+      timeout: 30_000,
+    });
+    // The input line keeps nothing: the file went with the message.
+    await expect(chat.getByRole('button', { name: 'Remove attachment' })).toHaveCount(0);
+    const fileOnlyRow = await waitForRow<{ fileUrl: string | null; message: string | null }>(
+      `SELECT "fileUrl" AS "fileUrl", message FROM support_message
+       WHERE "issueId" = $1 AND author = 'Customer' AND COALESCE(message, '') = '' AND "fileUrl" IS NOT NULL`,
+      [issue.id],
+      20000,
+    );
+    expect(fileOnlyRow.fileUrl).toBeTruthy();
+    expect(fileOnlyRow.message ?? '').toBe('');
 
     // Back returns to the list (not to the form). Its read is lost once (the browser aborts the one GET of the list as
     // a lost connection): the list says so, and Try again reads it from the real API, where the ticket shows as open.
@@ -594,6 +686,22 @@ test.describe('Passkey wallet support', () => {
     );
     trackRow('account_merge', request.id);
 
+    // The new sign-in of I have confirmed is lost once (the browser aborts the one POST /v1/auth as a lost connection):
+    // the step says so and stays, and the next I have confirmed signs in with the real API.
+    const authRequest = (url: URL) => url.pathname.endsWith('/v1/auth');
+    let authAborted = 0;
+    await page.route(authRequest, (route) => {
+      if (route.request().method() !== 'POST' || authAborted > 0) return route.continue();
+      authAborted += 1;
+      return route.abort('internetdisconnected');
+    });
+    await merge.getByRole('button', { name: 'I have confirmed' }).click();
+    await expect(walletPage(page, 'Confirm e-mail').getByRole('alert')).toHaveText(MAIL_FAILED, { timeout: 60_000 });
+    expect(authAborted).toBe(1);
+    await expect(walletPage(page, 'Confirm e-mail').getByRole('button', { name: 'I have confirmed' })).toBeEnabled();
+    await expect(walletPage(page, 'Confirm e-mail').getByText(mail)).toBeVisible();
+    await page.unroute(authRequest);
+
     // Before the confirmation: I have confirmed says that the address is not confirmed yet, and the step stays. While
     // the check signs in again (POST /v1/auth of the wallet's login address), the page holds its way back and the button.
     const check2 = await holdRequest(page, 'POST', (url) => url.pathname.endsWith('/v1/auth'));
@@ -696,6 +804,60 @@ test.describe('Passkey wallet support', () => {
     );
     trackRow('support_issue', issue.id);
     expect(issue.userDataId).toBe(master.userDataId);
+  });
+
+  // The first address belongs to another DFX account that the DFX API refuses to merge with this one: a terminated
+  // account (KYC level -10; isMergePossibleWith refuses a blocked master), planted with createUser as the merge cases
+  // plant theirs. The DFX API sends no merge mail and answers ACCOUNT_EXISTS: the step says so, the address is not
+  // stored, Confirm again fails the same way, and Change leads to another address, which the DFX API stores.
+  test('the first e-mail address of an account that cannot be merged: its sentence, Change, another address', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const taken = testEmail('wallet-support-taken');
+    const other = await createUser({ tag: 'wallet-support-taken', mail: taken, language: 'EN', kycLevel: -10 });
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E support taken');
+    await openSupport(page);
+    const { userDataId } = await walletAccount(page);
+    await walletPage(page, 'Support')
+      .getByRole('button', { name: /Create ticket/ })
+      .click();
+    const mailStep = walletPage(page, 'E-mail address');
+    const field = mailStep.getByRole('textbox', { name: 'E-mail address' });
+    await field.fill(taken);
+    await mailStep.getByRole('button', { name: 'Next' }).click();
+    await mailStep.getByRole('button', { name: 'Confirm' }).click();
+    await expect(mailStep.getByRole('alert')).toHaveText(MAIL_TAKEN, { timeout: 30_000 });
+    await expect(mailStep.getByText(taken)).toBeVisible();
+    await expect(page.getByText(MAIL_FAILED)).toHaveCount(0);
+    await expect(page.getByText(/There is already a DFX account for this address/)).toHaveCount(0);
+    // Confirm again: the same answer, still no merge mail.
+    await mailStep.getByRole('button', { name: 'Confirm' }).click();
+    await expect(mailStep.getByRole('alert')).toHaveText(MAIL_TAKEN, { timeout: 30_000 });
+    const merges = await queryOne<{ n: string }>(
+      `SELECT COUNT(*) AS n FROM account_merge WHERE "masterId" = $1 AND "slaveId" = $2`,
+      [other.userDataId, userDataId],
+    );
+    expect(Number(merges?.n)).toBe(0);
+    const unsaved = await queryOne<{ mail: string | null }>(`SELECT mail FROM user_data WHERE id = $1`, [userDataId]);
+    expect(unsaved?.mail).toBeNull();
+
+    // Change leads back to the address; another one is stored and the form follows.
+    await mailStep.getByRole('button', { name: 'Change' }).click();
+    await expect(field).toHaveValue(taken);
+    await expect(mailStep.getByRole('alert')).toHaveCount(0);
+    const own = testEmail('wallet-support-own');
+    await field.fill(own);
+    await mailStep.getByRole('button', { name: 'Next' }).click();
+    await mailStep.getByRole('button', { name: 'Confirm' }).click();
+    const form = walletPage(page, 'Create ticket');
+    await expect(form.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 30_000 });
+    const saved = await waitForRow<{ mail: string }>(`SELECT mail FROM user_data WHERE id = $1 AND mail IS NOT NULL`, [
+      userDataId,
+    ]);
+    expect(saved.mail.toLowerCase()).toBe(own.toLowerCase());
   });
 
   // A mail sign-in has opened another account's DFX session in this browser: the support page asks before it replaces

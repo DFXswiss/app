@@ -34,8 +34,10 @@ export interface SendPageStep {
   // A step after the camera shows (amount, review, the sent result): the payment's network is fixed from then on, so
   // the network choice of the page (switch walletExpertMode) steps aside and the fitted stage keeps its height.
   formShown: boolean;
-  // A step whose payment runs (checked or confirmed) holds the page: its way back waits until the step's answer, so the
-  // payment's result is never left behind. Bitcoin's send holds it through the desk's `busy`; Waystone's steps set it.
+  // A step whose request runs holds the page: its way back waits until the step's answer, so the request's result is
+  // never left behind. Every step that sends a request sets it: Waystone's payment steps (checked or confirmed), and the
+  // support's e-mail steps (the save of the first address, the check after the merge mail) and its ticket form (the
+  // send of a new ticket). Bitcoin's send holds the page through the desk's `busy` instead.
   setBusy?: (busy: boolean) => void;
   // A page that names itself after its content (a support ticket by its type, a step of the support's e-mail) names
   // the bar and the document title with an already translated text, and may put a note beside it (the ticket's

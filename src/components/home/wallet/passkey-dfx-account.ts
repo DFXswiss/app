@@ -28,8 +28,10 @@ export const HISTORY_GRANT_INVALID = 'DFX did not issue the read-only access to 
 // or account signed in, or a logout): nothing is asked for then, and the next DFX login of this wallet tries again.
 export const HISTORY_GRANT_SESSION_CHANGED = 'The DFX session changed. The read-only access was not requested.';
 
-// connect() refused to replace the DFX session of another account without the customer's yes. The caller stops quietly:
-// the wallet asks before every such sign-in (passkey-desk.tsx, connectDfx), so this is no state the customer meets.
+// connect() refused to replace the DFX session of another account without the customer's yes. The wallet asks before
+// every such sign-in (passkey-desk.tsx: connectDfx, and renewDfx of the support pages), so it meets this only when
+// another tab signed in between the question and the sign-in: connectDfx then stops quietly, and the support's step
+// shows its failure, as after Cancel.
 export class DfxReplaceNotConfirmed extends Error {
   constructor() {
     super('The DFX session of another account was not replaced: the customer did not confirm it.');
@@ -50,13 +52,14 @@ export interface PasskeyDfxAccount {
   // (replacesSession) it signs in only with `replaceConfirmed`, the customer's yes to the wallet's question; without it
   // it rejects with DfxReplaceNotConfirmed: nothing is signed or sent and that session stays as it is. With `renew` it
   // signs in also over the wallet's own session: the support pages after the merge of the DFX account (the account the
-  // address belongs to may be another one now, and the session the wallet holds is the merged account's).
+  // address belongs to may be another one now, and the session the wallet holds is the merged account's). Such a
+  // sign-in replaces the session stored on this device as well, so it asks like every other one (SEC-275).
   connect: (keys: KeyRing, replaceConfirmed: boolean, renew?: boolean) => Promise<void>;
   // A DFX session of another account is live on this device (a mail sign-in, a crypto wallet, a launch, also one
   // another tab signed in: the stored token is read at the call): the wallet's DFX sign-in would replace it, so the
-  // wallet asks first. False without a session and over the wallet's own, unless an invitation is due and the stored
-  // session is another account's.
-  replacesSession: (keys: KeyRing) => boolean;
+  // wallet asks first. False without a session and over the wallet's own, unless a sign-in happens over it anyway (an
+  // invitation is due, or `renew`, the renewal connect makes with it) and the stored session is another account's.
+  replacesSession: (keys: KeyRing, renew?: boolean) => boolean;
   // The history grant at the DFX login: called right after connect, it binds the grant to the DFX session that login
   // opened (none without a session). The grant it returns asks the DFX API for the read-only history grant of that DFX
   // account with that session's token (no second login), and only while it is still the open DFX session; its
@@ -94,10 +97,10 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     return isLoggedIn && activeWallet === WalletType.PASSKEY && session?.address === dfxLoginAddress(keys);
   }
 
-  function replacesSession(keys: KeyRing): boolean {
+  function replacesSession(keys: KeyRing, renew = false): boolean {
     const own = isOwnSession(keys);
-    // over the wallet's own session no sign-in happens, unless an invitation is due
-    if (own && !invitationDue()) return false;
+    // over the wallet's own session no sign-in happens, unless an invitation is due or the sign-in is a renewal
+    if (own && !invitationDue() && !renew) return false;
     // this tab's SDK state, or the token stored on this device now, which another tab may have signed in meanwhile
     return (isLoggedIn && !own) || replacesStoredSession(WalletType.PASSKEY, dfxLoginAddress(keys));
   }
@@ -108,7 +111,7 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     if (!due && !renew && isOwnSession(keys)) return;
     // SEC-275: over the live session of another account (a mail sign-in, a launch) this sign-in replaces that session,
     // so it carries only what this page load's own link brought, never what an earlier visit or that account stored
-    const replaces = replacesSession(keys);
+    const replaces = replacesSession(keys, renew);
     // The customer did not say yes to replacing that session: nothing is signed, sent or consumed, it stays live, and
     // the caller stops (fails closed) instead of going on as after a sign-in.
     if (replaces && !replaceConfirmed) throw new DfxReplaceNotConfirmed();

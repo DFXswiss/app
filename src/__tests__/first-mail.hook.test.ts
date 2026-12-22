@@ -17,7 +17,15 @@ function refusal(fields: Record<string, unknown>): any {
   return { message: 'refused', ...fields };
 }
 
-const MERGE = refusal({ statusCode: 409, message: 'Account already exists, merge request sent' });
+// The DFX API's answers of PUT v2 user/mail (user-data.service.ts checkMail: code and message of its UserMailError).
+const MERGE = refusal({
+  statusCode: 409,
+  code: 'ACCOUNT_MERGE_REQUESTED',
+  message: 'Account already exists - account merge request sent',
+});
+const TAKEN = refusal({ statusCode: 409, code: 'ACCOUNT_EXISTS', message: 'Account already exists' });
+// An API without the code names the merge mail only in its message.
+const MERGE_WITHOUT_CODE = refusal({ statusCode: 409, message: 'Account already exists - account merge request sent' });
 const TFA = refusal({ statusCode: 403, code: 'TFA_REQUIRED' });
 const MERGED = refusal({ statusCode: 401, switchToCode: 'master-code' });
 
@@ -30,7 +38,23 @@ describe('firstMailRefusal', () => {
   it('reads the refusals the screens show in their own way', () => {
     expect(firstMailRefusal(MERGED)).toBe('merged');
     expect(firstMailRefusal(MERGE)).toBe('merge');
+    expect(firstMailRefusal(TAKEN)).toBe('taken');
     expect(firstMailRefusal(TFA)).toBe('exists');
+  });
+
+  // The code decides, never the text: a message that reads like the other conflict changes nothing.
+  it('reads the conflict of another account by its code first', () => {
+    expect(firstMailRefusal(refusal({ statusCode: 409, code: 'ACCOUNT_EXISTS', message: 'exists, merge' }))).toBe(
+      'taken',
+    );
+    expect(firstMailRefusal(refusal({ statusCode: 409, code: 'ACCOUNT_MERGE_REQUESTED', message: 'other' }))).toBe(
+      'merge',
+    );
+  });
+
+  it('reads the merge mail of an API without the code by its message', () => {
+    expect(firstMailRefusal(MERGE_WITHOUT_CODE)).toBe('merge');
+    expect(firstMailRefusal(refusal({ statusCode: 409, code: 'OTHER', message: 'exists, merge' }))).toBeUndefined();
   });
 
   it('leaves every other refusal to the message', () => {
@@ -55,6 +79,8 @@ describe('useFirstMail', () => {
 
   it.each([
     ['merge', MERGE],
+    ['merge', MERGE_WITHOUT_CODE],
+    ['taken', TAKEN],
     ['exists', TFA],
     ['merged', MERGED],
   ])('answers %s with the refusal it came from', async (outcome, error) => {
