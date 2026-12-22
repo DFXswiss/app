@@ -3,13 +3,11 @@ import { CustodyAccount } from 'src/dto/safe.dto';
 /**
  * Whether the caller owns this Safe rather than merely being granted access to someone else's.
  *
- * The account list marks foreign accounts with their owner and leaves the field off the
- * caller's own; the legacy Safe carries the caller as its owner. That distinction is a side
- * effect of how the API loads its relations rather than a documented guarantee — DFXswiss/backend
- * PR 4424 adds an explicit flag, and this should move to it once that lands.
+ * The API decides it and sends it as `isOwner` (the legacy Safe is always the caller's own). Only a
+ * literal true counts: an answer without the field preselects no account as the caller's own.
  */
 export function isOwnAccount(account: CustodyAccount): boolean {
-  return account.isLegacy || account.owner === undefined;
+  return account.isOwner === true;
 }
 
 /**

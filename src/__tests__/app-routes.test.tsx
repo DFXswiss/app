@@ -340,6 +340,47 @@ describe('App routes', () => {
     });
   });
 
+  describe('wallet referral route', () => {
+    const original = FeatureFlags.walletReferral;
+
+    afterEach(() => {
+      FeatureFlags.walletReferral = original;
+    });
+
+    function loadReferralRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/referral').loader as (
+        args: LoaderFunctionArgs,
+      ) => unknown;
+      const url = 'https://app.example/wallet/referral';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/referral',
+        context: undefined,
+      });
+    }
+
+    it('opens /wallet/referral while the switch is on', () => {
+      FeatureFlags.walletReferral = true;
+
+      expect(loadReferralRoute()).toBeNull();
+    });
+
+    it('answers /wallet/referral like an unknown path while the switch is off', () => {
+      FeatureFlags.walletReferral = false;
+      let thrown: unknown;
+      try {
+        loadReferralRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('hardware-key gate', () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { HardwareKeyGate } = require('../components/hardware-key/hardware-key-gate');
@@ -406,12 +447,14 @@ describe('App routes', () => {
       expect(gated).not.toContain('hardware-key/add');
     });
 
-    it('asks only Admin for the proof on the admin page, the one role its guard admits', () => {
+    // the admin area (canOpenAdminArea) is open to Admin and SuperAdmin, and the endpoints of the page need a proven
+    // session of either
+    it('asks Admin and SuperAdmin for the proof on the admin page, the roles the admin area admits', () => {
       const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
       const gate = element.props.children as JSX.Element;
 
       expect(gate.type).toBe(HardwareKeyGate);
-      expect(gate.props.proofFor).toEqual(['Admin']);
+      expect(gate.props.proofFor).toEqual(['Admin', 'SuperAdmin']);
     });
 
     // React Router renders sibling routes without a key: the gate of /admin/hardware-keys has the same type as the
