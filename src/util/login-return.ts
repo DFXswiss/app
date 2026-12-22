@@ -43,6 +43,14 @@ export function rememberLoginReturn(path: string | undefined, now = Date.now()):
   return target;
 }
 
+// A redirect path as a sign-in may still use it: a page of LOGIN_RETURN_PATHS only while this tab keeps it fresh (the
+// in-memory path of a page load outlives the 30 minutes of the stored target), every other path unchanged.
+export function freshRedirectPath(path: string | undefined, now = Date.now()): string | undefined {
+  const target = loginReturnPath(path);
+  if (target === undefined) return path;
+  return target === pendingLoginReturn(now) ? target : undefined;
+}
+
 // The target a sign-in of this tab returns to, while it is fresh; a stale or invalid entry is removed.
 export function pendingLoginReturn(now = Date.now()): string | undefined {
   const stored = storageGetJson<StoredLoginReturn | null>('sessionStorage', LOGIN_RETURN_KEY);

@@ -599,7 +599,23 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
         'its config names the feature off',
         () => mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: false } }),
       ],
-      ['its config lacks the feature', () => mockWalletConfig.mockResolvedValue({ families: {} })],
+      [
+        'its config lacks the feature',
+        () =>
+          mockWalletConfig.mockResolvedValue({
+            networks: {
+              Bitcoin: true,
+              BitcoinMutinynet: true,
+              BitcoinTestnet4: true,
+              BitcoinRegtest: true,
+              Spark: true,
+              Lightning: true,
+              Ethereum: true,
+              Waystone: true,
+            },
+            families: {},
+          }),
+      ],
       ['its config fails', () => mockWalletConfig.mockRejectedValue(new Error('network'))],
       ['the app has its password wallet off', () => (FeatureFlags.passwordWallet = false)],
     ] as const)('offers no e-mail sign-in while %s and sends nothing', async (_reason, arrange) => {

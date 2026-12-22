@@ -18,8 +18,8 @@
  *   its replacement pays more than that rate, far above Fast, and stays inside the replacement limit. With the switch
  *   `walletUltraFee` on, the review asks for an explicit confirmation of such a high fee, which the visitor gives.
  *
- * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), as passkey-cancel.spec.ts does. They are a file of their own so that
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
+ * (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-cancel.spec.ts does. They are a file of their own so that
  * they do not touch the cancel and fiat value specs of other open pull requests.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
@@ -55,8 +55,8 @@ import {
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the environment of the harness with `bitcoinCancel` and `customFeeRate` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the environment of the harness with `bitcoinCancel` and `customFeeRate` on. */
+const ENV = 'locdev';
 
 type Outbox = { txid: string; status: string; replaces_txid: string | null; fee: string };
 
@@ -84,7 +84,7 @@ function rateOf(line: string): number {
 }
 
 /**
- * A funded wallet of the given kind on the DEV build that sent 15 000 sats, unconfirmed, at Normal or at the highest
+ * A funded wallet of the given kind on the isolated loc build that sent 15 000 sats, unconfirmed, at Normal or at the highest
  * Custom rate wallet-api allows: its account and the payment's txid.
  */
 async function walletWithUnconfirmedPayment(
@@ -110,7 +110,7 @@ async function walletWithUnconfirmedPayment(
   const accountId = account!.wallet_account_id;
   await waitForAccountSynced(accountId, 90_000, ENV);
 
-  const amount = await openSendAmount(page, await receiverAddress());
+  const amount = await openSendAmount(page, await receiverAddress(), ENV);
   await amount.getByLabel('Amount (BTC)').fill('0.00015');
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
