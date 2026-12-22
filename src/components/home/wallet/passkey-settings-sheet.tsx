@@ -313,8 +313,9 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   const sub = 'block text-sm font-normal leading-[1.43] text-dfxBlue-400';
   const group = groupHeading;
   const card = 'overflow-hidden rounded-[16px] bg-dfxGray-300';
-  // Switch walletSettingsGroups: Security and Help open in place like Export and the danger zone, and a Support row
-  // shows. Without it they are open groups and there is no Support row.
+  // Switch walletSettingsGroups: Security and Help open in place like Export and the danger zone; without it they are
+  // open groups. The group Support follows walletSupport (onSupport: Contact support, in both positions) and, without
+  // it, this switch alone (the FAQ row).
   const grouped = FeatureFlags.walletSettingsGroups;
   const supportUrl = passkeySupportUrl(language?.symbol);
   const hasSecurityEntry =

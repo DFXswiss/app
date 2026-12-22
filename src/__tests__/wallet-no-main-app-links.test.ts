@@ -44,7 +44,7 @@ export const ALLOWED_EXITS: Record<string, string> = {
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
   // The welcome page links the same exit guide on docs.dfx.swiss in a new tab.
   'passkey-welcome.tsx href={passkeyExitGuideUrl(language?.symbol)}': 'external guide on docs.dfx.swiss',
-  // The Support row of the settings (switch walletSettingsGroups) opens the DFX FAQ on docs.dfx.swiss in a new tab:
+  // The FAQ row of the settings (switch walletSettingsGroups, without walletSupport) opens the DFX FAQ on docs.dfx.swiss in a new tab:
   // another site, not the main app (passkeySupportUrl in passkey-help-links.ts builds only
   // https://docs.dfx.swiss/<language>/faq.html).
   'passkey-settings-sheet.tsx href={supportUrl}': 'external FAQ on docs.dfx.swiss',

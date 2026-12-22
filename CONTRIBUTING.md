@@ -731,18 +731,18 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   without rate and fees. It has no route and no menu entry; `src/__tests__/buy-price-estimate.test.tsx` tests both
   positions.
 - `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security and Help of the passkey wallet
-  settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and a
-  visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a new tab
-  (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security and Help
-  are open groups with plain headings and there is no Support row. In both positions Display and Wallets stay open,
+  settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and,
+  while `walletSupport` is off, a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language
+  in a new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off,
+  Security and Help are open groups with plain headings and there is no FAQ row. In both positions Display and Wallets stay open,
   Export (the recovery phrase, Open your wallet outside DFX and the CoinTracking exports) and the danger zone start
   closed, there is no group Advanced, Security shows only while it has an entry, and Sign out is a tile of its own at
   the very bottom (owner order of 2026-12-15, #2090). It has no route and no backend request of
   its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
   positions, and the end-to-end and full-stack specs open a group before they use one of its entries
   (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`). With
-  `walletSupport` on, the Support row is "Contact support" to the wallet's own support pages in both positions, and the
-  FAQ moves onto those pages.
+  `walletSupport` on, the Support row is "Contact support" to the wallet's own support pages in both positions (so with
+  this switch off there is then a Support row as well), and the FAQ moves onto those pages.
 - `walletSupport` (support tickets in the passkey wallet, owner decision of 2026-12-17; the app has the only switch,
   since the feature has no part in an API): when it is on, the group Support of the wallet settings shows "Contact
   support" / "Write us a ticket" in both positions of `walletSettingsGroups`, which opens the wallet's support pages
@@ -2196,7 +2196,7 @@ leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: 
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
 exit guide on docs.dfx.swiss of "Open your wallet outside DFX", the DFX FAQ on docs.dfx.swiss of the settings'
-Support row, the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
+FAQ row and of the support list, an attachment of a support message as a `blob:` URL of the page, the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
 wallet of the Waystone experiment (switch `waystoneRegtest`, never in production) and the `https://waystone.info/`
 explorer of the experimental Waystone network, which wallet-api names in its shared mode on DEV for the same wallet;
 and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
