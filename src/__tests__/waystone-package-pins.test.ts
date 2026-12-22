@@ -74,7 +74,7 @@ describe('the pinned package bytes of the Waystone network', () => {
         expect(manifest.dependencies[name]).toBeUndefined();
       }
       const entries = lockEntries(name);
-      // One copy of each: the wallet, core and react of one release share their dependencies.
+      // One copy of each: the dependency ranges of wallet, core and react resolve to one copy of each package.
       expect(entries).toHaveLength(1);
       const tarball = `https://registry.npmjs.org/${name}/-/${name.split('/')[1]}-${version}.tgz`;
       for (const [, entry] of entries) {
