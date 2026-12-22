@@ -1,4 +1,6 @@
 const mockGetConfig = jest.fn();
+// The catalog of a language the mocked translate reads (namespace → key → text); none: the English keys.
+let mockCatalog: Record<string, Record<string, string>> | undefined;
 const mockReceiveAccount = jest.fn();
 const mockFees = jest.fn();
 const mockPrepareSpeedUp = jest.fn();
@@ -77,15 +79,17 @@ jest.mock('../components/home/wallet/passkey-guard', () => ({
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     locale: 'en-US',
-    translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
-      text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
+    translate: (namespace: string, text: string, values?: Record<string, string | number>) =>
+      (mockCatalog?.[namespace]?.[text] ?? text).replace(/{{(\w+)}}/g, (match, key: string) =>
+        values?.[key] === undefined ? match : String(values[key]),
+      ),
   }),
 }));
 
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import type { BitcoinSpeedUpTarget } from '@dfx.swiss/wallet';
 import { ApiException } from '@dfx.swiss/core';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import {
   PASSKEY_ERROR_FEE_RATE,
@@ -3234,22 +3238,70 @@ describe('the guards of the review', () => {
         const marks = within(review).getAllByTestId(STALE_ID);
         expect(marks).toHaveLength(labels.length);
         labels.forEach((label, index) => {
-          const value = within(review).getByText(label).nextSibling as HTMLElement;
-          // Below the value in the display currency, in the same line of the figure, in the same small grey type.
-          expect(value).toContainElement(marks[index]);
-          expect(marks[index].previousSibling).toHaveTextContent(/≈/);
-          expect(marks[index]).toHaveTextContent(PRICES_NOT_CURRENT);
-          expect([marks[index].tagName, marks[index].className]).toEqual([
-            'SPAN',
-            'block text-sm font-normal text-dfxGray-800',
+          const term = within(review).getByText(label);
+          const value = term.nextSibling as HTMLElement;
+          const mark = marks[index];
+          // A line of its own under the row's values (the value in BTC and in the display currency), across the whole
+          // row, in the small grey type of the value in the display currency.
+          expect(value).toHaveTextContent(/≈/);
+          expect(value.nextSibling).toBe(mark);
+          expect(mark.parentElement).toBe(term.parentElement);
+          expect(mark).toHaveTextContent(PRICES_NOT_CURRENT);
+          expect([mark.tagName, mark.className]).toEqual([
+            'DD',
+            'basis-full whitespace-normal text-right text-sm font-normal text-dfxGray-800',
           ]);
+          // The sentence wraps: neither the mark nor anything around it keeps it on one line.
+          expect(mark.closest('.whitespace-nowrap')).toBeNull();
+          // The row wraps the mark onto its own line, and the label takes the room beside the value.
+          expect(term.parentElement).toHaveClass('flex', 'flex-wrap', 'gap-x-3');
+          expect(term.parentElement).not.toHaveClass('gap-3');
+          expect(term).toHaveClass('flex-1');
         });
-        // The rows without a value of wallet-api carry no mark.
-        expect(
-          within(within(review).getByText(SPEED_UP_ADDITIONAL_FEE).nextSibling as HTMLElement).queryByTestId(STALE_ID),
-        ).toBeNull();
+        // The rows without a value of wallet-api carry no mark, and keep their markup.
+        const additional = within(review).getByText(SPEED_UP_ADDITIONAL_FEE);
+        expect(within(additional.parentElement as HTMLElement).queryByTestId(STALE_ID)).toBeNull();
+        expect(additional.parentElement).toHaveClass('gap-3');
+        expect(additional.parentElement).not.toHaveClass('flex-wrap');
+        expect(additional).not.toHaveClass('flex-1');
       },
     );
+
+    it('keeps every amount at its own width and lets the label wrap, while an address breaks anywhere', async () => {
+      showCurrency();
+      const review = await openWith('outgoing', { stale: true });
+      for (const label of [SPEED_UP_ADDITIONAL_FEE, SPEED_UP_TOTAL_FEE, SPEED_UP_AMOUNT, SPEED_UP_REMAINING]) {
+        const value = within(review).getByText(label).nextSibling as HTMLElement;
+        expect(value).toHaveClass('min-w-0', 'shrink-0', 'whitespace-nowrap');
+        expect(value).not.toHaveClass('break-all');
+      }
+      const address = within(review).getByText(SPEED_UP_RECIPIENT).nextSibling as HTMLElement;
+      expect(address).toHaveClass('min-w-0', 'break-all');
+      expect(address).not.toHaveClass('shrink-0');
+      expect(address).not.toHaveClass('whitespace-nowrap');
+    });
+
+    it.each([
+      ['de', de, 'Die Preise sind nicht aktuell.'],
+      ['fr', fr, 'Les prix ne sont pas à jour.'],
+      ['it', italian, 'I prezzi non sono aggiornati.'],
+    ] as const)('marks each value with the whole sentence of %s', async (_lang, catalog, sentence) => {
+      const text = (catalog as unknown as Record<string, Record<string, string>>)['screens/home'][PRICES_NOT_CURRENT];
+      expect(text).toBe(sentence);
+      mockCatalog = { 'screens/home': { [PRICES_NOT_CURRENT]: text } };
+      try {
+        showCurrency();
+        for (const direction of ['outgoing', 'incoming'] as const) {
+          const review = await openWith(direction, { stale: true });
+          const marks = within(review).getAllByTestId(STALE_ID);
+          expect(marks).toHaveLength(direction === 'outgoing' ? 2 : 1);
+          for (const mark of marks) expect(mark.textContent).toBe(sentence);
+          cleanup();
+        }
+      } finally {
+        mockCatalog = undefined;
+      }
+    });
 
     it.each([
       ['outgoing', { stale: false }],

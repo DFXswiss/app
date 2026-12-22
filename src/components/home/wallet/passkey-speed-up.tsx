@@ -916,25 +916,38 @@ function SpeedUpFigures({
       </p>
       {!outgoing && <IncomingHint t={t} />}
       <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-        {rows.map((row) => (
-          <div
-            key={row.label}
-            className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3 last:border-b-0"
-          >
-            <dt className="text-dfxGray-800">{t(row.label)}</dt>
-            <dd className={`min-w-0 text-right font-semibold ${row.address ? 'break-all' : 'whitespace-nowrap'}`}>
-              {row.value}
-              {row.extra && <span className="block text-sm font-normal text-dfxGray-800">{row.extra}</span>}
-              {/* A value whose price is not current (wallet-api's `stale`) carries the mark of the send review next to
-                  it (DFXswiss/app#2106). */}
-              {row.extra && fiat?.stale ? (
-                <span className="block text-sm font-normal text-dfxGray-800" data-testid="passkey-speed-up-fiat-stale">
+        {rows.map((row) => {
+          // A value whose price is not current (wallet-api's `stale`) carries the mark of the send review
+          // (DFXswiss/app#2106) on a line of its own under the row's values, across the whole row, so the sentence wraps
+          // in the row's width in every language.
+          const stale = row.extra !== undefined && fiat?.stale === true;
+          return (
+            <div
+              key={row.label}
+              className={`flex min-h-[52px] items-center justify-between border-b border-white px-4 py-3 last:border-b-0 ${
+                stale ? 'flex-wrap gap-x-3' : 'gap-3'
+              }`}
+            >
+              <dt className={`text-dfxGray-800${stale ? ' flex-1' : ''}`}>{t(row.label)}</dt>
+              {/* An amount never shrinks below its own width: the label wraps instead (`shrink-0`); an address breaks
+                  anywhere. */}
+              <dd
+                className={`min-w-0 text-right font-semibold ${row.address ? 'break-all' : 'shrink-0 whitespace-nowrap'}`}
+              >
+                {row.value}
+                {row.extra && <span className="block text-sm font-normal text-dfxGray-800">{row.extra}</span>}
+              </dd>
+              {stale ? (
+                <dd
+                  className="basis-full whitespace-normal text-right text-sm font-normal text-dfxGray-800"
+                  data-testid="passkey-speed-up-fiat-stale"
+                >
                   {t(PRICES_NOT_CURRENT)}
-                </span>
+                </dd>
               ) : null}
-            </dd>
-          </div>
-        ))}
+            </div>
+          );
+        })}
       </dl>
       {fiat?.testValue && <p className="pt-1 text-sm text-dfxGray-800">{t(TEST_VALUE_HINT)}</p>}
       <RateField
