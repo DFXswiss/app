@@ -15,26 +15,57 @@ interface Props {
 
 export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: Readonly<Props>): JSX.Element {
   const navigate = useNavigate();
-  const { updateSupportNote, deleteSupportNote } = useCompliance();
+  const { getSupportNote, updateSupportNote, deleteSupportNote } = useCompliance();
 
   const [editingId, setEditingId] = useState<number>();
   const [editSubject, setEditSubject] = useState('');
   const [editContent, setEditContent] = useState('');
   const [error, setError] = useState<string>();
 
+  // The notes list returns no text: a note's text is loaded from the single note when it is shown or edited
+  const [loadedTexts, setLoadedTexts] = useState<Record<number, string>>({});
+  const [loadingId, setLoadingId] = useState<number>();
+
   const [deleteId, setDeleteId] = useState<number>();
   const [isDeleting, setIsDeleting] = useState(false);
 
-  function startEdit(note: SupportNoteInfo): void {
+  function textOf(note: SupportNoteInfo): string | undefined {
+    return note.content ?? loadedTexts[note.id];
+  }
+
+  async function loadText(note: SupportNoteInfo): Promise<string | undefined> {
+    const known = textOf(note);
+    if (known != null) return known;
+
+    setLoadingId(note.id);
+    try {
+      const { content } = await getSupportNote(note.id);
+      const text = content ?? '';
+      setLoadedTexts((texts) => ({ ...texts, [note.id]: text }));
+      return text;
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to load note');
+      return undefined;
+    } finally {
+      setLoadingId(undefined);
+    }
+  }
+
+  async function startEdit(note: SupportNoteInfo): Promise<void> {
+    const text = await loadText(note);
+    if (text == null) return;
+
     setEditingId(note.id);
     setEditSubject(note.subject ?? '');
-    setEditContent(note.content);
+    setEditContent(text);
   }
 
   async function handleUpdate(id: number): Promise<void> {
     if (!editContent.trim()) return;
     try {
-      await updateSupportNote(id, editContent.trim(), { subject: editSubject.trim() || undefined });
+      const content = editContent.trim();
+      await updateSupportNote(id, content, { subject: editSubject.trim() || undefined });
+      setLoadedTexts((texts) => ({ ...texts, [id]: content }));
       setEditingId(undefined);
       onChange();
     } catch (e: unknown) {
@@ -70,6 +101,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
       {notes.map((note) => {
         const canModify = note.isOwn || note.isAdmin;
         const isEditing = editingId === note.id;
+        const text = textOf(note);
         return (
           <div key={note.id} className="bg-white rounded-lg shadow-sm p-3 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -104,6 +136,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
                     type="button"
                     className="p-1 text-dfxBlue-800 hover:bg-dfxGray-300 rounded transition-colors"
                     onClick={() => startEdit(note)}
+                    disabled={loadingId === note.id}
                     title="Edit"
                   >
                     <MdEdit size={16} />
@@ -155,7 +188,18 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
             ) : (
               <>
                 {note.subject && <p className="text-sm font-semibold text-dfxBlue-800 text-left">{note.subject}</p>}
-                <p className="text-sm text-dfxBlue-800 whitespace-pre-wrap text-left">{note.content}</p>
+                {text != null ? (
+                  <p className="text-sm text-dfxBlue-800 whitespace-pre-wrap text-left">{text}</p>
+                ) : (
+                  <button
+                    type="button"
+                    className="self-start text-xs text-dfxBlue-300 underline hover:text-dfxBlue-800 disabled:opacity-50"
+                    onClick={() => loadText(note)}
+                    disabled={loadingId === note.id}
+                  >
+                    {loadingId === note.id ? 'Lädt…' : 'Text anzeigen'}
+                  </button>
+                )}
               </>
             )}
           </div>
