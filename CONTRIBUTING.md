@@ -682,6 +682,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
   own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
+- `complianceBankDataReReview`: when it is on, the BankData Review tab of the compliance review also lists the
+  bank data rows Compliance rejected (`Failed` with `approved` and `manualApproved` false, not of type `Ident`; a row
+  the automatic verification failed is not listed) read only, each with the action "Erneut prüfen". After a
+  confirmation it sends `PUT /v1/bankData/:id` with `{ "status": "ManualReview" }` alone, so the row is pending again
+  and is approved or rejected as usual; `approved` and `manualApproved` stay as they are, and no payment is reset.
+  When it is off, the tab lists no rejected row and makes no such request. It has no route or menu entry of its own;
+  `src/__tests__/bank-data-panel.test.tsx` tests both positions and `src/__tests__/compliance-review-screen.test.tsx`
+  the request.
 - `walletEntryPoints` (the entry points of the passkey wallet in the main app): when it is on, the menu entry Wallet,
   the home Wallet tile, the passkey login tile of `/login` and the DFX Wallet tile of the wallet selection show to every
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
@@ -4112,7 +4120,7 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   `e2e-stack/public-log-services.txt` only (public code, no private data); a
   service that is not listed is not published. The logs of the private API
   processes
-  (`api`, `api-webauthn`, `api-switch-off`, `api-dev-login`)
+  (`api`, `api-webauthn`, `api-switch-off`, `api-approval`, `api-dev-login`)
   and of its database (`db`) and the build output of the API image are never
   published, neither in an artifact nor in a job log.
 

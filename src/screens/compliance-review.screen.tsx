@@ -269,7 +269,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // in one database transaction, so the screen sends no log of its own.
   async function decideBankData(
     bankDataId: number,
-    decision: { manualApproved: boolean; approved: boolean; status: string },
+    decision: { manualApproved?: boolean; approved?: boolean; status: string },
     fallbackError: string,
   ): Promise<void> {
     const attempt = accountSwitchRef.current;
@@ -293,6 +293,12 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
   async function handleBankDataReject(bankDataId: number): Promise<void> {
     await decideBankData(bankDataId, { manualApproved: false, approved: false, status: 'Failed' }, 'Error rejecting');
+  }
+
+  // Sends a rejected row back to the review list. approved and manualApproved stay as they are: with ManualReview the
+  // API's AML check stops before it reads them, and the next approve or reject overwrites them.
+  async function handleBankDataReReview(bankDataId: number): Promise<void> {
+    await decideBankData(bankDataId, { status: 'ManualReview' }, 'Error resetting to manual review');
   }
 
   async function handleSetKycStatusCheck(): Promise<void> {
@@ -592,6 +598,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
               userData={data.userData}
               onApprove={handleBankDataApprove}
               onReject={handleBankDataReject}
+              onReReview={handleBankDataReReview}
               isSaving={isSaving}
             />
           ) : effectiveTab === 'amlPending' ? (

@@ -42,5 +42,6 @@
   "walletLoginCreate": false,
   "walletExpertMode": false,
   "walletReferral": false,
+  "complianceBankDataReReview": false,
   "walletSupport": false
 }

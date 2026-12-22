@@ -19,6 +19,29 @@ describe('transaction return', () => {
     ['completed untyped', { type: undefined, isCompleted: true }, false, true, false],
     ['open return', { type: 'CryptoInputReturn' }, true, false, false],
     ['confirmed return', { type: 'CryptoInputReturn', isCompleted: true }, true, false, true],
+    [
+      'BuyFiat returned by payout order',
+      { type: 'BuyFiat', buyFiatId: 20, isCompleted: true, isReturned: true },
+      false,
+      false,
+      true,
+    ],
+    ['BuyFiat return not done', { type: 'BuyFiat', buyFiatId: 20, isReturned: false }, false, false, false],
+    [
+      'paid out repeated bank refund',
+      { type: 'BankTxRepeat', isCompleted: true, isReturned: true },
+      false,
+      false,
+      true,
+    ],
+    ['paid out bank return', { type: 'BankTxReturn', isCompleted: true, isReturned: true }, false, false, true],
+    [
+      'completed BuyFiat without the flag',
+      { type: 'BuyFiat', buyFiatId: 20, isCompleted: true, isReturned: undefined },
+      false,
+      true,
+      false,
+    ],
   ])('classifies a %s', (_label, overrides, isReturn, delivered, returned) => {
     const tx = { ...base, ...overrides };
 

@@ -1128,8 +1128,10 @@ Passkey-Wallet nicht bezahlt.
 Die Wallet zeigt Waystone in der gemeinsamen Anlagenliste von Testnet und die Transaktionen im gemeinsamen
 Verlauf mit Links zu waystone.info. **Receive** und **Send** verwenden dieselben Seiten wie die anderen Netze.
 Ist Waystone das einzige aktive Netz des angezeigten Modus, öffnet Receive Waystone direkt ohne Netzwahl. Send zeigt
-nie eine Netzwahl: auf Testnet öffnet es Waystone, wo wallet-api Waystone anbietet, sonst sagt es, dass Waystone nicht
-verfügbar ist.
+nie eine Netzwahl: auf Testnet öffnet es Waystone, wo wallet-api Waystone anbietet; bietet wallet-api auf Testnet nur
+andere Netze an, sagt es, dass Waystone nicht verfügbar ist. Bietet wallet-api im Modus gar kein Netz an, oder nennt
+ein Link (`?network=`) ein Netz, das wallet-api im Modus nicht anbietet, zeigt Send stattdessen den allgemeinen Hinweis
+(`NoChoice` in `PasskeyNetworkSend`): dass kein Netz verfügbar ist, oder dass das verlinkte Netz nicht verfügbar ist.
 Bietet wallet-api insgesamt nur Waystone an, öffnet sich Testnet auch bei ausgeschaltetem Expertenmodus und
 bei gespeicherter Mainnet-Einstellung. Die gespeicherte Einstellung bleibt erhalten.
 
