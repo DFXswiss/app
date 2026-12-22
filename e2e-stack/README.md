@@ -171,7 +171,8 @@ same database (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`) that clears that overri
 WebAuthn path register there. The approval cases of `specs/hardware-key.spec.ts` send their page's API requests there
 (`specs/fixtures/hardware-key-approval.ts`). An Active key the harness plants is approved by default (`approvedAt` set,
 no admin of the run gave it; `specs/fixtures/hardware-key-proof.ts`), so it counts in both positions of the switch; a
-case about the approval plants an Active key without approval, and Pending, Revoked and Rejected keys carry none.
+case that needs a planted Active key without approval plants it so (`approved` false); keys planted Pending, Revoked or
+Rejected carry none.
 
 ## api-dev-login
 

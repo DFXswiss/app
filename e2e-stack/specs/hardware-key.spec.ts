@@ -60,17 +60,18 @@
  * The API switch hardwareKeyAdminApproval (a key counts only after an admin of another account approved it) is off in
  * every API process above (env/api.env, LOC_HARDWARE_KEY_ADMIN_APPROVAL=off), so the cases above register keys and sign
  * in with them at once. An Active key the harness plants is approved by default (approvedAt set, no admin of the run
- * gave it; fixtures/hardware-key-proof.ts), so it counts in both positions of the switch; a case about the approval
- * plants an Active key without approval, and Pending, Revoked and Rejected keys carry none.
- * describe 'approval by an admin' covers the switch: an admin approves the waiting key of another account on the admin page and is refused for a key of the own account; the admin page names a key another
- * admin approved meanwhile (HardwareKeyStatusConflict), shows its general text for a refusal without its own text, asks
- * to sign out and in again with a YubiKey that counts when the admin's own key no longer counts at the decision
- * (HardwareKeyProofRequired), and
+ * gave it; fixtures/hardware-key-proof.ts), so it counts in both positions of the switch; a case that needs a planted
+ * Active key without approval plants it so (approved false); keys planted Pending, Revoked or Rejected carry none.
+ * describe 'approval by an admin' covers the switch: an admin approves the waiting key of another account on the admin
+ * page and is refused for a key of the own account; the admin page names a key another admin approved meanwhile
+ * (HardwareKeyStatusConflict), shows its general text for a refusal without its own text, asks to sign out and in again
+ * with a YubiKey that counts when the admin's own key no longer counts at the decision (HardwareKeyProofRequired), and
  * approves a waiting browser (WebAuthn) key after the confirmation of its registration; against api-approval, the one
  * process without the override LOC_HARDWARE_KEY_ADMIN_APPROVAL=off, so it runs the switch as backend
- * src/config/environments/loc.ts sets it (compose.yml, fixtures/hardware-key-approval.ts), a key without approval waits on the helper path and
- * signs in once another admin approved it, a YubiKey added in the browser is stored without a token, waits and signs in
- * with a touch after the approval (also with an outdated helper, whose wait looks again without the helper and shows
+ * src/config/environments/loc.ts sets it (compose.yml, fixtures/hardware-key-approval.ts), a key without approval
+ * waits on the helper path and signs in once another admin approved it, a YubiKey added in the browser is stored
+ * without a token, waits and signs in with a touch after the approval (also with an outdated helper, whose wait looks
+ * again without the helper and shows
  * the touch by itself after the approval, also when status reads of that wait get no answer: by itself the wait stays,
  * on "Check again" the connection problem looks again without the helper; "Check again" after the helper was quit whose
  * status read gets no answer shows the connection problem and, after the approval, the touch without the hint; an
