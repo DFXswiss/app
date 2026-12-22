@@ -164,15 +164,17 @@ export default function PasskeyWalletPage({
                 <path d="M15 6l-6 6 6 6" />
               </svg>
             </button>
+            {/* The title takes the wallet font on every page of this frame, whatever its content shows (the network
+                choice, a camera, a form or only a note), so it never falls back to the regular weight of the app font. */}
             {!titleInContent ? (
               <h1
                 id="passkey-wallet-page-title"
                 ref={heading}
                 tabIndex={-1}
                 aria-label={splitName && !ownName ? title : undefined}
-                className={`text-[20px] font-bold focus:outline-none${titleLeading ? ' leading-[1.3]' : ''}${
-                  ownName ? ' min-w-0 flex-1 leading-[1.3] max-[359px]:text-[18px]' : ''
-                }`}
+                className={`text-[20px] font-bold [font-family:var(--passkey-font)] focus:outline-none${
+                  titleLeading ? ' leading-[1.3]' : ''
+                }${ownName ? ' min-w-0 flex-1 leading-[1.3] max-[359px]:text-[18px]' : ''}`}
               >
                 {stepHeading === undefined ? visibleHeading : shownTitle}
               </h1>

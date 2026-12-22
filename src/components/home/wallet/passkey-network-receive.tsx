@@ -35,8 +35,9 @@ import type { MutinynetAccount } from './wallet-client';
 // The one Receive flow and the network choice of Send for every network of the wallet (switch walletExpertMode, owner
 // order of 2026-12-20): /wallet, Receive, the choice of the networks of the account's mode (Mainnet: Bitcoin Onchain,
 // Spark, Lightning; Testnet: Bitcoin Testnet (Mutinynet), Waystone; passkey-network-mode.ts), then the same deposit view
-// for each: the network's name, the QR code of exactly what Copy and Share hand over, that text, Copy, Share and the way
-// back at the top left of the page. The same steps, components and states (loading, unavailable, failed with Try again)
+// for each: the network's name, the QR code of exactly what Copy and Share hand over (for a Lightning address the https
+// payment link `https://<app host>/pl?lightning=LNURL1…` instead, while Copy and Share still hand over the plain
+// address), that text, Copy, Share and the way back at the top left of the page. The same steps, components and states (loading, unavailable, failed with Try again)
 // for every network, on the phone and on the desktop. A network the wallet cannot offer here shows the same
 // unavailable state, never another network in its place. Testnet has no Bank purchase. The networks are those wallet-api
 // offers (`networks` of GET /v1/wallet/config, networksOf): with one, Receive and Send show no choice and open its usual
@@ -145,7 +146,11 @@ function NetworkIdentity({ network, label, top = false }: { network: WalletNetwo
 const noteBox = 'w-full rounded-[16px] bg-dfxGray-300 p-3 text-left text-dfxBlue-800';
 // The same note on the Send page, inset from the page's edges: its width is what the margins leave (no w-full, which
 // would add the margins to the page's width and push the note past its right edge).
-const sendNoteBox = 'mx-4 rounded-[16px] bg-dfxGray-300 p-3 text-left text-dfxBlue-800';
+const insetNoteBox = 'rounded-[16px] bg-dfxGray-300 p-3 text-left text-dfxBlue-800';
+const sendNoteBox = `mx-4 ${insetNoteBox}`;
+// The note of the Receive page without a chosen network (no network, or a linked one not available): the same box as on
+// the Send page, inset from the page's edges like the Receive page's own deposit notes (the 20px of passkey-receive-fit).
+const receiveNoChoiceBox = `mx-5 shrink-0 ${insetNoteBox}`;
 
 // The deposit view of one network: the same card, tiles and notes for every network and state.
 export function PasskeyDepositView({
@@ -547,7 +552,7 @@ export function PasskeyNetworkReceive({
           networks={networks}
           label={label}
           hint={CHOOSE_RECEIVE}
-          className={`shrink-0 px-5 pt-2 ${noteBox}`}
+          className={receiveNoChoiceBox}
         />
       )}
     </div>

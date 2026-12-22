@@ -7816,6 +7816,48 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(mockGetAssets).toHaveBeenCalled();
   });
 
+  it('shows no balance on Mainnet where wallet-api offers no network, though the portfolio names a total', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: false,
+        BitcoinMutinynet: false,
+        BitcoinTestnet4: false,
+        BitcoinRegtest: false,
+        Spark: false,
+        Lightning: false,
+        Ethereum: false,
+        Waystone: false,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+      features: PORTFOLIO_ON,
+    });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(screen.getByTestId('passkey-no-network')).toBeInTheDocument());
+    await waitFor(() => expect(mockGetPortfolio).toHaveBeenCalledWith('chf'));
+    await act(async () => undefined);
+    // No total, no test-value line and no chart: the card says that no balance is available.
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(totalButton()).not.toHaveTextContent('CHF');
+    expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-portfolio-chart')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-asset-row')).not.toBeInTheDocument();
+  });
+
+  it('keeps the balance on Mainnet where wallet-api offers a network', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: { BitcoinRegtest: true },
+      families: { bitcoin: true, evm: false, spark: false },
+      features: PORTFOLIO_ON,
+    });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/));
+    expect(screen.queryByTestId('passkey-no-network')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-test-value')).toBeInTheDocument();
+    expect(chart()).toBeInTheDocument();
+  });
+
   it('shows the total, the chart and the registry assets at once, without the balance chart', async () => {
     open();
     await renderDesk();
