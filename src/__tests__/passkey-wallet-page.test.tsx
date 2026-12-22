@@ -31,6 +31,12 @@ function StepProbe({ onStepBack }: { onStepBack: () => void }): JSX.Element {
       <button type="button" onClick={() => step?.setBack(undefined)}>
         clear-back
       </button>
+      <button type="button" onClick={() => step?.setBusy?.(true)}>
+        hold
+      </button>
+      <button type="button" onClick={() => step?.setBusy?.(false)}>
+        release
+      </button>
     </div>
   );
 }
@@ -69,6 +75,23 @@ describe('PasskeyWalletPage', () => {
 
     view.unmount();
     expect(document.title).toBe('DFX Services');
+  });
+
+  it('disables Back while a step holds the page (a running payment of a network that sends on the page)', () => {
+    const onBack = jest.fn();
+    render(
+      <PasskeyWalletPage title="Send" onBack={onBack}>
+        <StepProbe onStepBack={jest.fn()} />
+      </PasskeyWalletPage>,
+    );
+    const back = screen.getByRole('button', { name: 't:Back' });
+    expect(back).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'hold' }));
+    expect(back).toBeDisabled();
+    fireEvent.click(back);
+    expect(onBack).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'release' }));
+    expect(back).toBeEnabled();
   });
 
   it('disables Back while a run is busy', () => {

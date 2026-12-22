@@ -31,6 +31,7 @@ import {
 } from 'src/dto/payment-link.dto';
 import { usePolling } from 'src/hooks/polling';
 import { useSessionStore } from 'src/hooks/session-store.hook';
+import { ApiErrorCode, hasApiErrorCode } from 'src/util/api-error';
 import { Lnurl } from 'src/util/lnurl';
 import { InvalidPaymentLink, isDfxPaymentUrl } from 'src/util/payment-link-origin';
 import { mapWalletErrorMessage } from 'src/util/pending-wallet-request';
@@ -362,7 +363,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       const payRequest = await fetchJson<PaymentLinkPayRequest>(urlObj);
       if (!hasDfxCallback(payRequest)) return rejectPaymentLink();
 
-      if (payRequest.statusCode === 400 && payRequest.message?.includes('not assigned')) {
+      if (hasApiErrorCode(payRequest, ApiErrorCode.PAYMENT_LINK_NOT_ASSIGNED)) {
         setPayRequest(payRequest);
         navigate('/pl/assign');
         return;

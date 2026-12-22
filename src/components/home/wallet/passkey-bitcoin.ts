@@ -8,19 +8,22 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // Display and request helpers for the passkey Bitcoin account. Balances, fees, input selection,
 // destination checks and the unsigned payment come from wallet-api; nothing here computes them.
 
-export type PasskeyBitcoinNetwork = 'mainnet' | 'testnet4' | 'regtest';
-export type PasskeyBitcoinBlockchain = 'Bitcoin' | 'BitcoinTestnet4' | 'BitcoinRegtest';
+// Mutinynet: the test network of the wallet's Testnet (switch walletExpertMode), its sibling key ring of the session's seed.
+export type PasskeyBitcoinNetwork = 'mainnet' | 'testnet4' | 'regtest' | 'mutinynet';
+export type PasskeyBitcoinBlockchain = 'Bitcoin' | 'BitcoinTestnet4' | 'BitcoinRegtest' | 'BitcoinMutinynet';
 
 const BLOCKCHAINS: Record<PasskeyBitcoinNetwork, PasskeyBitcoinBlockchain> = {
   mainnet: 'Bitcoin',
   testnet4: 'BitcoinTestnet4',
   regtest: 'BitcoinRegtest',
+  mutinynet: 'BitcoinMutinynet',
 };
 
 const LABELS: Record<PasskeyBitcoinNetwork, string> = {
   mainnet: 'Bitcoin',
   testnet4: 'Bitcoin Testnet4',
   regtest: 'Bitcoin Regtest',
+  mutinynet: 'Bitcoin Testnet (Mutinynet)',
 };
 
 // The `:blockchain` path segment of /v1/wallet/bitcoin/:blockchain for the ring's network.
@@ -201,11 +204,12 @@ export interface PasskeyBitcoinHistoryRow {
   sale?: PasskeySale;
 }
 
-// Public explorers know mainnet and testnet4. A regtest chain is local, so it gets no link.
+// Public explorers know mainnet, testnet4 and Mutinynet. A regtest chain is local, so it gets no link.
 const EXPLORER_TX: Record<PasskeyBitcoinNetwork, string | undefined> = {
   mainnet: 'https://mempool.space/tx/',
   testnet4: 'https://mempool.space/testnet4/tx/',
   regtest: undefined,
+  mutinynet: 'https://mutinynet.com/tx/',
 };
 
 export function bitcoinExplorerTxUrl(network: PasskeyBitcoinNetwork, txid: string): string | undefined {
@@ -252,6 +256,7 @@ const ADDRESS_HINT: Record<PasskeyBitcoinNetwork, string> = {
   mainnet: 'Starts with bc1, 1 or 3.',
   testnet4: 'Starts with tb1, m, n or 2.',
   regtest: 'Starts with bcrt1.',
+  mutinynet: 'Starts with tb1, m, n or 2.',
 };
 
 export function bitcoinAddressHint(network: PasskeyBitcoinNetwork): string {

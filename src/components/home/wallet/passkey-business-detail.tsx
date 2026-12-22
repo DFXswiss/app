@@ -19,6 +19,7 @@ import {
   formatTime,
   legsText,
   PAYMENT_METHODS,
+  SPARK_PAYMENT_METHODS,
   receiptErrorText,
   receiptLanguage,
   returnedText,
@@ -320,6 +321,19 @@ function EntryFacts({
   }
   if (entry.paymentMethod) facts.push({ label: t('Payment method'), value: t(PAYMENT_METHODS[entry.paymentMethod]) });
   if (entry.dfxReference) facts.push({ label: t('DFX reference'), value: entry.dfxReference });
+  // A payment of the Spark wallet: how it was paid and what wallet-api names of it, as the Lightning list shows them.
+  const spark = entry.spark;
+  if (spark) {
+    facts.push({ label: t('Payment'), value: t(SPARK_PAYMENT_METHODS[spark.method]) });
+    const named: [string, string | null][] = [
+      ['Description', spark.description],
+      ['Lightning invoice', spark.invoice],
+      ['Spark address', spark.address],
+    ];
+    for (const [label, value] of named) {
+      if (value) facts.push({ label: t(label), value });
+    }
+  }
 
   return (
     <>
