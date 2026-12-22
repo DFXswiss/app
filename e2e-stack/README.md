@@ -679,8 +679,9 @@ CONTRIBUTING.md, "The switch set of a run"; `specs/fixtures/switch-off.ts`: `exp
 `followWalletApiFeature` records the position of a wallet-api feature as its `GET /v1/wallet/config` answers it.
 `scripts/switch-report.mjs <report.json> <set>` reads Playwright's JSON report of a run and lists per switch the cases
 of each position, the app switches and the backend switches the cases read at runtime (`wallet-api:<feature>`, and
-`api:<switch>` for the DFX API's `invitation` and `pendingInvite`, and `bankTxStaffAssignment` as the capability
-`canAssignBankTxToBuy` of `GET /v2/user` shows it); it fails on a failed case, a skipped one outside
+`api:<switch>` for the DFX API's `invitation` and `pendingInvite`, `bankTxStaffAssignment` as the capability
+`canAssignBankTxToBuy` of `GET /v2/user` shows it, and `userDataLinkedOrganizationEdit` as `editableOrganizationFields`
+of `GET support/:id` shows it); it fails on a failed case, a skipped one outside
 `test.fixme`, a switch of either switch set (`test.json`, `prd.json`) that no case followed, and a switch only one of
 them holds. The workflow runs it over the merged report of all shards.
 

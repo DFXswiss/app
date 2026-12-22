@@ -48,7 +48,7 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { deterministicHardwareKey, serveFakeHelper, tokenClaims } from './fixtures/hardware-key';
-import { followSwitch } from './fixtures/feature-switches';
+import { followSwitch, SWITCH_ANNOTATION } from './fixtures/feature-switches';
 import { recordRequests } from './fixtures/switch-off';
 
 test.describe.configure({ mode: 'serial' });
@@ -787,17 +787,53 @@ test.describe('Compliance area (overview)', () => {
   }
 
   /**
-   * The switch complianceOrganizationEdit in the set of the run (fixtures/feature-switches.ts). While it is off the
-   * Organization Data section of the open dossier stays read only: no "Edit organization data", the form cannot open,
-   * and no request goes to the operator mutation, so the organization row is unchanged. Returns whether the case goes
-   * on with the function.
+   * The page's own answer of GET support/:id for the dossier, read to its end. The Organization Data section offers the
+   * edit from permissions.editableOrganizationFields of that answer and offers none before it, so an absence of the edit
+   * says something only once it is in. Call it before the page loads and await it before such a check.
+   */
+  function dossierAnswered(page: Page, userDataId: number): Promise<unknown> {
+    return page
+      .waitForResponse(
+        (response) =>
+          response.request().method() === 'GET' &&
+          new URL(response.url()).pathname.endsWith(`/support/${userDataId}`) &&
+          response.status() === 200,
+        { timeout: 30_000 },
+      )
+      .then((response) => response.finished());
+  }
+
+  /**
+   * Whether the API grants the session the organization edit of the dossier, read from
+   * permissions.editableOrganizationFields of its GET support/:id answer, as the app reads it
+   * (src/components/compliance/user-data-panel.tsx), and recorded on the running case as the DFX API's switch behind it
+   * (`api:userDataLinkedOrganizationEdit=on|off`, scripts/switch-report.mjs): while that switch is off the list is empty.
+   * The app switch complianceOrganizationEdit, which the app no longer reads (removed in #2208), is recorded as well
+   * (followSwitch), so the switch report still finds a case for it; the outcome follows the capability in either
+   * position of it. Without the grant the Organization Data section of the open dossier stays read only: no "Edit
+   * organization data", the form cannot open, and no request goes to the operator mutation, so the organization row is
+   * unchanged. Returns whether the case goes on with the edit.
    */
   async function organizationEditOn(
     page: Page,
+    jwt: string,
     customer: { userDataId: number; organizationId: number },
     mutations: string[],
+    answered: Promise<unknown>,
   ): Promise<boolean> {
-    if (followSwitch('complianceOrganizationEdit')) return true;
+    followSwitch('complianceOrganizationEdit');
+    const dossier = await apiGet<{ permissions?: { editableOrganizationFields?: unknown } }>(
+      `support/${customer.userDataId}`,
+      { jwt },
+    );
+    const fields = dossier.permissions?.editableOrganizationFields;
+    const granted = Array.isArray(fields) && fields.length > 0;
+    test.info().annotations.push({
+      type: SWITCH_ANNOTATION,
+      description: `api:userDataLinkedOrganizationEdit=${granted ? 'on' : 'off'}`,
+    });
+    await answered;
+    if (granted) return true;
     await expect(page.getByText('Organization Data', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('E2E Org AG', { exact: true })).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -823,8 +859,9 @@ test.describe('Compliance area (overview)', () => {
     );
 
     const mutations = recordRequests(page, [`/v1/userData/${customer.userDataId}/operatorMutation`]);
+    const answered = dossierAnswered(page, customer.userDataId);
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
-    if (!(await organizationEditOn(page, customer, mutations))) return;
+    if (!(await organizationEditOn(page, jwt, customer, mutations, answered))) return;
 
     await expect(page.getByText('Organization Data', { exact: true })).toBeVisible({ timeout: 20000 });
     await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
@@ -900,8 +937,9 @@ test.describe('Compliance area (overview)', () => {
     const customer = await createOrganizationCustomer('cmp-organization-edit-invalid');
 
     const mutations = recordRequests(page, [`/v1/userData/${customer.userDataId}/operatorMutation`]);
+    const answered = dossierAnswered(page, customer.userDataId);
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
-    if (!(await organizationEditOn(page, customer, mutations))) return;
+    if (!(await organizationEditOn(page, jwt, customer, mutations, answered))) return;
 
     await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
     const form = page.getByTestId('organization-edit-form');
@@ -921,8 +959,9 @@ test.describe('Compliance area (overview)', () => {
     const reason = `e2e compliance organization edit ${Date.now()}`;
 
     const mutations = recordRequests(page, [`/v1/userData/${customer.userDataId}/operatorMutation`]);
+    const answered = dossierAnswered(page, customer.userDataId);
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
-    if (!(await organizationEditOn(page, customer, mutations))) return;
+    if (!(await organizationEditOn(page, jwt, customer, mutations, answered))) return;
 
     await expect(page.getByText('E2E Org AG', { exact: true })).toBeVisible({ timeout: 20000 });
     await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
