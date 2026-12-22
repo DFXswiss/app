@@ -3137,7 +3137,22 @@ interface SparkFixture {
   payments?: 'list' | 'more' | 'hold' | 'fails';
 }
 
-const SPARK_FAMILIES = { families: { bitcoin: true, evm: false, spark: true }, sparkNetwork: 'regtest' };
+// wallet-api names the networks it offers, and the wallet offers no network it does not name (#2322): like the other
+// configs of this spec, the Spark one names them all, so its Bitcoin wallet opens with its history.
+const SPARK_FAMILIES = {
+  networks: {
+    Bitcoin: true,
+    BitcoinMutinynet: true,
+    BitcoinTestnet4: true,
+    BitcoinRegtest: true,
+    Spark: true,
+    Lightning: true,
+    Ethereum: true,
+    Waystone: true,
+  },
+  families: { bitcoin: true, evm: false, spark: true },
+  sparkNetwork: 'regtest',
+};
 const SPARK_SYNCED_AT = '2026-12-01T10:00:00.000Z';
 const SPARK_RUNNING: SparkFixture = { status: 'running', sats: 21000, syncedAt: SPARK_SYNCED_AT };
 
