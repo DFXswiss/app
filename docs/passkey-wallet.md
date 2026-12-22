@@ -1289,9 +1289,12 @@ angezeigte Guthaben und die Sprache der App. Die dunkel hinterlegte Schaltfläch
 
 **Export** und **Danger zone** sind bei jedem Öffnen der Einstellungen geschlossen: Tippe auf ihre Überschrift, um sie
 zu öffnen, und noch einmal, um sie zu schließen. Mit dem Schalter `walletSettingsGroups` (Werte je Umgebung in
-`src/config/features/`) sind auch **Security** und **Help** so geschlossen, und bei Fragen öffnet **Support for your
-questions** direkt unter **Display** und **Wallets** die FAQ von DFX auf docs.dfx.swiss in deiner Sprache, in einem
-neuen Tab; ohne den Schalter sind **Security** und **Help** offen und es gibt keine Support-Zeile. **Security** zeigt
+`src/config/features/`) sind auch **Security** und **Help** so geschlossen; ohne den Schalter sind sie offen. Mit dem
+Schalter `walletSupport` (Werte je Umgebung in `src/config/features/`) steht direkt unter **Display** und **Wallets**
+in beiden Stellungen von `walletSettingsGroups` die Gruppe **Support** mit **Contact support** (**Write us a ticket**):
+sie öffnet die Support-Tickets der Wallet unter `/wallet/support`. Ohne `walletSupport` öffnet dort, nur mit
+`walletSettingsGroups`, **Support for your questions** die FAQ von DFX auf docs.dfx.swiss in deiner Sprache, in einem
+neuen Tab; ohne beide Schalter gibt es keine Support-Zeile. **Security** zeigt
 sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet, **Imported wallets**, **DFX
 Ultra** oder **Hardware wallets**.
 
