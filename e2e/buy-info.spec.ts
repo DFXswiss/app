@@ -836,7 +836,7 @@ test.describe('Buy Info - UI Flow', () => {
         await route.fulfill({
           status: 400,
           contentType: 'application/json',
-          json: { statusCode: 400, message: 'KycRequired' },
+          json: { statusCode: 400, message: 'KycRequired', code: 'KycRequired' },
         });
         return;
       }

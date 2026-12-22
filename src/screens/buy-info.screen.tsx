@@ -41,7 +41,7 @@ import { useAddressGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { usePersonalIbanRows } from '../hooks/personal-iban-rows.hook';
 import { usePersonalIbanSelection } from '../hooks/personal-iban.hook';
-import { getKycErrorFromMessage } from '../util/api-error';
+import { getBuyQuoteErrorFromCode } from '../util/api-error';
 import { isProvisionalApproval } from '../util/provisional-approval';
 import {
   canRequestPersonalIban,
@@ -397,9 +397,9 @@ export default function BuyInfoScreen(): JSX.Element {
             });
           }
         } else {
-          const kycErrorFromMessage = getKycErrorFromMessage(error.message);
-          if (kycErrorFromMessage) {
-            setKycError(kycErrorFromMessage);
+          const quoteError = getBuyQuoteErrorFromCode(error);
+          if (quoteError) {
+            setKycError(quoteError);
             setKycMessageOverride(undefined);
           } else {
             setErrorMessage(error.message ?? 'Unknown error');

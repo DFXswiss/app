@@ -544,7 +544,7 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'EUR' }));
-    mockReceiveFor.mockRejectedValue({ message: 'KycRequired' });
+    mockReceiveFor.mockRejectedValue({ message: 'KycRequired', code: 'KycRequired' });
 
     render(<BuyInfoScreen />);
 
@@ -556,11 +556,24 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
     expect(screen.queryByText('Personal IBANs require KYC level 50.')).not.toBeInTheDocument();
   });
 
+  it('shows a KycRequired rejection without a code as an error message, not as the KYC path', async () => {
+    mockPersonalIban.mockReturnValue(undefined);
+    mockRequestedPersonalIban.mockReturnValue(undefined);
+    mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'EUR' }));
+    mockReceiveFor.mockRejectedValue({ message: 'KycRequired', statusCode: 400 });
+
+    render(<BuyInfoScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('KycRequired'));
+    await settle();
+    expect(screen.queryByTestId('quote-error-hint')).not.toBeInTheDocument();
+  });
+
   it('uses generic path for EUR bank transfer without personal-iban selector (PaymentMethodNotAllowed)', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'EUR' }));
-    mockReceiveFor.mockRejectedValue({ message: 'PaymentMethodNotAllowed' });
+    mockReceiveFor.mockRejectedValue({ message: 'PaymentMethodNotAllowed', code: 'PaymentMethodNotAllowed' });
 
     render(<BuyInfoScreen />);
 
@@ -572,7 +585,7 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
   it('routes personal-IBAN KycRequired through QuoteErrorHint with feature explanation (A3/B3)', async () => {
     mockPersonalIban.mockReturnValue('Frick');
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'EUR' }));
-    mockReceiveFor.mockRejectedValue({ message: 'KycRequired' });
+    mockReceiveFor.mockRejectedValue({ message: 'KycRequired', code: 'KycRequired' });
 
     render(<BuyInfoScreen />);
 
@@ -808,7 +821,7 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
     expect(mockReceiveFor.mock.calls[0][0].personalIbanProvider).toBe('Frick');
 
     await act(async () => {
-      receiveForDeferreds[0].reject({ message: 'KycRequired' });
+      receiveForDeferreds[0].reject({ message: 'KycRequired', code: 'KycRequired' });
     });
     await waitFor(() => expect(mockReceiveFor).toHaveBeenCalledTimes(2));
     expect(mockReceiveFor.mock.calls[1][0]).not.toHaveProperty('personalIbanProvider');
@@ -937,7 +950,7 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
     mockReceiveFor.mockImplementation((request: { personalIbanProvider?: string }) =>
       request.personalIbanProvider === 'Frick'
-        ? Promise.reject({ message: 'KycRequired' })
+        ? Promise.reject({ message: 'KycRequired', code: 'KycRequired' })
         : Promise.resolve(yapealChfOffer()),
     );
 
@@ -973,7 +986,7 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
     });
     await waitFor(() => expect(mockReceiveFor).toHaveBeenCalledTimes(1));
     await act(async () => {
-      receiveForDeferreds[0].reject({ message: 'KycRequired' });
+      receiveForDeferreds[0].reject({ message: 'KycRequired', code: 'KycRequired' });
     });
     await waitFor(() => expect(mockReceiveFor).toHaveBeenCalledTimes(2));
     await act(async () => {
@@ -1142,7 +1155,9 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
     mockReceiveFor.mockImplementation((request: { personalIbanProvider?: string }) => {
       if (request.personalIbanProvider === 'Frick') {
         frickRequestCount += 1;
-        return frickRequestCount === 1 ? Promise.reject({ message: 'KycRequired' }) : Promise.resolve(frickChfOffer());
+        return frickRequestCount === 1
+          ? Promise.reject({ message: 'KycRequired', code: 'KycRequired' })
+          : Promise.resolve(frickChfOffer());
       }
       return Promise.resolve(yapealChfOffer());
     });

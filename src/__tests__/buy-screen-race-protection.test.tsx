@@ -2018,7 +2018,7 @@ describe('BuyScreen cleared amount protection', () => {
   it('shows a personal-IBAN KYC hint when an explicit Frick selector is rejected', async () => {
     mockPersonalIban.mockReturnValue('Frick');
     mockUseAppParams.mockReturnValue(baseAppParams());
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired', code: 'KycRequired' });
     render(<BuyScreen />);
     await settle(() => expect(screen.getByTestId('quote-error')).toBeInTheDocument());
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
@@ -2046,7 +2046,7 @@ describe('BuyScreen cleared amount protection', () => {
     };
     mockUseAppParams.mockReturnValue(baseAppParams());
     mockReceiveFor
-      .mockRejectedValueOnce({ statusCode: 400, message: 'KycRequired' })
+      .mockRejectedValueOnce({ statusCode: 400, message: 'KycRequired', code: 'KycRequired' })
       .mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
     render(<BuyScreen />);
     await settle(() => expect(screen.getByTestId('input-amount')).toHaveValue('300'));
@@ -2073,7 +2073,7 @@ describe('BuyScreen cleared amount protection', () => {
   it('maps a non-KYC personal-IBAN HTTP error onto QuoteErrorHint', async () => {
     mockPersonalIban.mockReturnValue('Frick');
     mockUseAppParams.mockReturnValue(baseAppParams());
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'EmailRequired' });
+    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'EmailRequired', code: 'EmailRequired' });
     render(<BuyScreen />);
     await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('EmailRequired'));
   });

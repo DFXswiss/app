@@ -42,7 +42,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FieldPath, FieldPathValue, useForm, useWatch } from 'react-hook-form';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-buy';
 import { useWindowContext } from 'src/contexts/window.context';
-import { ApiErrorCode, getKycErrorFromMessage, hasApiErrorCode } from 'src/util/api-error';
+import { ApiErrorCode, getBuyQuoteErrorFromCode, hasApiErrorCode } from 'src/util/api-error';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { isProvisionalApproval } from 'src/util/provisional-approval';
 import { ErrorHint } from '../components/error-hint';
@@ -880,11 +880,11 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
             });
           }
         } else {
-          const kycErrorFromMessage = getKycErrorFromMessage(error.message);
-          if (kycErrorFromMessage) {
-            setKycError(kycErrorFromMessage);
+          const quoteError = getBuyQuoteErrorFromCode(error);
+          if (quoteError) {
+            setKycError(quoteError);
             setKycMessageOverride(undefined);
-            if (FeatureFlags.buyPriceEstimate && isEstimateQuoteError(kycErrorFromMessage)) loadEstimate();
+            if (FeatureFlags.buyPriceEstimate && isEstimateQuoteError(quoteError)) loadEstimate();
           } else {
             setErrorMessage(error.message ?? 'Unknown error');
           }

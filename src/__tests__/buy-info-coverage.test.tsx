@@ -118,7 +118,7 @@ jest.mock('src/hooks/personal-iban.hook', () => ({
   }),
 }));
 jest.mock('src/util/api-error', () => ({
-  getKycErrorFromMessage: (message: string | undefined) => (message === 'KycRequired' ? 'KycRequired' : undefined),
+  getBuyQuoteErrorFromCode: (error: { code?: string }) => (error.code === 'KycRequired' ? 'KycRequired' : undefined),
 }));
 jest.mock('src/util/personal-iban', () => ({
   deriveEffectivePersonalIbanProvider: ({
