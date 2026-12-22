@@ -84,7 +84,7 @@ export const WORKFLOWS = {
   'auto-release-pr.yaml': { ...cells(NONE, 'push', 'push'), digest: '1752b9f8c6e0f52b' },
   'codeql.yml': { ...OFF, digest: 'ff6b21ca1ecafe83' },
   'dev.yml': { ...cells(NONE, NONE, 'push'), digest: '98af066b5012525d' },
-  'full-stack-e2e.yml': { ...OFF, digest: '9b77f3811ef2c106' },
+  'full-stack-e2e.yml': { ...OFF, digest: '7a1ab72e24a2d5af' },
   'handbook-check.yaml': { ...OFF, digest: 'c4a313e3701a4505' },
   'handbook-deploy.yaml': { ...OFF, digest: 'c1d3944fec7a0c99' },
   'heavy-cancel-codeql.yml': { ...OFF, digest: 'c3a733b550af8b5e' },

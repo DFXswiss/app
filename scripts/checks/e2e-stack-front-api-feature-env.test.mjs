@@ -214,9 +214,25 @@ test('every wallet-api process of the harness runs loc; the STG and DEV ones wit
     assert.match(block, /\n {6}ENVIRONMENT: loc\n/, `${name} runs loc`);
     assert.match(block, new RegExp(`\\n {6}WALLET_LOC_PROFILE: ${profile}\\n`), `${name} takes the ${profile} profile`);
   }
+  // The pair of the loc app is the plain loc pair in the switch set `test` (the default): its profile comes only from
+  // E2E_WALLET_API_LOC_PROFILE, which scripts/up.sh leaves empty (no profile) for `test` and sets to `stg` only for
+  // `prd`, where every wallet-api the app reaches answers with Production's switches (CONTRIBUTING.md, "The switch set
+  // of a run").
   for (const name of ['wallet-api', 'wallet-sync']) {
-    assert.doesNotMatch(serviceBlock(compose, name), /WALLET_LOC_PROFILE/, `${name} is the plain loc pair`);
+    assert.deepEqual(
+      serviceBlock(compose, name).match(/WALLET_LOC_PROFILE.*/g),
+      ['WALLET_LOC_PROFILE: ${E2E_WALLET_API_LOC_PROFILE:-}'],
+      `${name} is the plain loc pair unless the switch set prd names a profile`,
+    );
   }
+  const up = read('e2e-stack/scripts/up.sh');
+  assert.deepEqual(
+    up.match(/^\s*E2E_WALLET_API_LOC_PROFILE=.*$/gm)?.map((line) => line.trim()),
+    ['E2E_WALLET_API_LOC_PROFILE=', 'E2E_WALLET_API_LOC_PROFILE=stg'],
+    'up.sh sets the profile of the loc pair once per switch set',
+  );
+  assert.match(up, /\n  test\)\n    E2E_WALLET_API_LOC_PROFILE=\n/, 'the switch set test runs the plain loc pair');
+  assert.match(up, /\n  prd\)\n    E2E_WALLET_API_LOC_PROFILE=stg\n/, "only the switch set prd gives it STG's profile");
 });
 
 test('the wallet-api image of the harness is built with the test-only target e2e, locally and in CI', () => {
