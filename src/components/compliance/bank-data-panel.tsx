@@ -310,7 +310,8 @@ function RejectedBankDataEntry({
     <div data-testid="rejected-bank-data" className="bg-white rounded-lg shadow-sm">
       <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-dfxGray-300">
         <div className="flex items-center gap-3">
-          {statusBadge(entry.status ?? '-')}
+          {/* isReReviewableBankData lists only Failed rows */}
+          {statusBadge(String(entry.status))}
           <span className="text-sm text-dfxBlue-800 font-mono">{entry.iban}</span>
         </div>
         <button
