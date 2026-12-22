@@ -239,22 +239,26 @@ describe('PaymentLinkProvider with the Lightning address of a passkey wallet', (
     expect(mockStoreSet).toHaveBeenCalledWith(DFX_URL);
   });
 
-  it('handles the address link on /pl/assign as before: refused, and the stored link removed', async () => {
-    window.history.pushState({}, '', '/pl/assign');
-    try {
-      mockStoreGet.mockReturnValue(DFX_URL);
-      mockSearchParams = new URLSearchParams({ lightning: Lnurl.encode(ADDRESS_URL) });
+  // the router matches routes without case, so every spelling of /pl/assign opens the assign screen
+  it.each([['/pl/assign'], ['/pl/ASSIGN'], ['/PL/Assign'], ['/pl/assign/']])(
+    'handles the address link on %s as before: refused, and the stored link removed',
+    async (path) => {
+      window.history.pushState({}, '', path);
+      try {
+        mockStoreGet.mockReturnValue(DFX_URL);
+        mockSearchParams = new URLSearchParams({ lightning: Lnurl.encode(ADDRESS_URL) });
 
-      const context = renderProvider();
+        const context = renderProvider();
 
-      await waitFor(() => expect(context.current().error).toBe('Invalid payment link'));
-      expect(context.current().lightningAddress).toBeUndefined();
-      expect(mockStoreRemove).toHaveBeenCalled();
-      expect(mockFetchJson).not.toHaveBeenCalled();
-    } finally {
-      window.history.pushState({}, '', '/');
-    }
-  });
+        await waitFor(() => expect(context.current().error).toBe('Invalid payment link'));
+        expect(context.current().lightningAddress).toBeUndefined();
+        expect(mockStoreRemove).toHaveBeenCalled();
+        expect(mockFetchJson).not.toHaveBeenCalled();
+      } finally {
+        window.history.pushState({}, '', '/');
+      }
+    },
+  );
 
   it('opens /pl/assign for a DFX payment link that is not assigned, as before', async () => {
     mockFetchJson.mockResolvedValue({ statusCode: 404, code: 'PAYMENT_LINK_NOT_ASSIGNED', id: 'u1' });
