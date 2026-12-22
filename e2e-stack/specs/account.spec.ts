@@ -3,7 +3,7 @@
  *   /account, /account/mail, /settings, /safe, /recommendation
  *
  * Browser drives the real frontend; Postgres proves language and mail writes, and that a
- * mail-only (KycOnly) account gets no bank account row when it tries to add an IBAN.
+ * mail-only (KycOnly) account, or an account adding a multi-account IBAN, gets no bank account row.
  *
  * Not covered (by design / environment limits):
  * - Custody account portfolio data on /safe: no factory or seed for custody accounts
@@ -15,6 +15,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { FrameLocator, Page } from '@playwright/test';
 import {
+  addSpecialExternalAccount,
   apiGet,
   completeMailLogin,
   decryptPii,
@@ -30,7 +31,7 @@ import {
   testEmail,
   waitForRow,
 } from './fixtures';
-import { cleanupCreatedData, createBankAccount, createUser, e2eMail } from './fixtures/factories';
+import { cleanupCreatedData, createBankAccount, createUser, e2eMail, syntheticSwissIban } from './fixtures/factories';
 
 function codeFromNotificationData(data: string): string {
   let parsed: { texts?: Array<{ params?: { code?: string } }> };
@@ -463,6 +464,32 @@ test.describe('Account area e2e', () => {
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), { message: 'hint link should open /connect', timeout: 15000 })
       .toBe('/connect');
+  });
+
+  test('/settings add bank account with a multi-account IBAN shows the support hint and stores no bank data', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    // Starting state: a fresh IBAN listed as MultiAccountIban, written through the admin endpoint, which also clears
+    // the API's cache of the list. The API answers such an IBAN with code MULTI_ACCOUNT_IBAN (DFXswiss/backend#7039).
+    const iban = syntheticSwissIban();
+    await addSpecialExternalAccount('MultiAccountIban', iban);
+
+    const user = await createUser({ tag: 'acct-multi-iban', language: 'EN' });
+    await openScreen(page, '/settings', user.jwt);
+    await page.getByRole('heading', { name: 'Your Bank Accounts' }).getByRole('button').click();
+    await page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X').fill(iban);
+    await page.getByRole('button', { name: 'Add bank account' }).click();
+
+    await expect(
+      page.getByText('This is a multi-account IBAN and cannot be added as a personal account.', { exact: false }),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Something went wrong')).toHaveCount(0);
+    const bankData = await queryOne<{ count: string }>(`SELECT COUNT(*) AS count FROM bank_data WHERE iban = $1`, [
+      iban,
+    ]);
+    expect(Number(required(bankData, 'bank_data count').count)).toBe(0);
   });
 
   // ---------------------------------------------------------------------------

@@ -353,6 +353,24 @@ export function requestAccounts(provider?: InjectedProvider): Promise<string[]> 
   return rpc(provider, 'eth_requestAccounts', [], toChecksumAddress);
 }
 
+// EIP-1474 'method not found' and EIP-1193 'unsupported method': a wallet without wallet_requestPermissions.
+const METHOD_NOT_FOUND_CODES = [-32601, 4200];
+
+/**
+ * Asks the wallet to confirm the account for this site again (EIP-2255 `wallet_requestPermissions`), which opens its
+ * connection window even while the site is connected, and returns the accounts it then shares. MetaMask 13 applies the
+ * confirmed account to every network the site may use, also to one it has just added without accounts. A wallet without
+ * the method is asked for its accounts the usual way.
+ */
+export async function reconfirmAccounts(provider?: InjectedProvider): Promise<string[]> {
+  try {
+    await send(provider, 'wallet_requestPermissions', [{ eth_accounts: {} }]);
+  } catch (e) {
+    if (!METHOD_NOT_FOUND_CODES.includes((e as { code?: unknown } | undefined)?.code as number)) throw web3Error(e);
+  }
+  return requestAccounts(provider);
+}
+
 export function getChainId(provider?: InjectedProvider): Promise<number> {
   return rpc(provider, 'eth_chainId', [], hexToNumber);
 }

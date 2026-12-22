@@ -1,5 +1,6 @@
 import { expect, type CDPSession, type Locator, type Page } from '@playwright/test';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from '../passkey-virtual-authenticator';
+import { walletApiConfig, type WalletApiConfigEnv } from './wallet-api';
 
 /**
  * The passkey wallet against the real wallet-api (compose.yml). These helpers drive the screens the way a
@@ -137,11 +138,15 @@ export async function openWallet(page: Page, path = '/wallet'): Promise<void> {
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 }
 
-/** The unlocked wallet desk: Settings, Receive and Send. */
+/**
+ * The unlocked wallet desk: Settings, and Receive and Send in the desk's own Actions (a section of the desk, such as
+ * Waystone's on DEV, may have buttons of the same names).
+ */
 export async function expectDesk(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+  const actions = page.getByRole('navigation', { name: 'Actions' });
+  await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
+  await expect(actions.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
 }
 
 /**
@@ -282,14 +287,32 @@ export async function recoveryWords(page: Page): Promise<string> {
   return mnemonic;
 }
 
-/** Opens Receive from the desk and returns the receive address it shows. */
-export async function openReceiveAddress(page: Page): Promise<string> {
+/**
+ * The address paragraph of the Receive page `receive`, showing the Bitcoin address. With more than one family on in
+ * wallet-api (Bitcoin and Spark on the DEV pair), Receive asks which one first (`PasskeyReceivePanel`, no family
+ * preselected): the Bitcoin chooser is pressed as a visitor does. With a single family the address shows at once. The
+ * address is shown in groups; the paragraph carries the whole address as its accessible name.
+ */
+export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> {
+  const address = receive.getByTestId('passkey-receive-address');
+  const bitcoinChoice = receive.locator('button[aria-pressed]', { hasText: /^Bitcoin/ });
+  await expect(address.or(bitcoinChoice).first()).toBeVisible({ timeout: 30_000 });
+  if ((await bitcoinChoice.count()) > 0 && (await bitcoinChoice.getAttribute('aria-pressed')) !== 'true') {
+    await bitcoinChoice.click();
+    await expect(bitcoinChoice).toHaveAttribute('aria-pressed', 'true');
+  }
+  return address;
+}
+
+/** Opens Receive from the desk and returns the Bitcoin receive address it shows (bitcoinReceiveAddress). */
+export async function openReceiveAddress(page: Page, network: 'regtest' | 'mainnet' = 'regtest'): Promise<string> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
   const receive = walletPage(page, 'Receive');
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
-  // The address is shown in groups; the paragraph carries the whole address as its accessible name.
-  const address = receive.getByTestId('passkey-receive-address');
-  await expect(address).toHaveAttribute('aria-label', /^bcrt1q[02-9ac-hj-np-z]{38,58}$/, { timeout: 30_000 });
+  const address = await bitcoinReceiveAddress(receive);
+  // The loc builds run BitcoinRegtest (bcrt1q); the STG and DEV builds Bitcoin mainnet (bc1q), as deployed.
+  const pattern = network === 'mainnet' ? /^bc1q[02-9ac-hj-np-z]{38,58}$/ : /^bcrt1q[02-9ac-hj-np-z]{38,58}$/;
+  await expect(address).toHaveAttribute('aria-label', pattern, { timeout: 30_000 });
   return (await address.getAttribute('aria-label')) ?? '';
 }
 
@@ -299,13 +322,58 @@ export async function backToDesk(page: Page, title: string): Promise<void> {
   await expectDesk(page);
 }
 
-/** Opens Send, enters the destination by hand and returns the amount step. */
-export async function openSendAmount(page: Page, destination: string): Promise<Locator> {
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  const send = walletPage(page, 'Send');
-  await send.getByRole('button', { name: 'Enter', exact: true }).click();
+/**
+ * The two labels of Send's manual recipient field (SEND_RECIPIENT_TEXTS and SEND_RECIPIENT_TEXTS_ANY of
+ * src/components/home/wallet/passkey-transfer.tsx): a Bitcoin address only, or an address or an invoice while the wallet
+ * also pays over Lightning.
+ */
+export const SEND_RECIPIENT_LABEL = Object.freeze({
+  bitcoin: 'Bitcoin address',
+  any: 'Address or invoice',
+} as const);
+
+const ownTrue = (table: unknown, key: string): boolean =>
+  typeof table === 'object' &&
+  table !== null &&
+  !Array.isArray(table) &&
+  Object.prototype.hasOwnProperty.call(table, key) &&
+  (table as Record<string, unknown>)[key] === true;
+
+/**
+ * The label of Send's manual recipient field for a wallet-api answering `config` (GET /v1/wallet/config). Send pays over
+ * Lightning, and labels the field «Address or invoice», exactly while wallet-api offers the Spark family with the network
+ * Spark or Lightning (sparkOn of src/components/home/wallet/passkey-spark.tsx, which passkey-desk.tsx passes to Send);
+ * otherwise the field takes a Bitcoin address. A value counts only as an own entry that is exactly `true`, as
+ * isWalletNetworkEnabled of @dfx.swiss/core reads `networks`.
+ */
+export function sendRecipientLabel(config: unknown): string {
+  const { families, networks } = (config ?? {}) as { families?: unknown; networks?: unknown };
+  const lightning = ownTrue(families, 'spark') && (ownTrue(networks, 'Spark') || ownTrue(networks, 'Lightning'));
+  return lightning ? SEND_RECIPIENT_LABEL.any : SEND_RECIPIENT_LABEL.bitcoin;
+}
+
+/**
+ * On the open Send page: Enter opens the sheet «Enter address», whose one text field carries the label of the wallet-api
+ * of `env` (sendRecipientLabel). Returns the sheet and that field.
+ */
+export async function openManualRecipient(
+  page: Page,
+  env: WalletApiConfigEnv,
+): Promise<{ dialog: Locator; field: Locator }> {
+  const label = sendRecipientLabel(await walletApiConfig(env));
+  await walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Enter address' });
-  await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(destination);
+  const field = dialog.getByRole('textbox', { name: label, exact: true });
+  await expect(field).toBeVisible();
+  await expect(dialog.getByRole('textbox')).toHaveCount(1);
+  return { dialog, field };
+}
+
+/** Opens Send, enters the destination by hand (openManualRecipient) and returns the amount step. */
+export async function openSendAmount(page: Page, destination: string, env: WalletApiConfigEnv): Promise<Locator> {
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const { dialog, field } = await openManualRecipient(page, env);
+  await field.fill(destination);
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
   const amount = page.getByTestId('passkey-send-amount');
   await expect(amount).toBeVisible();

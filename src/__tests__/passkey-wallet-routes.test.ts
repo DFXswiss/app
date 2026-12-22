@@ -1,8 +1,10 @@
 import {
+  isWalletNewPath,
   isWalletPath,
   isWalletTxPath,
   openedFromParent,
   walletPage,
+  WALLET_NEW,
   WALLET_PARENT,
   WALLET_PATHS,
   WALLET_ROUTES,
@@ -21,6 +23,7 @@ describe('passkey wallet routes', () => {
       'send-address': '/wallet/send/address',
       sell: '/wallet/sell',
       ultra: '/wallet/ultra',
+      referral: '/wallet/referral',
     });
     expect(new Set(Object.values(WALLET_PATHS)).size).toBe(Object.keys(WALLET_PATHS).length);
   });
@@ -34,8 +37,11 @@ describe('passkey wallet routes', () => {
       'send-address': 'send',
       sell: 'send',
       ultra: 'home',
+      // The referral page opens from the settings; Back returns to the wallet, as from DFX Ultra.
+      referral: 'home',
     });
     expect(WALLET_TITLES.ultra).toBe('DFX Ultra');
+    expect(WALLET_TITLES.referral).toBe('Recommendations');
     expect(
       new Set([
         WALLET_TITLES.receive,
@@ -58,9 +64,23 @@ describe('passkey wallet routes', () => {
     expect(walletPage('/')).toBe('home');
   });
 
-  it('lists every wallet page and the transaction page as the wallet routes', () => {
+  it('lists every wallet page, the new-wallet entry and the transaction page as the wallet routes', () => {
     expect(WALLET_TX_ROUTE).toBe('/wallet/tx/:txid');
-    expect(WALLET_ROUTES).toEqual([...Object.values(WALLET_PATHS), '/wallet/tx/:txid']);
+    expect(WALLET_NEW).toBe('/wallet/new');
+    expect(WALLET_ROUTES).toEqual([...Object.values(WALLET_PATHS), '/wallet/new', '/wallet/tx/:txid']);
+  });
+
+  // /wallet/new (switch walletNewEntry) is a wallet route, but no page of the desk: the desk reads it as its home.
+  it('accepts the new-wallet entry like the router, as no desk page', () => {
+    for (const path of ['/wallet/new', '/wallet/new/', '/Wallet/New', '/WALLET/NEW/']) {
+      expect(isWalletNewPath(path)).toBe(true);
+      expect(isWalletPath(path)).toBe(true);
+    }
+    expect(walletPage('/wallet/new')).toBe('home');
+    for (const path of ['/wallet', '/wallet/news', '/wallet/new/more', '/wallet/new//', '/new', '/login/new']) {
+      expect(isWalletNewPath(path)).toBe(false);
+    }
+    expect(isWalletPath('/wallet/new/more')).toBe(false);
   });
 
   it('accepts every wallet page route, with or without a trailing slash', () => {

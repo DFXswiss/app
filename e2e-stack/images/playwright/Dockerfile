@@ -23,6 +23,8 @@ RUN npm ci
 
 COPY e2e-stack/tsconfig.json e2e-stack/playwright.config.ts ./
 COPY e2e-stack/specs ./specs
+# The link's script, which specs/wallet-link.unit.spec.ts starts (../images/wallet-link from specs, as in the checkout).
+COPY e2e-stack/images/wallet-link/wallet-link.mjs ./images/wallet-link/wallet-link.mjs
 # Frontend source for the route-coverage gate (App.tsx) and human debugging (guard.hook.ts).
 COPY src/App.tsx src/hooks/guard.hook.ts ./app-source/
 # The feature files, so a case follows the test switch set (test.json) every app build of the harness uses

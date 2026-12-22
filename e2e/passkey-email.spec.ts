@@ -9,7 +9,7 @@ import {
   openSendAmount,
   openSettings,
 } from './helpers/passkey-spec';
-import { openSettingsGroup } from './helpers/passkey-wallet';
+import { answerSparkChallenge, openSettingsGroup } from './helpers/passkey-wallet';
 
 // The wallet of an e-mail address and a password, without a passkey (wallet-api feature emailPasswordLogin, which the
 // app reads from `features` of GET /v1/wallet/config; DFXswiss/app#2065 on DFXswiss/wallet-api#183 and
@@ -93,13 +93,17 @@ async function setFixedTimeKeepingReloads(page: Page, time: Date): Promise<void>
 }
 
 // The passkey login of /wallet (the desk's routes), then the routes of the e-mail account.
-async function openEmail(page: Page, offered = true): Promise<EmailState> {
+// `lightning`: wallet-api names the spark family and its destination check as well (the Lightning cases below).
+async function openEmail(page: Page, offered = true, lightning = false): Promise<EmailState> {
   await setFixedTimeKeepingReloads(page, new Date('2026-12-15T09:00:00Z'));
   await page.addInitScript(() => {
     (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
   });
   // wallet-api offers the e-mail account: its config names the feature as on.
-  await openDesk(page, 'locked', false, { features: { emailPasswordLogin: offered } });
+  await openDesk(page, 'locked', false, {
+    features: { emailPasswordLogin: offered, ...(lightning ? { destinationCheck: true } : {}) },
+    ...(lightning ? { families: SPARK_FAMILIES } : {}),
+  });
   const state: EmailState = { seed: null, holdRegister: false, passwordChanges: 0 };
   await page.route('**/v1/wallet/email/**', async (route) => {
     const request = route.request();
@@ -227,12 +231,55 @@ async function sendToPrompt(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: 'Confirm the payment' })).toBeVisible();
 }
 
+// Whether the reload entry of the open session is stored as a reload opens it (passkey-reload.ts, Invariant C): the
+// entry in the wallet's IndexedDB store ('dfx-wallet', object store 'kv', key ['passkey-open-session', 'current']) with
+// the end that the reload marker in localStorage names. The sign-in sets the marker at once, but writes the entry in a
+// queued task after the settings show (keepOpenPasskey: it loads the device store, removes the display copy, then
+// writes); a reload before that write finds no entry and shows the start screen instead of the password step. Only
+// read here: opening the store creates nothing, so a missing store counts as no entry.
+function reloadEntryStored(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const marker = window.localStorage.getItem('dfx.wallet.reload.v1');
+        if (marker === null) return resolve(false);
+        const open = indexedDB.open('dfx-wallet');
+        open.onupgradeneeded = () => open.transaction?.abort();
+        open.onerror = () => resolve(false);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains('kv')) {
+            db.close();
+            return resolve(false);
+          }
+          const read = db.transaction('kv', 'readonly').objectStore('kv').get(['passkey-open-session', 'current']);
+          read.onsuccess = () => {
+            const entry = read.result as { expiresAt?: unknown } | undefined;
+            db.close();
+            resolve(entry !== undefined && String(entry.expiresAt) === marker);
+          };
+          read.onerror = () => {
+            db.close();
+            resolve(false);
+          };
+        };
+      }),
+  );
+}
+
+// A reload of the tab that holds the open e-mail account, once its reload entry is stored (reloadEntryStored): the
+// reload a person makes after the wallet was kept, not one that overtakes the keep.
+async function reloadKeptTab(page: Page): Promise<void> {
+  await expect.poll(() => reloadEntryStored(page)).toBe(true);
+  await page.reload();
+}
+
 // A reload of the open tab of an e-mail account without the device unlock, opened again with the password: the tab knows
 // no address. Only a reload of the same tab keeps the wallet (walletPasskeyOnOpen): a navigation to /wallet is a new
 // opening, which drops the kept entry. The reload keeps the page's address with `feature=Passkey`, which the wallet's own
 // links carry on (openSend expects `/wallet/send?feature=Passkey`).
 async function reloadAndUnlock(page: Page): Promise<void> {
-  await page.reload();
+  await reloadKeptTab(page);
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30000 });
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Unlock' }).click();
@@ -243,6 +290,92 @@ async function logIn(page: Page, password = PASSWORD): Promise<void> {
   await page.getByLabel('E-mail address').fill(ADDRESS);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
+}
+
+// Lightning of an e-mail account (the spark family on): the Spark session is the handbook's (window.__dfxHandbookSpark,
+// passkey-spark.tsx), an object of the shape the package's hook takes; no device session runs. Its send prepares a
+// payment whose confirmation wallet-api asks for (`passkeyRequired`), and stays at the confirmation after the click.
+// With `restart`, wallet-api first closes the send for want of a confirmation (`transaction-confirmation-restart`), and
+// the payment starts again once. An e-mail account confirms with its wallet password and never reads of a passkey.
+const SPARK_FAMILIES = { families: { bitcoin: true, evm: false, spark: true }, sparkNetwork: 'regtest' };
+// A regtest invoice of 21000 sats that the device decodes itself (the same as in passkey-wallet-states.spec.ts).
+const LN_INVOICE =
+  'lnbcrt210u1pvjluezpp5378clru0378clru0378clru0378clru0378clru0378clru0378sdq2gdhkven9v5xqrqpuqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq4r3u7v';
+
+async function installEmailSpark(page: Page, restart: boolean): Promise<void> {
+  await page.addInitScript((closeFirst: boolean) => {
+    let attempts = 0;
+    const session = {
+      sessionState: { status: 'running', attempt: 0 },
+      on: () => () => undefined,
+      state: () =>
+        Promise.resolve({
+          session: null,
+          wallet: { status: 'idle', errorCode: null, balanceSats: 21000, syncedAt: '2026-12-15T08:59:00.000Z' },
+        }),
+      payments: () => Promise.resolve({ payments: [] }),
+      sends: () => Promise.resolve({ sends: [] }),
+      send: async (
+        request: { destination?: string },
+        confirm: (prepared: unknown, approval: { passkeyRequired: boolean; approve: () => void }) => Promise<unknown>,
+        options: { onProgress: (progress: unknown) => void },
+      ) => {
+        attempts += 1;
+        const clientRequestId = `3f2b0c9e-6d55-4c57-9a55-0d1f6f1f2a0${attempts}`;
+        const sendId = `8a1e4c0d-5b7f-4f43-b1de-6c2a9d7e0b2${attempts}`;
+        options.onProgress({ stage: 'preparing', clientRequestId, sendId });
+        if (closeFirst && attempts === 1) {
+          throw Object.assign(new Error('confirmation required'), { code: 'transaction-confirmation-restart' });
+        }
+        await confirm(
+          {
+            id: sendId,
+            clientRequestId,
+            destination: { kind: 'bolt11', invoice: request.destination },
+            amountSat: 21000,
+            feeSat: 12,
+            totalSat: 21012,
+            swapSats: null,
+            amountFiat: null,
+            rate: null,
+            invoiceExpiresAt: '2026-12-15T10:00:00.000Z',
+            expiresAt: '2026-12-15T09:05:00.000Z',
+            renewals: 0,
+            lnurl: null,
+          },
+          { passkeyRequired: true, approve: () => undefined },
+        );
+        options.onProgress({ stage: 'verifying', clientRequestId, sendId });
+        return new Promise(() => undefined);
+      },
+    };
+    (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = session;
+  }, restart);
+}
+
+// The e-mail account with Lightning, the invoice entered on Send, and its Lightning view up to the confirm step.
+async function openLightningConfirm(page: Page, restart: boolean): Promise<void> {
+  await installEmailSpark(page, restart);
+  await openEmail(page, true, true);
+  await answerSparkChallenge(page, ACCOUNT);
+  await page.route('**/v1/wallet/destination', (route) =>
+    fulfillJson(route, {
+      kind: 'bolt11',
+      family: 'spark',
+      normalized: LN_INVOICE,
+      amountSats: 21000,
+      amountSource: 'invoice',
+      expiresAt: '2026-12-15T10:00:00.000Z',
+    }),
+  );
+  await createAccount(page);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Enter', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Enter address' });
+  await dialog.getByRole('textbox', { name: 'Address or invoice' }).fill(LN_INVOICE);
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByTestId('passkey-spark-send-entry').getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByTestId('passkey-spark-send-confirm')).toBeVisible({ timeout: 60000 });
 }
 
 test.describe('Wallet with e-mail and password', () => {
@@ -262,6 +395,8 @@ test.describe('Wallet with e-mail and password', () => {
     await page.clock.setFixedTime(new Date('2026-12-15T09:00:00Z'));
     await openDesk(page, 'unlocked', true, { features: { emailPasswordLogin: true } });
     await expect(page.getByRole('button', { name: 'Use e-mail and password' })).toBeVisible();
+    // Switch walletLoginCreate: a new wallet is offered on the start screen too (#2225).
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-start.png', { fullPage: true });
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
     await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
@@ -392,7 +527,7 @@ test.describe('Wallet with e-mail and password', () => {
   test('asks for the password of a reopened e-mail account after a reload', async ({ page }) => {
     await openEmail(page);
     await createAccount(page, false);
-    await page.reload();
+    await reloadKeptTab(page);
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('Enter the password of your e-mail wallet.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-reload-unlock.png', { fullPage: true });
@@ -488,4 +623,31 @@ test.describe('Wallet with e-mail and password', () => {
       await expect(page).toHaveScreenshot(`passkey-email-login-${name}.png`, { fullPage: true });
     });
   }
+
+  // A Lightning payment of an e-mail account: the confirm step says that the wallet password confirms it, the view
+  // behind the password prompt says the same, and a confirmation wallet-api asks for again reads the neutral sentence.
+  // No text names a passkey.
+  test('confirms a Lightning payment with the wallet password, never with a passkey', async ({ page }) => {
+    await openLightningConfirm(page, false);
+    await expect(page.getByTestId('passkey-spark-send-passkey-asked')).toHaveText(
+      'Enter the password of your wallet to confirm this payment.',
+    );
+    await expect(page.getByText(/passkey/i)).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-email-lightning-confirm.png', { fullPage: true });
+    await page.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-verifying')).toHaveText(
+      'Enter the password of your wallet to confirm this payment.',
+    );
+    await expect(page.getByText(/passkey/i)).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-email-lightning-verifying.png', { fullPage: true });
+  });
+
+  test('asks the confirmation of a Lightning payment again in the words of an e-mail account', async ({ page }) => {
+    await openLightningConfirm(page, true);
+    await expect(page.getByTestId('passkey-spark-send-passkey-restart')).toHaveText(
+      'Please confirm this payment. Nothing was sent.',
+    );
+    await expect(page.getByText(/passkey/i)).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-email-lightning-restart.png', { fullPage: true });
+  });
 });
