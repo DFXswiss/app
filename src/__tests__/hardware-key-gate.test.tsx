@@ -2169,9 +2169,7 @@ describe('HardwareKeyGate', () => {
     it('with the status Approval and without the helper, no touch is offered; once approved the touch screen shows', async () => {
       jest.useFakeTimers();
       withoutHelper();
-      mockApi.getStatus.mockResolvedValue(
-        status({ approvalRequired: true, nextStep: 'Approval', paths: ['WebAuthn'] }),
-      );
+      mockApi.getStatus.mockResolvedValue(waiting);
       renderGate();
 
       expect(await heading(WAITS)).toBeInTheDocument();

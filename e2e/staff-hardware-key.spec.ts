@@ -171,7 +171,8 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         keyState,
         fingerprint: keyState === 'None' ? undefined : FINGERPRINT,
         proven: false,
-        paths,
+        // as the API gives it: nextStep Approval lists no path, since no key of the account counts yet
+        paths: waitsForApproval ? [] : paths,
         approvalRequired:
           scenario.approvalWaiting === true ||
           scenario.registerWaitsForApproval === true ||
