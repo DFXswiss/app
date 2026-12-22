@@ -104,16 +104,26 @@ function useStepContent(gate: Gate): StepContent | undefined {
 
     case 'register':
       // adding a YubiKey is always free: the first one of the account, or one for this browser when the account's
-      // keys are set up for the DFX YubiKey app only
+      // keys are set up for the DFX YubiKey app only. While the API's approval switch (hardwareKeyAdminApproval) is on,
+      // the new YubiKey waits for an admin and signs in only after the approval: the text says so instead of a sign-in
+      // right after
       return {
         title: t('Add your YubiKey'),
-        text: gate.accountHasKey
-          ? t(
-              'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
-            )
-          : t(
-              'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
-            ),
+        text: gate.approvalRequired
+          ? gate.accountHasKey
+            ? t(
+                'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and opens the staff area only after a DFX administrator approved it.',
+              )
+            : t(
+                'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It opens the staff area only after a DFX administrator approved it.',
+              )
+          : gate.accountHasKey
+            ? t(
+                'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
+              )
+            : t(
+                'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
+              ),
         plugged: true,
         primary: { label: t('Add this YubiKey'), onClick: gate.register },
       };
@@ -132,8 +142,22 @@ function useStepContent(gate: Gate): StepContent | undefined {
         text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
         // the browser answers a YubiKey without a credential of the account like a cancelled prompt: after a sign-in
         // touch the screen names the page for a further YubiKey; after a cancelled first registration "Try again" adds
-        // the YubiKey already
-        details: gate.cancelledRegistration ? undefined : furtherKey,
+        // the YubiKey already. While the API's approval switch is on, a touch of a credential of the account that waits
+        // for an admin ends the same way (the login options list only the credentials that count): when the keys of the
+        // account list such a credential (gate.credentialWaits), one more sentence says so conditionally, never that the
+        // YubiKey in use waits
+        details: gate.cancelledRegistration ? undefined : (
+          <>
+            {gate.credentialWaits && (
+              <p className="text-sm text-dfxGray-800" data-testid="hardware-key-credential-waits">
+                {t(
+                  'If you used a YubiKey you added recently, it opens the staff area only after a DFX administrator approved it.',
+                )}
+              </p>
+            )}
+            {furtherKey}
+          </>
+        ),
         primary: { label: t('Try again'), onClick: gate.retryTouch },
       };
 
@@ -154,11 +178,23 @@ function useStepContent(gate: Gate): StepContent | undefined {
               'The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.',
             ),
             // a YubiKey that is no key of the account is not added here (owner decision 2026-12-12); as above, the page
-            // is named for a YubiKey that is no key of this account (gate.addable), not for a revoked, rejected or
-            // registered-already one
+            // is named for a YubiKey that is no key of this account and for the account's own Pending YubiKey, which that
+            // page activates (gate.addable), not for a revoked, rejected or registered-already one
             details: gate.addable ? furtherKey : undefined,
             primary: { label: t('Try again'), onClick: gate.retry },
           };
+
+    case 'approval-pending':
+      // only while the API's approval switch is on: the key is the account's, an admin has not approved it yet. The page
+      // looks again by itself; after the approval the DFX YubiKey app signs in by itself, the browser asks for the touch
+      return {
+        title: t('Your YubiKey waits for approval by an admin'),
+        text: t(
+          'Your YubiKey is registered, but it opens the staff area only after a DFX administrator approved it. Ask an administrator to approve it. This page checks again by itself.',
+        ),
+        plugged: true,
+        primary: { label: t('Check again'), onClick: gate.retry },
+      };
 
     case 'unsupported':
       return {
