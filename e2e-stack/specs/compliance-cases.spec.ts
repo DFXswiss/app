@@ -18,6 +18,7 @@ import type { Locator, Page } from '@playwright/test';
 import {
   apiGet,
   apiPut,
+  autofill,
   blockedBankIban,
   decryptPii,
   expect,
@@ -823,6 +824,172 @@ test.describe('Compliance area (cases)', () => {
     if (recall) trackRow('recall', recall.id);
 
     expect(pageErrors, `uncaught pageerror on bank-tx return: ${pageErrors.join('; ')}`).toEqual([]);
+  });
+
+  // The API stores the creditor of a return as JSON with the country symbol (backend buy-crypto.entity.ts,
+  // chargebackFillUp: `chargebackCreditorData: JSON.stringify(creditorData)`).
+  test('/compliance/bank-tx/:id/return names the reason for an unknown country and stores one autofilled in German', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-btx-return-country', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      state: 'pending_buy',
+      tag: 'cmp-btx-return-country',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 86,
+      inputAsset: 'CHF',
+    });
+    expect(tx.buyCryptoId, 'pending buy must have buy_crypto id').toBeTruthy();
+
+    await openScreen(page, `/compliance/bank-tx/${tx.transactionId}/return`, jwt);
+    await expect(page.getByText('Chargeback IBAN', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await page.getByPlaceholder('CH...').fill(TEST_IBAN);
+    await page.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await page.getByPlaceholder('Street', { exact: true }).fill('Bahnhofstrasse');
+    await page.getByPlaceholder('xx', { exact: true }).fill('1');
+    await page.getByPlaceholder('12345').fill('8001');
+    await page.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const country = page.locator('input[name="country"]');
+    await autofill(country, 'Schwei');
+
+    // a country text that names no country: the button stays enabled, names the reason and sends nothing
+    const confirm = page.getByRole('button', { name: 'Confirm refund', exact: true });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const untouched = await queryOne<{ chargebackCreditorData: string | null; chargebackAmount: number | null }>(
+      `SELECT "chargebackCreditorData", "chargebackAmount" FROM buy_crypto WHERE id = $1`,
+      [tx.buyCryptoId],
+    );
+    expect(untouched?.chargebackCreditorData ?? null).toBeNull();
+    expect(untouched?.chargebackAmount ?? null).toBeNull();
+
+    await autofill(country, 'Schweiz');
+    await confirm.click();
+    await expect(page.getByText('Return initiated successfully', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await expect
+      .poll(
+        async () => {
+          const row = await queryOne<{ chargebackCreditorData: string | null }>(
+            `SELECT "chargebackCreditorData" FROM buy_crypto WHERE id = $1`,
+            [tx.buyCryptoId],
+          );
+          return row?.chargebackCreditorData
+            ? (JSON.parse(row.chargebackCreditorData) as { country?: string }).country
+            : null;
+        },
+        { timeout: 20000, message: 'buy_crypto.chargebackCreditorData must carry the country after Confirm refund' },
+      )
+      .toBe('CH');
+
+    // the return writes rows that point at this transaction; teardown removes them before their parents
+    const followUpBankTxIds = await queryRows<{ id: number }>(
+      `SELECT id FROM bank_tx WHERE "transactionId" = $1 ORDER BY id ASC`,
+      [tx.transactionId],
+    );
+    const recall = await queryOne<{ id: number }>(
+      `SELECT r.id FROM recall r
+       JOIN bank_tx b ON b.id = r."bankTxId"
+       WHERE b."transactionId" = $1
+       ORDER BY r.id DESC LIMIT 1`,
+      [tx.transactionId],
+    );
+    for (const row of followUpBankTxIds) trackRow('bank_tx', row.id);
+    if (recall) trackRow('recall', recall.id);
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id — chargeback modal of a transaction via UI + DB proof
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id chargeback names the reason for an unknown country and stores one autofilled in French', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-chargeback', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      state: 'pending_buy',
+      tag: 'cmp-chargeback',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 87,
+      inputAsset: 'CHF',
+    });
+    expect(tx.buyCryptoId, 'pending buy must have buy_crypto id').toBeTruthy();
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByRole('button', { name: /Transactions \(/ }).click({ timeout: 20000 });
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Chargeback', exact: true }).click({ timeout: 20000 });
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('Chargeback IBAN', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await dialog.getByPlaceholder('CH...').fill(TEST_IBAN);
+    await dialog.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await dialog.getByPlaceholder('Musterstrasse 1').fill('Bahnhofstrasse 1');
+    await dialog.getByPlaceholder('10115').fill('8001');
+    await dialog.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const country = dialog.getByPlaceholder('Select...');
+    await autofill(country, 'Schwei');
+
+    // a country text that names no country: the button stays enabled, names the reason and sends nothing
+    const confirm = dialog.getByRole('button', { name: 'Confirm refund', exact: true });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(dialog.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const untouched = await queryOne<{ chargebackCreditorData: string | null; chargebackAmount: number | null }>(
+      `SELECT "chargebackCreditorData", "chargebackAmount" FROM buy_crypto WHERE id = $1`,
+      [tx.buyCryptoId],
+    );
+    expect(untouched?.chargebackCreditorData ?? null).toBeNull();
+    expect(untouched?.chargebackAmount ?? null).toBeNull();
+
+    await autofill(country, 'Suisse');
+    await confirm.click();
+    await expect(dialog).toHaveCount(0, { timeout: 20000 });
+
+    await expect
+      .poll(
+        async () => {
+          const row = await queryOne<{ chargebackCreditorData: string | null }>(
+            `SELECT "chargebackCreditorData" FROM buy_crypto WHERE id = $1`,
+            [tx.buyCryptoId],
+          );
+          return row?.chargebackCreditorData
+            ? (JSON.parse(row.chargebackCreditorData) as { country?: string }).country
+            : null;
+        },
+        { timeout: 20000, message: 'buy_crypto.chargebackCreditorData must carry the country after Confirm refund' },
+      )
+      .toBe('CH');
+
+    // the chargeback writes rows that point at this transaction; teardown removes them before their parents
+    const followUpBankTxIds = await queryRows<{ id: number }>(
+      `SELECT id FROM bank_tx WHERE "transactionId" = $1 ORDER BY id ASC`,
+      [tx.transactionId],
+    );
+    const recall = await queryOne<{ id: number }>(
+      `SELECT r.id FROM recall r
+       JOIN bank_tx b ON b.id = r."bankTxId"
+       WHERE b."transactionId" = $1
+       ORDER BY r.id DESC LIMIT 1`,
+      [tx.transactionId],
+    );
+    for (const row of followUpBankTxIds) trackRow('bank_tx', row.id);
+    if (recall) trackRow('recall', recall.id);
   });
 
   // -------------------------------------------------------------------------

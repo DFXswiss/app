@@ -6,8 +6,12 @@
  * Browser drives the real frontend; Postgres proves writes where the UI mutates data.
  */
 
+import { lookup } from 'node:dns/promises';
+import { isIPv4 } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import type { Page } from '@playwright/test';
 import {
+  autofill,
   cleanupCreatedData,
   createKycStep,
   createUser,
@@ -19,6 +23,7 @@ import {
   queryOne,
   signatureLogin,
   test,
+  trackRow,
   waitForKycFileMetadataResponse,
   waitForKycFileScreenSettled,
   waitForRow,
@@ -96,6 +101,66 @@ async function clearMail(userDataId: number): Promise<void> {
   await withDb(async (client) => {
     await client.query(`UPDATE user_data SET mail = NULL WHERE id = $1`, [userDataId]);
   });
+}
+
+const SUBMIT_REASON = 'Please complete the marked fields.';
+
+/** The status and the stored result of a KYC step. */
+async function kycStepState(stepId: number): Promise<{ status: string; result: string | null }> {
+  const row = await queryOne<{ status: string; result: string | null }>(
+    `SELECT status, result FROM kyc_step WHERE id = $1`,
+    [stepId],
+  );
+  if (!row) throw new Error(`kyc_step ${stepId} missing`);
+  return row;
+}
+
+/** Waits until the API has taken the step's data (the step leaves InProgress) and returns its stored result. */
+async function waitForStepResult<T>(stepId: number): Promise<T> {
+  const row = await waitForRow<{ result: string | null }>(
+    `SELECT result FROM kyc_step WHERE id = $1 AND status <> 'InProgress' AND result IS NOT NULL`,
+    [stepId],
+    20000,
+  );
+  return JSON.parse(row.result ?? 'null') as T;
+}
+
+/**
+ * The addresses the API sees for a request of the browser: the browser calls localhost:3000, which the tests container
+ * forwards to front-api (E2E_LOOPBACK_UPSTREAM), so the API's peer is front-api; without that variable the forwarder
+ * goes to the API directly and the peer is this container.
+ */
+async function browserRequestIps(): Promise<string[]> {
+  const upstream = new URL(process.env.E2E_LOOPBACK_UPSTREAM ?? process.env.E2E_API_URL ?? 'http://front-api:3000');
+  const upstreamIps = (await lookup(upstream.hostname, { all: true }).catch(() => [])).map((a) => a.address);
+  const ownIps = Object.values(networkInterfaces())
+    .flatMap((list) => list ?? [])
+    .map((i) => i.address);
+  return [...new Set([...upstreamIps, ...ownIps].filter((ip) => isIPv4(ip)))];
+}
+
+/**
+ * Starting state: a strict 2FA of the account for the addresses the browser's requests come from. The API asks for it
+ * as soon as a BeneficialOwner step is open (KycService.verify2faIfRequired); the 2FA screen itself is covered in
+ * auth.spec.ts.
+ */
+async function seedStrictTfa(userDataId: number): Promise<void> {
+  const ips = await browserRequestIps();
+  await withDb(async (client) => {
+    for (const ip of ips) {
+      await client.query(
+        `INSERT INTO kyc_log (type, comment, "userDataId", "ipAddress", created, updated)
+         VALUES ('TfaLog', 'Strict (App)', $1, $2, NOW(), NOW())`,
+        [userDataId, ip],
+      );
+    }
+  });
+}
+
+/** Opens the KYC step of a link without a session, as the customer does from a mail; the step starts directly. */
+async function openKycStep(page: Page, userDataId: number, step: string): Promise<void> {
+  const hash = await kycHashOf(userDataId);
+  await page.goto(`/kyc?code=${hash}&step=${step}`);
 }
 
 type VisibleKycForm = 'contact' | 'contact-blocked' | 'personal' | 'personal-blocked' | 'gap';
@@ -703,6 +768,319 @@ test.describe('KYC area e2e', () => {
       [existingId, userDataId],
     );
     expect(merges?.n).toBe(0);
+  });
+
+  // A browser fills the address in the language of its user (here German), without focusing the fields: the form must
+  // take the country as Switzerland, and the API must store CH as the customer's country.
+  test('/kyc personal data takes a country autofilled in German and stores CH', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-country-autofill', kycLevel: 0, language: 'EN' });
+    const hash = await kycHashOf(user.userDataId);
+
+    await page.goto(`/kyc?code=${hash}&step=PersonalData`);
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await page.getByText('Select...').first().click();
+    await page.getByText('Personal', { exact: true }).click();
+
+    const countryField = page.locator('input[name="country"]');
+    await expect(countryField).toBeVisible();
+    await expect(countryField).toHaveValue('');
+
+    await autofill(page.locator('input[name="firstname"]'), 'E2EAutofill');
+    await autofill(page.locator('input[name="lastname"]'), 'E2ECountry');
+    await autofill(page.locator('input[name="street"]'), 'Bahnhofstrasse');
+    await autofill(page.locator('input[name="house-number"]'), '1');
+    await autofill(page.locator('input[name="zip"]'), '8001');
+    await autofill(page.locator('input[name="city"]'), 'Zurich');
+    await autofill(countryField, 'Schweiz');
+    await autofill(page.locator('input[name="phone"]'), '+41791234567');
+
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    const row = await waitForRow<{ id: number; symbol: string }>(
+      `SELECT ud.id, c.symbol FROM user_data ud JOIN country c ON c.id = ud."countryId"
+       WHERE ud.id = $1 AND ud.firstname = $2 AND ud.surname = $3`,
+      [user.userDataId, 'E2EAutofill', 'E2ECountry'],
+      20000,
+    );
+    expect(row.symbol).toBe('CH');
+  });
+
+  test('/kyc personal data with an unknown country names the reason on Next and stores nothing', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-country-unknown', kycLevel: 0, language: 'EN' });
+    const hash = await kycHashOf(user.userDataId);
+
+    await page.goto(`/kyc?code=${hash}&step=PersonalData`);
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await page.getByText('Select...').first().click();
+    await page.getByText('Personal', { exact: true }).click();
+
+    await page.locator('input[name="firstname"]').fill('E2EUnknown');
+    await page.locator('input[name="lastname"]').fill('E2ECountry');
+    await page.locator('input[name="street"]').fill('Bahnhofstrasse');
+    await page.locator('input[name="house-number"]').fill('1');
+    await page.locator('input[name="zip"]').fill('8001');
+    await page.locator('input[name="city"]').fill('Zurich');
+    await autofill(page.locator('input[name="country"]'), 'Schwei');
+    await page.locator('input[name="phone"]').fill('+41791234567');
+
+    // keyboard: the button is focusable, Enter validates instead of sending
+    const next = page.getByRole('button', { name: 'Next' });
+    await expect(next).toBeEnabled();
+    await next.focus();
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    const row = await queryOne<{ id: number }>(`SELECT id FROM user_data WHERE id = $1 AND firstname = $2`, [
+      user.userDataId,
+      'E2EUnknown',
+    ]);
+    expect(row).toBeUndefined();
+  });
+
+  // An organization account shows a second address with its own country, from the organization countries of the API
+  // (`kycOrganizationAllowed`, the column dfxOrganizationEnable). The stack's seed opens no country for organizations
+  // (backend migration/seed/country.csv), so the organization country field is disabled here and no visitor or browser
+  // autofill can fill it: the case tests only the refusal on Next, and the API stores nothing. A stored organization
+  // country is a declared deviation (docs/test-architecture.md).
+  test('/kyc personal data names the reason for an organization country outside the list and stores nothing', async ({
+    page,
+  }) => {
+    const user = await createUser({ tag: 'kyc-organization-country', kycLevel: 0, language: 'EN' });
+    const hash = await kycHashOf(user.userDataId);
+
+    await page.goto(`/kyc?code=${hash}&step=PersonalData`);
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await page.getByText('Select...').first().click();
+    await page.getByText('Organization / company', { exact: true }).click();
+    await expect(page.getByText('Organization Information', { exact: true })).toBeVisible();
+
+    // the personal address comes first, the organization's address second; their fields share the autocomplete names
+    await page.locator('input[name="firstname"]').fill('E2EOrganization');
+    await page.locator('input[name="lastname"]').fill('E2ECountry');
+    await page.locator('input[name="street"]').nth(0).fill('Bahnhofstrasse');
+    await page.locator('input[name="house-number"]').nth(0).fill('1');
+    await page.locator('input[name="zip"]').nth(0).fill('8001');
+    await page.locator('input[name="city"]').nth(0).fill('Zurich');
+    await autofill(page.locator('input[name="country"]').nth(0), 'Schweiz');
+    await page.locator('input[name="phone"]').fill('+41791234567');
+
+    await page.locator('input[name="organization-name"]').fill('E2E Country AG');
+    await page.locator('input[name="street"]').nth(1).fill('Friedrichstrasse');
+    await page.locator('input[name="house-number"]').nth(1).fill('2');
+    await page.locator('input[name="zip"]').nth(1).fill('10117');
+    await page.locator('input[name="city"]').nth(1).fill('Berlin');
+    // no country is open for organizations in the stack, so the organization's country field takes no input at all
+    await expect(page.locator('input[name="country"]').nth(1)).toBeDisabled();
+
+    // Next stays enabled, names the reason and sends nothing
+    const next = page.getByRole('button', { name: 'Next' });
+    await expect(next).toBeEnabled();
+    await next.click();
+    await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const untouched = await queryOne<{
+      firstname: string | null;
+      organizationCountryId: number | null;
+      organizationId: number | null;
+    }>(`SELECT firstname, "organizationCountryId", "organizationId" FROM user_data WHERE id = $1`, [user.userDataId]);
+    expect(untouched?.firstname ?? null).not.toBe('E2EOrganization');
+    expect(untouched?.organizationCountryId ?? null).toBeNull();
+    expect(untouched?.organizationId ?? null).toBeNull();
+  });
+
+  // The API opens NationalityData only after the earlier ladder steps; the open step is the starting state.
+  test('/kyc nationality names the reason on Next and stores a nationality autofilled in French', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-nationality', kycLevel: 0, language: 'EN', completePersonalData: true });
+    const step = await createKycStep(user.userDataId, { name: 'NationalityData' });
+
+    await openKycStep(page, user.userDataId, 'NationalityData');
+    const nationality = page.locator('input[name="nationality"]');
+    await expect(nationality).toBeVisible({ timeout: 25000 });
+
+    // an empty nationality: Next stays enabled, names the reason and sends nothing
+    const next = page.getByRole('button', { name: 'Next' });
+    await expect(next).toBeEnabled();
+    await next.click();
+    await expect(page.getByText(SUBMIT_REASON, { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(await kycStepState(step.kycStepId)).toEqual({ status: 'InProgress', result: null });
+
+    await autofill(nationality, 'Allemagne');
+    await next.click();
+
+    const result = await waitForStepResult<{ nationality?: { symbol?: string } }>(step.kycStepId);
+    expect(result.nationality?.symbol).toBe('DE');
+  });
+
+  // One form runs the sub-steps of the beneficial owner step: the reason shows for the attempt of the shown sub-step
+  // only, and starts over on every step change, forward or back. The open step and its 2FA are the starting state.
+  test('/kyc beneficial owner names the reason per sub-step and stores a managing director autofilled in Italian', async ({
+    page,
+  }) => {
+    const user = await createUser({ tag: 'kyc-beneficial', kycLevel: 0, language: 'EN', completePersonalData: true });
+    const step = await createKycStep(user.userDataId, { name: 'BeneficialOwner' });
+    await seedStrictTfa(user.userDataId);
+
+    await openKycStep(page, user.userDataId, 'BeneficialOwner');
+    const ownerCountQuestion = page.getByText(/How many natural persons are there/);
+    await expect(ownerCountQuestion).toBeVisible({ timeout: 25000 });
+
+    const next = page.getByRole('button', { name: 'Next' });
+    const reason = page.getByText(SUBMIT_REASON, { exact: true });
+    const back = page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ });
+
+    // sub-step 1 without an answer
+    await next.click();
+    await expect(reason).toBeVisible();
+
+    await page.getByText('Select...').first().click();
+    await page.getByText('None', { exact: true }).click();
+    await next.click();
+
+    // sub-step 2 starts without an attempt of its own
+    const holderQuestion = page.getByText(/Is the account holder/);
+    await expect(holderQuestion).toBeVisible();
+    await expect(reason).toHaveCount(0);
+    await next.click();
+    await expect(reason).toBeVisible();
+
+    // going back starts the attempt over as well
+    await back.click();
+    await expect(ownerCountQuestion).toBeVisible();
+    await expect(reason).toHaveCount(0);
+    await next.click();
+    await expect(holderQuestion).toBeVisible();
+    await expect(reason).toHaveCount(0);
+
+    await page.getByText('Select...').first().click();
+    await page.getByText('No', { exact: true }).click();
+    await next.click();
+
+    // the managing director without a country
+    await expect(page.getByText('Managing director', { exact: true })).toBeVisible();
+    await expect(reason).toHaveCount(0);
+    await page.locator('input[name="firstname"]').fill('E2EDirector');
+    await page.locator('input[name="lastname"]').fill('E2ECountry');
+    await page.locator('input[name="street"]').fill('Bahnhofstrasse');
+    await page.locator('input[name="house-number"]').fill('1');
+    await page.locator('input[name="zip"]').fill('8001');
+    await page.locator('input[name="city"]').fill('Zurich');
+    await next.click();
+    await expect(reason).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(await kycStepState(step.kycStepId)).toEqual({ status: 'InProgress', result: null });
+
+    await autofill(page.locator('input[name="country"]'), 'Svizzera');
+    await next.click();
+
+    await waitForStepResult(step.kycStepId);
+    // the API stores the managing director as the account and the customer as the related account
+    // (backend kyc.service.ts createRelatedUserData -> createUserDataRelationInternal(beneficialOwner, user, ...))
+    const director = await waitForRow<{ id: number; symbol: string }>(
+      `SELECT ud.id, c.symbol FROM user_data_relation r
+       JOIN user_data ud ON ud.id = r."accountId"
+       JOIN country c ON c.id = ud."countryId"
+       WHERE r."relatedAccountId" = $1 AND r.relation = 'ControlHolder' AND ud.firstname = $2`,
+      [user.userDataId, 'E2EDirector'],
+      20000,
+    );
+    // the API creates the managing director as an account of its own; the cleanup removes it with its rows
+    trackRow('user_data', director.id);
+    expect(director.symbol).toBe('CH');
+  });
+
+  // The API opens a manual identification only for an account that reaches the Ident step; the open step is the
+  // starting state.
+  test('/kyc manual identification names the reason on Next and stores a nationality autofilled in German', async ({
+    page,
+  }) => {
+    const user = await createUser({ tag: 'kyc-manual-ident', kycLevel: 0, language: 'EN', completePersonalData: true });
+    const step = await createKycStep(user.userDataId, { name: 'Ident', type: 'Manual' });
+
+    await openKycStep(page, user.userDataId, 'Ident/Manual');
+    const nationality = page.locator('input[name="nationality"]');
+    await expect(nationality).toBeVisible({ timeout: 25000 });
+
+    const next = page.getByRole('button', { name: 'Next' });
+    await expect(next).toBeEnabled();
+    await next.click();
+    await expect(page.getByText(SUBMIT_REASON, { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(await kycStepState(step.kycStepId)).toEqual({ status: 'InProgress', result: null });
+
+    await page.getByPlaceholder('John', { exact: true }).fill('E2EIdent');
+    await page.getByPlaceholder('Doe', { exact: true }).fill('E2ECountry');
+    await page.getByPlaceholder('YYYY-MM-DD').fill('1990-01-15');
+    const documentType = page.getByText('Document type', { exact: true }).locator('xpath=../..');
+    await documentType.locator('#dropDownButton').click();
+    await documentType.getByRole('button', { name: 'Passport', exact: true }).click();
+    await page.getByPlaceholder('12345', { exact: true }).fill('E2E123456');
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'passport.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(TEST_PNG_BASE64, 'base64'),
+    });
+    await autofill(nationality, 'Schweiz');
+    await next.click();
+
+    const result = await waitForStepResult<{ firstName?: string; nationality?: { symbol?: string } }>(step.kycStepId);
+    expect(result.firstName).toBe('E2EIdent');
+    expect(result.nationality?.symbol).toBe('CH');
+  });
+
+  test('/account address change names the reason on Next and stores a country autofilled in German', async ({
+    page,
+  }) => {
+    const user = await createUser({
+      tag: 'kyc-address-change',
+      kycLevel: 0,
+      language: 'EN',
+      completePersonalData: true,
+    });
+    const before = await lastKycStepId(user.userDataId, 'AddressChange');
+
+    await openScreen(page, '/account', user.jwt);
+    await page
+      .getByText(/Teststrasse/)
+      .getByRole('button')
+      .click({ timeout: 15000 });
+    await expect(page.getByText('Do you really want to change your address?')).toBeVisible();
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    await page.waitForURL((url) => url.pathname === '/kyc', { timeout: 15000 });
+    await expect(page.getByText('New address', { exact: true })).toBeVisible({ timeout: 25000 });
+    const step = await waitForRow<{ id: number }>(
+      `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'AddressChange' AND id > $2`,
+      [user.userDataId, before],
+      20000,
+    );
+
+    // nothing entered and no proof document: Next names the reason and sends nothing
+    const next = page.getByRole('button', { name: 'Next' });
+    await expect(next).toBeEnabled();
+    await next.click();
+    await expect(page.getByText(SUBMIT_REASON, { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(await kycStepState(step.id)).toEqual({ status: 'InProgress', result: null });
+
+    await page.locator('input[name="street"]').fill('Kaerntner Strasse');
+    await page.locator('input[name="house-number"]').fill('5');
+    await page.locator('input[name="zip"]').fill('1010');
+    await page.locator('input[name="city"]').fill('Wien');
+    await autofill(page.locator('input[name="country"]'), 'Österreich');
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'address-proof.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(TEST_PNG_BASE64, 'base64'),
+    });
+    await next.click();
+
+    // the API keeps only the country's id in an AddressChange result (KycAddress.country in its kyc-data.dto.ts)
+    const result = await waitForStepResult<{ address?: { city?: string; country?: { id?: number } } }>(step.id);
+    const austria = await queryOne<{ id: number }>(`SELECT id FROM country WHERE symbol = $1`, ['AT']);
+    expect(austria).toBeTruthy();
+    expect(result.address?.city).toBe('Wien');
+    expect(result.address?.country?.id).toBe(austria?.id);
   });
 
   test('/account phone change starts its KYC step without the step confirmation', async ({ page }) => {

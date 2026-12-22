@@ -666,6 +666,41 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
+- **The country autofill cases simulate the browser's autofill.** `e2e-stack/specs/fixtures/autofill.ts`, used by
+  `e2e-stack/specs/transactions.spec.ts` (`refund form takes a country autofilled in German and stores CH`, `refund
+form with an unknown country …`), `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data takes a country
+autofilled in German …`, `/kyc personal data with an unknown country …`, `/kyc personal data names the reason for
+an organization country outside the list …`, `/kyc nationality …`, `/kyc beneficial owner …`, `/kyc manual identification …`,
+  `/account address change …`), `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/user/:id chargeback …`,
+  `/compliance/bank-tx/:id/return names the reason for an unknown country …`), `e2e-stack/specs/sepa-misc.spec.ts`
+  (`/sepa/manual stores a counterparty country autofilled in French …`, `/sepa/manual with an unknown counterparty
+country …`) and `e2e-stack/specs/payment-links.spec.ts` (`/routes: Edit recipient shows the hint for an unknown
+country …`), sets a field's value without
+  focusing it and dispatches the `input` and `change` events, because Playwright cannot drive a browser's own
+  autofill. A green run does **not** prove that a particular browser's autofill fills these fields or fires exactly
+  these events; it proves that the form, the API and the database take a country filled that way.
+- **No stored organization country in the full-stack harness.** The organization address of `/kyc` personal data
+  takes its country from the countries the API opens for organizations (`kycOrganizationAllowed`, the column
+  `dfxOrganizationEnable`). The stack's seed (`migration/seed/country.csv` of DFXswiss/backend) opens none, and a
+  test cannot open one: the API keeps country rows in a five-minute cache (`CachedRepository`) and front-api answers
+  `GET /v1/country` from its own five-minute cache, so a row a test writes reaches neither the form nor the API's
+  check in `updatePersonalData` within the test. With an empty list the organization country field is disabled, so
+  no visitor or browser autofill can fill it. `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data names the reason
+for an organization country outside the list …`) therefore covers the refusal only: the field is disabled, Next
+  names the reason, and `user_data.organizationCountryId` and `organizationId` stay empty.
+  A green run does **not** prove that a localized organization country is stored in
+  `user_data.organizationCountryId` and `organization.countryId`; that needs a stack seed that opens a country for
+  organizations before the API and front-api start.
+- **The KYC country cases SQL-seed the open step.** `e2e-stack/specs/kyc.spec.ts` (`/kyc nationality …`, `/kyc
+beneficial owner …`, `/kyc manual identification …`) inserts, through `createKycStep` in
+  `e2e-stack/specs/fixtures/factories.ts`, an InProgress `kyc_step` NationalityData, BeneficialOwner or Ident of
+  type Manual as the starting state and opens it with `/kyc?code=…&step=…`. A green run does **not** prove that the
+  API opens these steps for a customer after the earlier steps of the KYC ladder.
+- **The beneficial owner case SQL-seeds a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` (`seedStrictTfa`) inserts a
+  `kyc_log` TfaLog `Strict (App)` for the addresses the browser's requests reach the API from (front-api, or the
+  tests container), because the API asks for a strict 2FA as soon as a BeneficialOwner step is open. A green run does
+  **not** prove the 2FA step in front of the beneficial owner form; the 2FA screen itself is covered in
+  `e2e-stack/specs/auth.spec.ts`.
 - **The full-stack multi-account and blocked-bank refusal cases write their starting state.**
   `e2e-stack/specs/account.spec.ts` (`/settings add bank account with a multi-account IBAN …`),
   `e2e-stack/specs/transactions.spec.ts` (`refund to a multi-account IBAN …` and
@@ -1541,6 +1576,15 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   After the words are shown, the recovery shot replaces `crypto.getRandomValues` in the page with one that returns zero bytes, so the self-check always asks positions 1, 2 and 3 and offers the choices in one order (desktop and mobile); a green run does not prove the random positions and choices a user gets.
 - **`e2e/passkey-login.spec.ts` and `src/__tests__/passkey-welcome.test.tsx`: the welcome help link is not followed.**
   Both check only the `href` of «How to open your wallet with your 12 words, without DFX» (`https://docs.dfx.swiss/<language>/wallet-exit.html`) and its new-tab attributes, and so does the full-stack case of `e2e-stack/specs/passkey-wallet.spec.ts`; a green run does not prove that docs.dfx.swiss serves that page.
+- **`e2e-stack/specs/passkey-spark-identity-proof.spec.ts`: the failed Spark identity proof is a challenge the page
+  answers itself.** The group «a failed Spark identity proof after the seed check opens the wallet of either account»
+  answers the page's `POST /v1/wallet/spark/identity-challenge` inside the browser (`page.route`, `refuseOwnIdentity`)
+  with a challenge for a foreign identity, which the package refuses before it signs (`spark-identity-challenge-invalid`);
+  wallet-api is not changed and never sees that request. Once the route is removed, the next sign-in runs against the
+  real wallet-api again. A green run proves only that a PRF and a password account open their wallet, show the failure
+  and store the Spark address after the injection ends; it does not prove that wallet-api ever answers a challenge for
+  another identity, or that a proof wallet-api itself refuses (400 `SparkIdentityProofRequired`, 403
+  `SparkIdentityProofInvalid`) takes the same path.
 - **`e2e-stack/specs/spark-lightning.spec.ts`: Lightning and Spark against wallet-api's Spark simulator, and a
   third-party LNURL server that is a route of the browser.**
   The cases run the DEV build of the app against wallet-api in DEV, whose sync service (`wallet-sync-dev`) runs
@@ -1754,6 +1798,75 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   (the display currency stays CHF), a stale price (`stale`), the values on mainnet (no `testValue`) or with a real
   price source, the values with a custom fee rate, or the loc app, and it proves wallet-api with the switches of its
   `dev` environment.
+  Four further specs run the send flow the same way on the DEV build, each case with a PRF passkey or a passkey without
+  PRF (a password account), with `e2e-stack/specs/fixtures/passkey-send-flow.ts`. Each case follows the switches it
+  depends on in the switch set of the run (`followAppSwitch`, recorded as the annotation `switch`): it runs its function
+  while a switch is on and proves the feature unreachable while it is off (no BTC field or unit chip without
+  `walletBtcAmount`, no value and no request to the value route without `walletFiatValues`, no Custom option without
+  `walletCustomFee`, no Cancel payment and no request to the cancel route without `walletBitcoinCancel`, the app's
+  refusal of a passkey without PRF without `passwordWallet`). It follows the wallet-api features it depends on the same
+  way (`walletApiFeatureOn`, recorded as `wallet-api:<name>` from wallet-api's GET /v1/wallet/config): while one is off
+  it proves from outside that the feature is unreachable (`fiatValues`: the value route refuses with 403
+  `WalletFeatureDisabled` and no value shows; `customFeeRate`: wallet-api answers as before the feature, so the Custom field
+  names no bounds, the prepare answer carries no `feeRateLimits`, and a custom rate is prepared at that rate;
+  `bitcoinCancel`: the cancel route refuses with 403 `WalletFeatureDisabled` and
+  the page offers no Cancel payment; `passwordWallet`: wallet-api refuses the registration with seedProtection
+  `password` (POST /v1/wallet/register/finish, 403 `WalletFeatureDisabled`), no wallet is created, and its seed route
+  refuses as well). They also follow `transactionPasskeyConfirmation`, the only switch of the app's passkey gate
+  (`passkey-transaction-gate.ts`): while it is on, every payment and cancellation is confirmed by a ceremony of the
+  virtual authenticator after its review and before the device signs. The positions themselves are those of the switch set of the run in `src/config/features/` and of that config, read at
+  run time; a run proves only the branch of the position it met.
+  `e2e-stack/specs/passkey-btc-amount.spec.ts` (switch `walletBtcAmount`) proves the switch between BTC and sats on
+  the amount step (back to BTC through the display currencies of `walletFiatAmount`, keeping the sats), the review and
+  the result in the unit chosen and whole sats in the outbox and at the receiver; that a text with a comma in English
+  (the browser is en-US), nine decimals, a sign, an exponent or letters is no amount; an amount below the dust limit
+  refused at the amount field in BTC without a prepare; the whole balance without room for the fee as wallet-api's
+  refusal in its words; Send everything with no change; that a new prepare releases the one before
+  (wallet-api#135); and the comma and the German separator in German.
+  `e2e-stack/specs/passkey-fiat-values-cases.spec.ts` proves the values of an amount in sats and their rounding (1 and
+  7 sats, more than 21 million BTC, which has none), EUR and USD as display currency on a 390-pixel screen, and a send
+  without any stored price: that case deletes `price_quote` of wallet-api in DEV while the price source fails and lets
+  the sync service store the prices again. Its values are those wallet-api returns; none is a value the app would have
+  to hide. It also lets the stored price age past wallet-api's 60 seconds while the price source fails, so the value
+  route and prepare's `fiat` answer `stale: true`, and asserts the mark «Prices are not current.» that the send flow
+  shows for such an answer on the amount step's value, on the values of the amount and the fee on «Check the payment»
+  and on the value on «Payment sent», and with `walletFiatAmount` below the BTC of an amount typed in CHF in a new send
+  (DFXswiss/app#2106; the unit tests are in `src/__tests__/passkey-fiat-value.test.tsx` and
+  `src/__tests__/passkey-fiat-amount.test.tsx`).
+  `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed (read
+  from the screen, also as the field's description), the lowest and the highest rate of the bounds prepared at them,
+  the highest sent and paid at it after the confirmation of a high fee (switch `walletUltraFee`; the case derives the
+  expected reasons from the fee and the rates on the screen), the way back from Custom to Fast and Normal with the
+  prepared rate of each, a connection that drops on the review (the offline view replaces it, the next prepare
+  releases the earlier one), and 429 `PrepareRateLimited` after wallet-api's ten prepares per minute; what the Custom
+  field takes (empty, 0, rates in steps of 0.1, finer fractions, signs, letters) is `passkey-custom-fee-entry.spec.ts`.
+  `e2e-stack/specs/passkey-cancel-cases.spec.ts` opens Cancel payment on the payment's transaction page, as a visitor
+  does, and proves the refund and the new fee of wallet-api's replacement on a 390-pixel screen, the cancellation of a
+  payment sent at a custom rate, a password account, a confirmation that arrives while the cancellation is shown (409
+  `PaymentConfirmed`, nothing queued), a reload while it is shown, two devices of one password account (the later
+  cancellation wins, the earlier one answers 410 `PrepareExpired`, and once its page has read wallet-api again it shows
+  «Cancelling…» with no Cancel payment), a payment too small to cancel (422 `CancelNotAffordable`: a confirmed coin of
+  450 sats and an unconfirmed incoming one; a first review of a large amount, which only the unconfirmed coin pays, where
+  Custom 1 sat/vB is chosen; Back keeps that choice, and the payment of 300 sats is paid by the confirmed coin alone,
+  confirmed coins being selected first, with a fee of 150 as its remainder under the dust limit goes to the fee; its
+  replacement costs at least the fee plus 0.1 sat/vB of its size, so the refund is under the dust limit at any market
+  rate, and the page refuses with nothing replaced) and a cancellation shown longer than wallet-api's 10 minutes. For
+  the ended cancellation of two devices and the expired one it follows `transactionPasskeyConfirmation`: on, the begin
+  of the passkey confirmation answers 410 `PrepareExpired`, the review shows the gate's «Your passkey could not confirm
+  this. Nothing was sent. Please try again.» and nothing is submitted; off, wallet-api refuses the submit with 410
+  `PrepareExpired` and the review says that the cancellation has expired; either way the cancellation stays unsubmitted.
+  The expired one stays out of the mempool; the ended one of two devices can be the same transaction as the one the
+  other device sent (same inputs, output and fee), so there the outbox holds that one replacement only. It asserts nothing
+  of the row «Network fee paid so far». They do not prove 409 `CancelPending` on the screen (a Cancel payment tapped on a
+  page that still offers it while another device's cancellation is being sent: the page reads wallet-api again by
+  itself and after Close, and that re-read cannot be held back without a mock; DFXswiss/app#2093, covered by
+  `src/__tests__/passkey-cancel-payment.test.tsx`), 409 `PaymentHasDescendants` (the transaction page offers
+  Cancel payment only while wallet-api calls the payment cancellable, which a payment with a descendant is not), 409
+  `PaymentNotBroadcast` (the harness cannot hold the broadcaster back), the values on mainnet (the harness runs regtest,
+  whose values wallet-api always marks `testValue`), the loc app (the harness runs no loc app against these
+  features), the bounds of a custom rate from real fee estimates (the regtest node never gives those of a busy chain), or the
+  sell's fee choice (its payment needs a DFX sell route with KYC that the harness's sell cases do not reach with a funded
+  passkey wallet at a chosen fee); each of these needs a harness change, DFXswiss/app#2107.
   `e2e-stack/specs/passkey-fiat-values-bound.spec.ts` (SEC-277) runs the same way on the DEV build, for the same
   reason, once with a PRF passkey and once with a password account. A green run proves that the values of the amount
   and the fee on «Check the payment», as the real wallet-api sends them, pass the device's bound to the verified sats
@@ -3233,8 +3346,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
   `passkey-spark-identity-proof.spec.ts` (also the STG build), `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
   `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`,
-  `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts` and `offline-start.spec.ts`, and the password
-  wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`. Of these only
+  `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts`, `offline-start.spec.ts`,
+  `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts` and
+  `passkey-cancel-cases.spec.ts`, and the password wallet cases of `passkey-last-passkey.spec.ts` and
+  `passkey-exit.spec.ts`. Of these only
   `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` (each waits until the DEV build's
   worker controls the page and reloads offline under it) and the app-shell case of `passkey-offline-kept.spec.ts`
   (PW-XI-003, a start while the browser is offline, checking that the document came from the worker; the start is an
