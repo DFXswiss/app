@@ -1768,7 +1768,8 @@ Spark address and return destination checks and prices from its database. The LN
 through wallet-api, which answers from its database; only its sync service resolves it. The requests of the device
 itself are the two exceptions of scan to pay (owner decisions D1 and D2 of 17.12.; see the wallet client rule below):
 the direct check of a DFX payment link, and the pay request and invoice of a Lightning address or an LNURL-pay of a
-third-party server, which the device fetches from the scanned server itself.
+third-party server, which the device fetches itself: the pay request from the scanned server, the invoice from the
+callback that pay request names (the scanned host or another public https host).
 A pull request that moves the seed or the private key off the device is incomplete; the one exception follows.
 
 Imported seeds are the one exception, approved by the owner on 2026-12-07 for measure M-03 part B (encrypted seed
@@ -2035,10 +2036,13 @@ redirect or referrer, with a time and a size limit, and `wallet-client.ts` hands
 `lnurlDirectCheck`. When the request gets no answer (offline, a server whose CORS does not allow it), nothing is signed
 and the send page says so. For a Lightning address or an LNURL-pay of any other server (owner decision D2 of 17.12.,
 reversed flow) wallet-api only classifies the scanned text (`resolver` `device`) and asks nothing there: the same
-file sends the device's two GETs to the server named in the scanned text, its pay request and, once the user entered
-the amount, its callback on the same origin with only the amount (`sparkLnurl` of `wallet-client.ts`, through
+file sends the device's two GETs: the pay request to the server named in the scanned text and, once the user entered
+the amount, the invoice request to the callback that pay request names, with only the amount (`sparkLnurl` of `wallet-client.ts`, through
 `fetchSparkLnurlPayRequest` and `fetchSparkLnurlInvoice` of the package, which refuses every server that is not a
-public name over https on the default port and checks the invoice). The send pays exactly that invoice
+public name over https on the default port and checks the invoice). Since `@dfx.swiss/wallet` `2.0.0-beta.5`
+(DFXswiss/packages#399) that callback may be on the scanned host or on another public host, as LUD-06 allows: Wallet
+of Satoshi answers on `walletofsatoshi.com` with a callback on `livingroomofsatoshi.com`; a local host of `loc` is a
+callback only on the pay request's own origin. Both servers must allow the request by CORS, else nothing is signed. The send pays exactly that invoice
 (`send({ lnurlInvoice })`), and the package signs only a package that pays it.
 
 The device pays the destination that was scanned, not the one wallet-api names. `passkey-scanned-destination.ts` (its
