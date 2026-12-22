@@ -291,6 +291,31 @@ export async function walletApiFeature(name: string, env: WalletApiEnv = 'loc'):
   return (answer.body as { features?: Record<string, unknown> } | null)?.features?.[name] === true;
 }
 
+/**
+ * Every wallet-api of the harness whose GET /v1/wallet/config a case reads: those of {@link WalletApiEnv},
+ * `wallet-api-stg` behind the STG build (`stg`, E2E_WALLET_API_STG_URL of compose.tests.yml) and `wallet-api-locstg`
+ * behind the isolated loc build of STG's profile (`locstg`, compose.yml). The names `stg`, `dev`, `locdev` and `locstg`
+ * are those of the builds (BuildPage of fixtures/hosted-wallet.ts) whose wallet-api they name.
+ */
+export type WalletApiConfigEnv = WalletApiEnv | 'stg' | 'locstg';
+
+const CONFIG_URL: Readonly<Record<'stg' | 'locstg', string>> = Object.freeze({
+  stg: `${process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000'}/v1/wallet/config`,
+  locstg: `${process.env.E2E_WALLET_API_LOCSTG_URL ?? 'http://wallet-api-locstg:3000'}/v1/wallet/config`,
+});
+
+/** GET /v1/wallet/config of the wallet-api of `env`, as the app of that wallet-api reads it. */
+export async function walletApiConfig(env: WalletApiConfigEnv): Promise<unknown> {
+  if (env !== 'stg' && env !== 'locstg') {
+    const answer = await walletApiGet('/v1/wallet/config', env);
+    if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${answer.status}`);
+    return answer.body;
+  }
+  const response = await fetch(CONFIG_URL[env]);
+  if (response.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${response.status}`);
+  return response.json();
+}
+
 /** Counts the passkey confirmations of a payment the page begins from now on (`prepare/:prepareId/confirm/begin`). */
 export function countPaymentConfirmations(page: import('@playwright/test').Page): () => number {
   let begins = 0;

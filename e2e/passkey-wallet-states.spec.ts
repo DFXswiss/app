@@ -3992,7 +3992,12 @@ test.describe('Passkey send destination states', () => {
     const refused = page.getByTestId('passkey-spark-destination-unavailable');
     await expect(refused.getByRole('status')).toHaveText('Lightning is not available for this wallet right now.');
     await expect(refused.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
-    await expect(page.getByTestId('passkey-send-lightning')).toHaveCount(0);
+    // The refusal is the Lightning stage of the send page (passkey-transfer.tsx, passkey-send-lightning), so that frame is
+    // there; inside it nothing of a Lightning payment opens: no amount entry, no confirmation, no merchant offer.
+    const stage = page.getByTestId('passkey-send-lightning');
+    await expect(stage).toContainText('Lightning is not available for this wallet right now.');
+    await expect(stage.getByTestId(/^passkey-spark-(send|merchant)-(entry|confirm)$/)).toHaveCount(0);
+    await expect(stage.getByTestId('passkey-spark-send-off')).toHaveCount(0);
     await shot(page, 'passkey-spark-destination-unavailable-desktop.png');
   });
 

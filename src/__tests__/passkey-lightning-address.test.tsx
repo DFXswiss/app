@@ -33,6 +33,7 @@ import {
   type DerivedReceiveFamily,
   type ReceiveFamily,
 } from '../components/home/wallet/passkey-transfer';
+import { Lnurl } from '../util/lnurl';
 
 // The Spark identity of the test ring: a compressed public key, 33 bytes.
 const IDENTITY = Uint8Array.from([0x02, ...Array.from({ length: 32 }, (_, index) => index)]);
@@ -212,9 +213,16 @@ describe('Receive screen with the Lightning address', () => {
     // One word, not in groups of four.
     expect(address.children).toHaveLength(1);
     expect(address).toHaveTextContent(OWN);
-    expect(screen.getByTestId('qr')).toHaveTextContent(OWN);
+    // The QR code holds the https payment link of the address's LNURL (like 21.gifts), not the bare address.
+    expect(mockShownQr.at(-1)).toBe(Lnurl.addressToPaymentLink(OWN));
+    const qr = new URL(mockShownQr.at(-1) as string);
+    expect(qr.pathname).toBe('/pl');
+    expect(qr.searchParams.get('lightning')).toBe(Lnurl.addressToLnurl(OWN));
+    expect(Lnurl.decode(qr.searchParams.get('lightning') as string)).toBe(
+      `https://${DOMAIN}/.well-known/lnurlp/0123456789abcdef`,
+    );
+    expect(screen.getByTestId('qr')).toHaveTextContent(qr.href);
     expect(screen.queryByTestId('spark-receive-view')).not.toBeInTheDocument();
-    expect(mockShownQr.at(-1)).toBe(OWN);
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
     expect(mockCopy).toHaveBeenCalledWith(OWN);

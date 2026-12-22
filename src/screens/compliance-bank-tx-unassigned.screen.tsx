@@ -11,6 +11,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { BankTxRoutePicker } from 'src/components/compliance/bank-tx-route-picker';
 import { ErrorHint } from 'src/components/error-hint';
 import { FeatureFlags } from 'src/config/feature-flags';
 import { useLayoutContext } from 'src/contexts/layout.context';
@@ -72,6 +73,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     formState: { errors: assignErrors },
     watch: watchAssign,
     reset: resetAssignForm,
+    setValue: setAssignValue,
   } = useForm<AssignFormData>({ defaultValues: { type: '', buyId: '' } });
 
   const selectedType = watchAssign('type');
@@ -292,14 +294,26 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
                                 full
                                 smallLabel
                               />
-                              <StyledInput
-                                name="buyId"
-                                type="number"
-                                label={translate('screens/compliance', 'Buy ID')}
-                                placeholder={translate('screens/compliance', 'Buy ID')}
-                                full
-                                smallLabel
-                              />
+                              {/* With the routes from the API, a BuyCrypto assignment picks customer and route;
+                                  otherwise (an API without the route picker, or another type) the id is typed. */}
+                              {selectedType === BUY_CRYPTO && entry.buyCandidateRoutes !== undefined ? (
+                                <BankTxRoutePicker
+                                  key={entry.id}
+                                  entry={entry}
+                                  value={selectedBuyId}
+                                  onChange={(buyId) => setAssignValue('buyId', buyId)}
+                                  disabled={isSaving}
+                                />
+                              ) : (
+                                <StyledInput
+                                  name="buyId"
+                                  type="number"
+                                  label={translate('screens/compliance', 'Buy ID')}
+                                  placeholder={translate('screens/compliance', 'Buy ID')}
+                                  full
+                                  smallLabel
+                                />
+                              )}
                               {assignError && <ErrorHint message={assignError} />}
                               <StyledButton
                                 label={translate('general/actions', 'Save')}

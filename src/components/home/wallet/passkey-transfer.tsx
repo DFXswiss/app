@@ -16,6 +16,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { ADDRESS_COPIED, COPY_REFUSED_TILE, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
 import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
+import { Lnurl } from '../../../util/lnurl';
 import {
   amountSats,
   amountText,
@@ -1003,7 +1004,9 @@ export function useReceiveMain(
 }
 
 // The deposit card of the Receive page, the same for every network: the QR code of exactly the text that Copy and Share
-// hand over, that text below it (an address in groups of four, a Lightning address `name@domain` whole), and the tiles
+// hand over (for a Lightning address `name@domain` the https payment link of its LNURL instead,
+// `https://<app host>/pl?lightning=LNURL1…`, as Lnurl.addressToPaymentLink builds it: a phone camera opens the page,
+// a Lightning wallet reads the parameter), that text below it (an address in groups of four, a Lightning address whole), and the tiles
 // Copy, Share (where the browser shares) and, where the network has one, Bank purchase. `notice` stands between the card
 // and the tiles. Another text is not on the clipboard: the feedback of the text copied before goes before it paints.
 // `lead` stands first, above the card (the Spark family's invoice or Spark address).
@@ -1034,7 +1037,7 @@ export function ReceiveDeposit({
       {shown !== undefined ? (
         <div className="passkey-receive-card" data-testid="passkey-receive-card">
           <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-            {shown !== '' ? <QrBasic data={shown} frame={false} /> : null}
+            {shown !== '' ? <QrBasic data={whole ? Lnurl.addressToPaymentLink(shown) : shown} frame={false} /> : null}
           </div>
           {whole ? (
             <p
