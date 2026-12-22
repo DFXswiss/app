@@ -11,14 +11,16 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';
 import { RefundDataTable } from 'src/components/refund/refund-data-table';
+import { SubmitReason } from 'src/components/submit-reason';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { TransactionRefundData, useCompliance } from 'src/hooks/compliance.hook';
+import { useCountryField } from 'src/hooks/country-field.hook';
 import { apiRejectionCode } from 'src/util/known-rejections';
 import { mapRefundApiError } from 'src/util/refund-error';
 import { ZipValidation } from 'src/util/validation-rules';
@@ -71,6 +73,7 @@ export function ChargebackModal({
   onSuccess,
 }: ChargebackModalProps): JSX.Element {
   const { translate, translateError, allowedCountries } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
   const { getTransactionRefundData, chargebackTransaction } = useCompliance();
   const { rootRef } = useLayoutContext();
 
@@ -85,7 +88,7 @@ export function ChargebackModal({
   const {
     control,
     handleSubmit,
-    formState: { isValid, errors },
+    formState: { errors, isSubmitted },
     setValue,
     reset,
   } = useForm<ChargebackFormData>({ mode: 'onTouched' });
@@ -279,12 +282,7 @@ export function ChargebackModal({
                       name="creditorCountry"
                       label={translate('screens/kyc', 'Country')}
                       placeholder={translate('general/actions', 'Select') + '...'}
-                      items={allowedCountries ?? []}
-                      labelFunc={(item) => item.name}
-                      filterFunc={(i, s) =>
-                        !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))
-                      }
-                      matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+                      {...countryField}
                       full
                       smallLabel
                     />
@@ -355,13 +353,13 @@ export function ChargebackModal({
                     onClick={handleSubmit(onSubmit)}
                     width={StyledButtonWidth.FULL}
                     disabled={
-                      !isValid ||
-                      (manualAmount !== '' &&
-                        (parseFloat(manualAmount) <= 0 || parseFloat(manualAmount) > refundData.inputAmount))
+                      manualAmount !== '' &&
+                      (parseFloat(manualAmount) <= 0 || parseFloat(manualAmount) > refundData.inputAmount)
                     }
                     isLoading={isSubmitting}
                   />
                 </div>
+                <SubmitReason isSubmitted={isSubmitted} errors={errors} />
               </StyledVerticalStack>
             </Form>
           </StyledVerticalStack>
