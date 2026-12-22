@@ -79,11 +79,6 @@
         "UserRole.CUSTODY": 1
       }
     },
-    "src/contexts/payment-link.context.tsx": {
-      "error-text-control-flow": {
-        ".message?.includes('not assigned'": 1
-      }
-    },
     "src/hooks/guard.hook.ts": {
       "client-role-check": {
         "UserRole.ADMIN": 4,
@@ -105,11 +100,6 @@
     "src/hooks/kyc-helper.hook.ts": {
       "kyc-level-threshold": {
         "kyc.level >= KycLevel.Completed": 1
-      }
-    },
-    "src/hooks/order.hook.ts": {
-      "error-text-control-flow": {
-        ".message === 'Ident data incomplete'": 1
       }
     },
     "src/hooks/staff-verified-name.hook.ts": {
@@ -147,8 +137,7 @@
         "kyc.level === 0": 1
       },
       "error-text-control-flow": {
-        ".message?.includes('PersonalIbanProviderNotAvailable'": 1,
-        ".message === 'Transaction request is already confirmed'": 1
+        ".message?.includes('PersonalIbanProviderNotAvailable'": 1
       }
     },
     "src/screens/compliance-bank-tx-unassigned.screen.tsx": {
@@ -200,9 +189,6 @@
     "src/screens/sell.screen.tsx": {
       "kyc-level-threshold": {
         "kyc.level === 0": 1
-      },
-      "error-text-control-flow": {
-        ".message === 'Ident data incomplete'": 1
       }
     },
     "src/screens/support-dashboard-issue.screen.tsx": {
@@ -224,9 +210,6 @@
     "src/screens/swap.screen.tsx": {
       "kyc-level-threshold": {
         "kyc.level === 0": 1
-      },
-      "error-text-control-flow": {
-        ".message === 'Ident data incomplete'": 1
       }
     },
     "src/screens/tfa.screen.tsx": {

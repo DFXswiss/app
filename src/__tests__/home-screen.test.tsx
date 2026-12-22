@@ -351,8 +351,10 @@ function reset(): void {
   mockSetOptions.mockReset();
   mockCloseServices.mockReset();
   mockSetRedirectPath.mockClear();
+  // Like the real context: every new target also replaces the stored sign-in target (rememberLoginReturn).
   mockSetRedirectPath.mockImplementation((path: string | undefined) => {
     mockState.redirectPath = path;
+    rememberLoginReturn(path);
   });
   mockRedraw = undefined;
   mockWrapperMounts = 0;
@@ -666,6 +668,7 @@ describe('HomeScreen', () => {
       mockState.user = { id: 1 };
       mockState.session = { address: 'bc1', blockchains: ['Bitcoin'] };
       mockState.redirectPath = PAGE;
+      rememberLoginReturn(PAGE);
     }
 
     it('returns a wallet sign-in on /login to the page and consumes the target', () => {
@@ -701,6 +704,30 @@ describe('HomeScreen', () => {
       signIn(container, 'wallet.jpg');
 
       expect(navigatedTo()).toEqual([PAGE]);
+      expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+    });
+
+    // Review 2 of #2183: the in-memory target of this page load outlived the 30-minute limit of the stored one.
+    it('drops a target older than 30 minutes and continues a /login sign-in as a plain one', () => {
+      signedIn();
+      rememberLoginReturn(PAGE, Date.now() - LOGIN_RETURN_TTL_MS - 1);
+      const { container } = setup('/login');
+
+      signIn(container, 'lw.jpg');
+
+      expect(navigatedTo()).toEqual(['/', '/buy']);
+      expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+      expect(mockState.redirectPath).toBeUndefined();
+    });
+
+    it('continues a sign-in on the home page with a stale target to the account, not the page', () => {
+      signedIn();
+      sessionStorage.removeItem('dfx.login.return');
+      const { container } = setup('/');
+
+      signIn(container, 'wallet.jpg');
+
+      expect(navigatedTo()).toEqual(['/account']);
       expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
     });
 

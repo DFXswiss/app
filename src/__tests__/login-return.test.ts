@@ -1,5 +1,6 @@
 import {
   forgetLoginReturn,
+  freshRedirectPath,
   LOGIN_RETURN_KEY,
   LOGIN_RETURN_PATHS,
   LOGIN_RETURN_TTL_MS,
@@ -49,6 +50,20 @@ describe('login-return', () => {
       ['/partner/onboarding-fee-evil'],
     ])('refuses %p', (path) => {
       expect(loginReturnPath(path)).toBeUndefined();
+    });
+  });
+
+  describe('freshRedirectPath', () => {
+    it('keeps every other redirect path, also none', () => {
+      expect(freshRedirectPath('/kyc?code=1', NOW)).toBe('/kyc?code=1');
+      expect(freshRedirectPath(undefined, NOW)).toBeUndefined();
+    });
+
+    it('keeps the page while its target is fresh, and drops it once expired or gone', () => {
+      rememberLoginReturn(PAGE, NOW);
+      expect(freshRedirectPath(PAGE, NOW)).toBe(PAGE);
+      expect(freshRedirectPath(PAGE, NOW + LOGIN_RETURN_TTL_MS + 1)).toBeUndefined();
+      expect(freshRedirectPath(PAGE, NOW)).toBeUndefined();
     });
   });
 
