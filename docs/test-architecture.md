@@ -3422,9 +3422,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **The customer KYC gate cases write the KYC level and remove the mail by SQL.**
   `e2e-stack/specs/customer-kyc-capabilities.spec.ts` sets `user_data.kycLevel` to 0, 10, 20, 30 or 50 through
   `createUser`, which also sets a mail and, from level 30 or with `completePersonalData`, the personal data, and its
-  `clearMail` sets `user_data.mail` to `NULL` for the account without a mail on `/support/issue`. A green run proves
-  that each screen shows what the real API answers for an account in that state, not that the KYC flow itself raises
-  the level or that an account can lose its mail through the product.
+  `clearMail` sets `user_data.mail` to `NULL` for the accounts without a mail on `/contact` and `/support/issue`. A
+  green run proves that each screen shows what the real API answers for an account in that state, not that the KYC
+  flow itself raises the level or that an account can lose its mail through the product.
 
 ## Known gaps
 
