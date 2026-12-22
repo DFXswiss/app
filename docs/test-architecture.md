@@ -767,7 +767,8 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   it waits, with the same bound, until the probe's quote is no longer refused with it, so no later case of the shard
   gets the cached cut-off. Its case of an optional
   TIN sets the TIN level of individuals of Germany (`country."taxTinIndividual"`) to `Optional` by SQL, waits until
-  the API's cached country list serves it, and writes the earlier value back afterwards. Its two staff decision cases
+  the API's cached country list serves it and front-api's database route, the browser's source of that list, serves it
+  too, and writes the earlier value back afterwards. Its two staff decision cases
   (accept an organization's step, reject an individual's step with a reason) let the customer submit the
   self-certification through the API's own route (`PUT /v2/kyc/data/tax/:id` with the KYC code), which stores it and
   leaves the step `InternalReview`; the harness runs no KYC job (`DISABLED_PROCESSES`), so the case then writes by SQL
@@ -785,7 +786,9 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   uses: Switzerland NotIssued for individuals and entities; Austria Optional and Required with the format
   `\d{2}-?\d{3}/?\d{4}` and the description `9 digits (99-999/9999)`; Germany Required and Optional without a format;
   the Netherlands Required and Required with `\d{9}` and `9 digits`. Every case of that spec that declares a country
-  depends on them. A green run does **not** prove that the migration writes these values, nor the settings of any other
+  depends on them. The browser reads them through front-api's database route, which maps the TIN settings only from
+  DFXswiss/front-api#103 on: the four cases that depend on the levels check the browser's own `/v1/country` answer and
+  fail with that cause on a front-api without them. A green run does **not** prove that the migration writes these values, nor the settings of any other
   country; they are copied from the migration by hand and change only with this block.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)

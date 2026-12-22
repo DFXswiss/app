@@ -17,7 +17,10 @@
  * values for these four countries at boot, before the API restart: Switzerland takes no TIN (NotIssued for both),
  * Austria takes a TIN in the format 99-999/9999 (optional for individuals, required for entities), and the Netherlands
  * requires one of individuals in the format of 9 digits; Germany requires one of individuals, without a format, and the
- * case of an optional TIN sets that level from Required to Optional by SQL and writes it back afterwards.
+ * case of an optional TIN sets that level from Required to Optional by SQL and writes it back afterwards. The browser
+ * gets the country list from front-api's database route (compose.yml, FRONT_API_DB_ROUTES), whose mapper carries the
+ * TIN settings only from DFXswiss/front-api#103 on: the four cases that depend on the levels check the browser's own
+ * GET /v1/country answer when they open the step (openStep) and name that cause when the settings are missing.
  */
 
 import type { Locator, Page } from '@playwright/test';
@@ -75,8 +78,57 @@ async function chooseCountry(page: Page, index: number, name: string): Promise<v
   await page.getByRole('button', { name, exact: true }).click();
 }
 
-async function openStep(page: Page, jwt: string): Promise<void> {
+// The TIN settings of a country as GET /v1/country names them.
+interface CountryTinSettings {
+  tinIndividual: string;
+  tinEntity: string;
+  tinFormatDescription: string | null;
+}
+
+// The values scripts/up.sh writes (the backend's SeedCountryTaxSettings).
+const TIN_SETTINGS = {
+  CH: { tinIndividual: 'NotIssued', tinEntity: 'NotIssued', tinFormatDescription: null },
+  AT: { tinIndividual: 'Optional', tinEntity: 'Required', tinFormatDescription: '9 digits (99-999/9999)' },
+  NL: { tinIndividual: 'Required', tinEntity: 'Required', tinFormatDescription: '9 digits' },
+} satisfies Record<string, CountryTinSettings>;
+
+const MISSING_TIN_SETTINGS =
+  'the country list the browser got carries no or other TIN settings. In the harness it comes from front-api, whose ' +
+  "database route (FRONT_API_DB_ROUTES) maps the countries with @dfx.swiss/api-core's CountryDtoMapper, which has the " +
+  'TIN fields only from DFXswiss/front-api#103 on: run the suite with that pull request (workflow input front_api)';
+
+/**
+ * Opens the step. With `tinSettings` the case depends on the TIN levels: the app loads the country list once at its
+ * start, before the session of the link is applied (src/contexts/settings.context.tsx), and the case checks that the
+ * browser's own GET /v1/country answer carries these settings for the countries it uses, so a run without them fails
+ * here with its cause instead of on a missing TIN field.
+ */
+async function openStep(
+  page: Page,
+  jwt: string,
+  tinSettings?: Record<string, Partial<CountryTinSettings>>,
+): Promise<void> {
+  const countryAnswer = tinSettings
+    ? page.waitForResponse(
+        (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/country',
+        { timeout: 30000 },
+      )
+    : undefined;
   await gotoWithSession(page, '/kyc?step=TaxResidence', jwt);
+
+  if (tinSettings && countryAnswer) {
+    const countries = (await (await countryAnswer).json()) as ({ symbol: string } & Partial<CountryTinSettings>)[];
+    for (const [symbol, expected] of Object.entries(tinSettings)) {
+      const country = countries.find((c) => c.symbol === symbol);
+      expect(country, `${symbol} in GET /v1/country`).toBeDefined();
+      const received = country as Partial<CountryTinSettings>;
+      const compared = Object.fromEntries(
+        Object.keys(expected).map((key) => [key, received[key as keyof CountryTinSettings] ?? null]),
+      );
+      expect(compared, `${symbol}: ${MISSING_TIN_SETTINGS}`).toEqual(expected);
+    }
+  }
+
   // a step link of the own account asks before it starts
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
@@ -237,7 +289,7 @@ test.describe('KYC step TaxResidence', () => {
     await setPersonalAccount(user.userDataId, null);
     const { kycStepId } = await createKycStep(user.userDataId, { name: 'TaxResidence', status: 'InProgress' });
 
-    await openStep(page, user.jwt);
+    await openStep(page, user.jwt, { CH: TIN_SETTINGS.CH, AT: TIN_SETTINGS.AT });
 
     // Switzerland takes no TIN
     await chooseCountry(page, 0, 'Switzerland');
@@ -319,7 +371,7 @@ test.describe('KYC step TaxResidence', () => {
     await setPersonalAccount(user.userDataId, '1980-01-31');
     const { kycStepId } = await createKycStep(user.userDataId, { name: 'TaxResidence', status: 'InProgress' });
 
-    await openStep(page, user.jwt);
+    await openStep(page, user.jwt, { NL: TIN_SETTINGS.NL });
     await chooseCountry(page, 0, 'Netherlands');
 
     // the level Required: the TIN field with the format of the country as its hint, and no "no TIN received"
@@ -373,7 +425,8 @@ test.describe('KYC step TaxResidence', () => {
     const customer = await createOrganizationCustomer('tax-residence-passive');
     const { kycStepId } = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
 
-    await openStep(page, customer.jwt);
+    // Switzerland for the entity, Austria for the controlling person (an individual)
+    await openStep(page, customer.jwt, { CH: TIN_SETTINGS.CH, AT: TIN_SETTINGS.AT });
     await chooseCountry(page, 0, 'Switzerland');
 
     await buttonAfter(page, 'Classification of the organisation').click();
@@ -514,7 +567,18 @@ test.describe('KYC step TaxResidence', () => {
   test.describe('an optional TIN', () => {
     let previousLevel: string | null = null;
 
-    // the API reads its country list through a cache of 5 minutes, so the case waits until the API serves the level
+    // Two readers must serve the level before the case: the API, which checks the submission against its country list
+    // (a cache of 5 minutes), and the source of the browser's list, front-api (E2E_LOOPBACK_UPSTREAM, where the
+    // browser's localhost:3000 goes), whose database route answers from a snapshot it re-reads every 30 seconds
+    // (FRONT_API_DB_REFRESH_MS). front-api is asked as the app asks at its start: without a session.
+    async function germanyIndividualLevel(base: string): Promise<string | undefined> {
+      const response = await fetch(`${base.replace(/\/$/, '')}/v1/country`, {
+        headers: { Accept: 'application/json' },
+      });
+      const countries = (await response.json()) as { symbol: string; tinIndividual?: string }[];
+      return countries.find((c) => c.symbol === 'DE')?.tinIndividual;
+    }
+
     async function setGermanyIndividualLevel(level: string): Promise<void> {
       await queryRows(`UPDATE country SET "taxTinIndividual" = $1 WHERE symbol = 'DE'`, [level]);
       await expect
@@ -522,13 +586,20 @@ test.describe('KYC step TaxResidence', () => {
           async () =>
             (await apiGet<{ symbol: string; tinIndividual?: string }[]>('/country')).find((c) => c.symbol === 'DE')
               ?.tinIndividual,
-          { timeout: 7 * 60 * 1000, intervals: [5000] },
+          { timeout: 7 * 60 * 1000, intervals: [5000], message: 'the API serves the TIN level of Germany' },
         )
+        .toBe(level);
+      await expect
+        .poll(() => germanyIndividualLevel(process.env.E2E_LOOPBACK_UPSTREAM ?? 'http://front-api:3000'), {
+          timeout: 2 * 60 * 1000,
+          intervals: [5000],
+          message: `the browser's source of the country list serves the TIN level of Germany: ${MISSING_TIN_SETTINGS}`,
+        })
         .toBe(level);
     }
 
     test.beforeAll(async () => {
-      test.setTimeout(8 * 60 * 1000);
+      test.setTimeout(10 * 60 * 1000);
       const row = await queryOne<{ level: string }>(
         `SELECT "taxTinIndividual" AS level FROM country WHERE symbol = 'DE'`,
       );
@@ -548,7 +619,7 @@ test.describe('KYC step TaxResidence', () => {
       await setPersonalAccount(user.userDataId, '1980-01-31');
       const { kycStepId } = await createKycStep(user.userDataId, { name: 'TaxResidence', status: 'InProgress' });
 
-      await openStep(page, user.jwt);
+      await openStep(page, user.jwt, { DE: { tinIndividual: 'Optional' } });
       await chooseCountry(page, 0, 'Germany');
       await expect(page.getByText('A declaration without a TIN is reviewed by DFX.')).toBeVisible();
 
