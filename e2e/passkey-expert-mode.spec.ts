@@ -94,12 +94,13 @@ async function openExpert(
   settings: Record<string, unknown>,
   mutinynet?: { balanceSats: number },
   answers?: (page: Page) => Promise<void>,
+  config: WalletConfigFixture = BITCOIN_AND_SPARK,
 ): Promise<void> {
   await page.setViewportSize(SIZES[size]);
   await switchOn(page);
   await openCameraFixture(page);
   // The session names its account (slotKey), which the Spark identity proof binds.
-  await openDesk(page, 'unlocked', true, { config: BITCOIN_AND_SPARK, settings, slotKey: true, mutinynet });
+  await openDesk(page, 'unlocked', true, { config, settings, slotKey: true, mutinynet });
   // Answers of the case registered after the gate's own, so they answer their paths first.
   await answers?.(page);
   await answerSparkChallenge(page);
@@ -454,6 +455,25 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(page.getByTestId('passkey-deposit-network')).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeVisible();
       await shot(page, `passkey-expert-${size}-send-mainnet.png`);
+    });
+
+    test('Send on Mainnet where wallet-api does not offer Bitcoin Onchain: the note, no field and no choice', async ({
+      page,
+    }) => {
+      const withoutBitcoin: WalletConfigFixture = {
+        ...BITCOIN_AND_SPARK,
+        networks: { ...BITCOIN_AND_SPARK.networks, Bitcoin: false, BitcoinRegtest: false },
+      };
+      await openExpert(page, size, MAINNET, undefined, undefined, withoutBitcoin);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByTestId('passkey-send-networks')).toHaveAttribute('data-mode', 'mainnet');
+      await expect(choices(page)).toHaveCount(0);
+      // The gate's Bitcoin is named by its chain (GATE_BITCOIN); a hosted build names it Bitcoin Onchain.
+      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
+        `${GATE_BITCOIN} is not available for this wallet right now.`,
+      );
+      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0);
+      await shot(page, `passkey-expert-${size}-send-mainnet-no-bitcoin.png`);
     });
 
     test('Receive on Testnet while the Mutinynet address loads, then its read fails', async ({ page }) => {
