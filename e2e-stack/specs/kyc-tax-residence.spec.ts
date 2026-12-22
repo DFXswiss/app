@@ -13,8 +13,10 @@
  * of an organization account, the setting `taxResidenceCutOffDate` of the gate, and for the staff decisions the review
  * job's write (status ManualReview with its reason code) on a step the customer submitted through the API's own route,
  * as the harness runs no KYC job. The country settings are the ones
- * the API's migration seeds (Switzerland issues no TIN, Austria requires one in the format 99-999/9999), except in the
- * case of an optional TIN, which sets Germany's level for individuals to Optional by SQL and writes it back afterwards.
+ * the API's migration seeds (SeedCountryTaxSettings): Switzerland takes no TIN (NotIssued for individuals and entities),
+ * Austria takes a TIN in the format 99-999/9999 (optional for individuals, required for entities), and the Netherlands
+ * requires one of individuals in the format of 9 digits; the case of an optional TIN sets Germany's level for
+ * individuals from Required to Optional by SQL and writes it back afterwards.
  */
 
 import type { Locator, Page } from '@playwright/test';
@@ -50,6 +52,8 @@ const CUT_OFF_SETTING = 'taxResidenceCutOffDate';
 const CUT_OFF_SETTING_WAIT_MS = 6 * 60 * 1000;
 const TAX_RESIDENCE_REQUIRED = 'TaxResidenceRequired';
 const AUSTRIAN_TIN = '12-345/6789';
+// 9 digits, the format the seed gives the Netherlands
+const DUTCH_TIN = '123456782';
 
 // The labels of the form controls of @dfx.swiss/react-components carry no `for`, so getByLabel finds nothing: a control
 // is the first input or button after its label.
@@ -238,7 +242,8 @@ test.describe('KYC step TaxResidence', () => {
     await chooseCountry(page, 0, 'Switzerland');
     await expect(fieldLabel(page, 'Tax identification number (TIN)')).toHaveCount(0);
 
-    // Austria takes one in its format; the form shows the format as a hint and checks only that a TIN is there
+    // Austria takes a TIN in its format (optional for individuals, so the form also offers "no TIN received"); the form
+    // shows the format as a hint and checks no format itself
     await page.getByRole('button', { name: 'Add another country of tax residence' }).click();
     await chooseCountry(page, 1, 'Austria');
     const tin = inputAfter(page, 'Tax identification number (TIN)');
@@ -304,6 +309,36 @@ test.describe('KYC step TaxResidence', () => {
     const result = await submittedResult(kycStepId);
     expect(result.birthday).toBeUndefined();
     expect(result.taxResidences).toEqual([{ country: expect.objectContaining({ symbol: 'CH' }) }]);
+  });
+
+  test('an individual declares the Netherlands, whose TIN is required: the form asks the TIN before it sends', async ({
+    page,
+  }) => {
+    const user = await createUser({ country: 'CH', tag: 'tax-residence-required-tin' });
+    await setPersonalAccount(user.userDataId, '1980-01-31');
+    const { kycStepId } = await createKycStep(user.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+
+    await openStep(page, user.jwt);
+    await chooseCountry(page, 0, 'Netherlands');
+
+    // the level Required: the TIN field with the format of the country as its hint, and no "no TIN received"
+    const tin = inputAfter(page, 'Tax identification number (TIN)');
+    await expect(tin).toBeEnabled();
+    await expect(page.getByText('Format: 9 digits', { exact: true })).toBeVisible();
+    await expect(page.getByText('I have not received a TIN from this country', { exact: true })).toHaveCount(0);
+
+    // without the TIN the form does not send, also with the confirmation ticked
+    const next = page.getByRole('button', { name: 'Next' });
+    await page.getByText(/^I confirm that the information in this self-certification/).click();
+    await expect(next).toBeDisabled();
+
+    await tin.fill(DUTCH_TIN);
+    await tin.blur();
+    await expect(next).toBeEnabled();
+    await next.click();
+
+    const result = await submittedResult(kycStepId);
+    expect(result.taxResidences).toEqual([{ country: expect.objectContaining({ symbol: 'NL' }), tin: DUTCH_TIN }]);
   });
 
   test('an active entity declares its classification and criterion', async ({ page }) => {
