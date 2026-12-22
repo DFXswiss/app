@@ -390,10 +390,25 @@ export default function ComplianceReviewScreen(): JSX.Element {
     await decideBankData(bankDataId, { manualApproved: false, approved: false, status: 'Failed' }, 'Error rejecting');
   }
 
+  // The reload after a failed action goes through loadData like every other load: it shows only the account open when
+  // it answers and never replaces newer data, so the data of an account the clerk has left never appears under another
+  // account's route. Returns the reload's own failure; a load another load or a switch overtook throws nothing.
+  async function reloadAfterFailure(): Promise<string | undefined> {
+    try {
+      await loadData({ throwOnError: true });
+      return undefined;
+    } catch (reloadError: unknown) {
+      return reloadError instanceof Error ? reloadError.message : 'Unknown error';
+    }
+  }
+
   async function handleSetKycStatusCheck(): Promise<void> {
     const currentKycStatus = account.userData.kycStatus;
     if (!userDataId || !currentKycStatus || currentKycStatus === KycStatus.CHECK) return;
 
+    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch
+    const attempt = accountSwitchRef.current;
+    const isSameAccount = (): boolean => accountSwitchRef.current === attempt;
     setIsSaving(true);
     setError(undefined);
     try {
@@ -401,13 +416,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
         await setKycStatusCheck(+userDataId, currentKycStatus as KycStatus);
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : typeof e === 'string' ? e : 'Unknown error';
-        setError(`KYC status could not be changed to Check: ${message}`);
-        try {
-          setData(await getUserData(+userDataId));
-        } catch (reloadError: unknown) {
-          const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
-          setError(`KYC status could not be changed to Check: ${message}. Reload failed: ${reloadMessage}`);
-        }
+        const failure = `KYC status could not be changed to Check: ${message}`;
+        const reloadFailure = await reloadAfterFailure();
+        if (isSameAccount()) setError(reloadFailure ? `${failure}. Reload failed: ${reloadFailure}` : failure);
         return;
       }
 
@@ -447,6 +458,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
   }
 
   async function handleAmlReset(tx: TransactionInfo, clerk: string): Promise<void> {
+    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch
+    const attempt = accountSwitchRef.current;
+    const isSameAccount = (): boolean => accountSwitchRef.current === attempt;
     setIsSaving(true);
     setError(undefined);
     const isBc = tx.buyCryptoId != null;
@@ -462,13 +476,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
         } else if (tx.buyFiatId != null) await resetBuyFiatAml(tx.buyFiatId);
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Error resetting';
-        try {
-          if (userDataId) setData(await getUserData(+userDataId));
-          setError(message);
-        } catch (reloadError: unknown) {
-          const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
-          setError(`${message}. Reload failed: ${reloadMessage}`);
-        }
+        const reloadFailure = await reloadAfterFailure();
+        if (isSameAccount()) setError(reloadFailure ? `${message}. Reload failed: ${reloadFailure}` : message);
         return;
       }
 
@@ -491,7 +500,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
       try {
         await loadData({ throwOnError: true });
-        if (logWarning) setError(logWarning);
+        // a reload a switch overtook ends without an error, and the warning belongs to the account left
+        if (logWarning && isSameAccount()) setError(logWarning);
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Unknown error';
         setError(`${logWarning ? `${logWarning}. ` : 'AML check was reset, but '}Data refresh failed: ${message}`);
@@ -504,6 +514,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
   async function handleAmlReviewReset(tx: TransactionInfo): Promise<void> {
     if (tx.buyCryptoId == null || !tx.amlCheck) return;
 
+    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch
+    const attempt = accountSwitchRef.current;
+    const isSameAccount = (): boolean => accountSwitchRef.current === attempt;
     setIsSaving(true);
     setError(undefined);
     try {
@@ -514,13 +527,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
         });
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Error resetting';
-        try {
-          if (userDataId) setData(await getUserData(+userDataId));
-          setError(message);
-        } catch (reloadError: unknown) {
-          const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
-          setError(`${message}. Reload failed: ${reloadMessage}`);
-        }
+        const reloadFailure = await reloadAfterFailure();
+        if (isSameAccount()) setError(reloadFailure ? `${message}. Reload failed: ${reloadFailure}` : message);
         return;
       }
 

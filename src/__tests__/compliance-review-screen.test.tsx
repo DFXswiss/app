@@ -2084,6 +2084,117 @@ describe('AML review reset', () => {
   });
 });
 
+// A failed action reloads the account it was made on. When the clerk opens another account before that reload answers,
+// the other account keeps its own data (no data of the first account under its route, so Save and every action act on
+// the open account) and shows no error of the first account.
+describe('failed actions across an account change', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function account43(): ComplianceUserData {
+    return { ...mockData(), userData: { ...mockData().userData, id: 43 } };
+  }
+
+  function errorShown(): boolean {
+    return screen.queryByText(/^error:/) !== null;
+  }
+
+  // starts the action on account 42 with its reload pending, then opens account 43
+  async function actThenSwitch(
+    view: RenderResult,
+    start: () => Promise<void>,
+  ): Promise<{ acting: Promise<void>; reload: ReturnType<typeof deferred<ComplianceUserData>> }> {
+    const loads = mockGetUserData.mock.calls.length;
+    const reload = deferred<ComplianceUserData>();
+    mockGetUserData.mockReturnValueOnce(reload.promise);
+    let acting!: Promise<void>;
+    act(() => {
+      acting = start();
+    });
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
+    expect(mockGetUserData).toHaveBeenLastCalledWith(42);
+
+    mockRouteId = '43';
+    mockGetUserData.mockResolvedValueOnce(account43());
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-43')).toBeInTheDocument();
+    return { acting, reload };
+  }
+
+  const actions: [string, () => void, () => Promise<void>][] = [
+    [
+      'the KYC status action',
+      () => mockSetKycStatusCheck.mockRejectedValueOnce(new Error('conflict')),
+      () => mockHeaderProps?.onSetKycStatusCheck() ?? Promise.resolve(),
+    ],
+    [
+      'the AML reset',
+      () => mockResetBuyCryptoReviewAml.mockRejectedValueOnce(new Error('reset failed')),
+      () => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve(),
+    ],
+    [
+      'the AML review reset',
+      () => mockResetBuyCryptoReviewAml.mockRejectedValueOnce(new Error('reset failed')),
+      () => mockAmlProps?.onReviewReset(mockTransaction()) ?? Promise.resolve(),
+    ],
+  ];
+
+  it.each(
+    actions.flatMap(([name, fail, start]) => [
+      [name, 'answers', fail, start] as const,
+      [name, 'fails', fail, start] as const,
+    ]),
+  )('%s fails and the clerk opens another account before its reload %s', async (_name, outcome, fail, start) => {
+    mockTabParam = 'amlPending';
+    const view = await renderLoaded();
+    fail();
+    const { acting, reload } = await actThenSwitch(view, start);
+
+    await act(async () => {
+      if (outcome === 'answers') reload.resolve(mockData());
+      else reload.reject(new Error('reload failed'));
+      await acting;
+    });
+
+    expect(screen.getByText('account-43')).toBeInTheDocument();
+    expect(screen.queryByText('account-42')).not.toBeInTheDocument();
+    expect(mockHeaderProps?.userData.id).toBe(43);
+    expect(errorShown()).toBe(false);
+
+    // an action of the open account acts on that account
+    mockGetUserData.mockResolvedValue(account43());
+    await invoke(() => mockHeaderProps?.onSetKycStatusCheck() ?? Promise.resolve());
+    expect(mockSetKycStatusCheck).toHaveBeenLastCalledWith(43, KycStatus.COMPLETED);
+    expect(errorShown()).toBe(false);
+  });
+
+  it('shows no KYC log warning of an AML reset on the account opened before its reload answers', async () => {
+    mockTabParam = 'amlPending';
+    const view = await renderLoaded();
+    mockCreateKycLog.mockRejectedValueOnce(new Error('log failed'));
+    const { acting, reload } = await actThenSwitch(
+      view,
+      () => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve(),
+    );
+
+    await act(async () => {
+      reload.resolve(mockData());
+      await acting;
+    });
+
+    expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String));
+    expect(screen.getByText('account-43')).toBeInTheDocument();
+    expect(errorShown()).toBe(false);
+  });
+});
+
 describe('tab badges, colors and panels', () => {
   beforeEach(() => {
     mockTabParam = 'nationalityData';
