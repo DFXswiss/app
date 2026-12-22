@@ -137,7 +137,17 @@ function buy(overrides: Record<string, unknown> = {}) {
   };
 }
 
+// A mock of the hook. A quote state without `requested` (the amount it was asked with) gets its answer's amount, as
+// the hook would for an answer that is not rounded.
 function quote(overrides: Record<string, unknown> = {}) {
+  const state = overrides.state as { kind?: string; buy?: { amount?: number }; requested?: number } | undefined;
+  if (state?.kind === 'quote' && state.requested === undefined) {
+    overrides = { ...overrides, state: { ...state, requested: state.buy?.amount } };
+  }
+  return quoteOf(overrides);
+}
+
+function quoteOf(overrides: Record<string, unknown>) {
   return {
     catalog: 'ready',
     retryCatalog: jest.fn(),
@@ -146,7 +156,7 @@ function quote(overrides: Record<string, unknown> = {}) {
     amount: '100',
     currency: CHF,
     asset: BTC,
-    state: { kind: 'quote', buy: buy(), final: true, key: 'k' },
+    state: { kind: 'quote', buy: buy(), final: true, key: 'k', requested: 100 },
     setAmount: jest.fn(),
     setCurrency: jest.fn(),
     setAsset: jest.fn(),
@@ -216,12 +226,16 @@ function show(value: Record<string, unknown>, props: { onDone?: () => void; onBu
   mockQuote.mockReturnValue(value);
   const onDone = props.onDone ?? jest.fn();
   const onBusy = props.onBusy ?? jest.fn();
-  const view = render(<WalletBuyFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />);
+  const onHolding = jest.fn();
+  const flow = () => (
+    <WalletBuyFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />
+  );
+  const view = render(flow());
   const update = (next: Record<string, unknown>) => {
     mockQuote.mockReturnValue(next);
-    view.rerender(<WalletBuyFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />);
+    view.rerender(flow());
   };
-  return { ...view, onDone, onBusy, update };
+  return { ...view, onDone, onBusy, onHolding, update };
 }
 
 const primary = () => screen.getByTestId('wallet-buy-primary');
@@ -425,8 +439,11 @@ describe('WalletBuyFlow', () => {
     expect(screen.queryByTestId('wallet-trade-fees')).not.toBeInTheDocument();
     expect(primary()).toBeDisabled();
 
+    // A refusal (no amount of its own, no estimate): "You get about" stays empty, nothing is announced; the unit stays.
     update(quote({ state: { kind: 'kyc', error: 'KycRequired' } }));
-    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent(/^0$/);
+    expect(screen.getByTestId('wallet-buy-received')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('wallet-buy-received')).not.toHaveTextContent('0');
+    expect(screen.getAllByTestId('wallet-trade-unit')[1]).toBeInTheDocument();
   });
 
   it('says when DFX cannot be reached and tries again, and shows a refusal with its message', () => {
@@ -806,6 +823,96 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeEnabled();
   });
 
+  // The DFX API builds the QR code from the requested amount, while the answer's `amount` is rounded down (64.07 answers
+  // 64.06). The transfer lists, copies and encodes the requested amount, also in the GiroCode of the collection IBAN and
+  // after Back on the held transfer.
+  it('shows, copies and encodes the requested amount, not the rounded amount of the answer', async () => {
+    const giroCode = [
+      'BCD',
+      '002',
+      '1',
+      'SCT',
+      'XXXXLI22',
+      'DFX AG',
+      'LI0000000000000000000',
+      'EUR64.07',
+      '',
+      '',
+      '8A6F-2C1D-94B7',
+    ].join('\n');
+    const frick = (personalFrick().state as { buy: Record<string, unknown> }).buy;
+    const value = quote({
+      amount: '64.07',
+      currency: EUR,
+      confirm: jest.fn().mockResolvedValue('unknown'),
+      state: {
+        kind: 'quote',
+        buy: { ...frick, amount: 64.06, paymentRequest: giroCode },
+        final: true,
+        key: 'r',
+        requested: 64.07,
+      },
+    });
+    show(value);
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-amount')).toHaveTextContent('64.07');
+    expect(screen.getByTestId('wallet-buy-amount')).not.toHaveTextContent('64.06');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Amount in EUR: Copy' }));
+    });
+    expect(mockWriteClipboard).toHaveBeenLastCalledWith('64.07');
+
+    // The collection IBAN: its GiroCode carries the requested amount (the rewrite needs the amount line to match it).
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    const qr = screen.getByTestId('qr-code').getAttribute('data-value') as string;
+    expect(qr.split('\n')[6]).toBe('LI75088110105923K000E');
+    expect(qr.split('\n')[7]).toBe('EUR64.07');
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+
+    // After Back on the held transfer (its result unknown), step 1 and the transfer again show the requested amount.
+    await transferred();
+    act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
+    expect(screen.getByRole('textbox', { name: 'You spend' })).toHaveValue('64.07');
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-amount')).toHaveTextContent('64.07');
+  });
+
+  // The wallet keeps the page in place of its offline view while a transfer is held (onHolding): from step 2 on, and on
+  // step 1 while the held transfer is resumed; not after New offer, the confirmation, or once the page leaves.
+  it('reports a held transfer to the wallet while there is one', async () => {
+    const lastHolding = (calls: jest.Mock) => calls.mock.calls[calls.mock.calls.length - 1][0];
+
+    // New offer of a dead quote ends it.
+    const dead = show(quote({ confirm: jest.fn().mockResolvedValue('dead') }));
+    expect(lastHolding(dead.onHolding)).toBe(false);
+    fireEvent.click(primary());
+    expect(lastHolding(dead.onHolding)).toBe(true);
+    await transferred();
+    fireEvent.click(screen.getByTestId('wallet-buy-new-offer'));
+    expect(lastHolding(dead.onHolding)).toBe(false);
+    dead.unmount();
+
+    // The confirmation ends it.
+    const confirmed = show(quote());
+    fireEvent.click(primary());
+    expect(lastHolding(confirmed.onHolding)).toBe(true);
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-done')).toBeInTheDocument();
+    expect(lastHolding(confirmed.onHolding)).toBe(false);
+    confirmed.unmount();
+
+    // An unknown result: still held on step 1 after Back; leaving the page ends it.
+    const unknown = show(quote({ confirm: jest.fn().mockResolvedValue('unknown') }));
+    fireEvent.click(primary());
+    await transferred();
+    act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
+    expect(screen.getByTestId('wallet-buy-resume')).toBeInTheDocument();
+    expect(lastHolding(unknown.onHolding)).toBe(true);
+    unknown.unmount();
+    expect(lastHolding(unknown.onHolding)).toBe(false);
+  });
+
   it('shows no tick of the IBAN once the field shows another one', async () => {
     show(quote(personalFrick()));
     fireEvent.click(primary());
@@ -928,6 +1035,12 @@ describe('WalletBuyFlow', () => {
     expect(onBusy).toHaveBeenLastCalledWith(false);
     expect(screen.getByTestId('wallet-buy-unknown')).toHaveTextContent('Result unknown');
     expect(screen.getByTestId('wallet-buy-unknown')).toHaveTextContent('Do not transfer the money twice.');
+    // The same sentence for every reason of an unknown result (no answer in time, a gateway, 409 deactivated): never
+    // that DFX did not answer in time.
+    expect(screen.getByTestId('wallet-buy-unknown')).toHaveTextContent(
+      'DFX gave no clear answer, so the purchase may or may not be confirmed.',
+    );
+    expect(screen.getByTestId('wallet-buy-unknown')).not.toHaveTextContent('did not answer in time');
     expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
     // A way back stays: Back of the page returns to the amount.
     expect(mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0]).toEqual(expect.any(Function));

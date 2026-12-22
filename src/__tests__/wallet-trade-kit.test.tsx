@@ -9,6 +9,8 @@ jest.mock('@dfx.swiss/react-components', () => ({
 
 import {
   FitScreen,
+  FITTED_EVENT,
+  fitAndRecord,
   fitFrameToViewport,
   fitScreen,
   fitTexts,
@@ -149,6 +151,19 @@ describe('fit-screen', () => {
       frame.mockRestore();
       delete (window as unknown as { visualViewport?: unknown }).visualViewport;
     }
+  });
+
+  // Every finished fit tells its root once (FITTED_EVENT), so what lies over the screen (the open unit menu) measures
+  // again after the density step is set.
+  it('tells the screen once per fit that the fit is done', () => {
+    document.body.innerHTML = '<div id="root" class="wtk-fit"><p></p></div>';
+    const root = document.getElementById('root') as HTMLElement;
+    const fitted = jest.fn();
+    root.addEventListener(FITTED_EVENT, fitted);
+    fitAndRecord(root, new WeakMap());
+    expect(fitted).toHaveBeenCalledTimes(1);
+    fitAndRecord(root, new WeakMap());
+    expect(fitted).toHaveBeenCalledTimes(2);
   });
 
   it('leaves a screen outside the fitted frame as it is', () => {
@@ -596,8 +611,9 @@ describe('trade parts', () => {
   // menu closes the on-screen keyboard of the amount field on a phone, which is such a change. Only the opening moves
   // the focus; the listeners end with the menu. The list's full height is its scrollHeight, also while a limit cuts it.
   describe('measuring the open menu again when its room changes', () => {
-    // The card stands at 200 to 280px, the content area from 60px; the list is 200px high.
-    function openIn(): { body: HTMLElement; viewport: EventTarget & { height: number } } {
+    // The screen (.wtk-fit) ends at 700px, the content area spans 60 to 700px, the card stands at 200 to 280px; the list
+    // is 200px high.
+    function openIn(): { body: HTMLElement; fit: HTMLElement; viewport: EventTarget & { height: number } } {
       const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
       Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
       Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
@@ -607,27 +623,69 @@ describe('trade parts', () => {
         },
       });
       render(
-        <div className="wtk-body" data-testid="body">
-          <AmountCard label="You get about" testId="card">
-            <TradeUnit
-              options={[BTC, ETH]}
-              value="Bitcoin/BTC"
-              onChange={jest.fn()}
-              menuLabel="Choose an asset"
-              changeLabel={(option) => `${option.name}, change`}
-            />
-          </AmountCard>
+        <div className="wtk-fit" data-testid="fit">
+          <div className="wtk-body" data-testid="body">
+            <AmountCard label="You get about" testId="card">
+              <TradeUnit
+                options={[BTC, ETH]}
+                value="Bitcoin/BTC"
+                onChange={jest.fn()}
+                menuLabel="Choose an asset"
+                changeLabel={(option) => `${option.name}, change`}
+              />
+            </AmountCard>
+          </div>
         </div>,
       );
+      box(screen.getByTestId('fit'), { top: 0, bottom: 700 });
       box(screen.getByTestId('body'), { top: 60, bottom: 700 });
       box(screen.getByTestId('card'), { top: 200, bottom: 280 });
       fireEvent.click(screen.getByRole('button', { name: 'Bitcoin, change' }));
       const menu = screen.getByRole('listbox', { name: 'Choose an asset' });
-      // Room enough below (the whole window): below, without a limit.
+      // Room enough below (to the screen's end at 700px): below, without a limit.
       expect(menu).not.toHaveAttribute('data-up');
       expect(menu.style.maxHeight).toBe('');
-      return { body: screen.getByTestId('body'), viewport };
+      return { body: screen.getByTestId('body'), fit: screen.getByTestId('fit'), viewport };
     }
+
+    // A fit of the screen moves the card (another density step, an offer that came): the menu measures again after it.
+    // The card now stands at 560 to 640px: below 700 - 640 - 14 = 46px, above 560 - 60 - 14 = 486px.
+    it('measures again after a fit of its screen', () => {
+      const { fit } = openIn();
+      box(screen.getByTestId('card'), { top: 560, bottom: 640 });
+      act(() => fit.dispatchEvent(new Event(FITTED_EVENT)));
+      const menu = screen.getByRole('listbox', { name: 'Choose an asset' });
+      expect(menu).toHaveAttribute('data-up', 'true');
+      expect(menu.style.maxHeight).toBe('486px');
+    });
+
+    // A resize measures at once, before the screen fits in the next frame; the fit after it measures again, so the
+    // menu ends with the measurement after the fit.
+    it('ends with the measurement after the fit that follows a resize', () => {
+      const { fit } = openIn();
+      act(() => window.dispatchEvent(new Event('resize')));
+      const menu = screen.getByRole('listbox', { name: 'Choose an asset' });
+      expect(menu).not.toHaveAttribute('data-up');
+      box(screen.getByTestId('card'), { top: 560, bottom: 640 });
+      act(() => fit.dispatchEvent(new Event(FITTED_EVENT)));
+      expect(menu).toHaveAttribute('data-up', 'true');
+      expect(menu.style.maxHeight).toBe('486px');
+    });
+
+    // The bottom is the box that clips the menu: the content area while the screen scrolls (data-scroll), else the
+    // screen. With the content area ending at 450px: below 450 - 280 - 14 = 156px, above 126px, so below with 156px.
+    it('measures down to the content area while the screen scrolls, and to the screen otherwise', () => {
+      const { fit, body } = openIn();
+      box(body, { top: 60, bottom: 450 });
+      fit.dataset.scroll = 'true';
+      act(() => fit.dispatchEvent(new Event(FITTED_EVENT)));
+      const menu = screen.getByRole('listbox', { name: 'Choose an asset' });
+      expect(menu).not.toHaveAttribute('data-up');
+      expect(menu.style.maxHeight).toBe('156px');
+      delete fit.dataset.scroll;
+      act(() => fit.dispatchEvent(new Event(FITTED_EVENT)));
+      expect(menu.style.maxHeight).toBe('');
+    });
 
     afterEach(() => {
       delete (HTMLElement.prototype as unknown as { scrollHeight?: number }).scrollHeight;
@@ -668,7 +726,7 @@ describe('trade parts', () => {
       ['Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
     ])('listens no more once it is closed by %s', (_, close) => {
       const removed: string[] = [];
-      const { body, viewport } = openIn();
+      const { body, fit, viewport } = openIn();
       const track = (target: EventTarget, name: string) => {
         const remove = target.removeEventListener.bind(target);
         jest.spyOn(target, 'removeEventListener').mockImplementation((type, listener, options) => {
@@ -679,10 +737,17 @@ describe('trade parts', () => {
       track(window, 'window');
       track(viewport, 'viewport');
       track(body, 'body');
+      track(fit, 'fit');
       act(() => close());
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       expect(removed).toEqual(
-        expect.arrayContaining(['window:resize', 'viewport:resize', 'viewport:scroll', 'body:scroll']),
+        expect.arrayContaining([
+          'window:resize',
+          'viewport:resize',
+          'viewport:scroll',
+          'body:scroll',
+          `fit:${FITTED_EVENT}`,
+        ]),
       );
       // Another change after the close opens nothing.
       viewport.height = 320;
@@ -691,6 +756,7 @@ describe('trade parts', () => {
         viewport.dispatchEvent(new Event('resize'));
         viewport.dispatchEvent(new Event('scroll'));
         body.dispatchEvent(new Event('scroll'));
+        fit.dispatchEvent(new Event(FITTED_EVENT));
       });
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Bitcoin, change' })).toHaveAttribute('aria-expanded', 'false');

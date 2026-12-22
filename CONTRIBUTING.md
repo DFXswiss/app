@@ -612,7 +612,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
   payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
-  are; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
+  are; the wallet's own bank purchase stays as well while it holds a transfer (step 2, or step 1 with a held transfer
+  whose result is unknown), so its bank details stay in sight and can be copied, "I have transferred" offline gives an
+  unknown result for exactly that quote, and back online the same quote is confirmed; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
   sell page stays too, and so do the send pages, which lead to it with "To bank", while the browser is online; a trade
   page keeps showing the result
   of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as

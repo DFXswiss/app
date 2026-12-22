@@ -32,9 +32,19 @@ const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
 // folder: they run on the DFX API (the buy and sell exception of the wallet client rule).
 export function walletTrade(
   kind: WalletTradeKind,
-  { blockchain, onDone, onBusy }: { blockchain: string; onDone: () => void; onBusy: (busy: boolean) => void },
+  {
+    blockchain,
+    onDone,
+    onBusy,
+    onHolding,
+  }: {
+    blockchain: string;
+    onDone: () => void;
+    onBusy: (busy: boolean) => void;
+    onHolding: (holding: boolean) => void;
+  },
 ): JSX.Element {
-  return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} />;
+  return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />;
 }
 
 // The referral link and invitations of the passkey wallet's own page /wallet/referral, handed to the wallet from here

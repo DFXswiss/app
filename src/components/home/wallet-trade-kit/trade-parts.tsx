@@ -1,6 +1,6 @@
 import { AssetIconSize, AssetIconVariant, DfxAssetIcon } from '@dfx.swiss/react-components';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
-import { visibleBottom, visibleTop } from './fit-screen';
+import { FITTED_EVENT, visibleBottom, visibleTop } from './fit-screen';
 import { ArrowDownIcon, CheckIcon, ChevronDownIcon, FiatFlag, FLAG_SYMBOLS, InfoIcon } from './trade-icons';
 
 // The round symbol of a currency or an asset from the app's icon set (the variants are named by the symbol, as the
@@ -154,14 +154,21 @@ function UnitMenu({
   // while a limit cuts the list, inside which it scrolls). On opening, and again whenever that room changes (the window
   // turns or resizes, the on-screen keyboard opens or closes, the content area scrolls); the menu stays open. Moving the
   // focus to the chosen option on opening closes the keyboard of the amount field on a phone, which is such a change.
-  // Only the opening moves the focus. The listeners end with the menu.
+  // Only the opening moves the focus. The screen fits its density in the next frame after such a change, and after a
+  // change of its content (an offer that comes, a notice), which moves the card: the menu also measures again after
+  // every fit of its screen (FITTED_EVENT of fit-screen.tsx). The bottom is the visible bottom or the bottom of the box
+  // that clips the menu, whichever is higher: the content area while the screen scrolls (data-scroll, overflow-y auto),
+  // else the screen itself (overflow hidden). The listeners end with the menu.
   useLayoutEffect(() => {
     const element = menu.current as HTMLUListElement;
     const anchor = (element.closest('.wtk-anchor') ?? element.parentElement) as HTMLElement;
     const body = element.closest<HTMLElement>('.wtk-body');
+    const screen = element.closest<HTMLElement>('.wtk-fit');
     const measure = () => {
       const top = Math.max(visibleTop(), body ? body.getBoundingClientRect().top : 0);
-      setPlace(menuPlacement(anchor.getBoundingClientRect(), element.scrollHeight, { top, bottom: visibleBottom() }));
+      const clip = screen?.dataset.scroll !== undefined ? body : screen;
+      const bottom = Math.min(visibleBottom(), clip ? clip.getBoundingClientRect().bottom : Infinity);
+      setPlace(menuPlacement(anchor.getBoundingClientRect(), element.scrollHeight, { top, bottom }));
     };
     measure();
     (element.querySelector('[aria-selected="true"]') as HTMLButtonElement).focus();
@@ -170,11 +177,13 @@ function UnitMenu({
     viewport?.addEventListener('resize', measure);
     viewport?.addEventListener('scroll', measure);
     body?.addEventListener('scroll', measure);
+    screen?.addEventListener(FITTED_EVENT, measure);
     return () => {
       window.removeEventListener('resize', measure);
       viewport?.removeEventListener('resize', measure);
       viewport?.removeEventListener('scroll', measure);
       body?.removeEventListener('scroll', measure);
+      screen?.removeEventListener(FITTED_EVENT, measure);
     };
   }, []);
 

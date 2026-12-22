@@ -194,11 +194,14 @@ const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
 export type TradePage = 'buy' | 'sell';
 // blockchain: the DFX chain of the open wallet's network (BitcoinRegtest on a regtest wallet), so the form offers that
 // chain's assets and quotes that chain's deposit address. onDone: the order is complete, back to the wallet. onBusy:
-// the form runs a payment; the page holds its Back.
+// the form runs a payment; the page holds its Back. onHolding: the form holds a transfer the customer may have paid
+// already (the wallet's own bank purchase, from step 2 on); the page then stays in place of the offline view, and holds
+// nothing else.
 export interface WalletTradeActions {
   blockchain: PasskeyBitcoinBlockchain;
   onDone: () => void;
   onBusy: (busy: boolean) => void;
+  onHolding: (holding: boolean) => void;
 }
 export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => JSX.Element;
 
@@ -617,6 +620,8 @@ export default function PasskeyDesk({
   const pageAttempt = useRef<string | undefined>(undefined);
   // The buy or sell form of a trade page runs a payment (reported by the form through onBusy).
   const [tradeBusy, setTradeBusy] = useState(false);
+  // The trade form holds a transfer (onHolding of WalletTradeActions): its page stays in place of the offline view.
+  const [tradeHolding, setTradeHolding] = useState(false);
   // The trade page whose form held the wallet during this visit of it: it shows that payment's result until it is left.
   const [tradeRun, setTradeRun] = useState<WalletPage>();
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
@@ -1504,12 +1509,14 @@ export default function PasskeyDesk({
   // away. The same holds for a sell payment of this session whose submission got no answer (kept by the sell page in
   // the session, also after that page was left): while the browser is online the send pages lead to it (To bank, which
   // needs the network), and the sell page submits it again, until it is sent or refused for good. A trade page whose
-  // form held the wallet during this visit keeps showing that payment's result. Without a synced state the desk shows
-  // as before.
+  // form held the wallet during this visit keeps showing that payment's result. The wallet's own bank purchase that holds
+  // a transfer (tradeHolding: its bank details are open, the customer may have paid already) keeps its page too, so the
+  // transfer stays in sight and can be copied, and back online the same quote is confirmed. Without a synced state the
+  // desk shows as before.
   const sendPage = page === 'send' || page === 'send-address';
   const keptSell = open !== undefined && keptSellPayment(open) !== undefined;
   const sendOutcomeShown = sendPage && (sendProgress !== undefined || (keptSell && online));
-  const tradeOutcomeShown = tradeRun === page || (page === 'sell' && keptSell);
+  const tradeOutcomeShown = tradeRun === page || (page === 'sell' && keptSell) || (page === 'buy' && tradeHolding);
   const offlineDisplay =
     open &&
     FeatureFlags.walletOfflineView &&
@@ -1908,6 +1915,7 @@ export default function PasskeyDesk({
           blockchain: bitcoinBlockchain(open.bitcoinNetwork),
           onDone: () => navigate(WALLET_PATHS.home),
           onBusy: setTradeBusy,
+          onHolding: setTradeHolding,
         })
       ) : (
         <></>

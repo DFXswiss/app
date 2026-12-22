@@ -363,6 +363,20 @@ describe('useWalletBuyQuote', () => {
     await settle();
   });
 
+  // The quote carries the amount it was asked with: the API's QR code is built from it, while the answer's `amount` is
+  // rounded down (64.07 answers 64.06).
+  it('keeps the requested amount with the quote, not the rounded amount of the answer', async () => {
+    mockReceiveFor.mockImplementation((data: { exactPrice?: boolean }) =>
+      Promise.resolve(quoteOf({ amount: 64.06, exactPrice: data.exactPrice === true })),
+    );
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    act(() => result.current.setAmount('64.07'));
+    await settle();
+    expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 64.07 }));
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, requested: 64.07 });
+    expect((result.current.state as { buy: { amount: number } }).buy.amount).toBe(64.06);
+  });
+
   it('quotes without a signed-in customer', async () => {
     mockSelection = { hasAuthenticatedCustomer: false };
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));

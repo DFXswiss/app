@@ -153,7 +153,10 @@ export async function quoteInWallet(
   expect(offer.id, 'the exact quote has an id').toBeTruthy();
   expect(offer.exactPrice).toBe(true);
   expect(offer.currency.name).toBe(currency);
-  expect(Number(offer.amount)).toBe(amount);
+  // The answer's amount is the requested one rounded down to the cent by the API (floorReadable, a floating-point floor
+  // that may lose a cent: 64.07 answers 64.06); the request itself was exactly `amount` (exactBuyQuote).
+  expect(amount - Number(offer.amount), `the answer's amount ${offer.amount} for ${amount}`).toBeGreaterThanOrEqual(0);
+  expect(amount - Number(offer.amount), `the answer's amount ${offer.amount} for ${amount}`).toBeLessThan(0.0101);
   return offer;
 }
 
@@ -334,16 +337,20 @@ export async function walletBuyCases(
 
   await makeBuyReady(page, address, reopen);
 
-  // EUR: the fees of the exact quote in the details, and the transfer as the GiroCode the app draws.
-  const eur = await quoteInWallet(page, { currency: 'EUR', open: openTile });
+  // EUR: the fees of the exact quote in the details, and the transfer as the GiroCode the app draws. 64.07 is an amount
+  // the API's answer rounds down a cent (floorReadable); its GiroCode carries the requested 64.07, and so does the list.
+  const eurAmount = 64.07;
+  const eur = await quoteInWallet(page, { amount: eurAmount, currency: 'EUR', open: openTile });
   await buy.getByRole('button', { name: /Exchange rate/ }).click();
   await expect(buy.getByTestId('wallet-trade-fees')).toContainText(`${Number(eur.fees.total)} EUR`);
   await expect(buy.getByTestId('wallet-trade-fees')).toContainText(`${Number(eur.fees.dfx)} EUR`);
   await buy.getByRole('button', { name: 'Continue to transfer' }).click();
   const transfer = walletPage(page, 'Transfer');
   await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(eur.iban));
+  await expect(transfer.getByTestId('wallet-buy-amount')).toContainText('64.07');
+  expect((eur.paymentRequest ?? '').split(/\r?\n/)[7], "the amount line of the API's payment request").toBe('EUR64.07');
   await transfer.getByRole('button', { name: 'QR Code' }).click();
-  await expectGiroCode(transfer.getByTestId('wallet-buy-qr'), eur);
+  await expectGiroCode(transfer.getByTestId('wallet-buy-qr'), eur, eurAmount);
   await transfer.getByRole('button', { name: 'Back' }).click();
 
   // The amount limits of the real API in CHF, read from its own answers, never guessed.
@@ -472,7 +479,7 @@ function shownFiatPattern(value: number): string {
  * in `data-qr-value`. Its lines name the quote's BIC, IBAN, amount in EUR and remittance info, and the drawn code is
  * the app's own (no image of the API).
  */
-export async function expectGiroCode(qr: Locator, offer: BuyOffer): Promise<void> {
+export async function expectGiroCode(qr: Locator, offer: BuyOffer, requested: number): Promise<void> {
   await expect(qr.locator('svg')).toBeVisible();
   await expect(qr.getByRole('img', { name: 'Swiss QR Bill' })).toHaveCount(0);
   const value = (await qr.getAttribute('data-qr-value')) ?? '';
@@ -482,8 +489,9 @@ export async function expectGiroCode(qr: Locator, offer: BuyOffer): Promise<void
   expect(lines[3]).toBe('SCT');
   expect(lines[4], 'BIC').toBe(offer.bic);
   expect(lines[6].replace(/\s+/g, ''), 'IBAN').toBe(offer.iban.replace(/\s+/g, ''));
-  expect(lines[7], 'currency').toMatch(/^EUR\d/);
-  expect(Number(lines[7].slice(3)), 'amount').toBe(Number(offer.amount));
+  // The API builds the payment text from the requested amount (generateQRCode, dto.amount), not from the answer's
+  // rounded `amount`: its amount line is exactly the requested amount.
+  expect(lines[7], 'currency and the requested amount').toBe(`EUR${requested}`);
   expect(offer.remittanceInfo, 'the quote names a remittance info').toBeTruthy();
   expect(lines.slice(8), 'remittance info').toContain(offer.remittanceInfo);
 }
@@ -780,44 +788,51 @@ function waitForExactQuote(
 }
 
 /**
- * PW-TR-017: a link whose personal IBAN selector names no known provider (`?personal-iban=unknown`). The tile opens
- * /wallet/buy signed in with the wallet's own DFX session; the case then goes to the link inside the app (the router
- * reads the selector from the live URL, usePersonalIbanSelection), as a link within the app does, without a reload that
- * would close the wallet. The wallet asks for no quote and says the provider is not recognized; "Continue without
+ * PW-TR-017: a link whose personal IBAN selector names no known provider (`?personal-iban=unknown`), entered as a link
+ * (`enter`: a real navigation on the wallet's own origin, no pushState), and the wallet is opened again through the
+ * page (the passkey login of the session kind); it stays on the link's address and signs in to DFX on its own. Every quote request is recorded from before
+ * the navigation until after the answer to "Continue without personal IBAN": none before the click, the first after it
+ * names no provider, and none names the unknown one. The wallet says the provider is not recognized; "Continue without
  * personal IBAN" asks the real API without a selector, and the transfer of its answer opens with IBAN and remittance
  * info. No answer is intercepted.
  */
 export async function walletUnrecognizedProviderCase(
   page: Page,
-  { openTile }: { openTile: () => Promise<void> },
+  // `enter` goes to `/wallet/buy?personal-iban=unknown` by a real navigation (the wallet's own origin) and unlocks the
+  // wallet through the page.
+  { enter }: { enter: (path: string) => Promise<void> },
 ): Promise<void> {
-  const quotes: string[] = [];
+  // Every quote request from before the link is entered until after the answer to "Continue without personal IBAN".
+  const quotes: (QuoteRequest & { personalIbanProvider?: string })[] = [];
   const recordQuote = (request: Request) => {
     if (request.method() === 'PUT' && new URL(request.url()).pathname === '/v1/buy/paymentInfos') {
-      quotes.push(request.postData() ?? '');
+      quotes.push((request.postDataJSON() ?? {}) as QuoteRequest & { personalIbanProvider?: string });
     }
   };
-  await openTile();
-  const buy = walletPage(page, 'Buy');
-  await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
   page.on('request', recordQuote);
-  await page.evaluate(() => {
-    window.history.pushState({}, '', '/wallet/buy?personal-iban=unknown');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  });
-  await expect(page).toHaveURL(/\/wallet\/buy\?personal-iban=unknown$/);
+  // The link entered as a link: a real navigation, which closes the open wallet; it is unlocked again through the page
+  // (the passkey login of the session kind), and opens on the same address, signed in to DFX on its own.
+  await enter('/wallet/buy?personal-iban=unknown');
+  await expect(page).toHaveURL(/\/wallet\/buy\?personal-iban=unknown(&|$)/, { timeout: 60_000 });
+  const buy = walletPage(page, 'Buy');
   const notice = buy.getByTestId('wallet-buy-unrecognized');
-  await expect(notice).toContainText('The requested personal IBAN provider is not recognized.', { timeout: 30_000 });
+  await expect(notice).toContainText('The requested personal IBAN provider is not recognized.', { timeout: 60_000 });
   await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
-  // The selector is refused before any request: no quote while the notice shows.
+  // The selector is refused before any request: no quote, with or without a selector, up to the click.
   await page.waitForTimeout(2_000);
-  expect(quotes, 'no quote for an unrecognized provider').toEqual([]);
-  page.off('request', recordQuote);
+  expect(quotes, 'no quote before Continue without personal IBAN').toEqual([]);
 
   // Without the selector: the real API's quote, no provider in its request, and its transfer.
   const plain = waitForExactQuote(page, (body) => body.personalIbanProvider === undefined);
   await notice.getByRole('button', { name: 'Continue without personal IBAN' }).click();
   const offer = await plain;
+  page.off('request', recordQuote);
+  expect(quotes.length, 'quotes after the click').toBeGreaterThan(0);
+  expect(quotes[0].personalIbanProvider, 'the first quote after the click names no provider').toBeUndefined();
+  expect(
+    quotes.filter((body) => body.personalIbanProvider === 'unknown'),
+    'no quote of the whole recording names the unknown provider',
+  ).toEqual([]);
   expect(offer.id, 'the quote has an id').toBeTruthy();
   expect(offer.iban, 'the quote names an IBAN').toBeTruthy();
   expect(offer.remittanceInfo, 'the quote names a remittance info').toBeTruthy();
@@ -827,6 +842,173 @@ export async function walletUnrecognizedProviderCase(
   const transfer = walletPage(page, 'Transfer');
   await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(offer.iban.replace(/\s+/g, '')));
   await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(offer.remittanceInfo as string);
+}
+
+/**
+ * PW-TR-018: the network goes away while the transfer is open, before "I have transferred". The wallet keeps the page in
+ * place of its offline view (WalletBuyFlow's onHolding): the IBAN and remittance info of exactly that quote stay. Back
+ * online, "I have transferred" confirms exactly that quote: the PUT goes to /v1/buy/paymentInfos/<id>/confirm with the
+ * id of before, and the real API sets that request to wait for the payment. No answer is intercepted.
+ */
+export async function walletOfflineHeldTransferCase(
+  page: Page,
+  { openTile }: { openTile: () => Promise<void> },
+): Promise<void> {
+  const offer = await quoteInWallet(page, { open: openTile });
+  const buy = walletPage(page, 'Buy');
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  const transfer = walletPage(page, 'Transfer');
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(offer.iban));
+  await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(offer.remittanceInfo as string);
+
+  const confirmPaths: string[] = [];
+  const recordConfirm = (request: Request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'PUT' && /^\/v1\/buy\/paymentInfos\/[^/]+\/confirm$/.test(path)) confirmPaths.push(path);
+  };
+  page.on('request', recordConfirm);
+  const context = page.context();
+  await context.setOffline(true);
+  try {
+    // Offline: the same transfer stays in sight, the wallet's offline view does not replace it.
+    await page.waitForTimeout(2_000);
+    await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+    await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(offer.iban));
+    await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(offer.remittanceInfo as string);
+  } finally {
+    await context.setOffline(false);
+  }
+
+  // Back online: "I have transferred" confirms the quote of before.
+  const confirmPath = `/v1/buy/paymentInfos/${offer.id}/confirm`;
+  const confirmed = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === confirmPath && response.request().method() === 'PUT',
+    { timeout: 30_000 },
+  );
+  await transfer.getByRole('button', { name: 'I have transferred' }).click();
+  expect((await confirmed).ok(), 'the confirmation of the quote of before').toBe(true);
+  page.off('request', recordConfirm);
+  expect(confirmPaths, 'exactly the quote of before is confirmed').toEqual([confirmPath]);
+  await expect(walletPage(page, 'Buy').getByText('Purchase confirmed', { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  const request = await waitForRow<{ routeId: number }>(
+    `SELECT "routeId" AS "routeId" FROM transaction_request WHERE id = $1 AND status = 'WaitingForPayment'`,
+    [offer.id],
+    20_000,
+  );
+  expect(request.routeId).toBe(offer.routeId);
+}
+
+/** The `setting` row the DFX API reads its switched-off processes from (a JSON array), re-read every 30 seconds. */
+const DISABLED_PROCESS_SETTING = 'disabledProcess';
+// The process of the buy (Process.BUY of src/shared/services/process.enum.ts in DFXswiss/backend).
+const BUY_PROCESS = 'Buy';
+const TRANSACTIONS_PAUSED_CODE = 'TRANSACTIONS_PAUSED';
+/** Bound for one switch to reach the API: the 30-second re-read plus room for the request that observes it. */
+const PROCESS_RESYNC_TIMEOUT_MS = 75_000;
+
+async function readDisabledProcesses(): Promise<string | null> {
+  const [row] = await queryRows<{ value: string }>(`SELECT value FROM setting WHERE key = $1`, [
+    DISABLED_PROCESS_SETTING,
+  ]);
+  return row?.value ?? null;
+}
+
+async function writeDisabledProcesses(previous: string | null, pause: boolean): Promise<void> {
+  if (!pause) {
+    if (previous === null) await queryRows(`DELETE FROM setting WHERE key = $1`, [DISABLED_PROCESS_SETTING]);
+    else await queryRows(`UPDATE setting SET value = $1 WHERE key = $2`, [previous, DISABLED_PROCESS_SETTING]);
+    return;
+  }
+  const listed: unknown = previous ? JSON.parse(previous) : [];
+  if (!Array.isArray(listed)) throw new Error(`setting ${DISABLED_PROCESS_SETTING} is not a JSON array: ${previous}`);
+  const paused = JSON.stringify([...listed.filter((name) => name !== BUY_PROCESS), BUY_PROCESS]);
+  await queryRows(
+    `INSERT INTO setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [DISABLED_PROCESS_SETTING, paused],
+  );
+}
+
+/** Asks the API for the account's quote once: `paused` for 503 TRANSACTIONS_PAUSED, otherwise the status. */
+async function buyQuoteAnswer(jwt: string, body: unknown): Promise<string> {
+  let status = 0;
+  const answer = await apiPut<unknown>('buy/paymentInfos', body, {
+    jwt,
+    expectOk: false,
+    onStatus: (s) => (status = s),
+  });
+  const code = typeof answer === 'object' && answer !== null ? (answer as { code?: unknown }).code : undefined;
+  return status === 503 && code === TRANSACTIONS_PAUSED_CODE ? 'paused' : `HTTP ${status}`;
+}
+
+/**
+ * PW-TR-019: buying is paused while the transfer is open. The case gets a real quote and opens its transfer, then
+ * switches the buy off for the whole API through its `disabledProcess` setting (the API answers the confirmation 503
+ * TRANSACTIONS_PAUSED, CheckTransactionsAvailable(Process.BUY) of buy.controller.ts, before anything else) and waits
+ * until the API answers a quote of the account paused. "I have transferred" then gets that 503: the page shows the
+ * failure with exactly the API's message, never "Result unknown". The `finally` switches the buy on again and waits until
+ * a quote no longer answers paused, so no later case meets it. The spec file of this case runs serially.
+ */
+export async function walletPausedConfirmationCase(
+  page: Page,
+  { openTile }: { openTile: () => Promise<void> },
+): Promise<void> {
+  const quoteBody = page
+    .waitForRequest(
+      (request) =>
+        request.method() === 'PUT' &&
+        new URL(request.url()).pathname === '/v1/buy/paymentInfos' &&
+        (request.postDataJSON() as QuoteRequest | null)?.exactPrice === true,
+      { timeout: 60_000 },
+    )
+    .then((request) => request.postDataJSON() as Record<string, unknown>);
+  const offer = await quoteInWallet(page, { open: openTile });
+  const probe = { ...(await quoteBody), exactPrice: false };
+  const buy = walletPage(page, 'Buy');
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  const transfer = walletPage(page, 'Transfer');
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(offer.iban));
+  const jwt = (await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))) as string;
+  expect(jwt, 'the DFX session of the wallet').toBeTruthy();
+
+  const previous = await readDisabledProcesses();
+  try {
+    await writeDisabledProcesses(previous, true);
+    await expect
+      .poll(() => buyQuoteAnswer(jwt, probe), {
+        timeout: PROCESS_RESYNC_TIMEOUT_MS,
+        intervals: [2000],
+        message: 'PUT /v1/buy/paymentInfos must answer paused once the API has re-read the setting',
+      })
+      .toBe('paused');
+
+    const confirmPath = `/v1/buy/paymentInfos/${offer.id}/confirm`;
+    const answered = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === confirmPath && response.request().method() === 'PUT',
+      { timeout: 30_000 },
+    );
+    await transfer.getByRole('button', { name: 'I have transferred' }).click();
+    const answer = await answered;
+    expect(answer.status(), 'the answer while the buy is paused').toBe(503);
+    const body = (await answer.json()) as { code?: string; message?: string };
+    expect(body.code).toBe(TRANSACTIONS_PAUSED_CODE);
+    expect(body.message, "the API's message").toBeTruthy();
+    await expect(transfer.getByTestId('wallet-buy-confirm-error')).toHaveText(body.message as string, {
+      timeout: 30_000,
+    });
+    await expect(transfer.getByTestId('wallet-buy-unknown')).toHaveCount(0);
+    await expect(transfer.getByTestId('wallet-buy-transferred')).toHaveText('I have transferred');
+  } finally {
+    await writeDisabledProcesses(previous, false);
+    await expect
+      .poll(() => buyQuoteAnswer(jwt, probe), {
+        timeout: PROCESS_RESYNC_TIMEOUT_MS,
+        intervals: [2000],
+        message: 'PUT /v1/buy/paymentInfos must stop answering paused once the setting is restored',
+      })
+      .not.toBe('paused');
+  }
 }
 
 /**

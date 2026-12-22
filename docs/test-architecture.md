@@ -2511,7 +2511,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `QUOTE_TIMEOUT_MS` of 30 s the page says DFX could not be reached and offers to try again, which the spec drives with
   Playwright's clock; the one exception is the estimate below, whose deadline leaves the verification notice without a
   price), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
-  already confirmed, `400` expired, or no answer) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
+  already confirmed, `400` expired, `503` `TRANSACTIONS_PAUSED` of a paused buy, or no answer) and
+  `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
   `404`. The payment request is built from the final fields of the fixture's quote (its IBAN, BIC, remittance info,
   empty for a personal IBAN without one, and currency), as the DFX API builds it, and only for a valid quote or a
   provisional approval: for CHF an SVG of the Swiss QR code of its SPC text, drawn by the fixture with the app's own QR
@@ -2521,11 +2522,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   transfer whose confirmation has an unknown result (its figures, the inputs held, its notice and Continue to transfer), while the offer loads (details closed and open), below the
   minimum (details closed and open), above the maximum, an amount the buy does not take, verification first, trading not
   allowed for a complete account (`TradingNotAllowed`: the app's verification sentence without a button), DFX not
-  reachable, the catalogue that does not come, incomplete bank details, the two acknowledgements of the personal IBAN
-  (the link's selector not offered for GBP, the Bank Frick answer not verified); step 2 as details, as the CHF QR bill
-  and as the EUR GiroCode, of a provisionally approved and unverified account, with the personal IBAN, with its collection IBAN and with the
-  legacy Yapeal IBAN, while the switched provider answers, after a failed confirmation, with the result unknown, and of
-  an offer no longer valid; the confirmation and the purchase confirmed before. Some of them also have a screenshot at
+  reachable, the catalogue that does not come, incomplete bank details, the three notices of the personal IBAN (the
+  link's selector not offered for GBP, the Bank Frick answer not verified, the link's provider not recognized); step 2
+  as details, as the CHF QR bill and as the EUR GiroCode, of a provisionally approved and unverified account, with the
+  personal IBAN, with its collection IBAN and with the legacy Yapeal IBAN, while the switched provider answers, after a
+  failed confirmation, after a confirmation that meets a paused buy (the API's message, no unknown result), when Check
+  again meets the same pause while the result of an earlier attempt stays unknown, with the result unknown, and of an
+  offer no longer valid; the confirmation and the purchase confirmed before. Some of them also have a screenshot at
   320×568 or held across at 844×390. The exceptions: the refused DFX login (`401`) has a single screenshot and no size
   check, because the app locks the wallet and shows its login card instead of the buy; the two deadline cases (the quote
   without an answer, the switched provider without an answer) check their notice and button only, without a screenshot;
@@ -2580,12 +2583,25 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   collection account and the confirmation of exactly that quote id by the real API for an account in those planted
   states; it does not prove how an account reaches them, a personal IBAN issued by a
   provider, the provider switch, or a bank transfer. A link whose personal IBAN selector names no known provider
-  (PW-TR-017, `walletUnrecognizedProviderCase`, PRF session, an account made ready) is reached inside the app
-  (`/wallet/buy?personal-iban=unknown` after the tile opened the page, no reload): the wallet shows that the provider is
-  not recognized and sends no quote request while it does; "Continue without personal IBAN" asks the real API without
-  a selector, and the transfer of its answer shows its IBAN and remittance info. No answer is intercepted. A green run
-  proves the notice, the absence of a quote for the unknown selector and the real quote after it; it does not prove a
-  link opened from outside the app.
+  (PW-TR-017, `walletUnrecognizedProviderCase`, PRF session, an account made ready) is entered by a real navigation to
+  `/wallet/buy?personal-iban=unknown` and the wallet's unlock with the passkey, no `pushState`. The quote requests are
+  recorded from before the address is entered until the answer to the click on "Continue without personal IBAN": no
+  quote is sent before that click, the first one after it carries no provider, and none carries the provider
+  `unknown`; the wallet shows that the provider is not recognized, and the transfer of the real answer shows its IBAN
+  and remittance info. No answer is intercepted. A green run proves the notice, the absence of a quote for the unknown
+  selector and the real quote without a selector after it; it does not prove a link opened from another app.
+- **An offline wallet keeps the held transfer.** PW-TR-018 (`walletOfflineHeldTransferCase` of
+  `e2e-stack/specs/passkey-wallet.spec.ts`, PRF session, an account made ready) takes the browser offline
+  (`context.setOffline`) while step 2 holds a real quote: the page keeps the transfer with its IBAN and remittance info
+  instead of the offline view, and once online again the confirmation of exactly that quote id reaches the real API,
+  whose transaction request then waits for the payment. A green run proves that the held transfer survives a lost
+  connection; it does not prove a transfer of money.
+- **A paused buy during the confirmation.** PW-TR-019 (`walletPausedConfirmationCase`, in its own serial file
+  `e2e-stack/specs/passkey-wallet-buy-paused.spec.ts`) sets the API's `disabledProcess` setting to `Buy` after step 2
+  holds a real quote, waits until the API answers its quotes with `503` `TRANSACTIONS_PAUSED`, and confirms: the wallet
+  shows the API's message as a failure, not an unknown result. Its `finally` restores the setting and waits until the
+  API quotes again, so no other buy runs while the pause holds. A green run proves the answer of the real API to a
+  paused buy and the wallet's message; it does not prove a pause that ends during the confirmation.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

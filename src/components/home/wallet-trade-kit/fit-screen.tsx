@@ -115,13 +115,18 @@ export function boxKey(element: Element): string {
   return `${Math.round(box.width * 100)}x${Math.round(box.height * 100)}`;
 }
 
-// Fits the frame to the visible area and the screen to the frame, and notes the size the fit left the screen and every
-// watched part at.
+// The event the screen's root (.wtk-fit) gets after every finished fit: what lies over the screen and is placed by its
+// layout (the open menu of a unit, UnitMenu of trade-parts.tsx) measures again once the density step is set.
+export const FITTED_EVENT = 'wtk-fitted';
+
+// Fits the frame to the visible area and the screen to the frame, notes the size the fit left the screen and every
+// watched part at, and tells the root that the fit is done (FITTED_EVENT, once per fit).
 export function fitAndRecord(root: HTMLElement, fitted: WeakMap<Element, string>): void {
   fitFrameToViewport(root);
   fitScreen(root);
   fitted.set(root, boxKey(root));
   root.querySelectorAll(FIT_WATCHED).forEach((part) => fitted.set(part, boxKey(part)));
+  root.dispatchEvent(new Event(FITTED_EVENT));
 }
 
 // Whether a ResizeObserver call only reports the sizes the last fit itself left: then nothing changed from outside,

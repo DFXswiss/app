@@ -59,7 +59,11 @@ type Step = 'form' | 'pay' | 'done';
 
 // How a confirmed purchase ended: the order waits for the payment, or it was confirmed before (the API does not say
 // how far it is).
-type Done = { buy: Buy; result: 'confirmed' | 'earlier' };
+type Done = { buy: Buy; result: 'confirmed' | 'earlier'; amount: number };
+
+// The quote a transfer shows, with the amount it was asked with (`amount`: the requested amount the DFX API's QR code
+// carries; the answer's own `amount` is rounded down and may lie a cent below, see WalletBuyQuoteState).
+export type HeldTransfer = { buy: Buy; key: string; amount: number };
 
 // What the confirmations proved, by quote id (WalletBuyFlow).
 type Outcomes = { settled: Record<number, 'confirmed' | 'earlier' | 'dead'>; unknown: number[] };
@@ -71,19 +75,23 @@ export interface WalletBuyFlowProps {
   onDone: () => void;
   // The confirmation runs: the wallet page holds its Back.
   onBusy: (busy: boolean) => void;
+  // A transfer is held (step 2 entered, its bank details the customer may have paid to): the wallet keeps this page in
+  // place of its offline view, so the transfer stays in sight and the same quote is confirmed back online. False once
+  // none is held (New offer, the confirmation, leaving the page).
+  onHolding: (holding: boolean) => void;
 }
 
 // The passkey wallet's own bank purchase on /wallet/buy (switch walletBuyFlow): the amount (step 1), the bank transfer
 // (step 2) and the confirmation. It runs on the DFX API like the app's buy form (the buy exception of the wallet client
 // rule), opens no page of the app, and never scrolls (FitScreen).
-export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyFlowProps): JSX.Element {
+export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }: WalletBuyFlowProps): JSX.Element {
   const quote = useWalletBuyQuote(blockchain);
   const [step, setStep] = useState<Step>('form');
   const [done, setDone] = useState<Done>();
   const [confirming, setConfirming] = useState(false);
   // The quote the transfer shows, held from the entry into step 2 (with its key); a later answer of the live quote never
   // replaces it, only the customer's own provider switch on that page does (`switching`).
-  const [held, setHeld] = useState<{ buy: Buy; key: string }>();
+  const [held, setHeld] = useState<HeldTransfer>();
   const [switching, setSwitching] = useState(false);
   // What the confirmations of each quote proved, by quote id. `settled`: the first definite result (confirmed,
   // confirmed before, dead), which no later answer changes; such a quote is never payable again. `unknown`: the last
@@ -141,7 +149,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
   useEffect(() => {
     if (!switching || step !== 'pay' || !held) return;
     if (payable && payable.key !== held.key) {
-      setHeld({ buy: payable.buy, key: payable.key });
+      setHeld({ buy: payable.buy, key: payable.key, amount: payable.requested });
       setSwitching(false);
     } else if ((live && live.key !== held.key) || (state.kind !== 'quote' && state.kind !== 'loading')) {
       setSwitching(false);
@@ -154,11 +162,18 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
   // separate new purchase starts only after leaving the page.
   const resumable = held !== undefined && outcomes.unknown.includes(held.buy.id);
 
+  // A transfer is held while step 2 shows it, and on step 1 while it is resumed (its result unknown); not after New
+  // offer, the confirmation or Back from a transfer that was never confirmed. The wallet keeps the page in place of its
+  // offline view meanwhile (onHolding); leaving the page ends it.
+  const holding = held !== undefined && (step === 'pay' || resumable);
+  useEffect(() => onHolding(holding), [holding]);
+  useEffect(() => () => onHolding(false), []);
+
   // Step 1 offers the transfer only while a quote is payable, or the held transfer with an unknown result (BuyForm).
   function openTransfer(): void {
     if (!resumable) {
       const target = payable as NonNullable<typeof payable>;
-      setHeld({ buy: target.buy, key: target.key });
+      setHeld({ buy: target.buy, key: target.key, amount: target.requested });
     }
     setSwitching(false);
     setStep('pay');
@@ -186,7 +201,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     if (confirming || !held) return;
     const result = outcomes.settled[held.buy.id];
     if (result !== 'confirmed' && result !== 'earlier') return;
-    setDone({ buy: held.buy, result });
+    setDone({ buy: held.buy, result, amount: held.amount });
     setStep('done');
   }, [confirming, held, outcomes]);
 
@@ -231,6 +246,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
       <BuyTransfer
         quote={quote}
         buy={switching ? undefined : held.buy}
+        amount={held.amount}
         confirming={confirming}
         dead={dead}
         unknown={unknownShown}
@@ -254,7 +270,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     <BuyForm
       quote={quote}
       payable={payable !== undefined}
-      resume={resumable ? held.buy : undefined}
+      resume={resumable ? held : undefined}
       onDone={onDone}
       onContinue={openTransfer}
     />
@@ -332,8 +348,8 @@ function BuyForm({
   // The current quote may open the transfer (WalletBuyFlow).
   payable: boolean;
   // The held quote whose confirmation has an unknown result (WalletBuyFlow): step 1 shows that transfer instead of the
-  // live quote, its inputs held, and Continue opens it again.
-  resume: Buy | undefined;
+  // live quote, its inputs held, and Continue opens it again. Its amount is the requested one (HeldTransfer).
+  resume: HeldTransfer | undefined;
   onContinue: () => void;
   onDone: () => void;
 }): JSX.Element {
@@ -341,10 +357,11 @@ function BuyForm({
   const { isComplete } = useKycHelper();
   const errorText = useQuoteErrorText(TransactionType.BUY);
   const { state, asset } = quote;
+  const resumed = resume?.buy;
   // The flow shows the form only once the currencies are there (WalletBuyFlow).
   const currencyName = (quote.currency as Fiat).name;
   // The currency shown: the held transfer's while it is resumed, else the chosen one.
-  const shownCurrency = resume ? resume.currency.name : currencyName;
+  const shownCurrency = resumed ? resumed.currency.name : currencyName;
   const t = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
 
   const assetOptions: UnitOption[] = quote.assets.map((item) => ({
@@ -362,15 +379,15 @@ function BuyForm({
 
   // The figures the rate area shows: the held transfer, the quote, a limit's quote, or the standard estimate of a
   // refused quote.
-  const figures = resume
-    ? resume
+  const figures = resumed
+    ? resumed
     : state.kind === 'quote' || state.kind === 'amount'
       ? state.buy
       : state.kind === 'kyc' && state.estimate
         ? state.estimate
         : undefined;
-  const received = resume
-    ? resume.estimatedAmount
+  const received = resumed
+    ? resumed.estimatedAmount
     : state.kind === 'quote'
       ? state.buy.estimatedAmount
       : state.kind === 'kyc' && state.estimate
@@ -379,6 +396,8 @@ function BuyForm({
           state.kind === 'kyc'
           ? state.received
           : undefined;
+  // A reason that stands before the buy and names no amount (a refusal, or an estimate that did not come).
+  const refusedWithoutAmount = resume === undefined && state.kind === 'kyc' && received === undefined;
   const ready = payable || resume !== undefined;
   // A final quote that needs no acknowledgement but may not open the transfer: known as dead, or without complete bank
   // details.
@@ -603,11 +622,14 @@ function BuyForm({
                 aria-live="polite"
                 data-testid="wallet-buy-received"
               >
-                {received === undefined ? '0' : cryptoAmount(received)}
+                {/* A refusal before the buy without an amount of its own (verification, a limit; no estimate):
+                    nothing, so nothing is announced either (CONTRIBUTING.md, buyPriceEstimate). The placeholder "0"
+                    stays for no amount and while the offer loads. */}
+                {received !== undefined ? cryptoAmount(received) : refusedWithoutAmount ? '' : '0'}
               </output>
               <TradeUnit
                 options={assetOptions}
-                value={resume ? resume.asset.uniqueName : (asset?.uniqueName ?? '')}
+                value={resumed ? resumed.asset.uniqueName : (asset?.uniqueName ?? '')}
                 onChange={resume ? undefined : quote.setAsset}
                 menuLabel={t('Choose an asset')}
                 changeLabel={(option) => t('{{name}}, change', { name: option.name })}
@@ -637,6 +659,7 @@ function BuyForm({
 function BuyTransfer({
   quote,
   buy,
+  amount,
   confirming,
   dead,
   unknown,
@@ -649,9 +672,12 @@ function BuyTransfer({
   quote: WalletBuyQuote;
   // The held quote to pay; undefined while the customer's provider switch asks for another one.
   buy: Buy | undefined;
+  // The amount the quote was asked with: the one the DFX API's QR code carries (HeldTransfer). The transfer lists,
+  // copies and encodes it, never the answer's rounded `amount`.
+  amount: number;
   confirming: boolean;
   dead: boolean;
-  // The last confirmation got no answer in time.
+  // The last confirmation got no clear answer.
   unknown: boolean;
   // The collection IBAN instead of the personal one, as the flow keeps it for the held quote.
   showCollectionIban: boolean;
@@ -717,10 +743,12 @@ function BuyTransfer({
   );
   const qrValue =
     buy.paymentRequest && showCollectionIban && collectionIban !== undefined
-      ? toCollectionIbanGiroCode(buy.paymentRequest, buy.iban, buy.remittanceInfo, buy.amount, buy.currency?.name)
+      ? toCollectionIbanGiroCode(buy.paymentRequest, buy.iban, buy.remittanceInfo, amount, buy.currency?.name)
       : buy.paymentRequest;
   // The amount as the list shows it, as it is copied and as the bank's QR code carries it (two decimals).
-  const amountText = buy.amount.toFixed(2);
+  // The requested amount, not `buy.amount`: the API's QR code carries the requested amount, while the answer's `amount`
+  // is rounded down and may lie a cent below; one transfer never shows two amounts.
+  const amountText = amount.toFixed(2);
 
   // "Copied" only when the clipboard took it, only for the latest copy, and only while the field still shows that value.
   async function onCopy(key: string, value: string): Promise<void> {
@@ -814,7 +842,7 @@ function BuyTransfer({
   const summary = (
     <div className={qrShown ? 'wtk-summary' : 'wtk-summary wtk-dense-hidden'} data-testid="wallet-buy-summary">
       <span className="wtk-summary-amount" data-fit-text>
-        {fiatAmount(buy.amount)} {buy.currency.name}
+        {fiatAmount(amount)} {buy.currency.name}
       </span>
       <span className="wtk-summary-sub wtk-dense-hidden">
         {t('for ≈ {{amount}} {{asset}}', { amount: cryptoAmount(buy.estimatedAmount), asset: buy.asset.name })}
@@ -897,7 +925,7 @@ function BuyTransfer({
             <TradeNotice tone="danger" title={t('Result unknown')} testId="wallet-buy-unknown">
               <span>
                 {t(
-                  'DFX did not answer in time, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.',
+                  'DFX gave no clear answer, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.',
                 )}
               </span>
             </TradeNotice>
@@ -975,7 +1003,8 @@ function BuyDone({ done, onDone }: { done: Done; onDone: () => void }): JSX.Elem
   const { buy, result } = done;
   const t = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
   const values = {
-    amount: fiatAmount(buy.amount),
+    // The amount of the transfer (the requested one), as the transfer showed it.
+    amount: fiatAmount(done.amount),
     currency: buy.currency.name,
     asset: buy.asset.description || buy.asset.name,
   };

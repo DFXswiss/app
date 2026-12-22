@@ -124,7 +124,9 @@ describe('WalletTrade', () => {
     setSwitches(false);
     const onDone = jest.fn();
     const onBusy = jest.fn();
-    render(<WalletTrade kind="buy" blockchain="BitcoinRegtest" onDone={onDone} onBusy={onBusy} />);
+    render(
+      <WalletTrade kind="buy" blockchain="BitcoinRegtest" onDone={onDone} onBusy={onBusy} onHolding={jest.fn()} />,
+    );
     expect(screen.getByTestId('trade-loading')).toBeInTheDocument();
     expect(await screen.findByTestId('buy-screen')).toBeInTheDocument();
     expect(mockBuyProps).toHaveBeenLastCalledWith({ wallet: { blockchain: 'BitcoinRegtest', onDone, onBusy } });
@@ -135,7 +137,7 @@ describe('WalletTrade', () => {
   // After the spinner case: React.lazy keeps the module it loaded, so a buy rendered before would show no spinner there.
   it('shows the app buy form with walletTradePages off and walletBuyFlow on', async () => {
     setSwitches(true, false);
-    render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={jest.fn()} onBusy={jest.fn()} />);
+    render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={jest.fn()} onBusy={jest.fn()} onHolding={jest.fn()} />);
     expect(await screen.findByTestId('buy-screen')).toBeInTheDocument();
     expect(mockFlowProps).not.toHaveBeenCalled();
   });
@@ -144,9 +146,10 @@ describe('WalletTrade', () => {
     setSwitches(true);
     const onDone = jest.fn();
     const onBusy = jest.fn();
-    render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} />);
+    const onHolding = jest.fn();
+    render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} onHolding={onHolding} />);
     expect(await screen.findByTestId('wallet-buy-flow')).toBeInTheDocument();
-    expect(mockFlowProps).toHaveBeenLastCalledWith({ blockchain: 'Bitcoin', onDone, onBusy });
+    expect(mockFlowProps).toHaveBeenLastCalledWith({ blockchain: 'Bitcoin', onDone, onBusy, onHolding });
     expect(mockBuyProps).not.toHaveBeenCalled();
   });
 
@@ -156,7 +159,7 @@ describe('WalletTrade', () => {
       setSwitches(on);
       const onDone = jest.fn();
       const onBusy = jest.fn();
-      render(<WalletTrade kind="sell" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} />);
+      render(<WalletTrade kind="sell" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} onHolding={jest.fn()} />);
       expect(await screen.findByTestId('sell-screen')).toBeInTheDocument();
       expect(mockSellProps).toHaveBeenLastCalledWith({ wallet: { blockchain: 'Bitcoin', onDone, onBusy } });
       expect(mockBuyProps).not.toHaveBeenCalled();

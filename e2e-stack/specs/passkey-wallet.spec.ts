@@ -113,6 +113,7 @@ import {
   walletBuyCases,
   walletBuyFlowOn,
   walletConfirmedBeforeAndDeadCase,
+  walletOfflineHeldTransferCase,
   walletProviderSwitchCase,
   walletProvisionalCase,
   walletUnrecognizedProviderCase,
@@ -2758,8 +2759,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await walletProviderSwitchCase(page, wallet);
   });
 
-  // PW-TR-017: a link whose personal IBAN selector names no known provider (walletUnrecognizedProviderCase): the notice
-  // without a quote, then "Continue without personal IBAN" gets the real API's quote and its transfer.
+  // PW-TR-017: a link whose personal IBAN selector names no known provider (walletUnrecognizedProviderCase), entered by a
+  // real navigation and unlocked through the page: the notice without a quote, then "Continue without personal IBAN"
+  // gets the real API's quote and its transfer.
   test('the wallet buy with an unrecognized personal IBAN provider in the link: the notice, then the quote without a selector and its transfer', async ({
     page,
   }) => {
@@ -2767,7 +2769,24 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
     const wallet = await newBuyWallet(page, 'E2E buy unrecognized provider wallet');
     await makeBuyReady(page, wallet.address, wallet.reopen);
-    await walletUnrecognizedProviderCase(page, wallet);
+    await walletUnrecognizedProviderCase(page, {
+      // A real navigation to the link on the wallet's own origin (openWallet: the page asks for the passkey), then the
+      // login of the PRF session.
+      enter: async (path) => {
+        await openWallet(page, path);
+        await page.getByRole('button', { name: 'Log in' }).click();
+      },
+    });
+  });
+
+  // PW-TR-018: the network goes away while the transfer is open (walletOfflineHeldTransferCase): the transfer stays in
+  // place of the offline view, and back online exactly that quote is confirmed.
+  test('the wallet buy keeps its open transfer offline and confirms the same quote back online', async ({ page }) => {
+    test.setTimeout(420_000);
+    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
+    const wallet = await newBuyWallet(page, 'E2E buy offline transfer wallet');
+    await makeBuyReady(page, wallet.address, wallet.reopen);
+    await walletOfflineHeldTransferCase(page, wallet);
   });
 
   test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({

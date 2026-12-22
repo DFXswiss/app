@@ -656,6 +656,37 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await fitsEverywhere(page, 'confirmation failed');
   });
 
+  // Buying is paused (503 TRANSACTIONS_PAUSED): the confirmation fails with the API's message, never an unknown result.
+  test('step 2 when the confirmation meets a paused buy', async ({ page }) => {
+    await openForm(page, 'confirm-paused');
+    await openTransfer(page);
+    await page.getByTestId('wallet-buy-transferred').click();
+    await expect(page.getByTestId('wallet-buy-confirm-error')).toHaveText(
+      'Transactions are temporarily paused. Your account, KYC and support remain available.',
+    );
+    await expect(page.getByTestId('wallet-buy-unknown')).toHaveCount(0);
+    await expect(page.getByTestId('wallet-buy-transferred')).toHaveText('I have transferred');
+    await shot(page, 'wallet-buy-confirm-paused-390.png');
+    await fitsEverywhere(page, 'confirmation paused');
+  });
+
+  // The first confirmation got no answer (the result unknown), Check again meets the pause: the unknown result stays,
+  // the pause's message shows with it.
+  test('step 2 when Check again meets a paused buy while the result stays unknown', async ({ page }) => {
+    await openForm(page, 'confirm-paused-unknown');
+    await openTransfer(page);
+    await page.getByTestId('wallet-buy-transferred').click();
+    await expect(page.getByTestId('wallet-buy-unknown')).toBeVisible({ timeout: 40_000 });
+    await page.getByTestId('wallet-buy-transferred').click();
+    await expect(page.getByTestId('wallet-buy-confirm-error')).toHaveText(
+      'Transactions are temporarily paused. Your account, KYC and support remain available.',
+    );
+    await expect(page.getByTestId('wallet-buy-unknown')).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-transferred')).toHaveText('Check again');
+    await shot(page, 'wallet-buy-confirm-paused-unknown-390.png');
+    await fitsEverywhere(page, 'confirmation paused, result unknown');
+  });
+
   test('a purchase confirmed before', async ({ page }) => {
     await openForm(page, 'earlier');
     await openTransfer(page);

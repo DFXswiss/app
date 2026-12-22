@@ -1048,7 +1048,8 @@ Support (Entscheid vom 17.12.2026). Der einzige Weg zurück ist der Pfeil oben l
   unique to this asset, no remittance info is required.**). Statt
   der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR und jede andere Währung) mit dem Betrag, so wie die DFX API
   ihn zum Angebot liefert. **I have
-  transferred** bestätigt den Kauf. Kommt darauf keine Antwort, steht dort **Result unknown** mit **Check again**, bis
+  transferred** bestätigt den Kauf. Kommt darauf keine eindeutige Antwort (keine Antwort in der Frist, die Antwort eines
+  Gateways oder die Antwort der API, dass sie nichts geändert hat), steht dort **Result unknown** mit **Check again**, bis
   DFX für dieses Angebot eindeutig antwortet. Bis dahin zeigt Schritt 1 nach Zurück genau diese Überweisung: ihren
   Betrag, ihre Währung, ihr Asset und ihre Kurszeile, die Eingaben gesperrt, dazu den Hinweis **The result of your
   confirmation is not known yet. Continue to check it on the transfer.** und als einzigen Knopf **Continue to

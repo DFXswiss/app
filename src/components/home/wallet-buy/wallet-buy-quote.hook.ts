@@ -87,7 +87,10 @@ export type WalletBuyQuoteState =
   // A quote is asked for (or the typing has not settled).
   | { kind: 'loading' }
   // The account's quote, checked; `final` once the exact price came back valid (only a final quote is confirmed).
-  | { kind: 'quote'; buy: Buy; final: boolean; provider?: PersonalIbanProvider; key: string }
+  // `requested`: the amount the quote was asked with. The DFX API builds the payment request (the QR code) from it,
+  // while the answer's `amount` is rounded down (floorReadable of the API, a floating-point floor that may lose a cent:
+  // 64.07 answers 64.06). The transfer shows, copies and encodes `requested`, never the answer's `amount`.
+  | { kind: 'quote'; buy: Buy; final: boolean; provider?: PersonalIbanProvider; key: string; requested: number }
   // The amount is below the minimum or above the maximum.
   | { kind: 'amount'; buy: Buy; error: TransactionError.AMOUNT_TOO_LOW | TransactionError.AMOUNT_TOO_HIGH }
   // Verification, data, a limit or a restriction stands before the buy; `message` replaces the standard hint.
@@ -117,11 +120,16 @@ interface PersonalIbanChoices {
   continueWithout?: boolean;
 }
 
-// What a confirmation proved: the order now waits for the payment (`confirmed`), it was confirmed before and the API
-// does not say how far it is (`earlier`), the quote is no longer valid (`dead`: deactivated or expired, never to be
-// confirmed again), it failed otherwise (`failed`), a confirmation of the same quote runs already (`busy`), or no
-// answer came within CONFIRM_TIMEOUT_MS or none reached the browser at all (`unknown`: the same quote may be confirmed
-// again).
+// What a confirmation proved (readConfirmation below):
+// - `confirmed`: the API answered 200, the order now waits for the payment;
+// - `earlier`: 409 "Transaction request is already confirmed", the API does not say how far it is;
+// - `dead`: the API no longer takes the quote (400 "Transaction request is expired" or "... is not valid", or 404), it
+//   is never confirmed again;
+// - `unknown`: whether the quote is confirmed is not known - no answer within CONFIRM_TIMEOUT_MS, none reached the
+//   browser at all (no status, status 0), a gateway answered (502, 503, 504 without the code of a paused buy), or the
+//   API changed no row (409 "Transaction request is deactivated"); the same quote may be confirmed again;
+// - `failed`: any other refusal, among them a paused buy (503 TRANSACTIONS_PAUSED), shown with the API's message;
+// - `busy`: a confirmation of the same quote runs already.
 export type ConfirmResult = 'confirmed' | 'earlier' | 'dead' | 'failed' | 'busy' | 'unknown';
 
 const ALREADY_CONFIRMED = 'Transaction request is already confirmed';
@@ -406,7 +414,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       else if (read.kind === 'invalid') {
         // An error code the buy does not know, or an answer marked invalid: no offer, never shown as one.
         setState({ kind: 'error', message: INVALID_OFFER, providerUnavailable: false, unreachable: false });
-      } else setState({ kind: 'quote', buy, final, provider: data.personalIbanProvider, key: live });
+      } else {
+        setState({ kind: 'quote', buy, final, provider: data.personalIbanProvider, key: live, requested: data.amount });
+      }
       return read.kind === 'offer';
     };
 

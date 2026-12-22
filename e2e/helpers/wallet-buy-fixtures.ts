@@ -35,9 +35,13 @@ type QuoteCurrency = 'CHF' | 'EUR' | 'GBP';
 // `trading`: a complete account whose quote names TradingNotAllowed. `signin-wait` and `signin-failed`: the wallet's DFX
 // sign-in on /wallet/buy gets no answer, or a 503, before any form. `collection`: as `personal`, but the Bank Frick
 // answer names its remittance info, as the DFX API's personal IBAN answer does, so the wallet offers the shared
-// collection IBAN in its place (getOfferableCollectionIban).
+// collection IBAN in its place (getOfferableCollectionIban). `confirm-paused`: buying is paused, the confirmation is
+// answered 503 TRANSACTIONS_PAUSED with the API's message; `confirm-paused-unknown`: the first confirmation gets no
+// answer (the result stays unknown), every later one the same pause.
 export type BuyScenario =
   | 'ok'
+  | 'confirm-paused'
+  | 'confirm-paused-unknown'
   | 'collection'
   | 'trading'
   | 'signin-wait'
@@ -252,6 +256,8 @@ export async function installBuyRoutes(
 ): Promise<string[]> {
   const unexpected: string[] = [];
   let address = '';
+  // The confirmations asked so far (`confirm-paused-unknown` lets the first get no answer).
+  let confirmations = 0;
   await page.route(/\/v[12]\//, async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -348,6 +354,20 @@ export async function installBuyRoutes(
     }
     if (method === 'PUT' && /^\/v1\/buy\/paymentInfos\/\d+\/confirm$/.test(path)) {
       if (scenario === 'confirm-hang') return; // never answered: the result stays unknown
+      confirmations += 1;
+      if (scenario === 'confirm-paused-unknown' && confirmations === 1) return; // no answer: the result is unknown
+      if (scenario === 'confirm-paused' || scenario === 'confirm-paused-unknown') {
+        // Buying is paused (CheckTransactionsAvailable of the DFX API): its 503 with the code and message it sends.
+        return fulfillJson(
+          route,
+          {
+            statusCode: 503,
+            code: 'TRANSACTIONS_PAUSED',
+            message: 'Transactions are temporarily paused. Your account, KYC and support remain available.',
+          },
+          503,
+        );
+      }
       if (scenario === 'confirm-error') {
         return fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500);
       }

@@ -3136,6 +3136,18 @@
       "description": "Step 2 after a failed confirmation: its message, the button again"
     },
     {
+      "id": "wallet-buy-confirm-paused-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-confirm-paused-390",
+      "description": "Step 2 when the confirmation meets a paused buy (503 TRANSACTIONS_PAUSED): the API's message, I have transferred again, no unknown result"
+    },
+    {
+      "id": "wallet-buy-confirm-paused-unknown-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-confirm-paused-unknown-390",
+      "description": "Step 2 when Check again meets a paused buy after a confirmation without an answer: the unknown result stays with Check again, the pause's message beside it"
+    },
+    {
       "id": "wallet-buy-dead-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-dead-390",

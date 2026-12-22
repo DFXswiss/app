@@ -60,12 +60,15 @@ export function WalletTrade({
   blockchain,
   onDone,
   onBusy,
+  onHolding,
 }: {
   kind: WalletTradeKind;
   // The DFX chain name the wallet names for its network.
   blockchain: string;
   onDone: () => void;
   onBusy: (busy: boolean) => void;
+  // The wallet's own bank purchase holds a transfer (WalletTradeActions of passkey-desk.tsx).
+  onHolding: (holding: boolean) => void;
 }): JSX.Element {
   const wallet: WalletTradeMode = { blockchain: blockchain as Blockchain, onDone, onBusy };
   return (
@@ -73,7 +76,7 @@ export function WalletTrade({
       {kind === 'sell' ? (
         <SellScreen wallet={wallet} />
       ) : walletBuyFlowOn() ? (
-        <WalletBuyFlow blockchain={wallet.blockchain} onDone={onDone} onBusy={onBusy} />
+        <WalletBuyFlow blockchain={wallet.blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />
       ) : (
         <BuyScreen wallet={wallet} />
       )}

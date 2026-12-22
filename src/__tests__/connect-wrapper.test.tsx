@@ -423,9 +423,10 @@ require(path);`,
     );
     const onDone = jest.fn();
     const onBusy = jest.fn();
-    const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy });
+    const onHolding = jest.fn();
+    const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
     expect(form.type).toBe(WalletTrade);
-    expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy });
+    expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
   });
 
   it('hands the referral page to the passkey connector for the wallet page /wallet/referral', async () => {

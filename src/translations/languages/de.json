@@ -1696,7 +1696,7 @@
     "This offer is no longer valid. If you have already transferred the money, do not transfer it again: DFX assigns it by your personal IBAN. Otherwise request a new offer.": "Dieses Angebot ist nicht mehr gültig. Hast Du das Geld schon überwiesen, überweise es nicht noch einmal: DFX ordnet es über Deine persönliche IBAN zu. Sonst fordere ein neues Angebot an.",
     "The bank details of this offer are incomplete. Request a new offer.": "Die Bankangaben dieses Angebots sind unvollständig. Fordere ein neues Angebot an.",
     "Result unknown": "Ergebnis unbekannt",
-    "DFX did not answer in time, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.": "DFX hat nicht rechtzeitig geantwortet, der Kauf ist also vielleicht bestätigt, vielleicht nicht. Überweise das Geld nicht zweimal. Frage DFX mit „Erneut prüfen“ nach genau diesem Angebot.",
+    "DFX gave no clear answer, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.": "DFX hat keine eindeutige Antwort gegeben, daher ist offen, ob der Kauf bestätigt ist. Überweise das Geld nicht zweimal. Prüfe erneut, um DFX nach diesem Angebot zu fragen.",
     "Check again": "Erneut prüfen",
     "The result of your confirmation is not known yet. Continue to check it on the transfer.": "Das Ergebnis Deiner Bestätigung ist noch nicht bekannt. Gehe weiter, um es bei der Überweisung zu prüfen.",
     "Postal code": "PLZ"

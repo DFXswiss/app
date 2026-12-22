@@ -2963,6 +2963,7 @@ describe('PasskeyDesk', () => {
       blockchain: 'BitcoinRegtest',
       onDone: expect.any(Function),
       onBusy: expect.any(Function),
+      onHolding: expect.any(Function),
     });
     expect(screen.queryByTestId('receive-panel')).not.toBeInTheDocument();
     // Opened from Receive: Back walks history back to the QR page.
