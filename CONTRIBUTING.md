@@ -685,6 +685,13 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
   own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
+- `complianceBankDataReReview`: when it is on, the BankData Review tab of the compliance review also lists the
+  rejected bank data rows (`Failed`, not of type `Ident`) read only, each with the action "Erneut prüfen". After a
+  confirmation it sends `PUT /v1/bankData/:id` with `{ "status": "ManualReview" }` alone, so the row is pending again
+  and is approved or rejected as usual; `approved` and `manualApproved` stay as they are, and no payment is reset.
+  When it is off, the tab lists no rejected row and makes no such request. It has no route or menu entry of its own;
+  `src/__tests__/bank-data-panel.test.tsx` tests both positions and `src/__tests__/compliance-review-screen.test.tsx`
+  the request.
 - `complianceBankTxStaffAssign`: the app no longer reads it; it is removed in #2208. The DFX API's switch
   `bankTxStaffAssignment` (DFXswiss/backend#6945) decides instead, through the capability `canAssignBankTxToBuy` of
   `GET /v2/user`: while the API grants it, `/compliance/bank-tx/unassigned` offers Assign to Support and Compliance as

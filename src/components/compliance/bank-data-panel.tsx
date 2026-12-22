@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FeatureFlags } from 'src/config/feature-flags';
 import { BankDataAlternative, BankDataInfo, UserDataDetail } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
@@ -13,8 +13,18 @@ interface BankDataReviewPanelProps {
   // The API stamps the decision with the verified name of the session; the panel only shows it.
   onApprove: (bankDataId: number) => Promise<void>;
   onReject: (bankDataId: number) => Promise<void>;
+  // Sends a rejected row back to ManualReview; the decision itself is then made again with onApprove or onReject.
+  onReReview: (bankDataId: number) => Promise<void>;
   isSaving: boolean;
 }
+
+export const RE_REVIEW_LABEL = 'Erneut prüfen';
+
+export const RE_REVIEW_CONFIRM =
+  'Diese abgelehnten Bank-Daten wirklich erneut prüfen?\n\n' +
+  'Sie werden auf "ManualReview" zurückgesetzt und erscheinen wieder in der Prüfliste. Die Entscheidung ' +
+  '(Akzeptiert oder Abgelehnt) wird danach wie gewohnt getroffen. Ein AML-Reset betroffener Zahlungen erfolgt ' +
+  'nicht automatisch.';
 
 type DecisionValue = '' | 'Akzeptiert' | 'Abgelehnt';
 
@@ -50,6 +60,16 @@ export function isReviewableBankData(entry: BankDataDecisionState): boolean {
   if (entry.type === 'Ident') return false;
   if (entry.status === 'ManualReview') return true;
   return FeatureFlags.complianceCustomerBankData && isUncheckedCustomerBankData(entry);
+}
+
+/**
+ * Rejected rows Compliance may send back to ManualReview while the switch complianceBankDataReReview is on, for
+ * example after the customer proved that the account is theirs (except Ident, like isReviewableBankData). The API's
+ * AML check reads the rejection from the row, so a payment of that IBAN fails again until the row is decided anew.
+ */
+export function isReReviewableBankData(entry: BankDataDecisionState): boolean {
+  if (!FeatureFlags.complianceBankDataReReview) return false;
+  return entry.type !== 'Ident' && entry.status === 'Failed';
 }
 
 function AlternativeRows({ alt, verifiedName }: { alt: BankDataAlternative; verifiedName: string }): JSX.Element {
@@ -256,37 +276,105 @@ function BankDataEntry({
   );
 }
 
+// A rejected row: read only, with the one action that sends it back to ManualReview after a confirmation. The row then
+// shows up among the pending entries above, where the clerk decides it as usual.
+function RejectedBankDataEntry({
+  entry,
+  onReReview,
+  isSaving,
+}: {
+  entry: BankDataInfo;
+  onReReview: (id: number) => Promise<void>;
+  isSaving: boolean;
+}): JSX.Element {
+  // The API refuses a change of a session without a verified name, like a decision.
+  const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
+  const [isProcessing, setIsProcessing] = useState(false);
+  // isProcessing disables the button only after the next render; a second click in the same tick must not send twice.
+  const processingRef = useRef(false);
+
+  async function handleReReview(): Promise<void> {
+    if (processingRef.current) return;
+    if (!window.confirm(RE_REVIEW_CONFIRM)) return;
+    processingRef.current = true;
+    setIsProcessing(true);
+    try {
+      await onReReview(entry.id);
+    } finally {
+      processingRef.current = false;
+      setIsProcessing(false);
+    }
+  }
+
+  return (
+    <div data-testid="rejected-bank-data" className="bg-white rounded-lg shadow-sm">
+      <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-dfxGray-300">
+        <div className="flex items-center gap-3">
+          {statusBadge(entry.status ?? '-')}
+          <span className="text-sm text-dfxBlue-800 font-mono">{entry.iban}</span>
+        </div>
+        <button
+          type="button"
+          className="shrink-0 px-3 py-1.5 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors disabled:opacity-50"
+          onClick={() => void handleReReview()}
+          disabled={!clerk || isLoadingClerk || isSaving || isProcessing}
+        >
+          {isProcessing ? 'Wird zurückgesetzt...' : RE_REVIEW_LABEL}
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-x-6 gap-y-1 px-3 py-2">
+        <Row label="Type" value={entry.type ?? '-'} />
+        <Row label="bankData name" value={entry.name || '-'} />
+        <Row label="Eingangsdatum" value={formatSwissDate(entry.created)} />
+        {entry.comment && <Row label="Comment" value={entry.comment} />}
+      </div>
+    </div>
+  );
+}
+
 export function BankDataReviewPanel({
   bankDatas,
   userData,
   onApprove,
   onReject,
+  onReReview,
   isSaving,
 }: BankDataReviewPanelProps): JSX.Element {
   const pendingEntries = bankDatas.filter(isReviewableBankData);
+  const rejectedEntries = bankDatas.filter(isReReviewableBankData);
   const verifiedName = String(userData.verifiedName ?? '');
-
-  if (pendingEntries.length === 0) {
-    return (
-      <div className="bg-white rounded-lg shadow-sm p-6 text-center text-dfxGray-700">
-        Keine Bank-Daten zur Prüfung vorhanden.
-      </div>
-    );
-  }
 
   return (
     <div className="flex flex-col gap-6">
-      {pendingEntries.map((entry) => (
-        <div key={entry.id} className="border-b border-dfxGray-300 pb-6 last:border-0">
-          <BankDataEntry
-            entry={entry}
-            verifiedName={verifiedName}
-            onApprove={onApprove}
-            onReject={onReject}
-            isSaving={isSaving}
-          />
+      {pendingEntries.length === 0 ? (
+        <div className="bg-white rounded-lg shadow-sm p-6 text-center text-dfxGray-700">
+          Keine Bank-Daten zur Prüfung vorhanden.
         </div>
-      ))}
+      ) : (
+        pendingEntries.map((entry) => (
+          <div key={entry.id} className="border-b border-dfxGray-300 pb-6 last:border-0">
+            <BankDataEntry
+              entry={entry}
+              verifiedName={verifiedName}
+              onApprove={onApprove}
+              onReject={onReject}
+              isSaving={isSaving}
+            />
+          </div>
+        ))
+      )}
+
+      {rejectedEntries.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-dfxGray-700 font-semibold text-sm">Abgelehnte Bank-Daten:</h3>
+          <div className="bg-white rounded-lg shadow-sm px-3 py-3">
+            <StaffIdentityBlock label="Editor:" />
+          </div>
+          {rejectedEntries.map((entry) => (
+            <RejectedBankDataEntry key={entry.id} entry={entry} onReReview={onReReview} isSaving={isSaving} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
