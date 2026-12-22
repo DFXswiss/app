@@ -583,20 +583,28 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await followFeature('lightningAddress');
     const page = a.page;
 
-    // wallet-api answers the address once its registration ended; the Receive page reads it each time it opens.
-    const choice = page.getByRole('button', { name: 'Lightning address', exact: true });
-    const note = page.getByTestId('passkey-lightning-address-note');
+    // wallet-api answers the address once its registration ended; the Receive page reads it each time it opens. The
+    // harness builds have Expert mode's switch on (test.json) and these pages keep it, so Receive -> Lightning is the
+    // network page, whose deposit view shows the address card, or the note that it is being set up or not available.
+    const card = page.getByTestId('passkey-receive-card');
+    const unavailable = page.getByTestId('passkey-deposit-unavailable');
+    const failed = page.getByTestId('passkey-deposit-error');
     let state = 'unread';
     const until = Date.now() + 180_000;
     while (Date.now() < until) {
       await openSparkReceive(page);
-      await expect(choice.or(note)).toBeVisible({ timeout: 30_000 });
-      if (await choice.isVisible()) {
+      await expect(card.or(unavailable).or(failed)).toBeVisible({ timeout: 30_000 });
+      if (await card.isVisible()) {
         state = 'registered';
         break;
       }
-      state = (await note.getAttribute('data-state')) ?? 'unknown';
-      if (state === 'failed') break;
+      // The notes of passkey-lightning-address.tsx (LIGHTNING_ADDRESS_PENDING, LIGHTNING_ADDRESS_FAILED).
+      const text = (await failed.isVisible()) ? undefined : ((await unavailable.textContent()) ?? '');
+      if (text === undefined) state = 'read-failed';
+      else if (text.includes('Your Lightning address is being set up.')) state = 'pending';
+      else if (text.includes('Your Lightning address is not available right now.')) state = 'failed';
+      else state = 'off';
+      if (state !== 'pending') break;
       await leaveReceive(page);
       await page.waitForTimeout(10_000);
     }
@@ -606,8 +614,6 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       'registered',
     );
 
-    await choice.click();
-    const card = page.getByTestId('passkey-receive-card');
     const address = (await card.getByTestId('passkey-receive-address').getAttribute('aria-label')) ?? '';
     const [name, domain] = address.split('@');
     expect(name).toMatch(/^[0-9a-f]{16}$/);
