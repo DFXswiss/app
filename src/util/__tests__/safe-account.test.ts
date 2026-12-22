@@ -7,6 +7,7 @@ function account(overrides: Partial<CustodyAccount>): CustodyAccount {
     title: 'Safe',
     isLegacy: false,
     accessLevel: 'Write',
+    isOwner: true,
     ...overrides,
   };
 }
@@ -41,15 +42,32 @@ describe('canActOn', () => {
 });
 
 describe('isOwnAccount', () => {
-  it('own non-legacy without owner → true', () => {
-    expect(isOwnAccount(account({ isLegacy: false }))).toBe(true);
+  it('follows isOwner true of the API', () => {
+    expect(isOwnAccount(account({ isOwner: true }))).toBe(true);
   });
 
-  it('foreign with owner → false', () => {
-    expect(isOwnAccount(account({ owner: { id: 42 } }))).toBe(false);
+  it('follows isOwner false of the API', () => {
+    expect(isOwnAccount(account({ isOwner: false, owner: { id: 42 } }))).toBe(false);
   });
 
-  it('legacy (id null, isLegacy true, owner set) → true', () => {
-    expect(isOwnAccount(account({ id: null, isLegacy: true, owner: { id: 7 } }))).toBe(true);
+  it('counts an own account the API sends with its owner set (the API sends the owner on own accounts too)', () => {
+    expect(isOwnAccount(account({ isOwner: true, owner: { id: 100 } }))).toBe(true);
+  });
+
+  it('counts a foreign account the API sends without an owner as foreign', () => {
+    expect(isOwnAccount(account({ isOwner: false, owner: undefined }))).toBe(false);
+  });
+
+  it('counts the legacy Safe as own when the API says so', () => {
+    expect(isOwnAccount(account({ id: null, isLegacy: true, isOwner: true, owner: { id: 7 } }))).toBe(true);
+  });
+
+  it('decides nothing from isLegacy alone', () => {
+    expect(isOwnAccount(account({ id: null, isLegacy: true, isOwner: false }))).toBe(false);
+  });
+
+  it('counts an answer without isOwner as not own (fail closed)', () => {
+    const { isOwner: _omitted, ...withoutField } = account({});
+    expect(isOwnAccount(withoutField as CustodyAccount)).toBe(false);
   });
 });
