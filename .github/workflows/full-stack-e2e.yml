@@ -355,10 +355,11 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           target: ${{ matrix.target || '' }}
-          # front-api's /version and image label name the commit it is built from (specs/front-api-version.spec.ts).
-          build-args: ${{ matrix.image == 'front-api' && format('GIT_COMMIT={0}', needs.heads.outputs.front_api) || '' }}
+          # One build-args value for both cases: front-api's /version and image label name the commit it is built from
+          # (specs/front-api-version.spec.ts), and the app images build with the switch set of the run. The two
+          # conditions exclude each other, so every image gets at most one of the two arguments.
+          build-args: ${{ matrix.image == 'front-api' && format('GIT_COMMIT={0}', needs.heads.outputs.front_api) || matrix.repository == 'app' && format('E2E_SWITCH_SET={0}', inputs.switch_set) || '' }}
           tags: ${{ matrix.tag }}
-          build-args: ${{ matrix.repository == 'app' && format('E2E_SWITCH_SET={0}', inputs.switch_set) || '' }}
           outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.image }}.tar
           cache-from: type=gha,scope=e2e-${{ matrix.image }}${{ matrix.repository == 'app' && inputs.switch_set == 'prd' && '-prd' || '' }}
           cache-to: ${{ ((matrix.repository == 'app' && inputs.app == '') || (matrix.repository == 'wallet-api' && inputs.wallet_api == '') || (matrix.repository == 'front-api' && inputs.front_api == '')) && format('type=gha,mode=max,scope=e2e-{0}{1}', matrix.image, matrix.repository == 'app' && inputs.switch_set == 'prd' && '-prd' || '') || '' }}
