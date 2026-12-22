@@ -280,8 +280,9 @@ Spark simulator, which exists for isolated automated tests only: `scripts/up.sh`
 (`.github/workflows/full-stack-e2e.yml`) build the wallet-api image with `--target e2e`, and `wallet-sync-dev` starts
 it with the test-only command `sync-hermetic` instead of the deployed `sync`. `compose.yml` gives it a ledger directory
 below the container's `/tmp` (`SPARK_STORAGE`) and no Breez key; no service of the harness sets `SPARK_BACKEND` or
-`SPARK_BREEZ_API_KEY`. The Lightning address domain `ln.dev-app.e2e.invalid` resolves only in that container, through
-its host entry, to the private address in `SPARK_LNURL_SERVER_ADDRESS`; the simulator keeps the addresses in its
+`SPARK_BREEZ_API_KEY`. The Lightning address domain is `dev.dfx.swiss`, the one the DEV build accepts as the device's
+own (`LIGHTNING_ADDRESS_DOMAINS.dev` of `@dfx.swiss/wallet`), so the build under test shows the registered address. In
+that container it resolves, through its host entry, to the private address in `SPARK_LNURL_SERVER_ADDRESS`; the simulator keeps the addresses in its
 ledger and asks no LNURL server, so nothing of Spark leaves the container. A wallet-api without the `e2e` target and
 `sync-hermetic` (DFXswiss/wallet-api#227) does not build or start in this harness.
 `scripts/checks/e2e-stack-front-api-feature-env.test.mjs` checks this configuration.
@@ -386,6 +387,39 @@ the harness" in `docs/test-architecture.md`); and the Waystone registration case
 (`passkey-waystone-registration.spec.ts`) writes the row of a Waystone network that is up as its starting condition,
 puts the earlier row back, and adds a constraint to `waystone_live_address` for a while (see "Waystone registration in
 the harness" there).
+
+### The wallet networks wallet-api offers
+
+`specs/passkey-wallet-networks.spec.ts` (loc build, wallet-api's `loc` profile: one network on Mainnet) and
+`specs/passkey-wallet-networks-dev.spec.ts` (DEV build: several networks per mode) read `networks` of
+GET /v1/wallet/config from the answer the app loads and check the desk, Receive, Send and links against it. They need
+a wallet-api that serves `networks` (DFXswiss/wallet-api#233).
+
+The cases "Isolated wallet-api network profile" of the first spec (zero networks, Waystone as the only network, and
+Bitcoin with Lightning alone or with Spark alone, on the Spark simulator of `wallet-sync-dev`) run only by hand, never in `full-stack-e2e.yml`, from a full-stack checkout with a wallet-api checkout at the revision
+to test:
+
+```
+E2E_WALLET_API_REPO=../wallet-api bash e2e-stack/scripts/test-wallet-network-profiles.sh
+```
+
+The script starts the stack, builds one disposable wallet-api image per profile from that revision with only the
+`walletNetworks` booleans of its `loc.ts` rewritten, runs it as `wallet-api-dev-waystone`, runs the matching case
+with `E2E_WALLET_NETWORK_PROFILE`, and removes the stack and the images at the end. See the reality declaration
+"Isolated wallet-api network profiles" in `docs/test-architecture.md` for what a green run does not prove.
+
+### Lightning and Spark on the Spark simulator
+
+`specs/spark-lightning.spec.ts` runs Lightning and Spark of the passkey wallet on the DEV pair, whose sync service runs
+wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://localhost:3003`, two wallets, the camera
+of Chromium playing a QR code rendered as an image, and play money from the simulator's faucet (an invoice the visitor
+describes `faucet`). The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
+route of the browser (`specs/fixtures/third-party.ts`), as the harness answers every external host. The spec is part of
+the default project, so every run of the suite runs it; alone:
+`npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV and is skipped with
+the reason while one it needs is off (`destinationCheck` for every payment started from a scan, the LNURL lookup for a
+Lightning address or an LNURL-pay); the case of a DFX payment link runs in both positions of the lookup. What it leaves
+out is in the reality declaration of `docs/test-architecture.md`.
 
 ### The Waystone acceptance on DEV (opt-in only)
 

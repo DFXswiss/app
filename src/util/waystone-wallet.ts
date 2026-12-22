@@ -1,3 +1,4 @@
+import { isWalletNetworkEnabled } from '@dfx.swiss/core';
 import {
   WaystoneTripleWallet,
   type KeyRing,
@@ -276,7 +277,10 @@ export function openWaystoneWallet(options: {
   confirm: WaystoneConfirm;
 }): WaystoneOpen {
   if (!waystoneEnvironmentAllowed()) return { kind: 'unavailable', reason: 'environment' };
-  if (!waystoneSwitchOn(options.config)) return { kind: 'unavailable', reason: 'switch-off' };
+  // wallet-api's own switch of the function and its entry of the network Waystone (`networks`): both must be on.
+  if (!waystoneSwitchOn(options.config) || !isWalletNetworkEnabled(options.config, 'Waystone')) {
+    return { kind: 'unavailable', reason: 'switch-off' };
+  }
   if (!options.keys || options.keys.wiped) return { kind: 'unavailable', reason: 'locked' };
   const calls = sharedCalls(options.api);
   if (!calls) return { kind: 'unavailable', reason: 'client' };
