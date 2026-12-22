@@ -24,6 +24,14 @@ if [ -n "$relevant" ]; then
   cat "$log"
   exit 1
 fi
+# tsc finished only with its exit statuses 0, 1 or 2; a signal, a heap abort (134) or an uncaught exception (exit 1 with
+# node's stack trace) means it did not, whatever errors it printed before.
+crash=$(grep -E '^(FATAL ERROR: |Node\.js v[0-9]|    at .*:[0-9]+:[0-9]+\)?$)' "$log" || true)
+if (( rc > 2 )) || [ -n "$crash" ]; then
+  echo "::error::tsc did not finish (exit ${rc}):"
+  cat "$log"
+  exit 1
+fi
 if (( rc != 0 )) && [ -z "$errors" ]; then
   echo "::error::tsc failed (exit ${rc}) without a type error of a file:"
   cat "$log"

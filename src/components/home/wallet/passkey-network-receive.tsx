@@ -145,7 +145,11 @@ function NetworkIdentity({ network, label, top = false }: { network: WalletNetwo
 const noteBox = 'w-full rounded-[16px] bg-dfxGray-300 p-3 text-left text-dfxBlue-800';
 // The same note on the Send page, inset from the page's edges: its width is what the margins leave (no w-full, which
 // would add the margins to the page's width and push the note past its right edge).
-const sendNoteBox = 'mx-4 rounded-[16px] bg-dfxGray-300 p-3 text-left text-dfxBlue-800';
+const insetNoteBox = 'rounded-[16px] bg-dfxGray-300 p-3 text-left text-dfxBlue-800';
+const sendNoteBox = `mx-4 ${insetNoteBox}`;
+// The note of the Receive page without a chosen network (no network, or a linked one not available): the same box as on
+// the Send page, inset from the page's edges like the Receive page's own deposit notes (the 20px of passkey-receive-fit).
+const receiveNoChoiceBox = `mx-5 shrink-0 ${insetNoteBox}`;
 
 // The deposit view of one network: the same card, tiles and notes for every network and state.
 export function PasskeyDepositView({
@@ -547,7 +551,7 @@ export function PasskeyNetworkReceive({
           networks={networks}
           label={label}
           hint={CHOOSE_RECEIVE}
-          className={`shrink-0 px-5 pt-2 ${noteBox}`}
+          className={receiveNoChoiceBox}
         />
       )}
     </div>

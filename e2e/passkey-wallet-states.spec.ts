@@ -3922,9 +3922,13 @@ async function startLightning(page: Page, fixture: SparkFixture): Promise<Locato
 
 test.describe('Passkey send destination states', () => {
   test('says that the destination is being checked', async ({ page }) => {
+    // A camera that runs, so the page behind the check is always the camera stage and never depends on whether the
+    // runner has a camera (the shot raced with the camera start before).
+    await openCameraFixture(page);
     await openLoadedWallet(page, { config: CHECK_ON, destination: 'hold' });
     await enterDestination(page, SEND_DESTINATION, 'Bitcoin address');
     await expect(page.getByTestId('passkey-send-checking')).toHaveText('Checking the destination…');
+    await expect(page.getByText('Point the camera at a Bitcoin QR code', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-destination-checking.png');
   });
 
