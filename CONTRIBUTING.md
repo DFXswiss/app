@@ -1723,15 +1723,15 @@ it declares that as a deviation and names the API work that replaces it, as
 `scripts/checks/frontend-authority.mjs` checks the browser source under `src/` (tests, mocks, declaration files and
 comments excluded) and fails on every finding that the debt list does not hold:
 
-| Rule                      | Finds                                                                                                                               |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `client-role-check`       | `UserRole.X`, a role compared with a text, `roles.includes(session.role)` and its variants                                          |
-| `switch-gated-authority`  | a file that checks roles and reads `FeatureFlags.x` (the #2184 shape)                                                               |
-| `authority-switch-name`   | a switch in `FEATURE_FLAG_NAMES` named for a role, access, a permission, admin or eligibility                                       |
-| `kyc-level-threshold`     | `kycLevel` or `kyc.level` (also with `!`, `?? default`, `Number(…)`) ordered or equal to a value, or a constant named `…KYC_LEVEL…` |
-| `error-text-control-flow` | `.message === '...'`, `.message.includes('...')` and the like                                                                       |
-| `fee-or-limit-constant`   | a numeric constant named with `FEE`, or with `MIN`/`MAX`/`LIMIT` and `AMOUNT`/`VOLUME`                                              |
-| `secret-in-bundle`        | a `REACT_APP_` variable named for a secret, key, token or password, or a private key                                                |
+| Rule                      | Finds                                                                                         |
+| ------------------------- | --------------------------------------------------------------------------------------------- |
+| `client-role-check`       | `UserRole.X`, a role compared with a text, `roles.includes(session.role)` and its variants    |
+| `switch-gated-authority`  | a file that checks roles and reads `FeatureFlags.x` (the #2184 shape)                         |
+| `authority-switch-name`   | a switch in `FEATURE_FLAG_NAMES` named for a role, access, a permission, admin or eligibility |
+| `kyc-level-threshold`     | `kycLevel` or `kyc.level` (also with `!`, `as T`, `?? default`, `                             |     | default`, `Number(…)`) ordered or equal to a value, or a constant named `…KYC_LEVEL…` |
+| `error-text-control-flow` | `.message === '...'`, `.message.includes('...')` and the like                                 |
+| `fee-or-limit-constant`   | a numeric constant named with `FEE`, or with `MIN`/`MAX`/`LIMIT` and `AMOUNT`/`VOLUME`        |
+| `secret-in-bundle`        | a `REACT_APP_` variable named for a secret, key, token or password, or a private key          |
 
 - It runs in the job `Lint and Markdown format` of the light checks (`.github/workflows/pr.yml`, step "Check the
   frontend authority boundary"), together with its tests (`scripts/checks/frontend-authority.test.mjs`, at full

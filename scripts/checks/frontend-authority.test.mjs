@@ -226,6 +226,12 @@ test('a KYC level compared through a default, an assertion or a wrapper is a fin
       'const f = 30 > Number(user.kycLevel);',
       'const g = (kycLevel ?? null) != null;',
       "const h = (u.kycLevel ?? '-');",
+      'const i = (kycLevel || 0) >= 50;',
+      'const j = (kycLevel as number) >= 50;',
+      'const [k, setK] = useState<number>(user.kycLevel);',
+      'const l = useRef<number>(kycLevel ?? 0);',
+      'const m = new Map<string, number>(kycLevel);',
+      'const n = 30 > (kycLevel ?? 0);',
     ].join('\n'),
   );
   assert.deepEqual(rulesOf(findings), [
@@ -233,8 +239,11 @@ test('a KYC level compared through a default, an assertion or a wrapper is a fin
     'kyc-level-threshold kycLevel ?? 0) < 30',
     'kyc-level-threshold kyc.level! >= 50',
     'kyc-level-threshold kycLevel) >= 50',
+    'kyc-level-threshold kycLevel || 0) >= 50',
+    'kyc-level-threshold kycLevel as number) >= 50',
     'kyc-level-threshold 50 <= (user?.kyc.level',
     'kyc-level-threshold 30 > Number(user.kycLevel',
+    'kyc-level-threshold 30 > (kycLevel',
   ]);
 });
 
