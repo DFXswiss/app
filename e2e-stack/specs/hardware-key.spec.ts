@@ -3408,7 +3408,7 @@ test.describe('Staff hardware-key login', () => {
 
     // no active key of the account on the helper path at all, next to an approved WebAuthn key: the login challenge
     // answers HardwareKeyNotRegistered for the helper path (the account has no active helper key). /hardware-key/add
-    // would refuse it as registered, so the wrong-key screen names no link to it
+    // would refuse the plugged-in revoked YubiKey as registered, so the wrong-key screen names no link to it
     test('with the switch on, a revoked helper key of an account without an active helper key gets the wrong-key screen without the page for a further key', async ({
       page,
     }) => {
