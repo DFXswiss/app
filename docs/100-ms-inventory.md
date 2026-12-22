@@ -6,12 +6,13 @@ A violation stays listed until its repair is merged.
 
 ## Known violations and calls at the bound
 
-| What                                              | Figures                                                                             | Cause                                                                                                      | Repair                                               |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)                                            | a pull request of the DFX API, DFXswiss/packages#373 |
-| Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms                                    | DFXswiss/app#2207                                    |
-| `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer | none yet                                             |
-| Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit; waits for its requests one after another                        | none yet                                             |
+| What                                                    | Figures                                                                                                                        | Cause                                                                                                      | Repair                                               |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `GET /v1/sell/address-check`                            | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms                                            | calls the screening provider inside the request (deadline 15 s)                                            | a pull request of the DFX API, DFXswiss/packages#373 |
+| Page `/dashboard/financial/history` (staff)             | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                                                           | the browser's work after its data is there; its requests take 2 to 9 ms                                    | DFXswiss/app#2207                                    |
+| `GET /v1/transaction/detail`, waited for by `/tx`       | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)                                                        | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer | none yet                                             |
+| Page `/account`                                         | median 63.1 to 66.8 ms, slowest 97.2 ms                                                                                        | 3 ms under the bound at its slowest visit; waits for its requests one after another                        | none yet                                             |
+| `POST /v1/support/template/resolve` (DFXswiss/app#2206) | 24 of 840 requests over 100 ms at the backend, slowest 317.3 ms; through front-api 2 to 11 of 100 per volume, slowest 320.1 ms | loads the issue, the account and its newest 100 transactions with their relations inside the request       | a backend defect, none yet                           |
 
 ## Open calls
 
@@ -154,3 +155,34 @@ first. Every call not listed stayed at or below 5.8 ms at the backend and 12.1 m
 
 The browser does not name the method of a request, so a `PUT` or `POST` shares the browser's row of its path; "-"
 marks a call the browser's figures do not separate.
+
+## Support template calls
+
+The three calls of the support template picker, the token picker and the issue composer (DFXswiss/app#2206), measured
+2026-12-22 on DFXswiss/backend `develop` (91a1e2e) and DFXswiss/front-api `develop` (4aa6d9c) with the harness's API
+environment (`e2e-stack/env/api.env`) and Postgres 16, on a work machine of 1 ARM core and 2 GiB that ran the
+database, the API, front-api and the client together. A Support session (proven hardware key) sent each call 100
+times after 5 warm-up requests through front-api, one after another, timed from the request to its last byte; the
+backend column is the API's access line of the same requests. The account held 1, 100 and 1,000 synthetic completed
+buy transactions (one transaction with its `bank_tx` and `buy_crypto` rows, copied by SQL); no production data. The
+API fills a template from the newest 100 transactions of the account, so a larger account reads the same rows.
+
+| Call                                                     | Volume             | Median ms | p95 ms | Max ms | Over 100 ms |
+| -------------------------------------------------------- | ------------------ | --------: | -----: | -----: | ----------: |
+| `GET /v1/support/template/tokens`                        | -                  |       0.9 |    2.4 |    4.7 |     0 / 100 |
+| `POST /v1/support/template/placeholders`                 | 76 characters      |       1.1 |    2.7 |    4.3 |     0 / 100 |
+| `POST /v1/support/template/placeholders`                 | 3,709 characters   |       1.1 |    2.2 |    5.1 |     0 / 100 |
+| `POST /v1/support/template/resolve` (issue)              | 1 transaction      |      41.8 |  173.8 |  220.7 |    11 / 100 |
+| `POST /v1/support/template/resolve` (account)            | 1 transaction      |      24.4 |   36.5 |  138.1 |     3 / 100 |
+| `POST /v1/support/template/resolve` (issue, transaction) | 1 transaction      |      28.3 |   31.5 |  187.8 |     2 / 100 |
+| `POST /v1/support/template/resolve` (issue)              | 100 transactions   |      56.2 |   60.9 |  320.1 |     2 / 100 |
+| `POST /v1/support/template/resolve` (account)            | 100 transactions   |      51.9 |   95.8 |  288.9 |     4 / 100 |
+| `POST /v1/support/template/resolve` (issue, transaction) | 100 transactions   |      57.3 |   73.9 |  261.3 |     2 / 100 |
+| `POST /v1/support/template/resolve` (issue)              | 1,000 transactions |      57.6 |   62.4 |  266.2 |     2 / 100 |
+| `POST /v1/support/template/resolve` (account)            | 1,000 transactions |      53.4 |   60.0 |  271.0 |     2 / 100 |
+
+At the backend (access line, all requests of the run): `tokens` 106 requests, slowest 2.8 ms; `placeholders` 210
+requests, slowest 2.0 ms; `resolve` 840 requests, mean 50.5 ms, slowest 317.3 ms, 24 over 100 ms. `resolve` breaks the
+rule; it is listed under the known violations above. Not measured: the production count of transactions per account
+(no read of production was available) and the case with a chosen transaction at 1,000 transactions, whose copied rows
+share one creation time.
