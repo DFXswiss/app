@@ -410,7 +410,7 @@ describe('FeatureTree', () => {
     });
   });
 
-  it('makes the login-with-passkey tile a link to /wallet like the other entries of the passkey wallet', () => {
+  it('gives the login-with-passkey tile the link /wallet and no wallet of its own', () => {
     const login = FeatureTree.find((page) => page.id === 'login');
     const passkey = login?.tiles.find((tile) => tile.id === 'login-with-passkey');
     expect(passkey).toEqual({

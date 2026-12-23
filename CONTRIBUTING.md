@@ -3478,16 +3478,16 @@ locked with `email`: with "Keep the wallet unlocked on this device" the kept dat
 the password, "Enter the password of your e-mail wallet.").
 
 The e-mail login (DFXswiss/app#2065) carries this case. No opening starts a passkey ceremony by itself, with one
-exception: a reload (an opening), or an in-app Back or Forward, before the wallet screen mounted keeps the request of
-the Passkey tile of `/login` (`walletPasskeyTilePrompt` under [Feature configuration](#feature-configuration)). An
-opening removes the kept entry and
-shows the start screen, where an e-mail account chooses "Use e-mail and password" (a new tab keeps no address and no
-mark of the account kind, by the rules of this section). Inside a tab, an e-mail account goes back to its
-e-mail login step and never to the passkey login (`connect-passkey.tsx`): after every lock of an open e-mail session,
-also the lock without a sentence before the back/forward cache (`lockForBackForwardCache`), the e-mail step shows with
-the address the tab knows; the password step of an e-mail session a reload reopened, which the same page leaves when it
-goes into the back/forward cache, leaves to the e-mail step without an address (`rememberEmailAccount` of the session's
-`email`). Its tests:
+exception: a reload before the wallet screen mounted keeps the request of the Passkey tile of `/login`
+(`walletPasskeyTilePrompt` under [Feature configuration](#feature-configuration)), and its prompt then opens once. An
+in-app Back or Forward is no opening; before the wallet screen mounted it keeps that request in the same way. An opening
+removes the kept entry and shows the start screen, where an e-mail account chooses "Use e-mail and password" (a new tab
+keeps no address and no mark of the account kind, by the rules of this section). Inside a tab, an e-mail account goes
+back to its e-mail login step and never to the passkey login (`connect-passkey.tsx`): after every lock of an open e-mail
+session, also the lock without a sentence before the back/forward cache (`lockForBackForwardCache`), the e-mail step
+shows with the address the tab knows; the password step of an e-mail session a reload reopened, which the same page
+leaves when it goes into the back/forward cache, leaves to the e-mail step without an address (`rememberEmailAccount` of
+the session's `email`). Its tests:
 
 - `src/__tests__/passkey-reload.test.ts`, "switch walletPasskeyOnOpen": an opening removes the entry of an e-mail session
   and ends its session without a token check, and the restore of an opening returns no session for it; the reload of

@@ -367,7 +367,7 @@ test.describe('Login wallet selection', () => {
 
     await page.getByRole('button', { name: 'Passkey', exact: true }).click();
 
-    // Without a fresh sign-in target a link like the other entries of the wallet: no sign-in in place on /login.
+    // Without a fresh sign-in target the tile leaves /login for /wallet, which opens the passkey prompt itself.
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
     await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();

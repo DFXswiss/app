@@ -265,7 +265,7 @@ test.describe('Passkey wallet entry points', () => {
         const signIns = countPasskeySignIns(page);
         await tile.click();
 
-        // A link like the other entries: the wallet opens on its own page, never as a sign-in in place on /login.
+        // Without a fresh sign-in target the tile leaves /login for /wallet, which opens the passkey prompt itself.
         await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
         expect(new URL(page.url()).searchParams.get('feature')).toBe(position.on ? null : 'Passkey');
         await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
