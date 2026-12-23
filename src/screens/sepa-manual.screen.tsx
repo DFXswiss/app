@@ -22,7 +22,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { todayAsString } from 'src/util/compliance-helpers';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useAdminGuard } from '../hooks/guard.hook';
-import { useGuardedApi } from '../hooks/guarded-api.hook';
+import { useBankTxAssignment } from '../hooks/bank-tx-assignment.hook';
 
 enum CreditDebitIndicator {
   CRDT = 'CRDT',
@@ -53,7 +53,7 @@ const CURRENCIES = ['EUR', 'CHF', 'USD'];
 export default function SepaManualScreen(): JSX.Element {
   const { translate, translateError, allowedCountries } = useSettingsContext();
   const countryField = useCountryField(allowedCountries);
-  const { call } = useGuardedApi();
+  const { createManualBankTx } = useBankTxAssignment();
   const { rootRef } = useLayoutContext();
 
   const [isUploading, setIsUploading] = useState(false);
@@ -81,11 +81,7 @@ export default function SepaManualScreen(): JSX.Element {
   function onSubmit(data: ManualBankTxForm) {
     setIsUploading(true);
     setError(undefined);
-    call({
-      url: 'bankTx/manual',
-      method: 'POST',
-      data: { ...data, country: data.country?.symbol },
-    })
+    createManualBankTx({ ...data, country: data.country?.symbol })
       .then(() => {
         setIsUploading(false);
         toggleNotification();
