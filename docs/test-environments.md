@@ -69,7 +69,10 @@ One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack.
   follow (`eval`, `Function`, the global object, a member named in brackets or computed, `require` as a value, the
   stack hooks). A test cannot switch the guard off.
 - **No seeding.** A run on dev, stg or prd has no setup step, no database access and no test data. Loading the run
-  refuses a switched-on spec file that uses them, directly or through what it imports.
+  refuses a switched-on spec file that imports, directly or through what it imports, any local module outside a fixed
+  list of modules that only read (the guard, the feature switches, the route and path helpers). Database helpers,
+  test-data factories, chain funding, writing API calls and every module the list does not know yet are refused; a
+  module joins the list only in a reviewed change.
 - **A fresh browser.** Every test starts without cookies, cache or storage, with service workers blocked.
 - **The environment's own feature switches.** A run uses `src/config/features/dev.json`, `stg.json` or `prd.json`,
   and the app and API addresses that environment's app is built with.

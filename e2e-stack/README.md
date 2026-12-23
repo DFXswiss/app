@@ -667,8 +667,10 @@ with four places, each `true` or `false`:
 
 A new spec file needs its line, else loading the config fails and names the line to add (`"ci": true`, the others
 `false`). Switching a file on for an environment is one reviewed line. Loading the config also refuses a file that is
-`true` for dev, stg or prd when it, or anything it imports, uses the database helpers, the test-data factories or the
-seeding setup, a package outside a short list (`@playwright/test`, `assert`, `crypto`, `fs`, `os`, `path`,
+`true` for dev, stg or prd when it, or anything it imports, imports a local module outside a fixed list of modules
+that only read (`ALLOWED_LOCAL_MODULES` in `specs/fixtures/test-environments.ts`: `fixtures/environment.ts` and the
+files it is built from, `feature-switches.ts`, `routes.ts`, `url-path.ts`; so no database helpers, test-data factories,
+seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know yet), a package outside a short list (`@playwright/test`, `assert`, `crypto`, `fs`, `os`, `path`,
 `typescript`, `url`, `util`), `route`/`unroute`, a new context or page, or the options `serviceWorkers` and
 `storageState`; when it uses code the check cannot follow (`eval`, `Function`, `globalThis`/`global`, `Reflect`,
 `process.getBuiltinModule` or `process.binding`, a member named in brackets or computed, a name taken out of an

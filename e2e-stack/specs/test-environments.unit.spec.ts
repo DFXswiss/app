@@ -20,6 +20,7 @@ import {
   type StandIn,
 } from './fixtures/environment-stand-in';
 import {
+  ALLOWED_LOCAL_MODULES,
   allowedEntry,
   checkAllowedList,
   checkEnvironmentSpecs,
@@ -113,6 +114,20 @@ test.describe('spec files of a real environment', () => {
     write('specs/fixtures/factories.ts', 'export const createUser = () => 1;\n');
     write('specs/helper.ts', "import { db } from './fixtures/db';\nexport const helper = db;\n");
     write('specs/deep.ts', "export * from './helper';\n");
+    // A module on the list that imports one that is not: the check follows the chain through the list.
+    write('specs/fixtures/routes.ts', "export { db as normPath } from './db';\n");
+    write('specs/fixtures/regtest.ts', 'export const payTo = () => 1;\nexport const mineBlocks = () => 1;\n');
+    write('specs/fixtures/api-client.ts', 'export const apiPost = () => 1;\n');
+    write('specs/fixtures/new-helper.ts', 'export const newHelper = () => 1;\n');
+    const fixtureSpec = (name: string, value: string): string =>
+      `import { test } from './fixtures/environment';\nimport { ${value} } from './fixtures/${name}';\ntest('x', async () => ${value}());\n`;
+    write('specs/regtest.spec.ts', fixtureSpec('regtest', 'payTo'));
+    write('specs/api-client.spec.ts', fixtureSpec('api-client', 'apiPost'));
+    write('specs/new-helper.spec.ts', fixtureSpec('new-helper', 'newHelper'));
+    write(
+      'specs/via-list.spec.ts',
+      "import { test } from './fixtures/environment';\nimport { normPath } from './fixtures/routes';\ntest('x', async () => normPath);\n",
+    );
     write('specs/clean.spec.ts', "import { test } from './fixtures/environment';\ntest('x', async () => {});\n");
     write(
       'specs/db.spec.ts',
@@ -182,15 +197,35 @@ test.describe('spec files of a real environment', () => {
     expect(check('type-only.spec.ts')).toEqual([]);
   });
 
-  test('a transitive import of the database helpers fails with the chain', () => {
+  test('a local module outside the list fails with the chain, also an unknown one and one behind a listed module', () => {
+    const outside = (name: string, kind: string): string =>
+      `${name} is ${kind} (ALLOWED_LOCAL_MODULES in specs/fixtures/test-environments.ts: ${ALLOWED_LOCAL_MODULES.join(', ')}). ` +
+      'Keep the spec ci only, or move what it needs into a module that only reads and add that module to the list in a reviewed change.';
+    const unknown = 'a local module outside the list a spec of dev, stg or prd may import';
+    const seeding = 'a database, test-data or seeding module, which writes to a system or plants state';
+    // An unknown module, here a helper that would lead on to the database helpers.
     expect(check('db.spec.ts')).toEqual([
-      'db.spec.ts is switched on for a real environment, but specs/db.spec.ts -> specs/deep.ts -> specs/helper.ts -> specs/fixtures/db.ts: database, test-data or seeding module',
+      `db.spec.ts is switched on for a real environment, but specs/db.spec.ts -> specs/deep.ts: ${outside('specs/deep.ts', unknown)}`,
+    ]);
+    expect(check('new-helper.spec.ts')).toEqual([
+      `new-helper.spec.ts is switched on for a real environment, but specs/new-helper.spec.ts -> specs/fixtures/new-helper.ts: ${outside('specs/fixtures/new-helper.ts', unknown)}`,
+    ]);
+    // Chain funding and mining, and the writing API client.
+    expect(check('regtest.spec.ts')).toEqual([
+      `regtest.spec.ts is switched on for a real environment, but specs/regtest.spec.ts -> specs/fixtures/regtest.ts: ${outside('specs/fixtures/regtest.ts', seeding)}`,
+    ]);
+    expect(check('api-client.spec.ts')).toEqual([
+      `api-client.spec.ts is switched on for a real environment, but specs/api-client.spec.ts -> specs/fixtures/api-client.ts: ${outside('specs/fixtures/api-client.ts', seeding)}`,
+    ]);
+    // A listed module is followed: what it imports must be on the list as well.
+    expect(check('via-list.spec.ts')).toEqual([
+      `via-list.spec.ts is switched on for a real environment, but specs/via-list.spec.ts -> specs/fixtures/routes.ts -> specs/fixtures/db.ts: ${outside('specs/fixtures/db.ts', seeding)}`,
     ]);
   });
 
   test('an import of the test-data factories or of pg fails', () => {
     expect(check('factory.spec.ts').join('\n')).toContain(
-      'specs/fixtures/factories.ts: database, test-data or seeding module',
+      'specs/fixtures/factories.ts: specs/fixtures/factories.ts is a database, test-data or seeding module',
     );
     expect(check('pg.spec.ts').join('\n')).toContain('imports pg');
   });
@@ -223,6 +258,42 @@ test.describe('spec files of a real environment', () => {
     expect(found('order.spec.ts')).toContain(
       'its first import is ./clean-early, not ./fixtures/environment (the guard loads first)',
     );
+  });
+
+  test('the real modules on the list pass, and the real regtest.ts and api-client.ts are refused', () => {
+    // A copy of the harness's own files at their paths, so the check reads exactly what a spec would import.
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-modules-'));
+    try {
+      const real = path.join(SPECS_DIR, '..');
+      // routes.ts imports the claim types of the route registry as types only: present, not followed.
+      const extra = ['specs/registry/types.ts', 'specs/fixtures/regtest.ts', 'specs/fixtures/api-client.ts'];
+      for (const file of [...ALLOWED_LOCAL_MODULES, ...extra]) {
+        fs.mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
+        fs.copyFileSync(path.join(real, file), path.join(copy, file));
+      }
+      const listed = ALLOWED_LOCAL_MODULES.map(
+        (file, index) => `import * as m${index} from './${path.posix.relative('specs', file).replace(/\.ts$/, '')}';`,
+      );
+      fs.writeFileSync(
+        path.join(copy, 'specs/listed.spec.ts'),
+        `import { test } from './fixtures/environment';\n${listed.join('\n')}\ntest('x', async () => undefined);\n`,
+      );
+      for (const name of ['regtest', 'api-client']) {
+        fs.writeFileSync(
+          path.join(copy, `specs/${name}.spec.ts`),
+          `import { test } from './fixtures/environment';\nimport * as fixture from './fixtures/${name}';\ntest('x', async () => fixture);\n`,
+        );
+      }
+      const check = (spec: string): string[] => checkEnvironmentSpecs([spec], path.join(copy, 'specs'), copy);
+      expect(check('listed.spec.ts')).toEqual([]);
+      for (const name of ['regtest', 'api-client']) {
+        expect(check(`${name}.spec.ts`).join('\n')).toContain(
+          `specs/${name}.spec.ts -> specs/fixtures/${name}.ts: specs/fixtures/${name}.ts is a database, test-data or seeding module`,
+        );
+      }
+    } finally {
+      fs.rmSync(copy, { recursive: true, force: true });
+    }
   });
 
   test('the spec files of this change may be switched on for a real environment', () => {

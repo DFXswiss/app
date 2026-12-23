@@ -204,13 +204,38 @@ export function fileMatchers(dir: string, files: readonly string[]): RegExp[] {
 // What a spec file of a real environment may import and call
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Database helpers, test-data factories and the seeding setup of the test stack. */
-const FORBIDDEN_FILES = [
+/**
+ * The only local modules a spec of dev, stg or prd may import, directly or through each other (paths below
+ * e2e-stack/). Every other local module is refused, also one this list does not know yet: a module joins only after a
+ * review shows that it and everything it imports only read.
+ * - the guard: environment.ts and the files it is built from (test-environments.ts, external-hosts.ts);
+ * - feature-switches.ts: reads the switch files of src/config/features;
+ * - routes.ts: path helpers, reads the app's route list, and appends visited paths to the run's own local
+ *   navigation log (no request, nothing on the environment);
+ * - url-path.ts: a path comparison.
+ * Exported for the unit test, which proves the list itself passes.
+ */
+export const ALLOWED_LOCAL_MODULES = [
+  'specs/fixtures/environment.ts',
+  'specs/fixtures/test-environments.ts',
+  'specs/fixtures/external-hosts.ts',
+  'specs/fixtures/feature-switches.ts',
+  'specs/fixtures/routes.ts',
+  'specs/fixtures/url-path.ts',
+];
+
+/**
+ * Known modules that write to a system or plant state (database helpers, test-data factories, seeding, chain funding
+ * and mining, writing API calls): refused like every module outside ALLOWED_LOCAL_MODULES, named more precisely.
+ */
+const SEEDING_FILES = [
   'specs/global.setup.ts',
   'specs/fixtures/db.ts',
   'specs/fixtures/factories.ts',
   'specs/fixtures/test-data.ts',
   'specs/fixtures/special-accounts.ts',
+  'specs/fixtures/regtest.ts',
+  'specs/fixtures/api-client.ts',
 ];
 
 /**
@@ -269,7 +294,7 @@ const FORBIDDEN_NAMES = [
 
 /**
  * The guard itself: its files call what they guard and send the allowed requests, so their calls, network modules and
- * @playwright/test imports are not checked; what they import is still followed for database, test-data and seeding.
+ * @playwright/test imports are not checked; the local modules they import must still be on ALLOWED_LOCAL_MODULES.
  */
 const GUARD_FILES = [
   'specs/fixtures/environment.ts',
@@ -405,7 +430,8 @@ function forbiddenCode(source: ts.SourceFile): string[] {
 
 /**
  * Checks every spec file that a real environment runs, and everything it imports, directly or transitively:
- * - no database helper, test-data factory or seeding (FORBIDDEN_FILES), and no package outside ALLOWED_PACKAGES (so no
+ * - no local module outside ALLOWED_LOCAL_MODULES (so no database helper, test-data factory, seeding, chain funding or
+ *   writing API client, and no module the list does not know yet), and no package outside ALLOWED_PACKAGES (so no
  *   database driver, network module, process or other Playwright of its own);
  * - the spec takes `test` from ./fixtures/environment, the request guard, as its first import, and nothing imports a
  *   value other than `expect` from @playwright/test (its `test`, `request` and browsers have no guard);
@@ -433,8 +459,16 @@ export function checkEnvironmentSpecs(
       const name = relative(file);
       const here = [...chain, name];
       const trail = here.join(' -> ');
-      if (FORBIDDEN_FILES.includes(name)) {
-        problems.push(`${trail}: database, test-data or seeding module`);
+      // The spec file itself is checked below; every other local module must be on the list.
+      if (file !== specPath && !ALLOWED_LOCAL_MODULES.includes(name)) {
+        const kind = SEEDING_FILES.includes(name)
+          ? 'a database, test-data or seeding module, which writes to a system or plants state'
+          : 'a local module outside the list a spec of dev, stg or prd may import';
+        problems.push(
+          `${trail}: ${name} is ${kind} (ALLOWED_LOCAL_MODULES in specs/fixtures/test-environments.ts: ` +
+            `${ALLOWED_LOCAL_MODULES.join(', ')}). Keep the spec ci only, or move what it needs into a module that only ` +
+            'reads and add that module to the list in a reviewed change.',
+        );
         return;
       }
       const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
