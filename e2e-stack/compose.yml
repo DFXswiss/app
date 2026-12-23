@@ -761,8 +761,7 @@ services:
     restart: "no"
 
   # The link between front-api-dev and wallet-api-dev, as wallet-link is for the loc pair: every request passes
-  # unchanged, and its control port switches the link off for the outage case of passkey-portfolio.spec.ts, which
-  # runs on the DEV build because only wallet-api in DEV has the portfolio switches on.
+  # unchanged, and its control port switches the link off (setWalletApiReachable with `dev`).
   wallet-link-dev:
     build:
       context: ./images/wallet-link
@@ -984,7 +983,8 @@ services:
     restart: "no"
 
   # The link in front of wallet-api-locdev, as wallet-link-dev is for wallet-api-dev: its control port switches it off
-  # for the outage case of specs/passkey-portfolio.spec.ts.
+  # (setWalletApiReachable with `locdev`). The outage case of specs/passkey-portfolio.spec.ts runs on the loc pair and
+  # switches wallet-link off.
   wallet-link-locdev:
     build:
       context: ./images/wallet-link
