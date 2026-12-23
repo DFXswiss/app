@@ -3868,9 +3868,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   of a bank credit requires of its sender (SQL on `db-payments`, `specs/fixtures/payments.ts`,
   `createPaymentsCustomer`), because no endpoint sets them without the whole KYC flow and a compliance decision; the
   stand-in bank's CHF account (`bank` 9002) linked to its own bank asset 412 (the seed's Frick/CHF asset; BitcoinRegtest
-  BTC is asset 424) with a liquidity balance of 100000 CHF on that asset owned by DFX; constant prices (price rule 11: BTC at 100000 USDT, rules 2 and 37: 0.8 CHF per
-  USDT) with their check sources cleared, so the quote and the jobs price with the same numbers and no price provider is
-  called; the minimum of a CHF and of a BitcoinRegtest BTC deposit in `transaction_specification` and
+  BTC is asset 424) with a liquidity balance of 100000 CHF on that asset owned by DFX; a constant price on every price
+  rule of `db-payments`, with every check and sell source cleared, so the quote and the jobs price with the same numbers
+  and no price provider is called (the seed links no rule to a reference, so each asset or currency is priced by its
+  one rule): rule 11 (BitcoinRegtest BTC) at 100000 USDT per BTC, rules 2 (CHF) and 37 (Frick/CHF, asset 412) at 0.8 CHF
+  per USDT, rule 39 (EUR, which the jobs' AML checks and stored EUR amounts read; no fee of the two cases is in EUR) at
+  0.85 EUR per USDT, rules 1 (USD) and 40 (USDT) at 1 USD per USDT, every other rule at its seed price, and `up.sh`
+  fails when a rule still names another source; the minimum of a CHF and of a BitcoinRegtest BTC deposit in `transaction_specification` and
   `country.yapealEnable` of CH (SQL in `e2e-stack/scripts/up.sh`, read by the API at boot); and 5 regtest BTC in the
   API's wallet `dfx-payments-out` from the tests' funding wallet (a chain transfer in `scripts/up.sh`), the liquidity of
   the payout. The regtest node runs with `-txindex=1` (`e2e-stack/compose.yml`), which the API's pay-in job needs to

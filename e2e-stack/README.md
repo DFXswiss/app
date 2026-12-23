@@ -220,7 +220,9 @@ specs. So the payment cases have an API of their own:
 `scripts/up.sh` starts `db-payments` and `api-payments` with the stack, so the first boot of `api-payments` (schema and
 seed) runs in parallel with the api service's. Once both are healthy and the further API processes are starting, it
 writes the starting rows (the stand-in bank's CHF account, bank 9002, linked to its own bank asset 412, the seed's
-Frick/CHF asset, with a liquidity balance of 100000 CHF on it; constant prices of BTC and CHF; the
+Frick/CHF asset, with a liquidity balance of 100000 CHF on it; a constant price on every price rule, without check or sell sources, so no lookup asks a
+price provider: BTC at 100000 USDT, CHF and Frick/CHF at 0.8 CHF, EUR at 0.85 EUR and USD at 1 USD per USDT, every other
+rule at its seed price, checked by the script; the
 `transaction_specification` minimums of a CHF and a BitcoinRegtest BTC deposit; country CH open for the payout bank; the
 stored network fee of BitcoinRegtest BTC, a fresh `blockchain_fee` row of asset 424 at 0.168 CHF, which the quote reads
 while the jobs compute the same fee live, and which `BlockchainFeeUpdate` keeps fresh; each case checks before its

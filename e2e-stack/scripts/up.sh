@@ -476,10 +476,16 @@ fi
 #   cases) linked to its own bank asset 412 (the seed's Frick/CHF asset; the BitcoinRegtest BTC asset is 424), with a
 #   liquidity_balance of 100000 CHF on that asset owned by DFX, so the payout of the sell finds a funded account (no
 #   bank balance is read in this stack);
-# - constant prices, because the price source of the seed rules (Kraken through ccxt) is outside the sandbox: rule 11
-#   (BTC) at 0.00001 BTC per USDT, i.e. 100000 USDT per BTC, and rules 2 and 37 (CHF) at 0.8 CHF per USDT; a constant is
-#   the amount of the source asset per one unit of the reference. Their check and sell sources are cleared, and the
-#   cached price is dropped so the first quote reads the constant;
+# - constant prices for every price rule, because the sources of the seed rules (Kraken, Binance, CoinGecko and others)
+#   are outside the sandbox. The seed imports no rule reference (backend migration/seed/seed.js), so the price of an
+#   asset or a currency is its one rule. A constant is the amount of the rule's asset per one unit of its reference.
+#   The rules the two cases price with: rule 11 (BitcoinRegtest BTC, asset 424) at 0.00001 BTC per USDT, i.e. 100000
+#   USDT per BTC; rule 2 (fiat CHF) and rule 37 (Frick/CHF, asset 412) at 0.8 CHF per USDT; rule 39 (fiat EUR, which
+#   the jobs' AML checks and stored EUR amounts read) at 0.85 EUR per USDT; rule 1 (fiat USD) and rule 40 (USDT, asset
+#   123) at 1 USD per USDT. Every other rule becomes a constant at its seed price (1 where the seed has none), so no
+#   lookup of another asset asks a source either. Check and sell sources are cleared on every rule, and the stored
+#   prices are dropped so the first lookup reads the constant. The DO block fails the setup when a rule still names
+#   another source or a currency or asset above is not linked to the rule named here;
 # - the stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424, in CHF, updated now): the quote reads
 #   only this row (0 when it is missing or older than 30 minutes), while the jobs compute the fee live. The value is
 #   what the API computes on this node: the regtest payout strategy's 140 vB at the send rate max(round(1 * 1.5, 3), 1)
@@ -494,12 +500,34 @@ SELECT 412, 100000, 100000, true
 WHERE NOT EXISTS (SELECT 1 FROM liquidity_balance WHERE "assetId" = 412);
 UPDATE price_rule SET "priceSource" = 'Constant:0.00001' WHERE id = 11;
 UPDATE price_rule SET "priceSource" = 'Constant:0.8' WHERE id IN (2, 37);
+UPDATE price_rule SET "priceSource" = 'Constant:0.85' WHERE id = 39;
+UPDATE price_rule SET "priceSource" = 'Constant:1' WHERE id IN (1, 40);
+UPDATE price_rule SET "priceSource" = 'Constant:' || COALESCE("currentPrice"::numeric::text, '1')
+WHERE "priceSource" NOT LIKE 'Constant:%';
 UPDATE price_rule
 SET "check1Source" = NULL, "check1Asset" = NULL, "check1Reference" = NULL, "check1Limit" = NULL,
     "check2Source" = NULL, "check2Asset" = NULL, "check2Reference" = NULL, "check2Limit" = NULL,
     "sellPriceSource" = NULL, "currentSellPrice" = NULL, "sellPriceTimestamp" = NULL,
-    "currentPrice" = NULL, "priceTimestamp" = NULL
-WHERE id IN (2, 11, 37);
+    "currentPrice" = NULL, "priceTimestamp" = NULL;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM price_rule
+    WHERE "priceSource" NOT LIKE 'Constant:%' OR "check1Source" IS NOT NULL OR "check2Source" IS NOT NULL
+       OR "sellPriceSource" IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'db-payments: a price rule still asks a price source outside the stack';
+  END IF;
+  IF (SELECT "priceRuleId" FROM fiat WHERE name = 'CHF') IS DISTINCT FROM 2
+     OR (SELECT "priceRuleId" FROM fiat WHERE name = 'EUR') IS DISTINCT FROM 39
+     OR (SELECT "priceRuleId" FROM fiat WHERE name = 'USD') IS DISTINCT FROM 1
+     OR (SELECT "priceRuleId" FROM asset WHERE id = 424) IS DISTINCT FROM 11
+     OR (SELECT "priceRuleId" FROM asset WHERE id = 412) IS DISTINCT FROM 37
+     OR (SELECT "priceRuleId" FROM asset WHERE id = 123) IS DISTINCT FROM 40 THEN
+    RAISE EXCEPTION 'db-payments: the price rules of CHF, EUR, USD and assets 424, 412, 123 are not the seed''s';
+  END IF;
+END
+$$;
 INSERT INTO blockchain_fee ("assetId", amount)
 SELECT 424, 0.168
 WHERE NOT EXISTS (SELECT 1 FROM blockchain_fee WHERE "assetId" = 424);
