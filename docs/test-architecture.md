@@ -1266,6 +1266,48 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   The tile shots replace WebAuthn: an available report resolves `PublicKeyCredential.getClientCapabilities` with `extension:prf`, a missing report removes `PublicKeyCredential` or `credentials.create` and `credentials.get`, and the preparing shot leaves `getClientCapabilities` pending; a green run does not prove real passkey support, behaviour when the browser reports `extension:prf` as `false`, or that the platform check eventually finishes.
 - **`e2e/passkey-login.spec.ts`: dismissed prompt.**
   The first `credentials.get` rejects with `NotAllowedError` and later calls succeed; a green run does not prove a real dismissal.
+- **`e2e/passkey-login.spec.ts`, "the Passkey tile of /login", and `e2e/login-wallets.spec.ts`: the prompt the tile
+  opens.**
+  With the switch `walletPasskeyTilePrompt` the Passkey tile of `/login`, without a fresh sign-in target (also with an
+  expired one), has `/wallet` open the passkey prompt without a click on Log in (product owner order of 2026-12-17);
+  with a fresh target it signs in on `/login` itself (`e2e/partner-onboarding-fee-login-return.spec.ts`, #2183,
+  #2189). These cases run with the switch as the test switch set of `src/config/features/` holds it; its position off
+  is covered by `src/__tests__/home-screen.test.tsx` and the full-stack case named below. The cases of
+  `e2e/passkey-login.spec.ts` answer `credentials.get` with the in-page authenticator of the shots (or hold it open, or
+  reject it once), count its calls in `sessionStorage` across a reload, and note every login card a `MutationObserver`
+  sees added (`watchPasskeyPrompts` of `e2e/helpers/passkey-spec.ts`). A green run of them proves that the click opens
+  exactly one prompt without a Log in, that no login card is added between the click and the prompt, and that Cancel, a
+  dismissed prompt, a reload, Back and Forward after the wallet screen loaded open no second one. The tile case of
+  `e2e/login-wallets.spec.ts` holds the prompt open and counts its calls in `window.__passkeyPrompts`, which a reload
+  resets; it has no observer and checks single moments: the query is kept, the preparing view with Cancel shows, the
+  login card, its Log in and the heading of `/login` do not, and one prompt opened. Its neighbour checks that `/wallet`
+  opened directly shows the login card without a prompt. A green run of that file proves no more than those moments: not
+  that no login card showed in between, and nothing across a reload, Back or Forward. Neither file proves a reload while
+  the wallet screen is still loading, nor
+  that a real browser keeps the click's user activation until the prompt (the restore of a kept session, the platform
+  check, the tab claim and wallet-api's challenge lie between them), real Safari, which may refuse a prompt without a
+  fresh activation, Touch ID or Face ID, or a signature wallet-api would accept. The full-stack cases of
+  `e2e-stack/specs/wallet-entry-points.spec.ts` drive the same way in with a virtual authenticator and the real
+  wallet-api, in the position of the test switch set and once with the switch off by
+  `window.__dfxWalletPasskeyTilePromptOff`; they prove no user activation either. That override switches the switch off
+  at runtime, not by a build (`passkey-login-start.ts` reads it only in a development build and a build of the test
+  switch set): a green run does not prove a build whose file holds the switch off; the unit tests of
+  `src/__tests__/home-screen.test.tsx` (the tile sends no request), `src/__tests__/connect-passkey.test.tsx` (the
+  wallet reads none) and `src/__tests__/passkey-login-start.test.ts` (the accessor) cover that position of the file.
+  In the full-stack cases the prompt fails in two ways, both refusals of the virtual authenticator
+  (`NotAllowedError`), not a real cancelled dialog: the cases of a returning customer whose prompt is refused
+  (PW-LG-007, PW-LG-022, through `signedOutReturningCustomer`) call `device.setUserVerified(false)`, and in the first
+  tile case the authenticator holds no passkey of the site. The Cancel case (PW-LG-021) holds the prompt open instead:
+  `device.setPresence(false)` turns off the authenticator's automatic presence (CDP
+  `WebAuthn.setAutomaticPresenceSimulation`), so the ceremony waits as an open dialog does while Cancel is pressed.
+  Cancel gives the ceremony up (`cancelCeremony` of the wallet client, which aborts the pending
+  `navigator.credentials.get`); a green run proves that Log in signs in again after it, not a person's dialog, and not
+  iOS or iPadOS, where the package passes no abort signal. The case of a Cancel before the prompt (PW-LG-023) holds
+  wallet-api's challenge request (`authenticate/begin`) back in the browser (`page.route`) until Cancel is pressed,
+  then lets the real answer through unchanged, and counts the prompts as calls of `navigator.credentials.get`. In the
+  unit tests
+  (`src/__tests__/connect-passkey.test.tsx`) the request reaches the screen as a replaced router state, also together
+  with `loginReturn`, which the app never passes on `/wallet`.
 - **`e2e/passkey-login.spec.ts`: unknown credential.**
   The wallet-api `authenticate/finish` route (matched by suffix under `/v1/wallet/**`) returns 400 with `Unknown credential`; a green run does not prove the real wallet-api returns that response.
 - **`e2e/passkey-login.spec.ts`: registration failure.**
@@ -2334,9 +2376,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   flag the home Wallet tile, the DFX Wallet tile of the wallet selection and the passkey login tile stay
   hidden; that the home Wallet tile stays hidden on the STG host without the flag; and that the home tile
   and the selection tile navigate to `/wallet` with the query kept (`?feature=Passkey…`) or with no query
-  at all on the STG host, where the passkey stub then opens. It does not prove a real browser address bar,
-  a real session, the real passkey form or ceremony, the published SDK, or the menu entry (covered by
-  `src/__tests__/navigation.test.tsx` and `src/__tests__/navigation-link.test.tsx`).
+  at all on the STG host, where the passkey stub then opens. Whether the wallet opens the passkey prompt
+  itself (only after the passkey login tile of `/login`, with the switch `walletPasskeyTilePrompt`) is not
+  part of it: `src/__tests__/home-screen.test.tsx` and `src/__tests__/connect-passkey.test.tsx` cover that.
+  It does not prove a real browser address bar, a real session, the real passkey form or ceremony, the
+  published SDK, or the menu entry (covered by `src/__tests__/navigation.test.tsx` and
+  `src/__tests__/navigation-link.test.tsx`).
 - **The layout-wrapper unit test replaces DFX session hooks, the layout shell and key destruction.**
   `src/__tests__/layout-wrapper.test.tsx` replaces `useSessionContext` and `useAuthContext`
   from `@dfx.swiss/react` with in-memory objects, replaces `Layout` with a passthrough and uses

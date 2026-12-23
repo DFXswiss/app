@@ -263,9 +263,9 @@ so:
   `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`,
   `specs/passkey-btc-amount.spec.ts`, `specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts`
   and `specs/passkey-cancel-cases.spec.ts` (their send flow is `specs/fixtures/passkey-send-flow.ts`), the password
-  case of `specs/passkey-spark-identity-proof.spec.ts` and the password wallet cases of
-  `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts` (the password wallet's helpers are in
-  `specs/fixtures/password-wallet.ts`);
+  case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
+  `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
+  `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`);
 - the one onchain case that needs STG's switches (`transactionPasskeyConfirmation` off, in
   `specs/passkey-transaction-confirmation.spec.ts`) runs on the isolated loc build of STG's profile (`frontend-locstg`
   on `http://localhost:3006`, API `http://localhost:3016`, `wallet-api-locstg` on STG's database).
