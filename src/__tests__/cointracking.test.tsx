@@ -1,24 +1,32 @@
 // Unit tests of the CoinTracking component, as the coverage rule requires. The user context (the SDK), the
 // settings, the window size, the app parameters and the component package are replaced, so these are not the real
 // test of a website function. The form state is the real react-hook-form: the fake dropdowns read and write their
-// field through useController, as the package's dropdowns do.
+// field through useController, as the package's dropdowns do. The confirmation of a delete is the real
+// ConfirmationOverlay on the same fake components.
 
 const mockGenerateKeyCT = jest.fn();
 const mockDeleteKeyCT = jest.fn();
 const mockUpdateFilterCT = jest.fn();
+const mockGetKeysCT = jest.fn();
+const mockDeleteChosenKeyCT = jest.fn();
 const mockCopy = jest.fn();
 const mockBlankedAddress = jest.fn();
+let mockUser: object | undefined = undefined;
 let mockFilterCT: string[] | undefined = [];
 let mockKeyCT: string | undefined = undefined;
 let mockLang: string | undefined = undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
+  ApiKeyType: { ACCOUNT: 'Account', WALLET: 'Wallet' },
   useUserContext: () => ({
+    user: mockUser,
     filterCT: mockFilterCT,
     keyCT: mockKeyCT,
     generateKeyCT: mockGenerateKeyCT,
     deleteKeyCT: mockDeleteKeyCT,
     updateFilterCT: mockUpdateFilterCT,
+    getKeysCT: mockGetKeysCT,
+    deleteChosenKeyCT: mockDeleteChosenKeyCT,
   }),
 }));
 
@@ -49,7 +57,11 @@ jest.mock('@dfx.swiss/react-components', () => {
   return {
     AlignContent: { RIGHT: 'right' },
     IconVariant: { COPY: 'copy' },
+    SpinnerSize: { LG: 'lg' },
     StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
+    StyledButtonWidth: { FULL: 'full' },
+    StyledHorizontalStack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    StyledLoadingSpinner: () => <div data-testid="spinner" />,
     Form: ({ control, children }: { control: unknown; children: React.ReactNode }) => (
       <ControlContext.Provider value={control}>
         <form>{children}</form>
@@ -124,10 +136,20 @@ jest.mock('src/hooks/app-params.hook', () => ({
 }));
 jest.mock('src/util/utils', () => ({
   blankedAddress: (...args: unknown[]) => mockBlankedAddress(...args),
+  formatSwissDateTime: (value: string) => `date:${value}`,
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import CoinTracking from 'src/components/cointracking';
+import { FeatureFlags } from 'src/config/feature-flags';
+
+// The existing view runs with the switch historyApiKeyList off; the block 'key list (switch historyApiKeyList)'
+// switches it on. Each test sets the switch itself, whatever the configuration of Jest holds.
+const shippedKeyList = FeatureFlags.historyApiKeyList;
+
+afterAll(() => {
+  FeatureFlags.historyApiKeyList = shippedKeyList;
+});
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -188,6 +210,8 @@ describe('CoinTracking', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    FeatureFlags.historyApiKeyList = false;
+    mockUser = { id: 1 };
     mockFilterCT = [];
     mockKeyCT = undefined;
     mockLang = undefined;
@@ -196,6 +220,8 @@ describe('CoinTracking', () => {
     mockGenerateKeyCT.mockReturnValue(new Promise(() => undefined));
     mockDeleteKeyCT.mockReturnValue(new Promise(() => undefined));
     mockUpdateFilterCT.mockReturnValue(new Promise(() => undefined));
+    mockGetKeysCT.mockReturnValue(new Promise(() => undefined));
+    mockDeleteChosenKeyCT.mockReturnValue(new Promise(() => undefined));
   });
 
   afterEach(() => {
@@ -496,6 +522,323 @@ describe('CoinTracking', () => {
       await settle(() => saved.reject({ statusCode: 500 }));
 
       expect(screen.getByTestId('error-hint')).toHaveTextContent('Unknown error');
+    });
+  });
+
+  describe('key list (switch historyApiKeyList)', () => {
+    const accountKey = {
+      type: 'Account',
+      key: 'account-key',
+      filter: ['buy', 'staking'],
+      lastUsed: '2026-12-01T10:00:00.000Z',
+    };
+    const labelledWalletKey = { type: 'Wallet', key: 'wallet-key-1', address: '0xabc', label: 'My wallet' };
+    const walletKey = { type: 'Wallet', key: 'wallet-key-2', address: 'bc1qwallet', filter: ['ref'] };
+
+    const deleteMessageOfAccount =
+      'Do you really want to delete the API key of your account? A tax tool that uses this key can no longer download your transactions with it.';
+    const deleteMessageOfWallet =
+      'Do you really want to delete the API key of the wallet {{wallet}}? A tax tool that uses this key can no longer download your transactions with it.';
+    const walletHint =
+      'Keys of a wallet are old keys from before 2022. You can view and delete them, but not change them.';
+
+    beforeEach(() => {
+      FeatureFlags.historyApiKeyList = true;
+    });
+
+    function deleteButtons(): HTMLElement[] {
+      return screen.queryAllByRole('button', { name: 'Delete API key' });
+    }
+
+    async function renderWithKeys(keys: unknown[] | undefined) {
+      const loaded = holdNext<unknown[] | undefined>(mockGetKeysCT);
+      const view = renderCoinTracking();
+      await settle(() => loaded.resolve(keys));
+      return view;
+    }
+
+    it('shows a spinner until the list of the signed-in user arrived, then every key with its details', async () => {
+      mockKeyCT = 'account-key';
+      // a stored filter, so the import filter shows "Filtered" and "All" is only the filter of a key
+      mockFilterCT = ['buy'];
+      const loaded = holdNext<unknown[]>(mockGetKeysCT);
+      renderCoinTracking();
+
+      expect(mockGetKeysCT).toHaveBeenCalledTimes(1);
+      expect(mockGetKeysCT).toHaveBeenCalledWith();
+      expect(screen.getByTestId('spinner')).toBeInTheDocument();
+      expect(deleteButtons()).toHaveLength(0);
+
+      await settle(() => loaded.resolve([accountKey, labelledWalletKey, walletKey]));
+
+      expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
+      expect(screen.getByText(walletHint)).toBeInTheDocument();
+      expect(screen.getByText('API key of your account')).toBeInTheDocument();
+      expect(screen.getAllByText('API key of a wallet')).toHaveLength(2);
+      expect(screen.getByText('blanked:account-key')).toBeInTheDocument();
+      expect(screen.getByText('blanked:wallet-key-1')).toBeInTheDocument();
+      expect(screen.getByText('blanked:wallet-key-2')).toBeInTheDocument();
+      // the wallet by its label, else by its address; the account key has no wallet row
+      expect(screen.getAllByText('Wallet')).toHaveLength(2);
+      expect(screen.getByText('My wallet')).toBeInTheDocument();
+      expect(screen.getByText('blanked:bc1qwallet')).toBeInTheDocument();
+      // the filter of each key, "All" for a key without one; the last use where one was recorded
+      expect(screen.getByText('Buy, Staking')).toBeInTheDocument();
+      expect(screen.getByText('Referral')).toBeInTheDocument();
+      expect(screen.getAllByText('All')).toHaveLength(1);
+      expect(screen.getAllByText('Last used')).toHaveLength(1);
+      expect(screen.getByText('date:2026-12-01T10:00:00.000Z')).toBeInTheDocument();
+      // one delete per key; no generate while the account has a key, no secret, no delete of keyCT
+      expect(deleteButtons()).toHaveLength(3);
+      expect(screen.queryByRole('button', { name: 'Generate API key' })).not.toBeInTheDocument();
+      expect(screen.queryByText('API secret')).not.toBeInTheDocument();
+
+      const copyButtons = screen.getAllByRole('button', { name: 'Copy' });
+      expect(copyButtons).toHaveLength(3);
+      fireEvent.click(copyButtons[1]);
+      expect(mockCopy).toHaveBeenLastCalledWith('wallet-key-1');
+      fireEvent.click(copyButtons[2]);
+      expect(mockCopy).toHaveBeenLastCalledWith('wallet-key-2');
+
+      expect(mockDeleteKeyCT).not.toHaveBeenCalled();
+      expect(mockDeleteChosenKeyCT).not.toHaveBeenCalled();
+      expect(mockGetKeysCT).toHaveBeenCalledTimes(1);
+      // the import filter stays as it is, and its stored filter is not saved again
+      expect(modeDropdown().getByRole('status')).toHaveTextContent('Filtered');
+      expect(filterDropdown().getByRole('status')).toHaveTextContent('Buy');
+      expect(mockUpdateFilterCT).not.toHaveBeenCalled();
+    });
+
+    it('shows a filter key the screen does not know by its name', async () => {
+      await renderWithKeys([{ type: 'Account', key: 'account-key', filter: ['buy', 'otherType'] }]);
+
+      expect(screen.getByText('Buy, otherType')).toBeInTheDocument();
+      expect(screen.queryByText(walletHint)).not.toBeInTheDocument();
+    });
+
+    it('asks for no list while no user is signed in', () => {
+      mockUser = undefined;
+      renderCoinTracking();
+
+      expect(mockGetKeysCT).not.toHaveBeenCalled();
+      expect(screen.getByTestId('spinner')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['an empty list', []],
+      ['no list', undefined],
+    ])('offers only to generate a key when the SDK answers %s', async (_name, keys) => {
+      await renderWithKeys(keys);
+
+      expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Generate API key' })).toBeEnabled();
+      expect(deleteButtons()).toHaveLength(0);
+      expect(screen.queryByText(walletHint)).not.toBeInTheDocument();
+      expect(screen.queryByText('API key')).not.toBeInTheDocument();
+    });
+
+    it('offers to generate a key beside the old wallet keys while the account has no key', async () => {
+      await renderWithKeys([walletKey]);
+
+      expect(screen.getByRole('button', { name: 'Generate API key' })).toBeEnabled();
+      expect(deleteButtons()).toHaveLength(1);
+    });
+
+    it('asks before it deletes a wallet key, deletes exactly that key and loads the list again', async () => {
+      mockKeyCT = 'account-key';
+      await renderWithKeys([accountKey, labelledWalletKey, walletKey]);
+
+      fireEvent.click(deleteButtons()[1]);
+
+      expect(screen.getByText(deleteMessageOfWallet)).toBeInTheDocument();
+      expect(deleteButtons()).toHaveLength(0);
+      expect(mockDeleteChosenKeyCT).not.toHaveBeenCalled();
+
+      // Cancel keeps every key
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByText(deleteMessageOfWallet)).not.toBeInTheDocument();
+      expect(deleteButtons()).toHaveLength(3);
+      expect(mockDeleteChosenKeyCT).not.toHaveBeenCalled();
+
+      fireEvent.click(deleteButtons()[1]);
+      const deleted = holdNext<void>(mockDeleteChosenKeyCT);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+      expect(mockDeleteChosenKeyCT).toHaveBeenCalledTimes(1);
+      expect(mockDeleteChosenKeyCT).toHaveBeenCalledWith(labelledWalletKey);
+      expect(mockDeleteKeyCT).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+
+      // the SDK reloaded the user after the delete: a new user object
+      mockUser = { id: 1 };
+      const reloaded = holdNext<unknown[]>(mockGetKeysCT);
+      await settle(() => deleted.resolve());
+
+      expect(screen.queryByText(deleteMessageOfWallet)).not.toBeInTheDocument();
+      expect(screen.queryByText('My wallet')).not.toBeInTheDocument();
+      expect(screen.getByText('blanked:account-key')).toBeInTheDocument();
+      expect(screen.getByText('blanked:bc1qwallet')).toBeInTheDocument();
+      expect(deleteButtons()).toHaveLength(2);
+      expect(mockGetKeysCT).toHaveBeenCalledTimes(2);
+
+      await settle(() => reloaded.resolve([accountKey]));
+
+      expect(screen.queryByText('blanked:bc1qwallet')).not.toBeInTheDocument();
+      expect(screen.queryByText(walletHint)).not.toBeInTheDocument();
+      expect(deleteButtons()).toHaveLength(1);
+      expect(mockDeleteChosenKeyCT).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the list without the deleted key when the user is not reloaded', async () => {
+      await renderWithKeys([labelledWalletKey, walletKey]);
+
+      fireEvent.click(deleteButtons()[1]);
+      expect(screen.getByText(deleteMessageOfWallet)).toBeInTheDocument();
+      const deleted = holdNext<void>(mockDeleteChosenKeyCT);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(mockDeleteChosenKeyCT).toHaveBeenCalledWith(walletKey);
+
+      await settle(() => deleted.resolve());
+
+      expect(mockGetKeysCT).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('My wallet')).toBeInTheDocument();
+      expect(screen.queryByText('blanked:bc1qwallet')).not.toBeInTheDocument();
+      expect(deleteButtons()).toHaveLength(1);
+    });
+
+    it('generates the account key, shows its secret in the list and drops it when that key is deleted', async () => {
+      await renderWithKeys([walletKey]);
+
+      const generated = holdNext<{ key: string; secret: string }>(mockGenerateKeyCT);
+      fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
+      expect(mockGenerateKeyCT).toHaveBeenCalledWith([]);
+
+      // the user context holds the new key and a reloaded user once the SDK answered
+      mockKeyCT = 'account-key';
+      mockUser = { id: 1 };
+      const reloaded = holdNext<unknown[]>(mockGetKeysCT);
+      await settle(() => generated.resolve({ key: 'account-key', secret: 'secret-1' }));
+      await settle(() => reloaded.resolve([accountKey, walletKey]));
+
+      expect(screen.queryByRole('button', { name: 'Generate API key' })).not.toBeInTheDocument();
+      expect(screen.getByText('API secret')).toBeInTheDocument();
+      expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
+      const copyButtons = screen.getAllByRole('button', { name: 'Copy' });
+      expect(copyButtons).toHaveLength(3);
+      fireEvent.click(copyButtons[1]);
+      expect(mockCopy).toHaveBeenLastCalledWith('secret-1');
+
+      fireEvent.click(deleteButtons()[0]);
+      expect(screen.getByText(deleteMessageOfAccount)).toBeInTheDocument();
+      const deleted = holdNext<void>(mockDeleteChosenKeyCT);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(mockDeleteChosenKeyCT).toHaveBeenCalledWith(accountKey);
+
+      mockKeyCT = undefined;
+      await settle(() => deleted.resolve());
+
+      expect(screen.queryByText('API secret')).not.toBeInTheDocument();
+      expect(screen.queryByText('blanked:account-key')).not.toBeInTheDocument();
+      expect(screen.getByText('blanked:wallet-key-2')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Generate API key' })).toBeEnabled();
+    });
+
+    it('keeps the secret of the account key when a wallet key is deleted', async () => {
+      await renderWithKeys([walletKey]);
+      const generated = holdNext<{ key: string; secret: string }>(mockGenerateKeyCT);
+      fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
+      mockKeyCT = 'account-key';
+      mockUser = { id: 1 };
+      const reloaded = holdNext<unknown[]>(mockGetKeysCT);
+      await settle(() => generated.resolve({ key: 'account-key', secret: 'secret-1' }));
+      await settle(() => reloaded.resolve([accountKey, walletKey]));
+
+      fireEvent.click(deleteButtons()[1]);
+      const deleted = holdNext<void>(mockDeleteChosenKeyCT);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      await settle(() => deleted.resolve());
+
+      expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
+      expect(screen.queryByText('blanked:wallet-key-2')).not.toBeInTheDocument();
+    });
+
+    it('shows the message of a failed delete in the confirmation and keeps the key', async () => {
+      await renderWithKeys([walletKey]);
+
+      fireEvent.click(deleteButtons()[0]);
+      const deleted = holdNext<never>(mockDeleteChosenKeyCT);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      await settle(() => deleted.reject({ statusCode: 404, message: 'Address not found' }));
+
+      expect(screen.getByText(deleteMessageOfWallet)).toBeInTheDocument();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('Address not found');
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByText('blanked:wallet-key-2')).toBeInTheDocument();
+      expect(deleteButtons()).toHaveLength(1);
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    });
+
+    it('names a wallet without label and address by an empty address and shows the refusal of the SDK', async () => {
+      const keyWithoutAddress = { type: 'Wallet', key: 'wallet-key-3' };
+      await renderWithKeys([keyWithoutAddress]);
+
+      expect(mockBlankedAddress).toHaveBeenCalledWith('', { width: 800 });
+      fireEvent.click(deleteButtons()[0]);
+      const deleted = holdNext<never>(mockDeleteChosenKeyCT);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(mockDeleteChosenKeyCT).toHaveBeenCalledWith(keyWithoutAddress);
+      await settle(() => deleted.reject(new Error('Wallet key without an address')));
+
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('Wallet key without an address');
+    });
+
+    it.each([
+      ['its message', { statusCode: 500, message: 'List failed' }, 'List failed'],
+      ['"Unknown error" without a message', { statusCode: 500 }, 'Unknown error'],
+    ])('shows %s when the list cannot be loaded', async (_name, reason, message) => {
+      const loaded = holdNext<never>(mockGetKeysCT);
+      renderCoinTracking();
+
+      await settle(() => loaded.reject(reason));
+
+      expect(screen.getByTestId('error-hint')).toHaveTextContent(message);
+      expect(deleteButtons()).toHaveLength(0);
+    });
+
+    it('shows only the answer of the newest list request', async () => {
+      const first = holdNext<unknown[]>(mockGetKeysCT);
+      const view = renderCoinTracking();
+
+      mockUser = { id: 1 };
+      const second = holdNext<never>(mockGetKeysCT);
+      view.rerender(<CoinTracking rootRef={{ current: null }} />);
+      mockUser = { id: 1 };
+      const third = holdNext<unknown[]>(mockGetKeysCT);
+      view.rerender(<CoinTracking rootRef={{ current: null }} />);
+      expect(mockGetKeysCT).toHaveBeenCalledTimes(3);
+
+      await settle(() => third.resolve([walletKey]));
+      await settle(() => first.resolve([accountKey, labelledWalletKey]));
+      await settle(() => second.reject({ statusCode: 500, message: 'Stale failure' }));
+
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      expect(screen.getByText('blanked:wallet-key-2')).toBeInTheDocument();
+      expect(screen.queryByText('blanked:account-key')).not.toBeInTheDocument();
+      expect(deleteButtons()).toHaveLength(1);
+    });
+
+    it('asks for no list with the switch off and shows the one key of keyCT', () => {
+      FeatureFlags.historyApiKeyList = false;
+      mockKeyCT = 'key-1';
+      renderCoinTracking();
+
+      expect(mockGetKeysCT).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
+      expect(screen.getByText('blanked:key-1')).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: 'Delete API key' })).toHaveLength(1);
+      expect(screen.queryByText('API key of your account')).not.toBeInTheDocument();
     });
   });
 });

@@ -43,5 +43,6 @@
   "walletLoginCreate": true,
   "walletExpertMode": true,
   "walletReferral": true,
-  "complianceBankDataReReview": true
+  "complianceBankDataReReview": true,
+  "historyApiKeyList": true
 }
