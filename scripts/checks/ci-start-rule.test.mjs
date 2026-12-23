@@ -1245,7 +1245,7 @@ export const FORK_AND_REMEDY_SENTENCES = [
   'The remedy, by the owner\'s order for such branches, is to merge `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new `pr.yml`, and its next Review 1 record starts the light checks.',
   "Never push a fork's head to a branch of this repository and dispatch it: that would run the fork's workflows and scripts with this repository's secrets.",
   'A person with write access takes the change into a branch of this repository by a new commit, and only after a review confirmed that no `.github/` change and no workflow or script change of the fork is taken over unreviewed.',
-  'No workflow of this repository runs on a comment of the review process: the Hub of agent.dfx.swiss reads the review records and the local CI record without a runner of this repository.',
+  'No workflow of this repository runs on a comment of the review process: the Hub of agent.dfx.swiss reads the review records and the `local_ci` record without a runner of this repository.',
   'The Review 1 record carries its facts in clear, so nothing in this repository parses the JSON of a review.',
   'Every heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch (not of `develop`, `staging` or `main`) or closing its pull request cancels the running heavy run of that branch.',
 ];

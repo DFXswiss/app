@@ -129,7 +129,7 @@ request, which only the release automation opens; no agent opens it itself, and 
   pull request into `staging` carries only commits that passed this in their own pull requests into `develop`; A38
   does not apply to it (`.github/pr-guard.json` excludes `staging`), and it is merged with a merge commit only after
   the changes it carries passed their tests on Develop;
-- the A38 report is posted where this file requires one;
+- the `local_ci` record is there where this file requires one;
 - the pull request is Ready, not a draft: Draft and Ready are the author's, so its author marks it Ready once the
   review rule of [A38](#a38) is met; the Hub never moves a pull request between draft and Ready;
 - GitHub reports no conflict.
@@ -1292,8 +1292,8 @@ group of a branch named `1872`. Group names compare case-insensitively, so branc
 their groups; that is why such branch names are not allowed (**Branch names** above).
 
 **What still runs before Review 1:** no check, build, test or signal run of a pull request. No workflow of this
-repository runs on a comment of the review process: the Hub of agent.dfx.swiss reads the review records and the local
-CI record without a runner of this repository.
+repository runs on a comment of the review process: the Hub of agent.dfx.swiss reads the review records and the
+`local_ci` record without a runner of this repository.
 
 The runs that are no pull-request runs go on:
 
@@ -2768,11 +2768,11 @@ This is a **public** repository. GitHub-hosted runners execute PR CI (Jest; `bui
 and `widget:dev` in the full run) and, on demand only, the heavy suites (handbook
 smoke, full-stack E2E, visual regression and CodeQL).
 A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
-sets `"public_ci_on_github": true`, so a pull request needs no author local-CI
-report: the gate records the reason `public repository`, and the required
+sets `"public_ci_on_github": true`, so a pull request needs no `local_ci`
+record: the gate records the reason `public repository`, and the required
 GitHub checks of `lifecycle.required_checks` must be green. The reviews,
-the required checks and a pull request without conflict stay required. An
-author report that is posted anyway only covers the light local jobs in
+the required checks and a pull request without conflict stay required. A
+`local_ci` record that is given anyway only covers the light local jobs in
 `.github/a38.json` (`npm run lint` and `npm run format:md:check`). Do not run
 Jest, production builds, widget builds, handbook Docker, or full-stack E2E
 locally for A38.
