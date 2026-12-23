@@ -2,6 +2,7 @@ import {
   anchoredReturnPath,
   forgetLoginReturn,
   freshRedirectPath,
+  isLoginReturnAnchor,
   LOGIN_RETURN_ANCHORS,
   LOGIN_RETURN_KEY,
   LOGIN_RETURN_PATHS,
@@ -56,6 +57,19 @@ describe('login-return', () => {
     ])('keeps only the pathname for %s%s', (pathname, search) => {
       expect(anchoredReturnPath(pathname, search)).toBe(pathname);
     });
+  });
+
+  describe('isLoginReturnAnchor', () => {
+    it('recognises the stored section', () => {
+      expect(isLoginReturnAnchor('/settings?a=call')).toBe(true);
+    });
+
+    it.each([[undefined], [null], [42], [''], ['/settings'], ['/settings?a=delete'], ['/Settings?a=call'], [PAGE]])(
+      'refuses %p',
+      (path) => {
+        expect(isLoginReturnAnchor(path)).toBe(false);
+      },
+    );
   });
 
   describe('loginReturnPath', () => {

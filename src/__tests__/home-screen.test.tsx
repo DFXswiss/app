@@ -652,6 +652,9 @@ describe('HomeScreen', () => {
     signIn(container, 'lw.jpg');
 
     expect(navigatedTo()).toEqual(['/', '/settings?a=call']);
+    // opened once: no later reader of the target (a mail change, goBack) opens the section again
+    expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+    expect(mockState.redirectPath).toBeUndefined();
   });
 
   it('leaves both KYC sessionStorage entries in place after navigating to a redirect', () => {

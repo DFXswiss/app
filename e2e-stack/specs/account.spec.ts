@@ -418,7 +418,9 @@ test.describe('Account area e2e', () => {
 
   // The mails of the DFX API that ask for a verification call link to /settings?a=call. A signed-out visitor is sent to
   // the sign-in, and the link of the sign-in mail must lead back to the section: the callback names /settings?a=call and
-  // nothing else of the address bar (here the KYC hash `code` and a foreign parameter), and the return scrolls there.
+  // nothing else of the address bar (here a foreign parameter; layout.tsx already removes a KYC `code` from every page
+  // outside KYC, so the exclusion of `code` itself is proven by src/__tests__/settings-call-login-return.test.tsx), and
+  // the return scrolls there.
   test('/settings?a=call without a session: the sign-in mail leads back to the Verification Call section', async ({
     page,
   }) => {
@@ -427,7 +429,7 @@ test.describe('Account area e2e', () => {
     const email = testEmail('settings-call-mail-return');
     await page.setViewportSize({ width: 1280, height: 400 });
 
-    await page.goto('/settings?a=call&code=e2e-kyc-hash&foreign=1');
+    await page.goto('/settings?a=call&foreign=1');
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), { message: 'the guard sends to the sign-in', timeout: 15000 })
       .toBe('/login');
@@ -465,30 +467,42 @@ test.describe('Account area e2e', () => {
     );
     const parsed = JSON.parse(decryptPii(row.data)) as { texts?: Array<{ params?: { url?: string } }> };
     const loginUrl = (parsed.texts ?? []).map((entry) => entry?.params?.url).find((url) => typeof url === 'string');
+    // Every address the page commits to after the link is opened: the return must arrive on /settings with a=call.
+    const committed: URL[] = [];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) committed.push(new URL(frame.url()));
+    });
     await page.goto(required(loginUrl, 'the Login notification should carry the sign-in link'));
 
     // The return is a new page load with a session on /settings?a=call; the screen scrolls to the section and then
     // removes a=call from the URL.
     await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'the sign-in returns to /settings',
+      .poll(() => committed.some((url) => normPath(url.pathname) === '/settings' && url.searchParams.get('a') === 'call'), {
+        message: 'the sign-in returns to /settings?a=call',
         timeout: 30000,
       })
-      .toBe('/settings');
+      .toBe(true);
     await expect
       .poll(() => new URL(page.url()).searchParams.get('a'), {
         message: 'the screen removes a=call once it has scrolled',
         timeout: 20000,
       })
       .toBeNull();
+    expect(normPath(new URL(page.url()).pathname)).toBe('/settings');
     const heading = page.getByRole('heading', { name: 'Verification Call', exact: true });
     await expect(heading).toBeInViewport({ timeout: 15000 });
-    const scrolled = await heading.evaluate((element) => {
-      let total = 0;
-      for (let node = element.parentElement; node; node = node.parentElement) total += node.scrollTop;
-      return total;
-    });
-    expect(scrolled, 'the scroll area must have scrolled to the section').toBeGreaterThan(0);
+    // The smooth scroll may still run when the heading enters the viewport: the offset is polled until it has moved.
+    await expect
+      .poll(
+        () =>
+          heading.evaluate((element) => {
+            let total = 0;
+            for (let node = element.parentElement; node; node = node.parentElement) total += node.scrollTop;
+            return total;
+          }),
+        { message: 'the scroll area must have scrolled to the section', timeout: 10000 },
+      )
+      .toBeGreaterThan(0);
   });
 
   test('/settings without session redirects away (useUserGuard → /login)', async ({ page }) => {

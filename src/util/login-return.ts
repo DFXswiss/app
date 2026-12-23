@@ -22,6 +22,11 @@ export function anchoredReturnPath(pathname: string, search: string): string {
   return LOGIN_RETURN_ANCHORS.find((allowed) => anchor != null && allowed === wanted) ?? pathname;
 }
 
+// Whether a sign-in target is one of LOGIN_RETURN_ANCHORS (exactly as anchoredReturnPath stores it).
+export function isLoginReturnAnchor(path: unknown): boolean {
+  return typeof path === 'string' && LOGIN_RETURN_ANCHORS.includes(path);
+}
+
 // sessionStorage: the target belongs to this tab only. A mail link opened in another tab carries the target in its own
 // callback path (loginCallbackPath), and a launch with login credentials clears the store anyway.
 export const LOGIN_RETURN_KEY = 'dfx.login.return';
