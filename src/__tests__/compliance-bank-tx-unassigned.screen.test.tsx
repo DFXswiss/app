@@ -906,8 +906,9 @@ describe('ComplianceBankTxUnassignedScreen customer confirmation and mail resend
   });
 
   it.each([
-    [400, 'Account has no mail address', 'The account has no e-mail address, so no mail can be sent.'],
-    // the other refusals of 400 come from the clerk of the session (StaffActorService) and keep the API's message
+    // every 400 keeps the API's message: the account without a mail address and the clerk of the session
+    // (StaffActorService) alike
+    [400, 'Account has no mail address', 'Account has no mail address'],
     [
       400,
       'Staff identification requires a verified name on this account.',

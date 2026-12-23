@@ -551,7 +551,6 @@
     "Resend the mail?": "Renvoyer l’e-mail ?",
     "The customer receives the mail about the unassigned transaction again, with a new link. The link of the earlier mail stops working.": "Le client reçoit à nouveau l’e-mail concernant la transaction non attribuée, avec un nouveau lien. Le lien de l’e-mail précédent ne fonctionne plus.",
     "Mail sent again.": "E-mail renvoyé.",
-    "The account has no e-mail address, so no mail can be sent.": "Le compte n’a pas d’adresse e-mail, aucun e-mail ne peut donc être envoyé.",
     "This credit was not found, or resending the mail is switched off.": "Ce crédit est introuvable, ou le renvoi de l’e-mail est désactivé.",
     "The mail was not resent: the credit is no longer unassigned or no longer bound to this customer, or the mail could not be sent.": "L’e-mail n’a pas été renvoyé : le crédit n’est plus non attribué ou n’est plus lié à ce client, ou l’e-mail n’a pas pu être envoyé."
   },
