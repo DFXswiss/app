@@ -256,7 +256,8 @@ so:
   `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`, `specs/passkey-custom-fee-entry.spec.ts`,
   `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`, `specs/passkey-cancel.spec.ts`,
   `specs/passkey-cancel-fee-limit.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
-  `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
+  `specs/passkey-password-functions.spec.ts` (except its receive case, which runs on the loc pair),
+  `specs/passkey-reload-pages.spec.ts`,
   `specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-business-history.spec.ts`,
   `specs/passkey-business-history-cases.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
   `specs/passkey-offline-password.spec.ts`, the link case of `specs/passkey-fiat-balances.spec.ts`,
@@ -276,7 +277,7 @@ so:
 | `wallet-sync-stg`, `wallet-sync-dev`     | their sync services, on the same regtest chain and price mock as `wallet-sync`                                                                                                     |
 | `wallet-db-stg`, `wallet-db-dev`         | their databases (`images/wallet-db`)                                                                                                                                               |
 | `front-api-stg`, `front-api-dev`         | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                                                |
-| `wallet-link-dev`                        | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)                             |
+| `wallet-link-dev`                        | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off                                                                                |
 | `frontend-stg`, `frontend-dev`           | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json`                            |
 | `wallet-api-locdev`, `wallet-api-locstg` | wallet-api with `ENVIRONMENT=loc` and the profile `dev` / `stg` on DEV's / STG's database, `localhost` on `http://localhost:3005` / `:3006`                                        |
 | `wallet-link-locdev`                     | passes front-api-locdev's wallet requests to `wallet-api-locdev`; its control port switches that link off                                                                          |

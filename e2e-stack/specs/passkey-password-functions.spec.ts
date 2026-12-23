@@ -52,7 +52,6 @@ import {
   openReceiveAddress,
   openSendAmount,
   openWallet,
-  registerPasswordWallet as registerLocPasswordWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
 import {
@@ -60,12 +59,16 @@ import {
   expectNoRequestOfExcludedFeatures,
   expectPasswordSettings,
   expectWalletApiRefuses,
+  KEEP_UNLOCKED,
   LOC_WALLET_API_URL,
   PASSWORD,
   PASSWORD_ENV,
   passwordWalletOn,
   recordWalletRequests,
   registerPasswordWallet,
+  setKeepUnlocked,
+  startPasswordRegistration,
+  submitNewPassword,
   switchOn,
   walletApiFeatureOn,
 } from './fixtures/password-wallet';
@@ -257,8 +260,12 @@ test.describe('Every wallet function with a password account', () => {
     const { portfolio, assetList } = await portfolioSwitches(LOC_WALLET_API_URL);
     const device = await installPrfAuthenticator(page, { prf: false });
     await openWallet(page);
-    // As registerPasswordWallet does on the password pair: "Keep the wallet unlocked on this device" kept.
-    await registerLocPasswordWallet(page, 'E2E password receive', PASSWORD, true);
+    // The steps of registerPasswordWallet, on the loc app: "Keep the wallet unlocked on this device" is proposed and kept.
+    await startPasswordRegistration(page, 'E2E password receive');
+    await expect(page.getByLabel(KEEP_UNLOCKED)).toBeChecked();
+    await setKeepUnlocked(page, true);
+    await submitNewPassword(page, PASSWORD);
+    await expectDesk(page);
     const accountId = await accountOfDevice(device, LOC_ENV);
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
