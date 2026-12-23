@@ -410,7 +410,7 @@ describe('FeatureTree', () => {
     });
   });
 
-  it('makes the login-with-passkey tile a link to /wallet like the other entries of the passkey wallet', () => {
+  it('gives the login-with-passkey tile the link /wallet and no wallet of its own', () => {
     const login = FeatureTree.find((page) => page.id === 'login');
     const passkey = login?.tiles.find((tile) => tile.id === 'login-with-passkey');
     expect(passkey).toEqual({
@@ -421,7 +421,8 @@ describe('FeatureTree', () => {
       walletType: WalletType.PASSKEY,
       blockchains: [Blockchain.BITCOIN],
     });
-    // No wallet of its own: the tile opens no sign-in in place on /login.
+    // No wallet of its own: without a fresh sign-in target the tile is a link to /wallet; with one, handleNext of
+    // home.screen.tsx signs in on /login through the passkey wallet (#2183), not through a wallet of this entry.
     expect(passkey && 'wallet' in passkey).toBe(false);
   });
 
