@@ -83,6 +83,7 @@ import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { SumsubMessage, SumsubReviewAnswer, SumsubReviewRejectType } from 'src/dto/sumsub.dto';
 import { useAppParams } from 'src/hooks/app-params.hook';
+import { AccountErrorCode } from 'src/util/account-error-code';
 import { isWebComponent } from 'src/util/web-component-mode';
 import { ErrorHint } from '../components/error-hint';
 import { KycIdentNewTab } from '../components/kyc-ident-new-tab';
@@ -590,12 +591,10 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       } else if (e.code === 'TFA_REQUIRED') {
         setParams({ autoStart: 'true' });
         navigate('/2fa', { setRedirect: true });
-      } else if (e.statusCode === 409 && e.message?.includes('exists')) {
-        if (e.message.includes('merge')) {
-          onLink();
-        } else {
-          setError(e.message);
-        }
+      } else if (e.code === AccountErrorCode.ACCOUNT_MERGE_REQUESTED) {
+        onLink();
+      } else if (e.code === AccountErrorCode.ACCOUNT_EXISTS) {
+        setError(e.message);
       }
 
       throw e;
@@ -629,12 +628,12 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       });
   }
 
-  // the header offers this way back only inside a step, the link hint or the consent (onBack below)
+  // Bound as onBack only while a step, the link hint or the consent is shown (useLayoutOptions below), so without a
+  // step one of the other two is shown.
   const handleBack = () => {
     if (stepInProgress) {
       setStepInProgress(undefined);
     } else {
-      // onBack is handleBack only while a step, the link hint or the consent is shown
       onLoad(false);
     }
   };

@@ -5,12 +5,6 @@
     "The list only shrinks: never add a file, a rule, a text or a higher count. A pull request that removes a finding lowers its count in the same change."
   ],
   "debt": {
-    "src/components/edit/mail.edit.tsx": {
-      "error-text-control-flow": {
-        ".message?.includes('exists'": 1,
-        ".message.includes('merge'": 1
-      }
-    },
     "src/components/home/wallet-referral.tsx": {
       "kyc-level-threshold": {
         "kyc.level ?? 0) >= RECOMMENDATION_KYC_LEVEL": 1,
@@ -76,12 +70,6 @@
         ".message.includes('Timeout'": 1
       }
     },
-    "src/screens/account-merge.screen.tsx": {
-      "error-text-control-flow": {
-        ".message === EXPIRED_MESSAGE": 1,
-        ".message === ACCOUNTS_CHANGED_MESSAGE": 1
-      }
-    },
     "src/screens/account.screen.tsx": {
       "kyc-level-threshold": {
         "kyc.level >= 50": 1
@@ -104,20 +92,10 @@
         ".message?.includes('PersonalIbanProviderNotAvailable'": 1
       }
     },
-    "src/screens/edit-mail.screen.tsx": {
-      "error-text-control-flow": {
-        ".message?.includes('exists'": 2,
-        ".message.includes('merge'": 2
-      }
-    },
     "src/screens/kyc.screen.tsx": {
       "kyc-level-threshold": {
         "kycLevel >= KycLevel.Completed": 1,
         "kycLevel >= RequiredKycLevel[mode]": 2
-      },
-      "error-text-control-flow": {
-        ".message?.includes('exists'": 1,
-        ".message.includes('merge'": 1
       }
     },
     "src/screens/link.screen.tsx": {
@@ -145,11 +123,6 @@
     "src/screens/swap.screen.tsx": {
       "kyc-level-threshold": {
         "kyc.level === 0": 1
-      }
-    },
-    "src/screens/tfa.screen.tsx": {
-      "error-text-control-flow": {
-        ".message !== '2FA already set up'": 1
       }
     },
     "src/util/account-access.util.ts": {
