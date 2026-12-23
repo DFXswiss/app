@@ -1,5 +1,5 @@
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
-import { withStaffCapabilities } from './helpers/staff-capabilities';
+import { withAccountPermissions, withStaffCapabilities } from './helpers/staff-capabilities';
 import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
@@ -44,22 +44,24 @@ const COUNTRY_CH = {
 };
 const COUNTRY_DE = { ...COUNTRY_CH, id: 2, symbol: 'DE', name: 'Germany', foreignName: 'Deutschland' };
 
+const USER_DATA = {
+  id: USER_DATA_ID,
+  created: '2026-07-31T08:00:00.000Z',
+  status: 'Active',
+  riskStatus: 'Normal',
+  kycStatus: 'Completed',
+  kycLevel: 50,
+  accountType: 'Personal',
+  firstname: 'Test',
+  surname: 'Customer',
+  verifiedName: 'Test Customer',
+  mail: 'test.customer@example.com',
+  language: { name: 'German', symbol: 'DE' },
+  nationality: { name: 'Switzerland', symbol: 'CH' },
+};
+
 const DOSSIER = {
-  userData: {
-    id: USER_DATA_ID,
-    created: '2026-07-31T08:00:00.000Z',
-    status: 'Active',
-    riskStatus: 'Normal',
-    kycStatus: 'Completed',
-    kycLevel: 50,
-    accountType: 'Personal',
-    firstname: 'Test',
-    surname: 'Customer',
-    verifiedName: 'Test Customer',
-    mail: 'test.customer@example.com',
-    language: { name: 'German', symbol: 'DE' },
-    nationality: { name: 'Switzerland', symbol: 'CH' },
-  },
+  userData: USER_DATA,
   kycFiles: [],
   kycSteps: [],
   kycLogs: [],
@@ -92,15 +94,21 @@ const DOSSIER = {
   refRewards: [],
   notifications: [],
   notes: [],
-  permissions: {
-    viewKycFiles: false,
-    viewKycLogs: false,
-    viewIpLogs: false,
-    viewSupportIssues: false,
-    canRequestLimit: false,
-    canPerformTransactionActions: true,
-    viewRecommendation: false,
-  },
+  // the read permissions of the dossier, with the account actions the API grants an Admin session on this account
+  // (e2e/helpers/staff-capabilities.ts), among them the editable fields of the 'Edit personal data' form
+  permissions: withAccountPermissions(
+    {
+      viewKycFiles: false,
+      viewKycLogs: false,
+      viewIpLogs: false,
+      viewSupportIssues: false,
+      canRequestLimit: false,
+      canPerformTransactionActions: true,
+      viewRecommendation: false,
+    },
+    'Admin',
+    USER_DATA,
+  ),
 };
 
 const TX_DETAIL = {
