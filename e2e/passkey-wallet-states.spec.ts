@@ -5099,7 +5099,7 @@ test.describe('Passkey scan to pay states', () => {
     // Security review A2: the sats first, then the fiat amount the bound invoice text names, then the scanned server.
     await expect(view.locator('dt')).toHaveText([
       'Amount (sats)',
-      'Fee',
+      'Network fee',
       'Total',
       'Amount in the invoice text',
       'Server',

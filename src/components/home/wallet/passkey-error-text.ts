@@ -348,7 +348,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 2.0.0-beta.2). `null`: known, but the person can do nothing specific, so
+// test checks the installed 2.0.0-beta.4). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -641,7 +641,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 2.0.0-beta.3 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.5 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -723,9 +723,10 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'spark-destination-unsupported': PASSKEY_ERROR_DESTINATION,
   'spark-disabled': PASSKEY_ERROR_UNAVAILABLE,
   // The Spark identity proof of the address sync (wallet 1.2.0-beta.7, DFXswiss/packages#388, also
-  // 'spark-account-missing' above). In the sync of a PRF login or registration a failure is its `addressSyncError` and
-  // the session stays; the app's own syncs (password and e-mail accounts, the desk's sync) throw it, and the fallback
-  // text shows. The person can do nothing specific in either case.
+  // 'spark-account-missing' above). A failure never keeps a wallet closed: in the sync of a PRF login or registration
+  // it is the package's `addressSyncError`, and in the sync of a password or e-mail account after its seed check the
+  // wallet opens the same way (syncPasswordRing in wallet-client.ts). The desk's own sync of the opened wallet tries
+  // again and shows the fallback text when it fails too. The person can do nothing specific in either case.
   'spark-identity-challenge-invalid': null,
   'spark-identity-message-invalid': null,
   'spark-identity-mismatch': null,
