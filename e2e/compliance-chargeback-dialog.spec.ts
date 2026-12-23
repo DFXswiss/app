@@ -1,4 +1,5 @@
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+import { withStaffCapabilities } from './helpers/staff-capabilities';
 import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
@@ -7,7 +8,8 @@ import { expect, Page, Route, test } from './visual/fixtures';
  * the country hint of a country text that names no country, and with the submit hint of a submit attempt that left
  * invalid fields (#1932).
  *
- * The staff session is a synthetic unsigned JWT (`alg: none`, role Admin). The customer's dossier, the transaction
+ * The staff session is a synthetic unsigned JWT (`alg: none`, role Admin) whose `GET /v2/user` carries the staff
+ * capabilities the API answers an Admin session (e2e/helpers/staff-capabilities.ts). The customer's dossier, the transaction
  * detail and the refund data are synthetic fixtures (fake ids and names), the switches of the invitation flow are off
  * (e2e/helpers/invite-config.ts); every other API call is answered with 501.
  * This spec is only the handbook baseline of the dialog: the chargeback itself is tested in the unit tests
@@ -159,14 +161,22 @@ async function installSyntheticApi(page: Page): Promise<string[]> {
         return fulfillJson(route, TX_DETAIL);
       }
       if (path === `/v1/support/transaction/${TX_ID}/refund`) return fulfillJson(route, REFUND);
+      // the staff capabilities of the Admin session: without them the guard of the compliance user screen
+      // (canOpenSupportDashboard) sends the page away before the transactions show
       if (path === '/v2/user') {
-        return fulfillJson(route, {
-          id: 1,
-          activeAddress: { address: '0x0000000000000000000000000000000000000001' },
-          addresses: [],
-          kyc: { level: 50, status: 'Completed' },
-          language: { id: 1, name: 'English', symbol: 'EN' },
-        });
+        return fulfillJson(
+          route,
+          withStaffCapabilities(
+            {
+              id: 1,
+              activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+              addresses: [],
+              kyc: { level: 50, status: 'Completed' },
+              language: { id: 1, name: 'English', symbol: 'EN' },
+            },
+            'Admin',
+          ),
+        );
       }
     }
 
