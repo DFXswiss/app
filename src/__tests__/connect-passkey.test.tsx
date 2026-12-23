@@ -103,10 +103,15 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     createPasswordWallet: (...args: unknown[]) => mockCreatePasswordWallet(...args),
     unlockWithPassword: (...args: unknown[]) => mockUnlockWithPassword(...args),
     walletSettings: (...args: unknown[]) => mockWalletSettings(...args),
+    walletConfig: () => mockWalletConfig(),
   }),
 }));
 // The account's settings (switch walletExpertMode): only the cases of the transaction page in Expert mode read them.
 const mockWalletSettings = jest.fn();
+// wallet-api's config (GET /v1/wallet/config): unanswered by default, so every feature of wallet-api stays off; only
+// the tile case of an e-mail account with the e-mail sign-in offered answers it.
+const NO_WALLET_CONFIG = (): Promise<never> => Promise.reject(new Error('no wallet config in this test'));
+const mockWalletConfig = jest.fn((): Promise<unknown> => NO_WALLET_CONFIG());
 
 // The guards of the wallet (idle lock, session end, one tab): passkey-guard.test.ts covers them; here the screen
 // installs them once, claims the tab before a ceremony and shows what the claim answers. The install runs when
@@ -262,6 +267,7 @@ import {
 import { getWalletLockReason, lockOfflineView, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { rememberEmailAccount } from '../components/home/wallet/passkey-email';
+import { resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import { PASSKEY_LOGIN_START } from '../components/home/wallet/passkey-login-start';
 import { resetModeState } from '../components/home/wallet/passkey-network-mode';
 
@@ -4911,6 +4917,32 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     // wallet-api offers no e-mail sign-in here, so the login card shows instead of the e-mail step
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
     expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true, state: null });
+  });
+
+  // wallet-api offers the e-mail sign-in: the e-mail step of this tab's account shows, and leaving it for the passkey
+  // login card while the platform check still runs reaches the card, never the tile's prompt.
+  it("shows the e-mail step of this tab's e-mail account, and no prompt after leaving it for the card", async () => {
+    FeatureFlags.passwordWallet = true;
+    resetWalletFeatures();
+    mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
+    rememberEmailAccount({ address: 'customer@example.com' });
+    const check = deferred<unknown>();
+    mockCheckPasskeyPlatform.mockReturnValue(check.promise);
+    try {
+      renderPasskey();
+      expect(await screen.findByRole('heading', { name: 'Log in with e-mail and password' })).toBeInTheDocument();
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true, state: null });
+
+      await click('Use a passkey instead');
+      await act(async () => check.resolve(READY));
+      expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(mockLogin).not.toHaveBeenCalled();
+    } finally {
+      mockWalletConfig.mockImplementation(NO_WALLET_CONFIG);
+      resetWalletFeatures();
+    }
   });
 
   it.each([

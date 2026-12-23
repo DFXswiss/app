@@ -421,7 +421,8 @@ describe('FeatureTree', () => {
       walletType: WalletType.PASSKEY,
       blockchains: [Blockchain.BITCOIN],
     });
-    // No wallet of its own: the tile opens no sign-in in place on /login.
+    // No wallet of its own: without a fresh sign-in target the tile is a link to /wallet; with one, handleNext of
+    // home.screen.tsx signs in on /login through the passkey wallet (#2183), not through a wallet of this entry.
     expect(passkey && 'wallet' in passkey).toBe(false);
   });
 

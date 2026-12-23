@@ -8,10 +8,11 @@ Mit dem Schalter `walletPasskeyTilePrompt` (sein Wert je Umgebung steht in `src/
 nach dem Klick auf **Passkey** die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein Passwortmanager) selbst,
 ohne weiteren Klick auf **Log in**. Dahinter steht **Preparing your login…** mit **Cancel**; nach deiner Bestätigung ist
 die Wallet offen. Keine Abfrage öffnet sich von selbst, wenn die Wallet in diesem Tab schon offen ist oder sich beim
-Laden von selbst öffnet, wenn sie nach dem Passwort fragt, offline ihren letzten Stand zeigt, in einem anderen Tab offen
-ist, dieser Browser oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und
-Passwort offen hatte (dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade
-nicht angeboten wird). In zwei Fällen zeigt die Wallet danach ihre Anmeldekarte mit **Log in**, nicht die Auswahl **Do
+Laden von selbst öffnet, wenn sie nach dem Passwort fragt, offline ihren letzten Stand zeigt, ihre Fehlerkarte zeigt,
+weil sich die behaltene Sitzung beim Laden nicht wiederherstellen liess, in einem anderen Tab offen ist, dieser Browser
+oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und Passwort offen hatte
+(dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade nicht angeboten
+wird). In zwei Fällen zeigt die Wallet danach ihre Anmeldekarte mit **Log in**, nicht die Auswahl **Do
 you already have a DFX wallet?** und keine Fehlerkarte: wenn der Browser die Abfrage mit `NotAllowedError` zurückweist
 (du lehnst sie ab, oder Safari blockiert sie), und wenn die Wallet meldet, dass dein Klick zu lange zurückliegt
 (`user-activation-missing`; sie prüft das selbst in jedem Browser, der es meldet). Bei einem anderen Abbruch (etwa

@@ -1031,13 +1031,13 @@ export default function ConnectPasskey(
   // consumes the request, so after a dismissed, cancelled or failed prompt no second one opens by itself, also not on a
   // later return to the login card (a second call in the same commit, as under StrictMode, finds the ceremony running:
   // run()). The first settled view that is not the login card (the open wallet, the offline view, the password or
-  // e-mail step, another tab, a platform the wallet cannot use) ends the request without a prompt, so a later return to
-  // the login card (Back, Cancel of the password step) opens none either. The login card's place starts it in its own
-  // effect (StartOnShow), which runs before this one. It checks neither `busy` nor `restoring` itself: it mounts only
-  // where the render reaches `if (loginStart)`, and the render returns earlier for a running ceremony or restore (a
-  // restore runs through run(), so `if (busy)` covers it) and for the views above the login card; that order is its
-  // guard. A restore that found nothing may leave one render with `busy` already false and `restoring` still true; the
-  // prompt may start then, which is right, since the login card would show next.
+  // e-mail step, the error card of a failed restore, another tab, a platform the wallet cannot use) ends the request
+  // without a prompt, so a later return to the login card (Back, Cancel of the password step) opens none either. The
+  // login card's place starts it in its own effect (StartOnShow), which runs before this one. It checks neither `busy`
+  // nor `restoring` itself: it mounts only where the render reaches `if (loginStart)`, and the render returns earlier
+  // for a running ceremony or restore (a restore runs through run(), so `if (busy)` covers it) and for the views above
+  // the login card; that order is its guard. A restore that found nothing may leave one render with `busy` already
+  // false and `restoring` still true; the prompt may start then, which is right, since the login card would show next.
   function loginCardStart(): void {
     setLoginStart(false);
     startLogin(true);

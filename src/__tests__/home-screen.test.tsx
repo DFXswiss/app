@@ -1123,7 +1123,7 @@ describe('HomeScreen', () => {
       expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
     });
 
-    it('opens /wallet from the passkey tile of the real login page instead of a sign-in in place', () => {
+    it('opens /wallet from the passkey tile of the real login page without a fresh sign-in target', () => {
       FeatureFlags.walletPasskeyTilePrompt = true;
       realLoginPage();
 

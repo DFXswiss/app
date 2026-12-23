@@ -1178,13 +1178,19 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   With the switch `walletPasskeyTilePrompt` the Passkey tile of `/login`, without a fresh sign-in target (also with an
   expired one), has `/wallet` open the passkey prompt without a click on Log in (product owner order of 2026-12-17);
   with a fresh target it signs in on `/login` itself (`e2e/partner-onboarding-fee-login-return.spec.ts`, #2183,
-  #2189). These cases run with the test switch set `test.json`, where it is on; its position off is covered by
-  `src/__tests__/home-screen.test.tsx` and the full-stack case named below. They
-  answer `credentials.get` with the in-page authenticator of the shots (or hold it open, or reject it once), count its
-  calls in `sessionStorage` across a reload, and note every login card a `MutationObserver` sees added. A green run
-  proves that the click opens exactly one prompt without a Log in, that no login card is added between the click and
-  the prompt, and that Cancel, a dismissed prompt, a reload, Back and Forward after the wallet screen loaded open no
-  second one. It does not prove a reload while the wallet screen is still loading, nor
+  #2189). These cases run with the switch as the test switch set of `src/config/features/` holds it; its position off
+  is covered by `src/__tests__/home-screen.test.tsx` and the full-stack case named below. The cases of
+  `e2e/passkey-login.spec.ts` answer `credentials.get` with the in-page authenticator of the shots (or hold it open, or
+  reject it once), count its calls in `sessionStorage` across a reload, and note every login card a `MutationObserver`
+  sees added (`watchPasskeyPrompts` of `e2e/helpers/passkey-spec.ts`). A green run of them proves that the click opens
+  exactly one prompt without a Log in, that no login card is added between the click and the prompt, and that Cancel, a
+  dismissed prompt, a reload, Back and Forward after the wallet screen loaded open no second one. The tile case of
+  `e2e/login-wallets.spec.ts` holds the prompt open and counts its calls in `window.__passkeyPrompts`, which a reload
+  resets; it has no observer and checks single moments: the query is kept, the preparing view with Cancel shows, the
+  login card, its Log in and the heading of `/login` do not, and one prompt opened. Its neighbour checks that `/wallet`
+  opened directly shows the login card without a prompt. A green run of that file proves no more than those moments: not
+  that no login card showed in between, and nothing across a reload, Back or Forward. Neither file proves a reload while
+  the wallet screen is still loading, nor
   that a real browser keeps the click's user activation until the prompt (the restore of a kept session, the platform
   check, the tab claim and wallet-api's challenge lie between them), real Safari, which may refuse a prompt without a
   fresh activation, Touch ID or Face ID, or a signature wallet-api would accept. The full-stack cases of

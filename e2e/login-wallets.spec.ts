@@ -355,9 +355,10 @@ test.describe('Login wallet selection', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
   });
 
-  // Product owner order of 2026-12-17, switch walletPasskeyTilePrompt (on in test.json): the click is the choice of the
-  // passkey sign-in, so /wallet opens its prompt instead of its login card (passkey-login.spec.ts, "the Passkey tile of
-  // /login", follows it to the open wallet).
+  // Product owner order of 2026-12-17, switch walletPasskeyTilePrompt as the test switch set holds it: the click is the
+  // choice of the passkey sign-in, so /wallet opens its prompt instead of its login card (passkey-login.spec.ts, "the
+  // Passkey tile of /login", follows it to the open wallet). The prompts are counted in the page (a reload resets them)
+  // and the views are checked at single moments, without an observer.
   test('opens the passkey prompt on /wallet from the Passkey tile of /login and keeps the query', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
@@ -366,7 +367,7 @@ test.describe('Login wallet selection', () => {
 
     await page.getByRole('button', { name: 'Passkey', exact: true }).click();
 
-    // A link like the other entries of the wallet: no sign-in in place on /login.
+    // Without a fresh sign-in target a link like the other entries of the wallet: no sign-in in place on /login.
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
     await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();

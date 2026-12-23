@@ -345,7 +345,8 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   show, behind it the preparing view with Cancel (`handleNext` of `src/screens/home.screen.tsx`,
   `src/components/home/wallet/passkey-login-start.ts`). The wallet reads the request once and takes it out of the
   history entry before a prompt can start; every other view of the sign-in (an open or restored wallet, the password
-  step, an e-mail account of this tab, the offline view, another tab, the platform views) ends it without a prompt. A
+  step, an e-mail account of this tab, the offline view, the error card of a failed restore, another tab, the platform
+  views) ends it without a prompt. A
   prompt of this start that is refused for want of the click's user activation ends on the login card with its own Log
   in, not on the choice or the error card: the user-activation check of `@dfx.swiss/wallet` (code
   `user-activation-missing`, in every browser with `navigator.userActivation`) or the browser's `NotAllowedError` (a
@@ -1999,8 +2000,8 @@ sends (`sparkSendConfirmer` of `WalletApiAuth`), `passkey-spark.tsx` the screen 
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
 service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-offs of
-`passkey-opening.ts`, `passkey-login-start.ts` and `passkey-network-mode.ts`, and for the hosted test chain of
-`passkey-network-mode.ts`), and
+`passkey-opening.ts`, `passkey-login-start.ts` and `passkey-network-mode.ts`, for the hosted test chain of
+`passkey-network-mode.ts`, and for the Bitcoin Onchain label of a local chain in `passkey-desk.tsx`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
 `WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,

@@ -242,8 +242,8 @@ test.describe('Passkey login', () => {
     await expect(page).toHaveScreenshot('passkey-login-preparing.png', { fullPage: true });
   });
 
-  // With walletPasskeyTilePrompt (on in test.json) the Passkey tile of /login has the wallet start the ceremony itself:
-  // this view follows the click without a Log in.
+  // With walletPasskeyTilePrompt as the test switch set holds it, the Passkey tile of /login has the wallet start the
+  // ceremony itself: this view follows the click without a Log in.
   test('shows the preparing card with Cancel while the login ceremony runs', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await stubPasskeyPlatform(page, true);
@@ -1221,8 +1221,8 @@ test.describe('Passkey login', () => {
   });
 });
 
-// Product owner order of 2026-12-17, switch walletPasskeyTilePrompt (on in the test switch set test.json): a click on
-// the Passkey tile of /login has /wallet open the passkey prompt without a click on Log in; the wallet's login card
+// Product owner order of 2026-12-17, switch walletPasskeyTilePrompt as the test switch set holds it: a click on the
+// Passkey tile of /login has /wallet open the passkey prompt without a click on Log in; the wallet's login card
 // does not render in between. The login card with Log in is the end state that shows no request is left: while one
 // waits, the preparing view stands in its place. With the in-page authenticator of the shots: no real user activation,
 // no Safari, no Touch ID, no signature wallet-api would accept. No screenshot: both views have their baselines already

@@ -178,9 +178,9 @@ export async function waitForPlatform(page: Page): Promise<void> {
 }
 
 // The wallet's own login card: /wallet opened directly, as a link or the home Wallet tile does. With the switch
-// walletPasskeyTilePrompt (on in test.json) the Passkey tile of /login has the wallet open the passkey prompt instead
-// (product owner order of 2026-12-17); the cases of that way in are in passkey-login.spec.ts, "the Passkey tile of
-// /login".
+// walletPasskeyTilePrompt as the test switch set holds it, the Passkey tile of /login has the wallet open the passkey
+// prompt instead (product owner order of 2026-12-17); the cases of that way in are in passkey-login.spec.ts, "the
+// Passkey tile of /login".
 export async function openWalletLogin(page: Page, query = ''): Promise<void> {
   await page.goto(`/wallet?feature=Passkey&lang=en${query}`);
 }

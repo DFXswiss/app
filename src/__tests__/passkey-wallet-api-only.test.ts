@@ -188,8 +188,8 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'util/lnurl': new Set(['Lnurl']),
   // The build-time feature switches of src/config/features/ and the name of the file the build chose (for the runtime
   // switch-offs of passkey-opening.ts, passkey-login-start.ts and passkey-network-mode.ts, read only in a development
-  // build or a build of test.json, and for the hosted test chain of passkey-network-mode.ts); it reads no wallet data
-  // and calls no service.
+  // build or a build of test.json, for the hosted test chain of passkey-network-mode.ts, and for the Bitcoin Onchain
+  // label of a local chain in passkey-desk.tsx); it reads no wallet data and calls no service.
   'config/feature-flags': new Set(['FeatureFlags', 'FEATURE_ENVIRONMENT']),
   // The one stream of wallet-api's event route GET <api>/v1/wallet/events (switch walletLiveUpdates): fetch with a
   // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that
