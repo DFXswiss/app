@@ -923,6 +923,11 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
     `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
     `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness in the position
     the harness's wallet-api has.
+- DFX API `unassignedTxApprovalMail` (DFXswiss/backend#7140, the mail resend of an unassigned credit): the app has no
+  switch of its own. `/compliance/bank-tx/unassigned` offers "Resend mail" only on a row whose `mailResendAllowed` of
+  `GET /v1/bankTx/unassigned` is `true` (absent counts as off), and the confirmation calls
+  `PUT /v1/bankTx/:id/unassignedMail`. `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both
+  positions.
 
 ### Branches and environments
 

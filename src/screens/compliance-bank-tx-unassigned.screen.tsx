@@ -1,3 +1,4 @@
+import type { ApiError } from '@dfx.swiss/react';
 import {
   Form,
   SpinnerSize,
@@ -10,6 +11,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { ErrorHint } from 'src/components/error-hint';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSessionUser } from 'src/contexts/session-user.context';
@@ -22,6 +24,7 @@ import {
 } from 'src/hooks/bank-tx-assignment.hook';
 import { useSupportStaffGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import { useNavigation } from 'src/hooks/navigation.hook';
 import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 import { formatSwissDate } from 'src/util/utils';
 
@@ -30,7 +33,21 @@ interface AssignFormData {
   buyId: string;
 }
 
+// The outcome of the last mail resend, shown in the row of its credit.
+interface ResendFeedback {
+  id: number;
+  ok: boolean;
+  message: string;
+}
+
 const BUY_CRYPTO = 'BuyCrypto';
+
+// The refusals of PUT bankTx/:id/unassignedMail (DFXswiss/backend#7140), each as a sentence staff can act on.
+const ResendErrorMessages: Record<number, string> = {
+  400: 'The account has no e-mail address, so no mail can be sent.',
+  404: 'This credit was not found, or resending the mail is switched off.',
+  409: 'The mail was not resent: the credit is no longer unassigned or no longer bound to this customer, or the mail could not be sent.',
+};
 
 const headerClass = 'px-3 py-2 text-sm font-semibold text-dfxBlue-800';
 const cellClass = 'px-3 py-2 text-sm text-dfxBlue-800 align-top';
@@ -44,8 +61,9 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   // grants in the capabilities of the session's user (canAssignBankTx); without it the list stays read-only.
   const { user: staffUser } = useSessionUser();
   const canAssign = staffSessionCapabilities(staffUser).canAssignBankTx;
-  const { getUnassignedBankTx, assignBankTx } = useBankTxAssignment();
+  const { getUnassignedBankTx, assignBankTx, resendUnassignedTxMail } = useBankTxAssignment();
   const { rootRef } = useLayoutContext();
+  const { navigate } = useNavigation();
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -53,6 +71,10 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   const [expandedId, setExpandedId] = useState<number>();
   const [isSaving, setIsSaving] = useState(false);
   const [assignError, setAssignError] = useState<string>();
+  // The credit whose mail resend waits for the confirmation of the dialog, the running resend and its outcome.
+  const [resendId, setResendId] = useState<number>();
+  const [isResending, setIsResending] = useState(false);
+  const [resendFeedback, setResendFeedback] = useState<ResendFeedback>();
 
   const {
     control: assignControl,
@@ -132,6 +154,85 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     }
   }
 
+  // Only reachable from the dialog, which opens only for a row whose resend the API allows.
+  async function handleResend(): Promise<void> {
+    const id = resendId as number;
+    setIsResending(true);
+    setResendFeedback(undefined);
+
+    try {
+      await resendUnassignedTxMail(id);
+      setResendFeedback({ id, ok: true, message: translate('screens/compliance', 'Mail sent again.') });
+      setResendId(undefined);
+      await loadData();
+    } catch (e: unknown) {
+      const known = ResendErrorMessages[(e as ApiError | undefined)?.statusCode ?? 0];
+      const message = known
+        ? translate('screens/compliance', known)
+        : e instanceof Error
+          ? e.message
+          : ((e as ApiError | undefined)?.message ?? String(e));
+      setResendFeedback({ id, ok: false, message });
+      setResendId(undefined);
+    } finally {
+      setIsResending(false);
+    }
+  }
+
+  // Who the credit waits for, whether staff bound it, the last mail and the resend the API allows.
+  function renderConfirmation(entry: UnassignedBankTx): JSX.Element {
+    const feedback = resendFeedback?.id === entry.id ? resendFeedback : undefined;
+
+    return (
+      <div className="flex flex-col items-start gap-1">
+        {entry.boundUserDataId != null ? (
+          <>
+            <span>{translate('screens/compliance', 'Waits for customer confirmation')}</span>
+            <button
+              type="button"
+              className="text-xs text-dfxBlue-800 underline hover:text-dfxBlue-400"
+              onClick={() => navigate(`/compliance/user/${entry.boundUserDataId}`)}
+            >
+              {translate('screens/compliance', 'Customer')} #{entry.boundUserDataId}
+            </button>
+            {entry.boundByStaff && (
+              <span className="text-xs text-dfxGray-700">{translate('screens/compliance', 'Bound by staff')}</span>
+            )}
+          </>
+        ) : (
+          <span className="text-dfxGray-700">{translate('screens/compliance', 'Not bound to a customer')}</span>
+        )}
+        <span className="text-xs text-dfxGray-700 whitespace-nowrap">
+          {entry.mailSendDate
+            ? translate('screens/compliance', 'Mail sent {{date}}', { date: formatSwissDate(entry.mailSendDate) })
+            : translate('screens/compliance', 'No mail sent yet')}
+        </span>
+        {entry.mailResendAllowed === true && (
+          <button
+            type="button"
+            className="px-3 py-1.5 bg-white border border-dfxGray-400 text-dfxBlue-800 rounded-lg text-sm hover:bg-dfxGray-300 transition-colors disabled:opacity-50 whitespace-nowrap"
+            disabled={isResending}
+            onClick={() => {
+              setResendFeedback(undefined);
+              setResendId(entry.id);
+            }}
+          >
+            {translate('screens/compliance', 'Resend mail')}
+          </button>
+        )}
+        {feedback && (
+          <span
+            role="status"
+            className={`text-xs ${feedback.ok ? 'text-dfxBlue-800' : 'text-dfxRed-100'}`}
+            data-testid="resend-feedback"
+          >
+            {feedback.message}
+          </span>
+        )}
+      </div>
+    );
+  }
+
   if (isLoading && data.length === 0) {
     return (
       <StyledVerticalStack gap={6} full center>
@@ -149,8 +250,8 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   }
 
   // The assign column only exists when `canAssign`, and the editing row below is rendered under the
-  // same condition - so the span always covers the eight-column layout.
-  const assignRowColSpan = 8;
+  // same condition - so the span always covers the nine-column layout.
+  const assignRowColSpan = 9;
 
   return (
     <StyledVerticalStack gap={6} full>
@@ -170,6 +271,9 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
                 <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Sender')}</th>
                 <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Remittance info')}</th>
                 <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Type')}</th>
+                <th className={`${headerClass} text-left`}>
+                  {translate('screens/compliance', 'Customer confirmation')}
+                </th>
                 {canAssign && (
                   <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Assign')}</th>
                 )}
@@ -207,6 +311,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
                         {entry.remittanceInfo ?? '-'}
                       </td>
                       <td className={`${cellClass} text-left`}>{entry.type}</td>
+                      <td className={`${cellClass} text-left`}>{renderConfirmation(entry)}</td>
                       {canAssign && (
                         <td className="px-3 py-2 text-left text-sm align-top">
                           <button
@@ -274,6 +379,18 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
           </table>
         </div>
       )}
+      <ConfirmDialog
+        isOpen={resendId != null}
+        title={translate('screens/compliance', 'Resend the mail?')}
+        message={translate(
+          'screens/compliance',
+          'The customer receives the mail about the unassigned transaction again, with a new link. The link of the earlier mail stops working.',
+        )}
+        confirmLabel={translate('screens/compliance', 'Resend mail')}
+        isLoading={isResending}
+        onConfirm={() => void handleResend()}
+        onCancel={() => setResendId(undefined)}
+      />
     </StyledVerticalStack>
   );
 }

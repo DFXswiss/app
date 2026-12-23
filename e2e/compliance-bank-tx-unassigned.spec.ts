@@ -1,4 +1,5 @@
-// Visual variants: admin list, expanded admin assign form, and the read-only list of a Support staff member.
+// Visual variants: admin list, expanded admin assign form, the list of a Support staff member with the customer
+// confirmation of each credit, and the confirmation dialog of the mail resend on the desktop and a mobile width.
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 import { withStaffCapabilities } from './helpers/staff-capabilities';
@@ -21,6 +22,10 @@ type UnassignedBankTxFixture = {
   iban?: string;
   remittanceInfo?: string;
   endToEndId?: string;
+  boundUserDataId?: number;
+  boundByStaff: boolean;
+  mailSendDate?: string;
+  mailResendAllowed: boolean;
 };
 
 const UNASSIGNED_ROW_CREDIT: UnassignedBankTxFixture = {
@@ -35,6 +40,11 @@ const UNASSIGNED_ROW_CREDIT: UnassignedBankTxFixture = {
   iban: 'CH9300762011623852957',
   remittanceInfo: 'Invoice 2026-0501',
   type: 'Unknown',
+  // bound to its customer, who was mailed and has not confirmed yet
+  boundUserDataId: 8801,
+  boundByStaff: false,
+  mailSendDate: '2026-01-15T09:30:00.000Z',
+  mailResendAllowed: true,
 };
 
 const UNASSIGNED_ROW_DEBIT: UnassignedBankTxFixture = {
@@ -49,6 +59,8 @@ const UNASSIGNED_ROW_DEBIT: UnassignedBankTxFixture = {
   iban: 'CH5604835012345678009',
   remittanceInfo: 'Refund request 0502',
   type: 'Unknown',
+  boundByStaff: false,
+  mailResendAllowed: false,
 };
 
 const UNASSIGNED_ROW_MISSING_OPTIONALS: UnassignedBankTxFixture = {
@@ -59,6 +71,10 @@ const UNASSIGNED_ROW_MISSING_OPTIONALS: UnassignedBankTxFixture = {
   currency: 'EUR',
   creditDebitIndicator: 'CRDT',
   type: 'Unknown',
+  // bound by staff (a bank data approval), no mail recorded yet
+  boundUserDataId: 8803,
+  boundByStaff: true,
+  mailResendAllowed: true,
 };
 
 function jwt(role: StaffRole): string {
@@ -205,7 +221,7 @@ test.describe('Compliance: unassigned bank transactions', () => {
     expect(unexpectedRequests).toEqual([]);
   });
 
-  // Support assigns nothing: the list shows without the Assign column.
+  // Support assigns nothing: the list shows without the Assign column, with the customer confirmation of each credit.
   test('renders the read-only list for a Support staff member', async ({ page }) => {
     await page.setViewportSize({ width: 2000, height: 1000 });
     const { unexpectedRequests } = await installSyntheticApi(page, 'Support');
@@ -217,10 +233,35 @@ test.describe('Compliance: unassigned bank transactions', () => {
     await expect(page.getByRole('table')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Assign' })).toHaveCount(0);
     await expect(page.getByRole('columnheader', { name: 'Assign' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Resend mail' })).toHaveCount(2);
     await resetHorizontalScroll(page);
 
     await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-03-support-read-only.png', { fullPage: true });
 
     expect(unexpectedRequests).toEqual([]);
   });
+
+  // The confirmation dialog of the mail resend (CONTRIBUTING.md, "Overlays": shown open on both widths). Opening it sends
+  // nothing; only its confirmation calls PUT bankTx/:id/unassignedMail.
+  for (const [name, width, height] of [
+    ['04-resend-dialog', 2000, 1000],
+    ['05-resend-dialog-mobile', 390, 844],
+  ] as const) {
+    test(`renders the confirmation dialog of the mail resend (${width} px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const { unexpectedRequests } = await installSyntheticApi(page, 'Support');
+
+      await page.goto(`/compliance/bank-tx/unassigned?session=${jwt('Support')}`);
+      await page.waitForLoadState('networkidle');
+
+      await page.getByRole('button', { name: 'Resend mail' }).first().click();
+      const dialog = page.getByRole('dialog', { name: 'Resend the mail?' });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Resend mail' })).toBeVisible();
+
+      await expect(page).toHaveScreenshot(`compliance-bank-tx-unassigned-${name}.png`, { fullPage: true });
+
+      expect(unexpectedRequests).toEqual([]);
+    });
+  }
 });

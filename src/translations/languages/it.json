@@ -543,7 +543,20 @@
     "Buy ID": "ID di acquisto",
     "Search": "Cerca",
     "KYC level": "Livello KYC",
-    "Assign": "Assegna"
+    "Assign": "Assegna",
+    "Customer confirmation": "Conferma del cliente",
+    "Waits for customer confirmation": "In attesa della conferma del cliente",
+    "Bound by staff": "Assegnato dal personale",
+    "Not bound to a customer": "Non assegnato a nessun cliente",
+    "Mail sent {{date}}": "E-mail inviata il {{date}}",
+    "No mail sent yet": "Nessuna e-mail ancora inviata",
+    "Resend mail": "Invia di nuovo l’e-mail",
+    "Resend the mail?": "Inviare di nuovo l’e-mail?",
+    "The customer receives the mail about the unassigned transaction again, with a new link. The link of the earlier mail stops working.": "Il cliente riceve di nuovo l’e-mail sulla transazione non assegnata, con un nuovo link. Il link dell’e-mail precedente non funziona più.",
+    "Mail sent again.": "E-mail inviata di nuovo.",
+    "The account has no e-mail address, so no mail can be sent.": "L’account non ha un indirizzo e-mail, quindi non è possibile inviare alcuna e-mail.",
+    "This credit was not found, or resending the mail is switched off.": "Questo accredito non è stato trovato, oppure il nuovo invio dell’e-mail è disattivato.",
+    "The mail was not resent: the credit is no longer unassigned or no longer bound to this customer, or the mail could not be sent.": "L’e-mail non è stata inviata di nuovo: l’accredito non è più non assegnato o non è più legato a questo cliente, oppure l’e-mail non ha potuto essere inviata."
   },
   "screens/2fa": {
     "2FA": "2FA",

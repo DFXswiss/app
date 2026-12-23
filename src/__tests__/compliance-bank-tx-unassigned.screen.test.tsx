@@ -8,6 +8,8 @@ let mockSessionRole = 'Admin';
 let mockExtraCapabilities: Record<string, unknown> = {};
 const mockGetUnassignedBankTx = jest.fn();
 const mockAssignBankTx = jest.fn();
+const mockResendUnassignedTxMail = jest.fn();
+const mockNavigate = jest.fn();
 const mockUseSupportStaffGuard = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -184,7 +186,47 @@ jest.mock('src/contexts/layout.context', () => ({
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
-  useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
+  useSettingsContext: () => ({
+    translate: (_ns: string, key: string, values?: Record<string, string | number>) =>
+      key.replace(/\{\{(\w+)\}\}/g, (_match: string, name: string) => String(values?.[name])),
+  }),
+}));
+
+// The dialog as its callers see it: title, message and both answers while open, nothing while closed. Modal itself is
+// tested by the overlay and confirm dialog tests.
+jest.mock('src/components/confirm-dialog', () => ({
+  ConfirmDialog: ({
+    isOpen,
+    title,
+    message,
+    confirmLabel,
+    isLoading,
+    onConfirm,
+    onCancel,
+  }: {
+    isOpen: boolean;
+    title?: string;
+    message: string;
+    confirmLabel?: string;
+    isLoading?: boolean;
+    onConfirm: () => void;
+    onCancel: () => void;
+  }) =>
+    isOpen ? (
+      <div role="dialog" aria-label={title} data-loading={String(!!isLoading)}>
+        <p>{message}</p>
+        <button type="button" onClick={onCancel}>
+          Dialog cancel
+        </button>
+        <button type="button" onClick={onConfirm}>
+          Dialog {confirmLabel}
+        </button>
+      </div>
+    ) : null,
+}));
+
+jest.mock('src/hooks/navigation.hook', () => ({
+  useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
 // The API's answer for the session (capabilities of GET /v2/user), standing in for the role of mockSessionRole.
@@ -205,6 +247,7 @@ jest.mock('src/hooks/bank-tx-assignment.hook', () => ({
   useBankTxAssignment: () => ({
     getUnassignedBankTx: mockGetUnassignedBankTx,
     assignBankTx: mockAssignBankTx,
+    resendUnassignedTxMail: mockResendUnassignedTxMail,
   }),
   AssignableBankTxTypes: ['Internal', 'BuyCrypto', 'BuyFiat'],
 }));
@@ -216,9 +259,10 @@ jest.mock('src/hooks/layout-config.hook', () => ({
   },
 }));
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { UserRole } from '@dfx.swiss/react';
 import ComplianceBankTxUnassignedScreen from 'src/screens/compliance-bank-tx-unassigned.screen';
+import { formatSwissDate } from 'src/util/utils';
 
 beforeEach(() => {
   mockExtraCapabilities = {};
@@ -245,6 +289,10 @@ interface UnassignedBankTxFixture {
   iban?: string;
   remittanceInfo?: string;
   bookingDate?: string;
+  boundUserDataId?: number;
+  boundByStaff?: boolean;
+  mailSendDate?: string;
+  mailResendAllowed?: boolean;
 }
 
 interface Deferred<T> {
@@ -451,6 +499,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
       'Sender',
       'Remittance info',
       'Type',
+      'Customer confirmation',
       'Assign',
     ]);
     expect(screen.queryByText('Buy candidate')).not.toBeInTheDocument();
@@ -729,5 +778,164 @@ describe('ComplianceBankTxUnassignedScreen without a staff buy assignment', () =
       expect(mockAssignBankTx).toHaveBeenCalledWith(42, { type: 'BuyCrypto', buyId: 15 });
     });
     expect(mockAssignBankTx).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ComplianceBankTxUnassignedScreen customer confirmation and mail resend', () => {
+  const BOUND = {
+    boundUserDataId: 447637,
+    boundByStaff: false,
+    mailSendDate: '2026-12-20T10:00:00.000Z',
+    mailResendAllowed: true,
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSessionRole = UserRole.SUPPORT;
+    mockResendUnassignedTxMail.mockResolvedValue(undefined);
+  });
+
+  function rowOf(id: number): HTMLElement {
+    return screen.getByRole('cell', { name: String(id) }).closest('tr') as HTMLElement;
+  }
+
+  async function confirmResend(id = 42): Promise<void> {
+    fireEvent.click(within(rowOf(id)).getByRole('button', { name: 'Resend mail' }));
+    expect(screen.getByRole('dialog', { name: 'Resend the mail?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dialog Resend mail' }));
+  }
+
+  it('shows a bound credit as waiting for its customer, links the account and names the last mail', async () => {
+    await renderWithData([baseEntry({ id: 42, ...BOUND })]);
+
+    const row = within(rowOf(42));
+    expect(row.getByText('Waits for customer confirmation')).toBeInTheDocument();
+    expect(row.getByText(`Mail sent ${formatSwissDate(BOUND.mailSendDate)}`)).toBeInTheDocument();
+    expect(row.queryByText('Bound by staff')).not.toBeInTheDocument();
+
+    fireEvent.click(row.getByRole('button', { name: 'Customer #447637' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/compliance/user/447637');
+  });
+
+  it('marks a credit staff bound and one without a mail yet', async () => {
+    await renderWithData([baseEntry({ id: 42, ...BOUND, boundByStaff: true, mailSendDate: undefined })]);
+
+    const row = within(rowOf(42));
+    expect(row.getByText('Bound by staff')).toBeInTheDocument();
+    expect(row.getByText('No mail sent yet')).toBeInTheDocument();
+  });
+
+  it('shows an unbound credit as bound to nobody, without a customer link or a resend', async () => {
+    await renderWithData([baseEntry({ id: 42, boundByStaff: false, mailResendAllowed: false })]);
+
+    const row = within(rowOf(42));
+    expect(row.getByText('Not bound to a customer')).toBeInTheDocument();
+    expect(row.getByText('No mail sent yet')).toBeInTheDocument();
+    expect(row.queryByText('Waits for customer confirmation')).not.toBeInTheDocument();
+    expect(row.queryByRole('button', { name: /Customer/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the API refuses it', { ...BOUND, mailResendAllowed: false }],
+    ['an older API leaves the field out', { ...BOUND, mailResendAllowed: undefined }],
+  ])('offers no resend when %s', async (_, fields) => {
+    await renderWithData([baseEntry({ id: 42, ...fields })]);
+
+    expect(screen.queryByRole('button', { name: 'Resend mail' })).not.toBeInTheDocument();
+  });
+
+  it('offers the resend to every staff role the list admits, only on the rows the API allows', async () => {
+    mockSessionRole = UserRole.ADMIN;
+    await renderWithData([baseEntry({ id: 1, ...BOUND }), baseEntry({ id: 2, ...BOUND, mailResendAllowed: false })]);
+
+    expect(within(rowOf(1)).getByRole('button', { name: 'Resend mail' })).toBeInTheDocument();
+    expect(within(rowOf(2)).queryByRole('button', { name: 'Resend mail' })).not.toBeInTheDocument();
+  });
+
+  it('asks first and sends nothing when the dialog is cancelled', async () => {
+    await renderWithData([baseEntry({ id: 42, ...BOUND })]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resend mail' }));
+    expect(
+      screen.getByText(
+        'The customer receives the mail about the unassigned transaction again, with a new link. The link of the earlier mail stops working.',
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dialog cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockResendUnassignedTxMail).not.toHaveBeenCalled();
+    expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(1);
+  });
+
+  it('resends on confirmation, locks the button while it runs, reloads the list and says so', async () => {
+    const resend = createDeferred<void>();
+    mockResendUnassignedTxMail.mockReturnValue(resend.promise);
+    const sentAgain = { ...BOUND, mailSendDate: '2026-12-23T09:00:00.000Z' };
+    mockGetUnassignedBankTx
+      .mockResolvedValueOnce([baseEntry({ id: 42, ...BOUND })])
+      .mockResolvedValueOnce([baseEntry({ id: 42, ...sentAgain })]);
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+
+    await confirmResend();
+
+    expect(mockResendUnassignedTxMail).toHaveBeenCalledWith(42);
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveAttribute('data-loading', 'true'));
+    expect(within(rowOf(42)).getByRole('button', { name: 'Resend mail' })).toBeDisabled();
+
+    resend.resolve(undefined);
+    await waitFor(() => expect(screen.getByTestId('resend-feedback')).toHaveTextContent('Mail sent again.'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2);
+    expect(within(rowOf(42)).getByText(`Mail sent ${formatSwissDate(sentAgain.mailSendDate)}`)).toBeInTheDocument();
+    expect(within(rowOf(42)).getByRole('button', { name: 'Resend mail' })).not.toBeDisabled();
+  });
+
+  it('shows the outcome only in the row of its credit and clears it on the next resend', async () => {
+    mockGetUnassignedBankTx.mockResolvedValue([baseEntry({ id: 1, ...BOUND }), baseEntry({ id: 2, ...BOUND })]);
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+
+    await confirmResend(1);
+    await waitFor(() => expect(within(rowOf(1)).getByTestId('resend-feedback')).toBeInTheDocument());
+    expect(within(rowOf(2)).queryByTestId('resend-feedback')).not.toBeInTheDocument();
+
+    fireEvent.click(within(rowOf(2)).getByRole('button', { name: 'Resend mail' }));
+    expect(screen.queryByTestId('resend-feedback')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [400, 'The account has no e-mail address, so no mail can be sent.'],
+    [404, 'This credit was not found, or resending the mail is switched off.'],
+    [
+      409,
+      'The mail was not resent: the credit is no longer unassigned or no longer bound to this customer, or the mail could not be sent.',
+    ],
+  ])('explains the refusal %s and keeps the list', async (statusCode, text) => {
+    mockResendUnassignedTxMail.mockRejectedValue({ statusCode, message: 'raw' });
+    await renderWithData([baseEntry({ id: 42, ...BOUND })]);
+
+    await confirmResend();
+
+    await waitFor(() => expect(screen.getByTestId('resend-feedback')).toHaveTextContent(text));
+    expect(screen.getByTestId('resend-feedback').className).toContain('text-dfxRed-100');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Resend mail' })).not.toBeDisabled();
+  });
+
+  it.each([
+    ['an error', new Error('Network down'), 'Network down'],
+    ['an API error of another status', { statusCode: 500, message: 'Internal server error' }, 'Internal server error'],
+    ['a plain value', 'boom', 'boom'],
+    ['nothing', undefined, 'undefined'],
+  ])('shows the text of %s it does not know', async (_, failure, text) => {
+    mockResendUnassignedTxMail.mockRejectedValue(failure);
+    await renderWithData([baseEntry({ id: 42, ...BOUND })]);
+
+    await confirmResend();
+
+    await waitFor(() => expect(screen.getByTestId('resend-feedback')).toHaveTextContent(text));
   });
 });

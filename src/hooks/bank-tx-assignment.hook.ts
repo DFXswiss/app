@@ -14,6 +14,16 @@ export interface UnassignedBankTx {
   iban?: string;
   remittanceInfo?: string;
   endToEndId?: string;
+  // The account the credit is bound to: it waits for that customer's confirmation through the unassigned-transaction
+  // mail. Absent while the credit is bound to nobody.
+  boundUserDataId?: number;
+  // Whether staff bound the credit to that account (a bank data approval), not the customer's own flow.
+  boundByStaff?: boolean;
+  // When the last unassigned-transaction mail of the credit was sent (ISO date); absent while none was sent.
+  mailSendDate?: string;
+  // The API's decision whether staff may resend that mail now (its switch on, a credit, bound to an account). The app
+  // offers the resend only where this is true; an older API leaves it out, which offers nothing.
+  mailResendAllowed?: boolean;
 }
 
 export interface AssignBankTxDto {
@@ -46,6 +56,7 @@ export const AssignableBankTxTypes = [
 export function useBankTxAssignment(): {
   getUnassignedBankTx: () => Promise<UnassignedBankTx[]>;
   assignBankTx: (id: number, dto: AssignBankTxDto) => Promise<void>;
+  resendUnassignedTxMail: (id: number) => Promise<void>;
 } {
   const { call } = useGuardedApi();
 
@@ -61,10 +72,18 @@ export function useBankTxAssignment(): {
     });
   }
 
+  // Sends the bound customer the unassigned-transaction mail again with a new action link (the earlier link stops
+  // working). The API answers without a body; it refuses with 400 (account without mail address), 404 (unknown credit
+  // or its switch off) or 409 (no longer unassigned, not bound, the owner rule names another account, mail not sent).
+  async function resendUnassignedTxMail(id: number): Promise<void> {
+    return call<void>({ url: `bankTx/${id}/unassignedMail`, method: 'PUT' });
+  }
+
   return useMemo(
     () => ({
       getUnassignedBankTx,
       assignBankTx,
+      resendUnassignedTxMail,
     }),
     [call],
   );
