@@ -26,6 +26,7 @@ export interface Address {
 }
 
 export interface ConnectProps {
+  agentLogin?: boolean;
   rootRef: RefObject<HTMLDivElement | null>;
   scrollRef?: RefObject<HTMLDivElement | null>;
   wallet: WalletType;
