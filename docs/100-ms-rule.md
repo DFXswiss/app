@@ -12,7 +12,9 @@ within 100 ms".
 
 The rule is the one of agent.dfx.swiss, carried over as it is written there: rule E-87 of DFXswiss/agent ("every API
 call answers within 100 ms", its ADR-1191) and the page budget of DFXswiss/agent `docs/platform/spec/06-web.md`
-section 12.2a ("alle seiten auf agent sollen innert 100 ms geladen werden").
+section 12.2a ("alle seiten auf agent sollen innert 100 ms geladen werden"). Since the owner's rule of 2026-12-23 one
+thing differs: in this repository and in DFXswiss/backend a violation is documented and not rebuilt right away
+(section 4), while agent, wallet-api and front-api keep the rule fully strict.
 
 ## Decision
 
@@ -68,10 +70,21 @@ waits for work it started, and a bound in bytes for a file.
 
 ### 4. A violation is a product defect
 
-A call, a statement or a page over the bound is a product defect. It is repaired in a pull request of its own, with
-the figures before and after, measured as above. It is never repaired behind a feature switch, and the repair never
-waits for another feature. It is never explained with the noise of a test machine and never answered with a higher
-bound: the calls are made fast enough to stay far under 100 ms on the machines the CI runs on.
+A call, a statement or a page over the bound is a product defect. Owner rule of 2026-12-23, verbatim:
+
+> in app und backend nicht, dort reicht es verstösse zu dokumentieren
+
+(The sentence before it, „in agent, wallet-api, front-api ist die 100ms Regel vollständig strikt umzusetzen“, keeps the
+rule fully strict in those repositories.)
+
+A violation of a call or page that a task's job does not add or change is documented, not rebuilt right away: the task
+that measures it records it with its figures in
+[docs/100-ms-inventory.md](100-ms-inventory.md) (in the pull request of its own job when that pull request is in this
+repository and its scope allows a document change, otherwise, as for a switch pull request, in its answer) and reports it. Its repair starts only when a person or the orchestrator orders it
+as a job of its own. The ordered repair is a pull request of its own, with the figures before and after, measured as
+above. It is never repaired behind a feature switch, and once ordered the repair never waits for another feature. A
+violation is never hidden, never excused, never explained with the noise of a test machine and never answered with a
+higher bound: the calls are made fast enough to stay far under 100 ms on the machines the CI runs on.
 
 A pull request that adds or changes a page or a call shows that it holds the bound at a volume like production's (the
 rows of the tables it reads, as production has them); a measurement on an empty or small database is no proof.
@@ -90,4 +103,5 @@ The rule requires the following; this decision states them as requirements, not 
 - A statement timeout and pool settings that fit the rule, a bound on every wait for a lock inside a request, and a
   bound on identical work that runs at the same time.
 - [docs/100-ms-inventory.md](100-ms-inventory.md) lists every call and page of the app with its measured figures,
-  every known violation with the pull request that repairs it, and the open calls, until it lists none.
+  every known violation with its figures and, once its repair is ordered, the pull request that repairs it, and the
+  open calls, until it lists none.

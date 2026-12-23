@@ -1000,6 +1000,25 @@ rolled out. Until the tool exists, it is rolled out only by hand, after the two 
 
 ## Pull requests
 
+### A task opens only the pull requests of its job
+
+A task opens only the pull requests of its job; side findings are recorded and reported, not built. An answer of the
+orchestrator is not an owner decision and is never named one. Owner rule of 2026-12-23 on the 100 ms rule, verbatim: „in
+app und backend nicht, dort reicht es verstösse zu dokumentieren“ (fully strict only in agent, wallet-api and
+front-api). A side finding is recorded where this repository
+keeps it (a 100 ms violation in `docs/100-ms-inventory.md`) in the pull request of the task's job when that pull request
+is in this repository and its scope allows a document change, otherwise (another repository, or a switch pull request
+that changes only its switch lines) in the task's answer; a bug is also reported on the task's pull request, as "Report
+every bug you find, including pre-existing ones" asks. Its repair starts only when a person or the orchestrator orders
+that repair as a job of its own; an answer to a task's question is no such order.
+
+This does not narrow the job's own work. A call or page the pull request adds or changes holds the 100 ms rule in that
+pull request. A bug a review finds in code the pull request touches is reported, and fixed in the pull request or
+deferred as the reviewer decides in writing on it ("Every pull request is self-contained", "Report every bug you find,
+including pre-existing ones"); only a deferred finding is a side finding. A review lists a side finding that is only
+reported under `Set aside:` with the reason "side finding, documented and reported (owner rule of 2026-12-23)"; that is
+the reviewer's written deferral, and the side finding is no defect of the pull request.
+
 ### CI start rule
 
 The owner's CI start rule is binding for every workflow of this repository: **no CI before Review 1.**
@@ -2633,10 +2652,16 @@ the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
 - **Every page within 100 ms.** A signed-in visitor who opens a page inside the app sees its content within 100 ms of
   the navigation, measured in the full-stack harness. Every request a page waits for answers within 50 ms at its
   server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
-- **A violation is a product defect.** It is repaired in a pull request of its own with the figures before and after,
-  never explained with the noise of a test machine and never answered with a higher bound. Work that needs longer is
-  rebuilt (an index, a figure kept up to date, a result prepared in the background, accept and return, a call to
-  another system moved into a job); only the owner exempts a call.
+- **A violation is a product defect, documented and not rebuilt right away.** Owner rule of 2026-12-23, verbatim: „in
+  app und backend nicht, dort reicht es verstösse zu dokumentieren“ (the rule is fully strict in agent, wallet-api and
+  front-api, not here). A task that measures a violation
+  of a call or page its job does not add or change documents it with its figures in `docs/100-ms-inventory.md` and
+  reports it, as the section "A task opens only the pull requests of its job" says; it does not rebuild that call or
+  page. A call or page the pull request adds or changes holds the bound in that pull request. The repair starts only when it is ordered as a job, and is then a pull request of its own
+  with the figures before and after. A violation is never hidden, never excused, never explained with the noise of a
+  test machine and never answered with a higher bound. Work that needs longer is rebuilt in that ordered repair (an
+  index, a figure kept up to date, a result prepared in the background, accept and return, a call to another system
+  moved into a job); only the owner exempts a call.
 - **Every review checks it.** A pull request that adds or changes a page or an API call the app makes shows that it
   holds the rule at a volume like production's (the rows of the tables it reads, as production has them); a
   measurement on an empty or small database is no proof.
