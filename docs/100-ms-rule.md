@@ -81,9 +81,23 @@ violation is never hidden, never excused, never explained with the noise of a te
 higher bound: the calls are made fast enough to stay far under 100 ms on the machines the CI runs on.
 
 A pull request that adds or changes a page or a call measures it at a volume like production's (the rows of the tables
-it reads, as production has them) and records the figures; a measurement on an empty or small database is no proof. A
-value over the bound goes into the known violations of [docs/100-ms-inventory.md](100-ms-inventory.md) with its cause
-and does not block the merge; its repair starts only when it is ordered.
+it reads, as production has them) and records the figures, except as the next paragraph provides; a measurement on an
+empty or small database is no proof. A value over the bound goes into the known violations of
+[docs/100-ms-inventory.md](100-ms-inventory.md) with its cause and does not block the merge; its repair starts only
+when it is ordered.
+
+A figure only a held heavy run can deliver (provisional). As long as the owner holds the heavy runs (the heavy suites
+of the section "Tests on demand" of [CONTRIBUTING.md](../CONTRIBUTING.md), among them the Full-stack E2E, and the heavy
+runs of DFXswiss/backend), a figure this decision asks for that only such a run can deliver may be missing. The pull
+request then enters the page or call in [docs/100-ms-inventory.md](100-ms-inventory.md), section "Not measured while
+the heavy runs are held", as not measured, with the reason and the run that will deliver the figure. The missing figure
+does not block the merge and is no defect of the pull request. Where a permitted run can deliver the figure (a light
+check, or a measurement the task runs itself outside the heavy runs), the pull request still measures it at a volume
+like production's; a measurement on an empty or small database stays no proof and never takes the place of the missing
+figure. The provision lapses when the owner releases the heavy runs: the pages and calls entered as not measured are
+then measured as this decision says, and each entry leaves that section with its figures, a value over the bound going
+into the known violations. The provision holds only in this repository and in DFXswiss/backend; agent, wallet-api and
+front-api keep the rule fully strict.
 
 ### 5. What the rule requires of its enforcement
 
@@ -102,4 +116,5 @@ The rule requires the following; this decision states them as requirements, not 
   bound on identical work that runs at the same time.
 - [docs/100-ms-inventory.md](100-ms-inventory.md) lists every call and page of the app with its measured figures,
   every known violation with its figures and, once its repair is ordered, the pull request that repairs it, and the
-  open calls, until it lists none.
+  open calls, until it lists none; while the provision of section 4 holds, it also lists the pages and calls not
+  measured because only a held heavy run can deliver their figures.
