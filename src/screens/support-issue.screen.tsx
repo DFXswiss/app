@@ -216,20 +216,27 @@ export default function SupportIssueScreen(): JSX.Element {
   }
 
   // The API decides both gates of this screen (capabilities of /v2/user); the app only routes to the capture flow of
-  // the prerequisite it names.
+  // the prerequisite it names. A capability the API does not send counts as not available (customerKycCapabilities).
   const capabilities = user ? customerKycCapabilities(user) : undefined;
   const ticketNeedsMail =
     capabilities !== undefined && isMissing(capabilities.createSupportTicket, MissingPrerequisite.EMAIL);
+  const ticketUnavailable =
+    capabilities !== undefined && !capabilities.createSupportTicket.available && !ticketNeedsMail;
 
   useEffect(() => {
-    const limitIncreaseAvailable = capabilities?.requestLimitIncrease.available;
+    const limitIncrease = capabilities?.requestLimitIncrease;
 
-    if (limitIncreaseAvailable === false && selectedType === SupportIssueType.LIMIT_REQUEST) {
-      navigate('/kyc');
-      return;
+    if (limitIncrease?.available === false && selectedType === SupportIssueType.LIMIT_REQUEST) {
+      if (isMissing(limitIncrease, MissingPrerequisite.KYC)) {
+        navigate('/kyc');
+        return;
+      }
+
+      // no prerequisite named: the limit request is not offered, so a link that selected it opens the empty form
+      reset(formDefaultValues);
     }
 
-    setIsKycComplete(limitIncreaseAvailable);
+    setIsKycComplete(limitIncrease?.available);
   }, [user, selectedType]);
 
   // Only the account's own ticket waits for the mail the API asks for; a ticket about a quote or a transaction goes
@@ -446,6 +453,10 @@ export default function SupportIssueScreen(): JSX.Element {
       isIssueLoading ||
       (!isQuotePath && isLoggedIn && (isUserLoading || !user || ticketNeedsMail)) ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
+      ) : !isQuotePath && isLoggedIn && ticketUnavailable ? (
+        <p className="text-dfxGray-700">
+          {translate('screens/support', 'A support ticket cannot be created for this account.')}
+        </p>
       ) : selectTransaction ? (
         <>
           <p className="text-dfxGray-700">

@@ -44,13 +44,10 @@ export function customerKycCapabilities(user: object | undefined): CustomerKycCa
     screeningNoticeRequired: capabilities?.screeningNoticeRequired === true,
     // a missing value hides the section: the API would refuse the recommendation without its KYC level
     canRecommend: capabilities?.canRecommend === true,
-    // a missing value sends nobody away: the API refuses a ticket without mail itself
-    createSupportTicket: readDiscoverable(capabilities?.createSupportTicket, { available: true }),
-    // a missing value offers no limit request: the API refuses it below the KYC level it requires
-    requestLimitIncrease: readDiscoverable(capabilities?.requestLimitIncrease, {
-      available: false,
-      missingPrerequisite: MissingPrerequisite.KYC,
-    }),
+    // a missing or malformed value counts as not available and names no prerequisite: the app offers neither action
+    // and sends nobody to a capture flow the API did not name
+    createSupportTicket: readDiscoverable(capabilities?.createSupportTicket, { available: false }),
+    requestLimitIncrease: readDiscoverable(capabilities?.requestLimitIncrease, { available: false }),
   };
 }
 

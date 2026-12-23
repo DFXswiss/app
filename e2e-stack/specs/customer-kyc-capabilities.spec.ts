@@ -178,7 +178,7 @@ test.describe('Customer KYC capabilities', () => {
   });
 
   // The support form waits only for the mail the API asks for (createSupportTicket), whatever the KYC level: a level-0
-  // account with a mail now reaches the form instead of the contact step.
+  // account with a mail reaches the form, not the contact step.
   test('/support/issue: the ticket form follows createSupportTicket', async ({ page }) => {
     test.setTimeout(90000);
 

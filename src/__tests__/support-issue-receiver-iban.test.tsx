@@ -1271,16 +1271,51 @@ describe('SupportIssueScreen mail gate', () => {
     expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
   });
 
+  it('shows the form for a user without mail at KYC level 0 when the API asks for no mail', () => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: undefined, kyc: { level: 0 }, capabilities: WITH_MAIL },
+      isUserLoading: false,
+    });
+    renderScreen('');
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+  });
+
+  // The ticket form fails closed: without an explicit available capability it stays closed, and only a missing
+  // `Email` named by the API sends the account to the mail capture.
   it.each([
-    ['without mail and at KYC level 0', { mail: undefined, kyc: { level: 0 }, capabilities: WITH_MAIL }],
-    ['of an older API without capabilities', { mail: undefined, kyc: { level: 0 } }],
-  ])('shows the form for a user %s when the API asks for no mail', (_, user) => {
+    ['of an older API without capabilities', { mail: 'a@b.c', kyc: { level: 50 } }],
+    [
+      'whose ticket the API refuses without a prerequisite',
+      {
+        mail: 'a@b.c',
+        kyc: { level: 50 },
+        capabilities: { createSupportTicket: { available: false }, requestLimitIncrease: { available: true } },
+      },
+    ],
+    [
+      'whose ticket the API refuses for another prerequisite',
+      {
+        mail: 'a@b.c',
+        kyc: { level: 50 },
+        capabilities: {
+          createSupportTicket: { available: false, missingPrerequisite: 'Kyc' },
+          requestLimitIncrease: { available: true },
+        },
+      },
+    ],
+  ])('keeps the ticket form closed for a user %s', (_, user) => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
     mockUseUserContext.mockReturnValue({ user, isUserLoading: false });
     renderScreen('');
 
     expect(mockNavigate).not.toHaveBeenCalled();
-    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+    expect(screen.getByText('A support ticket cannot be created for this account.')).toBeInTheDocument();
+    expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Next$/i })).not.toBeInTheDocument();
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
   });
 
   it('does not redirect logged-in users without mail to /account/mail on the guest/tx path', () => {
@@ -1422,6 +1457,7 @@ describe('SupportIssueScreen limit increase gate', () => {
 
   it.each([
     ['the API names the missing KYC', { available: false, missingPrerequisite: 'Kyc' }, 50],
+    ['the API names no prerequisite', { available: false }, 50],
     ['an older API sends no capability', undefined, 50],
   ])('hides the limit increase request when %s', (_, capability, level) => {
     withLimitIncrease(capability, level);
@@ -1435,6 +1471,19 @@ describe('SupportIssueScreen limit increase gate', () => {
     renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
 
     expect(mockNavigate).toHaveBeenCalledWith('/kyc');
+  });
+
+  // Only the prerequisite the API names leads anywhere: without one the link opens the form without the limit request.
+  it.each([
+    ['the API names no prerequisite', { available: false }],
+    ['an older API sends no capability', undefined],
+  ])('opens a limit increase link without the limit request when %s', (_, capability) => {
+    withLimitIncrease(capability, 50);
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+
+    expect(mockNavigate).not.toHaveBeenCalledWith('/kyc');
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+    expect(issueTypeOptions()).not.toContain('Limit increase request');
   });
 
   it('opens a limit increase link when the API allows it', () => {

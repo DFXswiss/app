@@ -49,8 +49,9 @@ describe('customerKycCapabilities', () => {
     expect(result.createSupportTicket).toEqual({ available: false });
   });
 
-  // An API without the fields (rolled back) or a user not loaded yet: no notice, no recommendation section, nobody
-  // sent away from the ticket form, no limit request offered. None of them derives anything from the KYC level.
+  // An API without the fields (rolled back) or a user not loaded yet: no notice, no recommendation section, neither
+  // the ticket nor the limit request available, and no prerequisite the API did not name. None of them derives
+  // anything from the KYC level.
   it.each([
     ['no user', undefined],
     ['no capabilities', { kyc: { level: 50 } }],
@@ -59,8 +60,8 @@ describe('customerKycCapabilities', () => {
     expect(customerKycCapabilities(user)).toEqual({
       screeningNoticeRequired: false,
       canRecommend: false,
-      createSupportTicket: { available: true },
-      requestLimitIncrease: { available: false, missingPrerequisite: MissingPrerequisite.KYC },
+      createSupportTicket: { available: false },
+      requestLimitIncrease: { available: false },
     });
   });
 
@@ -72,8 +73,8 @@ describe('customerKycCapabilities', () => {
     expect(customerKycCapabilities({ capabilities })).toEqual({
       screeningNoticeRequired: false,
       canRecommend: false,
-      createSupportTicket: { available: true },
-      requestLimitIncrease: { available: false, missingPrerequisite: MissingPrerequisite.KYC },
+      createSupportTicket: { available: false },
+      requestLimitIncrease: { available: false },
     });
   });
 
