@@ -9740,6 +9740,51 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await waitFor(() => expect(screen.queryByText('This wallet could not be loaded. Please try again.')).toBeNull());
     });
 
+    // The frame is the message of the failed config read: no toast of the desk stands over it (the first load's, or that
+    // of a Try again that fails again), where it would cover the main button on a small window. A page without the frame
+    // keeps the toast.
+    it('shows no toast over the framed failed config read, and keeps it on a page without the frame', async () => {
+      const toast = () => screen.queryAllByRole('status').find((element) => element.classList.contains('fixed'));
+      const tradeFrame = jest.fn<ReturnType<WalletTradeFrameSlot>, Parameters<WalletTradeFrameSlot>>((kind, frame) =>
+        kind === 'buy' ? (
+          <div data-testid="trade-frame" data-frame-id={frame.testId}>
+            {frame.content}
+            {frame.action ? (
+              <button type="button" disabled={frame.action.disabled} onClick={frame.action.onClick}>
+                {frame.action.label}
+              </button>
+            ) : null}
+          </div>
+        ) : undefined,
+      );
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      offer(...DEV);
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      const { unmount } = await renderDesk({ tradeFrame }, '/wallet/buy');
+      await act(async () => undefined);
+      const framed = screen.getByTestId('trade-frame');
+      expect(framed).toHaveAttribute('data-frame-id', 'passkey-config-failed');
+      expect(toast()).toBeUndefined();
+      // Try again fails again: still the frame, still no toast over it.
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      await act(async () => {
+        fireEvent.click(within(framed).getByRole('button', { name: 'Try again' }));
+      });
+      await act(async () => undefined);
+      expect(screen.getByTestId('trade-frame')).toHaveAttribute('data-frame-id', 'passkey-config-failed');
+      expect(toast()).toBeUndefined();
+      unmount();
+
+      // Counter-check: the same failure on a page without the frame (Receive) shows the toast.
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ tradeFrame }, '/wallet/receive');
+      await act(async () => undefined);
+      expect(screen.getByTestId('passkey-config-failed')).toBeInTheDocument();
+      expect(toast()).toBeDefined();
+    });
+
     it('a refused account read (AccountRateLimited): Receive says the receive address is not known yet, no address; new data shows it', async () => {
       FeatureFlags.walletExpertMode = false;
       offer('Bitcoin');

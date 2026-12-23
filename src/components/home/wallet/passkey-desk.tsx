@@ -2212,6 +2212,10 @@ export default function PasskeyDesk({
   // The config read of this session failed: nothing loads by itself any more, so the page says so and offers Try again
   // (the reload of Reload data), instead of the loading state without end. Nothing of a network opens on a guess.
   const configFailedNow = configFailed !== undefined && configFailed === open?.token && families === undefined;
+  // Set while this render frames the failed config read in the fitted bank purchase (subpage, framedFailure): the frame
+  // is then the message, and no toast of the desk shows over it (the first load's, or that of a Try again that fails
+  // again), which would cover its main button on a small window.
+  let configFailureFramed = false;
   const configFailedView = (
     <div
       role="status"
@@ -2327,6 +2331,7 @@ export default function PasskeyDesk({
               testId: 'passkey-config-failed',
             })
           : undefined;
+        if (framedFailure) configFailureFramed = true;
         return framedFailure ?? waitingView;
       }
       if (hostedChain || (families !== undefined && !bitcoinOn)) {
@@ -2526,6 +2531,8 @@ export default function PasskeyDesk({
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
     const pageFont = current === 'referral' ? ' passkey-page-top [font-family:var(--passkey-font)]' : '';
+    // Rendered before the toast below, so it knows whether the failed config read stands in the frame.
+    const content = subpage(current);
     return withSpark(
       <main
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
@@ -2541,9 +2548,9 @@ export default function PasskeyDesk({
           ringBack={tradeFit}
           onBack={() => leavePage(current)}
         >
-          {subpage(current)}
+          {content}
         </PasskeyWalletPage>
-        {toastView}
+        {configFailureFramed ? null : toastView}
         {replaceView}
       </main>,
     );

@@ -571,7 +571,8 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   });
 
   // The wallet's config read failed (passkey-desk.tsx, configFailedView): on the fitted bank purchase it stands in the
-  // buy's FitScreen like the sign-in states, the sentence on top and Try again as the main button at the bottom.
+  // buy's FitScreen like the sign-in states, the sentence on top and Try again as the main button at the bottom. The
+  // frame is the message: no toast of the desk with the error stands over it.
   test('the page when the config read of the wallet failed', async ({ page }) => {
     await holdLoosest(page);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -582,6 +583,9 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(failed).toHaveClass(/wtk-fit/);
     await expect(failed.locator('.wtk-actions .wtk-primary')).toHaveText('Try again');
     await expect(failed.locator('.wtk-actions .wtk-primary')).toBeEnabled();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Something went wrong. Your bitcoin is safe. Please try again.' }),
+    ).toHaveCount(0);
     await shot(page, 'wallet-buy-config-failed-390.png');
     await fitsEverywhere(page, 'config read failed');
   });
