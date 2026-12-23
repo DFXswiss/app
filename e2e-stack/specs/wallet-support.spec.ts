@@ -47,7 +47,7 @@
  * harness has no route to the internet) (docs/test-architecture.md, reality declaration).
  */
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   completeMailLogin,
   expect,
@@ -107,6 +107,20 @@ async function holdRequest(
     await route.continue();
   });
   return { held, release };
+}
+
+/**
+ * Attaches a file as a visitor does: Attach file (`button`) opens the browser's file chooser, and the file is picked
+ * there. The page's hidden file input is never set directly.
+ */
+async function attachFile(
+  page: Page,
+  button: Locator,
+  file: { name: string; mimeType: string; buffer: Buffer },
+): Promise<void> {
+  const chooser = page.waitForEvent('filechooser');
+  await button.click();
+  await (await chooser).setFiles(file);
 }
 
 /** The DFX session of the wallet's tab (its own sign-in), as another client of the same account would hold it. */
@@ -228,11 +242,7 @@ test.describe('Passkey wallet support', () => {
     await form.getByRole('radio', { name: /Bug report/ }).click();
     await form.getByRole('textbox', { name: 'Your message' }).fill(message);
     // Attach file opens the browser's file chooser, as for a visitor.
-    const formChooser = page.waitForEvent('filechooser');
-    await form.getByRole('button', { name: /Attach file/ }).click();
-    await (
-      await formChooser
-    ).setFiles({
+    await attachFile(page, form.getByRole('button', { name: /Attach file/ }), {
       name: 'screenshot.png',
       mimeType: 'image/png',
       buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),
@@ -318,7 +328,7 @@ test.describe('Passkey wallet support', () => {
     );
 
     // A file that is no PDF, JPG or PNG is refused in the chat; the next message goes without it.
-    await page.getByTestId('wallet-support-chat-file').setInputFiles({
+    await attachFile(page, chat.getByRole('button', { name: 'Attach file' }), {
       name: 'notes.txt',
       mimeType: 'text/plain',
       buffer: Buffer.from('plain text, no image'),
@@ -337,7 +347,7 @@ test.describe('Passkey wallet support', () => {
     expect(refusedRow.fileUrl).toBeNull();
 
     // A file chosen and removed again does not go with the message.
-    await page.getByTestId('wallet-support-chat-file').setInputFiles({
+    await attachFile(page, chat.getByRole('button', { name: 'Attach file' }), {
       name: 'draft.png',
       mimeType: 'image/png',
       buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),
@@ -383,11 +393,7 @@ test.describe('Passkey wallet support', () => {
 
     // The visitor attaches a file to the next message in the chat, through Attach file and the browser's file chooser.
     const withFile = `E2E customer file ${Date.now()}`;
-    const chatChooser = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach file' }).click();
-    await (
-      await chatChooser
-    ).setFiles({
+    await attachFile(page, chat.getByRole('button', { name: 'Attach file' }), {
       name: 'receipt.png',
       mimeType: 'image/png',
       buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),
@@ -412,7 +418,7 @@ test.describe('Passkey wallet support', () => {
       [issue.id],
     );
     expect(Number(fileOnlyBefore?.n)).toBe(0);
-    await page.getByTestId('wallet-support-chat-file').setInputFiles({
+    await attachFile(page, chat.getByRole('button', { name: 'Attach file' }), {
       name: fileOnly,
       mimeType: 'image/png',
       buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),
@@ -604,7 +610,7 @@ test.describe('Passkey wallet support', () => {
     await expect(form.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('textbox', { name: 'E-mail address' })).toHaveCount(0);
     // A file that is no PDF, JPG or PNG is refused on the form, and nothing is attached.
-    await page.getByTestId('wallet-support-file').setInputFiles({
+    await attachFile(page, form.getByRole('button', { name: /Attach file/ }), {
       name: 'notes.txt',
       mimeType: 'text/plain',
       buffer: Buffer.from('plain text, no image'),
@@ -612,7 +618,7 @@ test.describe('Passkey wallet support', () => {
     await expect(form.getByRole('alert').filter({ hasText: FILE_REFUSED })).toBeVisible();
     await expect(form.getByText('notes.txt')).toHaveCount(0);
     // A file chosen and removed again on the form does not go with the ticket.
-    await page.getByTestId('wallet-support-file').setInputFiles({
+    await attachFile(page, form.getByRole('button', { name: /Attach file/ }), {
       name: 'draft.png',
       mimeType: 'image/png',
       buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),

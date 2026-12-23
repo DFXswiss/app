@@ -38,9 +38,11 @@ export interface SendPageStep {
   // (a refusal, the next step) is never left behind. Exactly these steps set it: Waystone's payment steps (checked or
   // confirmed); the support's e-mail step, while it saves the first address (Confirm) and while it signs in again and
   // reads the account after the merge mail (I have confirmed); the support's ticket form, while it sends a new ticket;
-  // and the support's chat, while a message of the customer is on its way (its send, or Try again of a message not
-  // sent): the SDK shows it at once and marks it Not sent with Try again when the DFX API refuses it, and the held way
-  // back keeps that mark in view. Bitcoin's send holds the page through the desk's `busy` instead. The support's reads
+  // and the support's chat, while a message of the customer is on its way: the SDK shows it at once as Sent (with a
+  // file, once it has read the file; the chat holds from Send until then) and settles it when the DFX API answered, as
+  // received or as Not sent with Try again, and Try again of a message not sent waits for that answer. The SDK's send
+  // resolves before the API answers, so the chat holds by the message's state, not by that call; the held way back
+  // keeps a Not sent mark in view. Bitcoin's send holds the page through the desk's `busy` instead. The support's reads
   // do not set it (the account and the tickets read by the page of a new ticket, the list, the ticket of the chat, the
   // file of a message): they change nothing, and a page left before their answer drops it and reads again on the next
   // visit.

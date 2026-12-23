@@ -8,10 +8,11 @@ import {
   isClosedTicket,
   supportAttachments,
 } from '../../hooks/support-ticket.hook';
-import { formatSwissTime } from '../../util/utils';
+import { formatSwissTime, toBase64 } from '../../util/utils';
 import type { WalletSupportActions } from '../home/wallet/passkey-desk';
 import { useSendPageStep } from '../home/wallet/passkey-wallet-page';
 import { chosenTicket, ticketSeen } from './support-memory';
+import type { SupportReads } from './support-reads';
 import {
   SUPPORT_BUTTON_SECOND,
   SUPPORT_COMPOSER,
@@ -41,7 +42,13 @@ function dayKey(value: Date): string {
 
 // /wallet/support/ticket: the chat of the ticket the list or the form chose (support-memory.ts). Without one (a reload,
 // a link) the list takes this page's place. While the chat is open, the SDK asks the DFX API for new messages.
-export default function SupportChat({ actions }: { actions: WalletSupportActions }): JSX.Element {
+export default function SupportChat({
+  actions,
+  reads,
+}: {
+  actions: WalletSupportActions;
+  reads: SupportReads;
+}): JSX.Element {
   const [chosen] = useState(() => chosenTicket(actions.account));
 
   useEffect(() => {
@@ -49,11 +56,22 @@ export default function SupportChat({ actions }: { actions: WalletSupportActions
   }, []);
 
   if (!chosen) return <SupportFrame>{null}</SupportFrame>;
-  return <SupportTicketChat uid={chosen.uid} sentTo={chosen.sentTo} account={actions.account} />;
+  return <SupportTicketChat uid={chosen.uid} sentTo={chosen.sentTo} account={actions.account} reads={reads} />;
 }
 
 // `sentTo`: the ticket was just sent, and the support's answer goes to this address (named by the page that sent it).
-function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: string; account: string }): JSX.Element {
+// `reads`: the first read of the ticket is the one the slot started.
+function SupportTicketChat({
+  uid,
+  sentTo,
+  account,
+  reads,
+}: {
+  uid: string;
+  sentTo?: string;
+  account: string;
+  reads: SupportReads;
+}): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, args?: Record<string, string>) => translate('screens/home', key, args);
   const ts = (key: string) => translate('screens/support', key);
@@ -68,11 +86,10 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const fileInput = useRef<HTMLInputElement>(null);
-  const sending = useRef(false);
-  // The messages of the customer still on their way (a send, or Try again of a message not sent): while one is, the
-  // page holds its way back, so a refusal (Not sent, with Try again) is never left behind unseen.
-  const inFlight = useRef(0);
-  const [holding, setHolding] = useState(false);
+  // A send with a file: the ids of the messages at Send, until the SDK shows the message (it reads the file first).
+  const [reading, setReading] = useState<Set<number>>();
+  // The calls of Try again still running (retryMessage resolves once the DFX API answered).
+  const [retrying, setRetrying] = useState(0);
   // The messages shown before: a new one from the support is announced to a screen reader.
   const known = useRef<Set<number> | undefined>(undefined);
   // The messages of the ticket as it was loaded. A message of the customer that the DFX API took after that opens a
@@ -84,19 +101,28 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
   const issue = supportIssue?.uid === uid ? supportIssue : undefined;
   const shown = load === 'loaded' && issue !== undefined;
   const closed = issue !== undefined && isClosedTicket(issue.state) && !reopened;
+  // While a message of the customer is on its way, the page holds its way back, so a refusal (Not sent, with Try again)
+  // is never left behind unseen. The SDK's submitMessage resolves as soon as it has started the request, before the DFX
+  // API answers: the SDK shows the message at once as Sent (a negative id) and settles it later to Received or Failed,
+  // so the hold follows that state of the shown ticket. A message with a file shows only once the SDK has read the
+  // file: from Send until then, `reading` holds the page. Try again (retryMessage) resolves only with the answer.
+  const onItsWay = (issue?.messages ?? []).some(
+    (message) => fromCustomer(message) && message.id < 0 && message.status === SupportMessageStatus.SENT,
+  );
+  const holding = onItsWay || reading !== undefined || retrying > 0;
 
   // Try again shows only after an answer, so no two loads of one chat overlap; an answer after the chat was left changes
   // nothing (React drops the state of an unmounted page).
-  function open(): void {
+  function open(request: Promise<void>): void {
     setLoad('loading');
-    loadSupportIssue(uid).then(
+    request.then(
       () => setLoad('loaded'),
       () => setLoad('failed'),
     );
   }
 
   useEffect(() => {
-    open();
+    open(reads.take('ticket', () => loadSupportIssue(uid)));
     // New messages are asked for only while this chat is open.
     setSync(true);
     return () => {
@@ -111,16 +137,11 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
     pageStep?.setBusy?.(holding);
   }, [holding]);
 
-  // Holds the way back until the SDK has answered the message (sent, or marked Not sent).
-  function track(request: Promise<unknown>): Promise<void> {
-    inFlight.current += 1;
-    setHolding(true);
-    return request
-      .catch(() => undefined)
-      .then(() => {
-        inFlight.current -= 1;
-        if (inFlight.current === 0) setHolding(false);
-      });
+  // Try again of a message not sent: the SDK marks it Sent again and resolves once the DFX API answered.
+  function retry(messageId: number): void {
+    setRetrying((count) => count + 1);
+    const done = () => setRetrying((count) => count - 1);
+    retryMessage(messageId).then(done, done);
   }
 
   useEffect(() => {
@@ -132,6 +153,14 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
   }, [issue?.type, closed]);
 
   const messages = shown ? issue.messages : [];
+
+  // The message sent with a file shows (a message of the customer the page did not have at Send): the hold of the
+  // messages takes over. Once the DFX API answered quickly, it may show already settled, with the API's id.
+  useEffect(() => {
+    if (reading && messages.some((message) => fromCustomer(message) && !reading.has(message.id))) {
+      setReading(undefined);
+    }
+  }, [reading, messages]);
 
   useEffect(() => {
     if (!shown) return;
@@ -179,14 +208,18 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
     if (accepted.length > 0) setFile(accepted[0]);
   }
 
+  // The SDK shows the message at once (with a file, once it has read the file) and marks it Not sent when the DFX API
+  // refuses it; Try again sends it again. Its submitMessage resolves at once and never rejects, so nothing waits for it.
+  // Send shows only with the chat and is disabled without text or file.
   function send(): void {
-    if (sending.current || (!text.trim() && !file)) return;
-    sending.current = true;
     stick.current = true;
-    // The SDK shows the message at once and marks it as not sent when the DFX API refuses it; Try again sends it again.
-    void track(submitMessage(text.trim() ? text : undefined, file ? [file] : [])).then(() => {
-      sending.current = false;
-    });
+    if (file) {
+      const before = new Set(messages.map((message) => message.id));
+      setReading(before);
+      // A file that can no longer be read (moved since it was chosen) gives no message: the hold ends then.
+      toBase64(file).catch(() => setReading((current) => (current === before ? undefined : current)));
+    }
+    void submitMessage(text.trim() ? text : undefined, file ? [file] : []);
     setText('');
     setFile(undefined);
   }
@@ -198,7 +231,7 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
           <div role="alert" className={SUPPORT_DANGER}>
             {t('The ticket could not be loaded.')}
           </div>
-          <button type="button" className={`${SUPPORT_BUTTON_SECOND} mt-4`} onClick={open}>
+          <button type="button" className={`${SUPPORT_BUTTON_SECOND} mt-4`} onClick={() => open(loadSupportIssue(uid))}>
             {t('Try again')}
           </button>
         </>
@@ -257,7 +290,7 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
                   <button
                     type="button"
                     className="min-h-11 rounded-[12px] px-2 text-sm font-semibold text-dfxBlue-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
-                    onClick={() => void track(retryMessage(message.id))}
+                    onClick={() => retry(message.id)}
                   >
                     {t('Try again')}
                   </button>

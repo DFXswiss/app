@@ -13,6 +13,7 @@ import type { WalletSupportActions } from '../home/wallet/passkey-desk';
 import { useSendPageStep } from '../home/wallet/passkey-wallet-page';
 import { chooseTicket } from './support-memory';
 import SupportMail from './support-mail';
+import type { SupportReads } from './support-reads';
 import {
   SUPPORT_BUTTON,
   SUPPORT_BUTTON_BUSY,
@@ -45,7 +46,13 @@ export const WALLET_TICKET_TYPES: { type: SupportIssueType; icon: string; hint: 
 
 // /wallet/support/new: the first e-mail address of the account when it has none (on this page, SupportMail), then the
 // form. The ticket's name is the kind of request, as the RealUnit app sends it: the form asks for no name.
-export default function SupportNew({ actions }: { actions: WalletSupportActions }): JSX.Element {
+export default function SupportNew({
+  actions,
+  reads,
+}: {
+  actions: WalletSupportActions;
+  reads: SupportReads;
+}): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   // The page reads the account itself on arrival: the user context of the SDK keeps no error when its own read fails
@@ -54,13 +61,14 @@ export default function SupportNew({ actions }: { actions: WalletSupportActions 
   const [account, setAccount] = useState<{ mail?: string } | 'loading' | 'failed'>('loading');
   // The tickets of the account, which the note of the form needs (a message that joins a ticket). They are read on
   // arrival beside the account, not after it: the requests a page waits for run side by side (docs/100-ms-rule.md).
+  // Both first reads are the ones the slot started (SupportReads).
   const { tickets, loadTickets } = useSupportChatContext();
   const [ticketsRead, setTicketsRead] = useState<'loading' | 'failed' | 'loaded'>('loading');
 
   // Try again shows only after an answer, so no two reads overlap; an answer after the page was left changes nothing.
-  function read(): void {
+  function read(request: Promise<{ mail?: string } | undefined> = getUser()): void {
     setAccount('loading');
-    getUser().then(
+    request.then(
       (user) => setAccount(user ?? {}),
       () => setAccount('failed'),
     );
@@ -68,9 +76,9 @@ export default function SupportNew({ actions }: { actions: WalletSupportActions 
 
   // Without the tickets the note does not show; sending works the same. A failed read is tried again with the account's
   // Try again (never while it still runs).
-  function readTickets(): void {
+  function readTickets(request: Promise<void> = loadTickets()): void {
     setTicketsRead('loading');
-    loadTickets().then(
+    request.then(
       () => setTicketsRead('loaded'),
       () => setTicketsRead('failed'),
     );
@@ -82,8 +90,8 @@ export default function SupportNew({ actions }: { actions: WalletSupportActions 
   }
 
   useEffect(() => {
-    read();
-    readTickets();
+    read(reads.take('account', getUser));
+    readTickets(reads.take('tickets', loadTickets));
   }, []);
 
   if (account === 'loading') {

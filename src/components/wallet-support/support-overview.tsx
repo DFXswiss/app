@@ -7,6 +7,7 @@ import { formatSwissDate } from '../../util/utils';
 import { passkeySupportUrl } from '../home/wallet/passkey-help-links';
 import type { WalletSupportActions } from '../home/wallet/passkey-desk';
 import { chooseTicket } from './support-memory';
+import type { SupportReads } from './support-reads';
 import {
   SUPPORT_BUTTON_SECOND,
   SUPPORT_CARD,
@@ -26,8 +27,15 @@ import {
 type ListState = 'loading' | 'failed' | 'loaded';
 
 // /wallet/support: a new ticket, the DFX FAQ on docs.dfx.swiss, and the tickets of the wallet's DFX account, newest
-// first. The list is loaded on every visit, so it never shows the tickets of an account the page knew before.
-export default function SupportOverview({ actions }: { actions: WalletSupportActions }): JSX.Element {
+// first. The list is loaded on every visit, so it never shows the tickets of an account the page knew before; the first
+// read is the one the slot started (SupportReads).
+export default function SupportOverview({
+  actions,
+  reads,
+}: {
+  actions: WalletSupportActions;
+  reads: SupportReads;
+}): JSX.Element {
   const { translate, language } = useSettingsContext();
   // The wallet's texts, and the support's own (the kinds of request, their dates) as the app's support screens name them.
   const t = (key: string) => translate('screens/home', key);
@@ -37,16 +45,16 @@ export default function SupportOverview({ actions }: { actions: WalletSupportAct
 
   // Try again shows only after an answer, so no two loads of one page overlap; an answer after the page was left
   // changes nothing (React drops the state of an unmounted page).
-  function load(): void {
+  function load(request: Promise<void>): void {
     setList('loading');
-    loadTickets().then(
+    request.then(
       () => setList('loaded'),
       () => setList('failed'),
     );
   }
 
   useEffect(() => {
-    load();
+    load(reads.take('tickets', loadTickets));
   }, []);
 
   function ticketList(): JSX.Element {
@@ -57,7 +65,7 @@ export default function SupportOverview({ actions }: { actions: WalletSupportAct
           <div role="alert" className={SUPPORT_DANGER}>
             {t('Your tickets could not be loaded.')}
           </div>
-          <button type="button" className={`${SUPPORT_BUTTON_SECOND} mt-4`} onClick={load}>
+          <button type="button" className={`${SUPPORT_BUTTON_SECOND} mt-4`} onClick={() => load(loadTickets())}>
             {t('Try again')}
           </button>
         </>

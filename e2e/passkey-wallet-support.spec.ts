@@ -268,7 +268,9 @@ test.describe('Passkey wallet support', () => {
 
   // The code of the support pages does not load (the browser aborts the requests of the app's script chunks from the
   // click on Contact support on, as a lost connection would): the page says so inside the wallet with Try again, which
-  // requests the code again and shows the list.
+  // requests the code again and shows the list. This state has no baseline, a declared visual variant without one (the
+  // owner's decision: develop's visual update fails on its own country-hint tests, so no render of it can be
+  // committed); the test still brings the state about and checks it.
   test('shows the support when its code could not be loaded', async ({ page }) => {
     await openWallet(page, { mail: 'name@example.com', tickets: [] });
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -277,7 +279,7 @@ test.describe('Passkey wallet support', () => {
     await page.getByRole('button', { name: /Contact support/ }).click();
     const support = region(page, 'Support');
     await expect(support.getByRole('alert')).toHaveText('The support could not be loaded.');
-    await shot(page, 'passkey-support-code-error.png');
+    await expect(support.getByRole('button', { name: 'Try again' })).toBeVisible();
     await page.unroute(chunks);
     await support.getByRole('button', { name: 'Try again' }).click();
     await expect(support.getByText(/No tickets yet/)).toBeVisible();
@@ -347,7 +349,12 @@ test.describe('Passkey wallet support', () => {
     const form = await openNewTicket(page);
     await form.getByRole('radio', { name: /Bug report/ }).click();
     await form.getByRole('textbox', { name: 'Your message' }).fill(MESSAGE);
-    await page.getByTestId('wallet-support-file').setInputFiles({
+    // Attach file opens the browser's file chooser, as for a visitor.
+    const chooser = page.waitForEvent('filechooser');
+    await form.getByRole('button', { name: /Attach file/ }).click();
+    await (
+      await chooser
+    ).setFiles({
       name: 'screenshot.png',
       mimeType: 'image/png',
       buffer: Buffer.from(
@@ -380,7 +387,11 @@ test.describe('Passkey wallet support', () => {
     await expect(form.getByText(/You already have a ticket about this/)).toBeVisible();
     await form.getByRole('textbox', { name: 'Your message' }).fill('One more question about my purchase.');
     await shot(page, 'passkey-support-join.png');
-    await page.getByTestId('wallet-support-file').setInputFiles({
+    const chooser = page.waitForEvent('filechooser');
+    await form.getByRole('button', { name: /Attach file/ }).click();
+    await (
+      await chooser
+    ).setFiles({
       name: 'page.png',
       mimeType: 'image/png',
       buffer: Buffer.from('<!DOCTYPE html><html></html>'),

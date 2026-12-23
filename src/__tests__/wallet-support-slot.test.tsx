@@ -16,6 +16,12 @@ jest.mock('../components/wallet-support/wallet-support', () => {
     },
   };
 });
+// The slot gives the SDK's support state and starts the page's first reads (wallet-support-reads.test.tsx tests them).
+jest.mock('@dfx.swiss/react', () => ({
+  SupportChatContextProvider: ({ children }: { children: unknown }) => children,
+  useSupportChatContext: () => ({ loadTickets: () => Promise.resolve(), loadSupportIssue: () => Promise.resolve() }),
+  useUser: () => ({ getUser: () => Promise.resolve(undefined) }),
+}));
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'LG' },
   StyledLoadingSpinner: () => <div data-testid="spinner" />,

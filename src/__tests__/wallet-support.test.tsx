@@ -1,7 +1,12 @@
 // The support pages of the passkey wallet (src/components/wallet-support/): the list, a new ticket with the first e-mail
-// address of the account, and the chat, inside the wallet's real page frame (PasskeyWalletPage). @dfx.swiss/react is
-// mocked (its ESM build does not load under this repo's test command): the support context answers as the SDK does,
-// held in the test. The real test of the function runs against the real API in e2e-stack/specs/wallet-support.spec.ts.
+// address of the account, and the chat, through their slot (components/home/wallet-support.tsx) inside the wallet's real
+// page frame (PasskeyWalletPage). @dfx.swiss/react is mocked (its ESM build does not load under this repo's test
+// command): the support context answers as the SDK does, held in the test. Its submitMessage and retryMessage behave as
+// those of @dfx.swiss/react 2.0.0-beta.3 (dist/contexts/support.context.js, dist/support-messages.js): see sdkSubmit
+// below. The real test of the function runs against the real API in e2e-stack/specs/wallet-support.spec.ts.
+
+// Renders the pages again after the SDK double changed its state, as a state change of the SDK's provider does.
+let mockRefresh: () => void = () => undefined;
 
 const mockChat = {
   tickets: [] as unknown[],
@@ -24,13 +29,20 @@ const mockUserContext = {
 const mockGetUser = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => {
-  const { createContext, createElement, useContext } = jest.requireActual('react');
+  const { createContext, createElement, useContext, useEffect, useState } = jest.requireActual('react');
   // As the SDK: the support context exists only inside SupportChatContextProvider; outside it the hook answers
-  // undefined and a page that reads it fails (the wallet page crashed so before it gave the provider).
-  const Provided = createContext(false);
+  // undefined and a page that reads it fails (the wallet page crashed so before it gave the provider). A change of the
+  // SDK double's state renders the pages again (mockRefresh), as the provider's state does.
+  const Provided = createContext(undefined);
+  function SupportChatContextProvider({ children }: { children: unknown }) {
+    const [version, setVersion] = useState(0);
+    useEffect(() => {
+      mockRefresh = () => setVersion((value: number) => value + 1);
+    }, []);
+    return createElement(Provided.Provider, { value: { version } }, children);
+  }
   return {
-    SupportChatContextProvider: ({ children }: { children: unknown }) =>
-      createElement(Provided.Provider, { value: true }, children),
+    SupportChatContextProvider,
     useSupportChatContext: () => (useContext(Provided) ? mockChat : undefined),
     SupportIssueType: {
       GENERIC_ISSUE: 'GenericIssue',
@@ -94,6 +106,7 @@ import {
   type MailCheckResult,
 } from '../components/wallet-support/support-memory';
 import WalletSupportScreen from '../components/wallet-support/wallet-support';
+import * as utils from '../util/utils';
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00];
 
@@ -115,6 +128,77 @@ function deferred<T = void>() {
   return { promise, resolve, reject };
 }
 
+// The SDK double's support state: the messages of the ticket it holds, changed as the SDK changes them.
+type Message = { id: number; status?: string; author?: string; [field: string]: unknown };
+function changeMessages(change: (messages: Message[]) => Message[]): void {
+  const issue = mockChat.supportIssue as { messages: Message[] } | undefined;
+  if (!issue) return;
+  mockChat.supportIssue = { ...issue, messages: change(issue.messages) };
+  mockRefresh();
+}
+
+// The requests of the SDK double still waiting for the DFX API, by the id of their message; answer() answers them.
+const pending = new Map<number, (taken: boolean) => void>();
+let lastId = 0;
+let serverId = 1000;
+// The SDK reads an attached file before it shows the message (mapFileToDataFile); a test may hold that read.
+let fileRead: Promise<void> = Promise.resolve();
+
+// As the SDK settles a message once the DFX API answered (support-messages.js, settleMessage): taken, it carries the
+// API's id and the status Received; refused, it keeps its id with the status Failed (Not sent, with Try again).
+function settle(id: number, taken: boolean): void {
+  pending.delete(id);
+  changeMessages((messages) =>
+    messages.map((message) => {
+      if (message.id !== id) return message;
+      return taken
+        ? { ...message, id: (serverId += 1), author: 'Customer', status: 'Received' }
+        : { ...message, status: 'Failed' };
+    }),
+  );
+}
+
+// As the SDK's submitMessage: it shows the message at once as Sent with the next negative id (with a file, once it has
+// read the file), starts the request and resolves at once, before the DFX API answers; it never rejects. The answer
+// settles the message later (answer()).
+function sdkSubmit(message?: string, files: File[] = []): Promise<void> {
+  if (!mockChat.supportIssue) return Promise.resolve();
+  const show = () => {
+    // The SDK counts its ids down from -1 for each provider; a message the test planted as the SDK's took one of them.
+    const ids = (mockChat.supportIssue as { messages: Message[] }).messages.map((planted) => planted.id);
+    lastId = Math.min(lastId, ...ids) - 1;
+    const id = lastId;
+    changeMessages((messages) => [
+      ...messages,
+      { id, message, fileName: files[0]?.name, created: new Date(), status: 'Sent' },
+    ]);
+    pending.set(id, (taken) => settle(id, taken));
+  };
+  if (files.length > 0) void fileRead.then(show);
+  else show();
+  return Promise.resolve();
+}
+
+// As the SDK's retryMessage: it marks the message Sent again and resolves once the DFX API answered (it never rejects).
+function sdkRetry(id: number): Promise<void> {
+  changeMessages((messages) =>
+    messages.map((message) =>
+      message.id === id && message.status === 'Failed' ? { ...message, status: 'Sent' } : message,
+    ),
+  );
+  return new Promise((resolve) =>
+    pending.set(id, (taken) => {
+      settle(id, taken);
+      resolve();
+    }),
+  );
+}
+
+// The DFX API answers the request of the message `id`: taken, or refused.
+async function answer(id: number, taken: boolean): Promise<void> {
+  await act(async () => pending.get(id)?.(taken));
+}
+
 function actions(): WalletSupportActions & { open: jest.Mock; replace: jest.Mock; renewSignIn: jest.Mock } {
   return {
     account: 'account-1',
@@ -130,7 +214,7 @@ let current: { page: SupportPage; actions: WalletSupportActions };
 function tree(): JSX.Element {
   return (
     <PasskeyWalletPage title={`route:${current.page}`} onBack={onBack} fit>
-      <WalletSupportScreen page={current.page} actions={current.actions} />
+      <WalletSupport page={current.page} actions={current.actions} />
     </PasskeyWalletPage>
   );
 }
@@ -180,18 +264,27 @@ function ticket(fields: Record<string, unknown>): any {
   };
 }
 
+// The pages' code, loaded once before the tests: the slot then shows a page at once (its first load is tested below
+// and in wallet-support-reads.test.tsx).
+beforeAll(async () => {
+  await preloadWalletSupport();
+});
+
 beforeEach(() => {
   forgetChosenTicket();
   endMailCheck();
   onBack.mockReset();
   mockSupportChat.createIssue = jest.fn();
+  pending.clear();
+  lastId = 0;
+  fileRead = Promise.resolve();
   Object.assign(mockChat, {
     tickets: [],
     supportIssue: undefined,
     loadTickets: jest.fn().mockResolvedValue(undefined),
     loadSupportIssue: jest.fn().mockResolvedValue(undefined),
-    submitMessage: jest.fn().mockResolvedValue(undefined),
-    retryMessage: jest.fn().mockResolvedValue(undefined),
+    submitMessage: jest.fn(sdkSubmit),
+    retryMessage: jest.fn(sdkRetry),
     loadFileData: jest.fn().mockResolvedValue(undefined),
     setSync: jest.fn(),
   });
@@ -199,7 +292,8 @@ beforeEach(() => {
     user: { mail: 'name@example.com' },
     updateMail: jest.fn().mockResolvedValue(undefined),
     isUserUpdating: false,
-    reloadUser: jest.fn(),
+    // As the SDK's reloadUser: it starts the read and resolves at once, never rejecting (dist/contexts/user.context.js).
+    reloadUser: jest.fn().mockResolvedValue(undefined),
   });
   // The DFX API's account: the one the user context holds, read anew by the page of a new ticket.
   mockGetUser.mockReset().mockImplementation(() => Promise.resolve(mockUserContext.user));
@@ -1238,11 +1332,9 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument();
   });
 
-  it('sends text and a file once, keeps nothing in the input line, and refuses a wrong file', async () => {
+  it('sends text and a file, keeps nothing in the input line, and refuses a wrong file', async () => {
     chooseTicket('account-1', 'a');
     mockChat.supportIssue = ticket({ messages: [] });
-    const sent = deferred();
-    mockChat.submitMessage = jest.fn(() => sent.promise);
     await show('support-ticket');
     expect(send()).toBeDisabled();
     expect(composer()).toHaveAttribute('maxLength', '4000');
@@ -1250,11 +1342,14 @@ describe('the chat (/wallet/support/ticket)', () => {
     await click('Send');
     expect(mockChat.submitMessage).toHaveBeenCalledWith('Thanks', []);
     expect(composer()).toHaveValue('');
-    // While the SDK still takes the first message, a second send does nothing.
+    // The SDK shows the message at once; the next one, while the first is still on its way, is a message of its own.
+    expect(screen.getByText('Thanks')).toBeInTheDocument();
     fireEvent.change(composer(), { target: { value: 'Again' } });
     await click('Send');
-    expect(mockChat.submitMessage).toHaveBeenCalledTimes(1);
-    await act(async () => sent.resolve());
+    expect(mockChat.submitMessage).toHaveBeenCalledTimes(2);
+    expect(mockChat.submitMessage).toHaveBeenLastCalledWith('Again', []);
+    await answer(-1, true);
+    await answer(-2, true);
 
     const input = screen.getByTestId('wallet-support-chat-file');
     await choose(input, [html()]);
@@ -1270,50 +1365,117 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(mockChat.submitMessage).toHaveBeenLastCalledWith(undefined, [
       expect.objectContaining({ name: 'photo.png' }),
     ]);
-    expect(screen.queryByText('photo.png')).not.toBeInTheDocument();
+    // The input line keeps nothing; the file shows in the message the SDK shows.
+    expect(screen.queryByRole('button', { name: 'Remove attachment' })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('wallet-support-messages')).getByText('photo.png')).toBeInTheDocument();
     const opened = jest.spyOn(input as HTMLInputElement, 'click');
     await click('Attach file');
     expect(opened).toHaveBeenCalled();
   });
 
-  // A message of the customer holds the way back until the SDK answered it, so its mark Not sent (with Try again) is
-  // never left behind; Try again of such a message holds it the same way.
+  // A message of the customer holds the way back while the SDK shows it as Sent, until the DFX API answered (taken, or
+  // Not sent with Try again), so that mark is never left behind; Try again of such a message holds it the same way. The
+  // SDK's send resolves before that answer, so the hold cannot wait for that call.
   it('holds the way back while a message or its Try again is on its way', async () => {
     chooseTicket('account-1', 'a');
     const failed = { id: -1, message: 'Not through', status: 'Failed', created: new Date(2026, 11, 17, 9, 22) };
     mockChat.supportIssue = ticket({ messages: [failed] });
-    const sent = deferred();
-    mockChat.submitMessage = jest.fn(() => sent.promise);
-    const retried = deferred();
-    mockChat.retryMessage = jest.fn(() => retried.promise);
     await show('support-ticket');
     const back = () => screen.getByRole('button', { name: 'Back' });
     expect(back()).toBeEnabled();
     fireEvent.change(composer(), { target: { value: 'Hello' } });
     await click('Send');
+    await expect(mockChat.submitMessage.mock.results[0].value).resolves.toBeUndefined();
     expect(back()).toBeDisabled();
     // Refused: the SDK marks it Not sent; the way back is free again.
-    await act(async () => sent.reject(new Error('refused')));
+    await answer(-2, false);
     expect(back()).toBeEnabled();
-    await click('Try again', screen.getByRole('alert'));
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    await click('Try again', screen.getAllByRole('alert')[0]);
     expect(mockChat.retryMessage).toHaveBeenCalledWith(-1);
     expect(back()).toBeDisabled();
     // A second message while the first is still on its way keeps the hold until both answered.
-    const second = deferred();
-    mockChat.submitMessage = jest.fn(() => second.promise);
     fireEvent.change(composer(), { target: { value: 'Again' } });
     await click('Send');
-    await act(async () => retried.resolve());
+    await answer(-1, true);
     expect(back()).toBeDisabled();
-    await act(async () => second.resolve());
+    await answer(-3, true);
     expect(back()).toBeEnabled();
+  });
+
+  // With a file, the SDK shows the message only once it has read the file; the page holds from Send already.
+  it('holds the way back from the send of a file until the SDK shows and settles its message', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    const read = deferred();
+    fileRead = read.promise;
+    await show('support-ticket');
+    const back = () => screen.getByRole('button', { name: 'Back' });
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('photo.png')]);
+    await click('Send');
+    expect(screen.queryByText('photo.png')).not.toBeInTheDocument();
+    expect(back()).toBeDisabled();
+    await act(async () => read.resolve());
+    expect(screen.getByText('photo.png')).toBeInTheDocument();
+    expect(back()).toBeDisabled();
+    await answer(-1, true);
+    expect(back()).toBeEnabled();
+
+    // A message the DFX API took before the page saw it on its way (shown and settled at once, with the API's id).
+    const quick = deferred();
+    fileRead = quick.promise;
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('quick.png')]);
+    await click('Send');
+    expect(back()).toBeDisabled();
+    await act(async () => {
+      quick.resolve();
+      await quick.promise;
+      pending.get(-2)?.(true);
+    });
+    expect(screen.getByText('quick.png')).toBeInTheDocument();
+    expect(back()).toBeEnabled();
+  });
+
+  // A file that can no longer be read gives no message from the SDK: the hold of its send ends then.
+  it('frees the way back when the file of a send cannot be read', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    fileRead = new Promise<void>(() => undefined);
+    await show('support-ticket');
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('moved.png')]);
+    const unreadable = jest.spyOn(utils, 'toBase64').mockRejectedValueOnce(new Error('NotFoundError'));
+    await click('Send');
+    expect(unreadable).toHaveBeenCalledWith(expect.objectContaining({ name: 'moved.png' }));
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+    unreadable.mockRestore();
+  });
+
+  // The failed read of an earlier file ends only its own send's hold: a later send with a file still holds the page.
+  it('keeps the hold of a later send when the file of an earlier one cannot be read', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    fileRead = new Promise<void>(() => undefined);
+    const earlier = deferred<string | undefined>();
+    const read = jest
+      .spyOn(utils, 'toBase64')
+      .mockImplementationOnce(() => earlier.promise)
+      .mockImplementationOnce(() => new Promise(() => undefined));
+    await show('support-ticket');
+    const input = screen.getByTestId('wallet-support-chat-file');
+    await choose(input, [png('moved.png')]);
+    await click('Send');
+    await choose(input, [png('later.png')]);
+    await click('Send');
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => earlier.reject(new Error('NotFoundError')));
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    read.mockRestore();
   });
 
   // The chat gives the hold back when it goes while a message is on its way, so the page frame never stays held.
   it('frees the way back of the page frame when the chat goes while a message is on its way', async () => {
     chooseTicket('account-1', 'a');
     mockChat.supportIssue = ticket({ messages: [] });
-    mockChat.submitMessage = jest.fn(() => new Promise<void>(() => undefined));
     await show('support-ticket');
     expect(heading()).toHaveTextContent('Generic issue');
     fireEvent.change(composer(), { target: { value: 'Hello' } });
@@ -1450,11 +1612,7 @@ describe('the chat (/wallet/support/ticket)', () => {
     fireEvent.change(composer(), { target: { value: 'My answer' } });
     await act(async () => fireEvent.click(send()));
     // The SDK shows the sent message at once: the chat follows it to the end.
-    await update({
-      supportIssue: ticket({
-        messages: [...messages, { id: 2, message: 'My answer', created: new Date(2026, 11, 17, 9, 1) }],
-      }),
-    });
+    expect(screen.getByText('My answer')).toBeInTheDocument();
     expect(box.scrollTop).toBe(1000);
   });
 });

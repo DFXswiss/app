@@ -6,9 +6,14 @@
  * Postgres, network time zero), on the desktop profile of the `chromium` project, a visitor opens each page by an
  * in-app navigation, and a visit lasts from the navigation to the animation frame in which a CSS selector of the page's
  * content is visible: the list's tickets, the form with the note that the message joins a ticket (it needs both the
- * account and the tickets), the messages of the chat. Two kinds of visit, five of each per page after one warm-up visit
- * each, as docs/100-ms-inventory.md measured the other pages:
+ * account and the tickets), the messages of the chat. Three kinds of visit, five of each per page, the first two after
+ * one warm-up visit each, as docs/100-ms-inventory.md measured the other pages:
  * - over the wallet's own DFX session (signed in by an earlier support page): the page reads its data only;
+ * - the first support page of a fresh page load over the wallet's own DFX session (a reload of the wallet home, then
+ *   /wallet/referral, then the list or the form): the code of the support pages is not loaded yet and is requested
+ *   within the visit, so these visits show that the page's data does not wait for its code (the slot of the pages
+ *   starts their reads beside that code, src/components/home/wallet-support.tsx); none of them is a warm-up, and none
+ *   signs in. Not the chat: its chosen ticket lives in the memory of the page, which a reload empties;
  * - arriving with the wallet's sign-in: the wallet was just opened with its passkey (Use another passkey ends the
  *   wallet and its DFX session, Log in opens it again, both in the same tab), so the support page first signs in to the
  *   DFX API with the wallet's login address (GET /v1/auth/signMessage, POST /v1/auth) and then reads its data. The rule
@@ -66,7 +71,9 @@ import { writeFileSync } from 'fs';
 import { expect, queryOne, test, testEmail, trackRow, waitForRow, withDb } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import {
+  expectDesk,
   installPrfAuthenticator,
   loginWallet,
   openWallet,
@@ -129,6 +136,8 @@ interface Call {
 interface Visit {
   page: string;
   signIn: boolean;
+  // The first support page of a fresh page load: the code of the support pages was not loaded before the visit.
+  fresh: boolean;
   ms: number;
   waited: string[];
   calls: Call[];
@@ -445,14 +454,28 @@ test.describe('Passkey wallet support within 100 ms', () => {
     await plant(volumeGiven, user);
 
     const visits: Visit[] = [];
-    // One measured visit: the answers of the calls it waits for, then every call it sent.
-    async function visit(name: SupportPageName, trigger: Trigger, signIn: boolean, round: number): Promise<void> {
+    // The scripts the page requested so far: a visit on a fresh page load requests the code of the support pages.
+    let scripts = 0;
+    page.on('request', (request) => {
+      if (request.resourceType() === 'script') scripts += 1;
+    });
+    // One measured visit: the answers of the calls it waits for, then every call it sent. A visit on a fresh page load
+    // (`fresh`) is never a warm-up: the code of the support pages is requested within it, and over the wallet's own DFX
+    // session it signs in nowhere.
+    async function visit(
+      name: SupportPageName,
+      trigger: Trigger,
+      signIn: boolean,
+      round: number,
+      fresh = false,
+    ): Promise<void> {
       const waited = [...(signIn ? SIGN_IN : []), ...WAITED[name]];
       const answered = answers(page, waited);
+      const scriptsBefore = scripts;
       const ms = await measure(page, trigger, CONTENT[name]);
       await answered();
-      const label = `${PATHS[name]}${signIn ? ' with the sign-in' : ''}`;
-      if (round === 0) {
+      const label = `${PATHS[name]}${signIn ? ' with the sign-in' : ''}${fresh ? ' on a fresh page load' : ''}`;
+      if (round === 0 && !fresh) {
         // The warm-up visit: its page time is not measured, its calls are held to the bound of a call.
         await took(`warm-up ${label}`, waited);
         return;
@@ -461,7 +484,12 @@ test.describe('Passkey wallet support within 100 ms', () => {
       syncs.push(...all.filter((call) => call.call === SYNC));
       const list = all.filter((call) => call.call !== SYNC);
       expectCalls(label, list, waited);
-      visits.push({ page: PATHS[name], signIn, ms, waited, calls: list });
+      if (fresh) {
+        expect(scripts - scriptsBefore, `${label} requested the code of the support pages`).toBeGreaterThan(0);
+        const sent = list.map((call) => call.call);
+        for (const call of SIGN_IN) expect(sent, `${label} signed in`).not.toContain(call);
+      }
+      visits.push({ page: PATHS[name], signIn, fresh, ms, waited, calls: list });
     }
     async function toList(step: string): Promise<void> {
       const listed = answers(page, [LIST]);
@@ -513,6 +541,38 @@ test.describe('Passkey wallet support within 100 ms', () => {
     await ticketSent();
     await took('the send of a ticket', ['POST /v1/support/issue', TICKET]);
 
+    // The first support page of a fresh page load over the wallet's own DFX session: the wallet home is loaded anew (a
+    // reload; the wallet opens again by itself where walletReload and wallet-api's sessionReloadSecret allow it,
+    // otherwise with the passkey, and the DFX session stays stored), /wallet/referral then uses that DFX session (where
+    // the test switch set has walletReferral on), and the support page opens in-app while the code of the support pages
+    // is not loaded in this page load. Its data must not wait for that code: every one of these visits is measured, none
+    // is a warm-up. The list and the form only: the chat's chosen ticket lives in the memory of the page, which the
+    // reload empties (the chat then gives way to the list).
+    const kept = switchOn('walletReload') && (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL));
+    for (let round = 1; round <= VISITS; round++) {
+      for (const name of ['list', 'form'] as const) {
+        // From the wallet home, so the reload itself shows no support page.
+        await go(page, '/wallet');
+        await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+        await page.reload();
+        if (!kept) {
+          const login = page.getByRole('button', { name: 'Log in' });
+          await expect(login).toBeVisible({ timeout: 60_000 });
+          await login.click();
+        }
+        await expectDesk(page);
+        await took('the wallet opens again after a reload');
+        if (testSwitch('walletReferral')) {
+          await go(page, '/wallet/referral');
+          await expect(walletPage(page, 'Recommendations').getByRole('status', { name: 'Loading…' })).toHaveCount(0, {
+            timeout: 60_000,
+          });
+          await took('/wallet/referral after a reload');
+        }
+        await visit(name, { kind: 'history', path: PATHS[name] }, false, round, true);
+      }
+    }
+
     // Arriving with the wallet's sign-in: Use another passkey ends the wallet and its DFX session, Log in opens it again
     // in the same tab, and the support page then signs in before it reads its data. The chat opens the ticket chosen
     // last (the page memory keeps it for the same wallet account): the newest Generic issue, which the ticket above
@@ -543,9 +603,11 @@ test.describe('Passkey wallet support within 100 ms', () => {
     };
     report(testInfo, result);
 
-    expect(visits).toHaveLength(VISITS * 6);
+    expect(visits).toHaveLength(VISITS * 8);
     for (const measured of visits) {
-      const label = `${measured.page}${measured.signIn ? ' with the sign-in' : ''}`;
+      const label = `${measured.page}${measured.signIn ? ' with the sign-in' : ''}${
+        measured.fresh ? ' on a fresh page load' : ''
+      }`;
       expect(measured.ms, `${label} visible within ${PAGE_BOUND_MS} ms`).toBeLessThanOrEqual(PAGE_BOUND_MS);
       for (const call of measured.calls) {
         const bound = measured.waited.includes(call.call) ? WAITED_BOUND_MS : CALL_BOUND_MS;
