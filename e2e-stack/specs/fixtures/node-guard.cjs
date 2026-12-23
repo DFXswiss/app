@@ -15,7 +15,9 @@
  * - process.binding, process._linkedBinding and process.dlopen (native handles below net).
  * Two callers pass: the guard's own client (fixtures/environment.ts, through the one `allow` it claims), and
  * Playwright itself, when the code that opens the connection or starts the process is Playwright's (it starts the
- * browser and sends the request fixture's requests, which fixtures/environment.ts has checked before).
+ * browser and sends the request fixture's requests, which fixtures/environment.ts has checked before). Playwright's
+ * code is the files below its lib directories as they were when the guard was installed (a snapshot by real path,
+ * inode, size and modification time); a file added or changed there later is neither trusted nor loaded.
  *
  * Every refused attempt throws where it was made and is recorded; fixtures/environment.ts takes the records into the
  * log of the test and fails it, also when the attempt was made at module level, before any test.
@@ -71,10 +73,77 @@ function install() {
     return '';
   }
 
-  function fromPlaywright() {
-    // playwright-core: the browser and the request fixture; playwright: the runner, which starts the workers.
-    return /[\\/]node_modules[\\/]playwright(-core)?[\\/]lib[\\/]/.test(callerFile());
+  /**
+   * Playwright's own files, as they were when the guard was installed: every regular file below the lib directories
+   * of playwright-core (the browser and the request fixture) and playwright (the runner, which starts the workers),
+   * by its real path, with inode, size and modification time. Only a caller whose file is in this snapshot and still
+   * unchanged counts as Playwright; a file added or changed there later does not, wherever its path points.
+   */
+  const fs = require('fs');
+  const path = require('path');
+  const libRoots = [];
+  const snapshot = new Map();
+  const stamp = (stat) => `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+  for (const name of ['playwright-core', 'playwright']) {
+    let root;
+    try {
+      root = fs.realpathSync(
+        path.join(path.dirname(require.resolve(`${name}/package.json`, { paths: [__dirname] })), 'lib'),
+      );
+    } catch {
+      continue;
+    }
+    libRoots.push(root + path.sep);
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const file = path.join(dir, entry.name);
+        // A link is no file of Playwright's own: it stays out of the snapshot.
+        if (entry.isDirectory()) walk(file);
+        else if (entry.isFile()) snapshot.set(file, stamp(fs.lstatSync(file)));
+      }
+    };
+    walk(root);
   }
+
+  /** The real path of a file below Playwright's lib directories, or undefined. */
+  function playwrightPath(file) {
+    try {
+      const real = fs.realpathSync(file);
+      return libRoots.some((root) => real.startsWith(root)) ? real : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function trusted(real) {
+    const known = snapshot.get(real);
+    if (known === undefined) return false;
+    try {
+      return stamp(fs.lstatSync(real)) === known;
+    } catch {
+      return false;
+    }
+  }
+
+  function fromPlaywright() {
+    const file = callerFile();
+    if (!file) return false;
+    const real = playwrightPath(file);
+    return real !== undefined && trusted(real);
+  }
+
+  // A file below Playwright's lib directories that is not in the snapshot, or changed since, is not loaded at all.
+  const Module = require('module');
+  const compile = Module.prototype._compile;
+  Module.prototype._compile = function guardedCompile(content, filename) {
+    const real = playwrightPath(filename);
+    if (real !== undefined && !trusted(real)) {
+      const text = `loading ${real}: a file below Playwright's lib that was added or changed after the guard started`;
+      refused.push({ what: text, target: real, time: new Date().toISOString() });
+      throw new Error(`Blocked ${text}.`);
+    }
+    return compile.apply(this, arguments);
+  };
 
   function check(what, target, joiner = ' to ') {
     if (allowed > 0 || fromPlaywright()) return;

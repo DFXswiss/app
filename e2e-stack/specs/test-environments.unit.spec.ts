@@ -8,7 +8,9 @@
  * Runs in the coverage-gate project, so the light checks run it on every pull request (step `Check route ownership`).
  */
 
+import { execFile } from 'child_process';
 import * as fs from 'fs';
+import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { expect, test } from '@playwright/test';
@@ -180,6 +182,22 @@ test.describe('spec files of a real environment', () => {
         "import { chromium } from 'playwright-core';\nimport WebSocket from 'ws';\nexport { chromium, WebSocket };",
       ),
     );
+    // A function's constructor (Function) without the names: a computed key, used or taken out, called or not.
+    write('specs/constructor-key.spec.ts', guarded("const F = (() => 1)['constr' + 'uctor'];"));
+    write('specs/constructor-take.spec.ts', guarded("const { ['constr' + 'uctor']: F } = () => 1;"));
+    write('specs/constructor-name.spec.ts', guarded('const F = (() => 1).constructor;\nconst P = Object.prototype;'));
+    write('specs/constructor-literal.spec.ts', guarded("const { 'constructor': F } = () => 1;"));
+    // Packages that write files or load code.
+    write(
+      'specs/writes.spec.ts',
+      guarded(
+        "import * as fs from 'fs';\nimport * as vm from 'node:vm';\nimport { createRequire } from 'module';\nimport * as ts from 'typescript';\nexport { fs, vm, createRequire, ts };",
+      ),
+    );
+    write(
+      'specs/route-log.spec.ts',
+      "import { test } from './fixtures/environment';\nimport { recordVisitedRoute } from './fixtures/routes';\ntest('x', async () => recordVisitedRoute('/x', 'y'));\n",
+    );
     write('specs/clean-early.ts', 'export const early = 1;\n');
     write(
       'specs/order.spec.ts',
@@ -243,7 +261,7 @@ test.describe('spec files of a real environment', () => {
     expect(found('builtin.spec.ts')).toContain('uses getBuiltinModule');
     expect(found('binding.spec.ts')).toContain('uses binding');
     expect(found('bracket.spec.ts')).toContain("uses ['newContext']");
-    expect(found('computed.spec.ts')).toContain('calls a computed member');
+    expect(found('computed.spec.ts')).toContain('uses a computed member');
     expect(found('destructure.spec.ts')).toContain('takes route out of an object');
     const evaluate = found('evaluate.spec.ts');
     expect(evaluate).toContain('uses eval');
@@ -260,6 +278,89 @@ test.describe('spec files of a real environment', () => {
     );
   });
 
+  test("a function's constructor, a package that writes or loads code, and a listed module's writing export fail", () => {
+    const found = (spec: string): string => check(spec).join('\n');
+    // (() => 1)['constr' + 'uctor'] yields Function: refused although it is not called.
+    expect(found('constructor-key.spec.ts')).toContain(
+      'uses a computed member, which this check cannot follow (line 2)',
+    );
+    expect(found('constructor-take.spec.ts')).toContain('takes a computed member out of an object (line 2)');
+    const named = found('constructor-name.spec.ts');
+    expect(named).toContain('uses constructor (line 2)');
+    expect(named).toContain('uses prototype (line 3)');
+    expect(found('constructor-literal.spec.ts')).toContain("takes 'constructor' out of an object (line 2)");
+    const writes = found('writes.spec.ts');
+    for (const name of ['fs', 'node:vm', 'module', 'typescript']) {
+      expect(writes).toContain(`imports ${name}, a package outside the list a spec of dev, stg or prd may use`);
+    }
+    expect(found('route-log.spec.ts')).toContain(
+      'imports recordVisitedRoute from specs/fixtures/routes.ts, which may write; a spec of dev, stg or prd may take only normPath',
+    );
+  });
+
+  test('the Node guard trusts only the Playwright files it found at its start, by real path and stamp', async () => {
+    // A copy of node-guard.cjs next to a stand-in of Playwright's lib directories, in a Node process of its own.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'node-guard-'));
+    let hits = 0;
+    const server = net.createServer((socket) => {
+      hits += 1;
+      socket.destroy();
+    });
+    try {
+      const put = (file: string, text: string): void => {
+        fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+        fs.writeFileSync(path.join(dir, file), text);
+      };
+      fs.mkdirSync(path.join(dir, 'guard'));
+      fs.copyFileSync(path.join(SPECS_DIR, 'fixtures', 'node-guard.cjs'), path.join(dir, 'guard', 'node-guard.cjs'));
+      const opener =
+        "module.exports = (port) => new Promise((resolve) => { try { const s = require('net').connect(port, '127.0.0.1', () => { s.destroy(); resolve('sent'); }); s.on('error', () => resolve('error')); } catch (error) { resolve(String(error.message).startsWith('Blocked') ? 'refused' : 'error'); } });\n";
+      put('node_modules/playwright-core/package.json', '{"name":"playwright-core"}');
+      put('node_modules/playwright-core/lib/known.js', opener);
+      put('node_modules/playwright/package.json', '{"name":"playwright"}');
+      put('node_modules/playwright/lib/runner.js', opener);
+      put(
+        'probe.js',
+        [
+          "require('./guard/node-guard.cjs');",
+          "const fs = require('fs');",
+          "const path = require('path');",
+          "const lib = path.join(__dirname, 'node_modules', 'playwright-core', 'lib');",
+          'const port = Number(process.argv[2]);',
+          '(async () => {',
+          '  const result = {};',
+          "  result.known = await require(path.join(lib, 'known.js'))(port);",
+          // A file written into playwright-core/lib after the guard started: not loaded.
+          "  fs.writeFileSync(path.join(lib, 'added.js'), fs.readFileSync(path.join(lib, 'known.js')));",
+          "  try { await require(path.join(lib, 'added.js'))(port); result.added = 'loaded'; } catch (error) { result.added = String(error.message).startsWith('Blocked loading') ? 'not loaded' : String(error.message); }",
+          // A file of the snapshot changed after the start: its code, loaded before, no longer counts as Playwright's.
+          "  fs.appendFileSync(path.join(lib, 'known.js'), '// changed\\n');",
+          "  result.changed = await require(path.join(lib, 'known.js'))(port);",
+          // A link below lib to a file outside is no file of Playwright's own.
+          "  fs.writeFileSync(path.join(__dirname, 'outside.js'), fs.readFileSync(path.join(__dirname, 'node_modules', 'playwright', 'lib', 'runner.js')));",
+          "  fs.symlinkSync(path.join(__dirname, 'outside.js'), path.join(lib, 'linked.js'));",
+          "  try { result.linked = await require(path.join(lib, 'linked.js'))(port); } catch (error) { result.linked = 'error ' + error.message; }",
+          '  process.stdout.write(JSON.stringify(result));',
+          '})();',
+        ].join('\n'),
+      );
+      const port = await new Promise<number>((resolve) =>
+        server.listen(0, '127.0.0.1', () => resolve((server.address() as net.AddressInfo).port)),
+      );
+      const output = await new Promise<string>((resolve, reject) =>
+        execFile(process.execPath, [path.join(dir, 'probe.js'), String(port)], { env: {} }, (error, stdout, stderr) =>
+          error ? reject(new Error(`${error.message}\n${stderr}`)) : resolve(stdout),
+        ),
+      );
+      expect(JSON.parse(output)).toEqual({ known: 'sent', added: 'not loaded', changed: 'refused', linked: 'refused' });
+      // Only the connection of the unchanged file of the snapshot reached the server.
+      expect(hits).toBe(1);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('the real modules on the list pass, and the real regtest.ts and api-client.ts are refused', () => {
     // A copy of the harness's own files at their paths, so the check reads exactly what a spec would import.
     const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-modules-'));
@@ -271,9 +372,11 @@ test.describe('spec files of a real environment', () => {
         fs.mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
         fs.copyFileSync(path.join(real, file), path.join(copy, file));
       }
-      const listed = ALLOWED_LOCAL_MODULES.map(
-        (file, index) => `import * as m${index} from './${path.posix.relative('specs', file).replace(/\.ts$/, '')}';`,
-      );
+      // Every module of the list; from routes.ts, which also writes, only a read-only export.
+      const listed = ALLOWED_LOCAL_MODULES.map((file, index) => {
+        const what = file.endsWith('/routes.ts') ? '{ normPath }' : `* as m${index}`;
+        return `import ${what} from './${path.posix.relative('specs', file).replace(/\.ts$/, '')}';`;
+      });
       fs.writeFileSync(
         path.join(copy, 'specs/listed.spec.ts'),
         `import { test } from './fixtures/environment';\n${listed.join('\n')}\ntest('x', async () => undefined);\n`,

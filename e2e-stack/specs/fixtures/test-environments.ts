@@ -239,11 +239,25 @@ const SEEDING_FILES = [
 ];
 
 /**
- * The only packages a spec of dev, stg or prd, and every file it imports, may use: none of them reaches the network,
- * the database or another process. Everything else (pg, http, net, child_process, undici, ws, playwright-core, ...) is
- * refused, also a package this list does not know yet.
+ * The only packages a spec of dev, stg or prd may use: none of them reaches the network, the database or another
+ * process, writes a file or loads code. Everything else (fs, module, vm, child_process, worker_threads, inspector,
+ * typescript, pg, http, net, undici, ws, playwright-core, ...) is refused, also a package this list does not know yet.
  */
-const ALLOWED_PACKAGES = ['@playwright/test', 'assert', 'crypto', 'fs', 'os', 'path', 'typescript', 'url', 'util'];
+const ALLOWED_PACKAGES = ['@playwright/test', 'assert', 'crypto', 'os', 'path', 'url', 'util'];
+
+/**
+ * The read-only modules of ALLOWED_LOCAL_MODULES that are no guard file read files with these as well. They are
+ * reviewed code: the code check below is for the spec files, the import check follows them.
+ */
+const LISTED_MODULE_PACKAGES = [...ALLOWED_PACKAGES, 'fs', 'typescript'];
+
+/**
+ * What a spec may import as a value from a listed module, where the module also exports something that writes:
+ * routes.ts appends to the run's navigation log (recordVisitedRoute), which only the guard calls.
+ */
+const LISTED_MODULE_VALUES: Record<string, string[]> = {
+  'specs/fixtures/routes.ts': ['normPath', 'routeMatches', 'specClaimName', 'extractAppRoutes', 'resolveAppSourcePath'],
+};
 
 /** Calls that would add, remove or go around the request guard, or open a browser or context it does not watch. */
 const FORBIDDEN_CALLS = [
@@ -288,6 +302,7 @@ const FORBIDDEN_NAMES = [
   'captureStackTrace',
   'constructor',
   '__proto__',
+  'prototype',
   'getPrototypeOf',
   'setPrototypeOf',
 ];
@@ -390,13 +405,12 @@ function forbiddenCode(source: ts.SourceFile): string[] {
       const name = node.expression.name.text;
       if (FORBIDDEN_CALLS.includes(name)) found.push(`calls .${name}() (${where(node)})`);
     }
-    // obj['route'], obj[`newContext`]: the same names through a computed member.
+    // obj['route'], obj[`newContext`]: the same names through a member named in brackets; a key that is no literal
+    // (obj[name], obj['constr' + 'uctor']) could be any name, so it is refused, called or not.
     if (ts.isElementAccessExpression(node)) {
       const key = literalKey(node.argumentExpression);
       if (key === undefined) {
-        if (ts.isCallExpression(node.parent) && node.parent.expression === node) {
-          found.push(`calls a computed member, which this check cannot follow (${where(node)})`);
-        }
+        found.push(`uses a computed member, which this check cannot follow (${where(node)})`);
       } else if ([...FORBIDDEN_CALLS, ...FORBIDDEN_OPTIONS, ...FORBIDDEN_NAMES].includes(key)) {
         found.push(`uses ['${key}'] (${where(node)})`);
       }
@@ -406,6 +420,16 @@ function forbiddenCode(source: ts.SourceFile): string[] {
       const name = node.propertyName ?? node.name;
       if (ts.isIdentifier(name) && FORBIDDEN_CALLS.includes(name.text)) {
         found.push(`takes ${name.text} out of an object (${where(node)})`);
+      }
+      // const { ['constr' + 'uctor']: F } = fn, const { 'constructor': F } = fn: the same through a named key.
+      if (name && ts.isComputedPropertyName(name)) {
+        const key = literalKey(name.expression);
+        if (key === undefined) found.push(`takes a computed member out of an object (${where(node)})`);
+        else if ([...FORBIDDEN_CALLS, ...FORBIDDEN_OPTIONS, ...FORBIDDEN_NAMES].includes(key)) {
+          found.push(`takes ['${key}'] out of an object (${where(node)})`);
+        }
+      } else if (name && ts.isStringLiteral(name) && [...FORBIDDEN_CALLS, ...FORBIDDEN_NAMES].includes(name.text)) {
+        found.push(`takes '${name.text}' out of an object (${where(node)})`);
       }
     }
     if (ts.isIdentifier(node) && FORBIDDEN_OPTIONS.includes(node.text)) {
@@ -431,16 +455,19 @@ function forbiddenCode(source: ts.SourceFile): string[] {
 /**
  * Checks every spec file that a real environment runs, and everything it imports, directly or transitively:
  * - no local module outside ALLOWED_LOCAL_MODULES (so no database helper, test-data factory, seeding, chain funding or
- *   writing API client, and no module the list does not know yet), and no package outside ALLOWED_PACKAGES (so no
- *   database driver, network module, process or other Playwright of its own);
+ *   writing API client, and no module the list does not know yet), only the read-only exports of a listed module that
+ *   also writes (LISTED_MODULE_VALUES), and no package outside ALLOWED_PACKAGES in the spec (so no file writing, code
+ *   loading, database driver, network module, process or other Playwright of its own); the listed modules that are no
+ *   guard file may also read files (LISTED_MODULE_PACKAGES);
  * - the spec takes `test` from ./fixtures/environment, the request guard, as its first import, and nothing imports a
  *   value other than `expect` from @playwright/test (its `test`, `request` and browsers have no guard);
- * - no call that adds, removes or goes around the guard (FORBIDDEN_CALLS, also as `x['name']` or taken out of its
- *   object), no call of a computed member, no option that brings back service workers or a stored session
- *   (FORBIDDEN_OPTIONS), no name that runs text as code, loads a module without an import or reaches native handles
- *   or the call stack (FORBIDDEN_NAMES), and no `require` kept as a value, outside the guard's own files.
- * This static check is the first line; the guard in the worker (fixtures/environment.ts, node-guard.cjs) stops at
- * run time what it cannot see. Each error names the spec file, the import chain and what was found.
+ * - in the spec file: no call that adds, removes or goes around the guard (FORBIDDEN_CALLS, also as `x['name']` or
+ *   taken out of its object), no member whose key is no literal, no option that brings back service workers or a
+ *   stored session (FORBIDDEN_OPTIONS), no name that runs text as code, loads a module without an import, reaches
+ *   native handles, the call stack or a constructor or prototype (FORBIDDEN_NAMES), and no `require` kept as a value.
+ * This static check is the first line and does not prove a spec harmless; the guard in the worker
+ * (fixtures/environment.ts, node-guard.cjs) stops at run time what it cannot see, and switching a spec on is a
+ * reviewed change. Each error names the spec file, the import chain and what was found.
  */
 export function checkEnvironmentSpecs(
   specs: readonly string[],
@@ -472,9 +499,12 @@ export function checkEnvironmentSpecs(
         return;
       }
       const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-      if (!GUARD_FILES.includes(name)) {
+      const guard = GUARD_FILES.includes(name);
+      // The code check is for the spec file; the listed modules are reviewed code, their imports are still followed.
+      if (file === specPath) {
         for (const finding of forbiddenCode(source)) problems.push(`${trail}: ${finding}`);
       }
+      const packages = file === specPath ? ALLOWED_PACKAGES : LISTED_MODULE_PACKAGES;
       for (const use of moduleUses(source)) {
         if (use.specifier === '<computed>') {
           problems.push(`${trail}: imports a computed module name, which this check cannot follow`);
@@ -483,16 +513,25 @@ export function checkEnvironmentSpecs(
         if (use.specifier.startsWith('.')) {
           const target = resolveRelative(file, use.specifier);
           if (!target) problems.push(`${trail}: cannot resolve ${use.specifier}`);
-          else if (!use.typeOnly) visit(target, here);
+          else if (!use.typeOnly) {
+            const allowedValues = guard ? undefined : LISTED_MODULE_VALUES[relative(target)];
+            const refusedValues = allowedValues ? use.values.filter((value) => !allowedValues.includes(value)) : [];
+            if (refusedValues.length > 0) {
+              problems.push(
+                `${trail}: imports ${refusedValues.join(', ')} from ${relative(target)}, which may write; a spec of dev, stg or prd may take only ${allowedValues?.join(', ')} from it`,
+              );
+            }
+            visit(target, here);
+          }
           continue;
         }
         const pkg = packageName(use.specifier);
         // The guard sends the browser's allowed requests itself (fixtures/environment.ts, passOn).
-        if (!ALLOWED_PACKAGES.includes(pkg) && !GUARD_FILES.includes(name)) {
+        if (!packages.includes(pkg) && !guard) {
           problems.push(
-            `${trail}: imports ${use.specifier}, a package outside the list a spec of dev, stg or prd may use (${ALLOWED_PACKAGES.join(', ')})`,
+            `${trail}: imports ${use.specifier}, a package outside the list a spec of dev, stg or prd may use (${packages.join(', ')})`,
           );
-        } else if (pkg === '@playwright/test' && !GUARD_FILES.includes(name)) {
+        } else if (pkg === '@playwright/test' && !guard) {
           const values = use.values.filter((value) => !PLAYWRIGHT_VALUES.includes(value));
           if (values.length > 0) {
             problems.push(

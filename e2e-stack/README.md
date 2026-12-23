@@ -667,16 +667,27 @@ with four places, each `true` or `false`:
 
 A new spec file needs its line, else loading the config fails and names the line to add (`"ci": true`, the others
 `false`). Switching a file on for an environment is one reviewed line. Loading the config also refuses a file that is
-`true` for dev, stg or prd when it, or anything it imports, imports a local module outside a fixed list of modules
-that only read (`ALLOWED_LOCAL_MODULES` in `specs/fixtures/test-environments.ts`: `fixtures/environment.ts` and the
-files it is built from, `feature-switches.ts`, `routes.ts`, `url-path.ts`; so no database helpers, test-data factories,
-seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know yet), a package outside a short list (`@playwright/test`, `assert`, `crypto`, `fs`, `os`, `path`,
-`typescript`, `url`, `util`), `route`/`unroute`, a new context or page, or the options `serviceWorkers` and
-`storageState`; when it uses code the check cannot follow (`eval`, `Function`, `globalThis`/`global`, `Reflect`,
-`process.getBuiltinModule` or `process.binding`, a member named in brackets or computed, a name taken out of an
-object, `require` as a value, `Error.prepareStackTrace` and the other stack hooks); and when its first import is not
-`./fixtures/environment`. Its unit tests are `specs/test-environments.unit.spec.ts` (light checks) and
-`specs/environment-run.spec.ts` (browser).
+`true` for dev, stg or prd (`checkEnvironmentSpecs` in `specs/fixtures/test-environments.ts`) when:
+
+- it, or anything it imports, imports a local module outside a fixed list of modules that only read
+  (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
+  `routes.ts`, `url-path.ts`; so no database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`,
+  and no module the list does not know yet), or takes from `routes.ts` anything but its read-only helpers
+  (`recordVisitedRoute` writes);
+- the spec imports a package outside `@playwright/test` (`expect` and types only), `assert`, `crypto`, `os`, `path`,
+  `url` and `util`, so no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector`, `typescript` or network
+  module (the listed modules may also use `fs` and `typescript` to read files);
+- the spec calls `route`/`unroute`, opens a new context, page or browser, or sets `serviceWorkers` or `storageState`;
+- the spec uses code the check cannot follow: `eval`, `Function`, `globalThis`/`global`, `Reflect`,
+  `process.getBuiltinModule` or `process.binding`, a member whose key is not a fixed name (`x[name]`,
+  `x['constr' + 'uctor']`, also taken out of an object), `constructor`, `prototype` or `__proto__`, `require` as a
+  value, `Error.prepareStackTrace` and the other stack hooks;
+- its first import is not `./fixtures/environment`.
+
+The check reads the code; it does not prove a spec harmless. The guard below stops at run time what the check misses,
+and the rest is the review: switching a spec on is one reviewed line, and the spec, its line and the lists go through
+a pull request with the owners `.github/CODEOWNERS` names. Its unit tests are `specs/test-environments.unit.spec.ts`
+(light checks) and `specs/environment-run.spec.ts` (browser).
 
 To add a test to an environment:
 
@@ -699,8 +710,8 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - No setup project, so no seeding and no database. Each test starts in a new browser context: no cookies, cache or
   storage, service workers blocked.
 - Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
-  before it leaves, and the run fails naming it. Every WebSocket is blocked. A spec cannot switch the guard off, also
-  not through another context, browser or CDP session (`specs/fixtures/environment.ts`).
+  before it leaves, and the run fails naming it. Every WebSocket is blocked. The routing calls, a CDP session,
+  another browser and a context without the guard are locked or guarded (`specs/fixtures/environment.ts`).
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
@@ -709,9 +720,12 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - The Node side is closed below that (`specs/fixtures/node-guard.cjs`): the config installs it in the runner before
   any spec file is loaded, and `NODE_OPTIONS=--require` loads it first in every worker. It refuses a TCP or TLS
   connection, a UDP socket, a child process, a worker thread and `process.binding`/`_linkedBinding`/`dlopen` unless
-  the guard's own client or Playwright's code opens it. So a `fetch` or `WebSocket` a spec saved before the guard
-  loaded, `http` reached through `process.getBuiltinModule`, and a request at module level fail where they are made,
-  and the next test's log names each one (`source: "node"`) and fails.
+  the guard's own client or Playwright's code opens it. Playwright's code is the files below the `lib` directories of
+  `playwright-core` and `playwright` as they were when the guard was installed, by real path with inode, size and
+  modification time: a caller in a file added or changed there later is refused, and such a file is not loaded. So a
+  `fetch` or `WebSocket` a spec saved before the guard loaded, `http` reached through `process.getBuiltinModule`, and a
+  request at module level fail where they are made; in a worker, the test's log names each one (`source: "node"`)
+  and the run fails.
 - The log is JSON lines on stdout, also for a passed run: one line for the run (id, environment, start, end,
   duration, result, app and API version), one per test, per test step, per request (method, address, status, size,
   start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`

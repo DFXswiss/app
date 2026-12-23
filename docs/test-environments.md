@@ -60,15 +60,21 @@ One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack.
   checks every hop against the list before it sends it, and stops the whole request at the first hop that is not on
   the list, which is never sent. The browser gets only the final answer, never an intermediate one (so no cookie of an
   intermediate hop either). Every hop is logged with its own times. At most 10 redirects are followed.
-- **Nothing else leaves the test process.** The run holds the Node side as well, in the runner and in every test
-  process, before any spec file is loaded: a network connection, a UDP socket, a child process, a worker thread or a
-  native binding that does not come from the guard or from Playwright itself is refused where it is opened, and the
-  run fails naming it. This also stops a `fetch` or `WebSocket` a spec saved before the guard loaded, and a module
-  reached without an import.
+- **The Node side.** The run holds the Node side as well, in the runner and in every test process, before any spec
+  file is loaded: a network connection, a UDP socket, a child process, a worker thread or a native binding is refused
+  where it is opened, and the run fails naming it, unless the guard's own client or Playwright's own code opens it.
+  Playwright's code counts only as the files below its `lib` directories as they were when the guard started (by real
+  path, inode, size and modification time); a file added or changed there later is neither trusted nor loaded. This
+  also stops a `fetch` or `WebSocket` a spec saved before the guard loaded.
 - **A checked spec file.** Before anything is sent, every switched-on spec file and what it imports is checked: it
-  imports only the packages on a short list, loads `fixtures/environment` first, and uses no code the check cannot
-  follow (`eval`, `Function`, the global object, a member named in brackets or computed, `require` as a value, the
-  stack hooks). A test cannot switch the guard off.
+  loads `fixtures/environment` first; it imports only a few packages that neither write files nor load code nor reach
+  the network (no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector` or `typescript`); and it uses no
+  code the check cannot follow (`eval`, `Function`, the global object, a member whose key is not a fixed name, a
+  constructor or prototype, `require` as a value, the stack hooks).
+- **Where this ends.** The guard and the check close the ways named above; they do not prove a spec harmless. The
+  rest of the protection is the review: a spec is switched on for dev, stg or prd only by one reviewed line in
+  `test-environments.json`, and the spec, its line and the lists go through a reviewed pull request with the owners
+  `.github/CODEOWNERS` names.
 - **No seeding.** A run on dev, stg or prd has no setup step, no database access and no test data. Loading the run
   refuses a switched-on spec file that imports, directly or through what it imports, any local module outside a fixed
   list of modules that only read (the guard, the feature switches, the route and path helpers). Database helpers,
