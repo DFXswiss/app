@@ -76,9 +76,11 @@ include runs 1 and 2.
   `GET /v1/bankTx/unassigned` were measured above (at or below 19.0 ms) on the earlier answer only. The new answer
   drops the sender-IBAN suggestion and its route lists and reads instead the binding, the staff marker and the mail
   date of each credit's transaction in the same query (its bound account by id only), next to the one lookup of the
-  route codes; that shape is read from the code, not measured. Its resend, `PUT /v1/bankTx/:id/unassignedMail`, accepts and returns (202): it does indexed reads and
-  two inserts (the support log entry of the request and the order of the job that sends the mail) and calls no other
-  system inside the request; it was not measured either. The measurement in the harness against backend#7140 was not run for
+  route codes; that shape is read from the code, not measured. Its resend, `PUT /v1/bankTx/:id/unassignedMail`, accepts and returns (202): it does indexed reads, except the owner rule's name-match fallback
+  (`BankDataService.getNameMatchedUserBankDataOwner`, `iban = :iban AND approved IS NULL`), which cannot use the only
+  `bank_data.iban` index and may scan `bank_data` (existing code, declared in DFXswiss/backend#7140, tracked in
+  DFXswiss/intern#789), and two inserts (the support log entry of the request and the order of the job that sends the
+  mail), and calls no other system inside the request; it was not measured either. The measurement in the harness against backend#7140 was not run for
   #2345: the work machine at hand (1 core, 2 GiB, no free disk for the images) cannot start the stack, and a run needs
   the method of "How it was measured" on a larger machine.
 - Pages whose state the measuring accounts did not reach: `/support/tickets`, `/support/issue` and `/account/mail` led
