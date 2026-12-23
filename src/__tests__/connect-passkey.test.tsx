@@ -1422,6 +1422,7 @@ describe('ConnectPasskey', () => {
   it('hands the referral page and the support pages it was given on to the desk', () => {
     const referral = jest.fn();
     const support = jest.fn();
+    const supportCode = jest.fn();
     setOpenPasskey(session());
     render(
       <ConnectPasskey
@@ -1430,6 +1431,7 @@ describe('ConnectPasskey', () => {
         isConnect={false}
         referral={referral}
         support={support}
+        supportCode={supportCode}
         onLogin={mockOnLogin}
         onCancel={mockOnCancel}
         onSwitch={mockOnSwitch}
@@ -1438,6 +1440,7 @@ describe('ConnectPasskey', () => {
 
     expect(mockDeskProps.mock.calls.at(-1)?.[0].referral).toBe(referral);
     expect(mockDeskProps.mock.calls.at(-1)?.[0].support).toBe(support);
+    expect(mockDeskProps.mock.calls.at(-1)?.[0].supportCode).toBe(supportCode);
   });
 
   it('passes handbook fixtures to the desk outside production only', async () => {
