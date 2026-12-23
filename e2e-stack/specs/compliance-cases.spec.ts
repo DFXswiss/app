@@ -498,7 +498,8 @@ test.describe('Compliance area (cases)', () => {
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
     await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('columnheader', { name: 'Assign', exact: true })).toHaveCount(0);
+    // thead <th> cells map to ARIA role "cell" in this app, not "columnheader": a columnheader query would never match.
+    await expect(page.locator('thead').getByText('Assign', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Buy candidate', { exact: true })).toHaveCount(0);
   });
 
@@ -540,7 +541,8 @@ test.describe('Compliance area (cases)', () => {
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
-    await expect(page.getByRole('columnheader', { name: 'Customer confirmation', exact: true })).toBeVisible();
+    // thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
+    await expect(page.locator('thead').getByText('Customer confirmation', { exact: true })).toBeVisible();
     await expect(row.getByText('Waits for customer confirmation', { exact: true })).toBeVisible();
     await expect(row.getByText('Bound by staff', { exact: true })).toBeVisible();
     await expect(row.getByText('Mail sent 02.01.2026', { exact: true })).toBeVisible();
