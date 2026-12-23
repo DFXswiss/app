@@ -18,8 +18,7 @@
  * An image from before DFXswiss/front-api#82 still names the fixed text `front-api`; the test is skipped for it with
  * that reason, so this spec can land before that pull request.
  *
- * wallet-api is not covered here: it has no public read-only version or health address (its /health is on the
- * sync service's own port, which only the harness's network reaches).
+ * wallet-api is not covered here: it has no public read-only version or health address.
  *
  * Owns no route: the page belongs to front-api, not to the app (src/App.tsx).
  *

@@ -1,0 +1,109 @@
+# Test environments: ci, dev, stg, prd
+
+The full-stack tests under `e2e-stack/` can run in four places. This document says why, which tests may run where,
+how they are protected, and what is planned. The technical reference is `e2e-stack/README.md`, section "Where a test
+runs: ci, dev, stg, prd".
+
+**Exists with this change:** the file `e2e-stack/test-environments.json`, the list of allowed requests
+`e2e-stack/allowed-requests.json`, the run mode `e2e-stack/playwright.environments.config.ts` with its request guard
+and its log, and the three tests below. Every value for `dev`, `stg` and `prd` is `false`, so nothing runs against a
+running system yet.
+
+**Planned, not built:** the regular and automatic runs against dev, stg and prd (see "Planned" at the end).
+
+## Purpose
+
+- The **test stack** (`ci`) shows whether the code is right: the real services with synthetic data, on every change.
+- A **run against a running system** (`dev`, `stg`, `prd`) shows whether that system works right now, as a visitor
+  sees it: the deployed app, the deployed API, the real network in between.
+
+## Principle
+
+Every test exists exactly once. `e2e-stack/test-environments.json` has one line per spec file and says for each of
+the four places whether it runs there. Every value is explicit, `true` or `false`, like the feature switches:
+
+```
+"app-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+```
+
+- `ci`: the test stack in Docker with synthetic data, run by the Full-stack E2E workflow.
+- `dev`: the running development system.
+- `stg`: the running staging system.
+- `prd`: the running production system.
+
+A spec file without its line, a line without its file, or a missing value stops the test run and names the line to
+add or fix.
+
+## Start values
+
+Every spec file starts with `ci` true and `dev`, `stg` and `prd` false. Switching a test on for dev, stg or prd is one
+reviewed line in `test-environments.json`, ordered by the owner.
+
+## When a test may run on dev, stg or prd
+
+A test may be switched on only when every answer is yes:
+
+1. It only reads.
+2. It needs no customer data and no database.
+3. It triggers nothing: no mail, no payment, no compliance check, no stored change on the server.
+4. It is fast and stable.
+
+One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack.
+
+## Protection
+
+- **Allowed requests.** `e2e-stack/allowed-requests.json` lists per environment every request a test may send
+  (method, host, path, and what it reads). The lists of dev, stg and prd take reads only (`GET`, `HEAD`). Every other
+  request of the browser or of the test itself is blocked before it leaves, and the run fails naming it; a redirect to
+  an address outside the list as well. A test cannot switch this off.
+- **No seeding.** A run on dev, stg or prd has no setup step, no database access and no test data. Loading the run
+  refuses a switched-on spec file that uses them, directly or through what it imports.
+- **A fresh browser.** Every test starts without cookies, cache or storage, with service workers blocked.
+- **The environment's own feature switches.** A run uses `src/config/features/dev.json`, `stg.json` or `prd.json`,
+  and the app and API addresses that environment's app is built with.
+
+## Log
+
+Every run is logged completely, as JSON lines: one line for the run (environment, start, end, result, app and API
+version), one per test and test step, one per console error or warning, and one per request with its method,
+address, status, size and its times: connection, waiting for the first byte, download and total. Each request stands
+on its own line; nothing is aggregated. A request above 100 ms is marked. A time nobody measured is `null`, never a
+guess. Tokens, cookies, authorization headers and sensitive query values are removed before anything is written. A
+run whose log is incomplete fails. A failed test keeps its screenshot and trace.
+
+A run with nothing switched on says so and ends with its own exit code (3): no test ran, so it is no pass.
+
+## The first three tests
+
+| Test                        | What it proves                                                                                                                                                                 |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `app-start.spec.ts`         | The app starts for a visitor without a session: `/` leads to the login page with its wallet and mail choices, or to the home screen, as the environment's feature switch says. |
+| `front-api-version.spec.ts` | The API answers its version page in the browser, with the commit it was built from and its start time.                                                                         |
+| `price-quote.spec.ts`       | A public price quote for 100 CHF in BTC is valid and plausible: a price within a wide fixed band, and fees that fit the rate. No outside price source is used.                 |
+
+What they do not prove: a successful login, a complete payment, KYC, and behaviour that differs in Safari (the runs
+use Chromium).
+
+The price quote cannot be switched on for dev, stg or prd as things stand: the quote request can start a background
+price refresh on the API that stores the price and, rarely, sends a monitoring mail. That fails criterion 3, so it
+needs an owner decision first. Until then the quote is in no list of dev, stg or prd, and the test runs in `ci` only.
+
+## How to switch a test on
+
+1. Check the four criteria above. One "no" ends here.
+2. Write the test in its own spec file, without login, database or test data. Take `test`, `expect`,
+   `runEnvironment()` and `featureSwitch()` from `e2e-stack/specs/fixtures/environment.ts`.
+3. Name every request it sends in the environment's list of `e2e-stack/allowed-requests.json`.
+4. Set the environment to `true` in the file's line of `e2e-stack/test-environments.json`, in a change of its own,
+   ordered by the owner.
+5. Run it from `e2e-stack/` with the environment named (there is no default):
+   `E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts`
+
+## Planned, not built
+
+- A regular run every few minutes from a separate monitoring host.
+- A report of each run to the existing uptime monitoring, with an alarm when a report is missing.
+- The logs stored in the existing log system, at first without alarms.
+- A run after each production deployment.
+
+Before any of this, it must be checked whether Cloudflare lets the test browser through to the running systems.

@@ -440,8 +440,8 @@ export interface AllowedRequest {
 const METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'];
 /**
  * The methods a list of dev, stg or prd may name: reads only. PUT /v1/buy/quote, the public price quote, is no pure
- * read (DFXswiss/backend 0a7601f: a due price rule is refreshed and saved in the background, and a crossed quote can
- * send a monitoring mail), so it stays out until the owner decides; a test-only stand-in list may name any method.
+ * read (it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
+ * mail), so it stays out until the owner decides; a test-only stand-in list may name any method.
  */
 export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
 

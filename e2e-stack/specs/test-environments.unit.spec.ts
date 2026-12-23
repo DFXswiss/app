@@ -188,7 +188,7 @@ test.describe('allowed-requests.json', () => {
     expect(allowedEntry(lists.prd, 'GET', 'https://app.dfx.swiss/static/js/main.js', true)).toBeDefined();
     expect(allowedEntry(lists.prd, 'GET', 'https://api.dfx.swiss/v1/fiat?x=1', true)).toBeDefined();
     expect(allowedEntry(lists.prd, 'GET', 'https://api.dfx.swiss/version', true)).toBeDefined();
-    // Reads only: the price quote is no pure read (DFXswiss/backend 0a7601f) and stays out until the owner decides.
+    // Reads only: the price quote is no pure read and stays out until the owner decides (docs/test-environments.md).
     for (const environment of REAL_ENVIRONMENTS) {
       expect(lists[environment].map((entry) => entry.method).filter((method) => method !== 'GET')).toEqual([]);
       expect(allowedEntry(lists[environment], 'PUT', `https://${lists[environment][1].host}/v1/buy/quote`, true)).toBe(

@@ -4088,6 +4088,10 @@ mocked. Unlike the visual-regression gate under `e2e/` — see
 above, which answers the API itself — this harness runs the real services and
 real HTTP between them, driven by Playwright in Chromium.
 
+Each spec file of the harness exists once; `e2e-stack/test-environments.json` says whether it runs in `ci`, `dev`,
+`stg` and `prd`. What that means, when a test may run against dev, stg or prd, and what is planned:
+[Test environments](docs/test-environments.md).
+
 ### Tests on demand
 
 Pull request CI runs only the light checks (lint, Markdown format, the type check

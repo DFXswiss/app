@@ -649,6 +649,9 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
 
 ## Where a test runs: ci, dev, stg, prd
 
+Why, when a test may run on dev, stg or prd, and what is planned: [docs/test-environments.md](../docs/test-environments.md).
+This section is the technical reference.
+
 Every spec file exists once. `test-environments.json` says for each `*.spec.ts` of `specs/` where it runs, one line
 with four places, each `true` or `false`:
 
@@ -677,10 +680,9 @@ To add a test to an environment:
    reads). The lists of dev, stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method.
 3. Set the environment to `true` in its line of `test-environments.json`.
 
-`price-quote.spec.ts` stays `ci` only until the owner decides: `PUT /v1/buy/quote` is public and creates no
-transaction request, but it is no pure read (a due price rule is refreshed and saved in the background, and a crossed
-quote can send a monitoring mail; DFXswiss/backend 0a7601f), so it is in no list of dev, stg or prd. Its run-mode path
-is proven against the local stand-in only.
+`price-quote.spec.ts` stays `ci` only until the owner decides: `PUT /v1/buy/quote` is public, but it can start a
+background price refresh on the API that stores the price and, rarely, sends a monitoring mail, so it is in no list of
+dev, stg or prd. Its run-mode path is proven against the local stand-in only.
 
 Run it, from `e2e-stack/`, with the environment named (there is no default; a missing or unknown name stops the run):
 
