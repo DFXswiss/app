@@ -82,6 +82,7 @@ function SupportTicketChat({
   const [text, setText] = useState('');
   const [file, setFile] = useState<File>();
   const [fileError, setFileError] = useState(false);
+  const [sendError, setSendError] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -211,13 +212,21 @@ function SupportTicketChat({
   // The SDK shows the message at once (with a file, once it has read the file) and marks it Not sent when the DFX API
   // refuses it; Try again sends it again. Its submitMessage resolves at once and never rejects, so nothing waits for it.
   // Send shows only with the chat and is disabled without text or file.
-  function send(): void {
+  async function send(): Promise<void> {
     stick.current = true;
+    setSendError(false);
     if (file) {
       const before = new Set(messages.map((message) => message.id));
       setReading(before);
-      // A file that can no longer be read (moved since it was chosen) gives no message: the hold ends then.
-      toBase64(file).catch(() => setReading((current) => (current === before ? undefined : current)));
+      // A file that can no longer be read (moved since it was chosen) gives no message: the hold ends, and text and file
+      // stay for another try.
+      try {
+        await toBase64(file);
+      } catch {
+        setReading((current) => (current === before ? undefined : current));
+        setSendError(true);
+        return;
+      }
     }
     void submitMessage(text.trim() ? text : undefined, file ? [file] : []);
     setText('');
@@ -339,6 +348,11 @@ function SupportTicketChat({
           {t('This file does not work. Please choose a PDF, JPG or PNG.')}
         </p>
       )}
+      {sendError && (
+        <p role="alert" className={`${SUPPORT_ERROR} mx-1 mb-2 mt-0`}>
+          {t('That did not work. Your message is still here, please try again.')}
+        </p>
+      )}
       <input
         ref={fileInput}
         type="file"
@@ -372,7 +386,7 @@ function SupportTicketChat({
           type="button"
           aria-label={t('Send')}
           disabled={!text.trim() && !file}
-          onClick={send}
+          onClick={() => void send()}
           className="grid h-12 w-12 shrink-0 place-items-center rounded-[12px] border-0 bg-[#1e6ef7] text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800 disabled:cursor-not-allowed disabled:bg-dfxGray-400 disabled:text-dfxGray-800"
         >
           <SupportSvg path={SUPPORT_ICONS.up} size={22} stroke={2} />

@@ -1395,6 +1395,7 @@ describe('the chat (/wallet/support/ticket)', () => {
     await choose(input, [png('photo.png')]);
     fireEvent.change(composer(), { target: { value: '  ' } });
     await click('Send');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(mockChat.submitMessage).toHaveBeenLastCalledWith(undefined, [
       expect.objectContaining({ name: 'photo.png' }),
     ]);
@@ -1446,6 +1447,7 @@ describe('the chat (/wallet/support/ticket)', () => {
     const back = () => screen.getByRole('button', { name: 'Back' });
     await choose(screen.getByTestId('wallet-support-chat-file'), [png('photo.png')]);
     await click('Send');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(screen.queryByText('photo.png')).not.toBeInTheDocument();
     expect(back()).toBeDisabled();
     await act(async () => read.resolve());
@@ -1459,6 +1461,7 @@ describe('the chat (/wallet/support/ticket)', () => {
     fileRead = quick.promise;
     await choose(screen.getByTestId('wallet-support-chat-file'), [png('quick.png')]);
     await click('Send');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(back()).toBeDisabled();
     await act(async () => {
       quick.resolve();
@@ -1469,17 +1472,24 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(back()).toBeEnabled();
   });
 
-  // A file that can no longer be read gives no message from the SDK: the hold of its send ends then.
-  it('frees the way back when the file of a send cannot be read', async () => {
+  // A file that can no longer be read gives no message: the hold of its send ends, and text and file stay with the alert.
+  it('frees the way back and keeps text and file with the alert when the file of a send cannot be read', async () => {
     chooseTicket('account-1', 'a');
     mockChat.supportIssue = ticket({ messages: [] });
     fileRead = new Promise<void>(() => undefined);
     await show('support-ticket');
+    fireEvent.change(composer(), { target: { value: 'See the file' } });
     await choose(screen.getByTestId('wallet-support-chat-file'), [png('moved.png')]);
     const unreadable = jest.spyOn(utils, 'toBase64').mockRejectedValueOnce(new Error('NotFoundError'));
     await click('Send');
     expect(unreadable).toHaveBeenCalledWith(expect.objectContaining({ name: 'moved.png' }));
     expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+    expect(mockChat.submitMessage).not.toHaveBeenCalled();
+    expect(composer()).toHaveValue('See the file');
+    expect(screen.getByText('moved.png')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That did not work. Your message is still here, please try again.',
+    );
     unreadable.mockRestore();
   });
 

@@ -21,7 +21,8 @@
  * adds it there), the form's read of the tickets lost once (no note, Send still sends), the chat following its end
  * (the support's answer at the end, kept place while the visitor reads further up, the end again on the visitor's own
  * message), the support on Testnet through Expert mode, the code of the support pages lost once (its failure inside
- * the wallet, Try again), the kind chosen with the arrow keys, a
+ * the wallet, Try again), the browser offline while a ticket is sent (the form stays with its failure, the list gives
+ * way to the offline view), the kind chosen with the arrow keys, a
  * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page; the wallet opens
  * again by itself or after the passkey, as walletReload and wallet-api's sessionReloadSecret say), a first address
  * that belongs to another account (the merge mail, its new sign-in lost once, its confirmation on the real merge page,
@@ -820,6 +821,59 @@ test.describe('Passkey wallet support', () => {
     await support.getByRole('button', { name: 'Try again' }).click();
     await expect(support.getByRole('heading', { name: 'Your tickets' })).toBeVisible({ timeout: 60_000 });
     await expect(support.getByText(/No tickets yet/)).toBeVisible();
+  });
+
+  // The browser goes offline (Playwright's setOffline, as passkey-offline.spec.ts does) while a new ticket is sent: the
+  // form holds its way back and stays instead of the offline view, and shows its failure while still offline; the list,
+  // which holds nothing, gives way to the offline view.
+  test('offline while a ticket is sent: the form stays with its failure, the list gives way to the offline view', async ({
+    page,
+    context,
+  }) => {
+    test.skip(!testSwitch('walletOfflineView'), 'the test switch set has walletOfflineView off');
+    test.setTimeout(240_000);
+    try {
+      await installPrfAuthenticator(page);
+      await openWallet(page);
+      await registerWallet(page, 'E2E support offline');
+      await openSupport(page);
+      await walletPage(page, 'Support')
+        .getByRole('button', { name: /Create ticket/ })
+        .click();
+      const mailStep = walletPage(page, 'E-mail address');
+      await mailStep.getByRole('textbox', { name: 'E-mail address' }).fill(testEmail('wallet-support-offline'));
+      await mailStep.getByRole('button', { name: 'Next' }).click();
+      await mailStep.getByRole('button', { name: 'Confirm' }).click();
+      const form = walletPage(page, 'Create ticket');
+      await form.getByRole('textbox', { name: 'Your message' }).fill(`E2E offline ${Date.now()}`);
+      // The create request is held until the test lets it fail as a lost connection.
+      let fail = () => undefined as void;
+      const failed = new Promise<void>((resolve) => (fail = resolve));
+      let arrived = () => undefined as void;
+      const held = new Promise<void>((resolve) => (arrived = resolve));
+      const createRequest = (url: URL) => url.pathname.endsWith('/v1/support/issue');
+      await page.route(createRequest, async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        arrived();
+        await failed;
+        await route.abort('internetdisconnected');
+      });
+      await form.getByRole('button', { name: 'Send' }).click();
+      await held;
+      await context.setOffline(true);
+      const offlineView = page.getByTestId('passkey-offline');
+      await expect(form.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+      await expect(offlineView).toHaveCount(0);
+      fail();
+      await expect(form.getByRole('alert')).toHaveText(SEND_FAILED, { timeout: 30_000 });
+      await expect(offlineView).toHaveCount(0);
+      await page.unroute(createRequest);
+      await form.getByRole('button', { name: 'Back' }).click();
+      await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
+      await expect(offlineView).toBeVisible({ timeout: 30_000 });
+    } finally {
+      await context.setOffline(false);
+    }
   });
 
   // The first address belongs to another DFX account already: the DFX API sends the merge mail, the visitor confirms it
