@@ -23,17 +23,23 @@ export function hasApiErrorCode(error: unknown, code: ApiErrorCode): boolean {
 
 /**
  * The codes PUT /v1/buy/paymentInfos sends with a trade or KYC rejection, each equal to its message, and the
- * TransactionError the buy screens show for it.
+ * TransactionError the buy screens show for it. Built on first use, so a module that only imports this file never
+ * reads TransactionError while it loads.
  */
-const BUY_QUOTE_ERROR_CODES: ReadonlyMap<string, TransactionError> = new Map([
-  ['EmailRequired', TransactionError.EMAIL_REQUIRED],
-  ['RecommendationRequired', TransactionError.RECOMMENDATION_REQUIRED],
-  ['KycRequired', TransactionError.KYC_REQUIRED],
-  ['PaymentMethodNotAllowed', TransactionError.PAYMENT_METHOD_NOT_ALLOWED],
-]);
+let buyQuoteErrorCodes: ReadonlyMap<string, TransactionError> | undefined;
+
+function getBuyQuoteErrorCodes(): ReadonlyMap<string, TransactionError> {
+  buyQuoteErrorCodes ??= new Map([
+    ['EmailRequired', TransactionError.EMAIL_REQUIRED],
+    ['RecommendationRequired', TransactionError.RECOMMENDATION_REQUIRED],
+    ['KycRequired', TransactionError.KYC_REQUIRED],
+    ['PaymentMethodNotAllowed', TransactionError.PAYMENT_METHOD_NOT_ALLOWED],
+  ]);
+  return buyQuoteErrorCodes;
+}
 
 /** The TransactionError of a buy quote rejection's `code`, or undefined when it carries none of these codes. */
 export function getBuyQuoteErrorFromCode(error: unknown): TransactionError | undefined {
   const code = getApiErrorCode(error);
-  return code === undefined ? undefined : BUY_QUOTE_ERROR_CODES.get(code);
+  return code === undefined ? undefined : getBuyQuoteErrorCodes().get(code);
 }
