@@ -312,7 +312,9 @@ its database read of `/v1/country` failed on the column `country.taxTinIndividua
 `/v1/statistic` timed out at this volume.
 
 Not measured here: production's own volume and hardware, a customer at a higher KYC level, a customer holding
-transactions, and front-api's own time.
+transactions, and front-api's own time. Figures of these pages on the app's `develop` at the same volume are missing,
+so whether DFXswiss/app#2197 makes any of them slower than `develop` is not known. The pages over the bound are listed
+under "Known violations and calls at the bound" with their cause and "none yet" as repair; nothing was built for speed.
 
 ## Support template calls
 
