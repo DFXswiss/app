@@ -122,6 +122,30 @@ export interface WalletConfigFixture {
   features?: Record<string, boolean>;
 }
 
+// The registry networks of wallet-api's `networks` (GET /v1/wallet/config), every one a case may switch.
+export const WALLET_NETWORK_IDS = [
+  'Bitcoin',
+  'BitcoinMutinynet',
+  'BitcoinTestnet4',
+  'BitcoinRegtest',
+  'Spark',
+  'Lightning',
+  'Ethereum',
+  'Waystone',
+] as const;
+export type WalletNetworkFixtureId = (typeof WALLET_NETWORK_IDS)[number];
+
+/**
+ * wallet-api's `networks` of a case, naming every one of the eight networks: those of `on` exactly true, every other one
+ * false. On the gate's local host the session runs on BitcoinRegtest, so its Bitcoin Onchain needs that entry.
+ */
+export function walletNetworks(...on: WalletNetworkFixtureId[]): Record<WalletNetworkFixtureId, boolean> {
+  return Object.fromEntries(WALLET_NETWORK_IDS.map((id) => [id, on.includes(id)])) as Record<
+    WalletNetworkFixtureId,
+    boolean
+  >;
+}
+
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables. wallet-api's
 // transactionPasskeyConfirmation is on, so every payment state passes the passkey gate (its only switch is wallet-api's).
 export const BITCOIN_ONLY: WalletConfigFixture = {
@@ -543,6 +567,9 @@ export interface DeskRouteOptions {
   // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
   // wallet-api does while the feature is off.
   fiat?: boolean;
+  // With `fiat`: wallet-api's stored price is older than its freshness limit, so the value route and prepare's `fiat`
+  // answer `stale: true` (DFXswiss/app#2106).
+  fiatStale?: boolean;
   // The session names its wallet account, as wallet-api does, and wallet-api answers the challenge for the proof of
   // the Spark identity of that account. A wallet with the spark family on then stores its Spark address without an
   // error (the package signs the proof with the device's Spark signer).
@@ -802,7 +829,8 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
       const prepared = preparedPayment(request.postData());
       preparedTxid = String(prepared.txid);
-      return fulfillJson(route, options.fiat ? { ...prepared, fiat: SEND_PREPARE_FIAT } : prepared);
+      const fiat = { ...SEND_PREPARE_FIAT, stale: options.fiatStale === true };
+      return fulfillJson(route, options.fiat ? { ...prepared, fiat } : prepared);
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/submit') && options.submit) {
       if (options.submit === 'hold') return;
@@ -865,7 +893,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         currency: url.searchParams.get('currency'),
         value: SEND_FIAT_VALUE,
         sourceTime: SEND_PREPARE_FIAT.sourceTime,
-        stale: false,
+        stale: options.fiatStale === true,
         // As wallet-api: a test network named in `blockchain` is a test value.
         testValue: (url.searchParams.get('blockchain') ?? 'Bitcoin') !== 'Bitcoin',
       });

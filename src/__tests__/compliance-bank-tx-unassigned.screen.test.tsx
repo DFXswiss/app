@@ -2,6 +2,8 @@
 // admin-only assign form, single-row expansion, save validation, and reload-on-success.
 
 let mockSessionRole = 'Admin';
+// The API's switch bankTxStaffAssignment as the session's capabilities carry it (canAssignBankTxToBuy).
+const mockSwitch = { staffAssign: false };
 const mockGetUnassignedBankTx = jest.fn();
 const mockAssignBankTx = jest.fn();
 const mockAssignBankTxToBuy = jest.fn();
@@ -185,6 +187,24 @@ jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
 }));
 
+// The API's answer for the session (capabilities of GET /v2/user), standing in for the role of mockSessionRole.
+jest.mock('src/contexts/session-user.context', () => {
+  const { staffCapabilitiesForRole } = jest.requireActual('src/__fixtures__/staff-capabilities');
+  return {
+    useSessionUser: () => {
+      const capabilities = staffCapabilitiesForRole(mockSessionRole);
+      return {
+        user: {
+          capabilities: {
+            ...capabilities,
+            canAssignBankTxToBuy: capabilities.canAssignBankTxToBuy && mockSwitch.staffAssign,
+          },
+        },
+      };
+    },
+  };
+});
+
 jest.mock('src/hooks/guard.hook', () => ({
   useSupportStaffGuard: (...args: unknown[]) => mockUseSupportStaffGuard(...args),
 }));
@@ -217,17 +237,11 @@ jest.mock('src/hooks/layout-config.hook', () => ({
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { UserRole } from '@dfx.swiss/react';
-import { FeatureFlags } from 'src/config/feature-flags';
 import ComplianceBankTxUnassignedScreen from 'src/screens/compliance-bank-tx-unassigned.screen';
 
-// The tests outside 'switch complianceBankTxStaffAssign on' run with the switch off (the assignment as it was before),
-// whatever src/config/features/ holds.
-const switchedOn = FeatureFlags.complianceBankTxStaffAssign;
+// The tests outside 'switch bankTxStaffAssignment on' run with the API's switch off (the assignment as it was before).
 beforeEach(() => {
-  FeatureFlags.complianceBankTxStaffAssign = false;
-});
-afterAll(() => {
-  FeatureFlags.complianceBankTxStaffAssign = switchedOn;
+  mockSwitch.staffAssign = false;
 });
 
 // Local fixture shape (mirrors UnassignedBankTx); avoid importing the production type from the
@@ -696,10 +710,10 @@ describe('ComplianceBankTxUnassignedScreen', () => {
   });
 });
 
-describe('ComplianceBankTxUnassignedScreen with switch complianceBankTxStaffAssign on', () => {
+describe('ComplianceBankTxUnassignedScreen with the API switch bankTxStaffAssignment on', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    FeatureFlags.complianceBankTxStaffAssign = true;
+    mockSwitch.staffAssign = true;
     mockSessionRole = UserRole.SUPPORT;
     mockGetUnassignedBankTx.mockResolvedValue([]);
     mockAssignBankTx.mockResolvedValue(undefined);

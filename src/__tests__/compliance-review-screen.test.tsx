@@ -56,6 +56,7 @@ interface FreigabeProps {
 interface BankProps {
   onApprove: (bankDataId: number) => Promise<void>;
   onReject: (bankDataId: number) => Promise<void>;
+  onReReview: (bankDataId: number) => Promise<void>;
   isSaving: boolean;
 }
 
@@ -1817,16 +1818,34 @@ describe('bank data actions', () => {
     expect(mockGetUserData).toHaveBeenLastCalledWith(42);
   });
 
+  // Erneut prüfen: only the status goes back to ManualReview, so the row is pending again; approved and manualApproved
+  // stay for the next decision to overwrite, and no payment is touched.
+  it('sends a rejected row back to ManualReview in one request and reloads, without a log of its own', async () => {
+    await renderLoaded();
+    const loads = mockGetUserData.mock.calls.length;
+    await invoke(() => mockBankProps?.onReReview(11) ?? Promise.resolve());
+    expect(mockUpdateBankData).toHaveBeenCalledTimes(1);
+    expect(mockUpdateBankData).toHaveBeenCalledWith(11, { status: 'ManualReview' });
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
+    expect(mockResetBuyCryptoReviewAml).not.toHaveBeenCalled();
+    expect(mockResetBuyFiatAml).not.toHaveBeenCalled();
+    expect(mockBankProps?.isSaving).toBe(false);
+  });
+
   it.each([
     ['approve', new Error('approve failed'), 'approve failed'],
     ['approve', 'approve failed', 'Error approving'],
     ['reject', new Error('reject failed'), 'reject failed'],
     ['reject', 'reject failed', 'Error rejecting'],
+    ['re-review', new Error('re-review failed'), 're-review failed'],
+    ['re-review', 're-review failed', 'Error resetting to manual review'],
   ])('handles %s failure', async (action, reason, message) => {
     await renderLoaded();
     mockUpdateBankData.mockRejectedValueOnce(reason);
     if (action === 'approve') await invoke(() => mockBankProps?.onApprove(11) ?? Promise.resolve());
-    else await invoke(() => mockBankProps?.onReject(11) ?? Promise.resolve());
+    else if (action === 'reject') await invoke(() => mockBankProps?.onReject(11) ?? Promise.resolve());
+    else await invoke(() => mockBankProps?.onReReview(11) ?? Promise.resolve());
     expectError(message);
   });
 });

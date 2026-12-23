@@ -383,6 +383,17 @@ export interface SupportPermissions {
   canRequestLimit: boolean;
   canPerformTransactionActions: boolean;
   viewRecommendation: boolean;
+  // The staff actions on the account the API grants the session; an older API leaves them out (read them through
+  // staffAccountPermissions of src/util/staff-action-capability.util.ts, which fails closed).
+  canManageAccountAccess?: boolean;
+  accountAccessApplies?: boolean;
+  canMergeAccounts?: boolean;
+  canReactivateAccount?: boolean;
+  canEditUsedRef?: boolean;
+  canManageRiskStatus?: boolean;
+  editableUserDataFields?: string[];
+  editableOrganizationFields?: string[];
+  canShowResetRecommendation?: boolean;
 }
 
 export interface SupportNoteInfo {
@@ -577,6 +588,8 @@ export interface TransactionInfo {
   amlReason?: string;
   fiatOutput?: FiatOutputInfo;
   isCompleted: boolean;
+  // completed by sending the input back to its sender, not by delivering the output
+  isReturned?: boolean;
   created: string;
 }
 
