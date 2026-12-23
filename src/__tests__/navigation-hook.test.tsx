@@ -162,6 +162,36 @@ describe('useNavigation', () => {
     expect(sessionStorage.getItem('dfx.kyc.redirect')).toBeNull();
   });
 
+  // The verification-call link of the mails (LOGIN_RETURN_ANCHORS): the section survives the sign-in, nothing else of
+  // the address bar does.
+  it('stores the verification-call section of the settings page with its anchor', () => {
+    renderAt('/settings?a=call');
+    act(() => {
+      navigation.navigate('/login', { setRedirect: true });
+    });
+    expect(mockAppHandling.setRedirectPath).toHaveBeenCalledWith('/settings?a=call');
+    expect(sessionStorage.getItem('dfx.kyc.redirect')).toBeNull();
+  });
+
+  it('stores only the anchor of the section, no other parameter of the address bar', () => {
+    renderAt('/settings?code=kyc-hash&user=a%40b.example&a=call&session=token&redirect-uri=https%3A%2F%2Fx.example');
+    act(() => {
+      navigation.navigate('/login', { setRedirect: true });
+    });
+    expect(mockAppHandling.setRedirectPath).toHaveBeenCalledWith('/settings?a=call');
+  });
+
+  it.each([['/settings?a=delete'], ['/settings?a='], ['/settings?a=Call'], ['/settings?code=call'], ['/buy?a=call']])(
+    'stores only the pathname for %s',
+    (location) => {
+      renderAt(location);
+      act(() => {
+        navigation.navigate('/login', { setRedirect: true });
+      });
+      expect(mockAppHandling.setRedirectPath).toHaveBeenCalledWith(location.slice(0, location.indexOf('?')));
+    },
+  );
+
   it('stores the explicit redirect path when supplied', () => {
     renderAt('/buy');
     act(() => {

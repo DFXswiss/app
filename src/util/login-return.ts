@@ -7,6 +7,21 @@ import { storageGetJson, storageRemove, storageSetJson } from './safe-storage';
 // point to another site, carry a query or a fragment, or name any other page of the app.
 export const LOGIN_RETURN_PATHS: readonly string[] = ['/partner/onboarding-fee'];
 
+// The sections a sign-in returns to on the page that sent the visitor to it: the page and the value of its anchor
+// parameter `a` (src/hooks/anchor.hook.ts). The mails of the DFX API that ask for a verification call link to
+// /settings?a=call. Only these constant targets are ever returned, never a value read from the address bar, so no other
+// value of `a` and no other parameter (code=, user=, session=, ...) reaches the stored path or the callback of a sign-in
+// mail.
+export const LOGIN_RETURN_ANCHORS: readonly string[] = ['/settings?a=call'];
+
+// The page a sign-in returns to from `pathname` with `search`: the allowlisted section when the address names exactly
+// its page and anchor (case and a trailing slash of the page aside), else the bare pathname as before.
+export function anchoredReturnPath(pathname: string, search: string): string {
+  const anchor = new URLSearchParams(search).get('a');
+  const wanted = `${normalizeRoute(pathname)}?a=${anchor}`;
+  return LOGIN_RETURN_ANCHORS.find((allowed) => anchor != null && allowed === wanted) ?? pathname;
+}
+
 // sessionStorage: the target belongs to this tab only. A mail link opened in another tab carries the target in its own
 // callback path (loginCallbackPath), and a launch with login credentials clears the store anyway.
 export const LOGIN_RETURN_KEY = 'dfx.login.return';

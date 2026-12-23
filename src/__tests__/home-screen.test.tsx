@@ -640,6 +640,20 @@ describe('HomeScreen', () => {
     expect(mockSetRedirectPath).not.toHaveBeenCalled();
   });
 
+  // The verification-call link of the mails: a wallet sign-in (and the mail code, which ends the same way) opens the
+  // section the guard of the settings page kept (LOGIN_RETURN_ANCHORS).
+  it('opens the verification-call section after a sign-in in place', () => {
+    mockState.isLoggedIn = true;
+    mockState.user = { id: 1 };
+    mockState.session = { address: 'bc1', blockchains: ['Bitcoin'] };
+    mockState.redirectPath = '/settings?a=call';
+    const { container } = setup('/login');
+
+    signIn(container, 'lw.jpg');
+
+    expect(navigatedTo()).toEqual(['/', '/settings?a=call']);
+  });
+
   it('leaves both KYC sessionStorage entries in place after navigating to a redirect', () => {
     const target = '/kyc?address=bc1';
     mockState.isLoggedIn = true;

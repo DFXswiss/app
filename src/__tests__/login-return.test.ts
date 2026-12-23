@@ -1,6 +1,8 @@
 import {
+  anchoredReturnPath,
   forgetLoginReturn,
   freshRedirectPath,
+  LOGIN_RETURN_ANCHORS,
   LOGIN_RETURN_KEY,
   LOGIN_RETURN_PATHS,
   LOGIN_RETURN_TTL_MS,
@@ -22,6 +24,38 @@ describe('login-return', () => {
 
   it('names exactly the partner onboarding-fee page', () => {
     expect(LOGIN_RETURN_PATHS).toEqual([PAGE]);
+  });
+
+  describe('anchoredReturnPath', () => {
+    it('names exactly the verification-call section of the settings page', () => {
+      expect(LOGIN_RETURN_ANCHORS).toEqual(['/settings?a=call']);
+    });
+
+    it.each([
+      ['/settings', '?a=call'],
+      ['/Settings/', '?a=call'],
+      ['/settings', '?code=kyc-hash&a=call&user=a%40b.example&session=token'],
+      ['/settings', '?a=call&a=other'],
+    ])('keeps the section for %s%s and nothing else of the query', (pathname, search) => {
+      expect(anchoredReturnPath(pathname, search)).toBe('/settings?a=call');
+    });
+
+    // Another value of the anchor, an anchor without a value, another page or no anchor at all: the bare pathname, as
+    // before.
+    it.each([
+      ['/settings', ''],
+      ['/settings', '?a=delete'],
+      ['/settings', '?a='],
+      ['/settings', '?a'],
+      ['/settings', '?a=Call'],
+      ['/settings', '?a=call%26user%3Dx'],
+      ['/settings', '?code=call'],
+      ['/settings/other', '?a=call'],
+      ['/buy', '?a=call'],
+      ['/kyc', '?a=call'],
+    ])('keeps only the pathname for %s%s', (pathname, search) => {
+      expect(anchoredReturnPath(pathname, search)).toBe(pathname);
+    });
   });
 
   describe('loginReturnPath', () => {
