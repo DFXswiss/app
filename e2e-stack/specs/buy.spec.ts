@@ -5,7 +5,7 @@
  * UI writes are proven with waitForRow against Postgres where applicable.
  */
 
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Request, Response } from '@playwright/test';
 import {
   expect,
   gotoWithSession,
@@ -255,8 +255,6 @@ async function openQuoteCapableBuy(page: Page, tag: string) {
   await expect(page.getByRole('heading', { name: 'You spend' })).toBeVisible();
   return user;
 }
-
-
 
 /** Capture the successful PUT /v1/buy/paymentInfos response for one exact request. */
 function attachPaymentInfoCapture(
@@ -833,11 +831,7 @@ test.describe('Buy flow', () => {
       { timeout: 45000 },
     );
 
-    await gotoWithSession(
-      page,
-      '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
-      user.jwt,
-    );
+    await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum', user.jwt);
     const [activeUserResponse, rejectedResponse] = await Promise.all([
       activeUserResponsePromise,
       rejectedResponsePromise,
@@ -869,7 +863,10 @@ test.describe('Buy flow', () => {
 
     // createUser always sets a mail, so ContactData is complete and /link reaches the no-match result.
     await expect(page.getByText('No matching account was found.', { exact: true })).toBeVisible({ timeout: 20000 });
-    await page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ }).click();
+    await page
+      .getByRole('button', { name: 'Back', exact: true })
+      .filter({ hasText: /^Back$/ })
+      .click();
 
     await page.waitForURL((url) => normPath(url.pathname) === '/buy', { timeout: 15000 });
     await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
@@ -903,11 +900,7 @@ test.describe('Buy flow', () => {
       { timeout: 45000 },
     );
 
-    await gotoWithSession(
-      page,
-      '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
-      user.jwt,
-    );
+    await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum', user.jwt);
     const [activeUserResponse, rejectedResponse] = await Promise.all([
       activeUserResponsePromise,
       rejectedResponsePromise,
@@ -958,11 +951,7 @@ test.describe('Buy flow', () => {
       { timeout: 45000 },
     );
 
-    await gotoWithSession(
-      page,
-      '/buy?asset-in=CHF&asset-out=ETH&amount-in=300&blockchain=Ethereum',
-      user.jwt,
-    );
+    await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=300&blockchain=Ethereum', user.jwt);
     const [rejectedResponse, estimateResponse] = await Promise.all([rejectedResponsePromise, estimateResponsePromise]);
 
     // the account's quote stays refused
@@ -1039,7 +1028,7 @@ test.describe('Buy flow', () => {
     );
     await confirmBtn.click();
     const confirmResponse = await confirmResponsePromise;
-    expect(confirmResponse.status(), 'the UI\'s own confirm call must receive the real 409').toBe(409);
+    expect(confirmResponse.status(), "the UI's own confirm call must receive the real 409").toBe(409);
 
     await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15000 });
   });
@@ -1153,10 +1142,10 @@ test.describe('Buy flow', () => {
     await expect(spendAmountInput(page)).toHaveValue('150');
 
     await expect
-      .poll(
-        () => capture.get()?.amount,
-        { timeout: 10000, message: 'PUT /buy/paymentInfos must quote the retyped amount' },
-      )
+      .poll(() => capture.get()?.amount, {
+        timeout: 10000,
+        message: 'PUT /buy/paymentInfos must quote the retyped amount',
+      })
       .toBeCloseTo(150, 2);
   });
 
@@ -1314,6 +1303,192 @@ test.describe('Buy flow', () => {
       expect(stripIban(await ibanCell.innerText())).toContain(stripIban(apiBuy.iban).slice(0, 8));
     }
     await expect(page.getByRole('button', { name: /Click here once you have issued the transfer/i })).toBeVisible();
+  });
+
+  // =========================================================================
+  // Personal IBAN offer and collection account follow the API (GET /fiat personalIbanAvailable, /v2/user
+  // capabilities.canRequestPersonalIban, quote collectionAccount and collectionPaymentRequest)
+  // =========================================================================
+
+  /**
+   * Whether a request is a PUT /buy/paymentInfos for the named currency. /buy sends a quote of its own default currency
+   * before the case opens /buy/info, so the cases look only at the quotes of their own currency.
+   */
+  function isQuoteRequestFor(request: Request, currency: string): boolean {
+    if (new URL(request.url()).pathname !== '/v1/buy/paymentInfos' || request.method() !== 'PUT') return false;
+    const body = request.postDataJSON() as { currency?: { name?: unknown } } | null;
+    return body?.currency?.name === currency;
+  }
+
+  /** The PUT /buy/paymentInfos request bodies the page sends for the named currency. */
+  function recordQuoteRequests(page: Page, currency: string): Record<string, unknown>[] {
+    const requests: Record<string, unknown>[] = [];
+    page.on('request', (request) => {
+      if (isQuoteRequestFor(request, currency)) requests.push(request.postDataJSON() as Record<string, unknown>);
+    });
+    return requests;
+  }
+
+  /** The answer to the first PUT /buy/paymentInfos the page sends for the named currency. */
+  function quoteResponseFor(page: Page, currency: string): Promise<Response> {
+    return page.waitForResponse((response) => isQuoteRequestFor(response.request(), currency), { timeout: 45000 });
+  }
+
+  test('/buy/info: a personal IBAN is requested for a currency GET /fiat flags', async ({ page }) => {
+    test.setTimeout(90000);
+    const user = await createUser({ tag: 'buy-piban-flagged', kycLevel: 50, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    const fiats = await apiGet<(ApiFiat & { personalIbanAvailable?: unknown })[]>('fiat');
+    const chf = required(
+      fiats.find((fiat) => fiat.name === 'CHF'),
+      'CHF in GET /fiat',
+    );
+    expect(chf.personalIbanAvailable, 'GET /fiat offers a personal IBAN for CHF').toBe(true);
+
+    await openScreen(page, '/buy', user.jwt);
+    const requests = recordQuoteRequests(page, 'CHF');
+    const answer = quoteResponseFor(page, 'CHF');
+    await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&personal-iban=frick');
+    await answer;
+
+    expect(requests.length).toBeGreaterThan(0);
+    for (const request of requests) expect(request.personalIbanProvider).toBe('Frick');
+  });
+
+  test('/buy/info: no personal IBAN is requested for a currency GET /fiat flags without one', async ({ page }) => {
+    test.setTimeout(90000);
+    const user = await createUser({ tag: 'buy-piban-unflagged', kycLevel: 50, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    const fiats = await apiGet<(ApiFiat & { personalIbanAvailable?: unknown })[]>('fiat');
+    // scripts/up.sh offers AED on the buy screen, a priced currency without a personal IBAN.
+    const unflagged = required(
+      fiats.find((fiat) => fiat.name === 'AED'),
+      'AED in GET /fiat',
+    );
+    expect(unflagged.sellable, 'GET /fiat offers AED on the buy screen').toBe(true);
+    expect(unflagged.personalIbanAvailable, 'GET /fiat offers no personal IBAN for AED').toBe(false);
+
+    await openScreen(page, '/buy', user.jwt);
+    const requests = recordQuoteRequests(page, 'AED');
+    const answer = quoteResponseFor(page, 'AED');
+    await page.goto(
+      `/buy/info?asset-in=${unflagged.name}&asset-out=ETH&amount-in=100&blockchain=Ethereum&personal-iban=frick`,
+    );
+    const response = await answer;
+
+    expect(requests.length).toBeGreaterThan(0);
+    for (const request of requests) expect(request).not.toHaveProperty('personalIbanProvider');
+    // The API names no account for a bank transfer in a currency without a personal IBAN, so the screen shows no
+    // payment details at all rather than an account of another currency.
+    expect(response.status()).toBe(400);
+    expect(JSON.stringify(await response.json())).toContain('PersonalIbanCurrencyNotSupported');
+    await expect(page.getByText('PersonalIbanCurrencyNotSupported').first()).toBeVisible({ timeout: 45000 });
+    await expect(page.getByText('IBAN', { exact: true })).toHaveCount(0);
+  });
+
+  /** An active personal IBAN of the account at the named bank for CHF, as the issuance would store it. */
+  async function seedPersonalIban(userDataId: number, bankName: string, iban: string): Promise<void> {
+    const bank = required(
+      await queryOne<{ id: number }>(`SELECT id FROM bank WHERE name = $1 AND currency = 'CHF' ORDER BY id LIMIT 1`, [
+        bankName,
+      ]),
+      `a ${bankName} CHF bank row in the seed`,
+    );
+    const chf = required(await queryOne<{ id: number }>(`SELECT id FROM fiat WHERE name = 'CHF'`), 'CHF in fiat');
+    const row = required(
+      await queryOne<{ id: number }>(
+        `INSERT INTO virtual_iban (iban, "currencyId", active, status, "userDataId", "bankId", "activatedAt")
+         VALUES ($1, $2, true, 'Active', $3, $4, now()) RETURNING id`,
+        [iban, chf.id, userDataId, bank.id],
+      ),
+      'the seeded virtual_iban row',
+    );
+    trackRow('virtual_iban', row.id);
+  }
+
+  test('/buy/info: next to a personal IBAN DFX holds, the collection account and BIC shown are the ones the quote names', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const user = await createUser({ tag: 'buy-collection', kycLevel: 50, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    await seedPersonalIban(user.userDataId, 'Bank Frick', `LI21088110${String(user.userDataId).padStart(11, '0')}`);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
+
+    await openScreen(page, '/buy', user.jwt);
+    await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&personal-iban=frick');
+    const state = await waitForQuoteUi(page, 45000);
+    expect(state, `expected Payment Information for CHF/ETH/100 with kycLevel 50 (got ${state})`).toBe('payment');
+
+    const quote = required(capture.get(), 'the PUT /buy/paymentInfos answer') as PaymentInfoPayload & {
+      isPersonalIban?: boolean;
+      collectionAccount?: { iban: string; bic: string };
+    };
+    expect(quote.isPersonalIban).toBe(true);
+    const collectionAccount = required(quote.collectionAccount, 'the collection account of the quote');
+
+    await page.getByRole('button', { name: 'Show collection IBAN' }).click();
+    await expect
+      .poll(async () => stripIban(await dataTableValue(page, 'IBAN').innerText()))
+      .toBe(stripIban(collectionAccount.iban));
+    await expect(dataTableValue(page, 'BIC')).toContainText(collectionAccount.bic);
+  });
+
+  test('/buy/info: the screen offers a collection account exactly when the quote names one', async ({ page }) => {
+    test.setTimeout(90000);
+    const user = await createUser({ tag: 'buy-collection-none', kycLevel: 50, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
+
+    await openScreen(page, '/buy', user.jwt);
+    await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
+    const state = await waitForQuoteUi(page, 45000);
+    expect(state, `expected Payment Information for CHF/ETH/100 with kycLevel 50 (got ${state})`).toBe('payment');
+
+    const quote = required(capture.get(), 'the PUT /buy/paymentInfos answer') as PaymentInfoPayload & {
+      isPersonalIban?: boolean;
+      collectionAccount?: unknown;
+    };
+    // The API names a collection account only next to a personal IBAN.
+    if (quote.isPersonalIban !== true) expect(quote.collectionAccount).toBeUndefined();
+    await expect(page.getByRole('button', { name: 'Show collection IBAN' })).toHaveCount(
+      quote.collectionAccount ? 1 : 0,
+    );
+  });
+
+  test('/buy/info: the automatic Frick default for a legacy Yapeal holder follows canRequestPersonalIban', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const requests: Record<string, unknown>[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/v1/buy/paymentInfos' && request.method() === 'PUT') {
+        requests.push(request.postDataJSON() as Record<string, unknown>);
+      }
+    });
+
+    for (const kycLevel of [50, 30] as const) {
+      const user = await createUser({ tag: `buy-piban-cap${kycLevel}`, kycLevel, completePersonalData: true });
+      await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+      await seedPersonalIban(user.userDataId, 'Yapeal', `CH9300762${String(user.userDataId).padStart(12, '0')}`);
+      const { capabilities } = await apiGet<{ capabilities?: { canRequestPersonalIban?: unknown } }>('user', {
+        jwt: user.jwt,
+        version: 'v2',
+      });
+      expect(capabilities?.canRequestPersonalIban, `level ${kycLevel}`).toBe(kycLevel >= 50);
+
+      requests.length = 0;
+      await openScreen(page, '/buy', user.jwt);
+      await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
+      await expect.poll(() => requests.length, { timeout: 45000 }).toBeGreaterThan(0);
+
+      if (capabilities?.canRequestPersonalIban === true) {
+        expect(requests[0].personalIbanProvider).toBe('Frick');
+      } else {
+        for (const request of requests) expect(request).not.toHaveProperty('personalIbanProvider');
+        await expect(page.getByRole('button', { name: 'Show Bank Frick IBAN' })).toHaveCount(0);
+      }
+    }
   });
 
   // =========================================================================
