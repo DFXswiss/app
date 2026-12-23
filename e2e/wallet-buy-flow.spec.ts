@@ -6,8 +6,10 @@ import { openWalletBuy, type BuyScenario } from './helpers/wallet-buy-fixtures';
  * confirmation. Every screen fits the display in every state, also with the fee details open: nothing scrolls, nothing
  * sticks out, no amount is cut off. The one exception (owner decision of 2026-12-21): where even the compact step does
  * not fit, at any size and orientation, the content area scrolls; the limit is measured, not a fixed height. The
- * document never scrolls, and the title bar and the primary action stay in sight. The ten sizes of SIZES never scroll.
- * The DFX API is answered by the synthetic fixtures of helpers/wallet-buy-fixtures.ts.
+ * document never scrolls, and the title bar and the primary action stay in sight. The ten sizes of SIZES never scroll,
+ * with one exception (owner decision of 2026-12-23): step 2 with the unknown result of an earlier attempt next to the
+ * message of a paused buy may scroll its content area on the sizes of PAUSED_UNKNOWN_MAY_SCROLL_SIZES, under the same
+ * rules as the emergency scroll. The DFX API is answered by the synthetic fixtures of helpers/wallet-buy-fixtures.ts.
  *
  * The fit check runs every state on every size of SIZES, and the scroll check on every size of MAY_SCROLL_SIZES.
  * Counter-check: with WALLET_BUY_FIT_OFF=1 the spec holds the
@@ -26,7 +28,7 @@ const QUOTE_TIMEOUT_MS = 30_000;
 // How far past the deadline the clock jumps.
 const DEADLINE_MARGIN_MS = 1_000;
 
-// The sizes that never scroll.
+// The sizes that never scroll (one state excepted on three of them: PAUSED_UNKNOWN_MAY_SCROLL_SIZES, 2026-12-23).
 const SIZES: { width: number; height: number }[] = [
   { width: 320, height: 568 },
   { width: 360, height: 640 },
@@ -54,6 +56,17 @@ const MAY_SCROLL_SIZES: { width: number; height: number }[] = [
   { width: 480, height: 360 },
   { width: 568, height: 321 },
   { width: 640, height: 360 },
+];
+
+// Owner decision of 2026-12-23: the one state that may scroll on sizes of SIZES. Step 2 with the unknown result of an
+// earlier attempt next to the message of a paused buy (two notices) does not fit these three sizes even on the compact
+// step; there its content area may scroll under the rules of the emergency scroll (only the content area, only on the
+// compact step, never the document, the title bar and the primary action in sight, every element reachable). Every
+// size here is one of SIZES; on the other sizes of SIZES this state, like every other state, never scrolls.
+const PAUSED_UNKNOWN_MAY_SCROLL_SIZES: { width: number; height: number }[] = [
+  { width: 320, height: 568 },
+  { width: 667, height: 375 },
+  { width: 844, height: 390 },
 ];
 
 interface Fit {
@@ -213,12 +226,32 @@ async function holdLoosest(page: Page): Promise<void> {
 }
 
 // Runs the fit check of the current screen on every size of SIZES and the scroll check on every size of
-// MAY_SCROLL_SIZES, and fails with every size that does not hold.
-async function fitsEverywhere(page: Page, state: string): Promise<void> {
+// MAY_SCROLL_SIZES, and fails with every size that does not hold. `mayScroll` names sizes of SIZES on which this one
+// state may scroll (PAUSED_UNKNOWN_MAY_SCROLL_SIZES only): there the scroll check runs instead of the fit check.
+async function fitsEverywhere(
+  page: Page,
+  state: string,
+  mayScroll: { width: number; height: number }[] = [],
+): Promise<void> {
   const failures: string[] = [];
+  const inSizes = (size: { width: number; height: number }) =>
+    SIZES.some((own) => own.width === size.width && own.height === size.height);
+  const unknown = mayScroll.filter((size) => !inSizes(size));
+  if (unknown.length > 0) throw new Error(`${state}: sizes that may scroll must be sizes of SIZES`);
+  const scrollAllowed = (size: { width: number; height: number }) =>
+    mayScroll.some((allowed) => allowed.width === size.width && allowed.height === size.height);
   for (const size of SIZES) {
     await page.setViewportSize(size);
     await settle(page);
+    if (scrollAllowed(size)) {
+      let problems = await scrollProblems(page);
+      for (let attempt = 0; problems.length > 0 && attempt < 20; attempt++) {
+        await page.waitForTimeout(100);
+        problems = await scrollProblems(page);
+      }
+      if (problems.length > 0) failures.push(`${state} ${size.width}x${size.height} (scroll): ${problems.join('; ')}`);
+      continue;
+    }
     // The screen refits in the frame after the change of size; a busy runner may need a few frames for it.
     let fit = await measure(page);
     for (let attempt = 0; !fit.fits && attempt < 20; attempt++) {
@@ -684,7 +717,8 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(page.getByTestId('wallet-buy-unknown')).toBeVisible();
     await expect(page.getByTestId('wallet-buy-transferred')).toHaveText('Check again');
     await shot(page, 'wallet-buy-confirm-paused-unknown-390.png');
-    await fitsEverywhere(page, 'confirmation paused, result unknown');
+    // The one exception to the ten sizes (owner decision of 2026-12-23): see PAUSED_UNKNOWN_MAY_SCROLL_SIZES.
+    await fitsEverywhere(page, 'confirmation paused, result unknown', PAUSED_UNKNOWN_MAY_SCROLL_SIZES);
   });
 
   test('a purchase confirmed before', async ({ page }) => {

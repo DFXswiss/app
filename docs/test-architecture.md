@@ -2535,7 +2535,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the deadline of the estimate has no visual case at all: after it the verification notice stays without a price and
   never says DFX could not be reached, which `src/__tests__/wallet-buy-quote.hook.test.tsx` checks. A green run proves
   that each of these states fits the ten sizes of `SIZES`
-  without scrolling (320×568 to 1440×900), that on the sizes of
+  without scrolling (320×568 to 1440×900), with one exception (owner decision of 2026-12-23): step 2 with the unknown
+  result of an earlier attempt next to the message of a paused buy may scroll its content area on 320×568, 667×375 and
+  844×390 (`PAUSED_UNKNOWN_MAY_SCROLL_SIZES`), so for that state a green run on those three sizes proves the emergency
+  scroll below, not the fit; that on the sizes of
   `MAY_SCROLL_SIZES` (568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360, 480×360, 568×321 and
   640×360) everything either fits or only the content area scrolls, where even the compact step does
   not fit (owner decision of 2026-12-21: the limit is measured, not a fixed height), the document does not, nothing is

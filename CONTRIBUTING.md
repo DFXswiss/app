@@ -468,8 +468,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `e2e/wallet-buy-flow.spec.ts` on ten sizes from 320×568 upright to 1440×900, among them 667×375 and 844×390 held
   across). One exception (owner decision of 2026-12-21): where even the compact density step does not fit, at any
   window size and orientation, the content area scrolls instead of cutting anything off; the limit is measured, not a
-  fixed height. The document never scrolls, and the title bar and the primary action stay in sight. The spec checks
-  this emergency scroll for every state on 568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360,
+  fixed height. The document never scrolls, and the title bar and the primary action stay in sight. The one exception
+  on the ten sizes (owner decision of 2026-12-23): on step 2, when the unknown result of an earlier attempt stands next
+  to the message of a paused buy, the content area may scroll on 320×568, 667×375 and 844×390, under the same rules.
+  The spec checks this emergency scroll for every state on 568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360,
   480×360, 568×321 and 640×360. Verification, a limit, missing data and the restrictions of the account show a notice
   without a button (owner decision of 2026-12-17); the notices of the personal IBAN keep their choice on the page ("Show
   available IBAN", "Continue without personal IBAN"), and none of them opens a page of the app. When it is off, `/wallet/buy` frames the app's buy form as before. Neither
