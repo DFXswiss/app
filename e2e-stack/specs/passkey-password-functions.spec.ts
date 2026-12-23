@@ -6,7 +6,9 @@
  * password twin of the PRF case named by its scenario ID of the passkey wallet catalogue (#1964) and asserts the same outcome.
  *
  * The cases run on the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV) against its wallet-api
- * behind front-api. Each case follows the switches it depends on and records their positions (fixtures/password-wallet.ts,
+ * behind front-api. The receive case is the exception: its subject is the total, so it runs on the loc app's pair
+ * (wallet-api's `loc` environment, `spark` off), where the account holds no Spark wallet that would leave the regtest
+ * coin out of the total. Each case follows the switches it depends on and records their positions (fixtures/password-wallet.ts,
  * switchOn and walletApiFeatureOn): first the password wallet on both sides (passwordWalletOn), then the switch of the
  * function it covers. While a switch is on the case runs the function; while it is off the case proves the function
  * unreachable (no control, no screen, no request; wallet-api's refusal where its own feature is off) and ends, or, for
@@ -46,14 +48,20 @@ import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import {
   backToDesk,
   expectDesk,
+  installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
+  openWallet,
+  registerPasswordWallet as registerLocPasswordWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
 import {
+  accountOfDevice,
   expectNoRequestOfExcludedFeatures,
   expectPasswordSettings,
   expectWalletApiRefuses,
+  LOC_WALLET_API_URL,
+  PASSWORD,
   PASSWORD_ENV,
   passwordWalletOn,
   recordWalletRequests,
@@ -80,12 +88,18 @@ import {
   waitForChainTip,
   waitForSyncJobSuccess,
   walletDb,
+  type WalletApiEnv,
 } from './fixtures/wallet-api';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const ENV = PASSWORD_ENV;
+/**
+ * The loc pair of the receive case: the loc app and wallet-api's `loc` environment, with `spark` off, so the account
+ * holds no Spark wallet and its total is the value of its regtest coin.
+ */
+const LOC_ENV = 'loc' satisfies WalletApiEnv;
 /** 15 000 sats at the price mock's 72 514.31 CHF/BTC, rounded as wallet-api rounds. */
 const CHF_15000 = '10.88';
 /** A history row that has not reached a block yet: the Bitcoin history says Unconfirmed, the merged one Pending. */
@@ -155,9 +169,9 @@ async function sendUnconfirmed(page: Page, accountId: string): Promise<string> {
  * `assetList` while portfolioHistory and wallet-api's assetList are on (otherwise no asset list). assetList is read only
  * while portfolioHistory is on, since the app asks for the asset registry only then.
  */
-async function portfolioSwitches(): Promise<{ portfolio: boolean; assetList: boolean }> {
-  if (!(await walletApiFeatureOn('portfolioHistory'))) return { portfolio: false, assetList: false };
-  return { portfolio: true, assetList: await walletApiFeatureOn('assetList') };
+async function portfolioSwitches(url?: string): Promise<{ portfolio: boolean; assetList: boolean }> {
+  if (!(await walletApiFeatureOn('portfolioHistory', url))) return { portfolio: false, assetList: false };
+  return { portfolio: true, assetList: await walletApiFeatureOn('assetList', url) };
 }
 
 /** The history region of the desk. */
@@ -232,17 +246,25 @@ test.describe('Every wallet function with a password account', () => {
     page,
   }) => {
     test.setTimeout(600_000);
-    if (!(await passwordWalletOn(page))) return;
+    // This case runs on the loc pair (LOC_ENV), not on the password pair. On DEV's profile, which the password pair
+    // runs, Spark is on and the desk opens the account's Spark wallet. Once it is stored, that wallet is a real holding
+    // of the portfolio (DFXswiss/wallet-api#218), and the total leaves the regtest coin out (passkey-portfolio.spec.ts
+    // proves that case). On the loc pair the total is the coin's test value, with no race against the Spark sync.
+    if (!(await passwordWalletOn(page, 'E2E password switched off', 'loc'))) return;
     const requests = recordWalletRequests(page);
     // The portfolio follows wallet-api's portfolioHistory (the total and its chart) and, while it is on, assetList
     // (the asset list).
-    const { portfolio, assetList } = await portfolioSwitches();
-    const { accountId } = await registerPasswordWallet(page, 'E2E password receive');
+    const { portfolio, assetList } = await portfolioSwitches(LOC_WALLET_API_URL);
+    const device = await installPrfAuthenticator(page, { prf: false });
+    await openWallet(page);
+    // As registerPasswordWallet does on the password pair: "Keep the wallet unlocked on this device" kept.
+    await registerLocPasswordWallet(page, 'E2E password receive', PASSWORD, true);
+    const accountId = await accountOfDevice(device, LOC_ENV);
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     // wallet-api registered the address the desk shows for this account.
     await expect
-      .poll(async () => (await registeredAddresses(accountId, ENV)).bitcoin, { timeout: 30_000 })
+      .poll(async () => (await registeredAddresses(accountId, LOC_ENV)).bitcoin, { timeout: 30_000 })
       .toBe(address);
 
     await payTo(address, 100_000);
@@ -253,7 +275,7 @@ test.describe('Every wallet function with a password account', () => {
     await reloadUntilShown(page, received.filter({ hasText: NOT_CONFIRMED }), 180_000);
 
     await mineBlocks(1);
-    await waitForChainTip(await blockCount(), 60_000, ENV);
+    await waitForChainTip(await blockCount(), 60_000, LOC_ENV);
     await reloadUntilShown(page, received.filter({ hasNotText: NOT_CONFIRMED }), 180_000);
     const assets = page.getByRole('region', { name: 'Your assets' });
     const portfolioChart = page.getByRole('img', { name: /^Total balance over / });
@@ -268,7 +290,7 @@ test.describe('Every wallet function with a password account', () => {
         180_000,
       );
       // The chart of the portfolio ends at the total; the earlier balance chart is gone.
-      await waitForSyncJobSuccess('portfolio', undefined, ENV);
+      await waitForSyncJobSuccess('portfolio', undefined, LOC_ENV);
       await expect(page.getByRole('img', { name: /^Total balance over 1W: from .+ to CHF 72\.51\.$/ })).toBeVisible({
         timeout: 30_000,
       });
