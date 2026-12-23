@@ -124,11 +124,11 @@ request, which only the release automation opens; no agent opens it itself, and 
   passing. The light checks of the final head must have run and ended with `success`: the Hub starts them after the
   Review 1 record for that head (on a draft with the label `ci`), or a person starts them by hand;
 - for a pull request into `develop`: the first and the second review record (see [A38](#a38)) name exactly that head
-  and report no defect, and the Hub's check run `agent/approval` on that head is green; a merge needs both reviews,
-  also for an author in `one_review_authors`, who may mark the pull request Ready after one. The release pull request
-  into `staging` carries only commits that passed this in their own pull requests into `develop`; A38 does not apply to
-  it (`.github/pr-guard.json` excludes `staging`), and it is merged with a merge commit only after the changes it
-  carries passed their tests on Develop;
+  and hold no merge blocker, and the Hub's check run `agent/approval` on that head is green; a merge needs both
+  reviews, also for an author in `one_review_authors`, who may mark the pull request Ready after one. The release
+  pull request into `staging` carries only commits that passed this in their own pull requests into `develop`; A38
+  does not apply to it (`.github/pr-guard.json` excludes `staging`), and it is merged with a merge commit only after
+  the changes it carries passed their tests on Develop;
 - the A38 report is posted where this file requires one;
 - the pull request is Ready, not a draft: Draft and Ready are the author's, so its author marks it Ready once the
   review rule of [A38](#a38) is met; the Hub never moves a pull request between draft and Ready;
@@ -1081,7 +1081,7 @@ A **Review 1 record for the head** is the record of the first review run that a 
 the operation `review.verdict` and its clear half, naming this repository, the pull request's number and its current
 head, and that the Hub stores in the Agent database; it starts the light checks only without a merge blocker, and a
 head has at most one record per review run. Only a review record counts, never a comment, also not one that holds the
-former review marker `<!-- A38-REVIEW:v1 -->`. A bot's association counts for nothing: no comment counts as a Review 1,
+review marker `<!-- A38-REVIEW:v1 -->`. A bot's association counts for nothing: no comment counts as a Review 1,
 whatever its author, also not one of `dfx-agent[bot]`. The Review 1 record carries its facts in clear, so nothing in
 this repository parses the JSON of a review.
 

@@ -877,7 +877,7 @@ const review1 = (head = SHA, defects = 0) =>
   `EN:\nFirst review with Review session x\n<details>\n<!-- A38-REVIEW:v1 -->\n{"head":"${head}","defects":${defects}}\n<!-- /A38-REVIEW:v1 -->\n</details>`;
 
 // Comments that must start nothing (the comment of an ordinary pull request before Review 1). `review1` is a comment
-// shaped like a first review as it was once posted; no comment is a Review 1 any more, so it starts nothing either.
+// shaped like a first review; no comment is a Review 1, so it starts nothing either.
 export const ORDINARY_COMMENTS = [
   ...['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR', 'NONE', 'FIRST_TIME_CONTRIBUTOR'].map((association) => ({
     body: 'Looks good, please also check the widget build. ci',
