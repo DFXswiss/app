@@ -31,7 +31,10 @@ async function routeSyntheticApi(page: Page): Promise<void> {
         language: { id: 1, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
         kycClients: [],
         kycSteps: [{ ...recommendation, isCurrent: true }],
-        currentStep: { ...recommendation, session: { url: 'https://127.0.0.1:9/v2/kyc/data/recommendation/1', type: 'API' } },
+        currentStep: {
+          ...recommendation,
+          session: { url: 'https://127.0.0.1:9/v2/kyc/data/recommendation/1', type: 'API' },
+        },
       });
       return;
     }

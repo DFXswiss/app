@@ -805,9 +805,8 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `InternalReview`, on a synthetic account at KYC level 30 with completed personal data. A green run
   does **not** prove that the customer KYC flow creates that open step.
 - **The full-stack case of a Recommendation step in review SQL-writes the recommender and the open step.**
-  `e2e-stack/specs/kyc.spec.ts` (`/kyc?step=Recommendation says that a submitted recommendation needs the confirmation
-  of the customer`) writes into a factory account at KYC level 50 a ref code generated for the run, `tradeApprovalDate`
-  and `buyVolume`, as `fixtures/invitation.ts` writes a referrer, and inserts for the customer a `kyc_step` named
+  `e2e-stack/specs/kyc.spec.ts` (the case of `/kyc?step=Recommendation` in review) writes into a factory account at
+  KYC level 50 a ref code generated for the run, `tradeApprovalDate` and `buyVolume`, as `fixtures/invitation.ts` writes a referrer, and inserts for the customer a `kyc_step` named
   `Recommendation` in status `InProgress` by SQL (the harness has `TradeApprovalDate` off, so no flow opens it). The
   customer enters the ref code through the screen and the real `PUT /v2/kyc/data/recommendation/:id`. A green run does
   **not** prove that the customer KYC flow opens that step, and with `KycRecommendationReview` off it does not prove what

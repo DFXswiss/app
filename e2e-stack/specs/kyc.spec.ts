@@ -721,7 +721,12 @@ test.describe('KYC area e2e', () => {
       ]);
     });
 
-    const customer = await createUser({ tag: 'kyc-rec-customer', kycLevel: 30, completePersonalData: true, language: 'EN' });
+    const customer = await createUser({
+      tag: 'kyc-rec-customer',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
     const step = await createKycStep(customer.userDataId, { name: 'Recommendation', status: 'InProgress' });
 
     // the customer enters the ref code of the existing customer
