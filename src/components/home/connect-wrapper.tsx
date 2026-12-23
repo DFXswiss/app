@@ -47,7 +47,9 @@ export function walletSupport(page: SupportPage, actions: WalletSupportActions):
 }
 
 // Their code, requested by the wallet as soon as a support page is shown, beside its DFX sign-in. A failed request is
-// not reported here: the page's own load (WalletSupport) requests the code again and shows its state.
+// not reported here and is forgotten (preloadWalletSupport): the slot (WalletSupport) then requests the code again when
+// it renders. When the slot's own load fails, the slot shows that failure inside the wallet's page with Try again,
+// which builds a new lazy component and so requests the code again; the next support page does the same.
 export function walletSupportCode(): void {
   preloadWalletSupport().catch(() => undefined);
 }

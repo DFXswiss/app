@@ -266,6 +266,23 @@ test.describe('Passkey wallet support', () => {
     await shot(page, 'passkey-support-off-settings.png');
   });
 
+  // The code of the support pages does not load (the browser aborts the requests of the app's script chunks from the
+  // click on Contact support on, as a lost connection would): the page says so inside the wallet with Try again, which
+  // requests the code again and shows the list.
+  test('shows the support when its code could not be loaded', async ({ page }) => {
+    await openWallet(page, { mail: 'name@example.com', tickets: [] });
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const chunks = /\.chunk\.js(\?|$)/;
+    await page.route(chunks, (route) => route.abort('internetdisconnected'));
+    await page.getByRole('button', { name: /Contact support/ }).click();
+    const support = region(page, 'Support');
+    await expect(support.getByRole('alert')).toHaveText('The support could not be loaded.');
+    await shot(page, 'passkey-support-code-error.png');
+    await page.unroute(chunks);
+    await support.getByRole('button', { name: 'Try again' }).click();
+    await expect(support.getByText(/No tickets yet/)).toBeVisible();
+  });
+
   test('shows the list while it loads', async ({ page }) => {
     await openWallet(page, { mail: 'name@example.com', tickets: 'hold' });
     const support = await openSupport(page);

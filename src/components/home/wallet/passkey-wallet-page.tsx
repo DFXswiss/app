@@ -37,13 +37,13 @@ export interface SendPageStep {
   // A step whose request changes something holds the page: its way back waits until the step's answer, so that result
   // (a refusal, the next step) is never left behind. Exactly these steps set it: Waystone's payment steps (checked or
   // confirmed); the support's e-mail step, while it saves the first address (Confirm) and while it signs in again and
-  // reads the account after the merge mail (I have confirmed); and the support's ticket form, while it sends a new
-  // ticket. Bitcoin's send holds the page through the desk's `busy` instead. The support's reads do not set it (the
-  // account and the tickets read by the page of a new ticket, the list, the ticket of the chat): they change nothing,
-  // and a page left before their answer drops it and reads again on the next visit. Nor does a message of the chat: the
-  // SDK shows it at once and marks it Not sent with Try again when the DFX API refuses it while the chat is open; the
-  // chat does not hold its way back for it, so a message refused after the chat was left is marked nowhere, and the
-  // reopened chat shows the messages the DFX API stored.
+  // reads the account after the merge mail (I have confirmed); the support's ticket form, while it sends a new ticket;
+  // and the support's chat, while a message of the customer is on its way (its send, or Try again of a message not
+  // sent): the SDK shows it at once and marks it Not sent with Try again when the DFX API refuses it, and the held way
+  // back keeps that mark in view. Bitcoin's send holds the page through the desk's `busy` instead. The support's reads
+  // do not set it (the account and the tickets read by the page of a new ticket, the list, the ticket of the chat, the
+  // file of a message): they change nothing, and a page left before their answer drops it and reads again on the next
+  // visit.
   setBusy?: (busy: boolean) => void;
   // A page that names itself after its content (a support ticket by its type, a step of the support's e-mail) names
   // the bar and the document title with an already translated text, and may put a note beside it (the ticket's

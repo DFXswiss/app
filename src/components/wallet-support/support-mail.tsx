@@ -83,14 +83,14 @@ export default function SupportMail({
     setStep(next);
   }
 
+  // The field is an e-mail input: the browser already drops the spaces around its value, so the address is taken as
+  // it stands.
   function next(): void {
-    const value = mail.trim();
-    if (!Validations.Mail.pattern.value.test(value)) {
+    if (!Validations.Mail.pattern.value.test(mail)) {
       setInvalid(true);
       return;
     }
     setInvalid(false);
-    setMail(value);
     go('check');
   }
 

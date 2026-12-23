@@ -79,7 +79,7 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => undefined }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { JSX } from 'react';
+import { StrictMode, type JSX } from 'react';
 import { preloadWalletSupport, WalletSupport } from '../components/home/wallet-support';
 import type { SupportPage, WalletSupportActions } from '../components/home/wallet/passkey-desk';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
@@ -286,11 +286,20 @@ describe('the support list (/wallet/support)', () => {
   });
 
   it('says when the tickets could not be loaded and loads them again', async () => {
-    mockChat.loadTickets = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    const again = deferred();
+    mockChat.loadTickets = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementation(() => again.promise);
     await show('support');
     expect(screen.getByRole('alert')).toHaveTextContent('Your tickets could not be loaded.');
     await click('Try again');
     expect(mockChat.loadTickets).toHaveBeenCalledTimes(2);
+    // While they load again, the list shows its placeholder, not the failure of the load before.
+    expect(screen.getByRole('status', { name: 'Loading tickets' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => again.resolve());
+    expect(screen.queryByRole('status', { name: 'Loading tickets' })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -439,16 +448,21 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(chosenTicket('account-1')).toEqual({ uid: 'g', sentTo: 'name@example.com' });
   });
 
-  it('shows no note when the tickets could not be loaded', async () => {
+  it('shows no note when the tickets could not be loaded, and still sends', async () => {
     mockChat.loadTickets = jest.fn().mockRejectedValue(new Error('offline'));
     mockChat.tickets = [ticket({})];
-    await show('support-new');
+    mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-without-list');
+    const given = await show('support-new');
     // The form is there, only the note is not.
     expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
     expect(mockChat.loadTickets).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByText('You already have a ticket about this. Your message will be added to it.'),
     ).not.toBeInTheDocument();
+    fireEvent.change(textarea(), { target: { value: 'Hello' } });
+    await click('Send');
+    await waitFor(() => expect(given.replace).toHaveBeenCalledWith('support-ticket', true));
+    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-without-list', sentTo: 'name@example.com' });
   });
 
   it('sends the ticket with its kind as the name and the file, then the chat takes the place of the form', async () => {
@@ -508,7 +522,11 @@ describe('a new ticket (/wallet/support/new)', () => {
   });
 
   it('keeps text and file after a failure and sends them again', async () => {
-    mockSupportChat.createIssue = jest.fn().mockRejectedValueOnce(new Error('500')).mockResolvedValue('uid-2');
+    const again = deferred<string>();
+    mockSupportChat.createIssue = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('500'))
+      .mockImplementation(() => again.promise);
     const given = await show('support-new');
     fireEvent.change(textarea(), { target: { value: 'Hello' } });
     await choose(fileInput(), [png('beleg.png')]);
@@ -519,8 +537,44 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(textarea()).toHaveValue('Hello');
     expect(screen.getByText('beleg.png')).toBeInTheDocument();
     await click('Send');
+    // While it is sent again, the failure of the send before does not show.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => again.resolve('uid-2'));
     await waitFor(() => expect(given.replace).toHaveBeenCalledWith('support-ticket', true));
     expect(mockSupportChat.createIssue).toHaveBeenCalledTimes(2);
+  });
+
+  // React's strict mode mounts every page twice in development: the page still knows it is shown, so a sent ticket
+  // opens its chat.
+  it('opens the chat of a sent ticket also when React mounted the page twice', async () => {
+    mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-strict');
+    const given = actions();
+    current = { page: 'support-new', actions: given };
+    view = render(<StrictMode>{tree()}</StrictMode>);
+    await act(async () => undefined);
+    fireEvent.change(textarea(), { target: { value: 'Hello' } });
+    await click('Send');
+    await waitFor(() => expect(given.replace).toHaveBeenCalledWith('support-ticket', true));
+    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-strict', sentTo: 'name@example.com' });
+  });
+
+  // A second Try again while the tickets are still read again starts no second read of them.
+  it('reads the tickets once more per failure, never twice at a time', async () => {
+    const tickets = deferred();
+    mockGetUser.mockReset().mockRejectedValue(new Error('500'));
+    mockChat.loadTickets = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementation(() => tickets.promise);
+    await show('support-new');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your account could not be loaded.');
+    await click('Try again');
+    expect(mockChat.loadTickets).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent('Your account could not be loaded.');
+    await click('Try again');
+    expect(mockGetUser).toHaveBeenCalledTimes(3);
+    expect(mockChat.loadTickets).toHaveBeenCalledTimes(2);
+    await act(async () => tickets.resolve());
   });
 
   it('refuses a file that is no PDF, JPG or PNG, and removes a file', async () => {
@@ -706,13 +760,25 @@ describe('a new ticket (/wallet/support/new)', () => {
       expect(mockUserContext.reloadUser).not.toHaveBeenCalled();
       expect(backButton()).toBeEnabled();
       await click('Change');
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(mailField()).toHaveValue('name@example.com');
+      // The check of another address starts without the refusal of the one before.
+      fireEvent.change(mailField(), { target: { value: 'other@example.com' } });
+      await click('Next');
+      expect(screen.getByText('Is this email address correct?')).toBeInTheDocument();
+      expect(screen.getByText('other@example.com')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
     });
 
     it('holds the way back while the address is saved, and shows the answer on the step', async () => {
       const saved = deferred();
-      mockUserContext.updateMail = jest.fn(() => saved.promise);
+      const again = deferred();
+      const third = deferred();
+      mockUserContext.updateMail = jest
+        .fn()
+        .mockImplementationOnce(() => saved.promise)
+        .mockImplementationOnce(() => again.promise)
+        .mockImplementationOnce(() => third.promise);
       await show('support-new');
       await toCheck();
       await click('Confirm');
@@ -721,6 +787,50 @@ describe('a new ticket (/wallet/support/new)', () => {
       await act(async () => saved.reject({ statusCode: 400, message: 'Invalid' }));
       expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
       expect(backButton()).toBeEnabled();
+      // Back to the address and on to its check again: the failure of the step before does not show there.
+      await act(async () => fireEvent.click(backButton()));
+      expect(mailField()).toBeInTheDocument();
+      await click('Next');
+      expect(screen.getByText('Is this email address correct?')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      // Confirm again after a failure: while it saves, that failure does not show.
+      await click('Confirm');
+      await act(async () => again.reject({ statusCode: 400, message: 'Invalid' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
+      await click('Confirm');
+      expect(backButton()).toBeDisabled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await act(async () => third.reject({ statusCode: 400, message: 'Invalid' }));
+      expect(mockUserContext.updateMail).toHaveBeenCalledTimes(3);
+    });
+
+    // The step gives the bar back when it goes another way than to the form: the route's title, and Back of the page.
+    it('gives the bar back when the e-mail step goes', async () => {
+      await show('support-new');
+      await toCheck();
+      expect(heading()).toHaveTextContent('E-mail address');
+      current = { ...current, page: 'support' };
+      await act(async () => view.rerender(tree()));
+      expect(heading()).toHaveTextContent('route:support');
+      fireEvent.click(backButton());
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    // React's strict mode mounts every page twice in development: the step still knows it is shown, so a saved address
+    // leads on to the form.
+    it('goes on to the form after a save also when React mounted the step twice', async () => {
+      let stored: string | undefined;
+      mockGetUser.mockReset().mockImplementation(() => Promise.resolve(stored ? { mail: stored } : {}));
+      mockUserContext.updateMail = jest.fn((mail: string) => {
+        stored = mail;
+        return Promise.resolve();
+      });
+      current = { page: 'support-new', actions: actions() };
+      view = render(<StrictMode>{tree()}</StrictMode>);
+      await act(async () => undefined);
+      await toCheck();
+      await click('Confirm');
+      expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
     });
 
     // The account has another address already: the page reads it, and the chat names that one.
@@ -753,7 +863,8 @@ describe('a new ticket (/wallet/support/new)', () => {
 
     // A merged account: the DFX API refuses the session (401 with switchToCode). In the app the SDK then drops the DFX
     // session and the wallet locks (wallet.context.tsx), which this test of the page alone does not render; the page
-    // itself opens neither the form nor the merge step and reads no account, so nothing goes on over the refused session.
+    // itself opens neither the form nor the merge step and reads no account, so nothing goes on over the refused session;
+    // until the wallet locks, the step says that it did not work and offers both of its buttons again.
     it('opens nothing and reads no account after the refusal of a merged account', async () => {
       mockUserContext.updateMail = jest.fn().mockRejectedValue({ statusCode: 401, switchToCode: 'master' });
       await show('support-new');
@@ -764,6 +875,11 @@ describe('a new ticket (/wallet/support/new)', () => {
       expect(screen.queryByText(/There is already a DFX account/)).not.toBeInTheDocument();
       expect(mockUserContext.reloadUser).not.toHaveBeenCalled();
       expect(mockGetUser).toHaveBeenCalledTimes(reads);
+      expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
+      expect(screen.getByText('Is this email address correct?')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Change' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+      expect(backButton()).toBeEnabled();
     });
 
     describe('when another DFX account has the address', () => {
@@ -840,6 +956,15 @@ describe('a new ticket (/wallet/support/new)', () => {
           'Your e-mail address is not confirmed yet. Please click the link in our e-mail.',
         );
         expect(backButton()).toBeEnabled();
+        // I have confirmed again: while it checks, the answer of the check before does not show.
+        const again = deferred();
+        given.renewSignIn = jest.fn(() => again.promise);
+        await click('I have confirmed');
+        expect(backButton()).toBeDisabled();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        mockGetUser.mockResolvedValueOnce({});
+        await act(async () => again.resolve());
+        expect(screen.getByRole('alert')).toHaveTextContent('Your e-mail address is not confirmed yet.');
       });
 
       it('offers to try again when the new sign-in fails', async () => {
@@ -850,6 +975,10 @@ describe('a new ticket (/wallet/support/new)', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
         // Only the page's own read on arrival: no account is read after the failed sign-in.
         expect(mockGetUser).toHaveBeenCalledTimes(1);
+        // Back to the check of the address: the failure of the merge step does not show there.
+        await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
+        expect(screen.getByText('Is this email address correct?')).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       });
 
       it.each([
@@ -1092,12 +1221,20 @@ describe('the chat (/wallet/support/ticket)', () => {
 
   it('says when the ticket could not be loaded and loads it again', async () => {
     chooseTicket('account-1', 'a');
-    mockChat.loadSupportIssue = jest.fn().mockRejectedValueOnce(new Error('404')).mockResolvedValue(undefined);
+    const again = deferred();
+    mockChat.loadSupportIssue = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('404'))
+      .mockImplementation(() => again.promise);
     await show('support-ticket');
     expect(screen.getByRole('alert')).toHaveTextContent('The ticket could not be loaded.');
     await update({ supportIssue: ticket({ messages: [] }) });
     await click('Try again');
     expect(mockChat.loadSupportIssue).toHaveBeenCalledTimes(2);
+    // While it loads again, the chat shows its placeholder, not the failure of the load before.
+    expect(screen.getByRole('status', { name: 'Loading the ticket' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => again.resolve());
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument();
   });
 
@@ -1137,6 +1274,58 @@ describe('the chat (/wallet/support/ticket)', () => {
     const opened = jest.spyOn(input as HTMLInputElement, 'click');
     await click('Attach file');
     expect(opened).toHaveBeenCalled();
+  });
+
+  // A message of the customer holds the way back until the SDK answered it, so its mark Not sent (with Try again) is
+  // never left behind; Try again of such a message holds it the same way.
+  it('holds the way back while a message or its Try again is on its way', async () => {
+    chooseTicket('account-1', 'a');
+    const failed = { id: -1, message: 'Not through', status: 'Failed', created: new Date(2026, 11, 17, 9, 22) };
+    mockChat.supportIssue = ticket({ messages: [failed] });
+    const sent = deferred();
+    mockChat.submitMessage = jest.fn(() => sent.promise);
+    const retried = deferred();
+    mockChat.retryMessage = jest.fn(() => retried.promise);
+    await show('support-ticket');
+    const back = () => screen.getByRole('button', { name: 'Back' });
+    expect(back()).toBeEnabled();
+    fireEvent.change(composer(), { target: { value: 'Hello' } });
+    await click('Send');
+    expect(back()).toBeDisabled();
+    // Refused: the SDK marks it Not sent; the way back is free again.
+    await act(async () => sent.reject(new Error('refused')));
+    expect(back()).toBeEnabled();
+    await click('Try again', screen.getByRole('alert'));
+    expect(mockChat.retryMessage).toHaveBeenCalledWith(-1);
+    expect(back()).toBeDisabled();
+    // A second message while the first is still on its way keeps the hold until both answered.
+    const second = deferred();
+    mockChat.submitMessage = jest.fn(() => second.promise);
+    fireEvent.change(composer(), { target: { value: 'Again' } });
+    await click('Send');
+    await act(async () => retried.resolve());
+    expect(back()).toBeDisabled();
+    await act(async () => second.resolve());
+    expect(back()).toBeEnabled();
+  });
+
+  // The chat gives the hold back when it goes while a message is on its way, so the page frame never stays held.
+  it('frees the way back of the page frame when the chat goes while a message is on its way', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    mockChat.submitMessage = jest.fn(() => new Promise<void>(() => undefined));
+    await show('support-ticket');
+    expect(heading()).toHaveTextContent('Generic issue');
+    fireEvent.change(composer(), { target: { value: 'Hello' } });
+    await click('Send');
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    current = { ...current, page: 'support' };
+    await act(async () => view.rerender(tree()));
+    expect(screen.getByRole('heading', { name: 'Your tickets' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+    // The frame takes the route's title again, without the ticket's name and state.
+    expect(heading()).toHaveTextContent('route:support');
+    expect(screen.queryByText('Open')).not.toBeInTheDocument();
   });
 
   it('saves an attachment from the page memory, loading it first when needed', async () => {

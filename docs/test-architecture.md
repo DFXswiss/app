@@ -412,7 +412,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   be merged), `GET` and `POST /v1/support/issue`, `GET /v1/support/issue/:uid` and a refused `POST …/message` with
   fixtures, some held open or answered 500/404 for the loading and failure states (`GET /v2/user` too, for the account
   that could not be read); for the page while the wallet signs in it holds `GET /v1/auth/signMessage` open, and for the
-  failed sign-in (`passkey-support-dfx-error`) it answers it 503. For the settings of a build with the switch off
+  failed sign-in (`passkey-support-dfx-error`) it answers it 503; for the code of the support pages that did not load
+  (`passkey-support-code-error`) it aborts the script chunks the page requests. For the settings of a build with the switch off
   (`passkey-support-off-settings`) it sets `window.__dfxWalletSupportOff`, the runtime switch-off that only a
   development or test build reads (`passkey-support-switch.ts`), which takes away only the settings entry; the gate
   builds with the switch on, so the shot does not prove the routes of a build with it off (Jest: `App.tsx`'s
@@ -441,9 +442,12 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `GET /v1/support/issue/:uid` without `fromMessageId` (the ticket), `GET /v1/support/issue/:uid/message/:id/file` (the
   attachment), `GET /v2/user` (the account of a new ticket), `PUT /v2/user/mail` (the save of the first address) and
   `POST /v1/auth` (the new sign-in of I have confirmed, and the wallet's sign-in on the arrival of a support page,
-  whose page then says that DFX could not be reached). For the held way back the browser holds one request until the
-  case has checked the waiting page, then lets it go on to the real API unchanged: `POST /v1/support/issue` (Send),
-  `PUT /v2/user/mail` (Confirm, also of a password wallet) and `POST /v1/auth` (the new sign-in of I have confirmed).
+  whose page then says that DFX could not be reached). For the code of the support pages the browser aborts every
+  script chunk (`*.chunk.js`) the page requests from the click on Contact support until Try again, as a lost
+  connection would; a green run does not prove which chunk the build puts that code in. For the held way back the
+  browser holds one request until the case has checked the waiting page, then lets it go on to the real API unchanged:
+  `POST /v1/support/issue` (Send), `PUT /v2/user/mail` (Confirm, also of a password wallet), `POST /v1/auth` (the new
+  sign-in of I have confirmed) and `POST /v1/support/issue/:uid/message` (a message of the chat).
   The reload of the chat follows the app switch `walletReload` and the loc wallet-api's `sessionReloadSecret`: with
   both on the wallet opens again by itself, otherwise the case signs in with the passkey; the list follows either way.
   After the merge mail was confirmed, Back and Confirm send the
@@ -459,13 +463,19 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   wallet's own sign-in and its first address (both through the page and the real API), rows into `support_issue` and
   `support_message` in SQL: as many tickets and messages as the run is given for production (`E2E_SUPPORT_ISSUE_ROWS`,
   `E2E_SUPPORT_MESSAGE_ROWS`), the measuring account's own tickets (`E2E_SUPPORT_ACCOUNT_TICKETS`) and the messages of
-  its newest ticket (`E2E_SUPPORT_TICKET_MESSAGES`), the rest on one account of their own (`createUser`); without all
-  four figures it is skipped. It then opens the pages by in-app navigations (the router's history, or a click of the
-  page's own button) and reads the browser's Resource Timing; no answer is replaced. The planted rows have the shape the
-  DFX API writes (kind, reason Other, state, author, text) but none of the transactions, files or mail fields some
-  production rows have, and the schema is the one `synchronize` builds from the entities (the indexes the entities
-  declare, not necessarily production's), so a green run does not prove production's own timing; the rows of the other
-  tables (`user_data`, `user`, `wallet`) stay at the harness's volume.
+  its newest ticket (`E2E_SUPPORT_TICKET_MESSAGES`), the rest on one account of their own (`createUser`). It also fills
+  `user_data` and `user` up to production's counts (`E2E_SUPPORT_USER_DATA_ROWS`, `E2E_SUPPORT_USER_ROWS`) with copies
+  of that account's rows in SQL, each with its own `kycHash`, mail and address and without a KYC file, identity
+  document, ref or API key; without all six figures it is skipped. It then opens the pages by in-app navigations (the
+  router's history, or a click of the page's own button), also right after Use another passkey and Log in so that the
+  page signs in to the DFX API first, and reads each request's time from Playwright's request timing once its answer
+  ended; no answer is replaced. The planted rows have the shape the DFX API writes (kind, reason Other, state, author,
+  text) but none of the transactions, files or mail fields some production rows have; the copied accounts all have the
+  filler account's KYC state, language, country and wallet, and none of the KYC steps, files, transactions or other
+  rows production's accounts have; and the schema is the one `synchronize` builds from the entities (the indexes the
+  entities declare, not necessarily production's). So a green run does not prove production's own timing, nor the
+  timing of the calls over the tables it leaves at the harness's volume (`wallet`, `kyc_step` and the others the
+  account's read and the sign-in touch).
 - **The RealUnit support visual spec answers the issue list and thread itself.**
   `e2e/realunit-support.spec.ts` fulfils the RealUnit support list, counts, activity, clerks,
   issue data and messages with synthetic fixtures. Auth is a synthetic unsigned Admin JWT.

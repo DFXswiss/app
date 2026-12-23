@@ -2994,6 +2994,30 @@ describe('PasskeyDesk', () => {
       expect(supportCode).toHaveBeenCalledTimes(1);
     });
 
+    // As a trade page: once the support page showed over the wallet's own DFX session, a session that stops being the
+    // wallet's own (expired, another account signed in) gets a new sign-in on the same page.
+    it('signs in again on the same support page when the DFX session stops being the wallet own', async () => {
+      open();
+      const view = await renderDesk({ support: mockSupport }, '/wallet/support');
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('support-support')).toBeInTheDocument();
+      mockOwnSession = false;
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      view.rerender(
+        <MemoryRouter initialEntries={['/wallet/support']}>
+          <RouterProbe />
+          <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} support={mockSupport} />
+        </MemoryRouter>,
+      );
+      await act(async () => undefined);
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('support-support')).not.toBeInTheDocument();
+      expect(within(page('Support')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      await click('Try again', page('Support'));
+      expect(mockConnect).toHaveBeenCalledTimes(3);
+      expect(screen.getByTestId('support-support')).toBeInTheDocument();
+    });
+
     it('forgets that the settings opened the support once the visitor leaves it another way', async () => {
       open();
       await renderDesk({ support: mockSupport });

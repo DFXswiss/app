@@ -8,16 +8,20 @@
  * FAQ on docs.dfx.swiss in a new tab (a page of the test), sends a ticket with a file (its send lost once: text and
  * file stay, Send again), the support answers through its real staff screen (`/support/dashboard/issue/:id`, as
  * support-dashboard.spec.ts does; the screen reader's live region names the answer), the visitor answers in the chat
- * (a refused file and the message without it, a file chosen and removed stays behind, a message whose request is lost
- * is marked Not sent and Try again sends it), also with a file and with a file alone, goes back to a list whose read is
- * lost once (Try again), opens the ticket again from the list (its read
- * lost once, Try again) with its whole conversation, saves the first file (its download lost once, a second click), and
- * writes into the ticket after the support closed it on its staff screen, which opens it again. Further cases: the
+ * (the way back held while the message is on its way, a refused file and the message without it, a file chosen and
+ * removed stays behind, a message whose request is lost is marked Not sent and Try again sends it), also with a file
+ * and with a file alone, goes back to a list whose read is lost once (Try again), opens the ticket again from the list
+ * (its read lost once, Try again) with its whole conversation and Open in the bar, saves the first file (its download
+ * lost once, a second click), and writes into the ticket after the support closed it on its staff screen (Completed in
+ * the bar), which opens it again (Open in the bar). Further cases: the
  * account read of a new ticket lost once (Try again), the back arrow of the address step and of the form (each to the
- * list), Back from a list a reload opened (to the wallet home, the settings closed), the wallet's sign-in to DFX on the
- * arrival of a support page lost once (DFX could not be reached, Try again), the save of the address lost once, a
- * refused file on the form, a second message of the same kind joins the ticket (the DFX API adds it there), the kind
- * chosen with the arrow keys, a
+ * list), Back from a list a reload opened (to the wallet home, the settings closed, the newest ticket first), the
+ * wallet's sign-in to DFX on the arrival of a support page lost once (DFX could not be reached, Try again), the save of
+ * the address lost once, a refused file on the form, a second message of the same kind joins the ticket (the DFX API
+ * adds it there), the form's read of the tickets lost once (no note, Send still sends), the chat following its end
+ * (the support's answer at the end, kept place while the visitor reads further up, the end again on the visitor's own
+ * message), the support on Testnet through Expert mode, the code of the support pages lost once (its failure inside
+ * the wallet, Try again), the kind chosen with the arrow keys, a
  * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page; the wallet opens
  * again by itself or after the passkey, as walletReload and wallet-api's sessionReloadSecret say), a first address
  * that belongs to another account (the merge mail, its new sign-in lost once, its confirmation on the real merge page,
@@ -28,7 +32,8 @@
  * before it is replaced: Cancel leads home and keeps it, Continue signs the wallet in), and a password wallet (a passkey
  * without PRF; Enter on the address, an address the account got meanwhile from another client, a ticket). Every
  * outcome is checked in Postgres as well. A lost request is the browser aborting that one request as a lost
- * connection (page.route); no answer of the API is replaced (docs/test-architecture.md, reality declaration).
+ * connection (page.route; for the code of the support pages, every script chunk the page requests while it is lost);
+ * no answer of the API is replaced (docs/test-architecture.md, reality declaration).
  *
  * Planted starting state: the other account of the merge cases (createUser with its address, the way auth.spec.ts sets
  * up a merge), the account that cannot be merged (createUser with its address and KYC level -10), the second tab of the
@@ -57,6 +62,7 @@ import {
 } from './fixtures';
 import { apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
+import { switchExpertModeOn } from './fixtures/expert-mode';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
 import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
@@ -292,11 +298,19 @@ test.describe('Passkey wallet support', () => {
     await expect(chat.getByText('Support', { exact: true })).toBeVisible();
     await expect(chat.locator('[aria-live="polite"].sr-only')).toHaveText(`New message from support: ${reply}`);
 
-    // The visitor answers in the chat.
+    // The visitor answers in the chat. While the message is on its way, the page holds its way back; once the DFX API
+    // took it, the way back is free again.
     const answer = `E2E customer answer ${Date.now()}`;
     await chat.getByRole('textbox', { name: 'Message' }).fill(answer);
+    const answerSent = await holdRequest(page, 'POST', (url) =>
+      /\/v1\/support\/issue\/[^/]+\/message$/.test(url.pathname),
+    );
     await chat.getByRole('button', { name: 'Send' }).click();
+    await answerSent.held;
+    await expect(chat.getByRole('button', { name: 'Back' })).toBeDisabled();
+    answerSent.release();
     await expect(chat.getByText(answer)).toBeVisible();
+    await expect(chat.getByRole('button', { name: 'Back' })).toBeEnabled({ timeout: 30_000 });
     await waitForRow(
       `SELECT id FROM support_message WHERE "issueId" = $1 AND message = $2 AND author = 'Customer'`,
       [issue.id, answer],
@@ -452,6 +466,9 @@ test.describe('Passkey wallet support', () => {
     for (const text of [message, reply, answer, withFile]) {
       await expect(opened.getByTestId('wallet-support-messages').getByText(text)).toBeVisible({ timeout: 30_000 });
     }
+    // The bar names the ticket's state beside its name.
+    const barState = page.locator('#passkey-wallet-page-title + span');
+    await expect(barState).toHaveText('Open');
 
     // Its first file is saved from the page's memory. Its download is lost once (the browser aborts the one GET of the
     // file): the attachment says Download failed, a second click loads it from the real API, and a click on the loaded
@@ -493,6 +510,7 @@ test.describe('Passkey wallet support', () => {
     await expect(closed.getByText(/This ticket is closed\. Just keep writing and it will open again\./)).toBeVisible({
       timeout: 30_000,
     });
+    await expect(barState).toHaveText('Completed');
 
     // Writing into the closed ticket opens it again.
     const reopen = `E2E customer after close ${Date.now()}`;
@@ -509,8 +527,9 @@ test.describe('Passkey wallet support', () => {
       [issue.id],
       20000,
     );
-    // The chat itself no longer calls the ticket closed.
+    // The chat itself no longer calls the ticket closed, and its bar says Open again.
     await expect(closed.getByText(/This ticket is closed/)).toHaveCount(0, { timeout: 30_000 });
+    await expect(barState).toHaveText('Open', { timeout: 30_000 });
     await closed.getByRole('button', { name: 'Back' }).click();
     await expect(list.getByRole('button', { name: /Bug report/ })).toContainText('Open', { timeout: 30_000 });
 
@@ -643,6 +662,37 @@ test.describe('Passkey wallet support', () => {
     ]);
     expect(Number(count?.n)).toBe(1);
 
+    // The page's own read of the tickets is lost (the browser aborts its one GET of the list as a lost connection): the
+    // form shows without the note, and Send still sends; the DFX API adds the message to the ticket of the same kind.
+    await chat.getByRole('button', { name: 'Back' }).click();
+    await expect(walletPage(page, 'Support').getByRole('button', { name: /Generic issue/ })).toBeVisible({
+      timeout: 30_000,
+    });
+    const ticketsRequest = (url: URL) => url.pathname.endsWith('/v1/support/issue');
+    let ticketsLost = 0;
+    await page.route(ticketsRequest, (route) => {
+      if (route.request().method() !== 'GET' || ticketsLost > 0) return route.continue();
+      ticketsLost += 1;
+      return route.abort('internetdisconnected');
+    });
+    await walletPage(page, 'Support')
+      .getByRole('button', { name: /Create ticket/ })
+      .click();
+    const withoutList = walletPage(page, 'Create ticket');
+    await expect(withoutList.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => ticketsLost, { timeout: 30_000 }).toBe(1);
+    await expect(withoutList.getByText(/You already have a ticket about this/)).toHaveCount(0);
+    await page.unroute(ticketsRequest);
+    const withoutNote = `E2E generic without the note ${Date.now()}`;
+    await withoutList.getByRole('textbox', { name: 'Your message' }).fill(withoutNote);
+    await withoutList.getByRole('button', { name: 'Send' }).click();
+    await expect(chat.getByText(withoutNote)).toBeVisible({ timeout: 30_000 });
+    await waitForRow(`SELECT id FROM support_message WHERE "issueId" = $1 AND message = $2`, [issue.id, withoutNote]);
+    const stillOne = await queryOne<{ n: string }>(`SELECT COUNT(*) AS n FROM support_issue WHERE "userDataId" = $1`, [
+      userDataId,
+    ]);
+    expect(Number(stillOne?.n)).toBe(1);
+
     // Another kind opens a ticket of its own: the chat shows only that one.
     await chat.getByRole('button', { name: 'Back' }).click();
     await walletPage(page, 'Support')
@@ -681,6 +731,11 @@ test.describe('Passkey wallet support', () => {
     await expect(walletPage(page, 'Support').getByRole('button', { name: /KYC issue/ })).toBeVisible({
       timeout: 60_000,
     });
+    // The list shows the newest ticket first: the KYC issue, then the Generic issue sent before it.
+    const rows = walletPage(page, 'Support').getByTestId('wallet-support-tickets').getByRole('button');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('KYC issue');
+    await expect(rows.nth(1)).toContainText('Generic issue');
 
     // This list was not opened from the settings (the reload forgot that): Back leads to the wallet home, and the
     // settings stay closed.
@@ -720,6 +775,36 @@ test.describe('Passkey wallet support', () => {
     await expect(support.getByText(/No tickets yet/)).toBeVisible();
     // The list belongs to the wallet's own DFX account: its login address signed in.
     await walletAccount(page);
+  });
+
+  // The code of the support pages does not load (the browser aborts the requests of the app's script chunks from the
+  // click on Contact support on, as a lost connection would): the page says so inside the wallet, whose bar and Back
+  // stay; Try again requests the code again and the list follows.
+  test('the code of the support pages does not load: its failure in the wallet, Try again, the list', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E support code lost');
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const chunks = /\.chunk\.js(\?|$)/;
+    let lost = 0;
+    await page.route(chunks, (route) => {
+      lost += 1;
+      return route.abort('internetdisconnected');
+    });
+    await page.getByRole('button', { name: /Contact support/ }).click();
+    await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
+    const support = walletPage(page, 'Support');
+    await expect(support.getByRole('alert')).toHaveText('The support could not be loaded.', { timeout: 60_000 });
+    expect(lost).toBeGreaterThan(0);
+    await expect(support.getByRole('button', { name: 'Back' })).toBeEnabled();
+    await expect(support.getByRole('heading', { name: 'Your tickets' })).toHaveCount(0);
+    await page.unroute(chunks);
+    await support.getByRole('button', { name: 'Try again' }).click();
+    await expect(support.getByRole('heading', { name: 'Your tickets' })).toBeVisible({ timeout: 60_000 });
+    await expect(support.getByText(/No tickets yet/)).toBeVisible();
   });
 
   // The first address belongs to another DFX account already: the DFX API sends the merge mail, the visitor confirms it
@@ -973,6 +1058,10 @@ test.describe('Passkey wallet support', () => {
     const own = testEmail('wallet-support-own');
     await field.fill(own);
     await mailStep.getByRole('button', { name: 'Next' }).click();
+    // The check of the other address starts without the sentence of the one before.
+    await expect(mailStep.getByText(own)).toBeVisible();
+    await expect(mailStep.getByText('Is this email address correct?')).toBeVisible();
+    await expect(mailStep.getByRole('alert')).toHaveCount(0);
     await mailStep.getByRole('button', { name: 'Confirm' }).click();
     const form = walletPage(page, 'Create ticket');
     await expect(form.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 30_000 });
@@ -1081,5 +1170,137 @@ test.describe('Passkey wallet support', () => {
       20000,
     );
     trackRow('support_issue', issue.id);
+  });
+
+  // The chat follows a new message to its end while the visitor is there; while the visitor reads further up, a new
+  // message of the support leaves the place as it is; the visitor's own message moves the chat to its end. The messages
+  // are tall (many lines each), so the chat scrolls on the desktop profile.
+  test('the chat follows the end, keeps the place of a visitor reading further up, and moves to the end on a send', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(300_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E support scroll');
+    await openSupport(page);
+    const { userDataId } = await walletAccount(page);
+    await walletPage(page, 'Support')
+      .getByRole('button', { name: /Create ticket/ })
+      .click();
+    const mailStep = walletPage(page, 'E-mail address');
+    await mailStep.getByRole('textbox', { name: 'E-mail address' }).fill(testEmail('wallet-support-scroll'));
+    await mailStep.getByRole('button', { name: 'Next' }).click();
+    await mailStep.getByRole('button', { name: 'Confirm' }).click();
+    const form = walletPage(page, 'Create ticket');
+    await expect(form.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 30_000 });
+    const tall = (label: string) =>
+      [`${label} ${Date.now()}`, ...Array.from({ length: 24 }, (_, index) => `line ${index + 1}`)].join('\n');
+    const first = tall('E2E scroll first');
+    await form.getByRole('textbox', { name: 'Your message' }).fill(first);
+    await form.getByRole('button', { name: 'Send' }).click();
+    const chat = walletPage(page, 'Generic issue');
+    const messages = chat.getByTestId('wallet-support-messages');
+    await expect(messages.getByText(first.split('\n')[0])).toBeVisible({ timeout: 30_000 });
+    const issue = await waitForRow<{ id: number }>(
+      `SELECT id FROM support_issue WHERE "userDataId" = $1 ORDER BY id DESC LIMIT 1`,
+      [userDataId],
+      20000,
+    );
+    trackRow('support_issue', issue.id);
+    for (const label of ['E2E scroll second', 'E2E scroll third']) {
+      const text = tall(label);
+      await chat.getByRole('textbox', { name: 'Message' }).fill(text);
+      await chat.getByRole('button', { name: 'Send' }).click();
+      await waitForRow(`SELECT id FROM support_message WHERE "issueId" = $1 AND message = $2`, [issue.id, text], 20000);
+    }
+    // The scrolling part of the chat: the parent of its messages.
+    const scroller = messages.locator('xpath=..');
+    const place = () =>
+      scroller.evaluate((box) => ({
+        top: box.scrollTop,
+        fromEnd: box.scrollHeight - box.scrollTop - box.clientHeight,
+        scrolls: box.scrollHeight > box.clientHeight,
+      }));
+    await expect.poll(async () => (await place()).scrolls, { timeout: 30_000 }).toBe(true);
+    await expect.poll(async () => (await place()).fromEnd, { timeout: 30_000 }).toBeLessThan(2);
+
+    const { jwt } = await loginAs('Support');
+    async function supportAnswers(text: string): Promise<void> {
+      const staff = await browser.newPage();
+      await openScreen(staff, `/support/dashboard/issue/${issue.id}`, jwt);
+      await staff.getByPlaceholder('Type a message... (Enter = neue Zeile, Cmd/Ctrl+Enter = senden)').fill(text);
+      await staff.getByRole('button', { name: 'Send', exact: true }).click();
+      await waitForRow(`SELECT id FROM support_message WHERE "issueId" = $1 AND message = $2`, [issue.id, text], 20000);
+      await staff.close();
+    }
+
+    // At the end: the answer of the support arrives with the next sync, and the chat follows it to the end.
+    const followed = tall('E2E scroll support at the end');
+    await supportAnswers(followed);
+    await expect(messages.getByText(followed.split('\n')[0])).toBeVisible({ timeout: 30_000 });
+    await expect.poll(async () => (await place()).fromEnd, { timeout: 30_000 }).toBeLessThan(2);
+
+    // Reading further up (the wheel, as a visitor scrolls): the next answer arrives and the place stays.
+    await scroller.hover();
+    await page.mouse.wheel(0, -100_000);
+    await expect.poll(async () => (await place()).top, { timeout: 30_000 }).toBe(0);
+    const kept = tall('E2E scroll support while reading up');
+    await supportAnswers(kept);
+    await expect(messages.getByText(kept.split('\n')[0])).toHaveCount(1, { timeout: 30_000 });
+    await expect(chat.locator('[aria-live="polite"].sr-only')).toContainText(kept.split('\n')[0]);
+    expect((await place()).top).toBe(0);
+    expect((await place()).fromEnd).toBeGreaterThan(100);
+
+    // The visitor's own message, still reading further up: the chat moves to its end.
+    const own = `E2E scroll own message ${Date.now()}`;
+    await chat.getByRole('textbox', { name: 'Message' }).fill(own);
+    await chat.getByRole('button', { name: 'Send' }).click();
+    await expect(messages.getByText(own)).toBeVisible({ timeout: 30_000 });
+    await expect.poll(async () => (await place()).fromEnd, { timeout: 30_000 }).toBeLessThan(2);
+  });
+
+  // The support pages hold DFX account data, not the wallet's chain, so they show in every mode of the wallet: with Expert
+  // mode on Testnet (the switch walletExpertMode is on in the test switch set), the support of the settings signs in
+  // with the wallet's login address and shows the list.
+  test('outside Mainnet: in Testnet (Expert mode) the support signs in and shows the list', async ({ page }) => {
+    test.skip(!testSwitch('walletExpertMode'), 'the test switch set has walletExpertMode off');
+    test.setTimeout(240_000);
+    await switchExpertModeOn(page);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E support testnet');
+    // Settings › Expert mode › On, Network › Testnet, as a visitor chooses them (each shows once wallet-api stored it).
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Settings' });
+    const expert = sheet.getByRole('group', { name: 'Expert mode' });
+    await expert.scrollIntoViewIfNeeded();
+    await expert.getByRole('button', { name: 'On', exact: true }).click();
+    await expect(expert.getByRole('button', { name: 'On', exact: true })).toHaveAttribute('aria-pressed', 'true', {
+      timeout: 60_000,
+    });
+    const network = sheet.getByRole('group', { name: 'Network' });
+    await network.getByRole('button', { name: 'Testnet', exact: true }).click();
+    await expect(network.getByRole('button', { name: 'Testnet', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+      {
+        timeout: 60_000,
+      },
+    );
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1, { timeout: 60_000 });
+
+    await openSupport(page);
+    const support = walletPage(page, 'Support');
+    await expect(support.getByText(/No tickets yet/)).toBeVisible();
+    // The list belongs to the wallet's own DFX account: its login address signed in.
+    await walletAccount(page);
+    // The page of a new ticket reads the account there as well: it asks for the first address.
+    await support.getByRole('button', { name: /Create ticket/ }).click();
+    await expect(walletPage(page, 'E-mail address').getByRole('textbox', { name: 'E-mail address' })).toBeVisible({
+      timeout: 30_000,
+    });
   });
 });

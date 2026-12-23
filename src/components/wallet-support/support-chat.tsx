@@ -69,6 +69,10 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
   const stick = useRef(true);
   const fileInput = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
+  // The messages of the customer still on their way (a send, or Try again of a message not sent): while one is, the
+  // page holds its way back, so a refusal (Not sent, with Try again) is never left behind unseen.
+  const inFlight = useRef(0);
+  const [holding, setHolding] = useState(false);
   // The messages shown before: a new one from the support is announced to a screen reader.
   const known = useRef<Set<number> | undefined>(undefined);
   // The messages of the ticket as it was loaded. A message of the customer that the DFX API took after that opens a
@@ -98,9 +102,26 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
     return () => {
       setSync(false);
       pageStep?.name(undefined);
+      pageStep?.setBusy?.(false);
       ticketSeen(account);
     };
   }, []);
+
+  useEffect(() => {
+    pageStep?.setBusy?.(holding);
+  }, [holding]);
+
+  // Holds the way back until the SDK has answered the message (sent, or marked Not sent).
+  function track(request: Promise<unknown>): Promise<void> {
+    inFlight.current += 1;
+    setHolding(true);
+    return request
+      .catch(() => undefined)
+      .then(() => {
+        inFlight.current -= 1;
+        if (inFlight.current === 0) setHolding(false);
+      });
+  }
 
   useEffect(() => {
     if (!issue) return;
@@ -163,7 +184,7 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
     sending.current = true;
     stick.current = true;
     // The SDK shows the message at once and marks it as not sent when the DFX API refuses it; Try again sends it again.
-    void submitMessage(text.trim() ? text : undefined, file ? [file] : []).finally(() => {
+    void track(submitMessage(text.trim() ? text : undefined, file ? [file] : [])).then(() => {
       sending.current = false;
     });
     setText('');
@@ -236,7 +257,7 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
                   <button
                     type="button"
                     className="min-h-11 rounded-[12px] px-2 text-sm font-semibold text-dfxBlue-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
-                    onClick={() => void retryMessage(message.id)}
+                    onClick={() => void track(retryMessage(message.id))}
                   >
                     {t('Try again')}
                   </button>

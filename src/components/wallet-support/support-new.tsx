@@ -141,11 +141,10 @@ function SupportForm({
   const fileInput = useRef<HTMLInputElement>(null);
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
 
+  // The bar shows the route's title, and Back leaves the page (to the list): the e-mail step before the form gives both
+  // back when it goes (SupportMail).
   useEffect(() => {
     mounted.current = true;
-    // The bar shows the route's title, and Back leaves the page (to the list).
-    pageStep?.name(undefined);
-    pageStep?.setBack(undefined);
     return () => {
       mounted.current = false;
       pageStep?.setBusy?.(false);

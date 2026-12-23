@@ -3,17 +3,28 @@
  *   /wallet/support, /wallet/support/new, /wallet/support/ticket, and every call these pages make to the DFX API.
  *
  * Measured as section 2 of the rule says: in this full-stack harness (the real frontend, front-api, the DFX API and its
- * Postgres, network time zero), on the desktop profile of the `chromium` project, a signed-in visitor (the wallet's own
- * DFX session, signed in by one warm-up visit) opens each page by an in-app navigation, and a visit lasts from the
- * navigation to the animation frame in which a CSS selector of the page's content is visible: the list's tickets, the
- * form with the note that the message joins a ticket (it needs both the account and the tickets), the messages of the
- * chat. Five visits per page after one warm-up visit, as docs/100-ms-inventory.md measured the other pages.
+ * Postgres, network time zero), on the desktop profile of the `chromium` project, a visitor opens each page by an
+ * in-app navigation, and a visit lasts from the navigation to the animation frame in which a CSS selector of the page's
+ * content is visible: the list's tickets, the form with the note that the message joins a ticket (it needs both the
+ * account and the tickets), the messages of the chat. Two kinds of visit, five of each per page after one warm-up visit
+ * each, as docs/100-ms-inventory.md measured the other pages:
+ * - over the wallet's own DFX session (signed in by an earlier support page): the page reads its data only;
+ * - arriving with the wallet's sign-in: the wallet was just opened with its passkey (Use another passkey ends the
+ *   wallet and its DFX session, Log in opens it again, both in the same tab), so the support page first signs in to the
+ *   DFX API with the wallet's login address (GET /v1/auth/signMessage, POST /v1/auth) and then reads its data. The rule
+ *   binds "a signed-in visitor who opens a page inside the app": the visitor is signed in to the wallet, and the
+ *   wallet's sign-in to the DFX API is part of the page's own work, so these visits are held to the same 100 ms, and
+ *   the sign-in's two calls to the 50 ms of a request the page waits for.
  *
- * The calls: the browser's Resource Timing duration of every request to the DFX API a visit or an action started, from
- * its start to its last byte (through front-api on the same machine: an upper bound of the server's time, section
- * "How it was measured" of the inventory). The actions beside the page visits: the save of the first address (PUT
- * /v2/user/mail), the send of a ticket (POST /v1/support/issue), a message of the chat (POST
- * /v1/support/issue/:uid/message) and the chat's sync (GET /v1/support/issue/:uid?fromMessageId=…).
+ * The calls: every request to the DFX API the page sends, from the browser's start of the request to the last byte of
+ * its answer (Playwright's request timing of Chromium, read once the answer ended; through front-api on the same
+ * machine, an upper bound of the server's time, section "How it was measured" of the inventory). Every visit and every
+ * action waits for the answers of the calls it names (page.waitForResponse), checks that each one succeeded, and then
+ * takes every request the browser sent since the step before, once each has ended; nothing is read by a fixed wait, and
+ * no read is dropped. The calls each step names must be in its list. The actions beside the page visits: the save of
+ * the first address (PUT /v2/user/mail), the send of a ticket (POST /v1/support/issue), a message of the chat (POST
+ * /v1/support/issue/:uid/message) and the chat's sync (GET /v1/support/issue/:uid?fromMessageId=…, every 5 s while the
+ * chat is open, never waited for by a page wherever it lands).
  *
  * The volume: the rule asks for the rows of the tables the pages read as production has them. The spec plants them
  * before it measures, from the figures the run is given (no default: the figures are production's, read by the person
@@ -22,26 +33,55 @@
  *   E2E_SUPPORT_MESSAGE_ROWS     rows of support_message in production
  *   E2E_SUPPORT_ACCOUNT_TICKETS  tickets of the production account with the most tickets
  *   E2E_SUPPORT_TICKET_MESSAGES  messages of the production ticket with the most messages
- * Without all four the spec is skipped. The planted rows belong to one account of their own (createUser), except the
- * measuring account's own tickets; they are removed after the run.
+ *   E2E_SUPPORT_USER_DATA_ROWS   rows of user_data in production (GET /v2/user, PUT /v2/user/mail, the sign-in)
+ *   E2E_SUPPORT_USER_ROWS        rows of "user" in production (GET /v2/user, the sign-in)
+ * The production queries, read-only:
+ *   SELECT COUNT(*) FROM support_issue;
+ *   SELECT COUNT(*) FROM support_message;
+ *   SELECT COUNT(*) FROM support_issue GROUP BY "userDataId" ORDER BY 1 DESC LIMIT 1;
+ *   SELECT COUNT(*) FROM support_message GROUP BY "issueId" ORDER BY 1 DESC LIMIT 1;
+ *   SELECT COUNT(*) FROM user_data;
+ *   SELECT COUNT(*) FROM "user";
+ * Without all six the spec is skipped. The planted support rows belong to one account of their own (createUser),
+ * except the measuring account's own tickets; the planted user_data and "user" rows are copies of that account's rows
+ * (own kycHash, mail and address, no KYC file, identity document, ref or API key), up to the counts given. Everything
+ * planted is removed after the run.
  *
- * Results: e2e-stack/test-results/<this test>/wallet-support-timing.json (also attached to the HTML report, and printed),
- * with every visit and every request. The test fails when a visit takes longer than 100 ms, a request a page waits for
- * longer than 50 ms, or any other request longer than 100 ms (each in the browser, an upper bound).
+ * Run (the maintainer, with the six figures of production):
+ *   E2E_SUPPORT_ISSUE_ROWS=… E2E_SUPPORT_MESSAGE_ROWS=… E2E_SUPPORT_ACCOUNT_TICKETS=… E2E_SUPPORT_TICKET_MESSAGES=… \
+ *   E2E_SUPPORT_USER_DATA_ROWS=… E2E_SUPPORT_USER_ROWS=… \
+ *   npm run e2e:stack -- specs/wallet-support-timing.spec.ts --project chromium
+ *
+ * Results: e2e-stack/test-results/<this test>/wallet-support-timing.json in the container (the named volume
+ * e2e-test-results, e2e-stack/README.md says how to copy it out; also attached to the HTML report, and printed), with
+ * the volume given, the rows planted, every visit with its calls and every other call. Its figures replace "to be
+ * measured" in docs/100-ms-inventory.md. The test fails when a visit takes longer than 100 ms, a request a page waits
+ * for longer than 50 ms, any other request longer than 100 ms (each in the browser, an upper bound), a call fails, or a
+ * step lacks a call it names.
  */
 
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page, Request as PageRequest, Response, TestInfo } from '@playwright/test';
+import type { Client } from 'pg';
 import { writeFileSync } from 'fs';
 import { expect, queryOne, test, testEmail, trackRow, waitForRow, withDb } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
-import { installPrfAuthenticator, openWallet, registerWallet, walletPage } from './fixtures/passkey-wallet';
+import {
+  installPrfAuthenticator,
+  loginWallet,
+  openWallet,
+  registerWallet,
+  signOutWallet,
+  walletPage,
+} from './fixtures/passkey-wallet';
 
 const VOLUME_NAMES = [
   'E2E_SUPPORT_ISSUE_ROWS',
   'E2E_SUPPORT_MESSAGE_ROWS',
   'E2E_SUPPORT_ACCOUNT_TICKETS',
   'E2E_SUPPORT_TICKET_MESSAGES',
+  'E2E_SUPPORT_USER_DATA_ROWS',
+  'E2E_SUPPORT_USER_ROWS',
 ] as const;
 type VolumeName = (typeof VOLUME_NAMES)[number];
 
@@ -57,6 +97,8 @@ const CALL_BOUND_MS = 100;
 const VISITS = 5;
 // The planted rows carry this name (support_issue) and text (support_message), so the cleanup finds them.
 const FILLER = 'E2E 100 ms filler';
+// The planted copies of user_data and "user" carry this prefix in kycHash, mail and address.
+const COPY = 'e2e-100ms-copy-';
 
 // The content of each page, visible once its data is shown.
 const CONTENT = {
@@ -65,27 +107,93 @@ const CONTENT = {
   chat: '[data-testid="wallet-support-messages"]',
 } as const;
 
+const PATHS = { list: '/wallet/support', form: '/wallet/support/new', chat: '/wallet/support/ticket' } as const;
+type SupportPageName = keyof typeof PATHS;
+
+// The calls each page waits for (docs/100-ms-inventory.md), and the wallet's sign-in on an arrival with it.
+const LIST = 'GET /v1/support/issue';
+const ACCOUNT = 'GET /v2/user';
+const TICKET = 'GET /v1/support/issue/:uid';
+const SYNC = 'GET /v1/support/issue/:uid?fromMessageId';
+const SIGN_IN = ['GET /v1/auth/signMessage', 'POST /v1/auth'];
+const WAITED: Record<SupportPageName, string[]> = { list: [LIST], form: [LIST, ACCOUNT], chat: [TICKET] };
+
 type Trigger = { kind: 'history'; path: string } | { kind: 'button'; text: string };
 
-interface Request {
+interface Call {
   call: string;
+  status: number;
   ms: number;
 }
 
 interface Visit {
   page: string;
+  signIn: boolean;
   ms: number;
-  requests: Request[];
+  waited: string[];
+  calls: Call[];
 }
 
-// The call of a request: its method is not in Resource Timing, so the path names it (with the uid of a ticket and the
-// id of a message as placeholders); the spec adds the method from the request the browser sent.
+interface Step {
+  step: string;
+  calls: Call[];
+}
+
+// The call of a request, with the uid of a ticket and the id of a message as placeholders.
 function callOf(method: string, url: string): string {
   const { pathname, search } = new URL(url);
   const path = pathname
     .replace(/^\/v1\/support\/issue\/[^/]+/, '/v1/support/issue/:uid')
     .replace(/\/message\/\d+/, '/message/:id');
   return `${method} ${path}${search.includes('fromMessageId') ? '?fromMessageId' : ''}`;
+}
+
+function toDfxApi(url: string): boolean {
+  const { pathname } = new URL(url);
+  return /^\/v[12]\//.test(pathname) && !pathname.startsWith('/v1/wallet/');
+}
+
+/** A request once it ended: its call, the status of its answer (0 without one) and its time in the browser. */
+async function ended(request: PageRequest): Promise<Call> {
+  const response = await request.response();
+  if (response) await response.finished();
+  return {
+    call: callOf(request.method(), request.url()),
+    status: response?.status() ?? 0,
+    ms: request.timing().responseEnd,
+  };
+}
+
+/**
+ * Every request the page sends to the DFX API (wallet-api's /v1/wallet/* aside), in order. take() answers the requests
+ * sent since the last take, each once it ended, so none is read before its end and none is read twice or dropped.
+ */
+function recordCalls(page: Page): { take: () => Promise<Call[]> } {
+  let open: Promise<Call>[] = [];
+  page.on('request', (request) => {
+    if (toDfxApi(request.url())) open.push(ended(request));
+  });
+  return {
+    take: async () => {
+      const taken = open;
+      open = [];
+      return Promise.all(taken);
+    },
+  };
+}
+
+/** Waits for the answer of each named call (started after this) and checks that it succeeded. */
+function answers(page: Page, calls: string[]): () => Promise<void> {
+  const waits = calls.map((call) =>
+    page.waitForResponse((response: Response) => callOf(response.request().method(), response.url()) === call, {
+      timeout: 60_000,
+    }),
+  );
+  return async () => {
+    for (const [index, response] of (await Promise.all(waits)).entries()) {
+      expect(response.status(), `${calls[index]} answered`).toBeLessThan(400);
+    }
+  };
 }
 
 /**
@@ -130,30 +238,35 @@ async function go(page: Page, path: string): Promise<void> {
   }, path);
 }
 
-/** The requests the browser sent, in order, with their method; requestsSince takes each one once. */
-type Sent = { url: string; method: string }[];
-
-function methodOf(sent: Sent, url: string): string {
-  const index = sent.findIndex((request) => request.url === url);
-  if (index < 0) return 'GET';
-  return sent.splice(index, 1)[0].method;
+/** Every call a step names is in its list. */
+function expectCalls(step: string, calls: Call[], named: string[]): void {
+  const sent = calls.map((call) => call.call);
+  for (const call of named) expect(sent, `${step} sent ${call}`).toContain(call);
 }
 
-/** The requests to the DFX API since the last call, with their duration in the browser. */
-async function requestsSince(page: Page, sent: Sent): Promise<Request[]> {
-  // Requests that are still open end before they are read.
-  await page.waitForTimeout(500);
-  const entries = await page.evaluate(() => {
-    const list = performance
-      .getEntriesByType('resource')
-      .map((entry) => ({ name: entry.name, ms: entry.duration }))
-      .filter((entry) => /\/v[12]\//.test(new URL(entry.name).pathname));
-    performance.clearResourceTimings();
-    return list;
-  });
-  return entries
-    .filter((entry) => !new URL(entry.name).pathname.startsWith('/v1/wallet/'))
-    .map((entry) => ({ call: callOf(methodOf(sent, entry.name), entry.name), ms: entry.ms }));
+/** Copies the row `sourceId` of `table` `count` times, every column taken over but `id` and the ones in `own`. */
+async function copyRows(
+  client: Client,
+  table: string,
+  sourceId: number,
+  count: number,
+  own: Record<string, string>,
+): Promise<void> {
+  if (count < 1) return;
+  const { rows } = await client.query<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = $1 AND column_name <> 'id' AND is_generated = 'NEVER'
+     ORDER BY ordinal_position`,
+    [table],
+  );
+  const columns = rows.map((row) => row.column_name);
+  for (const column of Object.keys(own)) expect(columns, `${table}.${column} exists`).toContain(column);
+  const values = columns.map((column) => own[column] ?? `t."${column}"`);
+  await client.query(
+    `INSERT INTO "${table}" (${columns.map((column) => `"${column}"`).join(', ')})
+     SELECT ${values.join(', ')} FROM "${table}" t, generate_series(1, $2::int) g WHERE t.id = $1`,
+    [sourceId, count],
+  );
 }
 
 async function plant(
@@ -161,10 +274,11 @@ async function plant(
   account: { userDataId: number; walletId: number },
 ): Promise<void> {
   const filler = await createUser({ tag: 'wallet-support-timing-filler' });
-  const fillerWallet = await queryOne<{ walletId: number }>(
-    `SELECT "walletId" AS "walletId" FROM "user" WHERE "userDataId" = $1 LIMIT 1`,
+  const fillerUser = await queryOne<{ id: number; walletId: number }>(
+    `SELECT id, "walletId" AS "walletId" FROM "user" WHERE "userDataId" = $1 LIMIT 1`,
     [filler.userDataId],
   );
+  expect(fillerUser, 'the filler account has its user').toBeTruthy();
   const own = given.E2E_SUPPORT_ACCOUNT_TICKETS;
   const others = Math.max(given.E2E_SUPPORT_ISSUE_ROWS - own, 0);
   await withDb(async (client) => {
@@ -175,7 +289,7 @@ async function plant(
               (ARRAY['GenericIssue','BugReport','KycIssue'])[1 + g % 3], 'Other', $1, $2, $3,
               now() - (g || ' minutes')::interval, now()
        FROM generate_series(1, $4::int) g`,
-      [FILLER, filler.userDataId, fillerWallet?.walletId, others],
+      [FILLER, filler.userDataId, fillerUser?.walletId, others],
     );
     // The measuring account's own tickets: the newest is a Generic issue without a transaction, which a new message of
     // that kind joins (the note of the form), and the chat opens it.
@@ -204,8 +318,39 @@ async function plant(
        FROM generate_series(1, $2::int) g`,
       [FILLER, Math.max(given.E2E_SUPPORT_MESSAGE_ROWS - chat, 0)],
     );
-    await client.query('ANALYZE support_issue');
-    await client.query('ANALYZE support_message');
+    // The accounts: user_data and "user" up to production's counts, copies of the filler account's rows. Each copy has
+    // its own kycHash, mail and address (unique, or looked up by the calls), and none of the KYC file, identity
+    // document, ref or API key the unique indexes hold. The planted users belong to the planted accounts in turn.
+    const count = async (table: string) =>
+      Number((await client.query<{ n: string }>(`SELECT COUNT(*) AS n FROM "${table}"`)).rows[0].n);
+    await copyRows(
+      client,
+      'user_data',
+      filler.userDataId,
+      given.E2E_SUPPORT_USER_DATA_ROWS - (await count('user_data')),
+      {
+        kycHash: `'${COPY}' || g`,
+        mail: `'${COPY}' || g || '@filler.invalid'`,
+        kycFileId: 'NULL',
+        identDocumentId: 'NULL',
+      },
+    );
+    const planted = await client.query<{ first: number | null; n: string }>(
+      `SELECT MIN(id) AS first, COUNT(*) AS n FROM user_data WHERE "kycHash" LIKE $1`,
+      [`${COPY}%`],
+    );
+    const firstCopy = planted.rows[0].first ?? filler.userDataId;
+    const copies = Math.max(Number(planted.rows[0].n), 1);
+    await copyRows(client, 'user', fillerUser?.id as number, given.E2E_SUPPORT_USER_ROWS - (await count('user')), {
+      address: `'${COPY}' || g`,
+      ref: 'NULL',
+      apiKeyCT: 'NULL',
+      custodyAddressIndex: 'NULL',
+      userDataId: `${firstCopy} + (g % ${copies})`,
+    });
+    for (const table of ['support_issue', 'support_message', 'user_data', 'user']) {
+      await client.query(`ANALYZE "${table}"`);
+    }
   });
 }
 
@@ -216,6 +361,8 @@ async function removePlanted(): Promise<void> {
       [FILLER],
     );
     await client.query(`DELETE FROM support_issue WHERE name = $1 OR uid LIKE 'e2e-100ms-%'`, [FILLER]);
+    await client.query(`DELETE FROM "user" WHERE address LIKE $1`, [`${COPY}%`]);
+    await client.query(`DELETE FROM user_data WHERE "kycHash" LIKE $1`, [`${COPY}%`]);
   });
 }
 
@@ -237,21 +384,35 @@ test.describe('Passkey wallet support within 100 ms', () => {
   });
 
   test('the three support pages and their calls, at the volume of production', async ({ page }, testInfo) => {
-    test.setTimeout(900_000);
+    test.setTimeout(1_800_000);
     const volumeGiven = given as Record<VolumeName, number>;
-    const sent: Sent = [];
-    page.on('request', (request) => sent.push({ url: request.url(), method: request.method() }));
+    const calls = recordCalls(page);
+    // Every call outside a measured visit, by the step that sent it; each is held to the bound of a call.
+    const steps: Step[] = [];
+    // The chat's sync, wherever it lands (never waited for by a page).
+    const syncs: Call[] = [];
+    async function took(step: string, named: string[] = []): Promise<Call[]> {
+      const all = await calls.take();
+      syncs.push(...all.filter((call) => call.call === SYNC));
+      const list = all.filter((call) => call.call !== SYNC);
+      expectCalls(step, list, named);
+      steps.push({ step, calls: list });
+      return list;
+    }
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E support timing');
+    await took('the wallet opens');
 
-    // Warm-up: the arrival signs the wallet in to DFX (its own login address) and loads the code of the pages.
+    // The first support page signs the wallet in to DFX (its own login address) and loads the code of the pages.
+    const firstArrival = answers(page, [...SIGN_IN, LIST]);
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: /Contact support/ }).click();
     await expect(walletPage(page, 'Support').getByRole('heading', { name: 'Your tickets' })).toBeVisible({
       timeout: 60_000,
     });
-    const arrival = await requestsSince(page, sent);
+    await firstArrival();
+    await took('the first support page, with the sign-in', [...SIGN_IN, LIST]);
     const address = await page.evaluate(() => {
       const payload = (localStorage.getItem('dfx.authenticationToken') ?? '').split('.')[1] ?? '';
       return (JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { address: string }).address;
@@ -264,89 +425,141 @@ test.describe('Passkey wallet support within 100 ms', () => {
     trackRow('user_data', user.userDataId);
 
     // The first address, through the page as a visitor gives it: its save is one of the calls.
+    const formArrival = answers(page, [LIST, ACCOUNT]);
     await walletPage(page, 'Support')
       .getByRole('button', { name: /Create ticket/ })
       .click();
     const mailStep = walletPage(page, 'E-mail address');
     await mailStep.getByRole('textbox', { name: 'E-mail address' }).fill(testEmail('wallet-support-timing'));
+    await formArrival();
     await mailStep.getByRole('button', { name: 'Next' }).click();
-    await requestsSince(page, sent);
+    await took('the page of a new ticket, without an address', [LIST, ACCOUNT]);
+    const saved = answers(page, ['PUT /v2/user/mail', ACCOUNT]);
     await mailStep.getByRole('button', { name: 'Confirm' }).click();
     await expect(walletPage(page, 'Create ticket').getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({
       timeout: 30_000,
     });
-    const mailSave = await requestsSince(page, sent);
+    await saved();
+    await took('the save of the first address', ['PUT /v2/user/mail', ACCOUNT]);
 
     await plant(volumeGiven, user);
 
     const visits: Visit[] = [];
-    async function toList(): Promise<void> {
-      await measure(page, { kind: 'history', path: '/wallet/support' }, CONTENT.list);
-      await requestsSince(page, sent);
+    // One measured visit: the answers of the calls it waits for, then every call it sent.
+    async function visit(name: SupportPageName, trigger: Trigger, signIn: boolean, round: number): Promise<void> {
+      const waited = [...(signIn ? SIGN_IN : []), ...WAITED[name]];
+      const answered = answers(page, waited);
+      const ms = await measure(page, trigger, CONTENT[name]);
+      await answered();
+      const label = `${PATHS[name]}${signIn ? ' with the sign-in' : ''}`;
+      if (round === 0) {
+        // The warm-up visit: its page time is not measured, its calls are held to the bound of a call.
+        await took(`warm-up ${label}`, waited);
+        return;
+      }
+      const all = await calls.take();
+      syncs.push(...all.filter((call) => call.call === SYNC));
+      const list = all.filter((call) => call.call !== SYNC);
+      expectCalls(label, list, waited);
+      visits.push({ page: PATHS[name], signIn, ms, waited, calls: list });
     }
+    async function toList(step: string): Promise<void> {
+      const listed = answers(page, [LIST]);
+      await go(page, PATHS.list);
+      await expect(page.locator(CONTENT.list)).toBeVisible({ timeout: 30_000 });
+      await listed();
+      await took(step, [LIST]);
+    }
+
+    // Over the wallet's own DFX session.
     for (let round = 0; round <= VISITS; round++) {
       // /wallet/support from the wallet home.
       await go(page, '/wallet');
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
-      await requestsSince(page, sent);
-      const list = await measure(page, { kind: 'history', path: '/wallet/support' }, CONTENT.list);
-      const listRequests = await requestsSince(page, sent);
+      await took('the wallet home');
+      await visit('list', { kind: 'history', path: PATHS.list }, false, round);
       // /wallet/support/new from the list (Create ticket).
-      const form = await measure(page, { kind: 'button', text: 'Create ticket' }, CONTENT.form);
-      const formRequests = await requestsSince(page, sent);
+      await visit('form', { kind: 'button', text: 'Create ticket' }, false, round);
       // /wallet/support/ticket from the list (the newest ticket).
-      await toList();
-      const chat = await measure(page, { kind: 'button', text: 'Generic issue' }, CONTENT.chat);
-      const chatRequests = await requestsSince(page, sent);
-      // Round 0 is the warm-up visit of each page.
-      if (round > 0) {
-        visits.push({ page: '/wallet/support', ms: list, requests: listRequests });
-        visits.push({ page: '/wallet/support/new', ms: form, requests: formRequests });
-        visits.push({ page: '/wallet/support/ticket', ms: chat, requests: chatRequests });
-      }
+      await toList('back to the list');
+      await visit('chat', { kind: 'button', text: 'Generic issue' }, false, round);
     }
 
     // The chat's sync (every 5 seconds while it is open) and a message of the chat.
-    await page.waitForTimeout(6_000);
-    const sync = await requestsSince(page, sent);
+    const synced = answers(page, [SYNC]);
+    await synced();
+    await took('the open chat');
+    expect(syncs.length, 'the chat asked for news').toBeGreaterThan(0);
     const chatPage = walletPage(page, 'Generic issue');
+    const messageSent = answers(page, ['POST /v1/support/issue/:uid/message']);
     await chatPage.getByRole('textbox', { name: 'Message' }).fill(`E2E timing message ${Date.now()}`);
     await chatPage.getByRole('button', { name: 'Send' }).click();
-    const message = await requestsSince(page, sent);
+    await messageSent();
+    await took('a message of the chat', ['POST /v1/support/issue/:uid/message']);
 
     // The send of a ticket (a kind the account has no ticket of without a transaction would open a new one; any kind
     // sends the same request).
-    await toList();
+    await toList('back to the list before a new ticket');
+    const formShown = answers(page, [LIST, ACCOUNT]);
     await measure(page, { kind: 'button', text: 'Create ticket' }, CONTENT.form);
-    await requestsSince(page, sent);
+    await formShown();
+    await took('the page of a new ticket', [LIST, ACCOUNT]);
     const form = walletPage(page, 'Create ticket');
+    const ticketSent = answers(page, ['POST /v1/support/issue', TICKET]);
     await form.getByRole('textbox', { name: 'Your message' }).fill(`E2E timing ticket ${Date.now()}`);
     await form.getByRole('button', { name: 'Send' }).click();
     await expect(page).toHaveURL(/\/wallet\/support\/ticket(\?|$)/, { timeout: 30_000 });
     await expect(page.locator(CONTENT.chat)).toBeVisible({ timeout: 30_000 });
-    const send = await requestsSince(page, sent);
+    await ticketSent();
+    await took('the send of a ticket', ['POST /v1/support/issue', TICKET]);
 
-    const actions: Request[] = [...arrival, ...mailSave, ...sync, ...message, ...send];
+    // Arriving with the wallet's sign-in: Use another passkey ends the wallet and its DFX session, Log in opens it again
+    // in the same tab, and the support page then signs in before it reads its data. The chat opens the ticket chosen
+    // last (the page memory keeps it for the same wallet account): the newest Generic issue, which the ticket above
+    // joined (the DFX API adds a message of that kind to it).
+    for (let round = 0; round <= VISITS; round++) {
+      for (const name of ['list', 'form', 'chat'] as const) {
+        await go(page, '/wallet');
+        await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+        await took('the wallet home');
+        await signOutWallet(page);
+        await loginWallet(page);
+        await took('the wallet opens again');
+        await visit(name, { kind: 'history', path: PATHS[name] }, true, round);
+      }
+    }
+
+    // Every call: the ones of the visits, the steps around them and the chat's sync.
+    const others = [...steps.flatMap((step) => step.calls), ...syncs];
     const result = {
       volume: volumeGiven,
-      planted: await queryOne<{ issues: string; messages: string }>(
-        `SELECT (SELECT COUNT(*) FROM support_issue) AS issues, (SELECT COUNT(*) FROM support_message) AS messages`,
+      planted: await queryOne<{ issues: string; messages: string; accounts: string; users: string }>(
+        `SELECT (SELECT COUNT(*) FROM support_issue) AS issues, (SELECT COUNT(*) FROM support_message) AS messages,
+                (SELECT COUNT(*) FROM user_data) AS accounts, (SELECT COUNT(*) FROM "user") AS users`,
       ),
       visits,
-      actions,
+      steps,
+      syncs,
     };
     report(testInfo, result);
 
-    for (const visit of visits) {
-      expect(visit.ms, `${visit.page} visible within ${PAGE_BOUND_MS} ms`).toBeLessThanOrEqual(PAGE_BOUND_MS);
-      for (const request of visit.requests) {
-        expect(request.ms, `${request.call} of ${visit.page} within ${WAITED_BOUND_MS} ms`).toBeLessThanOrEqual(
-          WAITED_BOUND_MS,
-        );
+    expect(visits).toHaveLength(VISITS * 6);
+    for (const measured of visits) {
+      const label = `${measured.page}${measured.signIn ? ' with the sign-in' : ''}`;
+      expect(measured.ms, `${label} visible within ${PAGE_BOUND_MS} ms`).toBeLessThanOrEqual(PAGE_BOUND_MS);
+      for (const call of measured.calls) {
+        const bound = measured.waited.includes(call.call) ? WAITED_BOUND_MS : CALL_BOUND_MS;
+        expect(call.status, `${call.call} of ${label} answered`).toBeGreaterThanOrEqual(200);
+        expect(call.status, `${call.call} of ${label} answered`).toBeLessThan(400);
+        expect(call.ms, `${call.call} of ${label} timed`).toBeGreaterThanOrEqual(0);
+        expect(call.ms, `${call.call} of ${label} within ${bound} ms`).toBeLessThanOrEqual(bound);
       }
     }
-    for (const request of actions) {
-      expect(request.ms, `${request.call} within ${CALL_BOUND_MS} ms`).toBeLessThanOrEqual(CALL_BOUND_MS);
+    for (const call of others) {
+      expect(call.status, `${call.call} answered`).toBeGreaterThanOrEqual(200);
+      expect(call.status, `${call.call} answered`).toBeLessThan(400);
+      expect(call.ms, `${call.call} timed`).toBeGreaterThanOrEqual(0);
+      expect(call.ms, `${call.call} within ${CALL_BOUND_MS} ms`).toBeLessThanOrEqual(CALL_BOUND_MS);
     }
   });
 });

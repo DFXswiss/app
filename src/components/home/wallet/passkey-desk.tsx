@@ -2004,9 +2004,9 @@ export default function PasskeyDesk({
     if (openedFromParent(location.state, current)) navigate(-1);
     else navigate(WALLET_PATHS[WALLET_PARENT[current]], { replace: true });
   };
-  // Support of the settings (switch walletSupport): the list of the support tickets, a page of the wallet.
+  // Support of the settings (switch walletSupport): the list of the support tickets, a page of the wallet. The settings
+  // show only on the wallet home, and leaving the home closes them (the page change above).
   const openSupport = () => {
-    closeSheet();
     openPage('support');
     supportFromSettings = getOpenPasskey()?.token;
   };
