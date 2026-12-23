@@ -19,11 +19,10 @@ import { SubmitReason } from 'src/components/submit-reason';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useCountryField } from 'src/hooks/country-field.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { buildCamt053Xml } from 'src/util/camt053-builder';
 import { todayAsString } from 'src/util/compliance-helpers';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useAdminGuard } from '../hooks/guard.hook';
-import { useGuardedApi } from '../hooks/guarded-api.hook';
+import { useBankTxAssignment } from '../hooks/bank-tx-assignment.hook';
 
 enum CreditDebitIndicator {
   CRDT = 'CRDT',
@@ -54,7 +53,7 @@ const CURRENCIES = ['EUR', 'CHF', 'USD'];
 export default function SepaManualScreen(): JSX.Element {
   const { translate, translateError, allowedCountries } = useSettingsContext();
   const countryField = useCountryField(allowedCountries);
-  const { call } = useGuardedApi();
+  const { createManualBankTx } = useBankTxAssignment();
   const { rootRef } = useLayoutContext();
 
   const [isUploading, setIsUploading] = useState(false);
@@ -78,21 +77,11 @@ export default function SepaManualScreen(): JSX.Element {
     },
   });
 
+  // The server validates the fields and builds the bank statement (POST bankTx/manual); the form only collects them.
   function onSubmit(data: ManualBankTxForm) {
-    const xml = buildCamt053Xml({ ...data, country: data.country?.symbol });
-    const file = new File([xml], 'manual-bank-tx.xml', { type: 'text/xml' });
-
-    const fileData = new FormData();
-    fileData.append('files', file);
-
     setIsUploading(true);
     setError(undefined);
-    call({
-      url: 'bankTx',
-      method: 'POST',
-      data: fileData,
-      noJson: true,
-    })
+    createManualBankTx({ ...data, country: data.country?.symbol })
       .then(() => {
         setIsUploading(false);
         toggleNotification();
@@ -141,9 +130,22 @@ export default function SepaManualScreen(): JSX.Element {
             </span>
           </p>
 
-          <StyledInput name="bookingDate" type="date" label={translate('screens/kyc', 'Booking date')} full smallLabel />
+          <StyledInput
+            name="bookingDate"
+            type="date"
+            label={translate('screens/kyc', 'Booking date')}
+            full
+            smallLabel
+          />
           <StyledInput name="valueDate" type="date" label={translate('screens/kyc', 'Value date')} full smallLabel />
-          <StyledInput name="amount" type="number" label={translate('screens/kyc', 'Amount')} placeholder="0.00" full smallLabel />
+          <StyledInput
+            name="amount"
+            type="number"
+            label={translate('screens/kyc', 'Amount')}
+            placeholder="0.00"
+            full
+            smallLabel
+          />
           <StyledDropdown
             name="currency"
             label={translate('screens/kyc', 'Currency')}
@@ -167,9 +169,27 @@ export default function SepaManualScreen(): JSX.Element {
             {translate('screens/kyc', 'Account')}
           </p>
 
-          <StyledInput name="accountOwner" label={translate('screens/kyc', 'Account owner')} placeholder="DFX AG" full smallLabel />
-          <StyledInput name="accountIban" label={translate('screens/kyc', 'Account IBAN')} placeholder="CH78 8080 8002 6086 1409 2" full smallLabel />
-          <StyledInput name="accountBank" label={translate('screens/kyc', 'Bank name')} placeholder="Raiffeisenbank" full smallLabel />
+          <StyledInput
+            name="accountOwner"
+            label={translate('screens/kyc', 'Account owner')}
+            placeholder="DFX AG"
+            full
+            smallLabel
+          />
+          <StyledInput
+            name="accountIban"
+            label={translate('screens/kyc', 'Account IBAN')}
+            placeholder="CH78 8080 8002 6086 1409 2"
+            full
+            smallLabel
+          />
+          <StyledInput
+            name="accountBank"
+            label={translate('screens/kyc', 'Bank name')}
+            placeholder="Raiffeisenbank"
+            full
+            smallLabel
+          />
         </StyledVerticalStack>
 
         <StyledVerticalStack gap={2} full>
@@ -177,7 +197,14 @@ export default function SepaManualScreen(): JSX.Element {
             {translate('screens/kyc', 'Counterparty')}
           </p>
 
-          <StyledInput name="name" autocomplete="name" label={translate('screens/kyc', 'Name')} placeholder={translate('screens/kyc', 'John Doe')} full smallLabel />
+          <StyledInput
+            name="name"
+            autocomplete="name"
+            label={translate('screens/kyc', 'Name')}
+            placeholder={translate('screens/kyc', 'John Doe')}
+            full
+            smallLabel
+          />
           <StyledHorizontalStack gap={2}>
             <StyledInput
               name="street"
@@ -224,7 +251,13 @@ export default function SepaManualScreen(): JSX.Element {
             full
             smallLabel
           />
-          <StyledInput name="iban" label={translate('screens/kyc', 'IBAN')} placeholder="DE89 3704 0044 0532 0130 00" full smallLabel />
+          <StyledInput
+            name="iban"
+            label={translate('screens/kyc', 'IBAN')}
+            placeholder="DE89 3704 0044 0532 0130 00"
+            full
+            smallLabel
+          />
         </StyledVerticalStack>
 
         <StyledVerticalStack gap={2} full>
