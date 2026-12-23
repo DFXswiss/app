@@ -3,13 +3,13 @@
 #
 # CI start rule (CONTRIBUTING.md, "CI start rule"): no CI before Review 1.
 # - An ordinary pull request starts nothing here: there is no pull_request trigger for it. Its
-#   light checks start only when the gate of the Hub of agent.dfx.swiss finds a Review 1 comment for
+#   light checks start only when the Hub of agent.dfx.swiss stored the Review 1 record of
 #   its current head and dispatches this workflow on the head branch with the inputs pr, head and base;
 #   a draft also needs the label `ci` for that. A person can dispatch it the same way by hand.
 # - Every job fails a dispatch in its first step, before any checkout, when `inputs.head` is no longer
 #   `github.sha` (fail closed; a skipped required check would count as passed), that is when a newer
 #   commit reached the branch between the gate's check and the dispatch. The accepted cost of that
-#   race is a runner for seconds; the new head needs its own Review 1 comment. (The step's
+#   race is a runner for seconds; the new head needs its own Review 1 record. (The step's
 #   pull_request branch is kept as a second line; this workflow has no pull_request trigger.)
 # - Default CI budget (CONTRIBUTING.md, "Default CI budget"): no pull_request trigger and no push of
 #   develop or staging. A push of develop or staging is checked by its deploy workflow (dev.yml,
