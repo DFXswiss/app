@@ -24,7 +24,7 @@ const MERGE = refusal({
   message: 'Account already exists - account merge request sent',
 });
 const TAKEN = refusal({ statusCode: 409, code: 'ACCOUNT_EXISTS', message: 'Account already exists' });
-// An API without the code names the merge mail only in its message.
+// The merge message without its code: no merge answer, the screen shows its message.
 const MERGE_WITHOUT_CODE = refusal({ statusCode: 409, message: 'Account already exists - account merge request sent' });
 const TFA = refusal({ statusCode: 403, code: 'TFA_REQUIRED' });
 const MERGED = refusal({ statusCode: 401, switchToCode: 'master-code' });
@@ -52,8 +52,8 @@ describe('firstMailRefusal', () => {
     );
   });
 
-  it('reads the merge mail of an API without the code by its message', () => {
-    expect(firstMailRefusal(MERGE_WITHOUT_CODE)).toBe('merge');
+  it('never reads the merge mail by its message without the code', () => {
+    expect(firstMailRefusal(MERGE_WITHOUT_CODE)).toBeUndefined();
     expect(firstMailRefusal(refusal({ statusCode: 409, code: 'OTHER', message: 'exists, merge' }))).toBeUndefined();
   });
 
@@ -79,7 +79,6 @@ describe('useFirstMail', () => {
 
   it.each([
     ['merge', MERGE],
-    ['merge', MERGE_WITHOUT_CODE],
     ['taken', TAKEN],
     ['exists', TFA],
     ['merged', MERGED],
@@ -91,8 +90,10 @@ describe('useFirstMail', () => {
     });
   });
 
-  it('throws every other refusal as it came', async () => {
-    const other = refusal({ statusCode: 400, message: 'Invalid mail' });
+  it.each([
+    ['an invalid address', refusal({ statusCode: 400, message: 'Invalid mail' })],
+    ['the merge message without its code', MERGE_WITHOUT_CODE],
+  ])('throws every other refusal as it came: %s', async (_label, other) => {
     mockUpdateMail.mockRejectedValue(other);
     const { result } = renderHook(() => useFirstMail());
     await expect(result.current.saveFirstMail('x')).rejects.toBe(other);

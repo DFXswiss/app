@@ -1,4 +1,5 @@
 import { ApiError, useUserContext } from '@dfx.swiss/react';
+import { AccountErrorCode } from '../util/account-error-code';
 
 // The first e-mail address of a DFX account, shared by the app's mail step (components/edit/mail.edit.tsx) and the
 // passkey wallet's support pages (src/components/wallet-support/). The SDK sends it (PUT user mail); this hook only
@@ -22,24 +23,13 @@ export interface FirstMailResult {
   error?: ApiError;
 }
 
-// The codes of the DFX API's mail conflict (its UserMailError).
-export const MAIL_MERGE_REQUESTED = 'ACCOUNT_MERGE_REQUESTED';
-export const MAIL_ACCOUNT_EXISTS = 'ACCOUNT_EXISTS';
-
-// The outcome of a refusal, undefined for a refusal of any other kind (the screen shows its message). The DFX API names
-// the conflict by its code; only an API without the code is read by its message, and then only the merge mail.
+// The outcome of a refusal, undefined for a refusal of any other kind (the screen shows its message). It is read from
+// the DFX API's code alone (AccountErrorCode), never from the message text, as every screen of the app does.
 export function firstMailRefusal(error: ApiError): Exclude<FirstMailOutcome, 'saved'> | undefined {
   if (error.statusCode === 401 && error.switchToCode) return 'merged';
-  if (error.code === MAIL_MERGE_REQUESTED) return 'merge';
-  if (error.code === MAIL_ACCOUNT_EXISTS) return 'taken';
+  if (error.code === AccountErrorCode.ACCOUNT_MERGE_REQUESTED) return 'merge';
+  if (error.code === AccountErrorCode.ACCOUNT_EXISTS) return 'taken';
   if (error.code === 'TFA_REQUIRED') return 'exists';
-  if (
-    error.statusCode === 409 &&
-    error.code === undefined &&
-    error.message?.includes('exists') &&
-    error.message.includes('merge')
-  )
-    return 'merge';
   return undefined;
 }
 

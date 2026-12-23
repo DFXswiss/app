@@ -893,6 +893,37 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   (the mail form on `/account/mail`) and then moves its `expiration` one minute into the past by SQL, the
   visitor's starting state. The visitor then opens the link through the real frontend and API. A green run
   does **not** prove that a request expires after its real validity period.
+- **The expired-on-click account-merge case SQL-ages a real merge request while its preview is open.**
+  `e2e-stack/specs/auth.spec.ts` (`/account-merge?otp=… ends on "Link expired" …`) creates the request through the
+  product path, opens its preview in two tabs and then moves its
+  `expiration` one minute into the past by SQL. The add and the reject click then go through the real frontend and
+  API, which answers both with the code `MERGE_REQUEST_EXPIRED`. A green run does **not** prove that a request
+  expires after its real validity period.
+- **The accounts-changed account-merge case raises the requesting account's KYC level by SQL.**
+  `e2e-stack/specs/auth.spec.ts` (`/account-merge?otp=… ends on "Accounts changed" …`) creates the request through
+  the product path, opens its preview and then sets `user_data.kycLevel` of the
+  requesting account (the stored slave) to 20, so the ranking of the pair puts it first. The add click then goes
+  through the real frontend and API, which answers with the code `MERGE_ACCOUNTS_CHANGED`. A green run does **not**
+  prove which real KYC progress changes the ranking of a pair.
+- **The /2fa app-branch case clears the mail and stores an authenticator secret by SQL.** `e2e-stack/specs/auth.spec.ts`
+  (`/2fa app branch with an enrolled authenticator …`) sets `user_data.mail` to null and `user_data.totpSecret` to a
+  synthetic base32 secret on a factory account, the state of an account without mail whose authenticator a former
+  setup enrolled. The setup (answered with the code `TFA_ALREADY_SET_UP`) and the verification of a code computed
+  from that secret go through the real frontend and API. A green run does **not** prove the first enrollment of an
+  authenticator.
+- **The /kyc mail-conflict cases give a second account the visitor's address by SQL.** `e2e-stack/specs/kyc.spec.ts`
+  (`/kyc mail conflict with a mergeable account …` and `… with an account that cannot be merged …`) start from a
+  visitor whose contact step the factory's `PUT /v2/user/mail` at sign-up already completed (opening `/kyc` only
+  reads `GET /v2/kyc`), then copy the visitor's `user_data.mail` onto a factory account at KYC level 20; the second case also writes two different `user_data.verifiedName` values, which refuses
+  the merge. The reload of `/kyc` then goes through the real frontend and API, which answers the KYC info with the
+  code `ACCOUNT_MERGE_REQUESTED` (a real merge request is written) or `ACCOUNT_EXISTS`. A green run does **not**
+  prove how two accounts come to hold the same address.
+- **The /buy/success mail-form case clears the buyer's mail by SQL.** `e2e-stack/specs/buy.spec.ts`
+  (`/buy/success mail form with the address of an existing account …`) sets `user_data.mail` of a factory buyer to
+  null and reopens its `ContactData` step, the state of a buyer who has not given a mail (the factory always sets
+  one). The mail form of the completion then sends the address of another factory account through the real
+  frontend and API, which answers with the code `ACCOUNT_MERGE_REQUESTED` and writes a real merge request. A green
+  run does **not** prove how a buyer comes to have no mail.
 - **The name-mismatch merge test writes both accounts' verified names itself.**
   `e2e-stack/specs/compliance.spec.ts` (`/compliance/user/:id merges accounts with different verified names …`)
   sets `user_data.verifiedName` on both synthetic accounts by SQL, because no identification runs in the stack.
