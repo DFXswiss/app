@@ -111,7 +111,7 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
 import { ApiException, DfxHttpClient } from '@dfx.swiss/core';
 import type { WalletPortfolioAsset, WalletRegistryAsset, WalletRegistryNetwork } from '@dfx.swiss/react';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { useEffect, useState } from 'react';
+import { type JSX, useEffect, useState } from 'react';
 import { MemoryRouter, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { RECEIVE_MISMATCH } from '../components/home/wallet/passkey-bitcoin';

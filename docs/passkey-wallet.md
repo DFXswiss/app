@@ -1455,7 +1455,9 @@ ebenso nicht (erklärte Abweichungen) für den Ladekreis, solange der Code der S
 Tickets, solange sie das Konto liest; **That did not work. Please try again.** in den Schritten der E-Mail-Adresse und
 diese Schritte, solange die Adresse gespeichert oder die Zusammenführungs-Mail geprüft wird; und im Chat eine gewählte
 Datei in der Eingabezeile, eine abgelehnte Datei, einen Anhang beim Laden, nach **Download failed** und geladen sowie
-eine Nachricht auf dem Weg.
+eine Nachricht auf dem Weg. Geht der Browser offline (mit `walletOfflineView`), bleibt eine Support-Seite, die gerade
+ihr **Back** hält, statt der Offline-Ansicht stehen und zeigt ihr Ergebnis, bis sie verlassen wird; eine Support-Seite,
+die nichts hält, macht der Offline-Ansicht Platz.
 
 - **Liste (`/wallet/support`):** oben **Create ticket** und **Frequently asked questions** (die FAQ von DFX auf
   docs.dfx.swiss in deiner Sprache, in einem neuen Tab), darunter **Your tickets**, das neueste zuerst, mit Art,
