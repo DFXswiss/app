@@ -64,15 +64,21 @@ jest.mock('src/components/error-hint', () => ({
 jest.mock('src/components/support-templates/template-picker-modal', () => ({
   TemplatePickerModal: ({
     isOpen,
+    context,
     onClose,
     onInsert,
   }: {
     isOpen: boolean;
+    context: { target?: unknown; languageSymbol?: string };
     onClose: () => void;
     onInsert: (text: string) => void;
   }) =>
     isOpen ? (
-      <div data-testid="template-picker-modal">
+      <div
+        data-testid="template-picker-modal"
+        data-target={JSON.stringify(context.target)}
+        data-language={context.languageSymbol ?? ''}
+      >
         <button type="button" data-testid="template-insert" onClick={() => onInsert('template text')}>
           Insert
         </button>
@@ -828,6 +834,9 @@ describe('SupportDashboardScreen', () => {
     });
 
     expect(screen.getByTestId('template-picker-modal')).toBeInTheDocument();
+    // the API fills the template for this account; no language on the account
+    expect(screen.getByTestId('template-picker-modal')).toHaveAttribute('data-target', '{"userDataId":1}');
+    expect(screen.getByTestId('template-picker-modal')).toHaveAttribute('data-language', '');
 
     // Early-return while picker is already open.
     fireEvent.click(within(rowTwo).getByRole('button', { name: 'Template' }));
@@ -847,9 +856,11 @@ describe('SupportDashboardScreen', () => {
       expect(screen.getByTestId('error-hint')).toHaveTextContent('Failed to load user data for templates'),
     );
 
-    mockGetUserData.mockResolvedValueOnce({ userData: { id: 2 }, transactions: [] });
+    mockGetUserData.mockResolvedValueOnce({ userData: { id: 2, language: { symbol: 'EN' } }, transactions: [] });
     fireEvent.click(within(rowTwo).getByRole('button', { name: 'Template' }));
     await waitFor(() => expect(screen.getByTestId('template-picker-modal')).toBeInTheDocument());
+    expect(screen.getByTestId('template-picker-modal')).toHaveAttribute('data-target', '{"userDataId":2}');
+    expect(screen.getByTestId('template-picker-modal')).toHaveAttribute('data-language', 'EN');
     fireEvent.click(screen.getByTestId('template-close'));
     expect(screen.queryByTestId('template-picker-modal')).not.toBeInTheDocument();
   });

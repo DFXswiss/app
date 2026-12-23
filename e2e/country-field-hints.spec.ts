@@ -1,4 +1,5 @@
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+import { withStaffCapabilities } from './helpers/staff-capabilities';
 import { expect, Locator, Page, Route, test } from './visual/fixtures';
 
 /**
@@ -114,6 +115,13 @@ function sessionJwt(role: 'User' | 'Admin'): string {
   })}.synthetic`;
 }
 
+// The role of the synthetic session a request carries in its Authorization header.
+function sessionRole(authorization: string | undefined): string | undefined {
+  const payload = authorization?.replace(/^Bearer /, '').split('.')[1];
+  if (!payload) return undefined;
+  return (JSON.parse(Buffer.from(payload, 'base64url').toString()) as { role?: string }).role;
+}
+
 function kycStep(name: string, origin: string, type?: string) {
   return {
     name,
@@ -177,18 +185,26 @@ async function installSyntheticApi(page: Page): Promise<string[]> {
       if (path === `/v1/support/transaction/${BANK_TX_ID}/refund`) return fulfillJson(route, REFUND);
       if (path === '/v2/user') {
         const address = { address: ADDRESS, wallet: 'DFX', blockchains: ['Lightning'], isCustody: false };
-        return fulfillJson(route, {
-          id: 1,
-          accountId: 1,
-          activeAddress: address,
-          addresses: [address],
-          mail: 'country.hints@example.com',
-          currency: { id: 1, name: 'CHF' },
-          language: LANGUAGE_EN,
-          kyc: { level: 30, status: 'Completed', phoneCallStatus: 'Completed' },
-          paymentLink: { active: true },
-          disabledAddresses: [],
-        });
+        // The API answers the capabilities of the session's role, which the staff guards read (an Admin case on a
+        // staff page, a User case on a customer page).
+        return fulfillJson(
+          route,
+          withStaffCapabilities(
+            {
+              id: 1,
+              accountId: 1,
+              activeAddress: address,
+              addresses: [address],
+              mail: 'country.hints@example.com',
+              currency: { id: 1, name: 'CHF' },
+              language: LANGUAGE_EN,
+              kyc: { level: 30, status: 'Completed', phoneCallStatus: 'Completed' },
+              paymentLink: { active: true },
+              disabledAddresses: [],
+            },
+            sessionRole(request.headers()['authorization']),
+          ),
+        );
       }
 
       // KYC: the overview of the code and the step of the address (`/v2/kyc/<step>?type=…`)
