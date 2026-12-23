@@ -9,7 +9,8 @@ runs: ci, dev, stg, prd".
 and its log, and the three tests below. Every value for `dev`, `stg` and `prd` is `false`, so nothing runs against a
 running system yet.
 
-**Planned, not built:** the regular and automatic runs against dev, stg and prd (see "Planned" at the end).
+**Planned, not built:** the regular and automatic runs against dev and prd; stg is run by hand only (see "Planned" at
+the end).
 
 ## Purpose
 
@@ -116,10 +117,12 @@ needs an owner decision first. Until then the quote is in no list of dev, stg or
 
 ## Planned, not built
 
-- A regular run every few minutes, by a checker of each environment's own: dev is checked from the dev server, stg
-  from the stg server and prd from the prd server, always through the public addresses, like a visitor.
-- A report of each run to the existing uptime monitoring, which runs elsewhere and raises the alarm when a report is
-  missing, so an outage of the server itself is noticed too.
+- A regular run every few minutes for dev and prd only. Both are checked from a separate machine, not from the
+  servers they check: each by its own checker in its own virtual machine, always through the public addresses, like
+  a visitor. So an outage of a checked server is noticed by the check itself.
+- stg gets no regular run. `e2e-stack/test-environments.json` keeps its four places `ci`, `dev`, `stg` and `prd`; the
+  values for `stg` stay `false`, and a run on stg is possible by hand only.
+- A report of each run to the existing uptime monitoring, which raises the alarm when a report is missing.
 - The logs stored in the existing log system, at first without alarms.
 - A run after each production deployment.
 
