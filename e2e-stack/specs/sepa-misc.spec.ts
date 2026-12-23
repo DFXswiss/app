@@ -15,6 +15,7 @@ import {
   loginAs,
   normPath,
   openScreen,
+  queryOne,
   required,
   test,
   waitForRow,
@@ -469,6 +470,55 @@ test.describe('SEPA + misc e2e', () => {
     expect(Number(row.amount)).toBe(42.5);
     expect(row.currency).toBe('EUR');
     expect(row.ref).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+
+  // The form checks only that the remittance is given; its length is the server's rule (CreateManualBankTxDto of the
+  // API: at most 256 characters, the size of the bank_tx column). The API refuses the request, the screen shows the
+  // API's message, keeps every input and lets the user try again, and nothing is stored.
+  test('/sepa/manual remittance the API refuses shows its message, keeps the form and stores nothing', async ({
+    page,
+  }) => {
+    test.setTimeout(45000);
+    const { jwt } = await loginAs('Admin');
+    await openScreen(page, '/sepa/manual', jwt);
+
+    const marker = `E2E-MANUAL-LONG-${e2eMail('long').split('@')[0]}-`;
+    const remittance = marker.padEnd(300, 'X');
+    await fillSepaManualRequiredFields(page, { accountIban: TEST_IBAN, counterpartyIban: TEST_COUNTERPARTY_IBAN });
+    const remittanceInput = page.getByPlaceholder('XXXX-XXXX-XXXX');
+    await remittanceInput.fill(remittance);
+
+    const uploadBtn = page.getByRole('button', { name: 'Upload' });
+    const responsePromise = page.waitForResponse(
+      (r) => r.url().includes('/bankTx/manual') && r.request().method() === 'POST',
+      { timeout: 12000 },
+    );
+    await uploadBtn.click();
+
+    // The form accepted the input and sent it; the API answers with its validation refusal.
+    const bankTxRes = required(await responsePromise.catch(() => null), '/sepa/manual Upload must POST /bankTx/manual');
+    const body = await bankTxRes.text().catch(() => '');
+    expect(bankTxRes.status(), `POST /bankTx/manual must be refused: ${body.slice(0, 400)}`).toBe(400);
+    const sent = JSON.parse(bankTxRes.request().postData() ?? '{}') as { remittanceInfo?: string };
+    expect(sent.remittanceInfo).toBe(remittance);
+    const refusal = 'remittanceInfo must be shorter than or equal to 256 characters';
+    expect((JSON.parse(body) as { message?: unknown }).message).toEqual([refusal]);
+
+    // The screen shows the refusal, keeps the inputs and offers the upload again.
+    await expect(page.getByText(refusal, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(remittanceInput).toHaveValue(remittance);
+    await expect(page.getByPlaceholder('CH78 8080 8002 6086 1409 2')).toHaveValue(TEST_IBAN);
+    await expect(page.getByPlaceholder('DE89 3704 0044 0532 0130 00')).toHaveValue(TEST_COUNTERPARTY_IBAN);
+    await expect(page.getByPlaceholder('John Doe')).toHaveValue('E2E Counterparty');
+    await expect(page.locator('input[type="number"]')).toHaveValue('42.50');
+    await expect(uploadBtn).toBeEnabled();
+
+    // No bank_tx row carries the marker of this upload (the API refused it before the statement import).
+    const stored = await queryOne<{ n: number }>(
+      `SELECT count(*)::int AS n FROM bank_tx WHERE "remittanceInfo" LIKE $1`,
+      [`${marker}%`],
+    );
+    expect(stored?.n).toBe(0);
   });
 
   // The counterparty country goes into the statement the API builds as <Ctry> of the counterparty's postal address,
