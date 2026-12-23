@@ -83,10 +83,28 @@ export function shownOutgoing(
   return rows;
 }
 
-// The chain transactions of a payment: its own, and with wallet-api's bitcoinSpeedUp the faster version on its way
-// (wallet-api's live version `currentTxid`), which the chain sync may already list in place of the payment.
-function paymentTxids(row: WalletBitcoinOutgoing): string[] {
-  return speedingUp(row) ? [row.txid, row.currentTxid as string] : [row.txid];
+// The statuses of an outbox row whose transaction may be on the chain (in the mempool or in a block): every status but a
+// refusal of the network and a payment that was not sent.
+const ON_CHAIN: readonly WalletBitcoinOutgoing['status'][] = ['queued', 'broadcast', 'confirmed', 'replaced'];
+
+// The chain transactions of a payment: its own, and with wallet-api's bitcoinSpeedUp every version of it that wallet-api's
+// answer names, any of which the chain sync may list in place of the payment: the live version (`currentTxid`) and each
+// faster version among the account's outbox rows (`versions`; a speed-up names the payment it speeds up as
+// `replacesTxid`, wallet-api's outbox, also after a second speed-up of the same payment), so an intermediate version the
+// chain still lists, or one in a block before the outbox follows, is the same payment and no second entry.
+function paymentTxids(row: WalletBitcoinOutgoing, versions: readonly WalletBitcoinOutgoing[] = []): string[] {
+  const txids = speedingUp(row) ? [row.txid, row.currentTxid as string] : [row.txid];
+  for (const version of versions) {
+    if (
+      isSpeedUpRow(version) &&
+      version.replacesTxid === row.txid &&
+      ON_CHAIN.includes(version.status) &&
+      !txids.includes(version.txid)
+    ) {
+      txids.push(version.txid);
+    }
+  }
+  return txids;
 }
 
 // The payment a row of the history names, or undefined: by its page id (`pageId` of the payment, for a row of the
@@ -101,7 +119,9 @@ export function outgoingOfHistoryRow(
   chainTxids: string[] = [],
 ): WalletBitcoinOutgoing | undefined {
   const shown = shownOutgoing(unresolved, outgoing);
-  const direct = shown.find((row) => pageId(row) === id || paymentTxids(row).some((txid) => chainTxids.includes(txid)));
+  const direct = shown.find(
+    (row) => pageId(row) === id || paymentTxids(row, outgoing).some((txid) => chainTxids.includes(txid)),
+  );
   if (direct) return direct;
   // wallet-api's bitcoinSpeedUp: the history row of a faster version names the payment it speeds up.
   const faster = [...(unresolved ? [unresolved] : []), ...outgoing].find(
@@ -182,22 +202,25 @@ export interface HistoryRowRef {
 
 // The history with wallet-api's payments merged in (there is no list of its own for them): every payment wallet-api
 // still sends or could not send (shownOutgoing) is one row of the history. A pending row that already is the payment
-// (by its page id or a chain transaction; with wallet-api's bitcoinSpeedUp also its faster version on its way) names
+// (by its page id or a chain transaction; with wallet-api's bitcoinSpeedUp also any version of it that wallet-api's
+// answer names: its live version and its faster versions among `versions`, every outbox row of the account answer) names
 // the payment's state instead of its own; every other payment is a row of its own on top of the list, in the order
-// wallet-api answers them. A row that has ended keeps its own state.
+// wallet-api answers them. A row that has ended keeps its own state (a version in a block shows the fee it really paid),
+// and a payment one of whose versions is such a row is no second entry.
 export function historyWithPayments(
   items: PasskeyTx[],
   refs: HistoryRowRef[],
   payments: WalletBitcoinOutgoing[],
   pageId: (row: WalletBitcoinOutgoing) => string | undefined,
   translate: (key: string) => string,
+  versions: readonly WalletBitcoinOutgoing[] = [],
 ): PasskeyTx[] {
   if (payments.length === 0) return items;
   const merged = [...items];
   const own: PasskeyTx[] = [];
   for (const payment of payments) {
     const id = pageId(payment);
-    const txids = paymentTxids(payment);
+    const txids = paymentTxids(payment, versions);
     const names = (ref: HistoryRowRef) =>
       (id !== undefined && ref.id === id) || ref.txids.some((txid) => txids.includes(txid));
     const index = refs.findIndex((ref, i) => merged[i]?.pending === true && names(ref));

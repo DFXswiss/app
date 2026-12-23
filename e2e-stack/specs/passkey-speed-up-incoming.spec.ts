@@ -125,7 +125,8 @@ async function expectRefused(
   const refusal = review.getByText(text);
   const field = review.getByLabel('Fee rate (sat/vB)');
   // A refusal that ends the review shows in `end` as well. clickSpeedUp clicks once: while wallet-api asks to wait for
-  // the sync of the account, the review prepares again by itself, and the sync sentence is never the answer. The review
+  // the sync of the account, the review shows its sentence above the kept field and the visitor applies again, so the
+  // sync sentence is never the answer. The review
   // may also open with the rate field alone: with figures at the suggested rate, or without them when the parent
   // is answered ParentFeeSufficient at that rate (it is not above the parent's current rate; the suggested rate follows the node's estimate, 1 to 20 sat/vB in the
   // harness). Then the rate asked for is applied. (No `role="alert"` shows in the review right after the click: a rate

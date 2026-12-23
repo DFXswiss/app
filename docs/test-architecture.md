@@ -1873,8 +1873,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   sat/vB, and an incoming review may open without figures when the suggested rate is not above the parent's (the cases
   then apply their own rate); the first prepare of a speed-up after
   the page opened can answer 409 AccountSyncPending (wallet-api starts watching the addresses the app sends on that
-  request), which the review asks again by itself after 2 s, up to 3 times, so one click suffices and `clickSpeedUp`
-  asserts that the sync sentence never shows (a case reports how often wallet-api asked to wait); wallet-api allows 10 prepares per account and minute
+  request); the review asks nothing again by itself (retries belong in wallet-api), it shows wallet-api's sentence
+  above the kept rate field, and `clickSpeedUp` applies again only on a wait sentence, after the sync service read the
+  requested addresses and the chain tip, at most 5 times as Send's `preparedReview`, fails with the review's text on any
+  other sentence, and asserts that no wait sentence ends a review; wallet-api allows 10 prepares per account and minute
   (`PREPARE_REQUESTS_PER_WINDOW`, shared by send, cancel and both speed-up routes), so the steps wait for room in that
   window (`paceForPrepares`); and the send review's fee carries its value in CHF next to the sats. It also confirmed
   `prioritisetransaction` (a refused replacement, a payment kept out of a block), the 503 of front-api classed

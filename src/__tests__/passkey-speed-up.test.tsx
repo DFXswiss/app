@@ -172,7 +172,6 @@ import PasskeySpeedUp, {
   SPEED_UP_RATE_MIN,
   SPEED_UP_RATE_PAID,
   SPEED_UP_RATE_PAID_AT_MAX,
-  SPEED_UP_RATE_RAISED,
   SPEED_UP_RATE_TOO_LARGE,
   SPEED_UP_RATE_TOO_LARGE_AT_MIN,
   SPEED_UP_RATE_TOO_SMALL,
@@ -189,9 +188,8 @@ import PasskeySpeedUp, {
   SPEED_UP_TITLE_INCOMING,
   SPEED_UP_TITLE_OUTGOING,
   SPEED_UP_TOTAL_FEE,
+  SPEED_UP_SWITCHED_OFF,
   SPEED_UP_WAIT_CODES,
-  SPEED_UP_WAIT_MS,
-  SPEED_UP_WAIT_RETRIES,
   speedUpCurrency,
   speedUpFiat,
   speedUpRateBounds,
@@ -651,15 +649,27 @@ async function renderPage(id = P) {
   return view;
 }
 
-// The review on its own, with the send of the mocked wallet client and a spy for each callback of the page.
-async function renderReview(target: BitcoinSpeedUpTarget = { direction: 'outgoing', txid: P }) {
+// The review on its own, with the send of the mocked wallet client and a spy for each callback of the page. `update`
+// renders it again with another connection or switch position, as the page passes them on (passkey-tx-detail.tsx).
+type ReviewProps = { online: boolean; switchOn: boolean };
+async function renderReview(
+  target: BitcoinSpeedUpTarget = { direction: 'outgoing', txid: P },
+  initialProps: Partial<ReviewProps> = {},
+) {
   const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
   const send = (createWalletClient() as unknown as { bitcoinSend: () => unknown }).bitcoinSend();
-  const view = render(
-    <PasskeySpeedUp target={target} send={send as never} t={(text) => text} locale="en-US" online {...callbacks} />,
+  let props: ReviewProps = { online: true, switchOn: true, ...initialProps };
+  const element = () => (
+    <PasskeySpeedUp target={target} send={send as never} t={(text) => text} locale="en-US" {...props} {...callbacks} />
   );
+  const view = render(element());
   await settle();
-  return { view, ...callbacks };
+  const update = async (change: Partial<ReviewProps>) => {
+    props = { ...props, ...change };
+    view.rerender(element());
+    await settle();
+  };
+  return { view, update, ...callbacks };
 }
 
 async function openReview(name = SPEED_UP): Promise<void> {
@@ -1232,24 +1242,37 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
 
-  it('suggests the lowest rate wallet-api names when the fast rate is too low, without a note', async () => {
+  it('puts the next rate wallet-api names into the field when the fast rate is too low, and prepares it only on Apply', async () => {
     // P's live version pays 12.2 sat/vB (1,720 sat, sped up from another device): the lowest rate is 12.3.
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusedAt({ live: liveAt(1_720) }))
       .mockResolvedValueOnce(prepared({ rate: 12.3, live: liveAt(1_720) }));
     await renderPage();
     await openReview();
+    // One request for the click on Speed up: the review asks nothing at `min` by itself (CONTRIBUTING.md, "Where the
+    // logic lives"). It shows wallet-api's rate in the field with the sentence that names both rates, and no figures.
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByText('At 10 sat/vB this speed-up is not possible. The next fee rate to try is 12.3 sat/vB.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12.3');
+    // The field's bounds are wallet-api's limits; the floor of a replacement is wallet-api's word alone.
+    expect(screen.getByText('0.1 to 50 sat/vB')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SPEED_UP_CONFIRM })).not.toBeInTheDocument();
+    // The customer applies it: one more request, at that rate, and its figures.
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
     expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ feeRateSatPerVb: 12.3 }),
     );
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12.3');
-    // The field's bounds are wallet-api's limits; the floor of a replacement is wallet-api's word alone.
-    expect(screen.getByText('0.1 to 50 sat/vB')).toBeInTheDocument();
     expect(screen.queryByText(/this speed-up is not possible/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
   });
 
-  it('prepares at the lowest rate wallet-api names for a rate the customer applied, says so, and only once', async () => {
+  it('puts the next rate wallet-api names for a rate the customer applied into the field, and asks only on Apply', async () => {
     await renderPage();
     await openReview();
     const field = screen.getByLabelText('Fee rate (sat/vB)');
@@ -1266,8 +1289,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     fireEvent.change(field, { target: { value: '00,5x' } });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
-    // Below what a replacement must pay (P pays 2 sat/vB): wallet-api names the lowest rate, the review prepares at it
-    // and says so.
+    // Below what a replacement must pay (P pays 2 sat/vB): wallet-api names the lowest rate; the review puts it into the
+    // field with the sentence that names both rates, and prepares it when the customer applies it.
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusedAt({ rate: 2 }))
       .mockResolvedValueOnce(prepared({ rate: 2.1 }, 'su-3'));
@@ -1275,36 +1298,54 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
     expect(mockRelease).toHaveBeenCalledWith('su-1');
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 2 }),
+    );
+    expect(
+      screen.getByText('At 2 sat/vB this speed-up is not possible. The next fee rate to try is 2.1 sat/vB.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('2.1');
+    expect(screen.queryByRole('button', { name: SPEED_UP_CONFIRM })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(3);
     expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ feeRateSatPerVb: 2.1 }),
     );
-    expect(
-      screen.getByText(
-        'At 2 sat/vB this speed-up is not possible. The figures below are prepared at 2.1 sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.',
-      ),
-    ).toBeInTheDocument();
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('2.1');
+    expect(screen.queryByText(/this speed-up is not possible/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
 
-    // A second refusal of the raised rate is shown as the refusal it is: another device sped P up to 29.9 sat/vB (4,215
-    // sat) before the prepare at 20, and to 39.9 (5,625 sat) before the one at 30.
+    // Each refusal of an applied rate is shown as the refusal it is, and nothing is asked without Apply: another device
+    // sped P up to 29.9 sat/vB (4,215 sat) before the prepare at 20, and to 39.9 (5,625 sat) before the one at 30.
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusedAt({ rate: 20, live: liveAt(4_215) }))
       .mockRejectedValueOnce(refusedAt({ rate: 30, live: liveAt(5_625) }));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(4);
+    expect(
+      screen.getByText('At 20 sat/vB this speed-up is not possible. The next fee rate to try is 30 sat/vB.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('30');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(5);
     expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ feeRateSatPerVb: 30 }),
     );
-    // A second refusal of the raised rate keeps the rate field with the lowest rate it names, prepares nothing more.
+    // The refusal at the rate applied keeps the rate field with the next rate it names, and prepares nothing more.
     expect(
       screen.getByText('At 30 sat/vB this speed-up is not possible. The next fee rate to try is 40 sat/vB.'),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('40');
     expect(screen.queryByRole('button', { name: SPEED_UP_CONFIRM })).not.toBeInTheDocument();
-    expect(screen.queryByText(/figures below are prepared/)).not.toBeInTheDocument();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(5);
   });
 
   // wallet-api reports the rate of the prepared fee (`feeRateOf(fee, vsize)`): the fee is rounded up to whole satoshis and
@@ -1325,10 +1366,17 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     await settle();
     const review = screen.getByTestId('passkey-speed-up');
     expect(
-      within(review).getByText(
-        'At 1 sat/vB this speed-up is not possible. The figures below are prepared at 1.1 sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.',
-      ),
+      within(review).getByText('At 1 sat/vB this speed-up is not possible. The next fee rate to try is 1.1 sat/vB.'),
     ).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('1.1');
+    // The customer applies the rate wallet-api named.
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 1.1 }),
+    );
+    expect(within(review).queryByText(/this speed-up is not possible/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('1.1');
     expect(within(review).getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('1.2 sat/vB');
     expect(within(review).queryByText(CUSTOM_APPLY_HINT)).not.toBeInTheDocument();
@@ -1666,8 +1714,9 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     }
   });
 
-  // A request below the lowest rate answers FeeRateTooLow with `min`, and the review's one prepare at `min` answers the
-  // speed-up or, at that rate, one of these refusals. Each shows its sentence for `min`, never for the rate asked first,
+  // A request below the lowest rate answers FeeRateTooLow with `min`, which the review puts into the field; the prepare
+  // at `min` the customer applies answers the speed-up or, at that rate, one of these refusals. Each shows its sentence
+  // for `min`, never for the rate asked first,
   // and none advises a rate below `min`. P's live version pays 12.2 sat/vB without change (1,342 sat for 110 vB, sped
   // up from another device), so `min` is 12.3; at 12.3 a further coin of the wallet must pay (a coin needs more than 837
   // sat to pay its own fee): one of 1,000 sat is too little, one of 800 sat is worth less than its fee, one whose
@@ -1699,7 +1748,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     ['FeeRateOutOfRange', 'rate', PASSKEY_ERROR_FEE_RATE, {}, { fast: 2, normal: 2, slow: 1 }],
     ['TooManyUnconfirmedAncestors', 'end', PASSKEY_ERROR_SPEED_UP_CHAIN, { ancestors: ancestorChain(25) }, undefined],
   ] as const)(
-    'shows %s of the prepare at the lowest rate wallet-api named for that rate',
+    'shows %s of the prepare at the lowest rate wallet-api named for that rate, once it is applied',
     async (code, kind, text, change, fees) => {
       const live: Live = { ...LIVE_12_2, ...(change as Partial<Live>) };
       const second = refusedAt({ rate: 12.3, live, fees });
@@ -1708,6 +1757,10 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       mockPrepareSpeedUp.mockRejectedValueOnce(refusedAt({ live })).mockRejectedValueOnce(second);
       await renderPage();
       await openReview();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12.3');
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await settle();
       expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
       expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
         expect.anything(),
@@ -1742,8 +1795,11 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     fireEvent.change(field(), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
+    expect(field()).toHaveValue('2.1');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
     expect(screen.getByText(SPEED_UP_RATE_FUNDS_AT_MIN.replace('{{rate}}', '2.1'))).toBeInTheDocument();
-    expect(screen.queryByText(/figures below are prepared/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/this speed-up is not possible/)).not.toBeInTheDocument();
     expect(field()).toHaveValue('2.1');
     // A higher rate is no longer the named one: a lower rate may help again.
     mockPrepareSpeedUp.mockRejectedValueOnce(refusedAt({ rate: 20, live: withCoins([1_500]) }));
@@ -1764,10 +1820,13 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   it('names no lower rate of a new review from the rate an earlier review named', async () => {
     await renderPage();
     // P's live version sent everything at 11.9 sat/vB (1,309 sat for 110 vB) and the wallet holds a coin of 1,100 sat:
-    // the suggested rate (10) is refused with `min` 12; the review prepares at 12, which the coin cannot pay.
+    // the suggested rate (10) is refused with `min` 12; the customer applies 12, which the coin cannot pay.
     const live: Live = { inputs: [41_309], amount: 40_000, fee: 1_309, vsize: 110, coins: [1_100] };
     mockPrepareSpeedUp.mockRejectedValueOnce(refusedAt({ live })).mockRejectedValueOnce(refusedAt({ rate: 12, live }));
     await openReview();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
     expect(
       screen.getByText('At 12 sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet.'),
     ).toBeInTheDocument();
@@ -1795,7 +1854,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   it.each([
     ['the first prepare', () => [refusedAt({ live: liveAt(21_135) })], 1, '10', '150'],
     [
-      'the prepare at the lowest rate',
+      'the prepare at the lowest rate, applied',
       () => [refusedAt({ live: liveAt(4_215) }), refusedAt({ rate: 30, live: liveAt(7_050) })],
       2,
       '30',
@@ -1807,6 +1866,12 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       for (const answer of refusals()) mockPrepareSpeedUp.mockRejectedValueOnce(answer);
       await renderPage();
       await openReview();
+      if (calls === 2) {
+        // The first refusal names 30, which the field holds; the customer applies it.
+        expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('30');
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+        await settle();
+      }
       expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(calls);
       expect(mockPrepareSpeedUp).not.toHaveBeenCalledWith(
         expect.anything(),
@@ -1824,13 +1889,20 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     },
   );
 
-  it('prepares at a lowest rate equal to the highest one the field accepts', async () => {
+  it('offers and prepares a lowest rate equal to the highest one the field accepts', async () => {
     // P's live version pays 49.9 sat/vB (7,035 sat): the lowest rate is 50, the field's highest.
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusedAt({ live: liveAt(7_035) }))
       .mockResolvedValueOnce(prepared({ rate: 50, live: liveAt(7_035) }, 'su-2'));
     await renderPage();
     await openReview();
+    expect(
+      screen.getByText('At 10 sat/vB this speed-up is not possible. The next fee rate to try is 50 sat/vB.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('50');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
     expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ feeRateSatPerVb: 50 }),
@@ -1843,11 +1915,14 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     await renderPage();
     await openReview();
     // Another device sped P up to 29.9 sat/vB (4,215 sat) before the prepare at 20 and to 49.9 (7,035 sat) before the
-    // one at 30: the second refusal names 50, the field's highest rate.
+    // one at 30 the customer applied: the second refusal names 50, the field's highest rate.
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusedAt({ rate: 20, live: liveAt(4_215) }))
       .mockRejectedValueOnce(refusedAt({ rate: 30, live: liveAt(7_035) }));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('30');
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
     expect(
@@ -2223,28 +2298,29 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
     });
 
-    // The live version pays 1,670 sat (11.9 sat/vB), so wallet-api raises the rate to 12. Its coin comes from an
+    // The live version pays 1,670 sat (11.9 sat/vB), so wallet-api names the rate 12. Its coin comes from an
     // unconfirmed transaction of 1,000 vB paying 11,900 sat, which lacks 100 sat at 12 sat/vB: 1,792 sat. The
     // confirmation's prepare finds that transaction in a block: 1,692 sat.
     const FUNDING = unconfirmed('4'.repeat(64), 1_000, 11_900);
     const AT_12 = { rate: 12, live: liveAt(1_670, { ancestors: [FUNDING] }) };
     const FUNDING_CONFIRMED_AT_12 = { rate: 12, live: liveAt(1_670) };
 
-    it('never asks the passkey for a prepare: not for a wait, a raised rate or changed figures', async () => {
+    it('never asks the passkey for a prepare: not after a wait, a named rate or changed figures', async () => {
       mockGate.mockResolvedValue(CONFIRMATION);
       mockPrepareSpeedUp
         .mockRejectedValueOnce(routeRefusal('AccountSyncPending'))
         .mockRejectedValueOnce(refusedAt({ live: AT_12.live }))
         .mockResolvedValueOnce(prepared(AT_12, 'su-1'));
-      jest.useFakeTimers();
-      try {
-        await renderPage();
-        await openReview();
-        await act(async () => jest.advanceTimersByTime(SPEED_UP_WAIT_MS));
-        await settle();
-      } finally {
-        jest.useRealTimers();
-      }
+      await renderPage();
+      await openReview();
+      // Asked to wait: the customer applies the kept rate again; then wallet-api names 12, which the customer applies.
+      expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await settle();
+      expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12');
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await settle();
+      expect(mockGate).not.toHaveBeenCalled();
       expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(3);
       expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
       // The confirmation's own prepare answers other figures: declined on the device, prepared again, no passkey.
@@ -3004,14 +3080,20 @@ describe('the guards of the review: its opening read, the text of its field, rat
     );
   });
 
-  it('takes a `min` off the 0.1 grid as the next step up: to prepare at, to offer in the field, to name', async () => {
+  it('takes a `min` off the 0.1 grid as the next step up: to offer in the field, to name, to prepare at', async () => {
     await renderPage();
     await openReview();
     // wallet-api names every `min` on the 0.1 grid; one off it is the review's defensive handling. Applied by hand and
-    // refused with min 2.15: the review prepares at 2.2.
+    // refused with min 2.15: the field offers 2.2, the sentence names it, and Apply prepares at it.
     const offGrid = (min: number) => deliberateRefusal(refusal(422, 'FeeRateTooLow', { min }), 'a `min` off the grid');
     mockPrepareSpeedUp.mockRejectedValueOnce(offGrid(2.15)).mockResolvedValueOnce(prepared({ rate: 2.2 }, 'su-2'));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('2.2');
+    expect(
+      screen.getByText('At 2 sat/vB this speed-up is not possible. The next fee rate to try is 2.2 sat/vB.'),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
     expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
@@ -3019,12 +3101,15 @@ describe('the guards of the review: its opening read, the text of its field, rat
       expect.objectContaining({ feeRateSatPerVb: 2.2 }),
     );
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('2.2');
-    // Refused at 20 (another device sped P up to 29.9 sat/vB, 4,215 sat), then at 30 with min 30.05: the field offers
-    // 30.1 and the sentence names it.
+    // Refused at 20 (another device sped P up to 29.9 sat/vB, 4,215 sat), then at 30, applied, with min 30.05: the
+    // field offers 30.1 and the sentence names it.
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusedAt({ rate: 20, live: liveAt(4_215) }))
       .mockRejectedValueOnce(offGrid(30.05));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('30');
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('30.1');
@@ -3078,21 +3163,21 @@ describe('the guards of the review: its opening read, the text of its field, rat
   it('shows no sentence of the review while the speed-up is being sent', async () => {
     await renderPage();
     await openReview();
-    const raised =
-      'At 2 sat/vB this speed-up is not possible. The figures below are prepared at 2.1 sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.';
+    // The confirmation's own prepare answers other figures (P's live version moved to 846 sat from another device, as in
+    // «shows the new figures again instead of signing when the second prepare differs»): the review prepares once more
+    // and shows them with SPEED_UP_CHANGED; that sentence is gone while the confirmed speed-up is being sent.
     mockPrepareSpeedUp
-      .mockRejectedValueOnce(refusedAt({ rate: 2 }))
-      .mockResolvedValueOnce(prepared({ rate: 2.1 }, 'su-2'));
-    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      .mockResolvedValueOnce(prepared({ rate: 10, live: liveAt(846) }, 'su-2'))
+      .mockResolvedValueOnce(prepared({ rate: 10, live: liveAt(846) }, 'su-3'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
-    expect(screen.getByText(raised)).toBeInTheDocument();
-    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ rate: 2.1 }, 'su-3'));
+    expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ rate: 10, live: liveAt(846) }, 'su-4'));
     mockSign.mockReturnValueOnce(new Promise(() => undefined));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
-    expect(screen.queryByText(raised)).not.toBeInTheDocument();
+    expect(screen.queryByText(SPEED_UP_CHANGED)).not.toBeInTheDocument();
   });
 
   it('asks no second time at the rate a FeeRateTooLow names when that is the rate just asked', async () => {
@@ -3560,31 +3645,34 @@ describe('the review: guards of its steps, its focus and its prepares', () => {
     expect(screen.getByText(SPEED_UP_RECIPIENT)).toBeInTheDocument();
   });
 
-  it('offers Keep while it waits to ask again and while it asks again, not during the first prepare', async () => {
-    jest.useFakeTimers();
-    try {
-      let refuseFirst: (reason: unknown) => void = () => undefined;
-      mockPrepareSpeedUp
-        .mockImplementationOnce(() => new Promise((_resolve, reject) => (refuseFirst = reject)))
-        .mockImplementationOnce(() => new Promise(() => undefined));
-      await renderPage();
-      await openReview();
-      expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: SPEED_UP_KEEP })).not.toBeInTheDocument();
-      await act(async () => refuseFirst(waitAnswer()));
-      await settle();
-      expect(screen.getByRole('button', { name: SPEED_UP_KEEP })).toBeInTheDocument();
-      await act(async () => {
-        jest.advanceTimersByTime(SPEED_UP_WAIT_MS);
-      });
-      await settle();
-      // The second prepare is on its way: still Keep.
-      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
-      expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: SPEED_UP_KEEP })).toBeInTheDocument();
-    } finally {
-      jest.useRealTimers();
-    }
+  it('offers Keep with the sentence of a wait and its rate field, and asks again only on Apply', async () => {
+    let refuseFirst: (reason: unknown) => void = () => undefined;
+    mockPrepareSpeedUp
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (refuseFirst = reject)))
+      .mockImplementationOnce(() => new Promise(() => undefined));
+    await renderPage();
+    await openReview();
+    expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SPEED_UP_KEEP })).not.toBeInTheDocument();
+    await act(async () => refuseFirst(waitAnswer()));
+    await settle();
+    // wallet-api's sentence above the kept field, with Keep; no timer asks again (the test's clock is real: a pending
+    // timer of the review would show as a second request after the settles below).
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
+    expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+    expect(within(review).getByRole('button', { name: SPEED_UP_KEEP })).toBeInTheDocument();
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    // Apply asks again at the kept rate: one request for one click.
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 10 }),
+    );
+    expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
   });
 
   it("names at most wallet-api's 50 addresses of the account to the prepare", async () => {
@@ -3612,7 +3700,7 @@ describe('the review: guards of its steps, its focus and its prepares', () => {
     expect(document.activeElement).toBe(title());
   });
 
-  it('prepares at the lowest rate after changed figures and says so, as for a rate the customer applied', async () => {
+  it('puts the next rate into the field after changed figures, as for a rate the customer applied, and prepares it on Apply', async () => {
     await renderPage();
     await openReview();
     mockPrepareSpeedUp
@@ -3622,20 +3710,28 @@ describe('the review: guards of its steps, its focus and its prepares', () => {
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(mockSign).not.toHaveBeenCalled();
+    // The confirmation's prepare and the one more prepare of the changed figures: none at 12 yet.
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(3);
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 10 }),
+    );
+    // The sentence names the rate asked and the next one to try, never a lowest rate (DFXswiss/wallet-api#204's `min`
+    // is the next accepted rate from the one asked upward).
+    expect(
+      screen.getByText('At 10 sat/vB this speed-up is not possible. The next fee rate to try is 12 sat/vB.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12');
+    expect(screen.queryByRole('button', { name: SPEED_UP_CONFIRM })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(4);
     expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ feeRateSatPerVb: 12 }),
     );
-    expect(
-      screen.getByText(
-        'At 10 sat/vB this speed-up is not possible. The figures below are prepared at 12 sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.',
-      ),
-    ).toBeInTheDocument();
-    // The sentence names the rate asked and the one prepared at, never a lowest rate (DFXswiss/wallet-api#204's `min`
-    // is the next accepted rate from the one asked upward).
-    expect(SPEED_UP_RATE_RAISED).toBe(
-      'At {{requested}} sat/vB this speed-up is not possible. The figures below are prepared at {{rate}} sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.',
-    );
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
+    expect(mockSign).not.toHaveBeenCalled();
   });
 
   it('shows the figures without the preparing sentence, with one Keep and without a high-fee box at a usual fee', async () => {
@@ -3705,7 +3801,15 @@ describe("the review's callbacks to its page", () => {
     const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
     const send = (createWalletClient as unknown as () => { bitcoinSend: () => unknown })().bitcoinSend() as never;
     const view = render(
-      <PasskeySpeedUp target={OUTGOING_TARGET} send={send} t={translate} locale="en-US" online {...callbacks} />,
+      <PasskeySpeedUp
+        target={OUTGOING_TARGET}
+        send={send}
+        t={translate}
+        locale="en-US"
+        online
+        switchOn
+        {...callbacks}
+      />,
     );
     await settle();
     return { view, ...callbacks };
@@ -4354,6 +4458,11 @@ describe('the states of a speed-up on the transaction page', () => {
     await renderPage();
     await openReview();
     const review = screen.getByTestId('passkey-speed-up');
+    // FeeRateTooLow at the suggested 3 names 12.1: in the field, prepared once the customer applies it.
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('12.1');
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
     expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ feeRateSatPerVb: 12.1 }),
@@ -4849,7 +4958,7 @@ describe('the states of a speed-up on the transaction page', () => {
   });
 });
 
-describe('the incoming review shows the hint once a child is prepared, and a refusal that asks to wait is asked again', () => {
+describe('the incoming review shows the hint while it is true, and a refusal that asks to wait waits for Apply', () => {
   const incomingRow = {
     txid: PARENT,
     confirmed: false,
@@ -4867,15 +4976,9 @@ describe('the incoming review shows the hint once a child is prepared, and a ref
       ROUTE_REFUSALS[code]?.state ?? 'never mocked: a code only isWaitRefusal reads here',
     );
   const hint = () => screen.getByTestId('passkey-speed-up-hint');
+  const noHintShown = () => expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
 
-  async function pause(): Promise<void> {
-    await act(async () => {
-      jest.advanceTimersByTime(SPEED_UP_WAIT_MS);
-    });
-    await settle();
-  }
-
-  it('shows the hint from the first prepared child on: not while preparing or at a first refusal, then in every step', async () => {
+  it('shows the hint from the first prepared child on: not while preparing or at a first refusal, then in every step until it is sent', async () => {
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     let answer: (value: unknown) => void = () => undefined;
     mockPrepareSpeedUp.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
@@ -4909,7 +5012,7 @@ describe('the incoming review shows the hint once a child is prepared, and a ref
     expect(screen.getByText(SPEED_UP_NEW_RATE)).toBeInTheDocument();
     expect(screen.getAllByTestId('passkey-speed-up-hint')).toHaveLength(1);
     expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
-    // From then on in every step of this review: a rate refusal, preparing, the figures again, sending.
+    // From then on in every step of this review while nothing is sent: a rate refusal, preparing, the figures again.
     mockPrepareSpeedUp.mockRejectedValueOnce(refusedAt({ rate: 50, parent }));
     await apply(50);
     expect(screen.getByText(SPEED_UP_RATE_TOO_SMALL.replace('{{rate}}', '50'))).toBeInTheDocument();
@@ -4921,7 +5024,10 @@ describe('the incoming review shows the hint once a child is prepared, and a ref
     expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
     await act(async () => again(preparedChild({ rate: 20, parent }, 'cp-3')));
     await settle();
-    // Sending: the confirmation prepares the same child again, and its signing does not answer yet.
+    expect(screen.getByText(SPEED_UP_NEW_RATE)).toBeInTheDocument();
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    // Sending: the confirmation prepares the same child again, and its signing does not answer yet. From the submit on
+    // a child of this wallet may spend those outputs, so the hint is no longer true and is gone.
     // Its fee is more than a tenth of what stays: confirmed as a high fee.
     fireEvent.click(screen.getByRole('checkbox', { name: HIGH_FEE_CONFIRM }));
     mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ rate: 20, parent }, 'cp-4'));
@@ -4929,7 +5035,41 @@ describe('the incoming review shows the hint once a child is prepared, and a ref
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    noHintShown();
+  });
+
+  // After a submit without an outcome, or one refused for a while (as in «names a refused submit, offers Try again only
+  // when it may help»), a child of this wallet may already spend those outputs: the hint is no longer true.
+  it.each([
+    [
+      'whose outcome is unknown',
+      () => submitError('submit-unknown', preparedChild({}, 'cp-2') as never),
+      SPEED_UP_MAY_BE_SENT,
+    ],
+    [
+      'that may be tried again',
+      () =>
+        submitError('submit-refused', preparedChild({}, 'cp-2') as never, {
+          code: 'PaymentUnresolved',
+          userMessage: 'x',
+          retryable: true,
+          statusCode: 409,
+        }),
+      SPEED_UP_NOT_SENT,
+    ],
+  ] as const)('shows no hint after a submit %s, with Try again', async (_case, error, sentence) => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild());
+    await renderPage(PARENT);
+    await openReview();
     expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({}, 'cp-2'));
+    mockSign.mockRejectedValueOnce(error());
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByRole('button', { name: SPEED_UP_RETRY })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(sentence);
+    noHintShown();
   });
 
   // A refusal that ends the review ends the hint with it, before any prepared child and, for a parent that can change
@@ -4985,160 +5125,146 @@ describe('the incoming review shows the hint once a child is prepared, and a ref
       expect(isWaitRefusal(waitRefusal(code, status))).toBe(true);
       expect(isWaitRefusal(refusal(status, code))).toBe(false);
     }
-    // Retryable for wallet-api, but no wait the review asks again for.
+    // Retryable for wallet-api, but no wait the review keeps its rate field for.
     for (const code of ['PaymentUnresolved', 'PrepareRateLimited', 'FeeEstimatesUnavailable', 'PaymentNotBroadcast']) {
       expect(isWaitRefusal(waitRefusal(code))).toBe(false);
     }
     expect(isWaitRefusal(waitRefusal('InsufficientFunds'))).toBe(false);
     expect(isWaitRefusal(null)).toBe(false);
-    expect(SPEED_UP_WAIT_RETRIES).toBe(3);
   });
 
+  // The review asks nothing again by itself (CONTRIBUTING.md, "Where the logic lives": retries belong in the API). The
+  // test's clock is real: a timer of the review would show as a further request after the settles.
   it.each([
     ['AccountSyncPending', 409],
     ['ChainSyncStale', 503],
     ['FeeEstimatesStale', 503],
     ['SpendLockBusy', 503],
-  ] as const)('prepares again by itself after a pause on %s (%s), then shows the figures', async (code, status) => {
-    jest.useFakeTimers();
-    try {
+  ] as const)(
+    "shows wallet-api's sentence above the kept rate field on %s (%s), asks nothing by itself, and Apply shows the figures",
+    async (code, status) => {
       mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
       mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal(code, status)).mockResolvedValueOnce(preparedChild());
       await renderPage(PARENT);
       await openReview();
-      // Still the preparing step, with Keep and without the hint (no child prepared yet); no sentence, nothing ended.
-      expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: SPEED_UP_KEEP })).toBeInTheDocument();
-      expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
-      expect(screen.queryByText(PASSKEY_ERROR_SYNCING)).not.toBeInTheDocument();
+      const review = screen.getByTestId('passkey-speed-up');
+      // The rate step: wallet-api's sentence, the kept rate, Keep, and no hint (no child prepared yet); nothing ended.
+      expect(screen.queryByText(SPEED_UP_PREPARING)).not.toBeInTheDocument();
+      expect(within(review).getByText(speedUpErrorMessage(waitRefusal(code, status)))).toBeInTheDocument();
+      expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+      expect(within(review).getByRole('button', { name: SPEED_UP_KEEP })).toBeInTheDocument();
+      noHintShown();
       expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+      await settle();
+      await settle();
       expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
-      await pause();
+      // Apply asks again at the kept rate, without reopening the review.
+      fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+      await settle();
       expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
       expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
         { direction: 'incoming', txid: PARENT },
         expect.objectContaining({ feeRateSatPerVb: 10 }),
       );
       expect(screen.getByText(SPEED_UP_NEW_RATE)).toBeInTheDocument();
-      expect(screen.queryByText(PASSKEY_ERROR_SYNCING)).not.toBeInTheDocument();
+      expect(within(review).queryByText(speedUpErrorMessage(waitRefusal(code, status)))).not.toBeInTheDocument();
       expect(mockSpeedUp).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
+    },
+  );
 
-  it('shows the sentence above the kept rate field once the bound is reached, and Apply asks again', async () => {
-    jest.useFakeTimers();
-    try {
-      mockPrepareSpeedUp.mockRejectedValue(waitRefusal());
-      await renderPage();
-      await openReview();
-      for (let attempt = 1; attempt <= SPEED_UP_WAIT_RETRIES; attempt += 1) {
-        expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
-        await pause();
-        expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(attempt + 1);
-      }
-      // No further request after the bound, however long the page stays open.
-      await pause();
-      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1 + SPEED_UP_WAIT_RETRIES);
-      const review = screen.getByTestId('passkey-speed-up');
+  it('shows the sentence above the kept rate field of a payment for every wait, one request per click', async () => {
+    mockPrepareSpeedUp.mockRejectedValue(waitRefusal());
+    await renderPage();
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    for (let click = 1; click <= 3; click += 1) {
       expect(within(review).getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
       expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
       expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
-      expect(mockSpeedUp).not.toHaveBeenCalled();
-      // Apply asks again, without reopening the review.
-      mockPrepareSpeedUp.mockReset();
-      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ feeRate: 10 }, 'su-9'));
+      await settle();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(click);
       fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
       await settle();
-      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
-      expect(screen.queryByText(PASSKEY_ERROR_SYNCING)).not.toBeInTheDocument();
-    } finally {
-      jest.useRealTimers();
     }
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(4);
+    expect(mockSpeedUp).not.toHaveBeenCalled();
+    // Once wallet-api answers, Apply shows the figures.
+    mockPrepareSpeedUp.mockReset();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ feeRate: 10 }, 'su-9'));
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
+    expect(screen.queryByText(PASSKEY_ERROR_SYNCING)).not.toBeInTheDocument();
   });
 
-  it('counts the tries across the prepare at the lowest rate: at most 5 prepares for one click', async () => {
-    jest.useFakeTimers();
-    try {
-      mockPrepareSpeedUp
-        .mockRejectedValueOnce(waitRefusal())
-        .mockRejectedValueOnce(waitRefusal())
-        .mockRejectedValueOnce(waitRefusal())
-        .mockRejectedValueOnce(refusedAt({ live: liveAt(1_670) }))
-        .mockRejectedValue(waitRefusal());
-      await renderPage();
-      await openReview();
-      for (let attempt = 1; attempt <= SPEED_UP_WAIT_RETRIES; attempt += 1) await pause();
-      await pause();
-      await pause();
-      const rates = mockPrepareSpeedUp.mock.calls.map(([, options]) => options.feeRateSatPerVb);
-      expect(rates).toEqual([10, 10, 10, 10, 12]);
-      const review = screen.getByTestId('passkey-speed-up');
-      expect(within(review).getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
-      expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('12');
-      expect(mockSpeedUp).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
+  it('asks each rate once per click: a wait, then a named rate, then a wait at that rate', async () => {
+    mockPrepareSpeedUp
+      .mockRejectedValueOnce(waitRefusal())
+      .mockRejectedValueOnce(refusedAt({ live: liveAt(1_670) }))
+      .mockRejectedValue(waitRefusal());
+    await renderPage();
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    // wallet-api names 12: in the field, with its sentence; not asked yet.
+    expect(
+      within(review).getByText('At 10 sat/vB this speed-up is not possible. The next fee rate to try is 12 sat/vB.'),
+    ).toBeInTheDocument();
+    expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('12');
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    await settle();
+    const rates = mockPrepareSpeedUp.mock.calls.map(([, options]) => options.feeRateSatPerVb);
+    expect(rates).toEqual([10, 10, 12]);
+    expect(within(review).getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
+    expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('12');
+    expect(mockSpeedUp).not.toHaveBeenCalled();
   });
 
   it('prepares the changed figures of the confirmation once more at once, and asks no more after a wait refusal there', async () => {
-    jest.useFakeTimers();
-    try {
-      await renderPage();
-      await openReview();
-      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
-      // The confirmation's own prepare answers other figures; the review prepares once more, and wallet-api asks to wait.
-      mockPrepareSpeedUp
-        .mockResolvedValueOnce(prepared({ rate: 10, live: liveAt(846) }, 'su-3'))
-        .mockRejectedValue(waitRefusal());
-      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
-      await settle();
-      await pause();
-      await pause();
-      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(3);
-      expect(screen.getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
-      expect(mockSign).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
+    await renderPage();
+    await openReview();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    // The confirmation's own prepare answers other figures; the review prepares once more, and wallet-api asks to wait.
+    mockPrepareSpeedUp
+      .mockResolvedValueOnce(prepared({ rate: 10, live: liveAt(846) }, 'su-3'))
+      .mockRejectedValue(waitRefusal());
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+    expect(mockSign).not.toHaveBeenCalled();
   });
 
-  it('asks nothing more after Keep during the pause', async () => {
-    jest.useFakeTimers();
-    try {
-      mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal());
-      await renderPage();
-      await openReview();
-      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
-      await settle();
-      expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
-      await pause();
-      await pause();
-      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
-      expect(mockSpeedUp).not.toHaveBeenCalled();
-      expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
-    } finally {
-      jest.useRealTimers();
-    }
+  it('asks nothing more after Keep in the step of a wait', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal());
+    await renderPage();
+    await openReview();
+    expect(screen.getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(mockSpeedUp).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
 
-  it('asks nothing more once the page is left during the pause', async () => {
-    jest.useFakeTimers();
-    try {
-      mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal());
-      const view = await renderPage();
-      await openReview();
-      view.unmount();
-      await pause();
-      await pause();
-      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
-      expect(mockSpeedUp).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
+  it('asks nothing more once the page is left in the step of a wait', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal());
+    const view = await renderPage();
+    await openReview();
+    expect(screen.getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
+    view.unmount();
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(mockSpeedUp).not.toHaveBeenCalled();
   });
 
   it('keeps the rate field with the sentence when the confirmation’s own prepare is asked to wait', async () => {
@@ -5313,11 +5439,9 @@ describe('the helpers of the review', () => {
       'At {{rate}} sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.',
     );
     pin(speedUpTexts.SPEED_UP_RATE_PAID_AT_MAX).toBe('No fee rate up to {{max}} sat/vB can speed up this transaction.');
-    pin(speedUpTexts.SPEED_UP_RATE_RAISED).toBe(
-      'At {{requested}} sat/vB this speed-up is not possible. The figures below are prepared at {{rate}} sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.',
-    );
     pin(speedUpTexts.SPEED_UP_RECIPIENT).toBe('Recipient');
     pin(speedUpTexts.SPEED_UP_RETRY).toBe('Try again');
+    pin(speedUpTexts.SPEED_UP_SWITCHED_OFF).toBe('Speeding up is not available right now. Nothing was sent.');
     pin(stateTexts.INCOMING_TX).toBe('Incoming transaction');
     pin(stateTexts.SPEEDING_UP_TITLE).toBe('Speeding up…');
     pin(stateTexts.SPEED_UP).toBe('Speed up');
@@ -5578,6 +5702,7 @@ describe('the helpers of the review', () => {
         t={(text) => text}
         locale="de-CH"
         online
+        switchOn
         onClose={onClose}
         onSent={jest.fn()}
         onRefused={jest.fn()}
@@ -7671,6 +7796,7 @@ describe('the sentences the review shows, and the guards of the page around it',
         t={(text) => text}
         locale="en-US"
         online
+        switchOn
         sale={sale}
         {...callbacks}
       />,
@@ -7863,7 +7989,7 @@ describe('the translations of every text of the speed-up', () => {
   });
 });
 
-describe('the guards of the review: its pause, its rates, its confirmation, its newest render, its release', () => {
+describe('the guards of the review: no pause of its own, its rates, its confirmation, its newest render, its release', () => {
   function standalone(target: BitcoinSpeedUpTarget = { direction: 'outgoing', txid: P }) {
     const send = (createWalletClient() as unknown as { bitcoinSend: () => unknown }).bitcoinSend();
     const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
@@ -7874,6 +8000,7 @@ describe('the guards of the review: its pause, its rates, its confirmation, its 
         t={(text) => text}
         locale="en-US"
         online
+        switchOn
         {...callbacks}
         {...props}
       />
@@ -7882,9 +8009,10 @@ describe('the guards of the review: its pause, its rates, its confirmation, its 
     return { view, element, ...callbacks };
   }
 
-  it('waits 2 s before it asks again, at most 3 times', () => {
-    expect(SPEED_UP_WAIT_MS).toBe(2_000);
-    expect(SPEED_UP_WAIT_RETRIES).toBe(3);
+  it('holds no pause and no count of its own, and reads no wait in what is no refusal', () => {
+    // The review asks nothing again by itself (CONTRIBUTING.md, "Where the logic lives"): no timer and no bound of
+    // retries are exported, and none is kept.
+    expect(Object.keys(speedUpTexts).filter((name) => /WAIT_(MS|RETRIES)|RATE_RAISED/.test(name))).toEqual([]);
     expect(isWaitRefusal(null)).toBe(false);
     expect(isWaitRefusal(undefined)).toBe(false);
   });
@@ -7955,6 +8083,7 @@ describe('the guards of the review: its pause, its rates, its confirmation, its 
           t={(text) => text}
           locale="en-US"
           online
+          switchOn
           onClose={jest.fn()}
           onSent={jest.fn()}
           onRefused={jest.fn()}
@@ -8002,6 +8131,181 @@ describe('the guards of the review: its pause, its rates, its confirmation, its 
     }
     expect(onEnded).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText('Fee rate (sat/vB)')).not.toBeInTheDocument();
+  });
+});
+
+// What is offered, the review and its requests included, follows the last config read (passkey-speed-up-state.ts): a
+// read that says off or fails ends a review in which nothing is signed, with a true sentence, and releases its preview;
+// a speed-up already signed and submitted keeps Try again. Offline the review asks nothing: every button that asks is
+// disabled, with the sentence that says why. No request starts after an await once the review was left or the switch
+// read off.
+describe('the review follows the switch and the connection after every await', () => {
+  const field = () => screen.getByLabelText('Fee rate (sat/vB)');
+  const apply = () => screen.getByRole('button', { name: 'Apply' });
+
+  it.each([
+    ['says off', () => mockGetConfig.mockResolvedValueOnce(speedUpConfig({ bitcoinSpeedUp: false }))],
+    ['fails', () => mockGetConfig.mockRejectedValueOnce(new Error('offline'))],
+  ] as const)(
+    'ends the open review with a true sentence and releases its preview when a config read %s',
+    async (_case, read) => {
+      await renderPage();
+      await openReview();
+      expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
+      read();
+      await act(async () => publishLiveVersion());
+      await settle();
+      expect(speedUpEnabled()).toBe(false);
+      expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_SWITCHED_OFF);
+      expect(mockRelease).toHaveBeenCalledWith('su-1');
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      expect(mockSpeedUp).not.toHaveBeenCalled();
+    },
+  );
+
+  it('ends the rate step of a wait with the sentence when the switch reads off, and Apply asks nothing', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('AccountSyncPending'));
+    const { update, onEnded } = await renderReview();
+    expect(field()).toHaveValue('10');
+    await update({ switchOn: false });
+    expect(onEnded).toHaveBeenCalledWith(SPEED_UP_SWITCHED_OFF);
+    fireEvent.click(apply());
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the answer of a prepare on its way when the switch reads off, and shows no figures', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    mockPrepareSpeedUp.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const { update, onEnded } = await renderReview();
+    expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
+    await update({ switchOn: false });
+    expect(onEnded).toHaveBeenCalledWith(SPEED_UP_SWITCHED_OFF);
+    await act(async () => answer(prepared()));
+    await settle();
+    expect(mockRelease).toHaveBeenCalledWith('su-1');
+    expect(screen.queryByText(SPEED_UP_NEW_RATE)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SPEED_UP_CONFIRM })).not.toBeInTheDocument();
+  });
+
+  it('declines the confirmation before its signature when the switch reads off meanwhile, and ends with the sentence', async () => {
+    const { update, onEnded, onSent } = await renderReview();
+    let answer: (value: unknown) => void = () => undefined;
+    mockPrepareSpeedUp.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    // While the confirmation runs, the review is not ended by the switch: the confirmation itself declines.
+    await update({ switchOn: false });
+    expect(onEnded).not.toHaveBeenCalled();
+    await act(async () => answer(prepared({}, 'su-2')));
+    await settle();
+    expect(mockGate).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledWith('su-2');
+    expect(onEnded).toHaveBeenCalledWith(SPEED_UP_SWITCHED_OFF);
+    expect(onSent).not.toHaveBeenCalled();
+    expect(mockHoldRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Try again of a signed speed-up when the switch reads off: it submits the same speed-up', async () => {
+    const { update, onEnded } = await renderReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+    mockSign.mockRejectedValueOnce(submitError('submit-unknown', prepared({}, 'su-2')));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(SPEED_UP_MAY_BE_SENT);
+    await update({ switchOn: false });
+    expect(onEnded).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: SPEED_UP_RETRY })).toBeEnabled();
+    mockSubmit.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
+    await settle();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    expect(onEnded).not.toHaveBeenCalled();
+  });
+
+  it('disables Apply and the confirmation in the figures offline, says why, and asks nothing', async () => {
+    const { update } = await renderReview();
+    expect(screen.queryByText(SPEED_UP_OFFLINE)).not.toBeInTheDocument();
+    await update({ online: false });
+    expect(screen.getByText(SPEED_UP_OFFLINE)).toBeInTheDocument();
+    fireEvent.change(field(), { target: { value: '12' } });
+    expect(apply()).toBeDisabled();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeDisabled();
+    fireEvent.click(apply());
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    // Online again: Apply asks.
+    await update({ online: true });
+    expect(screen.queryByText(SPEED_UP_OFFLINE)).not.toBeInTheDocument();
+    expect(apply()).toBeEnabled();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ rate: 12 }, 'su-2'));
+    fireEvent.click(apply());
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 12 }),
+    );
+  });
+
+  it('disables Apply in the rate step offline, says why, and keeps Keep', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('AccountSyncPending'));
+    const { update, onClose } = await renderReview();
+    await update({ online: false });
+    expect(screen.getByText(SPEED_UP_OFFLINE)).toBeInTheDocument();
+    expect(apply()).toBeDisabled();
+    fireEvent.click(apply());
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: SPEED_UP_KEEP })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables Try again offline, says why, and submits only once online again', async () => {
+    const { update } = await renderReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+    mockSign.mockRejectedValueOnce(submitError('submit-unknown', prepared({}, 'su-2')));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    await update({ online: false });
+    expect(screen.getByText(SPEED_UP_OFFLINE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPEED_UP_RETRY })).toBeDisabled();
+    expect(screen.getByRole('button', { name: SPEED_UP_KEEP })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
+    await settle();
+    expect(mockSubmit).not.toHaveBeenCalled();
+    await update({ online: true });
+    expect(screen.getByRole('button', { name: SPEED_UP_RETRY })).toBeEnabled();
+    mockSubmit.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
+    await settle();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the review is left', async (review: Awaited<ReturnType<typeof renderReview>>) => review.view.unmount()],
+    [
+      'the switch reads off',
+      async (review: Awaited<ReturnType<typeof renderReview>>) => review.update({ switchOn: false }),
+    ],
+  ] as const)('sends no prepare when %s while the shown preview is being released', async (_case, interrupt) => {
+    const review = await renderReview();
+    let released: () => void = () => undefined;
+    mockRelease.mockReturnValueOnce(new Promise<void>((resolve) => (released = resolve)));
+    fireEvent.change(field(), { target: { value: '12' } });
+    fireEvent.click(apply());
+    await settle();
+    expect(mockRelease).toHaveBeenCalledWith('su-1');
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    await interrupt(review);
+    await act(async () => released());
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
   });
 });
 

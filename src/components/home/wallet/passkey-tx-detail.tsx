@@ -955,6 +955,8 @@ export default function PasskeyTxDetail({
           t={t}
           locale={locale}
           online={online}
+          // The review and every request of it follow the last config read: a read that says off or fails ends it.
+          switchOn={speedUpOn}
           sale={sale !== undefined}
           onRefused={refreshView}
           onClose={() => {

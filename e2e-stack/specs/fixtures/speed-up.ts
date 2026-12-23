@@ -26,6 +26,7 @@ import {
 } from './passkey-wallet';
 import { blockCount, mineBlocks, payTo } from './regtest';
 import {
+  REGTEST,
   waitFor,
   waitForAccountSynced,
   waitForChainTip,
@@ -75,8 +76,12 @@ export const TEXT = {
     `At ${rate} sat/vB the network fee would use up this incoming amount. A lower fee rate, still above the rate it pays already, may speed it up.`,
   ancestry:
     'Not everything about this transaction or the unconfirmed transactions it depends on is known yet, so it cannot be sped up now. Please try again later.',
-  lowestRate: (requested: string, rate: string) =>
-    `At ${requested} sat/vB this speed-up is not possible. The figures below are prepared at ${rate} sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.`,
+  // FeeRateTooLow: the rate asked and wallet-api's `min`, which the field then holds for the visitor to apply.
+  nextRate: (requested: string, rate: string) =>
+    `At ${requested} sat/vB this speed-up is not possible. The next fee rate to try is ${rate} sat/vB.`,
+  // The wait refusals the review shows above the kept rate field (passkey-error-text.ts): the sync (AccountSyncPending,
+  // ChainSyncStale, FeeEstimatesStale) and the spend lock (SpendLockBusy).
+  busy: 'Another payment of this wallet is being prepared. Please try again in a moment.',
   applyHint: 'Apply the fee rate to update the payment.',
   testValue: 'Test value at the Bitcoin price',
   confirmed: 'This transaction is already confirmed. It does not need to be sped up.',
@@ -506,25 +511,116 @@ export function speedUpSyncWaits(page: Page): number {
   return syncAnswers.get(page) ?? 0;
 }
 
+/** A prepare of a speed-up (the outgoing or the incoming route), as the review sends it. */
+const SPEED_UP_PREPARE = /\/v1\/wallet\/bitcoin\/[^/]+\/(outgoing|incoming)\/[^/]+\/speed-up$/;
+/**
+ * How often the visitor applies again while wallet-api asks to wait: the bound of Send's preparedReview
+ * (passkey-send-flow.ts). Before each try the case waits for the cause itself (waitForSyncedForPrepare), so the bound
+ * counts refusals after their cause was gone, not time: a slow sync service fails there, with its own timeout and name.
+ */
+const WAIT_TRIES = 5;
+
+/**
+ * Waits for what wallet-api's sync sentence asks to wait for: every address requested on the regtest chain read by the
+ * sync service since its request (409 AccountSyncPending; the query of waitForAccountSynced, without the account, which
+ * this step does not know: playwright.config.ts runs one worker, so every pending request is this case's) and wallet-api's
+ * chain tip at the node's height (409 ChainSyncStale). FeeEstimatesStale shows the same sentence; its cause has no
+ * reading here, so it is tried again after these two.
+ */
+async function waitForSyncedForPrepare(): Promise<void> {
+  await waitFor(
+    `the sync service of wallet-api ${ENV} to read every requested address`,
+    async () => {
+      const rows = await walletDb<{ pending: number }>(
+        `SELECT count(*)::int AS pending
+           FROM btc_address_request r
+           LEFT JOIN btc_watched_address w ON w.blockchain = r.blockchain AND w.address = r.address
+          WHERE r.blockchain = $1
+            AND (w.synced_at IS NULL OR w.synced_at < r.first_requested_at)`,
+        [REGTEST],
+        ENV,
+      );
+      return rows[0]?.pending ?? -1;
+    },
+    (pending) => pending === 0,
+    90_000,
+  );
+  await waitForChainTip(await blockCount(), 90_000, ENV);
+}
+
 /**
  * Clicks Speed up on the transaction page once and waits until `shown` is visible. The prepare sends the account's
- * addresses, and wallet-api starts watching an address on that request: until its sync service read them (a pass every
- * 2 s in the harness) it answers 409 AccountSyncPending, retryable. The review then stays in its preparing step and
- * prepares again by itself after 2 s, up to 3 times (passkey-speed-up.tsx), so the visitor clicks once and never sees
- * the sync sentence (TEXT.syncing) unless wallet-api still waits after the bound.
+ * addresses, and wallet-api starts watching an address on that request: until its sync service read them it answers
+ * 409 AccountSyncPending, retryable. The review asks nothing again by itself (passkey-speed-up.tsx): it shows
+ * wallet-api's sentence (TEXT.syncing, or TEXT.busy for the spend lock) above the kept rate field. Then, and only then,
+ * the visitor applies again: after the sync service read what the sentence waits for, at most WAIT_TRIES times. A
+ * FeeRateTooLow at the suggested rate is no wait: the field holds wallet-api's `min` with TEXT.nextRate naming both
+ * rates, and the visitor applies that rate once, as a visitor would; wallet-api naming a next rate again fails. Any
+ * other sentence of the review that is not `shown` fails with that sentence. The step ends with `shown` or with the
+ * page's end of the review, which is never a wait sentence.
  */
 export async function clickSpeedUp(page: Page, shown: Locator): Promise<void> {
   countSyncAnswers(page);
   const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
   const review = page.getByTestId('passkey-speed-up');
-  // The first prepare, up to 3 more after an AccountSyncPending, and once more at the lowest rate wallet-api names.
-  await paceForPrepares(page, 5);
-  await button.click();
-  // `first()`: the rate field and a refusal above it may both be shown at once (a refusal at the suggested rate).
-  await expect(shown.or(page.getByTestId('passkey-speed-up-end')).first()).toBeVisible({ timeout: 45_000 });
-  await expect(review.getByText(TEXT.syncing, { exact: true })).toHaveCount(0);
   const end = page.getByTestId('passkey-speed-up-end');
-  if (await end.isVisible()) expect(await end.textContent()).not.toBe(TEXT.syncing);
+  const syncNote = review.getByText(TEXT.syncing, { exact: true });
+  const busyNote = review.getByText(TEXT.busy, { exact: true });
+  const nextRateNote = review.getByText(atAnyRate(TEXT.nextRate));
+  const field = review.getByLabel('Fee rate (sat/vB)');
+  const prepared = () =>
+    page.waitForResponse(
+      (response) => response.request().method() === 'POST' && SPEED_UP_PREPARE.test(new URL(response.url()).pathname),
+      { timeout: 45_000 },
+    );
+  const apply = async () => {
+    await paceForPrepares(page, 1);
+    const next = prepared();
+    await review.getByRole('button', { name: 'Apply' }).click();
+    await next;
+  };
+  await paceForPrepares(page, 1);
+  const first = prepared();
+  await button.click();
+  await first;
+  let waits = 0;
+  let namedRate: string | undefined;
+  for (;;) {
+    // `first()`: the rate field and a sentence above it may both be shown at once. Anything else fails with the
+    // review's own text (another refusal, or nothing at all).
+    try {
+      await expect(shown.or(end).or(syncNote).or(busyNote).or(nextRateNote).first()).toBeVisible({ timeout: 45_000 });
+    } catch (error) {
+      const said = (await review.count()) > 0 ? await review.innerText() : '(no review)';
+      throw new Error(`the speed-up review shows neither the expected step nor a wait: ${said}\n${String(error)}`);
+    }
+    if (await end.isVisible()) {
+      expect(await end.textContent()).not.toBe(TEXT.syncing);
+      expect(await end.textContent()).not.toBe(TEXT.busy);
+      return;
+    }
+    const sync = await syncNote.isVisible();
+    if (sync || (await busyNote.isVisible())) {
+      expect(waits, `wallet-api still asks to wait after its cause was read: ${await review.innerText()}`).toBeLessThan(
+        WAIT_TRIES,
+      );
+      waits += 1;
+      if (sync) await waitForSyncedForPrepare();
+      await apply();
+      continue;
+    }
+    if (await nextRateNote.isVisible()) {
+      const rate = await field.inputValue();
+      expect(namedRate, `wallet-api named a next rate again: ${await review.innerText()}`).toBeUndefined();
+      // The field holds exactly the rate the sentence names.
+      await expect(nextRateNote).toHaveText(new RegExp(` ${rate.replace('.', '\\.')} sat/vB\\.$`));
+      namedRate = rate;
+      await apply();
+      continue;
+    }
+    // Neither a wait nor a named rate, and the end is not shown: what `shown` stands for is visible.
+    return;
+  }
 }
 
 /** The value of a row of the review (`dt` label, `dd` value). */

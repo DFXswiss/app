@@ -9,8 +9,9 @@
  * The cases run on the isolated loc build of DEV's profile (test.json) on http://localhost:3005 against wallet-api of
  * DEV's profile (fixtures/speed-up.ts).
  * A run needs wallet-api with DFXswiss/wallet-api#172 (merged into its develop) and an app build with the released
- * packages of DFXswiss/packages#350 (develop pins them); the first case checks that `bitcoinSpeedUp` is on before any
- * screen.
+ * packages of DFXswiss/packages#350 (develop pins them). The cases test the position on of `bitcoinSpeedUp`: each reads
+ * the switch where the harness has it first and skips, saying so, when it is off (passkey-speed-up-switch.spec.ts tests
+ * the position off).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -38,6 +39,7 @@ import {
   applyReviewRate,
   atAnyRate,
   CHF_PER_BTC,
+  clickSpeedUp,
   confirmSpeedUp,
   createWallet,
   expectPreparedAt,
@@ -87,27 +89,35 @@ const SLOW = 1;
 const FASTER = 5;
 /** wallet-api's bounds of a speed-up's rate in DEV's profile: `customFeeRateLimits` with its feature `nextBlockFee` on. */
 const BOUNDS = { min: 0.1, max: 1000 };
+/** Why a case of the position on does not run: wallet-api of DEV's profile has the switch off here. */
+const SWITCH_OFF_HERE =
+  "wallet-api of DEV's profile has bitcoinSpeedUp off: the cases of the position on have no wallet-api here, and passkey-speed-up-switch.spec.ts tests the position off";
 
 /**
  * Types `rate` into the review, below the replacement's floor: wallet-api answers `FeeRateTooLow` with a rate to try
  * (`develop`: `minimumSpeedUpRate`, the rate paid now, rounded up to 0.1, plus 0.1; DFXswiss/wallet-api#204: the first
- * rate on the 0.1 grid from the requested one upward that its rules accept), always above the requested one, and the
- * review prepares at that rate, shows it in the field and says so, without an alert. «New fee rate» is the rate
- * wallet-api reports for the prepared fee: that rate or a step above it (fees are whole satoshis; with 141 vB at 1.1
- * sat/vB the fee of 156 sat reports 1.2). Returns that rate.
+ * rate on the 0.1 grid from the requested one upward that its rules accept), always above the requested one. The review
+ * asks nothing again by itself: it shows that rate in the field with the sentence that names both rates, without an
+ * alert and without figures, and the visitor applies it. «New fee rate» is the rate wallet-api reports for the prepared
+ * fee: that rate or a step above it (fees are whole satoshis; with 141 vB at 1.1 sat/vB the fee of 156 sat reports 1.2).
+ * Returns that rate.
  */
 async function applyBelowFloor(review: Locator, rate: number): Promise<number> {
-  // Two prepares: the one wallet-api refuses below the floor and the one at the floor (wallet-api's prepare window,
-  // fixtures/speed-up.ts).
+  // Two prepares: the one wallet-api refuses below the floor and the one at the floor the visitor applies (wallet-api's
+  // prepare window, fixtures/speed-up.ts).
   await paceForPrepares(review.page(), 2);
   const field = review.getByLabel('Fee rate (sat/vB)');
   await field.fill(String(rate));
   await review.getByRole('button', { name: 'Apply' }).click();
-  const note = review.getByText(atAnyRate(TEXT.lowestRate));
+  const note = review.getByText(atAnyRate(TEXT.nextRate));
   await expect(note).toBeVisible({ timeout: 30_000 });
   const floor = Number(await field.inputValue());
   expect(floor).toBeGreaterThan(rate);
-  await expect(note).toHaveText(TEXT.lowestRate(String(rate), String(floor)));
+  await expect(note).toHaveText(TEXT.nextRate(String(rate), String(floor)));
+  await expect(review.getByRole('alert')).toHaveCount(0);
+  // Nothing is prepared at the floor until the visitor applies it.
+  await expect(review.getByText('New fee rate', { exact: true })).toHaveCount(0);
+  await review.getByRole('button', { name: 'Apply' }).click();
   await expectPreparedAt(review, floor);
   await expect(review.getByRole('alert')).toHaveCount(0);
   return floor;
@@ -131,10 +141,10 @@ async function walletWithSlowPayment(
 test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
-  });
-
-  test("wallet-api of DEV's profile has bitcoinSpeedUp on", async () => {
-    expect(await speedUpFeatureOn()).toBe(true);
+    // The position of wallet-api's switch is read, never pinned (REVIEW.md, "A test that pins the shipped value of a real
+    // switch is a defect"): these cases test the behaviour of the position on; the position off is tested where it
+    // is off (passkey-speed-up-switch.spec.ts: nothing of a speed-up is offered or requested).
+    test.skip(!(await speedUpFeatureOn()), SWITCH_OFF_HERE);
   });
 
   for (const kind of WALLET_KINDS) {
@@ -148,9 +158,9 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
 
       // The review shows what the device checked: the recipient and the amount of the payment, unchanged; the rate
       // paid now; the fast rate suggested; and wallet-api's bounds of the rate (the floor of a replacement is no bound:
-      // a rate below it is prepared at the floor, with a note).
-      // One click: if wallet-api asks to wait for the sync of the fresh addresses (AccountSyncPending), the review
-      // prepares again by itself and shows its figures without the sync sentence (clickSpeedUp asserts both).
+      // a rate below it is answered with the floor in the field and a sentence, and the visitor applies it).
+      // If wallet-api asks to wait for the sync of the fresh addresses (AccountSyncPending), the review shows its
+      // sentence above the kept rate field and asks nothing by itself; the visitor applies again (clickSpeedUp).
       const review = await openSpeedUpReview(page, reopenOutgoing);
       test.info().annotations.push({ type: 'AccountSyncPending answers', description: String(speedUpSyncWaits(page)) });
       await expect(review.getByRole('heading', { name: TEXT.titleOutgoing })).toBeVisible();
@@ -253,13 +263,11 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
       await expect(button).toBeVisible({ timeout: 60_000 });
       await expect(page.getByTestId('passkey-speed-up-reason')).toHaveCount(0);
-      // As clickSpeedUp: the first prepare, up to 3 more after an AccountSyncPending, once more at the lowest rate.
-      await paceForPrepares(page, 5);
-      await button.click();
       // The refusal depends on the rate (wallet-api leaves out coins worth less than their own fee at it): the review
-      // keeps the rate field and names the rate it asked for.
+      // keeps the rate field and names the rate it asked for. clickSpeedUp applies again while wallet-api asks to wait.
       const allReview = page.getByTestId('passkey-speed-up');
       const asked = allReview.getByLabel('Fee rate (sat/vB)');
+      await clickSpeedUp(page, allReview.getByText(atAnyRate(TEXT.noFunds)));
       await expect(allReview.getByText(atAnyRate(TEXT.noFunds))).toBeVisible({ timeout: 30_000 });
       await expect(allReview.getByText(TEXT.noFunds(await asked.inputValue()))).toBeVisible();
       await allReview.getByRole('button', { name: TEXT.keep }).click();
@@ -532,6 +540,8 @@ test.describe('Passkey wallet: speed up a sale with wallet-api', () => {
 
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
+    // The position on of wallet-api's switch, read where the harness has it, never pinned (REVIEW.md).
+    test.skip(!(await speedUpFeatureOn()), SWITCH_OFF_HERE);
   });
 
   function saleRow(page: Page, status?: string): Locator {

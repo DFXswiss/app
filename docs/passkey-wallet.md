@@ -454,12 +454,12 @@ rate.** Nur der Klick öffnet die Prüfung;
 kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon bleibt auf dem Gerät.
 
 **Speed up this payment?** (oder **Speed up this incoming payment?**) zeigt zuerst **Preparing the speed-up…**, dann
-**Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate; liegt sie unter dem, was ein Ersatz
-mindestens zahlen muss, bereitet die Prüfung ohne Hinweis zur nächsten Rate vor, die wallet-api nennt (`min` von
+**Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate; liegt sie oder eine Rate, die du eingibst,
+unter dem, was ein Ersatz mindestens zahlen muss, steht die nächste Rate, die wallet-api nennt (`min` von
 `FeeRateTooLow`: auf develop die eine Untergrenze, mit wallet-api#204 die erste mögliche Rate von der gewählten an
-aufwärts; eine tiefere kann dort auch gehen); lehnt wallet-api eine Rate ab, die du eingibst, sagt sie es: **At 2
-sat/vB this speed-up is not possible. The figures below are prepared at 2.1 sat/vB, the next fee rate up from it that
-is. Because fees are whole satoshis, the new fee rate can be slightly higher.** Liegt diese Rate über der höchsten, die
+aufwärts; eine tiefere kann dort auch gehen), im Feld der Rate, mit **At 2 sat/vB this speed-up is not possible. The
+next fee rate to try is 2.1 sat/vB.**; die Prüfung bereitet sie nicht von selbst vor, erst **Apply** fragt wallet-api
+bei dieser Rate (CONTRIBUTING.md, «Where the logic lives»). Liegt diese Rate über der höchsten, die
 das Feld annimmt, endet die Prüfung mit **At 10 sat/vB this speed-up is not possible, and the next fee rate to try,
 150 sat/vB, is above 100 sat/vB, the highest fee rate offered here.** **New fee rate** zeigt die Rate der vorbereiteten Gebühr, die
 wallet-api auf ganze Satoshis aufrundet; sie kann deshalb einen Schritt über der gewählten Rate liegen. Zahlt die
@@ -511,14 +511,22 @@ Prüfung, und die Seite zeigt den Satz an ihrer Stelle; einen Button «Close» u
 links.
 
 Bittet wallet-api nur zu warten (die Adressen der Wallet sind noch nicht gelesen, `AccountSyncPending`, oder die Kette,
-die Gebühren oder eine andere Vorbereitung der Wallet brauchen einen Moment), bleibt die Prüfung bei **Preparing the
-speed-up…** und fragt nach 2 Sekunden von selbst noch einmal, höchstens dreimal; währenddessen beendet **Keep as it is**
-die Prüfung. Wartet wallet-api danach noch immer, steht über dem Feld der Rate **The data is being updated. Please try
-again in a minute.** (Adressen, Kette oder Gebühren) oder **Another payment of this wallet is being prepared. Please try
-again in a moment.** (eine andere Vorbereitung der Wallet, `SpendLockBusy`), und **Apply** fragt erneut, ohne die Prüfung
-neu zu öffnen. Ein Klick fragt so höchstens viermal bei einer Rate, fünfmal mit der tiefsten Rate, die wallet-api nennt. Bei einer eingehenden Zahlung steht der
-Hinweis, dass der Betrag nicht warten muss, erst, wenn wallet-api ein Weitersenden vorbereitet hat (siehe oben); zahlt
-die Zahlung die vorgeschlagene Rate schon und erscheint nur das Feld der Rate, steht er noch nicht.
+die Gebühren oder eine andere Vorbereitung der Wallet brauchen einen Moment), steht über dem Feld der Rate, das die Rate
+behält, **The data is being updated. Please try again in a minute.** (Adressen, Kette oder Gebühren) oder **Another
+payment of this wallet is being prepared. Please try again in a moment.** (eine andere Vorbereitung der Wallet,
+`SpendLockBusy`), mit **Keep as it is**; **Apply** fragt erneut, ohne die Prüfung neu zu öffnen. Die Prüfung fragt nie
+von selbst noch einmal: jeder Klick ist eine Anfrage (CONTRIBUTING.md, «Where the logic lives»). Bei einer eingehenden
+Zahlung steht der Hinweis, dass der Betrag nicht warten muss, erst, wenn wallet-api ein Weitersenden vorbereitet hat
+(siehe oben), und nur, solange er wahr ist: nicht mehr, während die Beschleunigung gesendet wird, und nicht nach einem
+Einreichen ohne Antwort oder einem, das sich wiederholen lässt; zahlt die Zahlung die vorgeschlagene Rate schon und
+erscheint nur das Feld der Rate, steht er noch nicht.
+
+Offline fragt die Prüfung nichts: **Apply**, **Speed up** und **Try again** sind gesperrt, und darunter steht **You are
+offline. Sending, receiving and changes need a connection.**; **Keep as it is** bleibt. Liest die App die Konfiguration
+von wallet-api neu und ist `bitcoinSpeedUp` danach aus (oder schlägt das Lesen fehl), endet eine offene Prüfung, in der
+noch nichts signiert ist, mit **Speeding up is not available right now. Nothing was sent.**, und ihre Vorbereitung wird
+freigegeben; eine Bestätigung, die gerade läuft, lehnt das Gerät vor dem Signieren ab. Eine schon signierte und
+eingereichte Beschleunigung behält **Try again**.
 
 ![Transaktionsseite mit Speed up neben Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer-chromium-linux.png)
 

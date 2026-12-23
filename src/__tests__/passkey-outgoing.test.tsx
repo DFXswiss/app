@@ -408,6 +408,57 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     expect(bySome[0]).toMatchObject({ txid: 'e1', pendingLabel: SPEEDING_UP_TITLE });
   });
 
+  // A second speed-up of the same payment: P (`b`) was sped up to S (`s`), then S to T (`t`). wallet-api's outbox names
+  // the payment it speeds up as `replacesTxid` on every speed-up row (`b` for both S and T) and the live version as the
+  // payment's `currentTxid` (`t`). The intermediate version S is the same payment wherever the chain sync still lists it.
+  describe('a payment sped up twice (P to S to T)', () => {
+    const live = { ...original, currentTxid: 't' };
+    const viaS = { ...speedUp };
+    const viaT = { ...payment('t', 'broadcast'), replacesTxid: 'b', replacementKind: 'speedUp' as const };
+    const outbox = [live, viaS, viaT];
+    const merge = (items: PasskeyTx[], rows: unknown[] = outbox) =>
+      historyWithPayments(
+        items,
+        items.map((tx) => ({ id: tx.txid, txids: tx.txid ? [tx.txid] : [] })),
+        shownOutgoing(undefined, rows as never),
+        byTxid as never,
+        t,
+        rows as never,
+      );
+
+    it('names the payment on the pending row of S while wallet-api already names T as live: one entry', () => {
+      setSpeedUp(true);
+      const merged = merge([chainRow('s', true), chainRow('old', false)]);
+      expect(merged).toHaveLength(2);
+      expect(merged[0]).toMatchObject({ txid: 's', pending: true, pendingLabel: SPEEDING_UP_TITLE });
+      expect(merged[1]).toMatchObject({ txid: 'old', pending: false });
+      // The row of S opens the payment.
+      expect(outgoingOfHistoryRow(undefined, outbox as never, page, 'entry', ['s'])?.txid).toBe('b');
+    });
+
+    it('adds no second entry when S is in a block before the outbox follows: the row of S keeps its own state', () => {
+      setSpeedUp(true);
+      const inBlock = chainRow('s', false);
+      for (const rows of [
+        outbox,
+        [live, { ...viaS, status: 'confirmed' }, viaT],
+        [live, { ...viaS, status: 'replaced' }, viaT],
+      ]) {
+        const merged = merge([inBlock], rows);
+        expect(merged).toEqual([inBlock]);
+      }
+    });
+
+    it('takes no version that never reached the chain, and no speed-up of another payment, as the payment', () => {
+      setSpeedUp(true);
+      for (const status of ['rejected', 'failed'] as const) {
+        expect(merge([chainRow('s', true)], [live, { ...viaS, status }, viaT])).toHaveLength(2);
+      }
+      const ofOther = { ...viaS, replacesTxid: 'o' };
+      expect(merge([chainRow('s', true)], [live, ofOther, viaT])).toHaveLength(2);
+    });
+  });
+
   it('opens the payment for its faster version whatever the last config read says, and nothing for rows without the fields', () => {
     setSpeedUp(false);
     expect(outgoingOfHistoryRow(undefined, [original, speedUp], page, 'page-s')?.txid).toBe('b');

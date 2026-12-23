@@ -280,7 +280,7 @@ const translate = (text: string, values?: Record<string, string | number>) =>
 async function renderReview(session: OpenPasskey, target: BitcoinSpeedUpTarget) {
   const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
   const send = createWalletClient().bitcoinSend(session, keys);
-  render(<PasskeySpeedUp target={target} send={send} t={translate} locale="en-US" online {...callbacks} />);
+  render(<PasskeySpeedUp target={target} send={send} t={translate} locale="en-US" online switchOn {...callbacks} />);
   await settle();
   return { send, ...callbacks };
 }

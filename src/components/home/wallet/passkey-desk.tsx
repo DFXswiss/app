@@ -2499,6 +2499,11 @@ export default function PasskeyDesk({
   const paymentsShown: HistoryPayments = {
     rows: account && !history ? shownOutgoing(account.unresolvedPayment ?? undefined, account.outgoing ?? []) : [],
     pageId: (row) => txPageId(row, opaqueIds),
+    // Every outbox row of the answer: the faster versions of a payment name its chain transactions too.
+    versions:
+      account && !history
+        ? [...(account.unresolvedPayment ? [account.unresolvedPayment] : []), ...(account.outgoing ?? [])]
+        : [],
   };
   // A row of the history that is such a payment (its own row, a row of the Bitcoin history, or a pending entry of the
   // merged history) opens that payment's Bitcoin page; every other row opens its own page.
@@ -2733,6 +2738,7 @@ export default function PasskeyDesk({
                         paymentsShown.rows,
                         paymentsShown.pageId,
                         t,
+                        paymentsShown.versions,
                       ),
                     }
                   }
