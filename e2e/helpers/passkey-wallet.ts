@@ -194,6 +194,13 @@ export const DESK_FEES = {
   rates: { fast: 3, normal: 2, slow: 1 },
 };
 
+// `custom` of GET fees as wallet-api answers it for DESK_FEES while its features customFeeRate and nextBlockFee are both
+// on, as in its dev, stg and prd environments (customFeeRateLimits: from the relay minimum, 0.1, to 1000 whatever
+// `fast` is). Without a stored mempool histogram, as here, that answer carries no `nextBlock`. A speed-up refusal names
+// no bounds (InsufficientFunds and ParentFeeSufficient carry none), so a review refused at its first prepare takes
+// these (DeskRouteOptions.feeRateBounds).
+export const WIDE_FEE_RATE_BOUNDS = { min: 0.1, max: 1000 };
+
 // The fiat value wallet-api names for the account's 150 000 sats per currency (the SDK asks in lower
 // case). The app shows it as it is and converts nothing. Placeholder values, not real prices.
 export const DESK_FIAT: Record<string, number> = { chf: 120, eur: 105, usd: 135 };
@@ -751,6 +758,9 @@ export interface DeskRouteOptions {
   account?: DeskAccountOptions;
   // Fee estimates fail.
   feesFail?: boolean;
+  // GET fees adds these bounds of a custom fee rate as `custom` (wallet-api's feature customFeeRate on, for example
+  // WIDE_FEE_RATE_BOUNDS). Without it the answer is DESK_FEES, as while that feature is off.
+  feeRateBounds?: { min: number; max: number };
   // The account holds an address of another seed.
   foreignAddress?: boolean;
   // How the pre-computed portfolio answers (default `synced`; `empty` with account.empty).
@@ -1114,7 +1124,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       if (options.feesFail) {
         return fulfillJson(route, { statusCode: 502, code: 'OutboundRequestFailed', message: 'No fee estimate' }, 502);
       }
-      return fulfillJson(route, DESK_FEES);
+      return fulfillJson(route, options.feeRateBounds ? { ...DESK_FEES, custom: options.feeRateBounds } : DESK_FEES);
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
       return fulfillJson(route, deskBalanceHistory(request.postData(), options.account?.empty));

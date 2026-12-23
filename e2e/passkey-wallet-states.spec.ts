@@ -19,6 +19,7 @@ import {
   waitForPlatform,
   walletNetworks,
   WALLET_NETWORK_IDS,
+  WIDE_FEE_RATE_BOUNDS,
   type DeskHistoryRow,
   type DeskRouteOptions,
   deskSpeedUpPaymentTxid,
@@ -2489,9 +2490,12 @@ test.describe('Passkey speed up', () => {
 
   // The fixture payment has change: wallet-api's refusal for a fee neither the change nor further coins pay is
   // InsufficientFunds (SpeedUpSendsEverything only comes for a payment without change). It depends on the rate: the
-  // review keeps the rate field with the refusal for the rate asked (the fast rate, 3 sat/vB).
+  // review keeps the rate field with the refusal for the rate asked (the fast rate, 3 sat/vB). The refusal names no
+  // bounds, so the field takes `custom` of GET fees (wallet-api's customFeeRate on): without bounds of wallet-api the
+  // review would offer no rate field.
   test('shows the refusal of wallet-api in the review', async ({ page }) => {
     await openPayment(page, {
+      feeRateBounds: WIDE_FEE_RATE_BOUNDS,
       speedUp: { statusCode: 422, code: 'InsufficientFunds', message: 'InsufficientFunds', retryable: false },
     });
     await page.getByRole('button', { name: 'Speed up', exact: true }).click();
@@ -2522,11 +2526,13 @@ test.describe('Passkey speed up', () => {
   });
 
   // wallet-api answers ParentFeeSufficient for the suggested rate of an incoming payment: the review opens in its
-  // rate-only step (no figures), without the owner's hint, which shows only once a child is prepared.
+  // rate-only step (no figures), without the owner's hint, which shows only once a child is prepared. The field's
+  // bounds are `custom` of GET fees, as in the refusal above.
   test('keeps the rate field of an incoming payment when wallet-api answers ParentFeeSufficient, without the hint', async ({
     page,
   }) => {
     await openWalletWithIncoming(page, {
+      feeRateBounds: WIDE_FEE_RATE_BOUNDS,
       incomingSpeedUp: { possible: true },
       speedUp: { statusCode: 422, code: 'ParentFeeSufficient', message: 'ParentFeeSufficient', retryable: false },
     });
