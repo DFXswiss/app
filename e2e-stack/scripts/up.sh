@@ -176,6 +176,15 @@ const { publicKey, privateKey } = generateKeyPairSync('x25519');
 process.stdout.write('E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY=' + publicKey.export({ format: 'jwk' }).x + '\n');
 process.stdout.write('E2E_SYNC_DFX_CREDENTIAL_KEY=' + privateKey.export({ format: 'jwk' }).d + '\n');
 " >> "$generated_env"
+# A fresh RSA key for the Bank Frick client of api-payments (compose.yml; env/api-payments.env), made in memory and never
+# committed: the client signs its requests with it, and in loc they reach the API's own Bank Frick stand-in only
+# (DFXswiss/backend#7162). PKCS#8 PEM on one line, newlines as <br> as the API reads them.
+node -e "
+const { generateKeyPairSync } = require('crypto');
+const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).trim().replace(/\n/g, '<br>');
+process.stdout.write('E2E_PAYMENTS_FRICK_PRIVATE_KEY=' + pem + '\n');
+" >> "$generated_env"
 
 if [[ -z "$frontend_prebuilt" ]]; then
   log_info "Building frontend image..."
@@ -460,10 +469,29 @@ fi
 # - the minimum of a CHF bank deposit (buy) and of a BitcoinRegtest BTC deposit (sell), well below the amounts the
 #   payment cases quote (100 CHF, 0.002 BTC);
 # - country CH open for the payout bank (country.yapealEnable; backend docs/staging.md, "Payout bank"): the customer's
-#   IBAN of the sell is a Swiss one, and without the flag no payout bank account is assigned.
-# TODO(payments-backend): rows the backend's loc stand-ins need at boot (prices, bank stand-in) go here once their
-# interface is fixed.
+#   IBAN of the sell is a Swiss one, and without the flag no payout bank account is assigned;
+# - the seed bank 9002 (Bank Frick CHF, LI4200000FRICKCHF0001 / BFRILI22, the collection and payout account of both
+#   cases) linked to its CHF asset 412, with a liquidity_balance of 100000 CHF owned by DFX, so the payout of the sell
+#   finds a funded account (no bank balance is read in this stack);
+# - constant prices, because the price source of the seed rules (Kraken through ccxt) is outside the sandbox: rule 11
+#   (BTC) at 0.00001 BTC per USDT, i.e. 100000 USDT per BTC, and rules 2 and 37 (CHF) at 0.8 CHF per USDT; a constant is
+#   the amount of the source asset per one unit of the reference. Their check and sell sources are cleared, and the
+#   cached price is dropped so the first quote reads the constant.
 log_info "Seeding boot-cached rows of the payment chain and restarting api-payments..."
+compose exec -T db-payments psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+UPDATE bank SET "assetId" = 412 WHERE id = 9002;
+INSERT INTO liquidity_balance ("assetId", amount, "availableAmount", "isDfxOwned")
+SELECT 412, 100000, 100000, true
+WHERE NOT EXISTS (SELECT 1 FROM liquidity_balance WHERE "assetId" = 412);
+UPDATE price_rule SET "priceSource" = 'Constant:0.00001' WHERE id = 11;
+UPDATE price_rule SET "priceSource" = 'Constant:0.8' WHERE id IN (2, 37);
+UPDATE price_rule
+SET "check1Source" = NULL, "check1Asset" = NULL, "check1Reference" = NULL, "check1Limit" = NULL,
+    "check2Source" = NULL, "check2Asset" = NULL, "check2Reference" = NULL, "check2Limit" = NULL,
+    "sellPriceSource" = NULL, "currentSellPrice" = NULL, "sellPriceTimestamp" = NULL,
+    "currentPrice" = NULL, "priceTimestamp" = NULL
+WHERE id IN (2, 11, 37);
+SQL
 compose exec -T db-payments psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
 INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
 SELECT 'Fiat', 'CHF', 'In', 1, 0

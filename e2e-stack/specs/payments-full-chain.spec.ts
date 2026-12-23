@@ -15,9 +15,14 @@
  *
  * The rule of both cases: SQL writes only the starting state, before the external payment is fed in (customer, KYC
  * level, limit, personal data: fixtures/payments.ts, createPaymentsCustomer; the boot-cached rows and the chain
- * liquidity: scripts/up.sh). From the feed-in on, nothing but the API's jobs changes the transaction: the test only
- * reads db-payments, reads the chain or the bank stand-in, mines regtest blocks (the chain's own progress) and looks at
- * the customer's screen. Every wait is on an observable state with a time limit (waitForState), never a fixed sleep.
+ * liquidity, bank and prices: scripts/up.sh). From the feed-in on, nothing but the API's jobs changes the transaction:
+ * the test only reads db-payments, reads the chain or the bank stand-in, mines regtest blocks (the chain's own
+ * progress) and looks at the customer's screen. Every wait is on an observable state with a time limit (waitForState),
+ * never a fixed sleep.
+ *
+ * The bank is the loc stand-in of the bank's API inside api-payments (DFXswiss/backend#7162): the buy's feed-in is
+ * the customer's credit booked there (the act of the customer's bank), and the sell's payout is read there. No call
+ * executes or changes the API's payment order: the stand-in executes an approved order itself.
  */
 import type { Page, Response } from '@playwright/test';
 import { expect, gotoWithSession, required, test } from './fixtures';
@@ -26,7 +31,7 @@ import {
   createPaymentsBankAccount,
   createPaymentsCustomer,
   feedIncomingBankCredit,
-  PAYMENTS_BANK_STAND_IN_READY,
+  PAYMENTS_COLLECTION_IBAN,
   paymentsRow,
   readBankPaymentOrder,
   receiptsAt,
@@ -38,11 +43,6 @@ import {
 } from './fixtures/payments';
 import type { QuoteForFeeDisclosure } from './fixtures/quote-fees';
 import { mempoolTxids, mineBlocks, payTo } from './fixtures/regtest';
-import { TEST_IBAN } from './fixtures/test-data';
-
-const FIXME_REASON =
-  'The bank side of the payment chain waits for the loc stand-ins of the backend pull request ' +
-  '(fixtures/payments.ts, PAYMENTS_BANK_STAND_IN_READY).';
 
 /** The time one step of the processing chain may take: several job runs (most run every minute) plus a block. */
 const CHAIN_STEP_TIMEOUT_MS = 6 * 60_000;
@@ -109,10 +109,10 @@ async function expectCompletedInHistory(page: Page, jwt: string, type: 'Buy' | '
 
 test.describe('Payment chain: one complete buy and one complete sell through the API jobs', () => {
   test('buy: CHF bank transfer -> BitcoinRegtest BTC payout, completed in the history', async ({ page }) => {
-    test.fixme(!PAYMENTS_BANK_STAND_IN_READY, FIXME_REASON);
     test.setTimeout(CASE_TIMEOUT_MS);
 
-    // Starting state (fixtures/payments.ts): a level-50 customer with a limit, on api-payments only.
+    // Starting state (fixtures/payments.ts): a level-50 customer with a limit and its own approved IBAN, on
+    // api-payments only.
     const customer = await createPaymentsCustomer('buy');
     await watchAddress(customer.address);
     await usePaymentsApi(page);
@@ -137,6 +137,7 @@ test.describe('Payment chain: one complete buy and one complete sell through the
     expect(quote.estimatedAmount).toBeGreaterThan(0);
     const remittanceInfo = required(quote.remittanceInfo, 'remittance info of the instructions');
     const collectionIban = required(quote.iban, 'IBAN of the instructions');
+    expect(collectionIban).toBe(PAYMENTS_COLLECTION_IBAN);
     await expect(page.getByText(remittanceInfo).first()).toBeVisible();
     await page.getByRole('button', { name: /Click here once you have issued the transfer/i }).click();
     await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15_000 });
@@ -150,16 +151,17 @@ test.describe('Payment chain: one complete buy and one complete sell through the
     );
     expect(buyRoute.bankUsage).toBe(remittanceInfo);
 
-    // The external payment: the customer's bank credit, fed in where the bank's data enters the API. From here on only
-    // the API's jobs move the transaction.
-    await feedIncomingBankCredit({
+    // The external payment: the customer's credit, booked at the stand-in bank on the collection account. From here on
+    // only the API's jobs move the transaction (the BankTx job imports the booking).
+    const bookingNr = await feedIncomingBankCredit({
       remittanceInfo,
       amount: quote.amount,
       currency: 'CHF',
       accountIban: collectionIban,
-      senderIban: TEST_IBAN,
+      senderIban: customer.iban,
       senderName: customer.name,
     });
+    expect(bookingNr).not.toBe('');
 
     // Assignment to the buy, checks, price and fee, liquidity and the payout order: the payout transaction appears.
     const paidOut = await waitForPaymentsRow<{ id: number; txId: string | null }>(
@@ -221,12 +223,11 @@ test.describe('Payment chain: one complete buy and one complete sell through the
   });
 
   test('sell: BitcoinRegtest BTC deposit -> CHF bank payout, completed in the history', async ({ page }) => {
-    test.fixme(!PAYMENTS_BANK_STAND_IN_READY, FIXME_REASON);
     test.setTimeout(CASE_TIMEOUT_MS);
 
     // Starting state: a level-50 customer with its own payout IBAN (its own call), on api-payments only.
     const customer = await createPaymentsCustomer('sell');
-    await createPaymentsBankAccount(customer.jwt, TEST_IBAN);
+    await createPaymentsBankAccount(customer.jwt, customer.iban);
     await usePaymentsApi(page);
     const quotes = capturePaymentInfos(page, 'sell');
 
@@ -289,14 +290,15 @@ test.describe('Payment chain: one complete buy and one complete sell through the
     expect(sale.inTxId).toBe(payInTxId);
     const fiatOutputId = required(sale.fiatOutputId, 'fiat output id');
 
-    // The outgoing bank payment order, as the bank's stand-in received it.
+    // The outgoing payment order as the stand-in bank holds it: the API's fiat-output jobs transmit and approve it,
+    // the stand-in executes an approved order itself (state BOOKED, the debit booked). The test only reads it.
     const order: BankPaymentOrder = await waitForState(
       () => readBankPaymentOrder(fiatOutputId),
-      (o) => o !== undefined,
-      { what: 'the bank payment order of the payout', timeoutMs: CHAIN_STEP_TIMEOUT_MS },
+      (o) => o?.state === 'BOOKED',
+      { what: 'the booked bank payment order of the payout', timeoutMs: CHAIN_STEP_TIMEOUT_MS * 2, intervalMs: 3000 },
     ).then((o) => required(o, 'bank payment order'));
 
-    // The sale completes once the bank reports the debit.
+    // The sale completes once the API's BankTx job imported the debit and FiatOutputBankTxSearch matched it.
     const final = await waitForPaymentsRow<{
       isComplete: boolean;
       amlCheck: string;
@@ -317,12 +319,14 @@ test.describe('Payment chain: one complete buy and one complete sell through the
        WHERE bf.id = $1`,
       [sale.id],
       (row) => row.isComplete === true,
-      { what: 'the completed sale', timeoutMs: CHAIN_STEP_TIMEOUT_MS, intervalMs: 3000 },
+      { what: 'the completed sale', timeoutMs: CHAIN_STEP_TIMEOUT_MS * 2, intervalMs: 3000 },
     );
 
-    // The bank payment order against the customer's IBAN and the quote.
-    expect(order.iban).toBe(TEST_IBAN);
+    // The bank payment order against the customer's account and the quote.
+    expect(order.iban).toBe(customer.iban);
+    expect(order.bic ?? '').not.toBe('');
     expect(order.currency).toBe('CHF');
+    expect(order.amount).toBeCloseTo(Number(final.payoutAmount), 2);
     expect(order.amount).toBeCloseTo(Number(final.outputAmount), 2);
 
     // The final stored state, checked against the quote and its fees.

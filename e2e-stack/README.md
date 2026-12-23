@@ -214,8 +214,10 @@ specs. So the payment cases have an API of their own:
   the normal `frontend`.
 
 `scripts/up.sh` starts them after the other API processes: `db-payments`, `api-payments` (schema and seed at the first
-boot), the boot-cached rows (`transaction_specification` minimums of a CHF and a BitcoinRegtest BTC deposit, country CH
-open for the payout bank), a restart, the read-only login of front-api, then `front-api-payments`. The `tests` container
+boot), the starting rows (the CHF account of the stand-in bank as the account of the BitcoinRegtest BTC asset, its
+liquidity balance, constant prices of BTC and CHF, the `transaction_specification` minimums of a CHF and a BitcoinRegtest
+BTC deposit, country CH open for the payout bank), a restart, the read-only login of front-api, then
+`front-api-payments`. The `tests` container
 waits for both to be healthy (`compose.tests.yml`) and gets `E2E_PAYMENTS_API_URL`, `E2E_PAYMENTS_FRONT_API_URL` and
 `E2E_PAYMENTS_PG_HOST`.
 
@@ -225,9 +227,18 @@ other wallets than the ones of the tests and wallet-api; a block the payment cas
 which the passkey specs already produce themselves. The logs of `api-payments` and `db-payments` are never published
 (not in `public-log-services.txt`); `front-api-payments` is listed like `front-api`.
 
-The bank side of both cases (the incoming bank credit of the buy, the outgoing bank payment order of the sell) needs the
-bank stand-ins of the API's loc environment; until they exist the two cases are `test.fixme` with that reason
-(`PAYMENTS_BANK_STAND_IN_READY` in `specs/fixtures/payments.ts`).
+The bank is the loc stand-in of the bank's API inside `api-payments` (DFXswiss/backend#7162): `env/api-payments.env`
+points the API's bank client at the bank's test address, which the loc environment answers in-process, so no request
+leaves the stack; its signing key is a throwaway RSA key `scripts/up.sh` generates per run (`E2E_PAYMENTS_FRICK_PRIVATE_KEY`
+in the generated env file, never committed). The buy's external payment is the customer's credit booked at the stand-in
+(`POST /v1/bankFrick/loc/bookedTransactions`, an Admin session of a test account on `db-payments`); the API's BankTx job
+imports it. The sell's payout is the payment order the API's fiat-output jobs send and approve; the stand-in executes it
+itself, and the case only reads it (`GET /v1/bankFrick/loc/paymentOrders`) until it is `BOOKED`, then waits for the
+API to import the debit and complete the sale.
+
+Until DFXswiss/backend#7162 is merged, the API image must be built from that pull request: start the Full-stack E2E
+workflow with the input `backend=7162` (locally: build `E2E_API_IMAGE` from that branch). With an API image without the
+stand-in, both cases fail at the bank step.
 
 ## wallet-api
 

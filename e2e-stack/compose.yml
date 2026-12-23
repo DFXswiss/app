@@ -285,6 +285,9 @@ services:
       # The address of the regtest wallet dfx-payments-out (scripts/up.sh creates the wallet, funds it from e2e-funding
       # and records the address in .env.generated): the liquidity of the regtest DEX and the payout.
       BTC_REGTEST_OUT_WALLET_ADDRESS: ${E2E_PAYMENTS_BTC_OUT_ADDRESS:-}
+      # The signing key of its Bank Frick client (env/api-payments.env): a throwaway RSA key of this run, made by
+      # scripts/up.sh and never committed. The client talks to the API's loc stand-in only.
+      FRICK_PRIVATE_KEY: ${E2E_PAYMENTS_FRICK_PRIVATE_KEY:-}
     networks:
       - sandbox
     depends_on:
