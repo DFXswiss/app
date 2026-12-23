@@ -401,7 +401,9 @@ export interface SupportNoteInfo {
   department: Department;
   authorMail: string;
   subject?: string;
-  content: string;
+  // The notes list (`support/note`) does not return the text; a single note (`support/note/:id`) and the notes of an
+  // account record do.
+  content?: string;
   userDataId?: number;
   userName?: string;
   isOwn: boolean;
@@ -588,6 +590,8 @@ export interface TransactionInfo {
   amlReason?: string;
   fiatOutput?: FiatOutputInfo;
   isCompleted: boolean;
+  // completed by sending the input back to its sender, not by delivering the output
+  isReturned?: boolean;
   created: string;
 }
 
@@ -1564,6 +1568,13 @@ export function useCompliance() {
     });
   }
 
+  async function getSupportNote(id: number): Promise<SupportNoteInfo> {
+    return call<SupportNoteInfo>({
+      url: `support/note/${id}`,
+      method: 'GET',
+    });
+  }
+
   async function listSupportNoteUsers(): Promise<SupportNoteUser[]> {
     return call<SupportNoteUser[]>({
       url: 'support/note/users',
@@ -1666,6 +1677,7 @@ export function useCompliance() {
       resetBuyCryptoReviewAml,
       resetBuyFiatAml,
       listSupportNotes,
+      getSupportNote,
       listSupportNoteUsers,
       createSupportNote,
       updateSupportNote,

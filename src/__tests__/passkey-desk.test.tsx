@@ -7559,6 +7559,48 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(mockGetAssets).toHaveBeenCalled();
   });
 
+  it('shows no balance on Mainnet where wallet-api offers no network, though the portfolio names a total', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: false,
+        BitcoinMutinynet: false,
+        BitcoinTestnet4: false,
+        BitcoinRegtest: false,
+        Spark: false,
+        Lightning: false,
+        Ethereum: false,
+        Waystone: false,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+      features: PORTFOLIO_ON,
+    });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(screen.getByTestId('passkey-no-network')).toBeInTheDocument());
+    await waitFor(() => expect(mockGetPortfolio).toHaveBeenCalledWith('chf'));
+    await act(async () => undefined);
+    // No total, no test-value line and no chart: the card says that no balance is available.
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(totalButton()).not.toHaveTextContent('CHF');
+    expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-portfolio-chart')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-asset-row')).not.toBeInTheDocument();
+  });
+
+  it('keeps the balance on Mainnet where wallet-api offers a network', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: { BitcoinRegtest: true },
+      families: { bitcoin: true, evm: false, spark: false },
+      features: PORTFOLIO_ON,
+    });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/));
+    expect(screen.queryByTestId('passkey-no-network')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-test-value')).toBeInTheDocument();
+    expect(chart()).toBeInTheDocument();
+  });
+
   it('shows the total, the chart and the registry assets at once, without the balance chart', async () => {
     open();
     await renderDesk();
@@ -8894,9 +8936,10 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     await click('Bitcoin Testnet (Mutinynet)', screen.getByRole('group', { name: 'Network' }));
     expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'tb1qmutinynetaddress0');
     expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
-    // Sending on Mutinynet is not offered yet: the same unavailable state as every network that does not send.
+    // Send of Testnet is Waystone's alone, without a network choice, also where a link names Mutinynet.
     await browse('/wallet/send?network=mutinynet');
-    expect(screen.getByText('Sending is not available on Bitcoin Testnet (Mutinynet) yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    expect(screen.getByTestId('passkey-send-networks')).toHaveAttribute('data-network', 'waystone');
 
     await browse('/wallet');
     mockClient.mutinynetAccount.mockReset().mockRejectedValueOnce(new Error('offline'));
@@ -9005,7 +9048,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     expect(assetRow('waystone')).toHaveTextContent('Waystone is not available for this wallet right now.');
   });
 
-  it('opens Receive and Send with Waystone through the wallet buttons and the network choice', async () => {
+  it('opens Receive with Waystone through the network choice, and Send of Testnet on Waystone at once', async () => {
     await home(TESTNET);
     await click('Receive');
     await click('Waystone', screen.getByRole('group', { name: 'Network' }));
@@ -9013,8 +9056,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     await browse('/wallet');
     await click('Send');
     expect(pathname()).toBe('/wallet/send');
-    expect(networkButtons()).toEqual(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
-    await click('Waystone', screen.getByRole('group', { name: 'Network' }));
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
     expect(screen.getByTestId('waystone-send-panel-stub')).toBeInTheDocument();
     // The payment is confirmed with the account's own factor: the panel gets the session that carries it (the passkey
     // of a PRF or password wallet, the password of an e-mail account; passkey-transaction-gate.ts decides).
@@ -9028,16 +9070,20 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     expect(pathname()).toBe('/wallet');
   });
 
-  it('shows the Mainnet send panel only on Mainnet, on Bitcoin Onchain', async () => {
+  it('shows the Mainnet send panel only on Mainnet, as the one destination field without a network choice', async () => {
     const view = await home(MAINNET);
     await browse('/wallet/send');
-    expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
     expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+    for (const network of ['spark', 'lightning']) {
+      await browse(`/wallet/send?network=${network}`);
+      expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+    }
     view.unmount();
     resetModeState();
     await home(TESTNET);
     await browse('/wallet/send?network=bitcoin');
-    expect(networkButtons()).toEqual(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
     expect(screen.queryByTestId('send-panel')).toBeNull();
     await browse('/wallet/send/address');
     expect(screen.queryByTestId('send-panel')).toBeNull();
@@ -9208,13 +9254,13 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.queryByTestId('send-panel')).toBeNull();
     });
 
-    it('DEV Mainnet stays as it is: its total, its three networks with their choice and the Bitcoin send panel', async () => {
+    it('DEV Mainnet stays as it is: its total, the Bitcoin send panel without a choice, and the choice of Receive', async () => {
       offer(...DEV);
       await home(MAINNET);
       await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
       expect(screen.queryByTestId('passkey-testnet')).toBeNull();
       await browse('/wallet/send');
-      expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
       expect(screen.getByTestId('send-panel')).toBeInTheDocument();
       await browse('/wallet/receive');
       expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
@@ -9300,7 +9346,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
       expect(totalButton()).not.toHaveTextContent('12.00 CHF');
       await browse('/wallet/send');
-      expect(networkButtons()).toEqual(['Spark', 'Lightning']);
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+      expect(screen.getByTestId('passkey-send-unavailable')).toHaveTextContent('Bitcoin Onchain is not available');
       expect(screen.queryByTestId('send-panel')).toBeNull();
       await browse('/wallet/send/address');
       expect(screen.getByTestId('passkey-link-unavailable')).toHaveTextContent('Bitcoin Onchain is not available');
@@ -9606,7 +9653,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         fireEvent.click(within(screen.getByTestId('passkey-config-failed')).getByRole('button', { name: 'Try again' }));
       });
       await waitFor(() => expect(screen.queryByTestId('passkey-config-failed')).toBeNull());
-      expect(screen.getByRole('group', { name: 'Network' })).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-send-networks')).toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
     });
 
     it('uses the effective mode for trade sign-in when only Mainnet is available', async () => {
@@ -9653,13 +9701,14 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(props.onBuy).toBeUndefined();
     });
 
-    it('with the switch walletExpertMode off: a Send link to an offered network other than Bitcoin never opens the Bitcoin send form', async () => {
+    it('with the switch walletExpertMode off: a Send link to an offered network opens the one destination field', async () => {
       FeatureFlags.walletExpertMode = false;
       offer(...DEV);
       await home(OFF);
+      // The field takes a Spark or Lightning destination too (checkDestination): no network page of its own.
       await browse('/wallet/send?network=spark');
-      expect(screen.queryByTestId('send-panel')).toBeNull();
-      expect(screen.getByTestId('passkey-send-networks')).toHaveAttribute('data-network', 'spark');
+      expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-send-networks')).toHaveAttribute('data-network', 'bitcoin');
       await browse('/wallet/send');
       expect(screen.getByTestId('send-panel')).toBeInTheDocument();
     });
@@ -9684,7 +9733,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expect(mockTradeCalls).not.toHaveBeenCalled();
       }
       await browse('/wallet/send');
-      expect(networkButtons()).toEqual(['Spark', 'Lightning']);
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+      expect(screen.getByTestId('passkey-send-unavailable')).toHaveTextContent('Bitcoin Onchain is not available');
       expect(screen.queryByTestId('send-panel')).toBeNull();
       await browse('/wallet/receive/address');
       expect(screen.getByTestId('passkey-link-unavailable')).toHaveTextContent('Bitcoin Onchain is not available');

@@ -60,6 +60,11 @@ include runs 1 and 2.
   from the code, not measured.
 - The passkey wallet's calls to wallet-api (`/v1/wallet/*` beyond `GET /v1/wallet/config`): they need a passkey
   ceremony the measurement did not run.
+- The notes calls of `/notes` in the harness: the list `GET /v1/support/note` and the single note
+  `GET /v1/support/note/:id`, which the page calls when the list carries no text (DFXswiss/backend#7123). They are
+  measured in the DFX API's own spec against a real PostgreSQL with production's 368,871 accounts and 222 notes
+  (production holds 33, 2026-12-22), as the service call against the database, slowest of 20 runs each: list 8.6 ms,
+  search by text 4.9 ms, search by name 4.5 ms, notes of one account 4.4 ms, single note 13.1 ms (DFXswiss/app#2341).
 - Pages whose state the measuring accounts did not reach: `/support/tickets`, `/support/issue` and `/account/mail` led
   to `/2fa`, `/account-merge` to `/kyc`, `/recommendation` to `/account`; pages with an id in the path were not opened.
 

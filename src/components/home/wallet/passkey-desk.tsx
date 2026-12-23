@@ -2151,8 +2151,9 @@ export default function PasskeyDesk({
     waystone: { open, walletApi },
   };
   // The network a link names (`?network=`), whatever the mode or the policy; the Bitcoin address pages
-  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain. The page opens it only where it is offered and
-  // never another network in its place (pageStart).
+  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain. Receive opens it only where it is offered and
+  // never another network in its place (pageStart); Send shows the mode's sending network for an offered link and says
+  // that a network not offered is not available (PasskeyNetworkSend).
   const linkedNetwork = (current: WalletSubpage): WalletNetwork | undefined =>
     current === 'receive-address' || current === 'send-address'
       ? 'bitcoin'
@@ -2192,6 +2193,11 @@ export default function PasskeyDesk({
   const bitcoinOn = families?.includes('bitcoin') === true;
   // Mainnet's home page: its card, chart, assets and history.
   const bitcoinHome = mainnetShown && !hostedChain;
+  // Mainnet's home where wallet-api offers it no network (its config answered): the page says so (passkey-no-network).
+  const mainnetNoNetwork = mainnetShown && networkPolicy !== undefined && !mainnetOffered(open);
+  // The card's balance (total, its test-value line and chart) only where Mainnet offers a network: without one nothing
+  // is held on an offered network, so the card shows no value of wallet-api's portfolio or of the account.
+  const balanceShown = bitcoinHome && !mainnetNoNetwork;
   // The asset list holds only the registry networks wallet-api offers (assetRows).
   const mainnetAssets = bitcoinHome;
   // The history (the wallet's Bitcoin rows and the business rows of its Bitcoin) needs the session chain's network
@@ -2208,8 +2214,9 @@ export default function PasskeyDesk({
     if (mode === undefined || networkPolicy === undefined) return waitingView;
     const networks = modeNetworks(mode);
     // A new page for each mode, each set of offered networks and each linked network: nothing of another mode or network
-    // stays, and a link that changes on the same page (`?network=`) starts the page again, so the page never shows
-    // another network than the one its link names.
+    // stays, and a link that changes on the same page (`?network=`) starts the page again: Receive never shows
+    // another network than the one its link names, and Send shows the mode's sending network for an offered link and
+    // the unavailable note for one that is not offered (PasskeyNetworkSend).
     const linked = linkedNetwork(current);
     const pageKey = `${open?.token}:${mode}:${networks.join(',')}:${linked ?? ''}`;
     return current === 'receive' || current === 'receive-address' ? (
@@ -2307,8 +2314,12 @@ export default function PasskeyDesk({
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
     const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
-    // On Send every link that names a network (`?network=`, offered or not) is the network page: the family path has
-    // only Bitcoin's send form, which must never stand in for another network.
+    // On Send every link that names a network (`?network=`, offered or not) is the network page: the family path takes
+    // no network links. On the network page a link to a network the mode does not offer wins: NoChoice says that the
+    // linked network is not available. Otherwise the page opens the mode's one Send field (on Testnet Waystone's panel)
+    // while the mode's sending network is offered, on Mainnet only with Bitcoin Onchain's source; otherwise, while the
+    // mode offers any network, it says the sending network is not available; if it offers none, NoChoice says no network
+    // is available.
     if (networkPages || linked !== undefined) {
       return (
         <>
@@ -2507,17 +2518,18 @@ export default function PasskeyDesk({
         // Mainnet's total and chart only while the wallet shows Mainnet (switch walletExpertMode): not on Testnet, and not
         // while the mode is read.
         // The portfolio's total is wallet-api's, of the holdings of its effective networks; the account's own total is
-        // Bitcoin's and is gone once Bitcoin Onchain is not offered (loadAccount).
-        total={bitcoinHome ? total : undefined}
+        // Bitcoin's and is gone once Bitcoin Onchain is not offered (loadAccount). Without any network offered on Mainnet
+        // the card shows no balance at all (balanceShown).
+        total={balanceShown ? total : undefined}
         busy={busy || submissionPending}
         currency={currentSymbol}
         testValue={
-          bitcoinHome ? (portfolioOn ? shownPortfolio?.data?.testValue : shownChart?.data?.testValue) : undefined
+          balanceShown ? (portfolioOn ? shownPortfolio?.data?.testValue : shownChart?.data?.testValue) : undefined
         }
-        syncing={bitcoinHome && portfolioOn && shownPortfolio?.data?.state === 'syncing'}
+        syncing={balanceShown && portfolioOn && shownPortfolio?.data?.state === 'syncing'}
         chartAlways={portfolioOn}
         chart={
-          !bitcoinHome ? undefined : portfolioOn ? (
+          !balanceShown ? undefined : portfolioOn ? (
             <PasskeyPortfolioChart
               history={shownPortfolioHistory?.data}
               failed={shownPortfolioHistory?.failed}
@@ -2561,7 +2573,7 @@ export default function PasskeyDesk({
           onCopyAddress={(address) => void copyAddress(address)}
         />
       )}
-      {mainnetShown && networkPolicy !== undefined && !mainnetOffered(open) && (
+      {mainnetNoNetwork && (
         <p role="status" data-testid="passkey-no-network" className="mt-6 px-4 text-center text-base text-dfxGray-800">
           {t(NO_NETWORK)}
         </p>

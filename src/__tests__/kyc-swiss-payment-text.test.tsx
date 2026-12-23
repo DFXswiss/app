@@ -315,7 +315,7 @@ describe('KycScreen personal data', () => {
     await type('phone', '+41791234567');
     await type('organizationName', 'L’Atelier');
     await fillAddress('organizationAddress');
-    await pick('organizationAddress.country', 0);
+    await pick('organizationAddress.country', 1);
 
     expect(screen.queryByText(CHARSET_ERROR)).not.toBeInTheDocument();
     await next();
@@ -398,7 +398,7 @@ describe('KycScreen beneficial owner', () => {
     await type('director.firstName', 'Łukasz');
     await type('director.lastName', 'Nowak');
     await fillAddress('director');
-    await pick('director.country', 1);
+    await pick('director.country', 0);
     await next();
 
     expect(mockSetBeneficialData).toHaveBeenCalledWith('kyc-code', 'step-url', {
@@ -415,7 +415,7 @@ describe('KycScreen beneficial owner', () => {
     await type('owners.0.firstName', 'Anna');
     await type('owners.0.lastName', 'Muster');
     await fillAddress('owners.0');
-    await pick('owners.0.country', 0);
+    await pick('owners.0.country', 1);
     await next();
 
     expect(mockSetBeneficialData).toHaveBeenCalledWith('kyc-code', 'step-url', {
