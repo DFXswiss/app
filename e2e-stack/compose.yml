@@ -236,7 +236,8 @@ services:
     restart: "no"
 
   # ---------------------------------------------------------------------------------------------------------
-  # The payment chain (specs/payments-full-chain.spec.ts): one complete buy and one complete sell moved by the API's
+  # The payment chain (specs/buy-payment-chain.spec.ts, specs/sell-payment-chain.spec.ts): one complete buy and one
+  # complete sell moved by the API's
   # own jobs. Every other API process of this harness shares `db`, runs with every job off but the request gates, and
   # the other specs insert transaction states into that database with SQL; a job that ran there would pick those rows
   # up. So the payment cases get an API of their own on a database of their own: api-payments is the only process on

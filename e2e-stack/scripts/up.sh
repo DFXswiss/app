@@ -342,9 +342,11 @@ done
 # wallet-api-locstg (STG's profile behind the isolated loc build) starts here too: front-api-locstg starts below with
 # --no-deps, which skips its dependency on it, and nothing else starts it (full-stack run 50653127556, Shard 23:
 # front-api-locstg answered 503 to every wallet route). wallet-api-locdev comes with wallet-link-locdev.
-log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev, wallet-link-locdev, wallet-api-locstg)..."
+# api-payments (the payment chain, see below) starts its first boot here as well, on db-payments: it builds its schema
+# and seed while the api service builds its own, so its boot adds no time of its own to the start.
+log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev, wallet-link-locdev, wallet-api-locstg, db-payments, api-payments)..."
 if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev \
-  wallet-link-locdev wallet-api-locstg; then
+  wallet-link-locdev wallet-api-locstg db-payments api-payments; then
   log_error "The stack did not start. Recent logs:"
   service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link \
     wallet-link-dev wallet-api-locdev wallet-link-locdev wallet-api-locstg || true
@@ -430,31 +432,15 @@ if ! compose up -d --no-deps "${extra_apis[@]}"; then
   service_logs --tail=200 "${extra_apis[@]}" || true
   exit 1
 fi
-for service in "${extra_apis[@]}"; do
-  if ! wait_for_healthy "$service" 540; then
-    log_error "${service} failed to become healthy. Recent logs:"
-    service_logs --tail=200 "$service" || true
-    exit 1
-  fi
-done
 
-# The payment chain (compose.yml, db-payments, api-payments, front-api-payments; specs/payments-full-chain.spec.ts): an
-# API of its own on a database of its own, so its jobs never see the rows the other specs insert into db. Like the api
-# service it builds its schema and seed at the first boot, gets the boot-cached rows and starts again; the regtest
-# wallets it pays from and receives on exist since the chain started above.
-log_info "Starting the payment chain (db-payments, api-payments)..."
-if ! compose up -d --no-deps db-payments; then
-  log_error "db-payments did not start."
-  exit 1
-fi
+# The payment chain (compose.yml, db-payments, api-payments, front-api-payments; specs/buy-payment-chain.spec.ts,
+# specs/sell-payment-chain.spec.ts): an API of its own on a database of its own, so its jobs never see the rows the
+# other specs insert into db. It started its first boot with the stack above (schema and seed, in parallel with the api
+# service); here it gets the boot-cached rows and starts again while the further API processes boot, so neither of its
+# two boots runs alone. The regtest wallets it pays from and receives on exist since the chain started above.
 # db's budget (210s, see above).
 if ! wait_for_healthy db-payments 240; then
   log_error "db-payments failed to become healthy."
-  exit 1
-fi
-if ! compose up -d --no-deps api-payments; then
-  log_error "api-payments did not start. Recent logs:"
-  service_logs --tail=200 api-payments || true
   exit 1
 fi
 # The api service's budget (510s, see above).
@@ -471,8 +457,9 @@ fi
 # - country CH open for the payout bank (country.yapealEnable; backend docs/staging.md, "Payout bank"): the customer's
 #   IBAN of the sell is a Swiss one, and without the flag no payout bank account is assigned;
 # - the seed bank 9002 (Bank Frick CHF, LI4200000FRICKCHF0001 / BFRILI22, the collection and payout account of both
-#   cases) linked to its CHF asset 412, with a liquidity_balance of 100000 CHF owned by DFX, so the payout of the sell
-#   finds a funded account (no bank balance is read in this stack);
+#   cases) linked to its own bank asset 412 (the seed's Frick/CHF asset; the BitcoinRegtest BTC asset is 424), with a
+#   liquidity_balance of 100000 CHF on that asset owned by DFX, so the payout of the sell finds a funded account (no
+#   bank balance is read in this stack);
 # - constant prices, because the price source of the seed rules (Kraken through ccxt) is outside the sandbox: rule 11
 #   (BTC) at 0.00001 BTC per USDT, i.e. 100000 USDT per BTC, and rules 2 and 37 (CHF) at 0.8 CHF per USDT; a constant is
 #   the amount of the source asset per one unit of the reference. Their check and sell sources are cleared, and the
@@ -506,6 +493,16 @@ WHERE NOT EXISTS (
 UPDATE country SET "yapealEnable" = true WHERE symbol = 'CH';
 SQL
 compose restart api-payments
+
+# The further API processes started above boot meanwhile, as api-payments boots again.
+for service in "${extra_apis[@]}"; do
+  if ! wait_for_healthy "$service" 540; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
+
 if ! wait_for_healthy api-payments 540; then
   log_error "api-payments failed to become healthy after the seed restart. Recent logs:"
   service_logs --tail=200 api-payments || true

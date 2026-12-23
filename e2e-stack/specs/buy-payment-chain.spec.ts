@@ -1,0 +1,169 @@
+/**
+ * One complete buy, moved by the DFX API's own jobs (docs/test-architecture.md, Known gaps and the reality declaration
+ * of the payment chain). Its counterpart is specs/sell-payment-chain.spec.ts; the two are separate files so that
+ * Playwright's --shard puts them into different shards (fixtures/payment-chain.ts).
+ *
+ * It runs on the payment chain of the harness (compose.yml: api-payments on db-payments, front-api-payments), never on
+ * the api service and its database `db`, which the other specs fill with SQL-inserted transaction states: the jobs of
+ * api-payments see only db-payments, and no other spec writes there. The case makes its own customer, so it depends
+ * neither on the sell nor on any other spec or order.
+ *
+ * Asset and payment method: CHF by bank transfer to BitcoinRegtest/BTC. The regtest chain is already part of the
+ * harness (bitcoind), the API runs every chain step of that coin on its own process lines while the all-chain lines
+ * stay off (backend docs/staging.md), the coin is buyable in loc, and CHF by bank transfer is the plain method with no
+ * card or exchange provider in between.
+ *
+ * The rule: SQL writes only the starting state, before the external payment is fed in (the customer and the Admin
+ * account of the bank stand-in's routes: fixtures/payments.ts; the boot-cached rows, the bank's liquidity, the prices
+ * and the chain liquidity: scripts/up.sh). From the feed-in on, nothing but the API's jobs changes the transaction: the
+ * test only reads db-payments, reads the chain, mines regtest blocks (the chain's own progress) and looks at the
+ * customer's screen. Every wait is on an observable state with a time limit (waitForState), never a fixed sleep.
+ *
+ * The bank is the loc stand-in of the bank's API inside api-payments (DFXswiss/backend#7162): the feed-in is the
+ * customer's credit booked there, the act of the customer's bank.
+ */
+import { expect, gotoWithSession, required, test } from './fixtures';
+import {
+  BUY_CASE_TIMEOUT_MS,
+  capturePaymentInfos,
+  expectCompletedInHistory,
+  feeTotal,
+  mineWaitingTransactions,
+  PAYMENT_CHAIN_LIMITS,
+} from './fixtures/payment-chain';
+import {
+  btcToSats,
+  createPaymentsCustomer,
+  feedIncomingBankCredit,
+  PAYMENTS_COLLECTION_IBAN,
+  paymentsAdminJwt,
+  paymentsRow,
+  receiptsAt,
+  usePaymentsApi,
+  waitForPaymentsRow,
+  waitForState,
+  watchAddress,
+} from './fixtures/payments';
+
+const BUY_AMOUNT_CHF = 100;
+
+test.describe('Payment chain: one complete buy through the API jobs', () => {
+  test('buy: CHF bank transfer -> BitcoinRegtest BTC payout, completed in the history', async ({ page }) => {
+    test.setTimeout(BUY_CASE_TIMEOUT_MS);
+
+    // Starting state (fixtures/payments.ts), all of it before the feed-in: a level-50 customer with a limit and its
+    // own approved IBAN, and the Admin session of the bank stand-in's routes, on api-payments only.
+    const customer = await createPaymentsCustomer('buy');
+    await paymentsAdminJwt();
+    await watchAddress(customer.address);
+    await usePaymentsApi(page);
+    const quotes = capturePaymentInfos(page, 'buy');
+
+    // The customer creates the buy in the browser and gets the payment instructions.
+    await gotoWithSession(
+      page,
+      `/buy?asset-in=CHF&asset-out=BTC&blockchain=BitcoinRegtest&amount-in=${BUY_AMOUNT_CHF}&lang=en`,
+      customer.jwt,
+    );
+    await expect(page.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });
+    const quote = await waitForState(async () => quotes.get(), (q) => q !== undefined, {
+      what: 'a valid PUT /v1/buy/paymentInfos answer',
+      timeoutMs: 30_000,
+      intervalMs: 250,
+    }).then((q) => required(q, 'buy quote'));
+    expect(quote.amount).toBeCloseTo(BUY_AMOUNT_CHF, 2);
+    expect(quote.currency?.name).toBe('CHF');
+    expect(quote.asset?.name).toBe('BTC');
+    expect(quote.asset?.blockchain).toBe('BitcoinRegtest');
+    expect(quote.estimatedAmount).toBeGreaterThan(0);
+    const remittanceInfo = required(quote.remittanceInfo, 'remittance info of the instructions');
+    const collectionIban = required(quote.iban, 'IBAN of the instructions');
+    expect(collectionIban).toBe(PAYMENTS_COLLECTION_IBAN);
+    await expect(page.getByText(remittanceInfo).first()).toBeVisible();
+    await page.getByRole('button', { name: /Click here once you have issued the transfer/i }).click();
+    await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15_000 });
+
+    const buyRoute = required(
+      await paymentsRow<{ id: number; bankUsage: string }>(
+        `SELECT id, "bankUsage" AS "bankUsage" FROM buy WHERE "userId" = $1 ORDER BY id DESC LIMIT 1`,
+        [customer.userId],
+      ),
+      'buy route of the customer on db-payments',
+    );
+    expect(buyRoute.bankUsage).toBe(remittanceInfo);
+
+    // The external payment: the customer's credit, booked at the stand-in bank on the collection account. From here on
+    // only the API's jobs move the transaction (the BankTx job imports the booking).
+    const bookingNr = await feedIncomingBankCredit({
+      remittanceInfo,
+      amount: quote.amount,
+      currency: 'CHF',
+      accountIban: collectionIban,
+      senderIban: customer.iban,
+      senderName: customer.name,
+    });
+    expect(bookingNr).not.toBe('');
+
+    // Import, assignment to the buy, checks, price and fee, liquidity and the payout order: the payout transaction.
+    const paidOut = await waitForPaymentsRow<{ id: number; txId: string | null }>(
+      `SELECT bc.id, bc."txId" AS "txId" FROM buy_crypto bc WHERE bc."buyId" = $1 ORDER BY bc.id DESC LIMIT 1`,
+      [buyRoute.id],
+      (row) => row.txId != null,
+      {
+        what: 'the payout transaction of the buy-crypto',
+        timeoutMs: PAYMENT_CHAIN_LIMITS.buyPayoutMs,
+        intervalMs: 3000,
+      },
+    );
+
+    // The regtest chain confirms the payout (blocks are the chain's own progress); the API completes the buy.
+    const final = await waitForState(
+      async () => {
+        await mineWaitingTransactions();
+        return paymentsRow<{
+          isComplete: boolean;
+          status: string;
+          amlCheck: string;
+          inputAmount: number;
+          inputAsset: string;
+          outputAmount: number;
+          totalFeeAmount: number;
+          outputAssetName: string;
+          outputAssetBlockchain: string;
+          txId: string;
+        }>(
+          `SELECT bc."isComplete" AS "isComplete", bc.status, bc."amlCheck" AS "amlCheck",
+                  bc."inputAmount" AS "inputAmount", bc."inputAsset" AS "inputAsset",
+                  bc."outputAmount" AS "outputAmount", bc."totalFeeAmount" AS "totalFeeAmount",
+                  a.name AS "outputAssetName", a.blockchain AS "outputAssetBlockchain", bc."txId" AS "txId"
+           FROM buy_crypto bc LEFT JOIN asset a ON a.id = bc."outputAssetId" WHERE bc.id = $1`,
+          [paidOut.id],
+        );
+      },
+      (row) => row?.isComplete === true,
+      { what: 'the completed buy-crypto', timeoutMs: PAYMENT_CHAIN_LIMITS.buyCompleteMs, intervalMs: 3000 },
+    ).then((row) => required(row, 'buy-crypto row'));
+
+    // The final stored state, checked against the quote and its fees.
+    expect(final.status).toBe('Complete');
+    expect(final.amlCheck).toBe('Pass');
+    expect(final.inputAsset).toBe('CHF');
+    expect(Number(final.inputAmount)).toBeCloseTo(quote.amount, 2);
+    expect(Number(final.totalFeeAmount)).toBeCloseTo(feeTotal(quote), 2);
+    expect(final.outputAssetName).toBe('BTC');
+    expect(final.outputAssetBlockchain).toBe('BitcoinRegtest');
+    expect(btcToSats(Number(final.outputAmount))).toBe(btcToSats(quote.estimatedAmount));
+
+    // The payout on the chain: the customer's address received exactly the output amount in the payout transaction.
+    const receipts = await waitForState(
+      () => receiptsAt(customer.address),
+      (r) => r.some((x) => x.txid === final.txId && x.confirmations > 0),
+      { what: 'the confirmed payout at the customer address', timeoutMs: 30_000 },
+    );
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0].sats).toBe(btcToSats(Number(final.outputAmount)));
+
+    // The customer sees the completed purchase.
+    await expectCompletedInHistory(page, customer.jwt, 'Buy', String(BUY_AMOUNT_CHF));
+  });
+});

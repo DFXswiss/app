@@ -195,8 +195,10 @@ processes of the API image it is not in `public-log-services.txt`.
 
 ## The payment chain: api-payments on db-payments
 
-`specs/payments-full-chain.spec.ts` runs one complete buy and one complete sell in which the API's own jobs move the
-transaction from the external payment to the payout. Every other API process of this harness shares the database `db`,
+`specs/buy-payment-chain.spec.ts` runs one complete buy and `specs/sell-payment-chain.spec.ts` one complete sell in
+which the API's own jobs move the transaction from the external payment to the payout. They are two files so that
+`--shard` gives each to a shard of its own; their shared helpers and time limits (15 minutes for the buy, 19 for the
+sell, each the sum of the waits of its steps) are in `specs/fixtures/payment-chain.ts`. Every other API process of this harness shares the database `db`,
 runs with every job off (`DISABLED_PROCESSES=*,…` without a job) and the other specs insert transaction states there
 with SQL: a job running on `db` would pick those rows up, and the rows of a running job would meet the SQL of the other
 specs. So the payment cases have an API of their own:
@@ -213,10 +215,12 @@ specs. So the payment cases have an API of their own:
   (`usePaymentsApi`, the same `page.route` rewrite of `localhost:3000` as the switch-off cases use); the page itself is
   the normal `frontend`.
 
-`scripts/up.sh` starts them after the other API processes: `db-payments`, `api-payments` (schema and seed at the first
-boot), the starting rows (the CHF account of the stand-in bank as the account of the BitcoinRegtest BTC asset, its
-liquidity balance, constant prices of BTC and CHF, the `transaction_specification` minimums of a CHF and a BitcoinRegtest
-BTC deposit, country CH open for the payout bank), a restart, the read-only login of front-api, then
+`scripts/up.sh` starts `db-payments` and `api-payments` with the stack, so the first boot of `api-payments` (schema and
+seed) runs in parallel with the api service's. Once both are healthy and the further API processes are starting, it
+writes the starting rows (the stand-in bank's CHF account, bank 9002, linked to its own bank asset 412, the seed's
+Frick/CHF asset, with a liquidity balance of 100000 CHF on it; constant prices of BTC and CHF; the
+`transaction_specification` minimums of a CHF and a BitcoinRegtest BTC deposit; country CH open for the payout bank) and
+restarts `api-payments` while the further API processes boot. Then the read-only login of front-api, then
 `front-api-payments`. The `tests` container
 waits for both to be healthy (`compose.tests.yml`) and gets `E2E_PAYMENTS_API_URL`, `E2E_PAYMENTS_FRONT_API_URL` and
 `E2E_PAYMENTS_PG_HOST`.

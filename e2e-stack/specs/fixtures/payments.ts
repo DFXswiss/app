@@ -1,5 +1,5 @@
 /**
- * The payment chain of specs/payments-full-chain.spec.ts: api-payments, the DFX API of its own on its own database
+ * The payment chain of specs/buy-payment-chain.spec.ts and specs/sell-payment-chain.spec.ts: api-payments, the DFX API of its own on its own database
  * db-payments, and front-api-payments in front of it (compose.yml). Nothing here touches the api service or `db`, and
  * nothing of the other fixtures (factories.ts, db.ts, auth.ts) touches db-payments, so the jobs that run on api-payments
  * never see a row another spec inserted, and the SQL of the other specs never meets a running job.
@@ -289,6 +289,18 @@ export function paymentsAdminJwt(): Promise<string> {
   return adminSession;
 }
 
+/**
+ * The Admin session made by paymentsAdminJwt in the case's starting state. The bank hooks below run after the feed-in
+ * (or are the feed-in), where no SQL may be written any more, so they never make the session themselves: a case that
+ * did not call paymentsAdminJwt before its feed-in fails here instead of writing the account's starting state late.
+ */
+function preparedAdminJwt(): Promise<string> {
+  if (!adminSession) {
+    throw new Error('the Admin session of api-payments must be made in the starting state: await paymentsAdminJwt()');
+  }
+  return adminSession;
+}
+
 async function evmLogin(wallet: ethers.Wallet): Promise<string> {
   const signRes = await fetch(`${PAYMENTS_API_URL}/v1/auth/signMessage?address=${encodeURIComponent(wallet.address)}`);
   if (!signRes.ok) throw new Error(`signMessage at api-payments failed: ${signRes.status} ${await signRes.text()}`);
@@ -449,7 +461,7 @@ export async function feedIncomingBankCredit(credit: IncomingBankCredit): Promis
   const booked = await paymentsApi<{ transactionNr?: string | number }>(
     'POST',
     'bankFrick/loc/bookedTransactions',
-    await paymentsAdminJwt(),
+    await preparedAdminJwt(),
     {
       accountIban: credit.accountIban,
       amount: credit.amount,
@@ -503,7 +515,7 @@ export async function readBankPaymentOrder(fiatOutputId: number): Promise<BankPa
   if (!output?.customId && !output?.reference) return undefined;
 
   const orders = standInList<StandInPaymentOrder>(
-    await paymentsApi<unknown>('GET', 'bankFrick/loc/paymentOrders', await paymentsAdminJwt()),
+    await paymentsApi<unknown>('GET', 'bankFrick/loc/paymentOrders', await preparedAdminJwt()),
   );
   const order = orders.find(
     (o) =>

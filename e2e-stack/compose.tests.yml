@@ -31,7 +31,7 @@ services:
       api-dev-login:
         condition: service_healthy
       # The payment chain (compose.yml): the API of its own on its own database and its front-api, for
-      # specs/payments-full-chain.spec.ts.
+      # specs/buy-payment-chain.spec.ts and specs/sell-payment-chain.spec.ts.
       api-payments:
         condition: service_healthy
       front-api-payments:
@@ -172,8 +172,9 @@ services:
       # API requests of their page there (specs/fixtures/hardware-key-approval.ts).
       E2E_APPROVAL_API_URL: ${E2E_APPROVAL_API_URL:-http://api-approval:3000}
       # The payment chain (compose.yml: api-payments on db-payments, front-api-payments in front of it):
-      # specs/payments-full-chain.spec.ts sends its page's API requests to front-api-payments, signs in at api-payments
-      # and writes its starting state into and reads its results from db-payments only (specs/fixtures/payments.ts).
+      # specs/buy-payment-chain.spec.ts and specs/sell-payment-chain.spec.ts send their page's API requests to
+      # front-api-payments, sign in at api-payments and write their starting state into and read their results from
+      # db-payments only (specs/fixtures/payments.ts).
       E2E_PAYMENTS_API_URL: ${E2E_PAYMENTS_API_URL:-http://api-payments:3000}
       E2E_PAYMENTS_FRONT_API_URL: ${E2E_PAYMENTS_FRONT_API_URL:-http://front-api-payments:3000}
       E2E_PAYMENTS_PG_HOST: ${E2E_PAYMENTS_PG_HOST:-sql-dfx-api-loc-payments}
