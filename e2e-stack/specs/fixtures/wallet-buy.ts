@@ -60,6 +60,15 @@ export interface BuyOffer {
   maxVolume: number;
 }
 
+/**
+ * The exact quote as the wallet asked for it: the API's answer and `requested`, the amount the wallet sent. The page
+ * shows, copies and encodes `requested` (the DFX API builds the QR code from it), never the answer's `amount`, which the
+ * API rounds down and may lie a cent below (64.07 answers 64.06).
+ */
+export interface WalletOffer extends BuyOffer {
+  requested: number;
+}
+
 /** The request of a quote: its amount and currency, and whether it asked for the exact price. */
 interface QuoteRequest {
   amount?: number;
@@ -141,7 +150,7 @@ export function shownIban(iban: string): string {
 export async function quoteInWallet(
   page: Page,
   { amount = 100, currency = 'CHF', open }: { amount?: number; currency?: string; open?: () => Promise<void> } = {},
-): Promise<BuyOffer> {
+): Promise<WalletOffer> {
   const exact = exactBuyQuote(page, { amount, currency });
   if (open) await open();
   const buy = walletPage(page, 'Buy');
@@ -157,7 +166,7 @@ export async function quoteInWallet(
   // that may lose a cent: 64.07 answers 64.06); the request itself was exactly `amount` (exactBuyQuote).
   expect(amount - Number(offer.amount), `the answer's amount ${offer.amount} for ${amount}`).toBeGreaterThanOrEqual(0);
   expect(amount - Number(offer.amount), `the answer's amount ${offer.amount} for ${amount}`).toBeLessThan(0.0101);
-  return offer;
+  return { ...offer, requested: amount };
 }
 
 /**
@@ -169,7 +178,7 @@ export async function quoteInWallet(
  */
 export async function transferAndConfirm(
   page: Page,
-  offer: BuyOffer,
+  offer: WalletOffer,
   address: string,
   onTransfer?: () => Promise<void>,
   { lateFirstAnswer = false }: { lateFirstAnswer?: boolean } = {},
@@ -182,7 +191,8 @@ export async function transferAndConfirm(
   const transfer = walletPage(page, 'Transfer');
   expect(offer.iban, 'the quote names an IBAN').toBeTruthy();
   expect(offer.remittanceInfo, 'the quote names a remittance info').toBeTruthy();
-  await expect(transfer.getByTestId('wallet-buy-amount')).toContainText(Number(offer.amount).toFixed(2));
+  // The requested amount, as the page shows it (WalletOffer), not the answer's rounded one.
+  await expect(transfer.getByTestId('wallet-buy-amount')).toContainText(offer.requested.toFixed(2));
   await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(offer.iban));
   await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(offer.remittanceInfo as string);
   if (onTransfer) await onTransfer();
@@ -266,14 +276,15 @@ export async function transferAndConfirm(
 /**
  * Step 2 of `offer` on the details: each copy button of the transfer (amount, remittance info, IBAN, BIC and the five
  * recipient lines, each line the quote names) is pressed as a visitor does, says "Copied", and the browser's clipboard
- * then holds exactly the value of that line of the API's answer. Needs the clipboard permissions of the page's origin.
+ * then holds exactly the value of that line of the API's answer; the amount is the requested one (WalletOffer). Needs
+ * the clipboard permissions of the page's origin.
  */
-export async function expectCopies(page: Page, offer: BuyOffer): Promise<void> {
+export async function expectCopies(page: Page, offer: WalletOffer): Promise<void> {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
   const transfer = walletPage(page, 'Transfer');
   const value = (text: string | undefined) => (text ?? '').trim();
   const lines: [string, string][] = [
-    [`Amount in ${offer.currency.name}`, Number(offer.amount).toFixed(2)],
+    [`Amount in ${offer.currency.name}`, offer.requested.toFixed(2)],
     ['Remittance info', value(offer.remittanceInfo)],
     ['IBAN', value(offer.iban)],
     ['BIC', value(offer.bic)],
@@ -352,6 +363,9 @@ export async function walletBuyCases(
   expect((eur.paymentRequest ?? '').split(/\r?\n/)[7], "the amount line of the API's payment request").toBe('EUR64.07');
   await transfer.getByRole('button', { name: 'QR Code' }).click();
   await expectGiroCode(transfer.getByTestId('wallet-buy-qr'), eur, eurAmount);
+  // Every copy button of the EUR transfer, the amount the requested 64.07 (not the API's rounded answer).
+  await transfer.getByRole('button', { name: 'Details' }).click();
+  await expectCopies(page, eur);
   await transfer.getByRole('button', { name: 'Back' }).click();
 
   // The amount limits of the real API in CHF, read from its own answers, never guessed.
@@ -558,6 +572,105 @@ export async function walletProvisionalCase(
     await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(offer.remittanceInfo);
   }
   await expect(transfer.getByTestId('wallet-buy-transferred')).toHaveCount(0);
+}
+
+/**
+ * PW-TR-020: the real API refuses a quote with a personal IBAN, and the wallet asks once again without one (owner
+ * decision of 2026-12-23). The account is made ready (KYC 50), so the session's user carries the API's capability
+ * canRequestPersonalIban; then its KYC is lowered to 30 by SQL, with a provisional approval through the API's support
+ * endpoint (as PW-TR-014), without a new sign-in, so the wallet still holds the capability of that session. The link's
+ * selector `?personal-iban=Frick`, reached inside the app, asks for Bank Frick: the stack issues no Frick vIBAN (API
+ * role) and its fallback refuses an account below KYC 50 with 400 and the code KycRequired (collectionAccountOrThrow of
+ * src/subdomains/core/buy-crypto/routes/buy/buy.service.ts in DFXswiss/backend, reached from resolveBankInfo for the
+ * explicit Frick selector). The wallet then asks without a personal IBAN; that quote is the provisional one, and step
+ * 2 shows its deposit details with the hint of the fallback. No answer is intercepted.
+ */
+export async function walletRefusedPersonalIbanCase(
+  page: Page,
+  { address, openTile, reopen }: { address: string; openTile: () => Promise<void>; reopen: () => Promise<void> },
+): Promise<void> {
+  // The account made ready, and the user of the new session loaded with the capability.
+  const userDataId = await makeBuyReady(page, address, async () => {
+    const loaded = page.waitForResponse(
+      async (response) => {
+        if (response.request().method() !== 'GET' || new URL(response.url()).pathname !== '/v2/user') return false;
+        if (!response.ok()) return false;
+        const body = (await response.json().catch(() => ({}))) as {
+          capabilities?: { canRequestPersonalIban?: unknown };
+        };
+        return body.capabilities?.canRequestPersonalIban === true;
+      },
+      { timeout: 60_000 },
+    );
+    await reopen();
+    await loaded;
+  });
+  await queryRows(`UPDATE user_data SET "kycLevel" = 30, "tradeApprovalDate" = NULL WHERE id = $1`, [userDataId]);
+  const { jwt: supportJwt } = await loginAs('Support');
+  const approval = await apiPut<{ provisionalApprovalDate?: string }>(
+    `support/${userDataId}/provisionalApproval`,
+    { enabled: true },
+    { jwt: supportJwt },
+  );
+  expect(approval.provisionalApprovalDate).toBeTruthy();
+
+  // Every quote request with what it asked for and the status of its answer.
+  const quotes: { provider?: string; exactPrice: boolean; status: number; code?: unknown }[] = [];
+  const record = async (response: Response) => {
+    const request = response.request();
+    if (request.method() !== 'PUT' || new URL(response.url()).pathname !== '/v1/buy/paymentInfos') return;
+    const body = (request.postDataJSON() ?? {}) as { personalIbanProvider?: string; exactPrice?: boolean };
+    const answer = (await response.json().catch(() => ({}))) as { code?: unknown };
+    quotes.push({
+      provider: body.personalIbanProvider,
+      exactPrice: body.exactPrice === true,
+      status: response.status(),
+      code: response.ok() ? undefined : answer.code,
+    });
+  };
+  page.on('response', record);
+  const fallbackQuote = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      new URL(response.url()).pathname === '/v1/buy/paymentInfos' &&
+      (response.request().postDataJSON() as { personalIbanProvider?: string; exactPrice?: boolean } | null)
+        ?.exactPrice === true &&
+      (response.request().postDataJSON() as { personalIbanProvider?: string }).personalIbanProvider === undefined &&
+      response.ok(),
+    { timeout: 90_000 },
+  );
+  await openTile();
+  // The link's selector, reached inside the app (the session and its loaded user stay).
+  await page.evaluate(() => {
+    window.history.pushState({}, '', '/wallet/buy?personal-iban=Frick');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  const offer = (await (await fallbackQuote).json()) as BuyOffer;
+  expect(offer.provisionalApproval, 'the quote without a personal IBAN is the provisional one').toBe(true);
+
+  const buy = walletPage(page, 'Buy');
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  const transfer = walletPage(page, 'Transfer');
+  await expect(transfer.getByTestId('wallet-buy-personal-iban-fallback')).toHaveText(
+    'Your personal IBAN cannot be used for this purchase right now - the payment details show the IBAN DFX offers instead.',
+  );
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(offer.iban));
+  await expect(transfer.getByTestId('wallet-buy-provisional')).toBeVisible();
+  page.off('response', record);
+
+  // The Bank Frick requests got the real refusal; after it the wallet asked without a personal IBAN, and only so: the
+  // fallback happens once, no Bank Frick request follows it.
+  const refused = quotes.filter((quote) => quote.provider === 'Frick');
+  expect(refused.length, 'the wallet asked for Bank Frick').toBeGreaterThan(0);
+  for (const quote of refused) {
+    expect(quote.status, 'the real refusal of the Bank Frick quote').toBe(400);
+    expect(quote.code, 'its code (collectionAccountOrThrow of buy.service.ts)').toBe('KycRequired');
+  }
+  const lastFrick = quotes.map((quote) => quote.provider).lastIndexOf('Frick');
+  const after = quotes.slice(lastFrick + 1);
+  expect(after.length, 'quotes without a personal IBAN after the refusal').toBeGreaterThan(0);
+  expect(after.every((quote) => quote.provider === undefined && quote.status < 300)).toBe(true);
 }
 
 /**

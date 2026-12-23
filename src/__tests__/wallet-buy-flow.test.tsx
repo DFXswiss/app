@@ -69,6 +69,16 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
+// The user of the current session (session-user.context.tsx), the one the capabilities come from: 'mirror' hands out
+// mockUser, as for a session whose user is loaded.
+let mockSessionUser: unknown = 'mirror';
+jest.mock('../contexts/session-user.context', () => ({
+  useSessionUser: () => {
+    const user = mockSessionUser === 'mirror' ? mockUser : mockSessionUser;
+    return { user, isSettled: user !== undefined };
+  },
+}));
+
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({
     isComplete: mockIsComplete,
@@ -170,6 +180,7 @@ function quoteOf(overrides: Record<string, unknown>) {
     personalIbanVerificationFailed: false,
     personalIbanMismatch: false,
     personalIbanFallbackHint: false,
+    personalIbanFallbacks: 0,
     showBank: false,
     providerSwitchTarget: undefined,
     frickCurrencies: ['EUR', 'CHF'],
@@ -256,6 +267,7 @@ beforeEach(() => {
   mockPageStep = { report: mockReport, setBack: mockSetBack };
   mockUser = { kyc: { level: 50 }, mail: 'someone@example.com', capabilities: capabilities(false) };
   mockIsComplete = false;
+  mockSessionUser = 'mirror';
   mockWriteClipboard.mockResolvedValue(true);
   mockCopyIsCurrent.length = 0;
 });
@@ -373,8 +385,24 @@ describe('WalletBuyFlow', () => {
     expect(screen.getAllByRole('button').map((button) => button.textContent)).not.toContain('Complete KYC');
   });
 
+  // The notice follows the code alone, never the account's KYC level (walletQuoteErrorAction): a verification refusal of
+  // a complete account reads as verification, a limit of an incomplete one as the limit.
+  it.each([
+    ['KycRequired', true, WALLET_KYC_TEXTS.kyc],
+    ['KycRequired', false, WALLET_KYC_TEXTS.kyc],
+    ['KycRequiredInstant', true, WALLET_KYC_TEXTS.kyc],
+    ['KycRequiredInstant', false, WALLET_KYC_TEXTS.kyc],
+  ])('explains %s as verification by its code (complete %p)', (error, complete, text) => {
+    mockIsComplete = complete;
+    show(quote({ state: { kind: 'kyc', error } }));
+    expect(screen.getByTestId('wallet-buy-kyc')).toHaveTextContent(text);
+    expect(screen.getByTestId('wallet-buy-kyc')).toHaveTextContent('Verify identity');
+    expect(screen.getByTestId('wallet-buy-kyc')).not.toHaveTextContent(WALLET_KYC_TEXTS.limit);
+  });
+
   it.each([
     ['LimitExceeded', true, WALLET_KYC_TEXTS.limit],
+    ['LimitExceeded', false, WALLET_KYC_TEXTS.limit],
     ['KycDataRequired', false, WALLET_KYC_TEXTS.userData],
     ['VideoIdentRequired', false, WALLET_KYC_TEXTS.video],
     ['RecommendationRequired', false, WALLET_KYC_TEXTS.recommendation],
@@ -444,6 +472,32 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-received')).toBeEmptyDOMElement();
     expect(screen.getByTestId('wallet-buy-received')).not.toHaveTextContent('0');
     expect(screen.getAllByTestId('wallet-trade-unit')[1]).toBeInTheDocument();
+  });
+
+  // Every refusal or answer without an amount of its own leaves "You get about" empty (nothing announced); the "0" stays
+  // only while there is no amount yet and while the offer loads.
+  it.each([
+    ['an error', { kind: 'error', message: 'Asset not found', unreachable: false }],
+    [
+      'an offer that is not valid',
+      { kind: 'error', message: 'This offer is not available. Please try again.', unreachable: false },
+    ],
+    ['DFX not reachable', { kind: 'error', message: 'down', unreachable: true }],
+    ['a limit of the amount', { kind: 'amount', buy: buy({ amount: 5 }), error: 'AmountTooLow' }],
+    ['a refused login', { kind: 'expired' }],
+    ['an unrecognized selector', { kind: 'unrecognized' }],
+  ])('shows no 0 for %s', (_, state) => {
+    show(quote({ state }));
+    expect(screen.getByTestId('wallet-buy-received')).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ['no amount yet', { kind: 'idle' }],
+    ['an amount it does not take', { kind: 'invalid' }],
+    ['a loading offer', { kind: 'loading' }],
+  ])('keeps the 0 for %s', (_, state) => {
+    show(quote({ state }));
+    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent(/^0$/);
   });
 
   it('says when DFX cannot be reached and tries again, and shows a refusal with its message', () => {
@@ -970,6 +1024,56 @@ describe('WalletBuyFlow', () => {
     update(quote({ state: { kind: 'kyc', error: 'KycRequired' } }));
     expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000');
+  });
+
+  // The held transfer has no provider (the existing Yapeal IBAN); the switch to Bank Frick is refused, and the buy asks
+  // again without a personal IBAN: that answer carries the held key, and it ends the switch with the hint on step 2.
+  // An answer with the held key before the refusal ends nothing.
+  it('ends a refused switch from Yapeal to Bank Frick with the answer of the fallback, the hint on the transfer', () => {
+    const held = { kind: 'quote', buy: yapeal(), final: true, key: 'y' };
+    const value = quote({ state: held, providerSwitchTarget: 'Frick' });
+    const { update } = show(value);
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show Bank Frick IBAN' }));
+    expect(value.switchProvider).toHaveBeenCalledWith('Frick');
+    expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
+
+    // An answer with the held key before the answer to the switch: still updating.
+    update(quote({ state: { kind: 'loading' }, providerSwitchTarget: 'Frick' }));
+    update(quote({ state: held, providerSwitchTarget: 'Frick' }));
+    expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-transferred')).toBeDisabled();
+
+    // The switch was refused: the fallback's answer (the same key) ends it, the transfer and the hint show.
+    update(quote({ state: { kind: 'loading' }, personalIbanFallbacks: 1, personalIbanFallbackHint: true }));
+    update(
+      quote({
+        state: { ...held, buy: { ...yapeal(), id: 4801 } },
+        personalIbanFallbacks: 1,
+        personalIbanFallbackHint: true,
+        providerSwitchTarget: 'Frick',
+      }),
+    );
+    expect(screen.queryByTestId('wallet-buy-updating')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
+    expect(screen.getByTestId('wallet-buy-transferred')).toBeEnabled();
+    expect(screen.getByTestId('wallet-buy-personal-iban-fallback')).toBeInTheDocument();
+  });
+
+  it('leads back to the amount when the answer of a refused switch needs an acknowledgement', () => {
+    const held = { kind: 'quote', buy: yapeal(), final: true, key: 'y' };
+    const { update } = show(quote({ state: held, providerSwitchTarget: 'Frick' }));
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show Bank Frick IBAN' }));
+    update(
+      quote({
+        state: held,
+        personalIbanFallbacks: 1,
+        personalIbanFallbackHint: true,
+        needsPersonalIbanAcknowledgement: true,
+      }),
+    );
+    expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
   });
 
   it('replaces the held quote only by the own provider switch of the customer, once the new one is payable', () => {
@@ -1721,6 +1825,25 @@ describe('WalletBuyFlow', () => {
     } else {
       expect(screen.queryByTestId('wallet-buy-sanction')).not.toBeInTheDocument();
     }
+  });
+
+  // The capability comes from the user of the current session, not from the SDK's user, which may be the previous
+  // session's (session-user.context.tsx).
+  it('shows the screening notice only for the user of the current session', () => {
+    // The SDK still hands out the previous session's user with the capability; the current session has none yet.
+    mockUser = { kyc: { level: 20 }, capabilities: { screeningNoticeRequired: true } };
+    mockSessionUser = undefined;
+    const { unmount } = show(quote());
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-buy-sanction')).not.toBeInTheDocument();
+    unmount();
+
+    // The current session's user asks for it.
+    mockUser = { kyc: { level: 50 }, capabilities: { screeningNoticeRequired: false } };
+    mockSessionUser = { kyc: { level: 20 }, capabilities: { screeningNoticeRequired: true } };
+    show(quote());
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-sanction')).toHaveTextContent('Note: Your account is not verified.');
   });
 
   it('switches to the collection IBAN and to the other personal IBAN provider', () => {

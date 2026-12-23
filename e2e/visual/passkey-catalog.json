@@ -4006,6 +4006,12 @@
       "description": "Step 1 when the personal IBAN provider of the link is not recognized: the notice and Continue without personal IBAN, no quote"
     },
     {
+      "id": "wallet-buy-personal-iban-fallback-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-personal-iban-fallback-390",
+      "description": "Step 2 after the API refused the quote for Bank Frick: asked again without a personal IBAN, the account's IBAN and the hint that the payment details show the IBAN DFX offers instead"
+    },
+    {
       "id": "wallet-buy-updating-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-updating-390",

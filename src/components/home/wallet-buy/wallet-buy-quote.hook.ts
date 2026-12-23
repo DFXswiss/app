@@ -18,6 +18,7 @@ import {
 } from '@dfx.swiss/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
+import { useSessionUser } from '../../../contexts/session-user.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useWalletContext } from '../../../contexts/wallet.context';
 import { BuyEstimate, isEstimateQuoteError, useBuyEstimate } from '../../../hooks/buy-estimate.hook';
@@ -179,8 +180,11 @@ export interface WalletBuyQuote {
   needsPersonalIbanAcknowledgement: boolean;
   personalIbanVerificationFailed: boolean;
   personalIbanMismatch: boolean;
-  // The API refused the quote with a personal IBAN and the buy asked again without one.
+  // The buy asks without a personal IBAN although one was chosen: the API refused the quote with it, or Bank Frick was
+  // chosen without the API's capability for it.
   personalIbanFallbackHint: boolean;
+  // How many times the buy fell back from a refused personal IBAN.
+  personalIbanFallbacks: number;
   showBank: boolean;
   providerSwitchTarget?: PersonalIbanProvider;
   frickCurrencies: string[];
@@ -213,7 +217,8 @@ export function classifyBuy(buy: Buy): Classified {
     return { kind: 'amount', error: buy.error };
   }
   if (buy.error !== undefined && KYC_QUOTE_ERRORS.includes(buy.error)) return { kind: 'kyc', error: buy.error };
-  if (buy.error !== undefined || buy.isValid === false) return { kind: 'invalid' };
+  // Only an answer the API marks valid (exactly true) is an offer; a missing or another value is none.
+  if (buy.error !== undefined || buy.isValid !== true) return { kind: 'invalid' };
   return { kind: 'offer' };
 }
 
@@ -231,6 +236,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const { assets: assetMap, assetsLoading, getAssets } = useAssetContext();
   const { getAssets: fetchAssets } = useAsset();
   const { user, isUserLoading } = useUserContext();
+  // The capabilities come from the user of the current session only (session-user.context.tsx): none while it is not
+  // loaded, none of a session left behind.
+  const { user: sessionUser } = useSessionUser();
   const { isInitialized: isWalletInitialized } = useWalletContext();
   const { requestedPersonalIban, personalIban, customerIdentity, hasAuthenticatedCustomer } =
     usePersonalIbanSelection();
@@ -246,6 +254,8 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const [currencyName, setCurrencyName] = useState<string>();
   const [assetName, setAssetName] = useState<string>();
   const [retryToken, setRetryToken] = useState(0);
+  // How many times the buy fell back from a refused personal IBAN (the flow binds the end of its provider switch to it).
+  const [fallbacks, setFallbacks] = useState(0);
   const [stored, setState] = useState<WalletBuyQuoteState>({ kind: 'idle' });
   const [choicesState, setChoices] = useState<PersonalIbanChoices>({ scope: '' });
   const [confirmFailure, setConfirmFailure] = useState<{ quoteId: number; message: string }>();
@@ -326,9 +336,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
 
   const effectivePersonalIban = choices.suppressSelector ? undefined : personalIban;
   const personalIbanSelector = choices.suppressSelector ? undefined : requestedPersonalIban;
-  // Whether the account may hold a Bank Frick personal IBAN, as the API says (capabilities.canRequestPersonalIban);
-  // without that answer, no Bank Frick choice.
-  const kycAllowsFrick = hasCapability(activeUser, 'canRequestPersonalIban');
+  // Whether the account may hold a Bank Frick personal IBAN, as the API says (capabilities.canRequestPersonalIban of
+  // the current session's user); without that answer, no Bank Frick choice.
+  const kycAllowsFrick = hasCapability(sessionUser, 'canRequestPersonalIban');
   // The choice of the personal IBAN, shared with the app's buy page (src/util/personal-iban-choice.ts).
   const plan = planPersonalIbanRequest({
     currencyName: currency?.name,
@@ -347,7 +357,11 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     hasAuthenticatedCustomer,
     isWalletInitialized,
   });
-  const requestProvider = plan.requestProvider;
+  // Bank Frick only with the API's capability, on every way it is chosen (the account's default, the link's selector, a
+  // switch): without it (also while it loads or is missing) the quote asks for no personal IBAN and the page says so,
+  // as after a refusal. The shared plan stays as the app's buy page uses it.
+  const frickWithoutCapability = plan.requestProvider === PersonalIbanProvider.FRICK && !kycAllowsFrick;
+  const requestProvider = frickWithoutCapability ? undefined : plan.requestProvider;
 
   const parsed = parseBuyAmount(amount);
   // Everything a quote answers for: amount, currency, asset, provider and the account. A quote of another key is not
@@ -442,65 +456,82 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       return read.kind === 'offer';
     };
 
-    // Each request has QUOTE_TIMEOUT_MS: without an answer by then the page says DFX could not be reached (Try again),
-    // and a late answer of this run changes nothing any more.
-    const arm = () =>
-      setTimeout(() => {
-        active = false;
-        setState({ kind: 'error', message: QUOTE_TIMED_OUT, unreachable: true });
-      }, QUOTE_TIMEOUT_MS);
-    let deadline = arm();
+    // The quote and its exact price are asked for at once (REVIEW.md: no request waits for another one). The run has
+    // QUOTE_TIMEOUT_MS until its exact price: without it by then the page says DFX could not be reached (Try again), and
+    // a late answer of this run changes nothing any more. `ended`: the run has its result (the exact price was read, the
+    // first answer was no offer, or a refusal was read); no answer that comes after it changes the page. A refusal of
+    // either request counts as before, also after an answer of the other one; only the first refusal is read.
+    let ended = false;
+    let refusedOnce = false;
+    const deadline = setTimeout(() => {
+      active = false;
+      setState({ kind: 'error', message: QUOTE_TIMED_OUT, unreachable: true });
+    }, QUOTE_TIMEOUT_MS);
+    const end = () => {
+      ended = true;
+      clearTimeout(deadline);
+    };
+    const open = () => current() && !ended;
     const cleanupWithDeadline = () => {
       clearTimeout(deadline);
       clearTimeout(estimateTimer);
       cleanup();
     };
 
+    const refused = (error: ApiError) => {
+      if (!current() || refusedOnce) return;
+      refusedOnce = true;
+      end();
+      // The login was refused: a retry would resend the same request.
+      if (error.statusCode === 401) {
+        setState({ kind: 'expired' });
+        return;
+      }
+      // The API refused a quote that asked for a personal IBAN (the provider the request sent, by the account's default,
+      // a switch or the link's selector), with any code or none (owner decision of 2026-12-23): ask once again without
+      // a personal IBAN and say so. That request sends no provider, so a refusal of it reads below; no second fallback.
+      const status = error.statusCode;
+      if (data.personalIbanProvider !== undefined && status !== undefined && status >= 400 && status < 500) {
+        updateChoices({
+          suppressSelector: true,
+          automaticFrickSuppressed: true,
+          providerOverride: undefined,
+          continueWithout: undefined,
+          personalIbanFallbackHint: true,
+        });
+        setFallbacks((count) => count + 1);
+        return;
+      }
+      // A reason by the API's code (verification, an e-mail, a recommendation, the payment method).
+      const reason = refusalReason(error);
+      if (reason !== undefined) {
+        kycState(reason);
+        return;
+      }
+      // Any other refusal shows the API's message as it came; it is never compared.
+      setState({ kind: 'error', message: error.message ?? 'Unknown error', unreachable: unreachable(error) });
+    };
+
     setState({ kind: 'loading' });
+    // The first answer shows as it is (not final); when it is no offer, the run ends with it. An exact price that came
+    // first is never replaced by it.
     receiveFor(data)
-      .then(async (buy) => {
-        if (!current() || !show(buy, false)) return;
-        clearTimeout(deadline);
-        deadline = arm();
-        const exact = await receiveFor({ ...data, exactPrice: true });
-        if (!current()) return;
-        // The exact price is read like the first answer; only a valid exact price (or a provisional approval) is final.
+      .then((buy) => {
+        if (!open()) return;
+        if (!show(buy, false)) end();
+      })
+      .catch(refused);
+    // The exact price is read like the first answer; only a valid exact price (or a provisional approval) is final.
+    receiveFor({ ...data, exactPrice: true })
+      .then((exact) => {
+        if (!open()) return;
+        end();
         if (!show(exact, true)) return;
         if (exact.exactPrice !== true && !isProvisionalApproval(exact)) {
           setState({ kind: 'error', message: INVALID_OFFER, unreachable: false });
         }
       })
-      .catch((error: ApiError) => {
-        if (!current()) return;
-        // The login was refused: a retry would resend the same request.
-        if (error.statusCode === 401) {
-          setState({ kind: 'expired' });
-          return;
-        }
-        // The API refused a quote that asked for a personal IBAN (the provider the request sent, by the account's default,
-        // a switch or the link's selector), with any code or none (owner decision of 2026-12-23): ask once again without
-        // a personal IBAN and say so. That request sends no provider, so a refusal of it reads below; no second fallback.
-        const status = error.statusCode;
-        if (data.personalIbanProvider !== undefined && status !== undefined && status >= 400 && status < 500) {
-          updateChoices({
-            suppressSelector: true,
-            automaticFrickSuppressed: true,
-            providerOverride: undefined,
-            continueWithout: undefined,
-            personalIbanFallbackHint: true,
-          });
-          return;
-        }
-        // A reason by the API's code (verification, an e-mail, a recommendation, the payment method).
-        const reason = refusalReason(error);
-        if (reason !== undefined) {
-          kycState(reason);
-          return;
-        }
-        // Any other refusal shows the API's message as it came; it is never compared.
-        setState({ kind: 'error', message: error.message ?? 'Unknown error', unreachable: unreachable(error) });
-      })
-      .finally(() => clearTimeout(deadline));
+      .catch(refused);
     return cleanupWithDeadline;
     // The request is keyed by what it sends; the callbacks of the SDK are stable.
   }, [
@@ -534,8 +565,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     // and confirmed the quote, so its result is unknown, never a plain failure.
     if (error?.statusCode === undefined || error.statusCode === 0) return 'unknown' as const;
     // Buying is paused (TRANSACTIONS_PAUSED, 503): the API refused before any confirmation, so it is a failure with the
-    // API's message, not a gateway; an unknown result of an earlier attempt stays.
-    if (errorCode(error) === TRANSACTIONS_PAUSED) return 'failed' as const;
+    // API's message, not a gateway; an unknown result of an earlier attempt stays. Only with the status 503 the API sends
+    // it with: the code on another status reads by that status.
+    if (error.statusCode === 503 && errorCode(error) === TRANSACTIONS_PAUSED) return 'failed' as const;
     // A gateway answered instead of the API (502, 503, 504): the API may have stored the confirmation behind it, so the
     // result is unknown too; Check again confirms the same quote id.
     if (GATEWAY_STATUSES.includes(error.statusCode)) return 'unknown' as const;
@@ -614,7 +646,8 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       buy !== undefined &&
       effectivePersonalIban !== undefined &&
       !isPersonalIbanApplicable(buy.currency.name, FiatPaymentMethod.BANK, activeFiatNames),
-    personalIbanFallbackHint: choices.personalIbanFallbackHint === true,
+    personalIbanFallbackHint: choices.personalIbanFallbackHint === true || frickWithoutCapability,
+    personalIbanFallbacks: fallbacks,
     showBank: answer.verifiedFrick,
     providerSwitchTarget: answer.switchTarget,
     frickCurrencies: displayedFrickCurrencies(activeFiatNames),

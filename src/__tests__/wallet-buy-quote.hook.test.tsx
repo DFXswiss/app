@@ -25,6 +25,9 @@ let mockRows: {
   userLoadTimedOut: boolean;
 };
 let mockPrefCurrency: { name: string } | undefined;
+// The user of the current session (session-user.context.tsx), the one the capabilities come from: 'mirror' hands out
+// mockUser, as for a session whose user is loaded.
+let mockSessionUser: unknown = 'mirror';
 
 jest.mock('@dfx.swiss/react', () => ({
   AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
@@ -62,6 +65,12 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => ({ currency: mockPrefCurrency }) }));
+jest.mock('../contexts/session-user.context', () => ({
+  useSessionUser: () => {
+    const user = mockSessionUser === 'mirror' ? mockUser : mockSessionUser;
+    return { user, isSettled: user !== undefined };
+  },
+}));
 jest.mock('../contexts/wallet.context', () => ({
   useWalletContext: () => ({ isInitialized: mockWalletInitialized }),
 }));
@@ -116,6 +125,24 @@ function capabilities(canRequestPersonalIban: boolean) {
   return { canRequestPersonalIban, screeningNoticeRequired: false };
 }
 
+// A link whose selector names Bank Frick, for an account whose API capability for it is `allowed`.
+function frickLink(allowed: boolean) {
+  mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(allowed) };
+  mockSelection = {
+    requestedPersonalIban: 'Frick',
+    personalIban: 'Frick',
+    customerIdentity: 7,
+    hasAuthenticatedCustomer: true,
+  };
+}
+
+// Whether none of these quote requests asks for a personal IBAN.
+function withoutProvider(calls: unknown[][]): boolean {
+  return (
+    calls.length > 0 && calls.every(([data]) => !Object.prototype.hasOwnProperty.call(data, 'personalIbanProvider'))
+  );
+}
+
 // Settles the debounce and every pending answer.
 async function settle(): Promise<void> {
   await act(async () => {
@@ -154,6 +181,7 @@ beforeEach(() => {
   mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: false };
   mockRows = { activePersonalIbans: [], personalIbanRowsSettled: true, userLoadTimedOut: false };
   mockPrefCurrency = undefined;
+  mockSessionUser = 'mirror';
   FeatureFlags.buyPriceEstimate = true;
   mockReceiveEstimate.mockResolvedValue({ estimatedAmount: 0.5 });
   mockReceiveFor.mockImplementation((data: { exactPrice?: boolean; amount: number }) =>
@@ -200,7 +228,10 @@ describe('parseBuyAmount', () => {
 describe('classifyBuy', () => {
   it.each([
     [{ isValid: true }, { kind: 'offer' }],
-    [{}, { kind: 'offer' }],
+    // Only isValid exactly true is an offer: a missing flag or another value is none.
+    [{}, { kind: 'invalid' }],
+    [{ isValid: 'true' }, { kind: 'invalid' }],
+    [{ isValid: 1 }, { kind: 'invalid' }],
     [{ error: 'AmountTooLow' }, { kind: 'amount', error: 'AmountTooLow' }],
     [{ error: 'AmountTooHigh' }, { kind: 'amount', error: 'AmountTooHigh' }],
     [{ error: 'KycRequired' }, { kind: 'kyc', error: 'KycRequired' }],
@@ -493,23 +524,82 @@ describe('useWalletBuyQuote', () => {
 
   it('changes nothing after the page is gone', async () => {
     const first = deferred<unknown>();
-    mockReceiveFor.mockReturnValueOnce(first.promise);
+    const exact = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(first.promise).mockReturnValueOnce(exact.promise);
     const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { result, unmount } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     unmount();
     await act(async () => first.resolve(quoteOf()));
-    // The exact price of a page that is gone is never asked for.
-    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    await act(async () => exact.resolve(quoteOf({ exactPrice: true })));
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
     expect(result.current.state).toEqual({ kind: 'loading' });
     errors.mockRestore();
   });
 
-  // Each quote request has QUOTE_TIMEOUT_MS: without an answer the page says DFX could not be reached and offers to try
-  // again, and a late answer of the request that ran out changes nothing.
+  // The quote and its exact price go out together (REVIEW.md: no request waits for another one); the first one does not
+  // hold the exact price back.
+  it('asks for the quote and its exact price at once, without waiting for the first answer', async () => {
+    const first = deferred<unknown>();
+    const exact = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(first.promise).mockReturnValueOnce(exact.promise);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    // Both requests are out while neither has answered.
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+    expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty('exactPrice');
+    expect(mockReceiveFor.mock.calls[1][0]).toMatchObject({ exactPrice: true });
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await act(async () => first.resolve(quoteOf()));
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: false });
+    await act(async () => exact.resolve(quoteOf({ exactPrice: true })));
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+  });
+
+  it('keeps an exact price that answers before the first quote, and the later first answer changes nothing', async () => {
+    const first = deferred<unknown>();
+    const exact = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(first.promise).mockReturnValueOnce(exact.promise);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    await act(async () => exact.resolve(quoteOf({ id: 2, exactPrice: true })));
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, buy: { id: 2 } });
+    await act(async () => first.resolve(quoteOf({ id: 1 })));
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, buy: { id: 2 } });
+  });
+
+  it('reads a refusal of the first request as before, whatever the exact price answers', async () => {
+    const first = deferred<unknown>();
+    const exact = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(first.promise).mockReturnValueOnce(exact.promise);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    await act(async () => first.reject({ ...apiError('KYC required', 400), code: 'KycRequired' }));
+    expect(result.current.state).toMatchObject({ kind: 'kyc', error: 'KycRequired' });
+    // A later exact price and a later refusal of it change nothing.
+    await act(async () => exact.resolve(quoteOf({ exactPrice: true })));
+    expect(result.current.state).toMatchObject({ kind: 'kyc', error: 'KycRequired' });
+
+    // A refusal of the exact price after a first offer counts too.
+    const second = deferred<unknown>();
+    const secondExact = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(second.promise).mockReturnValueOnce(secondExact.promise);
+    act(() => result.current.retry());
+    await settle();
+    await act(async () => second.resolve(quoteOf()));
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: false });
+    await act(async () => secondExact.reject(apiError('Asset not found', 400)));
+    expect(result.current.state).toEqual({ kind: 'error', message: 'Asset not found', unreachable: false });
+    await act(async () => undefined);
+    expect(result.current.state).toEqual({ kind: 'error', message: 'Asset not found', unreachable: false });
+  });
+
+  // The run has QUOTE_TIMEOUT_MS until its exact price: without it the page says DFX could not be reached and offers to
+  // try again, and a late answer of the run that ran out changes nothing.
   it('says DFX could not be reached when a quote gets no answer in time, and drops its late answer', async () => {
     const first = deferred<unknown>();
-    mockReceiveFor.mockReturnValueOnce(first.promise);
+    const exact = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(first.promise).mockReturnValueOnce(exact.promise);
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     await act(async () => {
@@ -523,9 +613,9 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.state).toEqual(timedOut);
 
     await act(async () => first.resolve(quoteOf()));
+    await act(async () => exact.resolve(quoteOf({ exactPrice: true })));
     expect(result.current.state).toEqual(timedOut);
-    // The exact price of the request that ran out is never asked for.
-    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
 
     // Try again asks again; an answer in time keeps its quote after the deadline would have passed.
     act(() => result.current.retry());
@@ -537,18 +627,12 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
   });
 
-  it('gives the exact price a deadline of its own and drops its late answer', async () => {
+  it('ends the run at its deadline when only the first answer came, and drops the late exact price', async () => {
     const first = deferred<unknown>();
     const exact = deferred<unknown>();
     mockReceiveFor.mockReturnValueOnce(first.promise).mockReturnValueOnce(exact.promise);
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
-    // The first answer comes late, most of its deadline used up: the exact price starts a full deadline of its own, so a
-    // deadline taken over from the first request would end it too early.
-    await act(async () => {
-      jest.advanceTimersByTime(QUOTE_TIMEOUT_MS - 10);
-    });
-    expect(result.current.state).toEqual({ kind: 'loading' });
     await act(async () => first.resolve(quoteOf()));
     expect(result.current.state).toMatchObject({ kind: 'quote', final: false });
     await act(async () => {
@@ -565,7 +649,8 @@ describe('useWalletBuyQuote', () => {
 
   it('drops the deadline of a request whose page is gone', async () => {
     const first = deferred<unknown>();
-    mockReceiveFor.mockReturnValueOnce(first.promise);
+    const exact = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(first.promise).mockReturnValueOnce(exact.promise);
     const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { result, unmount } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
@@ -580,12 +665,12 @@ describe('useWalletBuyQuote', () => {
   it.each([
     ['AmountTooLow', 'amount'],
     ['AmountTooHigh', 'amount'],
-  ])('shows the limit of %p without an exact price', async (error, kind) => {
+  ])('shows the limit of %p, and the exact price asked at once changes nothing', async (error, kind) => {
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ error }));
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     expect(result.current.state).toMatchObject({ kind, error });
-    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
   });
 
   it('takes a provisional approval as an offer whatever its error', async () => {
@@ -801,7 +886,8 @@ describe('useWalletBuyQuote', () => {
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     expect(result.current.state).toMatchObject({ kind: 'kyc', error });
-    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    // The quote and its exact price, nothing more.
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
     expect(result.current.personalIbanFallbackHint).toBe(false);
   });
 
@@ -885,7 +971,8 @@ describe('useWalletBuyQuote', () => {
     await settle();
     expect(mockReceiveFor).toHaveBeenNthCalledWith(1, expect.objectContaining({ personalIbanProvider: 'Frick' }));
     await settle();
-    expect(mockReceiveFor.mock.calls[1][0]).not.toHaveProperty('personalIbanProvider');
+    // The quote and its exact price again, both without a personal IBAN.
+    expect(withoutProvider(mockReceiveFor.mock.calls.slice(2))).toBe(true);
     expect(result.current.personalIbanFallbackHint).toBe(true);
     expect(result.current.state).toMatchObject({ kind: 'quote' });
 
@@ -951,6 +1038,68 @@ describe('useWalletBuyQuote', () => {
     }
   });
 
+  // Bank Frick only with the API's capability, on every way it is chosen: the link's selector and a held switch ask for
+  // no personal IBAN without it (also while it is missing), and the page says so with the fallback hint; with it, they
+  // ask for Bank Frick.
+  it.each([
+    ['the link selector', () => frickLink(false)],
+    ['a held switch', () => (mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(false) })],
+  ])('asks for no Bank Frick by %s without the capability, with the hint', async (way, arrange) => {
+    arrange();
+    mockSelection = { ...mockSelection, customerIdentity: 7, hasAuthenticatedCustomer: true };
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    if (way === 'a held switch') {
+      act(() => result.current.switchProvider('Frick' as never));
+      await settle();
+    }
+    expect(mockReceiveFor).not.toHaveBeenCalledWith(expect.objectContaining({ personalIbanProvider: 'Frick' }));
+    expect(withoutProvider(mockReceiveFor.mock.calls)).toBe(true);
+    expect(result.current.personalIbanFallbackHint).toBe(true);
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, provider: undefined });
+    // Nothing was refused: no fallback was counted.
+    expect(result.current.personalIbanFallbacks).toBe(0);
+  });
+
+  it.each([
+    ['the link selector', () => frickLink(true)],
+    ['a held switch', () => (mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) })],
+  ])('asks for Bank Frick by %s with the capability true', async (way, arrange) => {
+    arrange();
+    mockSelection = { ...mockSelection, customerIdentity: 7, hasAuthenticatedCustomer: true };
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    if (way === 'a held switch') {
+      act(() => result.current.switchProvider('Frick' as never));
+      await settle();
+    }
+    expect(mockReceiveFor).toHaveBeenLastCalledWith(
+      expect.objectContaining({ personalIbanProvider: 'Frick', exactPrice: true }),
+    );
+    expect(result.current.personalIbanFallbackHint).toBe(false);
+  });
+
+  // The capabilities come from the user of the current session (session-user.context.tsx), not from the SDK's user: the
+  // SDK's user of a session left behind grants nothing, and none is granted while the current one is not loaded.
+  it('grants no Bank Frick from the SDK user of a previous session while the current session has no user', async () => {
+    // The SDK still hands out the previous session's user with the capability; the current session's is not loaded.
+    frickLink(true);
+    mockSessionUser = undefined;
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(mockReceiveFor).not.toHaveBeenCalledWith(expect.objectContaining({ personalIbanProvider: 'Frick' }));
+    expect(result.current.personalIbanFallbackHint).toBe(true);
+  });
+
+  it('grants Bank Frick once the current session has its user with the capability', async () => {
+    frickLink(false);
+    mockSessionUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(mockReceiveFor).toHaveBeenCalledWith(expect.objectContaining({ personalIbanProvider: 'Frick' }));
+    expect(result.current.personalIbanFallbackHint).toBe(false);
+  });
+
   // A refused quote that asked for a personal IBAN (here the link's selector), with any code or none (owner decision
   // of 2026-12-23): the buy asks once again without a personal IBAN and shows the general hint; the text of the refusal
   // is never read.
@@ -961,31 +1110,24 @@ describe('useWalletBuyQuote', () => {
     ['without a code or a text', apiError(undefined, 404)],
     ['with 499', apiError('Client closed', 499)],
   ])('falls back from a refused personal IBAN %s, once, with the hint', async (_, error) => {
-    mockSelection = {
-      requestedPersonalIban: 'Frick',
-      personalIban: 'Frick',
-      customerIdentity: 7,
-      hasAuthenticatedCustomer: true,
-    };
+    frickLink(true);
     mockReceiveFor.mockRejectedValueOnce(error);
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     expect(mockReceiveFor).toHaveBeenNthCalledWith(1, expect.objectContaining({ personalIbanProvider: 'Frick' }));
     await settle();
-    // The second request carries no personal IBAN, and its answer shows.
-    expect(mockReceiveFor.mock.calls[1][0]).not.toHaveProperty('personalIbanProvider');
+    // The requests after the refusal carry no personal IBAN, and their answer shows.
+    expect(mockReceiveFor).toHaveBeenCalledTimes(4);
+    expect(withoutProvider(mockReceiveFor.mock.calls.slice(2))).toBe(true);
     expect(result.current.personalIbanFallbackHint).toBe(true);
+    expect(result.current.personalIbanFallbacks).toBe(1);
     expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
   });
 
   it('falls back only once: a refusal of the request without a personal IBAN reads by its code or shows', async () => {
-    mockSelection = {
-      requestedPersonalIban: 'Frick',
-      personalIban: 'Frick',
-      customerIdentity: 7,
-      hasAuthenticatedCustomer: true,
-    };
+    frickLink(true);
     mockReceiveFor
+      .mockRejectedValueOnce(apiError('PersonalIbanIssuanceFailed', 400))
       .mockRejectedValueOnce(apiError('PersonalIbanIssuanceFailed', 400))
       .mockRejectedValueOnce({ ...apiError('KycRequired', 400), code: 'KycRequired' });
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
@@ -993,15 +1135,18 @@ describe('useWalletBuyQuote', () => {
     await settle();
     expect(result.current.state).toMatchObject({ kind: 'kyc', error: 'KycRequired' });
     expect(result.current.personalIbanFallbackHint).toBe(true);
-    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+    // Both refusals of the first run made one fallback.
+    expect(result.current.personalIbanFallbacks).toBe(1);
+    expect(mockReceiveFor).toHaveBeenCalledTimes(4);
 
-    // Refused again without a code: the API's message, no further request.
+    // Refused again without a code: the API's message, no further fallback.
     mockReceiveFor.mockRejectedValueOnce(apiError('Asset not found', 400));
     act(() => result.current.retry());
     await settle();
     expect(result.current.state).toEqual({ kind: 'error', message: 'Asset not found', unreachable: false });
-    expect(mockReceiveFor).toHaveBeenCalledTimes(3);
-    expect(mockReceiveFor.mock.calls[2][0]).not.toHaveProperty('personalIbanProvider');
+    expect(mockReceiveFor).toHaveBeenCalledTimes(6);
+    expect(withoutProvider(mockReceiveFor.mock.calls.slice(2))).toBe(true);
+    expect(result.current.personalIbanFallbacks).toBe(1);
   });
 
   // Neither a login refused (401), nor a server fault, nor no answer falls back: they read as before.
@@ -1018,28 +1163,18 @@ describe('useWalletBuyQuote', () => {
       { kind: 'error', message: 'Failed to fetch', unreachable: true },
     ],
   ])('does not fall back from a personal IBAN refused with %s', async (_, error, state) => {
-    mockSelection = {
-      requestedPersonalIban: 'Frick',
-      personalIban: 'Frick',
-      customerIdentity: 7,
-      hasAuthenticatedCustomer: true,
-    };
+    frickLink(true);
     mockReceiveFor.mockRejectedValueOnce(error);
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     await settle();
     expect(result.current.state).toEqual(state);
-    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
     expect(result.current.personalIbanFallbackHint).toBe(false);
   });
 
   it('needs an acknowledgement for an unverifiable personal IBAN answer and drops it on continue', async () => {
-    mockSelection = {
-      requestedPersonalIban: 'Frick',
-      personalIban: 'Frick',
-      customerIdentity: 7,
-      hasAuthenticatedCustomer: true,
-    };
+    frickLink(true);
     mockReceiveFor.mockImplementation((data: { personalIbanProvider?: string; exactPrice?: boolean }) =>
       Promise.resolve(
         quoteOf({ isPersonalIban: data.personalIbanProvider === 'Frick', exactPrice: data.exactPrice === true }),
@@ -1310,6 +1445,23 @@ describe('useWalletBuyQuote', () => {
         outcome = await result.current.confirm(buy);
       });
       expect(outcome).toBe('unknown');
+    });
+
+    // The code of a paused buy counts only with the status 503 the API sends it with: on a 502 or 504 the gateway's
+    // unknown result stays, on a 409 it reads as every 409 without the code of a confirmed quote.
+    it.each([
+      [502, 'unknown'],
+      [504, 'unknown'],
+      [409, 'unknown'],
+      [500, 'failed'],
+    ])('reads the code of a paused buy on status %p as that status', async (status, expected) => {
+      const { result } = await ready();
+      mockConfirmFor.mockRejectedValueOnce({ ...apiError('Paused', status), code: 'TRANSACTIONS_PAUSED' });
+      let outcome: string | undefined;
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(outcome).toBe(expected);
     });
 
     // A confirmation whose request got no answer at all may have reached the server and confirmed the quote: its result

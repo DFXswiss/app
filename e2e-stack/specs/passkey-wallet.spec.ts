@@ -117,6 +117,7 @@ import {
   walletOfflineHeldTransferCase,
   walletProviderSwitchCase,
   walletProvisionalCase,
+  walletRefusedPersonalIbanCase,
   walletUnrecognizedProviderCase,
 } from './fixtures/wallet-buy';
 import { expectBuyOpen } from './fixtures/business-history';
@@ -2783,6 +2784,17 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const wallet = await newBuyWallet(page, 'E2E buy offline transfer wallet');
     await makeBuyReady(page, wallet.address, wallet.reopen);
     await walletOfflineHeldTransferCase(page, wallet);
+  });
+
+  // PW-TR-020: the real API refuses the quote for Bank Frick (400 KycRequired) and the wallet asks once again without a
+  // personal IBAN, with the hint on step 2 (walletRefusedPersonalIbanCase).
+  test('the wallet buy asks again without a personal IBAN after the API refused it, with the hint', async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
+    const wallet = await newBuyWallet(page, 'E2E buy refused personal IBAN wallet');
+    await walletRefusedPersonalIbanCase(page, wallet);
   });
 
   test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({

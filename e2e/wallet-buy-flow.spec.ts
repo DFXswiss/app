@@ -668,6 +668,30 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await fitsEverywhere(page, 'transfer with legacy Yapeal IBAN');
   });
 
+  // The API refuses the quote for Bank Frick (400, here with the code KycRequired; any 4xx does): the wallet asks once
+  // again without a personal IBAN (owner decision of 2026-12-23), and step 2 shows the account's Yapeal IBAN with the
+  // general hint that the payment details show the IBAN DFX offers instead.
+  test('step 2 after a refused personal IBAN, asked again without one', async ({ page }) => {
+    const frickRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === '/v1/buy/paymentInfos') {
+        const body = (request.postDataJSON() ?? {}) as { personalIbanProvider?: string };
+        frickRequests.push(body.personalIbanProvider ?? 'none');
+      }
+    });
+    await openForm(page, 'personal-refused');
+    await openTransfer(page, false);
+    expect(frickRequests).toContain('Frick');
+    expect(frickRequests).toContain('none');
+    await expect(page.getByTestId('wallet-buy-iban')).toContainText('CH00 0000 0000 0000 0000 1');
+    await expect(page.getByTestId('wallet-buy-personal-iban-fallback')).toHaveText(
+      'Your personal IBAN cannot be used for this purchase right now - the payment details show the IBAN DFX offers instead.',
+    );
+    await expect(page.getByTestId('wallet-buy-transferred')).toBeEnabled();
+    await shot(page, 'wallet-buy-personal-iban-fallback-390.png');
+    await fitsEverywhere(page, 'transfer after a refused personal IBAN');
+  });
+
   // The personal Bank Frick IBAN with its remittance info offers the shared collection IBAN instead (CHF:
   // LI32088110105923K000C of FRICK_COLLECTION_IBANS); the transfer then shows it, and the switch offers the next step of
   // its cycle (nextIbanSwitchTarget): the other provider, the account's legacy Yapeal IBAN.

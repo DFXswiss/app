@@ -2737,7 +2737,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, or one Yapeal IBAN for the personal IBAN cases),
   `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
   `AmountTooHigh` above 50 000, or `KycRequired`, `TradingNotAllowed`, a provisional approval, a personal Bank Frick or Yapeal IBAN (the Bank Frick one also with its remittance info, which offers the collection IBAN), the
-  collection account for the automatic Bank Frick request, a GBP quote for a currency no personal IBAN serves, a quote
+  collection account for the automatic Bank Frick request, a `400` with the code `KycRequired` for the Bank Frick
+  request of the case of the refused personal IBAN, a GBP quote for a currency no personal IBAN serves, a quote
   without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
   `QUOTE_TIMEOUT_MS` of 30 s the page says DFX could not be reached and offers to try again, which the spec drives with
   Playwright's clock; the one exception is the estimate below, whose deadline leaves the verification notice without a
@@ -2756,7 +2757,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   reachable, the catalogue that does not come, incomplete bank details, the three notices of the personal IBAN (the
   link's selector not offered for GBP, the Bank Frick answer not verified, the link's provider not recognized); step 2
   as details, as the CHF QR bill and as the EUR GiroCode, of a provisionally approved and unverified account, with the
-  personal IBAN, with its collection IBAN and with the legacy Yapeal IBAN, while the switched provider answers, after a
+  personal IBAN, with its collection IBAN and with the legacy Yapeal IBAN, after a refused personal IBAN (asked again
+  without one, with the hint that the payment details show the IBAN DFX offers), while the switched provider answers, after a
   failed confirmation, after a confirmation that meets a paused buy (the API's message, no unknown result), when Check
   again meets the same pause while the result of an earlier attempt stays unknown, with the result unknown, and of an
   offer no longer valid; the confirmation and the purchase confirmed before. Some of them also have a screenshot at
@@ -2837,6 +2839,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   shows the API's message as a failure, not an unknown result. Its `finally` restores the setting and waits until the
   API quotes again, so no other buy runs while the pause holds. A green run proves the answer of the real API to a
   paused buy and the wallet's message; it does not prove a pause that ends during the confirmation.
+- **A refused personal IBAN.** PW-TR-020 (`walletRefusedPersonalIbanCase` of `e2e-stack/specs/passkey-wallet.spec.ts`,
+  PRF session) makes the account ready, so the session's user carries the capability `canRequestPersonalIban`, then
+  lowers its KYC to 30 by SQL and sets a provisional approval through the API's support endpoint, without a new
+  sign-in. The link's selector `?personal-iban=Frick`, reached inside the app, asks for Bank Frick; the stack issues no
+  Frick vIBAN and refuses the account below KYC 50 with `400` and the code `KycRequired` (`collectionAccountOrThrow` of
+  `buy.service.ts` in DFXswiss/backend). The wallet asks once again without a personal IBAN, gets the provisional quote,
+  and step 2 shows its deposit details with the fallback hint. No answer is intercepted. A green run proves the real
+  refusal, the single fallback without a personal IBAN and the hint; it does not prove a refusal of another kind (the
+  wallet falls back from every 4xx alike, which `src/__tests__/wallet-buy-quote.hook.test.tsx` checks).
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

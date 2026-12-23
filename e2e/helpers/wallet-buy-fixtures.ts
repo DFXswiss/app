@@ -59,6 +59,7 @@ export type BuyScenario =
   | 'earlier'
   | 'dead'
   | 'personal'
+  | 'personal-refused'
   | 'switch-wait'
   | 'catalog'
   | 'confirm-hang'
@@ -293,7 +294,11 @@ export async function installBuyRoutes(
     if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
     if (method === 'GET' && path === '/v1/buy/personalIban') {
       const withYapeal =
-        scenario === 'personal' || scenario === 'collection' || scenario === 'switch-wait' || scenario === 'unverified';
+        scenario === 'personal' ||
+        scenario === 'personal-refused' ||
+        scenario === 'collection' ||
+        scenario === 'switch-wait' ||
+        scenario === 'unverified';
       return fulfillJson(route, withYapeal ? [YAPEAL_ROW] : []);
     }
     if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
@@ -310,6 +315,12 @@ export async function installBuyRoutes(
       if (scenario === 'unverified' && body.personalIbanProvider === 'Frick') {
         return fulfillJson(route, buyQuote(amount, currency, { isPersonalIban: false, bank: 'Bank Frick' }));
       }
+      // `personal-refused`: the API refuses the quote for Bank Frick with 400 and the code KycRequired, as its
+      // collectionAccountOrThrow does for an account below KYC 50 (buy.service.ts of DFXswiss/backend); the quote
+      // without a personal IBAN then names the account's Yapeal IBAN (below).
+      if (scenario === 'personal-refused' && body.personalIbanProvider === 'Frick') {
+        return fulfillJson(route, { statusCode: 400, code: 'KycRequired', message: 'KycRequired' }, 400);
+      }
       if (scenario === 'loading') return; // never answered: the offer keeps loading
       if (scenario === 'dfx') return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
       if (scenario === 'expired') return fulfillJson(route, { statusCode: 401, message: 'Unauthorized' }, 401);
@@ -321,7 +332,12 @@ export async function installBuyRoutes(
       if (scenario === 'incomplete') return fulfillJson(route, buyQuote(amount, currency, { iban: '' }));
       // `switch-wait`: the quote of the legacy Yapeal IBAN never answers, so the transfer keeps waiting for it.
       if (scenario === 'switch-wait' && body.personalIbanProvider === 'Yapeal') return;
-      if (scenario === 'personal' || scenario === 'collection' || scenario === 'switch-wait') {
+      if (
+        scenario === 'personal' ||
+        scenario === 'personal-refused' ||
+        scenario === 'collection' ||
+        scenario === 'switch-wait'
+      ) {
         // Bank Frick when the wallet asks for it, the account's Yapeal IBAN otherwise; both placeholders of zeros.
         // `collection` keeps the remittance info of the Bank Frick answer.
         const frick = body.personalIbanProvider === 'Frick';

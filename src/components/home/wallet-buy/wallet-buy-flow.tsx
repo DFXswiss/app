@@ -10,8 +10,8 @@ import {
 } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useSessionUser } from '../../../contexts/session-user.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { useKycHelper } from '../../../hooks/kyc-helper.hook';
 import {
   getOfferableCollectionIban,
   personalIbanMismatchSentence,
@@ -56,6 +56,13 @@ export const WALLET_KYC_TEXTS: Record<Exclude<QuoteErrorAction, 'none'>, string>
   email: 'This purchase needs your e-mail address. The wallet cannot record it yet.',
 };
 
+// Which notice a reason of the API takes, by its code alone: the wallet decides nothing from a KYC level (CONTRIBUTING.md,
+// "The app holds no authority"), so a refusal for verification never reads as a limit. LimitExceeded is the limit;
+// KycRequired, KycRequiredInstant and every other code take the app's own mapping without a KYC level.
+export function walletQuoteErrorAction(error: TransactionError): QuoteErrorAction {
+  return error === TransactionError.LIMIT_EXCEEDED ? 'limit' : quoteErrorAction(error, false);
+}
+
 type Step = 'form' | 'pay' | 'done';
 
 // How a confirmed purchase ended: the order waits for the payment, or it was confirmed before (the API does not say
@@ -94,6 +101,9 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
   // replaces it, only the customer's own provider switch on that page does (`switching`).
   const [held, setHeld] = useState<HeldTransfer>();
   const [switching, setSwitching] = useState(false);
+  // The hook's count of fallbacks from a refused personal IBAN when the running switch began: a fallback after it is the
+  // answer to that switch (its quote may carry the same key as the held one).
+  const [switchFallbacks, setSwitchFallbacks] = useState(0);
   // What the confirmations of each quote proved, by quote id. `settled`: the first definite result (confirmed,
   // confirmed before, dead), which no later answer changes; such a quote is never payable again. `unknown`: the last
   // confirmation got no answer in time or no answer at all; it stays until a definite result for that id comes (a
@@ -147,16 +157,23 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
 
   // The customer's provider switch on the transfer: the new quote replaces the held one once it is payable; one that
   // needs an acknowledgement, or an answer that is no offer, leads back to the amount with its notice.
+  // The API refused the switched provider and the buy asked again without a personal IBAN: that answer ends the switch
+  // even with the held key (the provider before the switch was none), the hint stays on the transfer. An answer that
+  // came before the refusal ends nothing.
+  const refusedSwitch = quote.personalIbanFallbacks > switchFallbacks;
   useEffect(() => {
     if (!switching || step !== 'pay' || !held) return;
-    if (payable && payable.key !== held.key) {
+    if (payable && (payable.key !== held.key || refusedSwitch)) {
       setHeld({ buy: payable.buy, key: payable.key, amount: payable.requested });
       setSwitching(false);
-    } else if ((live && live.key !== held.key) || (state.kind !== 'quote' && state.kind !== 'loading')) {
+    } else if (
+      (live && (live.key !== held.key || refusedSwitch)) ||
+      (state.kind !== 'quote' && state.kind !== 'loading')
+    ) {
       setSwitching(false);
       setStep('form');
     }
-  }, [switching, step, held, payable, live, state.kind]);
+  }, [switching, step, held, payable, live, state.kind, refusedSwitch]);
 
   // A held transfer whose result is unknown is continued, never replaced: step 1 shows that transfer (BuyForm's
   // `resume`), and Continue opens it again with the same details, also when another quote is payable meanwhile. A
@@ -256,6 +273,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
         onSwitchProvider={(provider) => {
           // The choice of the collection IBAN ends with the held quote: the next held quote begins with the personal IBAN.
           setCollectionFor(undefined);
+          setSwitchFallbacks(quote.personalIbanFallbacks);
           setSwitching(true);
           quote.switchProvider(provider);
         }}
@@ -355,7 +373,6 @@ function BuyForm({
   onDone: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const { isComplete } = useKycHelper();
   const errorText = useQuoteErrorText(TransactionType.BUY);
   const { state, asset } = quote;
   const resumed = resume?.buy;
@@ -397,8 +414,15 @@ function BuyForm({
           state.kind === 'kyc'
           ? state.received
           : undefined;
-  // A reason that stands before the buy and names no amount (a refusal, or an estimate that did not come).
-  const refusedWithoutAmount = resume === undefined && state.kind === 'kyc' && received === undefined;
+  // Any refusal or answer that names no amount of its own (a reason before the buy, a limit, an error, an offer that is
+  // not valid, a refused login or selector): "You get about" stays empty. The "0" stays only while there is no amount
+  // yet and while the offer loads.
+  const refusedWithoutAmount =
+    resume === undefined &&
+    received === undefined &&
+    state.kind !== 'idle' &&
+    state.kind !== 'invalid' &&
+    state.kind !== 'loading';
   const ready = payable || resume !== undefined;
   // A final quote that needs no acknowledgement but may not open the transfer: known as dead, or without complete bank
   // details.
@@ -446,7 +470,7 @@ function BuyForm({
     );
   } else if (state.kind === 'kyc') {
     // No way into the app's verification from the wallet: the notice explains, the button stays off.
-    const action = quoteErrorAction(state.error, isComplete);
+    const action = walletQuoteErrorAction(state.error);
     // TradingNotAllowed takes the classifier's default (limit or verification), but the app's buy form names it with its
     // own verification sentence (useQuoteErrorText): the wallet shows that same sentence.
     const appSentence = action === 'none' || state.error === TransactionError.TRADING_NOT_ALLOWED;
@@ -615,9 +639,9 @@ function BuyForm({
                 aria-live="polite"
                 data-testid="wallet-buy-received"
               >
-                {/* A refusal before the buy without an amount of its own (verification, a limit; no estimate):
-                    nothing, so nothing is announced either (CONTRIBUTING.md, buyPriceEstimate). The placeholder "0"
-                    stays for no amount and while the offer loads. */}
+                {/* A refusal or answer without an amount of its own (refusedWithoutAmount): nothing, so nothing is
+                    announced either (CONTRIBUTING.md, buyPriceEstimate). The placeholder "0" stays for no amount and
+                    while the offer loads. */}
                 {received !== undefined ? cryptoAmount(received) : refusedWithoutAmount ? '' : '0'}
               </output>
               <TradeUnit
@@ -680,7 +704,9 @@ function BuyTransfer({
   onNewOffer: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const { user } = useUserContext();
+  // The capabilities come from the user of the current session only (session-user.context.tsx): none while it is not
+  // loaded, none of a session left behind.
+  const { user: sessionUser } = useSessionUser();
   const [tab, setTab] = useState<'text' | 'qr'>('text');
   const [copied, setCopied] = useState<{ key: string; value: string; ok: boolean }>();
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -855,7 +881,7 @@ function BuyTransfer({
   }
   // The notice of the name screening only where the API asks for it (capabilities.screeningNoticeRequired); without
   // that answer, no notice (it only informs, the screening runs on the server either way).
-  if (hasCapability(user, 'screeningNoticeRequired')) {
+  if (hasCapability(sessionUser, 'screeningNoticeRequired')) {
     hints.push({
       key: 'sanction',
       text: translate(
