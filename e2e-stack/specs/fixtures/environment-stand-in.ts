@@ -24,12 +24,14 @@ export const STAND_IN_SECRET = 'stand-in-secret-value';
 const HARNESS_DIR = path.join(__dirname, '..', '..');
 export const CHECKS_DIR = path.join(__dirname, '..', 'environment-checks');
 
-const PAGE = `<!doctype html>
+const page = (outside: string): string => `<!doctype html>
 <html><head><title>stand-in</title></head>
 <body>
 <p id="state">loading</p>
 <img src="/redirect-in" alt="">
 <img src="/redirect-out" alt="">
+<img src="/redirect-chain" alt="">
+<img src="/redirect-two" alt="">
 <script>
   (async () => {
     console.error('stand-in console error with token=${STAND_IN_SECRET}');
@@ -37,7 +39,7 @@ const PAGE = `<!doctype html>
     const read = await fetch('/v1/read?token=${STAND_IN_SECRET}&lang=en').then((r) => r.status, () => 'failed');
     const slow = await fetch('/v1/slow').then((r) => r.status, () => 'failed');
     const write = await fetch('/v1/write', { method: 'POST', body: '{}' }).then((r) => r.status, () => 'blocked');
-    const outside = await fetch('http://localhost:1/elsewhere').then((r) => r.status, () => 'blocked');
+    const outside = await fetch('${outside}/elsewhere').then((r) => r.status, () => 'blocked');
     let worker = 'none';
     // serviceWorkers 'block' answers register() without registering anything, so count what is really registered.
     try { await navigator.serviceWorker.register('/sw.js'); } catch (e) {}
@@ -60,11 +62,29 @@ export interface StandIn {
   host: string;
   /** Every request the stand-in got, as `METHOD /path`. */
   hits: string[];
+  /** A second server on another port: an address on no list. Its hits prove that nothing reached it. */
+  outside: { url: string; hits: string[] };
   close: () => Promise<void>;
+}
+
+async function listen(server: http.Server): Promise<number> {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return (server.address() as AddressInfo).port;
 }
 
 export async function startStandIn(): Promise<StandIn> {
   const hits: string[] = [];
+  const outsideHits: string[] = [];
+  const outsideServer = http.createServer((request, response) => {
+    outsideHits.push(`${request.method} ${new URL(request.url ?? '/', 'http://outside').pathname}`);
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end('outside');
+  });
+  outsideServer.on('upgrade', (request, socket) => {
+    outsideHits.push(`UPGRADE ${request.url ?? '/'}`);
+    socket.destroy();
+  });
+  const outside = `http://127.0.0.1:${await listen(outsideServer)}`;
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://stand-in');
     hits.push(`${request.method} ${url.pathname}`);
@@ -75,7 +95,7 @@ export async function startStandIn(): Promise<StandIn> {
     };
     if (url.pathname === '/') {
       response.writeHead(200, { 'content-type': 'text/html' });
-      response.end(PAGE);
+      response.end(page(outside));
     } else if (url.pathname === '/version.json')
       json(200, { version: '0.0.0-stand-in', commit: STAND_IN_COMMIT, buildTime: '2026-12-23T00:00:00.000Z' });
     else if (url.pathname === '/version')
@@ -114,17 +134,32 @@ export async function startStandIn(): Promise<StandIn> {
       response.writeHead(302, { location: '/v1/read' });
       response.end();
     } else if (url.pathname === '/redirect-out') {
-      response.writeHead(302, { location: 'http://localhost:1/outside' });
+      response.writeHead(302, { location: `${outside}/outside` });
+      response.end();
+    } else if (url.pathname === '/redirect-chain') {
+      // Two allowed hops: /redirect-chain -> /redirect-in -> /v1/read.
+      response.writeHead(301, { location: '/redirect-in' });
+      response.end();
+    } else if (url.pathname === '/redirect-two') {
+      // An allowed hop, then one outside the list: /redirect-two -> /redirect-out -> the outside server.
+      response.writeHead(307, { location: '/redirect-out' });
       response.end();
     } else json(404, { message: 'not found' });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
+  server.on('upgrade', (request, socket) => {
+    hits.push(`UPGRADE ${new URL(request.url ?? '/', 'http://stand-in').pathname}`);
+    socket.destroy();
+  });
+  const port = await listen(server);
   return {
     url: `http://127.0.0.1:${port}`,
     host: `127.0.0.1:${port}`,
     hits,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    outside: { url: outside, hits: outsideHits },
+    close: async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => outsideServer.close(() => resolve()));
+    },
   };
 }
 
@@ -134,6 +169,9 @@ export function standInReads(host: string): AllowedRequest[] {
     { method: 'GET', host, path: '/', why: 'the stand-in app' },
     { method: 'GET', host, path: '/redirect-in', why: 'a redirect to an allowed address' },
     { method: 'GET', host, path: '/redirect-out', why: 'a redirect to an address outside the list' },
+    { method: 'GET', host, path: '/redirect-chain', why: 'two redirects to allowed addresses' },
+    { method: 'GET', host, path: '/redirect-two', why: 'a redirect to an allowed address that redirects outside' },
+    { method: 'GET', host, path: '/v1/bypass/*', why: 'addresses a check reaches around the guard (never reached)' },
     { method: 'GET', host, path: '/version.json', why: 'the app version' },
     { method: 'GET', host, path: '/version', why: 'the API version' },
     { method: 'GET', host, path: '/v1/read', why: 'a read' },
@@ -182,6 +220,11 @@ export async function runStandIn(options: {
     E2E_RUN_ENVIRONMENT: STAND_IN_NAME,
     E2E_ENVIRONMENT_TEST_CONFIG: config,
     E2E_ENVIRONMENT_CONFIG: undefined,
+    // The child is a run of its own, not a worker of this one.
+    TEST_WORKER_INDEX: undefined,
+    TEST_PARALLEL_INDEX: undefined,
+    E2E_STAND_IN_URL: options.standIn.url,
+    E2E_STAND_IN_OUTSIDE_URL: options.standIn.outside.url,
     ...options.env,
   };
   for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];

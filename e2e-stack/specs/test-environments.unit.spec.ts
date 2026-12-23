@@ -139,6 +139,37 @@ test.describe('spec files of a real environment', () => {
       'specs/type-only.spec.ts',
       "import { test } from './fixtures/environment';\nimport type { helper } from './helper';\ntest('x', async () => undefined as unknown as typeof helper);\n",
     );
+    // The ways around the guard the static check refuses (fixtures/node-guard.cjs stops them at run time as well).
+    const guarded = (body: string): string => `import { test } from './fixtures/environment';\n${body}\n`;
+    write('specs/builtin.spec.ts', guarded("const https = process.getBuiltinModule('node:https');"));
+    write(
+      'specs/binding.spec.ts',
+      guarded("(process as unknown as { binding(n: string): unknown }).binding('tcp_wrap');"),
+    );
+    write('specs/bracket.spec.ts', guarded("test('x', async ({ browser }) => { await browser['newContext'](); });"));
+    write(
+      'specs/computed.spec.ts',
+      guarded(
+        "const name = 'new' + 'Context';\ntest('x', async ({ browser }) => { await (browser as any)[name](); });",
+      ),
+    );
+    write('specs/destructure.spec.ts', guarded("test('x', async ({ page }) => { const { route } = page; });"));
+    write('specs/evaluate.spec.ts', guarded("eval('1');\nconst run = new Function('return 1');"));
+    write('specs/global.spec.ts', guarded('const keep = globalThis.fetch;'));
+    write('specs/stack.spec.ts', guarded("Error.prepareStackTrace = () => 'forged';"));
+    write('specs/require.spec.ts', guarded("const load = require;\nload('ht' + 'tp');"));
+    write('specs/dynamic.spec.ts', guarded("const name = 'http';\ntest('x', async () => { await import(name); });"));
+    write(
+      'specs/packages.spec.ts',
+      guarded(
+        "import { chromium } from 'playwright-core';\nimport WebSocket from 'ws';\nexport { chromium, WebSocket };",
+      ),
+    );
+    write('specs/clean-early.ts', 'export const early = 1;\n');
+    write(
+      'specs/order.spec.ts',
+      "import { early } from './clean-early';\nimport { test } from './fixtures/environment';\ntest('x', async () => early);\n",
+    );
   });
 
   test.afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -172,6 +203,28 @@ test.describe('spec files of a real environment', () => {
     expect(plain).toContain('imports test from @playwright/test');
   });
 
+  test('a way around the guard the code names fails: no import, brackets, computed calls, eval, global object, stack', () => {
+    const found = (spec: string): string => check(spec).join('\n');
+    expect(found('builtin.spec.ts')).toContain('uses getBuiltinModule');
+    expect(found('binding.spec.ts')).toContain('uses binding');
+    expect(found('bracket.spec.ts')).toContain("uses ['newContext']");
+    expect(found('computed.spec.ts')).toContain('calls a computed member');
+    expect(found('destructure.spec.ts')).toContain('takes route out of an object');
+    const evaluate = found('evaluate.spec.ts');
+    expect(evaluate).toContain('uses eval');
+    expect(evaluate).toContain('uses Function');
+    expect(found('global.spec.ts')).toContain('uses globalThis');
+    expect(found('stack.spec.ts')).toContain('uses prepareStackTrace');
+    expect(found('require.spec.ts')).toContain('uses require as a value');
+    expect(found('dynamic.spec.ts')).toContain('imports a computed module name');
+    const packages = found('packages.spec.ts');
+    expect(packages).toContain('imports playwright-core, a package outside the list');
+    expect(packages).toContain('imports ws, a package outside the list');
+    expect(found('order.spec.ts')).toContain(
+      'its first import is ./clean-early, not ./fixtures/environment (the guard loads first)',
+    );
+  });
+
   test('the spec files of this change may be switched on for a real environment', () => {
     expect(checkEnvironmentSpecs(['app-start.spec.ts', 'front-api-version.spec.ts', 'price-quote.spec.ts'])).toEqual(
       [],
@@ -191,9 +244,13 @@ test.describe('allowed-requests.json', () => {
     // Reads only: the price quote is no pure read and stays out until the owner decides (docs/test-environments.md).
     for (const environment of REAL_ENVIRONMENTS) {
       expect(lists[environment].map((entry) => entry.method).filter((method) => method !== 'GET')).toEqual([]);
-      expect(allowedEntry(lists[environment], 'PUT', `https://${lists[environment][1].host}/v1/buy/quote`, true)).toBe(
-        undefined,
-      );
+      const apiHost = lists[environment].find((entry) => entry.path === '/version')?.host;
+      expect(apiHost).toBeDefined();
+      expect(allowedEntry(lists[environment], 'PUT', `https://${apiHost}/v1/buy/quote`, true)).toBeUndefined();
+      // The pictures the start and login screens show: reads below /images/app/ only.
+      expect(allowedEntry(lists[environment], 'GET', 'https://dfx.swiss/images/app/berge.jpg', true)).toBeDefined();
+      expect(allowedEntry(lists[environment], 'POST', 'https://dfx.swiss/images/app/berge.jpg', true)).toBeUndefined();
+      expect(allowedEntry(lists[environment], 'GET', 'https://dfx.swiss/', true)).toBeUndefined();
     }
     // Blocked: another method, another path, another environment's host, plain HTTP.
     expect(allowedEntry(lists.prd, 'POST', 'https://api.dfx.swiss/v1/buy/quote', true)).toBeUndefined();
@@ -461,6 +518,31 @@ test.describe('the run mode against a local stand-in', () => {
     expect((runLine(stopped.lines)?.problems as string[]).join('\n')).toContain(
       `blocked PUT ${standIn.url}/v1/buy/quote`,
     );
+  });
+
+  test('a request that goes around the guard in Node is stopped before it leaves, and the run fails naming it', async () => {
+    const result = await runStandIn({ standIn, specs: { 'bypass.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    // Every address is on the stand-in's list: only the Node guard stopped them, and none reached the stand-in.
+    expect(
+      standIn.hits.filter((hit) => hit.includes('/v1/bypass/')),
+      'nothing went around the guard',
+    ).toEqual([]);
+    // The check's own assertions passed: each attempt failed where it was made.
+    const testLine = result.lines.find((line) => line.type === 'test');
+    expect(String(testLine?.error)).toContain('The request guard of stand-in stopped requests');
+    expect(String(testLine?.error)).not.toContain('expect(');
+    const run = runLine(result.lines);
+    expect(run?.result).toBe('failed');
+    const problems = (run?.problems as string[]).join('\n');
+    // The saved fetch at module level and in the test, the saved WebSocket and the http module without an import:
+    // one refused connection each, and the child process.
+    const connections = problems.match(/blocked a network connection to 127\.0\.0\.1:\d+/g) ?? [];
+    expect(connections.length, problems).toBeGreaterThanOrEqual(4);
+    expect(problems).toContain('blocked a child process: true');
+    const nodeLines = result.lines.filter((line) => line.type === 'request' && line.source === 'node');
+    expect(nodeLines.length).toBeGreaterThanOrEqual(5);
+    for (const line of nodeLines) expect(line).toMatchObject({ outcome: 'blocked', method: null, timing: 'none' });
   });
 
   test('a spec cannot let service workers back in', async () => {

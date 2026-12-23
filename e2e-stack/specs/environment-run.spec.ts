@@ -4,12 +4,14 @@
  * half without a browser is test-environments.unit.spec.ts, which the light checks run.
  *
  * Covered, in a child run of specs/environment-checks/browser.check.ts:
- * - the spec cannot switch the guard off (page.route, context.unrouteAll and a CDP session throw);
- * - the page's write, its request to another host, its redirect to an address outside the list, its service worker
- *   and its WebSocket are blocked before they leave: the stand-in never gets them, and the run fails naming them;
+ * - the spec cannot switch the guard off (page.route, context.unrouteAll, a CDP session, another browser or a context
+ *   without the guard throw);
+ * - the page's write, its request to another host, a redirect to an address outside the list (in the first hop, and in
+ *   the second hop after an allowed one), its service worker and its WebSocket are blocked before they leave: neither
+ *   the stand-in nor the address on no list gets them, and the run fails naming them;
  * - the allowed requests pass and are logged one line each with the times the guard measured (connection, waiting
- *   for the first byte, download, total), the hop of an allowed redirect with the browser's own times, a request above
- *   100 ms marked slow, the query token removed; console errors and warnings are logged;
+ *   for the first byte, download, total), also every hop of an allowed redirect, which the guard follows itself, a
+ *   request above 100 ms marked slow, the query token removed; console errors and warnings are logged;
  * - the failed test keeps its screenshot and trace.
  *
  * Needs a browser (Chromium), no stack, no database and no API: it runs in the chromium project with the other specs.
@@ -52,16 +54,33 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     const run = result.lines.find((line) => line.type === 'run');
     expect(run?.result).toBe('failed');
     const problems = (run?.problems as string[]).join('\n');
+    const outside = standIn.outside.url;
     expect(problems).toContain(`blocked POST ${standIn.url}/v1/write`);
-    expect(problems).toContain('blocked GET http://localhost:1/elsewhere');
-    expect(problems).toContain(`blocked GET ${standIn.url}/redirect-out`);
+    expect(problems).toContain(`blocked GET ${outside}/elsewhere`);
+    expect(problems).toContain(`blocked GET ${outside}/second-context`);
+    // A redirect out of the list in the first hop, and in the second hop after an allowed one: the guard read each
+    // Location itself and sent no request to it.
+    expect(problems).toContain(
+      `redirect 1 of GET ${standIn.url}/redirect-out, from ${standIn.url}/redirect-out to GET ${outside}/outside, which is not in the allowed requests`,
+    );
+    expect(problems).toContain(
+      `redirect 2 of GET ${standIn.url}/redirect-two, from ${standIn.url}/redirect-out to GET ${outside}/outside, which is not in the allowed requests`,
+    );
     expect(problems).toContain('WebSocket');
 
-    // Nothing blocked reached the stand-in.
-    for (const hit of ['POST /v1/write', 'GET /sw.js', 'GET /ws', 'GET /outside'])
-      expect(standIn.hits).not.toContain(hit);
+    // Nothing blocked reached the stand-in, and nothing at all reached the address on no list.
+    for (const hit of ['POST /v1/write', 'GET /sw.js', 'GET /ws']) expect(standIn.hits).not.toContain(hit);
+    expect(standIn.outside.hits, 'requests that reached the address on no list').toEqual([]);
     expect(standIn.hits).toEqual(
-      expect.arrayContaining(['GET /', 'GET /v1/read', 'GET /v1/slow', 'GET /redirect-in', 'GET /redirect-out']),
+      expect.arrayContaining([
+        'GET /',
+        'GET /v1/read',
+        'GET /v1/slow',
+        'GET /redirect-in',
+        'GET /redirect-out',
+        'GET /redirect-chain',
+        'GET /redirect-two',
+      ]),
     );
 
     const requests = result.lines.filter((line) => line.type === 'request' && line.source === 'browser');
@@ -77,15 +96,28 @@ test.describe('Run mode in the browser (local stand-in)', () => {
 
     expect(byPath('/v1/read', 'guard')?.url).toBe(`${standIn.url}/v1/read?token=%5Bremoved%5D&lang=en`);
     expect(byPath('/v1/slow', 'guard')?.slow).toBe(true);
-    // The hop of the allowed redirect: the browser's own record, its times null where the browser gives none.
-    const hop = byPath('/v1/read', 'browser');
-    expect(hop).toMatchObject({ method: 'GET', status: 200, outcome: 'finished' });
-    for (const key of ['connect_ms', 'wait_ms', 'download_ms', 'total_ms']) {
-      expect(hop?.[key] === null || (typeof hop?.[key] === 'number' && (hop[key] as number) >= 0), key).toBe(true);
-    }
-    expect(byPath('/redirect-out', 'none')).toMatchObject({ outcome: 'blocked', status: 302 });
-    expect(requests.find((line) => String(line.url).startsWith('http://localhost:1/'))).toMatchObject({
+    // Every hop of an allowed redirect is sent and measured by the guard; the browser sends none of them itself.
+    expect(requests.filter((line) => line.timing === 'browser')).toEqual([]);
+    expect(byPath('/redirect-chain', 'guard')).toMatchObject({
+      status: 301,
+      outcome: 'finished',
+      reason: `redirect to ${standIn.url}/redirect-in, followed by the guard`,
+    });
+    expect(byPath('/redirect-in', 'guard')).toMatchObject({ status: 302, outcome: 'finished' });
+    for (const key of ['connect_ms', 'wait_ms', 'download_ms', 'total_ms'])
+      expect(typeof byPath('/redirect-in', 'guard')?.[key], key).toBe('number');
+    expect(
+      requests.filter((line) => new URL(String(line.url)).pathname === '/v1/read' && line.status === 200).length,
+      'the final answers of /redirect-in and /redirect-chain, and the page read',
+    ).toBeGreaterThanOrEqual(3);
+    // The blocked hop is logged with its answer, the request to the address on no list never.
+    expect(
+      requests.find((line) => new URL(String(line.url)).pathname === '/redirect-out' && line.outcome === 'blocked'),
+    ).toMatchObject({ status: 302, timing: 'guard' });
+    expect(requests.filter((line) => String(line.url).startsWith(`${outside}/outside`))).toEqual([]);
+    expect(requests.find((line) => String(line.url).startsWith(`${outside}/elsewhere`))).toMatchObject({
       outcome: 'blocked',
+      timing: 'none',
     });
     expect(requests.find((line) => String(line.url).startsWith('ws://'))).toMatchObject({ outcome: 'blocked' });
 

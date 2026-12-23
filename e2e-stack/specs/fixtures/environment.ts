@@ -1,25 +1,30 @@
 /**
- * The `test` of a spec file that may run outside the test stack: in `ci` (playwright.config.ts) it is the harness's
- * page as today; on dev, stg and prd (playwright.environments.config.ts) it is the request guard and the log of the
- * run. A spec that test-environments.json switches on for a real environment takes `test` from here (checked by
- * checkEnvironmentSpecs in test-environments.ts) and never from ./index, which carries the database helpers.
+ * The `test` of a spec file that may run in `ci` and on dev, stg or prd: in `ci` (playwright.config.ts) it is the
+ * harness's page as today; on dev, stg and prd (playwright.environments.config.ts) it is the request guard and the
+ * log of the run. A spec that test-environments.json switches on for dev, stg or prd takes `test` from here, as its
+ * first import (checked by checkEnvironmentSpecs in test-environments.ts), and never from ./index, which carries the
+ * database helpers.
  *
- * On a real environment (and on a test-only stand-in, see test-environments.ts):
- * - Every request of the browser context, and of `request`, `page.request`, `context.request` and Node's `fetch`,
- *   is checked against the environment's list of e2e-stack/allowed-requests.json before it leaves. A request that is
+ * On dev, stg and prd (and on a test-only stand-in, see test-environments.ts):
+ * - Every request of a browser context, and of `request`, `page.request`, `context.request` and Node's `fetch`, is
+ *   checked against the environment's list of e2e-stack/allowed-requests.json before it leaves. A request that is
  *   not on it is aborted (browser) or refused (the others), logged as blocked, and fails the test when the test ends,
  *   also when the test caught the error.
- * - The browser's allowed requests go out through the guard's own HTTP client (passOn), not through the browser:
- *   Playwright never routes the hop of a redirect, so the guard answers a redirect to an address outside the list
- *   itself (blocked) and gives the browser only redirects whose target is on it. The browser then follows that hop
- *   without a route; a further redirect of that hop cannot be held, and when it leads outside the list the run fails
- *   with it named (outcome `unchecked`). The phase times of a request the guard sent are measured by the guard
- *   (`timing: "guard"`), those of a redirect hop by the browser (`timing: "browser"`); the request fixtures give only
- *   the total time. A time nobody measured is null.
- * - It cannot be switched off from a spec: the context's and page's route, unroute, HAR and WebSocket routing, CDP
- *   sessions and new contexts throw; the options serviceWorkers (must stay `block`) and storageState (must stay
- *   empty) are checked; WebSockets are closed and logged as blocked. A spec that takes `test` from elsewhere writes
- *   no log, and the reporter (environment-reporter.ts) fails the run for the missing log.
+ * - Every other way out of the worker process is closed below that, by node-guard.cjs, which the run loads into each
+ *   worker before any spec module: TCP and TLS connections (so also a fetch or WebSocket a spec saved before this
+ *   file loaded, and a network module it loaded without an import), UDP, child processes, worker threads and native
+ *   bindings. Only this file's own HTTP client (through the access it claims once, when it loads) and Playwright's own
+ *   code pass. A refused attempt is logged as blocked and fails the test, also when it was made at module level.
+ * - The browser's allowed requests go out through the guard's own HTTP client (passOn), not through the browser. The
+ *   guard follows a redirect itself: it checks each hop against the list before it sends it, blocks the request when a
+ *   hop is not on it, and gives the browser the final answer, so no redirect reaches the browser. Each hop is logged
+ *   with the times the guard measured (`timing: "guard"`); `fetch` goes through the same client. The request fixtures
+ *   give only the total time (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
+ * - It cannot be switched off from a spec: the routing, HAR, WebSocket and CDP methods of contexts and pages throw; a
+ *   new context of the worker's browser gets the guard too, and its serviceWorkers (must stay `block`) and
+ *   storageState (must stay empty) are checked; a new request context gets the guard; launching or connecting another
+ *   browser throws; WebSockets are closed and logged as blocked. A spec that takes `test` from elsewhere writes no log,
+ *   and the reporter (environment-reporter.ts) fails the run for the missing log.
  * - Each context starts empty (Playwright's new context per test: no cookies, cache or storage) and with service
  *   workers blocked.
  */
@@ -32,6 +37,7 @@ import {
   expect,
   type APIRequestContext,
   type APIResponse,
+  type Browser,
   type BrowserContext,
   type Page,
   type Request,
@@ -95,12 +101,46 @@ function currentEnvironment(): { info: RunEnvironment; run?: EnvironmentRun } {
 
 const CURRENT = currentEnvironment();
 
+interface NodeGuard {
+  allow<T>(work: () => T): T;
+  drain(): Array<{ what: string; target: string | null; time: string }>;
+}
+
+/**
+ * The guard's own access to the network, claimed once when this file loads (node-guard.cjs refuses a second claim). The
+ * run installs node-guard.cjs in its runner and in every worker before any spec module (playwright.environments.config.ts,
+ * NODE_OPTIONS); a process without it stops here instead of installing it late.
+ */
+function claimNodeGuard(run: EnvironmentRun): NodeGuard {
+  const guard = (globalThis as Record<symbol, { claim(): NodeGuard } | undefined>)[Symbol.for('dfx.e2e.node-guard')];
+  if (!guard || !(process.env.NODE_OPTIONS ?? '').includes('node-guard.cjs')) {
+    throw new Error(
+      `The run on ${run.name} has no Node guard in this process: start it with playwright.environments.config.ts.`,
+    );
+  }
+  return guard.claim();
+}
+
+// A worker claims it here. The runner also evaluates this file while it collects the tests, but runs none there: its
+// guard belongs to the reporter (environment-reporter.ts), so here nothing in the runner passes the guard.
+const NODE_GUARD = CURRENT.run && process.env.TEST_WORKER_INDEX !== undefined ? claimNodeGuard(CURRENT.run) : undefined;
+
+/** The log of the test that runs now in this worker; undefined between tests. */
+let currentLog: TestLog | undefined;
+/** Requests refused while no test ran (at module level): the next test takes them into its log and fails. */
+const refusedOutsideTests: string[] = [];
+
+function refuseOutsideTest(text: string): void {
+  if (currentLog) currentLog.violation(text);
+  else refusedOutsideTests.push(redactText(text));
+}
+
 /** Where this run runs: the test stack (`ci`) or a real environment. */
 export function runEnvironment(): RunEnvironment {
   return CURRENT.info;
 }
 
-/** One feature switch of the app this run tests: test.json in the test stack, the environment's own file outside. */
+/** One feature switch of the app this run tests: test.json in the test stack, the environment's own file on dev, stg and prd. */
 export function featureSwitch(name: string): boolean {
   const value = switchSet(CURRENT.info.switchSet)[name];
   if (value === undefined) throw new Error(`The switch set ${CURRENT.info.switchSet} holds no switch ${name}`);
@@ -185,10 +225,10 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
     const t0 = performance.now();
     let connected: number | null = null;
     let sent: number | null = null;
-    const outgoing = client.request(
-      target,
-      { method, headers, agent: false, timeout: REQUEST_TIMEOUT_MS },
-      (response) => {
+    if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
+    // The connection opens inside this call (a new agent per request), so the Node guard lets exactly it pass.
+    const outgoing = NODE_GUARD.allow(() =>
+      client.request(target, { method, headers, agent: false, timeout: REQUEST_TIMEOUT_MS }, (response) => {
         const first = performance.now();
         const chunks: Buffer[] = [];
         let size = 0;
@@ -221,7 +261,7 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
             reject(error);
           }
         });
-      },
+      }),
     );
     outgoing.on('socket', (socket) => {
       socket.once(target.protocol === 'https:' ? 'secureConnect' : 'connect', () => {
@@ -265,15 +305,75 @@ function lock(target: object, names: string[], run: EnvironmentRun, owner: strin
 
 const ROUTING = ['route', 'unroute', 'unrouteAll', 'routeFromHAR', 'routeWebSocket'];
 
-async function guardContext(context: BrowserContext, run: EnvironmentRun, log: TestLog): Promise<() => Request[]> {
+const MAX_REDIRECTS = 10;
+
+/** The method of the next hop: 303, and 301 or 302 after a POST, turn into GET without a body (as browsers do). */
+function nextMethod(status: number, method: string): string {
+  if (status === 303 && method !== 'HEAD') return 'GET';
+  if ((status === 301 || status === 302) && method === 'POST') return 'GET';
+  return method;
+}
+
+/** Headers for the next hop: no cookie and no authorization to another origin, no body headers after a change to GET. */
+function nextHeaders(
+  headers: Record<string, string>,
+  from: string,
+  to: string,
+  keepBody: boolean,
+): Record<string, string> {
+  const next: Record<string, string> = {};
+  const sameOrigin = new URL(from).origin === new URL(to).origin;
+  for (const [name, value] of Object.entries(headers)) {
+    if (!sameOrigin && (name === 'cookie' || name === 'authorization')) continue;
+    if (!keepBody && (name === 'content-type' || name === 'content-length')) continue;
+    next[name] = value;
+  }
+  return next;
+}
+
+/** The guard's request record of one hop it sent. */
+function hopRecord(
+  method: string,
+  url: string,
+  passed: Passed,
+  outcome: RequestFields['outcome'],
+  reason: string | null,
+): LogRecord {
+  return requestRecord({
+    source: 'browser',
+    method,
+    url,
+    status: passed.status,
+    size: passed.size,
+    start: passed.start,
+    connect: passed.connect,
+    wait: passed.wait,
+    download: passed.download,
+    total: passed.total,
+    timing: 'guard',
+    outcome,
+    reason,
+  });
+}
+
+/** Contexts this test guarded, with the function that lists the requests they sent without the guard's route. */
+const guardedContexts = new WeakMap<BrowserContext, () => Request[]>();
+let contextsOfThisTest: BrowserContext[] = [];
+
+async function guardContext(context: BrowserContext, run: EnvironmentRun, log: TestLog): Promise<void> {
+  if (guardedContexts.has(context)) return;
   const routed = new WeakSet<Request>();
   const seen: Request[] = [];
+  guardedContexts.set(context, () => seen.filter((request) => !routed.has(request)));
+  contextsOfThisTest.push(context);
 
   await context.route('**/*', async (route) => {
     const request = route.request();
     routed.add(request);
-    const method = request.method();
-    const url = request.url();
+    const firstMethod = request.method();
+    const firstUrl = request.url();
+    let method = firstMethod;
+    let url = firstUrl;
     if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
       log.add(
         requestRecord({
@@ -289,45 +389,55 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       await route.abort('blockedbyclient').catch(() => undefined);
       return;
     }
+
+    // The guard sends the request and follows every redirect itself, each hop checked before it is sent; the browser
+    // gets only the final answer.
+    let headers = await outgoingHeaders(request);
+    let body: Buffer | null = request.postDataBuffer();
     let passed: Passed;
-    try {
-      passed = await passOn(method, url, await outgoingHeaders(request), request.postDataBuffer());
-    } catch (error) {
-      const timedOut = error instanceof GuardTimeout;
-      log.add(
-        requestRecord({
-          source: 'browser',
-          method,
-          url,
-          timing: 'none',
-          outcome: timedOut ? 'timed_out' : 'failed',
-          reason: (error as Error).message,
-        }),
-      );
-      await route.abort(timedOut ? 'timedout' : 'failed').catch(() => undefined);
-      return;
-    }
-    const location = passed.headers.location;
-    if (passed.status >= 300 && passed.status < 400 && location !== undefined) {
-      const next = new URL(location, url).toString();
-      if (!allowedEntry(run.allowed, 'GET', next, run.requireHttps)) {
-        const reason = `redirect to ${redactUrl(next)}, which is ${blockedReason(run)}`;
+    for (let hop = 0; ; hop += 1) {
+      try {
+        passed = await passOn(method, url, headers, body);
+      } catch (error) {
+        const timedOut = error instanceof GuardTimeout;
         log.add(
           requestRecord({
             source: 'browser',
             method,
             url,
-            status: passed.status,
             timing: 'none',
-            outcome: 'blocked',
-            reason,
+            outcome: timedOut ? 'timed_out' : 'failed',
+            reason: (error as Error).message,
           }),
         );
-        log.violation(`blocked ${method} ${redactUrl(url)}: ${reason}`);
+        await route.abort(timedOut ? 'timedout' : 'failed').catch(() => undefined);
+        return;
+      }
+      const location = passed.headers.location;
+      if (passed.status < 300 || passed.status >= 400 || location === undefined) break;
+
+      const next = new URL(location, url).toString();
+      const method2 = nextMethod(passed.status, method);
+      const stop =
+        hop + 1 >= MAX_REDIRECTS
+          ? `more than ${MAX_REDIRECTS} redirects`
+          : !allowedEntry(run.allowed, method2, next, run.requireHttps)
+            ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}, from ${redactUrl(url)} to ${method2} ${redactUrl(next)}, which is ${blockedReason(run)}; the guard did not send it`
+            : null;
+      if (stop) {
+        log.add(hopRecord(method, url, passed, 'blocked', stop));
+        log.violation(`blocked ${firstMethod} ${redactUrl(firstUrl)}: ${stop}`);
         await route.abort('blockedbyclient').catch(() => undefined);
         return;
       }
+      log.add(hopRecord(method, url, passed, 'finished', `redirect to ${redactUrl(next)}, followed by the guard`));
+      const keepBody = method2 === method;
+      headers = nextHeaders(headers, url, next, keepBody);
+      body = keepBody ? body : null;
+      method = method2;
+      url = next;
     }
+
     let outcome: RequestFields['outcome'] = 'finished';
     let reason: string | null = null;
     try {
@@ -336,23 +446,7 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       outcome = 'aborted';
       reason = `the browser no longer waited for the answer: ${(error as Error).message}`;
     }
-    log.add(
-      requestRecord({
-        source: 'browser',
-        method,
-        url,
-        status: passed.status,
-        size: passed.size,
-        start: passed.start,
-        connect: passed.connect,
-        wait: passed.wait,
-        download: passed.download,
-        total: passed.total,
-        timing: 'guard',
-        outcome,
-        reason,
-      }),
-    );
+    log.add(hopRecord(method, url, passed, outcome, reason));
   });
 
   // No WebSocket is on any list: each one is closed before it connects.
@@ -371,42 +465,8 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
     void socket.close({ code: 1008, reason: 'blocked by the request guard' }).catch(() => undefined);
   });
 
-  // The hop of a redirect never reaches the route above: the browser's own record of it.
+  // Every request the browser sent: one that never reached the route above left without a check (outcome `unchecked`).
   context.on('request', (request) => seen.push(request));
-  const hop = (request: Request, outcome: RequestFields['outcome'], reason: string | null): void => {
-    if (request.redirectedFrom() === null) return;
-    log.track(
-      (async () => {
-        const timing = request.timing();
-        const response = outcome === 'finished' ? await request.response().catch(() => null) : null;
-        const sizes = outcome === 'finished' ? await request.sizes().catch(() => null) : null;
-        const allowed = allowedEntry(run.allowed, request.method(), request.url(), run.requireHttps) !== undefined;
-        const rel = (value: number): number | null => (value >= 0 ? value : null);
-        const pair = (from: number, to: number): number | null => (from >= 0 && to >= 0 ? to - from : null);
-        log.add(
-          requestRecord({
-            source: 'browser',
-            method: request.method(),
-            url: request.url(),
-            status: response?.status() ?? null,
-            size: sizes?.responseBodySize ?? null,
-            start: timing.startTime > 0 ? timing.startTime : null,
-            connect: pair(timing.connectStart, timing.connectEnd),
-            wait: pair(timing.requestStart, timing.responseStart),
-            download: pair(timing.responseStart, timing.responseEnd),
-            total: rel(timing.responseEnd),
-            timing: 'browser',
-            outcome: allowed ? outcome : 'unchecked',
-            reason: allowed ? reason : `a further redirect the guard cannot hold, to an address ${blockedReason(run)}`,
-          }),
-        );
-        if (!allowed)
-          log.violation(`unchecked ${request.method()} ${redactUrl(request.url())}: a redirect left the allowed list`);
-      })(),
-    );
-  };
-  context.on('requestfinished', (request) => hop(request, 'finished', null));
-  context.on('requestfailed', (request) => hop(request, 'failed', request.failure()?.errorText ?? null));
 
   // Console errors and warnings, and uncaught page errors, of every page of the context.
   const watch = (page: Page): void => {
@@ -439,9 +499,87 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
 
   Object.defineProperty(context, 'request', { value: guardApi(context.request, run, log, 'request'), writable: false });
   lock(context, [...ROUTING, 'newCDPSession'], run, 'context');
+}
 
-  // Requests that neither the route nor the redirect record saw: they left without a check.
-  return () => seen.filter((request) => request.redirectedFrom() === null && !routed.has(request));
+/** Logs the requests the contexts of this test sent without the guard's route; one outside the list fails the test. */
+function logUncheckedRequests(run: EnvironmentRun, log: TestLog): void {
+  for (const context of contextsOfThisTest) {
+    for (const request of guardedContexts.get(context)?.() ?? []) {
+      const allowed = allowedEntry(run.allowed, request.method(), request.url(), run.requireHttps) !== undefined;
+      log.add(
+        requestRecord({
+          source: 'browser',
+          method: request.method(),
+          url: request.url(),
+          timing: 'none',
+          outcome: 'unchecked',
+          reason: `the browser sent it without the guard's route${allowed ? '' : `, to an address ${blockedReason(run)}`}`,
+        }),
+      );
+      if (!allowed) log.violation(`unchecked ${request.method()} ${redactUrl(request.url())}`);
+    }
+  }
+  contextsOfThisTest = [];
+}
+
+/**
+ * A browser of the run: a new context gets the guard of the test that runs now (none outside a test), with service
+ * workers blocked and no stored session; a page or CDP session of its own is refused.
+ */
+function guardBrowser(browser: Browser, run: EnvironmentRun): Browser {
+  const newContext = browser.newContext.bind(browser);
+  Object.defineProperty(browser, 'newContext', {
+    configurable: false,
+    writable: false,
+    value: async (options: Parameters<Browser['newContext']>[0] = {}) => {
+      const log = currentLog;
+      if (!log) throw NOT_ALLOWED_IN_A_RUN('A browser context outside a test', run);
+      if ((options.serviceWorkers ?? 'block') !== 'block')
+        throw NOT_ALLOWED_IN_A_RUN(`serviceWorkers: ${String(options.serviceWorkers)}`, run);
+      if (options.storageState !== undefined) throw NOT_ALLOWED_IN_A_RUN('A stored session (storageState)', run);
+      const context = await newContext({ ...options, serviceWorkers: 'block' });
+      await guardContext(context, run, log);
+      return context;
+    },
+  });
+  lock(browser, ['newPage', 'newBrowserCDPSession'], run, 'browser');
+  return browser;
+}
+
+/**
+ * The worker's Playwright object, once per worker: a browser it launches is guarded (guardBrowser), every other way to
+ * a browser (persistent context, server, connect, CDP, devices) throws, and a new request context gets the guard of
+ * the test that runs now.
+ */
+function guardPlaywright(playwright: unknown, run: EnvironmentRun): void {
+  const types = playwright as Record<string, unknown>;
+  for (const name of ['chromium', 'firefox', 'webkit', '_android', '_electron', '_bidiChromium', '_bidiFirefox']) {
+    const type = types[name] as Record<string, unknown> | undefined;
+    if (!type || typeof type !== 'object') continue;
+    const launch = type.launch;
+    lock(type, ['launchPersistentContext', 'launchServer', 'connect', 'connectOverCDP', 'devices'], run, name);
+    if (typeof launch === 'function') {
+      Object.defineProperty(type, 'launch', {
+        configurable: false,
+        writable: false,
+        value: async (...args: unknown[]) =>
+          guardBrowser((await (launch as (...a: unknown[]) => Promise<Browser>).apply(type, args)) as Browser, run),
+      });
+    }
+  }
+  const request = types.request as { newContext?: (options?: unknown) => Promise<APIRequestContext> } | undefined;
+  if (request?.newContext) {
+    const newRequestContext = request.newContext.bind(request);
+    Object.defineProperty(request, 'newContext', {
+      configurable: false,
+      writable: false,
+      value: async (options?: unknown) => {
+        const log = currentLog;
+        if (!log) throw NOT_ALLOWED_IN_A_RUN('A request context outside a test', run);
+        return guardApi(await newRequestContext(options), run, log, 'request');
+      },
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -449,9 +587,11 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
 // ---------------------------------------------------------------------------------------------------------------------
 
 const API_METHODS = ['fetch', 'get', 'post', 'put', 'patch', 'delete', 'head'];
+const guardedApis = new WeakSet<APIRequestContext>();
 
 function guardApi(api: APIRequestContext, run: EnvironmentRun, log: TestLog, source: 'request'): APIRequestContext {
-  return new Proxy(api, {
+  if (guardedApis.has(api)) return api;
+  const guarded = new Proxy(api, {
     get(target, property, receiver) {
       const value = Reflect.get(target, property, receiver) as unknown;
       if (typeof property !== 'string' || !API_METHODS.includes(property) || typeof value !== 'function') {
@@ -513,9 +653,38 @@ function guardApi(api: APIRequestContext, run: EnvironmentRun, log: TestLog, sou
       };
     },
   });
+  guardedApis.add(guarded);
+  return guarded;
 }
 
-function guardFetch(original: typeof fetch, run: EnvironmentRun, log: TestLog): typeof fetch {
+async function fetchBody(
+  input: Parameters<typeof fetch>[0],
+  init?: Parameters<typeof fetch>[1],
+): Promise<Buffer | null> {
+  const body = init?.body ?? (input instanceof Request ? await input.clone().arrayBuffer() : null);
+  if (body === null || body === undefined) return null;
+  if (typeof body === 'string') return Buffer.from(body);
+  if (body instanceof ArrayBuffer) return Buffer.from(body);
+  if (ArrayBuffer.isView(body)) return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  if (body instanceof URLSearchParams) return Buffer.from(body.toString());
+  throw new Error('fetch in a run on a real environment takes a body of text or bytes only');
+}
+
+function fetchHeaders(input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Record<string, string> {
+  const headers: Record<string, string> = {};
+  new Headers(input instanceof Request ? input.headers : undefined).forEach((value, name) => (headers[name] = value));
+  new Headers(init?.headers).forEach((value, name) => (headers[name] = value));
+  for (const name of HOP_HEADERS) delete headers[name];
+  headers['accept-encoding'] = 'gzip, deflate, br';
+  return headers;
+}
+
+/**
+ * Node's fetch in a run: every call goes through the guard's own client (passOn), checked against the list first and
+ * logged with the guard's times. A redirect is not followed (as `redirect: "manual"`): its target is a request of its
+ * own, checked when the test sends it. Installed when this file loads, before any spec code runs.
+ */
+function guardFetch(run: EnvironmentRun): typeof fetch {
   return async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const url = new URL(
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url,
@@ -523,6 +692,11 @@ function guardFetch(original: typeof fetch, run: EnvironmentRun, log: TestLog): 
     const method = String(
       init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET'),
     ).toUpperCase();
+    const log = currentLog;
+    if (!log) {
+      refuseOutsideTest(`blocked ${method} ${redactUrl(url)}: fetch outside a test`);
+      throw new Error(`Blocked ${method} ${redactUrl(url)}: fetch outside a test`);
+    }
     if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
       log.add(
         requestRecord({ source: 'fetch', method, url, timing: 'none', outcome: 'blocked', reason: blockedReason(run) }),
@@ -530,28 +704,9 @@ function guardFetch(original: typeof fetch, run: EnvironmentRun, log: TestLog): 
       log.violation(`blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
       throw new Error(`Blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
     }
-    const start = Date.now();
-    const t0 = performance.now();
+    let passed: Passed;
     try {
-      const response = await original(input, { ...init, redirect: 'manual' });
-      const body = await response
-        .clone()
-        .arrayBuffer()
-        .catch(() => null);
-      log.add(
-        requestRecord({
-          source: 'fetch',
-          method,
-          url,
-          status: response.status,
-          size: body ? body.byteLength : null,
-          start,
-          total: performance.now() - t0,
-          timing: 'total-only',
-          outcome: 'finished',
-        }),
-      );
-      return response;
+      passed = await passOn(method, url, fetchHeaders(input, init), await fetchBody(input, init));
     } catch (error) {
       const message = (error as Error).message;
       log.add(
@@ -559,15 +714,74 @@ function guardFetch(original: typeof fetch, run: EnvironmentRun, log: TestLog): 
           source: 'fetch',
           method,
           url,
-          start,
           timing: 'none',
-          outcome: /abort|timeout/i.test(message) ? 'aborted' : 'failed',
+          outcome: error instanceof GuardTimeout ? 'timed_out' : 'failed',
           reason: message,
         }),
       );
-      throw error;
+      throw new TypeError(`fetch failed: ${message}`);
+    }
+    log.add(
+      requestRecord({
+        source: 'fetch',
+        method,
+        url,
+        status: passed.status,
+        size: passed.size,
+        start: passed.start,
+        connect: passed.connect,
+        wait: passed.wait,
+        download: passed.download,
+        total: passed.total,
+        timing: 'guard',
+        outcome: 'finished',
+      }),
+    );
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(passed.headers)) {
+      for (const part of name === 'set-cookie' ? value.split('\n') : [value]) {
+        try {
+          headers.append(name, part);
+        } catch {
+          // A header value fetch cannot hold is left out of the answer.
+        }
+      }
+    }
+    const empty = [101, 204, 205, 304].includes(passed.status) || method === 'HEAD';
+    return new Response(empty ? null : new Uint8Array(passed.body), { status: passed.status, headers });
+  };
+}
+
+/** Node's WebSocket in a run: on no list, so every one is refused and logged. */
+function guardWebSocket(run: EnvironmentRun): unknown {
+  return class BlockedWebSocket {
+    constructor(url: string | URL) {
+      const text = `blocked WebSocket ${redactUrl(String(url))}: Node's WebSocket, ${blockedReason(run)}`;
+      if (currentLog) {
+        currentLog.add(
+          requestRecord({
+            source: 'fetch',
+            method: 'GET',
+            url: String(url),
+            timing: 'none',
+            outcome: 'blocked',
+            reason: `Node's WebSocket, ${blockedReason(run)}`,
+          }),
+        );
+      }
+      refuseOutsideTest(text);
+      throw new Error(text.replace(/^blocked/, 'Blocked'));
     }
   };
+}
+
+if (CURRENT.run) {
+  for (const [name, value] of [
+    ['fetch', guardFetch(CURRENT.run)],
+    ['WebSocket', guardWebSocket(CURRENT.run)],
+  ] as const) {
+    Object.defineProperty(globalThis, name, { value, writable: false, configurable: false, enumerable: false });
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -583,9 +797,37 @@ async function writeLog(testInfo: TestInfo, run: EnvironmentRun, log: TestLog): 
   await testInfo.attach(ENVIRONMENT_LOG, { body: `${lines.join('\n')}\n`, contentType: 'application/x-ndjson' });
 }
 
+/** What the Node guard refused (node-guard.cjs), into the log of the test: one blocked line each. */
+function takeNodeRefusals(log: TestLog): void {
+  for (const text of refusedOutsideTests.splice(0, refusedOutsideTests.length)) log.violation(text);
+  for (const refused of NODE_GUARD?.drain() ?? []) {
+    log.add(
+      requestRecord({
+        source: 'node',
+        method: null,
+        url: refused.target,
+        timing: 'none',
+        outcome: 'blocked',
+        reason: `${refused.what}, opened by the test code itself (only the request guard sends requests)`,
+      }),
+    );
+    log.violation(`blocked ${refused.what}: opened by the test code itself, not through the request guard`);
+  }
+}
+
 type EnvironmentFixtures = { environmentLog: TestLog | undefined };
 
 export const test = base.extend<EnvironmentFixtures>({
+  // The worker's Playwright: a browser it launches gets the guard (guardBrowser), a request context too, and nothing
+  // else launches or connects a browser. The worker's own browser and request fixtures come from it.
+  playwright: [
+    async ({ playwright }, use) => {
+      if (CURRENT.run) guardPlaywright(playwright, CURRENT.run);
+      await use(playwright);
+    },
+    { scope: 'worker' },
+  ],
+
   environmentLog: [
     async ({ serviceWorkers, storageState }, use, testInfo) => {
       const run = CURRENT.run;
@@ -596,14 +838,17 @@ export const test = base.extend<EnvironmentFixtures>({
       if (serviceWorkers !== 'block') throw NOT_ALLOWED_IN_A_RUN(`serviceWorkers: ${String(serviceWorkers)}`, run);
       if (storageState !== undefined) throw NOT_ALLOWED_IN_A_RUN('A stored session (storageState)', run);
       const log = new TestLog();
-      const originalFetch = globalThis.fetch;
-      globalThis.fetch = guardFetch(originalFetch, run, log);
+      currentLog = log;
+      contextsOfThisTest = [];
+      takeNodeRefusals(log);
       try {
         await use(log);
+        await log.settle();
       } finally {
-        globalThis.fetch = originalFetch;
+        currentLog = undefined;
       }
-      await log.settle();
+      logUncheckedRequests(run, log);
+      takeNodeRefusals(log);
       await writeLog(testInfo, run, log);
       if (log.violations.length > 0) {
         throw new Error(`The request guard of ${run.name} stopped requests:\n- ${log.violations.join('\n- ')}`);
@@ -614,26 +859,9 @@ export const test = base.extend<EnvironmentFixtures>({
 
   context: async ({ context, environmentLog }, use) => {
     const run = CURRENT.run;
-    if (!run || !environmentLog) {
-      await use(context);
-      return;
-    }
-    const uncheckedRequests = await guardContext(context, run, environmentLog);
+    // The worker's browser guards every new context (guardWorker); this covers a context made before it was guarded.
+    if (run && environmentLog) await guardContext(context, run, environmentLog);
     await use(context);
-    for (const request of uncheckedRequests()) {
-      const allowed = allowedEntry(run.allowed, request.method(), request.url(), run.requireHttps) !== undefined;
-      environmentLog.add(
-        requestRecord({
-          source: 'browser',
-          method: request.method(),
-          url: request.url(),
-          timing: 'none',
-          outcome: 'unchecked',
-          reason: `the browser sent it without the guard's route${allowed ? '' : `, to an address ${blockedReason(run)}`}`,
-        }),
-      );
-      if (!allowed) environmentLog.violation(`unchecked ${request.method()} ${redactUrl(request.url())}`);
-    }
   },
 
   page: async ({ page, environmentLog }, use, testInfo) => {

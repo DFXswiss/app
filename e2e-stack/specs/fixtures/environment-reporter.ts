@@ -19,6 +19,8 @@
  */
 
 import { randomUUID } from 'crypto';
+import * as http from 'http';
+import * as https from 'https';
 import type { FullResult, Reporter, Suite, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter';
 import {
   allowedEntry,
@@ -37,6 +39,43 @@ interface Versions {
   api: unknown;
 }
 
+interface RunnerGuard {
+  allow<T>(work: () => T): T;
+}
+
+/**
+ * The runner's access through the Node guard (node-guard.cjs, which the config installs in the runner before the
+ * reporter and any spec file load), claimed once, here: the spec files the runner loads find it claimed.
+ */
+function claimRunnerGuard(run: EnvironmentRun): RunnerGuard {
+  const guard = (globalThis as Record<symbol, { claim(): RunnerGuard } | undefined>)[Symbol.for('dfx.e2e.node-guard')];
+  if (!guard) {
+    throw new Error(`The run on ${run.name} has no Node guard: start it with playwright.environments.config.ts.`);
+  }
+  return guard.claim();
+}
+
+const READ_TIMEOUT_MS = 15_000;
+
+/** One GET on a new connection, which opens inside `allow`; never follows a redirect. */
+function getOnce(guard: RunnerGuard, url: string): Promise<{ status: number; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const client = target.protocol === 'https:' ? https : http;
+    const outgoing = guard.allow(() =>
+      client.request(target, { method: 'GET', agent: false, timeout: READ_TIMEOUT_MS }, (response) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('error', reject);
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks) }));
+      }),
+    );
+    outgoing.on('timeout', () => outgoing.destroy(new Error(`timeout: no answer within ${READ_TIMEOUT_MS} ms`)));
+    outgoing.on('error', reject);
+    outgoing.end();
+  });
+}
+
 function errorText(error: TestError | undefined): string | null {
   if (!error) return null;
   return redactText(error.message ?? error.value ?? 'error');
@@ -44,6 +83,7 @@ function errorText(error: TestError | undefined): string | null {
 
 export default class EnvironmentReporter implements Reporter {
   private readonly run: EnvironmentRun = resolveEnvironmentRun(process.env);
+  private readonly guard = claimRunnerGuard(this.run);
   private readonly id = randomUUID();
   private readonly problems: string[] = [];
   private started = new Date();
@@ -85,8 +125,8 @@ export default class EnvironmentReporter implements Reporter {
       const start = Date.now();
       const t0 = performance.now();
       try {
-        const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15_000) });
-        const body = Buffer.from(await response.arrayBuffer());
+        const response = await getOnce(this.guard, url);
+        const body = response.body;
         this.emit({
           test: null,
           ...requestRecord({
@@ -101,7 +141,7 @@ export default class EnvironmentReporter implements Reporter {
             outcome: 'finished',
           }),
         });
-        return response.ok ? (JSON.parse(body.toString('utf8')) as unknown) : null;
+        return response.status >= 200 && response.status < 300 ? (JSON.parse(body.toString('utf8')) as unknown) : null;
       } catch (error) {
         const message = (error as Error).message;
         this.emit({
@@ -169,8 +209,11 @@ export default class EnvironmentReporter implements Reporter {
     for (const problem of problems) this.problems.push(`incomplete log of "${title}": ${problem}`);
     for (const record of records) {
       if (record.type === 'request' && (record.outcome === 'blocked' || record.outcome === 'unchecked')) {
+        // A line of the Node guard has no method: its reason names what was opened and where to.
         this.problems.push(
-          `${String(record.outcome)} ${String(record.method)} ${String(record.url)}: ${String(record.reason)}`,
+          record.method === null
+            ? `${String(record.outcome)} ${String(record.reason)}`
+            : `${String(record.outcome)} ${String(record.method)} ${String(record.url)}: ${String(record.reason)}`,
         );
       }
     }

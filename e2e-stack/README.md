@@ -668,9 +668,13 @@ with four places, each `true` or `false`:
 A new spec file needs its line, else loading the config fails and names the line to add (`"ci": true`, the others
 `false`). Switching a file on for an environment is one reviewed line. Loading the config also refuses a file that is
 `true` for dev, stg or prd when it, or anything it imports, uses the database helpers, the test-data factories or the
-seeding setup, a network module of its own, `route`/`unroute`, a new context or page, or the options
-`serviceWorkers` and `storageState`, and when it does not take `test` from `specs/fixtures/environment.ts`. Its unit
-tests are `specs/test-environments.unit.spec.ts` (light checks) and `specs/environment-run.spec.ts` (browser).
+seeding setup, a package outside a short list (`@playwright/test`, `assert`, `crypto`, `fs`, `os`, `path`,
+`typescript`, `url`, `util`), `route`/`unroute`, a new context or page, or the options `serviceWorkers` and
+`storageState`; when it uses code the check cannot follow (`eval`, `Function`, `globalThis`/`global`, `Reflect`,
+`process.getBuiltinModule` or `process.binding`, a member named in brackets or computed, a name taken out of an
+object, `require` as a value, `Error.prepareStackTrace` and the other stack hooks); and when its first import is not
+`./fixtures/environment`. Its unit tests are `specs/test-environments.unit.spec.ts` (light checks) and
+`specs/environment-run.spec.ts` (browser).
 
 To add a test to an environment:
 
@@ -693,8 +697,19 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - No setup project, so no seeding and no database. Each test starts in a new browser context: no cookies, cache or
   storage, service workers blocked.
 - Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
-  before it leaves, and the run fails naming it. The browser's allowed requests go out through the guard's own client,
-  so a redirect to an address outside the list is blocked too. A spec cannot switch the guard off.
+  before it leaves, and the run fails naming it. Every WebSocket is blocked. A spec cannot switch the guard off, also
+  not through another context, browser or CDP session (`specs/fixtures/environment.ts`).
+- The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
+  every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
+  is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
+  with the final answer only, so no intermediate answer or its cookies reach the browser. Each hop is one log line
+  with the guard's times; at most 10 redirects.
+- The Node side is closed below that (`specs/fixtures/node-guard.cjs`): the config installs it in the runner before
+  any spec file is loaded, and `NODE_OPTIONS=--require` loads it first in every worker. It refuses a TCP or TLS
+  connection, a UDP socket, a child process, a worker thread and `process.binding`/`_linkedBinding`/`dlopen` unless
+  the guard's own client or Playwright's code opens it. So a `fetch` or `WebSocket` a spec saved before the guard
+  loaded, `http` reached through `process.getBuiltinModule`, and a request at module level fail where they are made,
+  and the next test's log names each one (`source: "node"`) and fails.
 - The log is JSON lines on stdout, also for a passed run: one line for the run (id, environment, start, end,
   duration, result, app and API version), one per test, per test step, per request (method, address, status, size,
   start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`

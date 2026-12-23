@@ -213,21 +213,12 @@ const FORBIDDEN_FILES = [
   'specs/fixtures/special-accounts.ts',
 ];
 
-/** The database driver, and every way out to the network that passes the request guard of fixtures/environment.ts. */
-const FORBIDDEN_PACKAGES = [
-  'pg',
-  'http',
-  'https',
-  'http2',
-  'net',
-  'tls',
-  'dgram',
-  'child_process',
-  'cluster',
-  'worker_threads',
-  'undici',
-  'ws',
-];
+/**
+ * The only packages a spec of dev, stg or prd, and every file it imports, may use: none of them reaches the network,
+ * the database or another process. Everything else (pg, http, net, child_process, undici, ws, playwright-core, ...) is
+ * refused, also a package this list does not know yet.
+ */
+const ALLOWED_PACKAGES = ['@playwright/test', 'assert', 'crypto', 'fs', 'os', 'path', 'typescript', 'url', 'util'];
 
 /** Calls that would add, remove or go around the request guard, or open a browser or context it does not watch. */
 const FORBIDDEN_CALLS = [
@@ -250,11 +241,39 @@ const FORBIDDEN_CALLS = [
 const FORBIDDEN_OPTIONS = ['serviceWorkers', 'storageState'];
 
 /**
+ * Names that reach code, modules or native handles the check cannot follow: running text as code, the global object,
+ * loading a module without an import, native bindings, forging the call stack the Node guard reads, and reaching a
+ * function's constructor. Refused wherever they appear as a value or a property, outside type positions.
+ */
+const FORBIDDEN_NAMES = [
+  'eval',
+  'Function',
+  'globalThis',
+  'global',
+  'Reflect',
+  'module',
+  '__non_webpack_require__',
+  'getBuiltinModule',
+  'binding',
+  '_linkedBinding',
+  'dlopen',
+  'mainModule',
+  'prepareStackTrace',
+  'stackTraceLimit',
+  'captureStackTrace',
+  'constructor',
+  '__proto__',
+  'getPrototypeOf',
+  'setPrototypeOf',
+];
+
+/**
  * The guard itself: its files call what they guard and send the allowed requests, so their calls, network modules and
  * @playwright/test imports are not checked; what they import is still followed for database, test-data and seeding.
  */
 const GUARD_FILES = [
   'specs/fixtures/environment.ts',
+  'specs/fixtures/node-guard.cjs',
   'specs/fixtures/environment-reporter.ts',
   'specs/fixtures/test-environments.ts',
   'specs/fixtures/external-hosts.ts',
@@ -332,13 +351,51 @@ function moduleUses(source: ts.SourceFile): ModuleUse[] {
 function forbiddenCode(source: ts.SourceFile): string[] {
   const found: string[] = [];
   const where = (node: ts.Node): string => `line ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+  const literalKey = (node: ts.Expression): string | undefined =>
+    ts.isStringLiteralLike(node) || ts.isNumericLiteral(node) ? node.text : undefined;
+  const inTypePosition = (node: ts.Node): boolean => {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (ts.isTypeNode(parent) || ts.isInterfaceDeclaration(parent) || ts.isTypeAliasDeclaration(parent)) return true;
+      if (ts.isExpression(parent) || ts.isStatement(parent)) return false;
+    }
+    return false;
+  };
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const name = node.expression.name.text;
       if (FORBIDDEN_CALLS.includes(name)) found.push(`calls .${name}() (${where(node)})`);
     }
+    // obj['route'], obj[`newContext`]: the same names through a computed member.
+    if (ts.isElementAccessExpression(node)) {
+      const key = literalKey(node.argumentExpression);
+      if (key === undefined) {
+        if (ts.isCallExpression(node.parent) && node.parent.expression === node) {
+          found.push(`calls a computed member, which this check cannot follow (${where(node)})`);
+        }
+      } else if ([...FORBIDDEN_CALLS, ...FORBIDDEN_OPTIONS, ...FORBIDDEN_NAMES].includes(key)) {
+        found.push(`uses ['${key}'] (${where(node)})`);
+      }
+    }
+    // const { route } = page: a forbidden call taken out of its object.
+    if (ts.isBindingElement(node)) {
+      const name = node.propertyName ?? node.name;
+      if (ts.isIdentifier(name) && FORBIDDEN_CALLS.includes(name.text)) {
+        found.push(`takes ${name.text} out of an object (${where(node)})`);
+      }
+    }
     if (ts.isIdentifier(node) && FORBIDDEN_OPTIONS.includes(node.text)) {
       found.push(`uses ${node.text} (${where(node)})`);
+    }
+    if (ts.isIdentifier(node) && FORBIDDEN_NAMES.includes(node.text) && !inTypePosition(node)) {
+      found.push(`uses ${node.text} (${where(node)})`);
+    }
+    // require kept as a value (const r = require; module loading the check cannot see).
+    if (
+      ts.isIdentifier(node) &&
+      node.text === 'require' &&
+      !(ts.isCallExpression(node.parent) && node.parent.expression === node && node.parent.arguments.length > 0)
+    ) {
+      found.push(`uses require as a value (${where(node)})`);
     }
     ts.forEachChild(node, visit);
   };
@@ -348,13 +405,16 @@ function forbiddenCode(source: ts.SourceFile): string[] {
 
 /**
  * Checks every spec file that a real environment runs, and everything it imports, directly or transitively:
- * - no database helper, test-data factory or seeding (FORBIDDEN_FILES), no database driver and no network module of
- *   its own (FORBIDDEN_PACKAGES);
- * - the spec takes `test` from ./fixtures/environment, the request guard, and nothing imports a value other than
- *   `expect` from @playwright/test (its `test`, `request` and browsers have no guard);
- * - no call that adds, removes or goes around the guard (FORBIDDEN_CALLS) and no option that brings back service
- *   workers or a stored session (FORBIDDEN_OPTIONS), outside the guard's own files.
- * Each error names the spec file, the import chain and what was found.
+ * - no database helper, test-data factory or seeding (FORBIDDEN_FILES), and no package outside ALLOWED_PACKAGES (so no
+ *   database driver, network module, process or other Playwright of its own);
+ * - the spec takes `test` from ./fixtures/environment, the request guard, as its first import, and nothing imports a
+ *   value other than `expect` from @playwright/test (its `test`, `request` and browsers have no guard);
+ * - no call that adds, removes or goes around the guard (FORBIDDEN_CALLS, also as `x['name']` or taken out of its
+ *   object), no call of a computed member, no option that brings back service workers or a stored session
+ *   (FORBIDDEN_OPTIONS), no name that runs text as code, loads a module without an import or reaches native handles
+ *   or the call stack (FORBIDDEN_NAMES), and no `require` kept as a value, outside the guard's own files.
+ * This static check is the first line; the guard in the worker (fixtures/environment.ts, node-guard.cjs) stops at
+ * run time what it cannot see. Each error names the spec file, the import chain and what was found.
  */
 export function checkEnvironmentSpecs(
   specs: readonly string[],
@@ -394,8 +454,10 @@ export function checkEnvironmentSpecs(
         }
         const pkg = packageName(use.specifier);
         // The guard sends the browser's allowed requests itself (fixtures/environment.ts, passOn).
-        if (FORBIDDEN_PACKAGES.includes(pkg) && !GUARD_FILES.includes(name)) {
-          problems.push(`${trail}: imports ${use.specifier}`);
+        if (!ALLOWED_PACKAGES.includes(pkg) && !GUARD_FILES.includes(name)) {
+          problems.push(
+            `${trail}: imports ${use.specifier}, a package outside the list a spec of dev, stg or prd may use (${ALLOWED_PACKAGES.join(', ')})`,
+          );
         } else if (pkg === '@playwright/test' && !GUARD_FILES.includes(name)) {
           const values = use.values.filter((value) => !PLAYWRIGHT_VALUES.includes(value));
           if (values.length > 0) {
@@ -411,13 +473,19 @@ export function checkEnvironmentSpecs(
       continue;
     }
     const specSource = ts.createSourceFile(specPath, fs.readFileSync(specPath, 'utf8'), ts.ScriptTarget.Latest, true);
-    const guarded = moduleUses(specSource).some(
-      (use) =>
-        use.specifier.startsWith('.') &&
-        resolveRelative(specPath, use.specifier) === path.join(specsDir, 'fixtures', 'environment.ts') &&
-        use.values.includes('test'),
-    );
+    const isGuard = (use: ModuleUse): boolean =>
+      use.specifier.startsWith('.') &&
+      resolveRelative(specPath, use.specifier) === path.join(specsDir, 'fixtures', 'environment.ts');
+    const uses = moduleUses(specSource);
+    const guarded = uses.some((use) => isGuard(use) && use.values.includes('test'));
     if (!guarded) problems.push(`${spec}: does not take test from ./fixtures/environment (the request guard)`);
+    // The guard loads before anything else of the spec, so no module of it runs before fetch and WebSocket are guarded.
+    const first = uses.find((use) => !use.typeOnly);
+    if (guarded && first && !isGuard(first)) {
+      problems.push(
+        `${spec}: its first import is ${first.specifier}, not ./fixtures/environment (the guard loads first)`,
+      );
+    }
     visit(specPath, []);
     for (const problem of problems) {
       errors.push(`${spec} is switched on for a real environment, but ${problem}`);
@@ -599,10 +667,14 @@ export const SLOW_MS = 100;
 export type LogRecord = { type: string } & Record<string, unknown>;
 
 export interface RequestFields {
-  /** Who sent it: the browser, the `request` fixtures, Node's fetch in a test, or the reporter (the versions). */
-  source: 'browser' | 'request' | 'fetch' | 'reporter';
-  method: string;
-  url: string;
+  /**
+   * Who sent it: the browser, the `request` fixtures, Node's fetch in a test, the reporter (the versions), or the test
+   * code itself past the guard (`node`: a connection, process or binding node-guard.cjs refused; no method, the target
+   * as its address).
+   */
+  source: 'browser' | 'request' | 'fetch' | 'reporter' | 'node';
+  method: string | null;
+  url: string | null;
   status?: number | null;
   size?: number | null;
   start?: number | null;
@@ -647,7 +719,7 @@ export function requestRecord(fields: RequestFields): LogRecord {
     type: 'request',
     source: fields.source,
     method: fields.method,
-    url: redactUrl(fields.url),
+    url: fields.url === null ? null : redactUrl(fields.url),
     status: fields.status ?? null,
     size: fields.size ?? null,
     start: fields.start ? new Date(fields.start).toISOString() : null,

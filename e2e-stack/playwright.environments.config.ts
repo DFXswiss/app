@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import * as path from 'path';
 import { defineConfig, devices } from '@playwright/test';
 import {
   checkEnvironmentSpecs,
@@ -31,6 +32,13 @@ import {
 const run = resolveEnvironmentRun(process.env);
 // The workers read the same run (fixtures/environment.ts); the harness config refuses a run that sets it.
 process.env.E2E_ENVIRONMENT_CONFIG = '1';
+// The Node half of the guard (fixtures/node-guard.cjs) holds this runner from here on, before it loads any spec file,
+// and every process it forks (the workers) from their first module on.
+const NODE_GUARD = path.join(__dirname, 'specs', 'fixtures', 'node-guard.cjs');
+if (!(process.env.NODE_OPTIONS ?? '').includes(NODE_GUARD)) {
+  process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --require ${JSON.stringify(NODE_GUARD)}`.trim();
+}
+require(NODE_GUARD);
 
 // The versioned files are checked on every run, also on a stand-in.
 const entries = loadTestEnvironments();

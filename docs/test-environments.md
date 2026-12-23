@@ -54,8 +54,20 @@ One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack.
 
 - **Allowed requests.** `e2e-stack/allowed-requests.json` lists per environment every request a test may send
   (method, host, path, and what it reads). The lists of dev, stg and prd take reads only (`GET`, `HEAD`). Every other
-  request of the browser or of the test itself is blocked before it leaves, and the run fails naming it; a redirect to
-  an address outside the list as well. A test cannot switch this off.
+  request of the browser or of the test itself is blocked before it leaves, and the run fails naming it.
+- **Redirects.** The guard sends every allowed request of the browser itself and follows each redirect itself: it
+  checks every hop against the list before it sends it, and stops the whole request at the first hop that is not on
+  the list, which is never sent. The browser gets only the final answer, never an intermediate one (so no cookie of an
+  intermediate hop either). Every hop is logged with its own times. At most 10 redirects are followed.
+- **Nothing else leaves the test process.** The run holds the Node side as well, in the runner and in every test
+  process, before any spec file is loaded: a network connection, a UDP socket, a child process, a worker thread or a
+  native binding that does not come from the guard or from Playwright itself is refused where it is opened, and the
+  run fails naming it. This also stops a `fetch` or `WebSocket` a spec saved before the guard loaded, and a module
+  reached without an import.
+- **A checked spec file.** Before anything is sent, every switched-on spec file and what it imports is checked: it
+  imports only the packages on a short list, loads `fixtures/environment` first, and uses no code the check cannot
+  follow (`eval`, `Function`, the global object, a member named in brackets or computed, `require` as a value, the
+  stack hooks). A test cannot switch the guard off.
 - **No seeding.** A run on dev, stg or prd has no setup step, no database access and no test data. Loading the run
   refuses a switched-on spec file that uses them, directly or through what it imports.
 - **A fresh browser.** Every test starts without cookies, cache or storage, with service workers blocked.

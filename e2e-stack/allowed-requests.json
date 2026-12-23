@@ -8,6 +8,12 @@
     },
     {
       "method": "GET",
+      "host": "dfx.swiss",
+      "path": "/images/app/*",
+      "why": "the pictures the start and login screens show (logo, tiles, wallet pictures)"
+    },
+    {
+      "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/version",
       "why": "front-api's version page and JSON (commit, start time, upstream commits)"
@@ -24,8 +30,18 @@
       "path": "/v1/country",
       "why": "the countries the app loads at start"
     },
-    { "method": "GET", "host": "dev.api.dfx.swiss", "path": "/v1/fiat", "why": "the public list of currencies" },
-    { "method": "GET", "host": "dev.api.dfx.swiss", "path": "/v1/asset", "why": "the public list of assets" },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/fiat",
+      "why": "the public list of currencies"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/asset",
+      "why": "the public list of assets"
+    },
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
@@ -42,6 +58,12 @@
     },
     {
       "method": "GET",
+      "host": "dfx.swiss",
+      "path": "/images/app/*",
+      "why": "the pictures the start and login screens show (logo, tiles, wallet pictures)"
+    },
+    {
+      "method": "GET",
       "host": "stg.api.dfx.swiss",
       "path": "/version",
       "why": "front-api's version page and JSON (commit, start time, upstream commits)"
@@ -58,8 +80,18 @@
       "path": "/v1/country",
       "why": "the countries the app loads at start"
     },
-    { "method": "GET", "host": "stg.api.dfx.swiss", "path": "/v1/fiat", "why": "the public list of currencies" },
-    { "method": "GET", "host": "stg.api.dfx.swiss", "path": "/v1/asset", "why": "the public list of assets" },
+    {
+      "method": "GET",
+      "host": "stg.api.dfx.swiss",
+      "path": "/v1/fiat",
+      "why": "the public list of currencies"
+    },
+    {
+      "method": "GET",
+      "host": "stg.api.dfx.swiss",
+      "path": "/v1/asset",
+      "why": "the public list of assets"
+    },
     {
       "method": "GET",
       "host": "stg.api.dfx.swiss",
@@ -76,14 +108,40 @@
     },
     {
       "method": "GET",
+      "host": "dfx.swiss",
+      "path": "/images/app/*",
+      "why": "the pictures the start and login screens show (logo, tiles, wallet pictures)"
+    },
+    {
+      "method": "GET",
       "host": "api.dfx.swiss",
       "path": "/version",
       "why": "front-api's version page and JSON (commit, start time, upstream commits)"
     },
-    { "method": "GET", "host": "api.dfx.swiss", "path": "/v1/language", "why": "the languages the app loads at start" },
-    { "method": "GET", "host": "api.dfx.swiss", "path": "/v1/country", "why": "the countries the app loads at start" },
-    { "method": "GET", "host": "api.dfx.swiss", "path": "/v1/fiat", "why": "the public list of currencies" },
-    { "method": "GET", "host": "api.dfx.swiss", "path": "/v1/asset", "why": "the public list of assets" },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/language",
+      "why": "the languages the app loads at start"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/country",
+      "why": "the countries the app loads at start"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/fiat",
+      "why": "the public list of currencies"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/asset",
+      "why": "the public list of assets"
+    },
     {
       "method": "GET",
       "host": "api.dfx.swiss",
