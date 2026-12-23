@@ -94,7 +94,12 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       expect(typeof page?.[key], key).toBe('number');
     expect(typeof page?.start).toBe('string');
 
-    expect(byPath('/v1/read', 'guard')?.url).toBe(`${standIn.url}/v1/read?token=%5Bremoved%5D&lang=en`);
+    // The page's own read, with its token removed (the images' redirects end at /v1/read too, in any order).
+    expect(
+      requests
+        .filter((line) => line.timing === 'guard' && String(line.url).includes('/v1/read?'))
+        .map((line) => line.url),
+    ).toEqual([`${standIn.url}/v1/read?token=%5Bremoved%5D&lang=en`]);
     expect(byPath('/v1/slow', 'guard')?.slow).toBe(true);
     // Every hop of an allowed redirect is sent and measured by the guard; the browser sends none of them itself.
     expect(requests.filter((line) => line.timing === 'browser')).toEqual([]);

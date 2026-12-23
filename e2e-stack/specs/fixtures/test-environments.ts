@@ -303,6 +303,12 @@ const FORBIDDEN_NAMES = [
   'constructor',
   '__proto__',
   'prototype',
+  'getOwnPropertyDescriptor',
+  'getOwnPropertyDescriptors',
+  'getOwnPropertyNames',
+  'getOwnPropertySymbols',
+  'defineProperty',
+  'defineProperties',
   'getPrototypeOf',
   'setPrototypeOf',
 ];
@@ -388,6 +394,9 @@ function moduleUses(source: ts.SourceFile): ModuleUse[] {
   return uses;
 }
 
+/** The two names starting with `_` a spec may use: the paths of its own file. */
+const UNDERSCORE_GLOBALS = ['__dirname', '__filename'];
+
 function forbiddenCode(source: ts.SourceFile): string[] {
   const found: string[] = [];
   const where = (node: ts.Node): string => `line ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
@@ -438,6 +447,14 @@ function forbiddenCode(source: ts.SourceFile): string[] {
     if (ts.isIdentifier(node) && FORBIDDEN_NAMES.includes(node.text) && !inTypePosition(node)) {
       found.push(`uses ${node.text} (${where(node)})`);
     }
+    // Playwright's internals (_innerFetch, _channel, _connection, ...) and every other name starting with `_`, in any
+    // form: x._a, x['_a'], { _a } = x, '_a' in x, a fixture `_a` taken from the test's parameter.
+    if (ts.isIdentifier(node) && node.text.startsWith('_') && !UNDERSCORE_GLOBALS.includes(node.text)) {
+      found.push(`uses ${node.text}, a name starting with _ (${where(node)})`);
+    }
+    if (ts.isStringLiteralLike(node) && node.text.startsWith('_')) {
+      found.push(`uses '${node.text}', a name starting with _ (${where(node)})`);
+    }
     // require kept as a value (const r = require; module loading the check cannot see).
     if (
       ts.isIdentifier(node) &&
@@ -464,7 +481,8 @@ function forbiddenCode(source: ts.SourceFile): string[] {
  * - in the spec file: no call that adds, removes or goes around the guard (FORBIDDEN_CALLS, also as `x['name']` or
  *   taken out of its object), no member whose key is no literal, no option that brings back service workers or a
  *   stored session (FORBIDDEN_OPTIONS), no name that runs text as code, loads a module without an import, reaches
- *   native handles, the call stack or a constructor or prototype (FORBIDDEN_NAMES), and no `require` kept as a value.
+ *   native handles, the call stack, a constructor, a prototype or an object's own properties (FORBIDDEN_NAMES), no
+ *   name starting with `_` in any form (Playwright's internals), and no `require` kept as a value.
  * This static check is the first line and does not prove a spec harmless; the guard in the worker
  * (fixtures/environment.ts, node-guard.cjs) stops at run time what it cannot see, and switching a spec on is a
  * reviewed change. Each error names the spec file, the import chain and what was found.

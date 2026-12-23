@@ -682,6 +682,9 @@ A new spec file needs its line, else loading the config fails and names the line
   `process.getBuiltinModule` or `process.binding`, a member whose key is not a fixed name (`x[name]`,
   `x['constr' + 'uctor']`, also taken out of an object), `constructor`, `prototype` or `__proto__`, `require` as a
   value, `Error.prepareStackTrace` and the other stack hooks;
+- the spec uses a name starting with `_` in any form (`x._innerFetch`, `x['_channel']`, `const { _connection } = x`,
+  `'_channel' in x`, a fixture named `_contextFactory`; only `__dirname` and `__filename` pass), or the reflection that
+  lists or describes members (`Object.getOwnPropertyNames`/`Symbols`/`Descriptor(s)`, `Object.defineProperty`/`ies`);
 - its first import is not `./fixtures/environment`.
 
 The check reads the code; it does not prove a spec harmless. The guard below stops at run time what the check misses,
@@ -710,8 +713,14 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - No setup project, so no seeding and no database. Each test starts in a new browser context: no cookies, cache or
   storage, service workers blocked.
 - Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
-  before it leaves, and the run fails naming it. Every WebSocket is blocked. The routing calls, a CDP session,
-  another browser and a context without the guard are locked or guarded (`specs/fixtures/environment.ts`).
+  before it leaves, and the run fails naming it. Every WebSocket is blocked.
+- A spec gets `playwright`, `browser`, `context`, `page` and `request` behind a shield (`SURFACE` in
+  `specs/fixtures/environment.ts`): it reaches only the members listed there, and every Playwright object a listed
+  member returns is shielded the same way. Every other member throws and is logged as blocked: Playwright's internals
+  (`_innerFetch`, `_channel`, ...) and the public members that are not listed, among them routing, HAR, CDP,
+  `exposeBinding`, `storageState`, `browserType` and launching or connecting a browser. The shield shows a spec no own
+  keys and no prototype. Only Playwright's own code (the Node guard's snapshot of its files) gets the real object. A
+  new context or request context made through a listed member gets the guard too.
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser

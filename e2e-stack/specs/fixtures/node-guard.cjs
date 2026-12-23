@@ -37,11 +37,12 @@ function install() {
   let claimed = false;
 
   /**
-   * The file of the first frame of the call that is neither Node's own code nor this file, read from V8's structured
-   * call sites under this guard's own formatter. When a spec has made that impossible (a locked
-   * Error.prepareStackTrace or stack limit), the answer is no file, so the call counts as the spec's own: refused.
+   * The file of the first frame of the call that is neither Node's own code nor this file (nor `skip`, the file that
+   * asks), read from V8's structured call sites under this guard's own formatter. When a spec has made that impossible
+   * (a locked Error.prepareStackTrace or stack limit), or that frame runs code made from text (eval, Function, whose
+   * file name the text itself may set), the answer is no file, so the call counts as the spec's own: refused.
    */
-  function callerFile() {
+  function callerFile(skip) {
     const prepare = Error.prepareStackTrace;
     const limit = Error.stackTraceLimit;
     const own = (_error, sites) => sites;
@@ -66,8 +67,9 @@ function install() {
     if (!Array.isArray(sites)) return '';
     for (const site of sites) {
       const file = typeof site.getFileName === 'function' ? site.getFileName() || '' : '';
-      if (file.startsWith('node:') || file === __filename) continue;
-      // A frame without a file (eval, a built-in) as the first caller counts as the spec's own.
+      if (file.startsWith('node:') || file === __filename || (skip !== undefined && file === skip)) continue;
+      // Code made from text, and a frame without a file (a built-in), as the first caller count as the spec's own.
+      if (typeof site.isEval !== 'function' || site.isEval()) return '';
       return file;
     }
     return '';
@@ -130,6 +132,24 @@ function install() {
     if (!file) return false;
     const real = playwrightPath(file);
     return real !== undefined && trusted(real);
+  }
+
+  /**
+   * Whether the code that calls `skip` (fixtures/environment.ts, for the objects it hands a spec) is Playwright's own.
+   * The answer per file is kept: code that runs was compiled from a file of the snapshot (a file added or changed
+   * later is not loaded, see below), so a later change on disk does not change what that code does.
+   */
+  const callerVerdicts = new Map();
+  function playwrightCalls(skip) {
+    const file = callerFile(skip);
+    if (!file) return false;
+    let verdict = callerVerdicts.get(file);
+    if (verdict === undefined) {
+      const real = playwrightPath(file);
+      verdict = real !== undefined && trusted(real);
+      callerVerdicts.set(file, verdict);
+    }
+    return verdict;
   }
 
   // A file below Playwright's lib directories that is not in the snapshot, or changed since, is not loaded at all.
@@ -237,6 +257,10 @@ function install() {
         },
         drain() {
           return refused.splice(0, refused.length);
+        },
+        /** Whether the code that calls into the file `skip` is Playwright's own (see playwrightCalls). */
+        playwrightCalls(skip) {
+          return playwrightCalls(skip);
         },
       };
     },

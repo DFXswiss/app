@@ -56,6 +56,12 @@ One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack.
 - **Allowed requests.** `e2e-stack/allowed-requests.json` lists per environment every request a test may send
   (method, host, path, and what it reads). The lists of dev, stg and prd take reads only (`GET`, `HEAD`). Every other
   request of the browser or of the test itself is blocked before it leaves, and the run fails naming it.
+- **Only the listed members.** A spec gets the browser, the page, the context and the request client behind a shield:
+  it reaches only the members listed in `e2e-stack/specs/fixtures/environment.ts`, and what they return is shielded
+  the same way. Playwright's internal members (those starting with `_`, which would send without the check) and the
+  public members that are not listed (routing, recording, debugging protocol, a second browser and others) throw, are
+  logged as blocked and fail the run. A spec file that names a member starting with `_` is refused before anything is
+  sent.
 - **Redirects.** The guard sends every allowed request of the browser itself and follows each redirect itself: it
   checks every hop against the list before it sends it, and stops the whole request at the first hop that is not on
   the list, which is never sent. The browser gets only the final answer, never an intermediate one (so no cookie of an
@@ -70,7 +76,8 @@ One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack.
   loads `fixtures/environment` first; it imports only a few packages that neither write files nor load code nor reach
   the network (no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector` or `typescript`); and it uses no
   code the check cannot follow (`eval`, `Function`, the global object, a member whose key is not a fixed name, a
-  constructor or prototype, `require` as a value, the stack hooks).
+  constructor or prototype, a name starting with `_`, the reflection that lists or describes members, `require` as a
+  value, the stack hooks).
 - **Where this ends.** The guard and the check close the ways named above; they do not prove a spec harmless. The
   rest of the protection is the review: a spec is switched on for dev, stg or prd only by one reviewed line in
   `test-environments.json`, and the spec, its line and the lists go through a reviewed pull request with the owners

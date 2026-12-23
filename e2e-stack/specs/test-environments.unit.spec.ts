@@ -198,6 +198,24 @@ test.describe('spec files of a real environment', () => {
       'specs/route-log.spec.ts',
       "import { test } from './fixtures/environment';\nimport { recordVisitedRoute } from './fixtures/routes';\ntest('x', async () => recordVisitedRoute('/x', 'y'));\n",
     );
+    // Playwright's internals and the reflection that would find them.
+    write(
+      'specs/internals.spec.ts',
+      guarded(
+        [
+          "test('x', async ({ request }) => {",
+          "  await (request as any)._innerFetch({ url: 'http://127.0.0.1/', method: 'POST' });",
+          '  const channel = (request as any)._channel;',
+          "  const bracket = (request as any)['_innerFetch'];",
+          '  const { _connection } = request as any;',
+          "  const has = '_channel' in request;",
+          "  const described = Object.getOwnPropertyDescriptor(request, 'get');",
+          '  const names = Object.getOwnPropertyNames(request);',
+          '});',
+          "test('y', async ({ _contextFactory }: any) => _contextFactory);",
+        ].join('\n'),
+      ),
+    );
     write('specs/clean-early.ts', 'export const early = 1;\n');
     write(
       'specs/order.spec.ts',
@@ -296,6 +314,22 @@ test.describe('spec files of a real environment', () => {
     expect(found('route-log.spec.ts')).toContain(
       'imports recordVisitedRoute from specs/fixtures/routes.ts, which may write; a spec of dev, stg or prd may take only normPath',
     );
+  });
+
+  test("Playwright's internals fail in any form: _innerFetch, _channel, brackets, taken out, in, reflection", () => {
+    const found = check('internals.spec.ts').join('\n');
+    for (const expected of [
+      'uses _innerFetch, a name starting with _ (line 3)',
+      'uses _channel, a name starting with _ (line 4)',
+      "uses '_innerFetch', a name starting with _ (line 5)",
+      'uses _connection, a name starting with _ (line 6)',
+      "uses '_channel', a name starting with _ (line 7)",
+      'uses getOwnPropertyDescriptor (line 8)',
+      'uses getOwnPropertyNames (line 9)',
+      'uses _contextFactory, a name starting with _ (line 11)',
+    ]) {
+      expect(found).toContain(expected);
+    }
   });
 
   test('the Node guard trusts only the Playwright files it found at its start, by real path and stamp', async () => {
@@ -717,6 +751,28 @@ test.describe('the run mode against a local stand-in', () => {
     const nodeLines = result.lines.filter((line) => line.type === 'request' && line.source === 'node');
     expect(nodeLines.length).toBeGreaterThanOrEqual(5);
     for (const line of nodeLines) expect(line).toMatchObject({ outcome: 'blocked', method: null, timing: 'none' });
+  });
+
+  test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {
+    const result = await runStandIn({ standIn, specs: { 'internals.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    // The write through the request fixture's internal fetch never reached the stand-in.
+    expect(standIn.hits.filter((hit) => hit.includes('/v1/bypass/inner-fetch'))).toEqual([]);
+    const error = String(result.lines.find((line) => line.type === 'test')?.error);
+    // The check's own assertions passed (each access threw), and the guard failed the test naming each one.
+    expect(error).not.toContain('expect(');
+    for (const blocked of [
+      'APIRequestContext._innerFetch is not allowed',
+      'APIRequestContext._channel is not allowed',
+      'APIRequestContext.storageState is not allowed',
+      'Page._channel is not allowed',
+      'BrowserContext._connection is not allowed',
+      'BrowserContext.exposeBinding is not allowed',
+      'Browser.browserType is not allowed',
+    ]) {
+      expect(error).toContain(`blocked ${blocked}`);
+    }
+    expect(runLine(result.lines)?.result).toBe('failed');
   });
 
   test('a spec cannot let service workers back in', async () => {

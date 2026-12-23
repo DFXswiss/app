@@ -20,11 +20,19 @@
  *   hop is not on it, and gives the browser the final answer, so no redirect reaches the browser. Each hop is logged
  *   with the times the guard measured (`timing: "guard"`); `fetch` goes through the same client. The request fixtures
  *   give only the total time (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
- * - It cannot be switched off from a spec: the routing, HAR, WebSocket and CDP methods of contexts and pages throw; a
- *   new context of the worker's browser gets the guard too, and its serviceWorkers (must stay `block`) and
- *   storageState (must stay empty) are checked; a new request context gets the guard; launching or connecting another
- *   browser throws; WebSockets are closed and logged as blocked. A spec that takes `test` from elsewhere writes no log,
- *   and the reporter (environment-reporter.ts) fails the run for the missing log.
+ * - A spec reaches only the listed members of the objects it gets here (SURFACE below): `playwright`, `browser`,
+ *   `context`, `page`, `request` and every Playwright object their listed members return (pages, frames, locators,
+ *   responses, `page.request`, ...) are handed out behind a shield. Any other member - Playwright's internals such as
+ *   `_innerFetch` or `_channel`, and public members not on the list (routing, HAR, CDP, `exposeBinding`,
+ *   `storageState`, `browserType`, ...) - throws and is logged as blocked; the shield has no own keys and no prototype
+ *   for a spec. Playwright's own code, recognised by the Node guard's snapshot of its files, gets the real object. The
+ *   static check (test-environments.ts) refuses every name starting with `_` and the reflection that would find one.
+ * - Behind the shield: a new context of the worker's browser gets the guard too, and its serviceWorkers (must stay
+ *   `block`) and storageState (must stay empty) are checked; a new request context gets the guard; WebSockets are
+ *   closed and logged as blocked. A spec that takes `test` from elsewhere writes no log, and the reporter
+ *   (environment-reporter.ts) fails the run for the missing log. What a spec does is limited by these checks, by the
+ *   static check and by review; code that the static check does not refuse and that misuses a listed member is the
+ *   reviewers' to find.
  * - Each context starts empty (Playwright's new context per test: no cookies, cache or storage) and with service
  *   workers blocked.
  */
@@ -104,6 +112,7 @@ const CURRENT = currentEnvironment();
 interface NodeGuard {
   allow<T>(work: () => T): T;
   drain(): Array<{ what: string; target: string | null; time: string }>;
+  playwrightCalls(skip: string): boolean;
 }
 
 /**
@@ -657,6 +666,321 @@ function guardApi(api: APIRequestContext, run: EnvironmentRun, log: TestLog, sou
   return guarded;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// What a spec reaches: the public members of an explicit list, nothing else
+// ---------------------------------------------------------------------------------------------------------------------
+
+const LOCATING = [
+  'locator',
+  'getByRole',
+  'getByText',
+  'getByLabel',
+  'getByPlaceholder',
+  'getByAltText',
+  'getByTitle',
+  'getByTestId',
+  'frameLocator',
+];
+const ACTING = [
+  'click',
+  'dblclick',
+  'fill',
+  'press',
+  'type',
+  'check',
+  'uncheck',
+  'setChecked',
+  'hover',
+  'focus',
+  'tap',
+  'selectOption',
+  'dragAndDrop',
+];
+const READING = [
+  'isVisible',
+  'isHidden',
+  'isEnabled',
+  'isDisabled',
+  'isChecked',
+  'isEditable',
+  'textContent',
+  'innerText',
+  'innerHTML',
+  'getAttribute',
+  'inputValue',
+];
+const WAITING = ['waitForLoadState', 'waitForURL', 'waitForSelector', 'waitForFunction', 'waitForTimeout'];
+const EVENTS = ['on', 'once', 'off', 'addListener', 'removeListener'];
+
+/**
+ * The members a spec may use, per class of Playwright's client. A member that is not named here (also every `_`
+ * internal, `route`, `newCDPSession`, `exposeBinding`, `browserType`, `selectors`, `storageState`, `screenshot`, ...)
+ * throws and is logged as blocked; an object of a class not named here is not handed out at all.
+ */
+const SURFACE: Record<string, readonly string[]> = {
+  Playwright: ['request'],
+  APIRequest: ['newContext'],
+  APIRequestContext: ['fetch', 'get', 'head', 'post', 'put', 'patch', 'delete', 'dispose'],
+  APIResponse: ['body', 'json', 'text', 'ok', 'status', 'statusText', 'headers', 'headersArray', 'url', 'dispose'],
+  Browser: ['newContext', 'contexts', 'version', 'isConnected'],
+  BrowserContext: [
+    'newPage',
+    'pages',
+    'request',
+    'cookies',
+    'serviceWorkers',
+    'close',
+    'setDefaultTimeout',
+    'setDefaultNavigationTimeout',
+    ...EVENTS,
+  ],
+  Page: [
+    'goto',
+    'reload',
+    'goBack',
+    'goForward',
+    'url',
+    'title',
+    'content',
+    'isClosed',
+    'close',
+    'mainFrame',
+    'frames',
+    'frame',
+    'context',
+    'request',
+    'keyboard',
+    'mouse',
+    'touchscreen',
+    'viewportSize',
+    'setViewportSize',
+    'bringToFront',
+    'evaluate',
+    'waitForResponse',
+    'waitForRequest',
+    'setDefaultTimeout',
+    'setDefaultNavigationTimeout',
+    ...LOCATING,
+    ...ACTING,
+    ...READING,
+    ...WAITING,
+    ...EVENTS,
+  ],
+  Frame: [
+    'goto',
+    'url',
+    'name',
+    'title',
+    'content',
+    'page',
+    'parentFrame',
+    'childFrames',
+    'isDetached',
+    'evaluate',
+    ...LOCATING,
+    ...ACTING,
+    ...READING,
+    ...WAITING,
+  ],
+  Locator: [
+    ...LOCATING,
+    ...ACTING,
+    ...READING,
+    'pressSequentially',
+    'blur',
+    'clear',
+    'selectText',
+    'scrollIntoViewIfNeeded',
+    'allTextContents',
+    'allInnerTexts',
+    'count',
+    'all',
+    'first',
+    'last',
+    'nth',
+    'filter',
+    'and',
+    'or',
+    'waitFor',
+    'boundingBox',
+    'evaluate',
+    'evaluateAll',
+    'page',
+    'contentFrame',
+    'ariaSnapshot',
+  ],
+  FrameLocator: [...LOCATING, 'first', 'last', 'nth', 'owner'],
+  Request: [
+    'url',
+    'method',
+    'headers',
+    'allHeaders',
+    'headersArray',
+    'headerValue',
+    'postData',
+    'postDataJSON',
+    'resourceType',
+    'isNavigationRequest',
+    'frame',
+    'response',
+    'redirectedFrom',
+    'redirectedTo',
+    'failure',
+    'timing',
+    'sizes',
+  ],
+  Response: [
+    'url',
+    'status',
+    'statusText',
+    'ok',
+    'headers',
+    'allHeaders',
+    'headersArray',
+    'headerValue',
+    'headerValues',
+    'body',
+    'json',
+    'text',
+    'request',
+    'frame',
+    'finished',
+  ],
+  ConsoleMessage: ['type', 'text', 'location', 'page'],
+  Dialog: ['type', 'message', 'defaultValue', 'accept', 'dismiss', 'page'],
+  Keyboard: ['down', 'up', 'press', 'type', 'insertText'],
+  Mouse: ['click', 'dblclick', 'down', 'up', 'move', 'wheel'],
+  Touchscreen: ['tap'],
+  Worker: ['url'],
+  WebSocket: ['url', 'isClosed'],
+};
+
+/** Methods whose function argument runs in the browser: Playwright sends its text, so it is passed on as it is. */
+const IN_BROWSER = ['evaluate', 'evaluateAll', 'waitForFunction'];
+
+/** The file of this module, as V8 names it in a call site: the membrane asks who calls into it. */
+const THIS_FILE = __filename;
+
+const shieldTargets = new WeakMap<object, object>();
+const shields = new WeakMap<object, object>();
+const callbacks = new WeakMap<(...args: unknown[]) => unknown, (...args: unknown[]) => unknown>();
+
+/** The class of a Playwright client object, when it is one with a surface; read without touching the object. */
+function surfaceOf(value: object): string | undefined {
+  const name = (Object.getPrototypeOf(value) as { constructor?: { name?: unknown } } | null)?.constructor?.name;
+  return typeof name === 'string' && Object.prototype.hasOwnProperty.call(SURFACE, name) ? name : undefined;
+}
+
+function unshield(value: unknown): unknown {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
+  const target = shieldTargets.get(value as object);
+  if (target) return target;
+  if (Array.isArray(value)) return value.map(unshield);
+  if (Object.getPrototypeOf(value) === Object.prototype) {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.some(([, item]) => item !== null && typeof item === 'object' && shieldTargets.has(item))) {
+      return Object.fromEntries(entries.map(([key, item]) => [key, unshield(item)]));
+    }
+  }
+  return value;
+}
+
+function shieldCallback(
+  callback: (...args: unknown[]) => unknown,
+  run: EnvironmentRun,
+): (...args: unknown[]) => unknown {
+  let wrapped = callbacks.get(callback);
+  if (!wrapped) {
+    wrapped = (...args: unknown[]) => unshield(callback(...args.map((arg) => shield(arg, run))));
+    callbacks.set(callback, wrapped);
+  }
+  return wrapped;
+}
+
+/**
+ * What a spec gets in place of a Playwright object: a stand-in that hands out only the members of SURFACE, each
+ * returning a shielded result, and whose function arguments get shielded arguments. Playwright's own code (a file of
+ * the Node guard's snapshot calling it) gets the real members, so Playwright's fixtures and matchers keep working with
+ * the objects a spec passes them. The stand-in has no own keys and no prototype of Playwright's, so neither
+ * Object.keys nor a prototype walk reaches the object behind it.
+ */
+function shield<T>(value: T, run: EnvironmentRun): T {
+  if (value === null || value === undefined) return value;
+  if (value instanceof Promise) return value.then((result: unknown) => shield(result, run)) as T;
+  if (Array.isArray(value)) return value.map((item: unknown) => shield(item, run)) as T;
+  if (typeof value !== 'object') return value;
+  const target = value as object;
+  if (shieldTargets.has(target)) return value;
+  const kind = surfaceOf(target);
+  if (!kind) return value;
+  const known = shields.get(target);
+  if (known) return known as T;
+  const allowed = SURFACE[kind];
+  const refuse = (what: string): Error => {
+    const text = `${kind}.${what} is not allowed in a run on ${run.name}: a spec reaches only the listed members of the objects of fixtures/environment.ts`;
+    currentLog?.violation(`blocked ${text}`);
+    return new Error(text);
+  };
+  const playwrightCalls = (): boolean => NODE_GUARD?.playwrightCalls(THIS_FILE) === true;
+  const proxy = new Proxy(Object.create(null) as object, {
+    get(_stand, property) {
+      if (typeof property === 'symbol' || property === 'then' || property === 'toJSON') {
+        return playwrightCalls() ? Reflect.get(target, property, target) : undefined;
+      }
+      if (playwrightCalls()) {
+        const real = Reflect.get(target, property, target) as unknown;
+        // Methods run on the object behind the stand-in; the class itself stays as it is (matchers read its name).
+        return typeof real === 'function' && property !== 'constructor'
+          ? (real as (...args: unknown[]) => unknown).bind(target)
+          : real;
+      }
+      if (!allowed.includes(property)) throw refuse(property);
+      const member = Reflect.get(target, property, target) as unknown;
+      if (typeof member !== 'function') return shield(member, run);
+      return (...args: unknown[]) => {
+        const passed = args.map((arg) =>
+          typeof arg === 'function' && !IN_BROWSER.includes(property)
+            ? shieldCallback(arg as (...a: unknown[]) => unknown, run)
+            : unshield(arg),
+        );
+        const result = (member as (...a: unknown[]) => unknown).apply(target, passed);
+        // on/once/... return the object itself: hand out the stand-in, not the object behind it.
+        return result === target ? proxy : shield(result, run);
+      };
+    },
+    has(_stand, property) {
+      if (playwrightCalls()) return Reflect.has(target, property);
+      return typeof property === 'string' && allowed.includes(property);
+    },
+    ownKeys() {
+      return [];
+    },
+    getOwnPropertyDescriptor() {
+      return undefined;
+    },
+    getPrototypeOf() {
+      return playwrightCalls() ? Reflect.getPrototypeOf(target) : null;
+    },
+    set(_stand, property, value) {
+      if (playwrightCalls()) return Reflect.set(target, property, value, target);
+      throw refuse(`${String(property)} =`);
+    },
+    defineProperty(_stand, property) {
+      throw refuse(`${String(property)} (defined)`);
+    },
+    deleteProperty(_stand, property) {
+      if (playwrightCalls()) return Reflect.deleteProperty(target, property);
+      throw refuse(`${String(property)} (deleted)`);
+    },
+    setPrototypeOf() {
+      throw refuse('prototype (set)');
+    },
+  });
+  shields.set(target, proxy);
+  shieldTargets.set(proxy, target);
+  return proxy as T;
+}
+
 async function fetchBody(
   input: Parameters<typeof fetch>[0],
   init?: Parameters<typeof fetch>[1],
@@ -822,8 +1146,20 @@ export const test = base.extend<EnvironmentFixtures>({
   // else launches or connects a browser. The worker's own browser and request fixtures come from it.
   playwright: [
     async ({ playwright }, use) => {
-      if (CURRENT.run) guardPlaywright(playwright, CURRENT.run);
-      await use(playwright);
+      if (!CURRENT.run) {
+        await use(playwright);
+        return;
+      }
+      guardPlaywright(playwright, CURRENT.run);
+      // The spec gets the listed members only (shield); Playwright's own fixtures, which use it too, get all of it.
+      await use(shield(playwright, CURRENT.run));
+    },
+    { scope: 'worker' },
+  ],
+
+  browser: [
+    async ({ browser }, use) => {
+      await use(CURRENT.run ? shield(browser, CURRENT.run) : browser);
     },
     { scope: 'worker' },
   ],
@@ -861,12 +1197,12 @@ export const test = base.extend<EnvironmentFixtures>({
     const run = CURRENT.run;
     // The worker's browser guards every new context (guardWorker); this covers a context made before it was guarded.
     if (run && environmentLog) await guardContext(context, run, environmentLog);
-    await use(context);
+    await use(run ? shield(context, run) : context);
   },
 
   page: async ({ page, environmentLog }, use, testInfo) => {
     if (CURRENT.run) {
-      await use(page);
+      await use(shield(page, CURRENT.run));
       // A blocked request fails the test only when it ends, after Playwright's screenshot of a failure: the screenshot
       // of the page as the guard left it, kept with the trace.
       if (environmentLog && environmentLog.violations.length > 0 && !page.isClosed()) {
@@ -890,7 +1226,7 @@ export const test = base.extend<EnvironmentFixtures>({
 
   request: async ({ request, environmentLog }, use) => {
     const run = CURRENT.run;
-    await use(run && environmentLog ? guardApi(request, run, environmentLog, 'request') : request);
+    await use(run && environmentLog ? shield(guardApi(request, run, environmentLog, 'request'), run) : request);
   },
 });
 
