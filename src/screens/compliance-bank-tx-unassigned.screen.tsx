@@ -42,7 +42,7 @@ interface ResendFeedback {
 
 const BUY_CRYPTO = 'BuyCrypto';
 
-// The refusals of PUT bankTx/:id/unassignedMail (DFXswiss/backend#7140 and #7148) whose status alone names what
+// The refusals of PUT bankTx/:id/unassignedMail (DFXswiss/backend#7140) whose status alone names what
 // happened, each as a sentence staff can act on: 404 unknown credit or switch off; 409 the credit is no longer unassigned
 // (already assigned) or a debit, bound to no account, or the owner rule no longer names the bound account. A 400 has
 // several reasons (the account has no mail address, the clerk of the session has no verified name), so it shows the

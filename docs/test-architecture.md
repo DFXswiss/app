@@ -763,7 +763,7 @@ orders the unassigned-transaction mail again` and `… offers no resend for a cr
   `transaction.userDataAssignedByStaffId` and an old `transaction.mailSendDate` with SQL, and writes the Support
   account's `user_data.verifiedName` by SQL, because no bank data approval and no identification run in these cases.
   The list, the order and its confirmation run through the screen, `GET /v1/bankTx/unassigned` and
-  `PUT /v1/bankTx/:id/unassignedMail` (202, DFXswiss/backend#7148); the case checks the stored order (`processing_event`
+  `PUT /v1/bankTx/:id/unassignedMail` (202, DFXswiss/backend#7140); the case checks the stored order (`processing_event`
   `UnassignedMailResend`) and the request's support log entry. The harness's API runs no process outside its
   `DISABLED_PROCESSES` allowlist, which does not hold `UnassignedMailResend`, so the job that sends the mail never runs
   there. A green run does **not** prove that the job sends the mail and stamps the new mail date, that a bank data

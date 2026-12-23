@@ -503,7 +503,7 @@ test.describe('Compliance area (cases)', () => {
   });
 
   // The customer confirms an unassigned credit himself through the unassigned-transaction mail; Support resends that
-  // mail for a credit bound to a customer (PUT bankTx/:id/unassignedMail, DFXswiss/backend#7140 and #7148, behind the API
+  // mail for a credit bound to a customer (PUT bankTx/:id/unassignedMail, DFXswiss/backend#7140, behind the API
   // switch unassignedTxApprovalMail). The case reads the switch's effect from the API (mailResendAllowed of the bound
   // credit in GET /v1/bankTx/unassigned) and follows it: allowed, Support orders the resend (202, the order and the
   // request's audit entry); not allowed, the row offers no resend and the route answers 404. Starting state: a customer with a mail address, an unassigned credit bound to that customer by
@@ -570,7 +570,7 @@ test.describe('Compliance area (cases)', () => {
         new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/unassignedMail`),
     );
     await dialog.getByRole('button', { name: 'Resend mail', exact: true }).click();
-    // the API accepts the order and answers at once; a job of the worker sends the mail (DFXswiss/backend#7148)
+    // the API accepts the order and answers at once; a job of the worker sends the mail (DFXswiss/backend#7140)
     expect((await resendAnswer).status()).toBe(202);
 
     await expect(row.getByText('The mail will be sent shortly.', { exact: true })).toBeVisible({ timeout: 15000 });
