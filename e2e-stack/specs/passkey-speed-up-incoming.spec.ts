@@ -52,11 +52,11 @@ import {
   sendAtRate,
   showHistoryRow,
   TEXT,
-  totalBalance,
   waitForStored,
   WALLET_KINDS,
   type WalletKind,
 } from './fixtures/speed-up';
+import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import { setWalletApiReachable, waitForAccountSynced } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -246,7 +246,9 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await expectDesk(page);
       await waitForAccountSynced(accountId, 90_000, ENV);
-      await expect(totalBalance(page, INCOMING - fee)).toBeVisible({ timeout: 90_000 });
+      // The incoming amount less the child's fee, on the coin's row in sats and in CHF (fundedCoinRow: the total of DEV's
+      // profile counts the Spark wallet, not the regtest coin, since DFXswiss/wallet-api#218).
+      await expect(fundedCoinRow(page, INCOMING - fee)).toBeVisible({ timeout: 90_000 });
     });
 
     test(`${kindName(kind)} wallet: confirmed while the review is shown, the child is refused`, async ({ page }) => {

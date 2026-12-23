@@ -106,16 +106,6 @@ export function atAnyRate(sentence: (...rates: string[]) => string): RegExp {
   return new RegExp(`^${marks.reduce((text, mark) => text.split(mark).join('\\d+(?:\\.\\d)?'), escaped)}$`);
 }
 
-/** The total balance button for `sats`, as the desk shows it in CHF at the price mock's price. */
-export function totalBalance(page: Page, sats: number): Locator {
-  const chf = (sats * CHF_PER_BTC) / 100_000_000;
-  // The desk shows the integer and the cents apart; accept the cents rounded either way.
-  const shown = [Math.floor(chf * 100), Math.round(chf * 100)].map(
-    (cents) => `${Math.floor(cents / 100)} \\.${String(cents % 100).padStart(2, '0')}`,
-  );
-  return page.getByRole('button', { name: new RegExp(`^Total balance (${[...new Set(shown)].join('|')}) CHF`) });
-}
-
 /** wallet-api of DEV's profile has the speed-up on: its config names the feature. */
 export async function speedUpFeatureOn(): Promise<boolean> {
   const config = await walletApiGet('/v1/wallet/config', ENV);

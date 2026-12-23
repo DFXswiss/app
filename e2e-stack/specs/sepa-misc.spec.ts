@@ -15,6 +15,7 @@ import {
   loginAs,
   normPath,
   openScreen,
+  queryOne,
   required,
   test,
   waitForRow,
@@ -51,7 +52,7 @@ function nextWalletIndex(): number {
 }
 /**
  * Minimal camt.053.001.04-shaped XML accepted by BankTxService.storeSepaFile / sepaParser.
- * Shape mirrors src/util/camt053-builder.ts (buildCamt053Xml).
+ * Shape mirrors the statement the API builds for POST bankTx/manual (DFXswiss/backend camt053-builder.util.ts).
  */
 function buildMinimalCamt053(opts: {
   amount: string;
@@ -195,26 +196,30 @@ async function fillSepaManualRequiredFields(
 const COUNTRY_HINT = 'Please select a country from the list';
 
 /**
- * Clicks Upload on a filled /sepa/manual form and returns the bank_tx row of exactly that upload, found by the
- * reference the builder generated into the file the browser sent.
+ * Clicks Upload on a filled /sepa/manual form, expects POST /bankTx/manual to answer 201 and returns the newest
+ * bank_tx row with the remittance the browser sent in its JSON body.
  */
 async function uploadSepaManual(page: Page): Promise<{ remittanceInfo: string | null; country: string | null }> {
-  const responsePromise = page.waitForResponse((r) => r.url().includes('/bankTx') && r.request().method() === 'POST', {
-    timeout: 12000,
-  });
+  const responsePromise = page.waitForResponse(
+    (r) => r.url().includes('/bankTx/manual') && r.request().method() === 'POST',
+    { timeout: 12000 },
+  );
   await page.getByRole('button', { name: 'Upload' }).click();
 
-  const bankTxRes = required(await responsePromise.catch(() => null), '/sepa/manual Upload must POST /bankTx');
+  const bankTxRes = required(await responsePromise.catch(() => null), '/sepa/manual Upload must POST /bankTx/manual');
   const status = bankTxRes.status();
   const body = await bankTxRes.text().catch(() => '');
-  expect(status, `POST /bankTx must succeed: HTTP ${status} -- ${body.slice(0, 400)}`).toBeGreaterThanOrEqual(200);
-  expect(status, `POST /bankTx must succeed: HTTP ${status} -- ${body.slice(0, 400)}`).toBeLessThan(300);
+  expect(status, `POST /bankTx/manual must succeed: HTTP ${status} -- ${body.slice(0, 400)}`).toBe(201);
   await expect(page.getByPlaceholder('XXXX-XXXX-XXXX')).toHaveValue('', { timeout: 15000 });
 
-  const reference = acctSvcrRef(bankTxRes.request().postDataBuffer()?.toString('utf8') ?? '');
+  // The browser sends the form fields as JSON; the API builds the statement and its reference and answers without a
+  // body, so the row is found by the remittance marker of this upload (unique per call of
+  // fillSepaManualRequiredFields).
+  const sent = JSON.parse(bankTxRes.request().postData() ?? '{}') as { remittanceInfo?: string };
   return waitForRow<{ remittanceInfo: string | null; country: string | null }>(
-    `SELECT "remittanceInfo" AS "remittanceInfo", country FROM bank_tx WHERE "accountServiceRef" = $1`,
-    [reference],
+    `SELECT "remittanceInfo" AS "remittanceInfo", country FROM bank_tx WHERE "remittanceInfo" = $1
+     ORDER BY id DESC LIMIT 1`,
+    [required(sent.remittanceInfo, 'the JSON body must carry the remittance')],
     20000,
   );
 }
@@ -408,9 +413,8 @@ test.describe('SEPA + misc e2e', () => {
   });
 
   test('/sepa/manual valid form upload stores bank_tx', async ({ page }) => {
-    // The harness serves the app on plain HTTP (http://frontend.e2e.test), which is no secure context. The camt.053
-    // builder called crypto.randomUUID, which only a secure context has, so the upload threw before its request and
-    // this case was marked as failing; the builder now takes its random bytes from crypto.getRandomValues.
+    // The screen sends the form fields as JSON to POST bankTx/manual; the API validates them and builds the camt.053
+    // statement itself, so the browser sends no statement file.
     test.setTimeout(45000);
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/sepa/manual', jwt);
@@ -429,7 +433,7 @@ test.describe('SEPA + misc e2e', () => {
     await expect(uploadBtn).toBeEnabled({ timeout: 10000 });
 
     const responsePromise = page.waitForResponse(
-      (r) => r.url().includes('/bankTx') && r.request().method() === 'POST',
+      (r) => r.url().includes('/bankTx/manual') && r.request().method() === 'POST',
       { timeout: 12000 },
     );
     await uploadBtn.click();
@@ -437,38 +441,89 @@ test.describe('SEPA + misc e2e', () => {
     const res = await responsePromise.catch(() => null);
     const bankTxRes = required(
       res,
-      '/sepa/manual Upload click must produce a POST /bankTx request (button was enabled and all ' +
+      '/sepa/manual Upload click must produce a POST /bankTx/manual request (button was enabled and all ' +
         'required fields were filled)',
     );
     const status = bankTxRes.status();
     const body = await bankTxRes.text().catch(() => '');
 
-    expect(status, `POST /bankTx must succeed: HTTP ${status} -- ${body.slice(0, 400)}`).toBeGreaterThanOrEqual(200);
-    expect(status, `POST /bankTx must succeed: HTTP ${status} -- ${body.slice(0, 400)}`).toBeLessThan(300);
+    expect(status, `POST /bankTx/manual must succeed: HTTP ${status} -- ${body.slice(0, 400)}`).toBe(201);
+
+    // The browser sent the form fields, not a statement.
+    const sent = JSON.parse(bankTxRes.request().postData() ?? '{}') as Record<string, unknown>;
+    expect(sent).toMatchObject({ remittanceInfo: `E2E-MANUAL-${remittanceTag}`, amount: '42.50', currency: 'EUR' });
+    expect(bankTxRes.request().postData() ?? '').not.toContain('<Document');
 
     // A successful upload empties the form (the "Uploaded" mark next to the title is always in the page and only
     // fades in, so its visibility proves nothing).
     await expect(remittanceInput).toHaveValue('', { timeout: 15000 });
-    // The row of exactly this upload, found by the reference the builder generated into the file the browser sent
-    // (a version 4 UUID, unique per upload; the remittance marker can repeat in a later run against the same
-    // database), with the remittance, amount and currency of the form (EUR is the form's default).
-    const sentFile = bankTxRes.request().postDataBuffer()?.toString('utf8') ?? '';
-    const reference = acctSvcrRef(sentFile);
-    expect(reference).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    const row = await waitForRow<{ remittanceInfo: string | null; amount: string; currency: string }>(
-      `SELECT "remittanceInfo" AS "remittanceInfo", amount::text AS amount, currency FROM bank_tx
-       WHERE "accountServiceRef" = $1`,
-      [reference],
+    // The row of this upload, found by its marker (unique per run): the reference is now generated by the API, which
+    // answers without a body. The newest row with the marker carries the remittance, amount and currency of the form
+    // (EUR is the form's default) and a version 4 UUID as its reference.
+    const row = await waitForRow<{ remittanceInfo: string | null; amount: string; currency: string; ref: string }>(
+      `SELECT "remittanceInfo" AS "remittanceInfo", amount::text AS amount, currency, "accountServiceRef" AS ref
+       FROM bank_tx WHERE "remittanceInfo" = $1 ORDER BY id DESC LIMIT 1`,
+      [`E2E-MANUAL-${remittanceTag}`],
       20000,
     );
     expect(row.remittanceInfo).toBe(`E2E-MANUAL-${remittanceTag}`);
     expect(Number(row.amount)).toBe(42.5);
     expect(row.currency).toBe('EUR');
+    expect(row.ref).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 
-  // The counterparty country goes into the file as <Ctry> of the counterparty's postal address, and the API stores it
-  // as text in bank_tx.country (backend sepa-parser.service.ts getRelatedPartyInfo / getAddress: `country:
-  // this.toString(address?.Ctry)`). The country is optional on this form.
+  // The form checks only that the remittance is given; its length is the server's rule (CreateManualBankTxDto of the
+  // API: at most 256 characters, the size of the bank_tx column). The API refuses the request, the screen shows the
+  // API's message, keeps every input and lets the user try again, and nothing is stored.
+  test('/sepa/manual remittance the API refuses shows its message, keeps the form and stores nothing', async ({
+    page,
+  }) => {
+    test.setTimeout(45000);
+    const { jwt } = await loginAs('Admin');
+    await openScreen(page, '/sepa/manual', jwt);
+
+    const marker = `E2E-MANUAL-LONG-${e2eMail('long').split('@')[0]}-`;
+    const remittance = marker.padEnd(300, 'X');
+    await fillSepaManualRequiredFields(page, { accountIban: TEST_IBAN, counterpartyIban: TEST_COUNTERPARTY_IBAN });
+    const remittanceInput = page.getByPlaceholder('XXXX-XXXX-XXXX');
+    await remittanceInput.fill(remittance);
+
+    const uploadBtn = page.getByRole('button', { name: 'Upload' });
+    const responsePromise = page.waitForResponse(
+      (r) => r.url().includes('/bankTx/manual') && r.request().method() === 'POST',
+      { timeout: 12000 },
+    );
+    await uploadBtn.click();
+
+    // The form accepted the input and sent it; the API answers with its validation refusal.
+    const bankTxRes = required(await responsePromise.catch(() => null), '/sepa/manual Upload must POST /bankTx/manual');
+    const body = await bankTxRes.text().catch(() => '');
+    expect(bankTxRes.status(), `POST /bankTx/manual must be refused: ${body.slice(0, 400)}`).toBe(400);
+    const sent = JSON.parse(bankTxRes.request().postData() ?? '{}') as { remittanceInfo?: string };
+    expect(sent.remittanceInfo).toBe(remittance);
+    const refusal = 'remittanceInfo must be shorter than or equal to 256 characters';
+    expect((JSON.parse(body) as { message?: unknown }).message).toEqual([refusal]);
+
+    // The screen shows the refusal, keeps the inputs and offers the upload again.
+    await expect(page.getByText(refusal, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(remittanceInput).toHaveValue(remittance);
+    await expect(page.getByPlaceholder('CH78 8080 8002 6086 1409 2')).toHaveValue(TEST_IBAN);
+    await expect(page.getByPlaceholder('DE89 3704 0044 0532 0130 00')).toHaveValue(TEST_COUNTERPARTY_IBAN);
+    await expect(page.getByPlaceholder('John Doe')).toHaveValue('E2E Counterparty');
+    await expect(page.locator('input[type="number"]')).toHaveValue('42.50');
+    await expect(uploadBtn).toBeEnabled();
+
+    // No bank_tx row carries the marker of this upload (the API refused it before the statement import).
+    const stored = await queryOne<{ n: number }>(
+      `SELECT count(*)::int AS n FROM bank_tx WHERE "remittanceInfo" LIKE $1`,
+      [`${marker}%`],
+    );
+    expect(stored?.n).toBe(0);
+  });
+
+  // The counterparty country goes into the statement the API builds as <Ctry> of the counterparty's postal address,
+  // and the API stores it as text in bank_tx.country (backend sepa-parser.service.ts getRelatedPartyInfo /
+  // getAddress: `country: this.toString(address?.Ctry)`). The country is optional on this form.
   test('/sepa/manual stores a counterparty country autofilled in French as its symbol', async ({ page }) => {
     test.setTimeout(45000);
     const { jwt } = await loginAs('Admin');

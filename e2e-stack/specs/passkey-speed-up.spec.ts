@@ -33,6 +33,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { ensureConfirmedCoins, inMempool, keepOutOfBlocks, mempoolEntry, spentOutpoints } from './fixtures/mempool';
+import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import { expectDesk } from './fixtures/passkey-wallet';
 import { mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import {
@@ -65,7 +66,6 @@ import {
   speedUpSyncWaits,
   waitForStored,
   TEXT,
-  totalBalance,
   WALLET_KINDS,
   type WalletKind,
 } from './fixtures/speed-up';
@@ -242,7 +242,9 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await expectDesk(page);
       await waitForAccountSynced(accountId, 90_000, ENV);
-      await expect(totalBalance(page, FUNDING - PAYMENT_SATS - shownFee)).toBeVisible({ timeout: 90_000 });
+      // On the coin's row, in sats and in CHF (fundedCoinRow: the total of DEV's profile counts the Spark wallet, not
+      // the regtest coin, since DFXswiss/wallet-api#218).
+      await expect(fundedCoinRow(page, FUNDING - PAYMENT_SATS - shownFee)).toBeVisible({ timeout: 90_000 });
       await expect(paymentRow(page)).toHaveCount(0);
     });
 

@@ -30,6 +30,7 @@ import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { ensureConfirmedCoins, keepOutOfBlocks, payAtRate, spentOutpoints } from './fixtures/mempool';
 import { pdfText, pdfTexts } from './fixtures/pdf-text';
+import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import { expectDesk, openSettingsGroup, reloadUntilShown } from './fixtures/passkey-wallet';
 import { mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -51,7 +52,6 @@ import {
   reopenOutgoing,
   sendAtRate,
   speedUpAt,
-  totalBalance,
   waitForStored,
   WALLET_KINDS,
 } from './fixtures/speed-up';
@@ -244,7 +244,9 @@ async function expectOneSentPayment(
     expect(sats(fee)).toBe(Number(paid.fee));
     expect(feeAsset).toBe('BTC');
   }
-  await reloadUntilShown(page, totalBalance(page, balance), 120_000);
+  // The balance on the coin's row, in sats and in CHF (fundedCoinRow: the total of DEV's profile counts the Spark
+  // wallet, not the regtest coin, since DFXswiss/wallet-api#218).
+  await reloadUntilShown(page, fundedCoinRow(page, balance), 120_000);
 }
 
 test.describe('Passkey wallet: the history after a speed-up', () => {
@@ -308,7 +310,7 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       ).toHaveText(feeText);
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await expectDesk(page);
-      await reloadUntilShown(page, totalBalance(page, 200_000 - 50_000 - Number(replacement.fee)), 120_000);
+      await reloadUntilShown(page, fundedCoinRow(page, 200_000 - 50_000 - Number(replacement.fee)), 120_000);
     });
 
     test(`${kindName(kind)} wallet: a child is one transfer to the wallet itself that costs its fee`, async ({
@@ -345,7 +347,7 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await expect(settledRows(page, SENT)).toHaveCount(0);
       // No payment row of wallet-api's outbox is left in the history (there is no list of its own).
       await expect(paymentRow(page)).toHaveCount(0);
-      await reloadUntilShown(page, totalBalance(page, 200_000 - Number(child.fee)), 120_000);
+      await reloadUntilShown(page, fundedCoinRow(page, 200_000 - Number(child.fee)), 120_000);
     });
 
     test(`${kindName(kind)} wallet: a sped-up payment that was then cancelled costs only the cancellation's fee`, async ({
@@ -394,7 +396,7 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await expectDesk(page);
       await waitForAccountSynced(accountId, 90_000, ENV);
-      await reloadUntilShown(page, totalBalance(page, 200_000 - Number(cancellation.fee)), 180_000);
+      await reloadUntilShown(page, fundedCoinRow(page, 200_000 - Number(cancellation.fee)), 180_000);
       // The history: the funding payment and the cancellation, a transfer to the wallet itself, each exactly once; no
       // payment to the recipient, neither the payment nor its faster version.
       await reloadUntilShown(page, settledRows(page, SELF).first(), 120_000);

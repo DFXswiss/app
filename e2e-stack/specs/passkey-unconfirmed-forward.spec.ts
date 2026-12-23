@@ -45,6 +45,7 @@ import {
   ownRate,
   payAtRate,
 } from './fixtures/mempool';
+import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import {
   backToDesk,
   expectDesk,
@@ -78,20 +79,8 @@ const PASSWORD = 'forward horse battery 7';
 const INCOMING_SATS = 200_000;
 const PARENT_RATE = 1;
 const FORWARD_SATS = 150_000;
-/** The price mock's BTC price in CHF (images/price-mock). */
-const CHF_PER_BTC = 72_514.31;
 
 type WalletKind = 'prf' | 'password';
-
-/** The total balance button for `sats`, as the desk shows it in CHF at the price mock's price. */
-function totalBalance(page: Page, sats: number) {
-  const chf = (sats * CHF_PER_BTC) / 100_000_000;
-  // The desk shows the integer and the cents apart; accept the cents rounded either way.
-  const shown = [Math.floor(chf * 100), Math.round(chf * 100)].map(
-    (cents) => `${Math.floor(cents / 100)} \\.${String(cents % 100).padStart(2, '0')}`,
-  );
-  return page.getByRole('button', { name: new RegExp(`^Total balance (${[...new Set(shown)].join('|')}) CHF`) });
-}
 
 /** Creates a wallet of `kind` on the isolated loc build and returns its wallet-api account. */
 async function createWallet(page: Page, kind: WalletKind, name: string): Promise<string> {
@@ -133,8 +122,10 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
       await backToDesk(page, 'Receive');
       const parent = await payAtRate(address, INCOMING_SATS, { feeRate: PARENT_RATE });
       expect(Math.round(await ownRate(parent))).toBe(PARENT_RATE);
-      // The balance counts the unconfirmed amount; the desk shows it once the sync service has read the mempool.
-      await reloadUntilShown(page, totalBalance(page, INCOMING_SATS), 180_000);
+      // The coin's row counts the unconfirmed amount; the desk shows it once the sync service has read the mempool
+      // (fundedCoinRow, in sats and in CHF: the total of DEV's profile counts the Spark wallet, not the regtest coin,
+      // since DFXswiss/wallet-api#218).
+      await reloadUntilShown(page, fundedCoinRow(page, INCOMING_SATS), 180_000);
       await waitForAccountSynced(accountId, 90_000, ENV);
       expect(await inMempool(parent), 'the incoming payment is still unconfirmed').toBe(true);
 
@@ -235,7 +226,7 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
           .getByRole('button')
           .filter({ hasText: /Being sent|Sent, waiting for confirmation|Speeding up…|Cancelling…/ }),
       ).toHaveCount(0);
-      await reloadUntilShown(page, totalBalance(page, INCOMING_SATS - FORWARD_SATS - shownFee), 120_000);
+      await reloadUntilShown(page, fundedCoinRow(page, INCOMING_SATS - FORWARD_SATS - shownFee), 120_000);
     });
   }
 });
