@@ -500,6 +500,102 @@ test.describe('Compliance area (cases)', () => {
     await expect(page.getByText('Buy candidate', { exact: true })).toHaveCount(0);
   });
 
+  // The customer confirms an unassigned credit himself through the unassigned-transaction mail; Support resends that
+  // mail for a credit bound to a customer (PUT bankTx/:id/unassignedMail, DFXswiss/backend#7140, whose switch
+  // unassignedTxApprovalMail the harness's API runs on in its loc configuration). Starting state: a customer with a mail
+  // address, an unassigned credit bound to that customer by staff (as a bank data approval leaves it) whose last mail
+  // is an old one, and a Support account with a verified name (the clerk of the support log entry).
+  test('/compliance/bank-tx/unassigned shows the bound customer and Support resends the unassigned-transaction mail', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Support');
+    await ensureStaffReady(userId, 'Support');
+    await queryRows(
+      `UPDATE user_data SET "verifiedName" = 'E2E Support' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
+      [userId],
+    );
+
+    const customer = await createUser({ tag: 'cmp-btx-resend', kycLevel: 30, completePersonalData: true });
+    expect(customer.mail, 'the bound customer has a mail address').toBeTruthy();
+    const btx = await createBankTx({
+      tag: 'cmp-btx-resend',
+      amount: 210,
+      type: 'Pending',
+      userDataId: customer.userDataId,
+    });
+    trackRow('bank_tx', btx.bankTxId);
+    const transactionId = required(btx.transactionId, 'transaction of the credit');
+    // bound by staff, mailed long ago: the mail job (mails only a credit without a mail date) leaves it alone
+    const oldMailDate = '2026-01-02T12:00:00.000Z';
+    await queryRows(`UPDATE transaction SET "userDataAssignedByStaffId" = $1, "mailSendDate" = $2 WHERE id = $3`, [
+      customer.userDataId,
+      oldMailDate,
+      transactionId,
+    ]);
+
+    await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
+    const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
+    await expect(row).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('columnheader', { name: 'Customer confirmation', exact: true })).toBeVisible();
+    await expect(row.getByText('Waits for customer confirmation', { exact: true })).toBeVisible();
+    await expect(row.getByText('Bound by staff', { exact: true })).toBeVisible();
+    await expect(row.getByText('Mail sent 02.01.2026', { exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
+
+    await row.getByRole('button', { name: 'Resend mail', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Resend the mail?' });
+    await expect(dialog).toBeVisible();
+    const resendAnswer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/unassignedMail`),
+    );
+    await dialog.getByRole('button', { name: 'Resend mail', exact: true }).click();
+    expect((await resendAnswer).status()).toBe(200);
+
+    await expect(row.getByText('Mail sent again.', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(dialog).toHaveCount(0);
+    // the reloaded list shows the new mail date, and the credit still waits for the customer
+    await expect(row.getByText('Mail sent 02.01.2026', { exact: true })).toHaveCount(0);
+    await expect(row.getByText(/^Mail sent \d{2}\.\d{2}\.\d{4}$/)).toBeVisible();
+    await expect(row.getByText('Waits for customer confirmation', { exact: true })).toBeVisible();
+
+    const sent = await waitForRow<{ mailSendDate: Date; userDataId: number }>(
+      `SELECT "mailSendDate", "userDataId" FROM transaction WHERE id = $1 AND "mailSendDate" > $2`,
+      [transactionId, oldMailDate],
+      20000,
+    );
+    expect(sent.userDataId).toBe(customer.userDataId);
+    // support_log.message is stored encrypted (PII column), so the entry is matched on its decrypted text
+    const log = await waitForMatchingRow<{ id: number; clerk: string | null; message: string | null }>(
+      `SELECT id, clerk, message FROM support_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (entry) => decryptPii(entry.message) === `bankTx ${btx.bankTxId} unassigned mail resend requested`,
+      20000,
+    );
+    trackRow('support_log', log.id);
+    expect(log.clerk).toBe('E2E Support');
+  });
+
+  test('/compliance/bank-tx/unassigned offers no resend for a credit bound to nobody', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Support');
+    await ensureStaffReady(userId, 'Support');
+
+    const btx = await createBankTx({ tag: 'cmp-btx-unbound', amount: 95, type: 'Pending' });
+    trackRow('bank_tx', btx.bankTxId);
+    // an old mail date keeps the mail job (and its owner rule) away from the credit, so it stays bound to nobody
+    await queryRows(`UPDATE transaction SET "mailSendDate" = '2026-01-02T12:00:00.000Z' WHERE id = $1`, [
+      required(btx.transactionId, 'transaction of the credit'),
+    ]);
+
+    await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
+    const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
+    await expect(row).toBeVisible({ timeout: 15000 });
+    await expect(row.getByText('Not bound to a customer', { exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Resend mail', exact: true })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: /^Customer #/ })).toHaveCount(0);
+  });
+
   // -------------------------------------------------------------------------
   // /compliance/bank-tx/:id — detail from sessionStorage cache
   // -------------------------------------------------------------------------

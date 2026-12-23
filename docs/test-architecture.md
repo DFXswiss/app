@@ -756,6 +756,16 @@ beneficial owner …`, `/kyc manual identification …`) inserts, through `creat
   writes `user_data.verifiedName`. The decision itself runs through the screen and `PUT /v1/bankData/:id`. A green run
   does **not** prove that the API leaves a customer-entered row in exactly that state, nor that an approved row then
   assigns an incoming bank transfer to the customer (no bank transfer runs in these cases).
+- **The full-stack mail resend specs of unassigned credits SQL-write the binding, the mail date and the clerk name.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/bank-tx/unassigned shows the bound customer and Support
+resends the unassigned-transaction mail` and `… offers no resend for a credit bound to nobody`) books the credit with
+  the `createBankTx` factory, bound to the customer through its `transaction.userDataId`, and sets
+  `transaction.userDataAssignedByStaffId` and an old `transaction.mailSendDate` with SQL, and writes the Support
+  account's `user_data.verifiedName` by SQL, because no bank data approval and no identification run in these cases.
+  The list, the resend and its confirmation run through the screen, `GET /v1/bankTx/unassigned` and
+  `PUT /v1/bankTx/:id/unassignedMail`; the API in `loc` skips the delivery of the mail and records it. A green run does
+  **not** prove that a bank data approval binds the credit and sends the first mail, that the mail reaches the
+  customer, nor that an identification sets the clerk name.
 - **Full-stack buy specs SQL-write `user_data.depositLimit`.**
   `e2e-stack/specs/buy.spec.ts` (`openQuoteCapableBuy` and older quote cases) updates the limit
   directly so `LIMIT_EXCEEDED` does not hide payment info. A green run does **not** prove that a

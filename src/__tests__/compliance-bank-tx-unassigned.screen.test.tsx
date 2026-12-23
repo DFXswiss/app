@@ -906,14 +906,22 @@ describe('ComplianceBankTxUnassignedScreen customer confirmation and mail resend
   });
 
   it.each([
-    [400, 'The account has no e-mail address, so no mail can be sent.'],
-    [404, 'This credit was not found, or resending the mail is switched off.'],
+    [400, 'Account has no mail address', 'The account has no e-mail address, so no mail can be sent.'],
+    // the other refusals of 400 come from the clerk of the session (StaffActorService) and keep the API's message
+    [
+      400,
+      'Staff identification requires a verified name on this account.',
+      'Staff identification requires a verified name on this account.',
+    ],
+    [400, 'Staff account is missing', 'Staff account is missing'],
+    [404, 'Not Found', 'This credit was not found, or resending the mail is switched off.'],
     [
       409,
+      'BankTx is not bound to an account',
       'The mail was not resent: the credit is no longer unassigned or no longer bound to this customer, or the mail could not be sent.',
     ],
-  ])('explains the refusal %s and keeps the list', async (statusCode, text) => {
-    mockResendUnassignedTxMail.mockRejectedValue({ statusCode, message: 'raw' });
+  ])('explains the refusal %s "%s" and keeps the list', async (statusCode, message, text) => {
+    mockResendUnassignedTxMail.mockRejectedValue({ statusCode, message });
     await renderWithData([baseEntry({ id: 42, ...BOUND })]);
 
     await confirmResend();

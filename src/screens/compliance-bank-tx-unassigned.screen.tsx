@@ -42,9 +42,13 @@ interface ResendFeedback {
 
 const BUY_CRYPTO = 'BuyCrypto';
 
-// The refusals of PUT bankTx/:id/unassignedMail (DFXswiss/backend#7140), each as a sentence staff can act on.
+// The refusal of PUT bankTx/:id/unassignedMail for an account without a mail address (DFXswiss/backend#7140,
+// BankTxService.resendUnassignedMail). The route answers 400 for other reasons as well (the clerk of the session has no
+// verified name, StaffActorService), which keep the API's own message.
+const NO_MAIL_ADDRESS = 'Account has no mail address';
+
+// The other refusals of the route, each as a sentence staff can act on.
 const ResendErrorMessages: Record<number, string> = {
-  400: 'The account has no e-mail address, so no mail can be sent.',
   404: 'This credit was not found, or resending the mail is switched off.',
   409: 'The mail was not resent: the credit is no longer unassigned or no longer bound to this customer, or the mail could not be sent.',
 };
@@ -154,6 +158,18 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     }
   }
 
+  function resendErrorMessage(e: unknown): string {
+    const apiError = e as ApiError | undefined;
+    if (apiError?.statusCode === 400 && apiError.message === NO_MAIL_ADDRESS) {
+      return translate('screens/compliance', 'The account has no e-mail address, so no mail can be sent.');
+    }
+
+    const known = ResendErrorMessages[apiError?.statusCode ?? 0];
+    if (known) return translate('screens/compliance', known);
+    if (e instanceof Error) return e.message;
+    return apiError?.message ?? String(e);
+  }
+
   // Only reachable from the dialog, which opens only for a row whose resend the API allows.
   async function handleResend(): Promise<void> {
     const id = resendId as number;
@@ -166,13 +182,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
       setResendId(undefined);
       await loadData();
     } catch (e: unknown) {
-      const known = ResendErrorMessages[(e as ApiError | undefined)?.statusCode ?? 0];
-      const message = known
-        ? translate('screens/compliance', known)
-        : e instanceof Error
-          ? e.message
-          : ((e as ApiError | undefined)?.message ?? String(e));
-      setResendFeedback({ id, ok: false, message });
+      setResendFeedback({ id, ok: false, message: resendErrorMessage(e) });
       setResendId(undefined);
     } finally {
       setIsResending(false);
