@@ -233,6 +233,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `user_data.verifiedName` by SQL before the search, because no identification runs in the stack. A green
   run proves that the search lists the stored name next to the transaction, not that an identification
   sets it.
+- **The template transaction-choice test writes the customer's two transactions itself.**
+  `e2e-stack/specs/support-dashboard.spec.ts` (`/support/dashboard/issue/:id fills a transaction template with the
+transaction the clerk chooses`) creates its customer at KYC level 30 with complete personal data and writes two
+  completed buy transactions through `createTransaction` (state `completed_buy`), all by SQL, because no processing
+  creates a transaction in the stack. A green run proves that the screen offers both transactions, sends the chosen one
+  to `POST /v1/support/template/resolve` and inserts the value the API fills from it, not that normal processing creates
+  those transactions. The template cases of that spec hold a request to `POST /v1/support/template/resolve` or
+  `POST /v1/support/template/placeholders` until the screen's waiting state is checked and then pass it on unchanged
+  to the real API; they answer nothing themselves.
 - **The CSV export test writes the KYC file, the verified name, the AML list dates and a completed transaction
   itself.** `e2e-stack/specs/compliance.spec.ts`
   (`compliance CSV exports write a formula-like customer name as text`) sets `user_data.kycFileId`,
@@ -246,6 +255,20 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   with a formula-like `name`, an e2e IBAN and `receive`, `send` and `amlEnabled` off by SQL, and deletes it again,
   because no API creates banks. A green run proves that the export writes that stored bank title as a text cell
   and keeps the sum numeric, not that a real bank account carries such a name.
+- **The Kundengelder difference-names test writes the bank row of a booked IBAN itself.**
+  `e2e-stack/specs/dashboard-financial.spec.ts`
+  (`/dashboard/financial/kundengelder names a booked difference after its account and position`) inserts, as its
+  starting state, a `bank` row for `CH3408573177975200001` in CHF with `receive`, `send` and `amlEnabled` off by SQL
+  (only when the stack has none for that IBAN and currency) and deletes it again, because no API creates banks. The
+  booked side of the difference is not written: the API holds the 2024 booked figures as a constant
+  (`BOOKED_KUNDENGELDER` of DFXswiss/backend), so year 2024 shows the differences with a live amount of 0 and no
+  booking is seeded. A green run proves that the API (from DFXswiss/backend#7034 on) names those differences after
+  the Kontenblatt of their IBAN (`Maerki Baumann CHF`) and their ledger line, keeps `CryptoCrypto` as the account of
+  its difference without offering it as a Konto, and that the screen shows these names instead of the bare key. It
+  does not prove that the booked figures match the ledger, how a difference with live movements is named, or the
+  names of a year other than 2024; the label cases are pinned in `kundengelder.accounts.spec.ts` of the API. Until
+  DFXswiss/backend#7034 is on the API branch a run uses, the case fails by design (the row shows the bare key); run
+  it before that with the workflow input `backend=7034`.
 - **The RealUnit payouts CSV export has no full-stack case.** `src/components/realunit/payouts-panel.tsx` builds
   the payouts file with `toSemicolonCsv`. The e2e API runs `ENVIRONMENT=loc` (`e2e-stack/env/api.env`), where
   `realUnit` is off and the RealUnit staff dashboard switch is on, so `GET /v1/realunit/referral/admin/payouts`
@@ -482,11 +505,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **The Kundengelder visual spec answers the extract and the bookings itself.**
   `e2e/dashboard-financial-kundengelder.spec.ts` uses a synthetic unsigned Admin JWT and fulfils
   `/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`, `/v1/setting/infoBanner`,
-  `/v2/user`, `GET /v1/bank`, the year extract and the bookings list with fictional fixtures.
-  Other `/v1/**` and `/v2/**` calls return `{}`. A green run proves the T-account, an empty bank,
-  a mismatched next-year opening, the booked comparison and the bookings page render those fixtures.
-  It does not prove production auth, that the API returns this extract, or that the figures are booked
-  balances. The clock is pinned, so a green run does not prove that the year list rolls over. The
+  `/v2/user`, the year extract and the bookings list with fictional fixtures. The extract is shaped as the
+  API sends it since DFXswiss/backend#7034: a bank without movements is already an empty account and an
+  empty sheet, and every diff carries its `account` and `position` names; the screen requests no bank list,
+  and the spec asserts that `GET /v1/bank` is not called. Other `/v1/**` and `/v2/**` calls return `{}`.
+  A green run proves the T-account, the empty sheet of a bank without movements,
+  a mismatched next-year opening, the booked comparison with the names the API sends and the bookings page
+  render those fixtures. It does not prove production auth, that the API returns this extract, that the API
+  completes the accounts or names the diffs this way (`e2e-stack/specs/dashboard-financial.spec.ts` checks
+  the names of a booked difference against the real API), or that the figures are booked balances. The clock is pinned, so a green run does not prove that the year list rolls over. The
   bookings capture expands the page with injected CSS and stitches viewport slices, so a green run
   does not prove native scrolling or an unmodified screenshot.
 - **The optional e-mails visual spec answers the mail preference itself.**
