@@ -1300,7 +1300,11 @@ Support (Entscheid vom 17.12.2026). Der einzige Weg zurück ist der Pfeil oben l
   Hinweis **The remittance info is important.** stehen nur, wenn das Angebot einen Verwendungszweck nennt. Eine
   Überweisung auf eine persönliche IBAN kann ohne Verwendungszweck kommen, weil die IBAN die Zahlung selbst zuordnet;
   dann fehlt diese Zeile, und der Hinweis sagt, dass für diese IBAN kein Verwendungszweck nötig ist (**This IBAN is
-  unique to this asset, no remittance info is required.**). Statt
+  unique to this asset, no remittance info is required.**). Ohne Verwendungszweck zahlbar ist ein Angebot nur, wenn die
+  API es ausdrücklich als persönliche IBAN kennzeichnet. Hat das Konto die Berechtigung der API für Bank Frick, fragt
+  der Kauf Bank Frick in jeder Währung an; die Wallet prüft die Währung nicht selbst, die API entscheidet. Lehnt die API
+  das ab, fragt der Kauf einmal ohne persönliche IBAN; der Hinweis **Your personal IBAN cannot be used for this purchase
+  right now** steht nur, wenn diese Antwort keine persönliche IBAN ist. Statt
   der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR und jede andere Währung) mit dem Betrag, so wie die DFX API
   ihn zum Angebot liefert. **I have
   transferred** bestätigt den Kauf. Kommt darauf keine eindeutige Antwort (keine Antwort in der Frist, die Antwort eines
@@ -1326,7 +1330,8 @@ Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (a
 ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem
 Entsperren selbst bei DFX an und bleibt auf derselben Adresse; bis dahin steht dort **Connecting to your DFX account…**.
 Schlägt die Anmeldung fehl, zeigt die Seite **DFX could not be reached** mit **Your wallet is fine. Try again in a
-moment.** und **Try again**. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
+moment.** und **Try again**. Konnte die Wallet ihre Konfiguration nicht laden, steht im selben Rahmen **This wallet
+could not be loaded. Please try again.** mit **Try again** als Hauptknopf. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
 **Back** ist gesperrt; danach meldet sie sich von selbst an.
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben

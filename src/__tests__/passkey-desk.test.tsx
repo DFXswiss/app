@@ -9700,6 +9700,46 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(mockConnect).not.toHaveBeenCalled();
     });
 
+    // The fitted bank purchase (walletBuyFlow) never scrolls: a failed config read stands in its frame like its sign-in
+    // states (tradeFrame, WalletTradeFrameSlot), the sentence on top and Try again as the main button.
+    it('frames a failed config read of the bank purchase like its sign-in states, Try again as its action', async () => {
+      const tradeFrame = jest.fn<ReturnType<WalletTradeFrameSlot>, Parameters<WalletTradeFrameSlot>>((kind, frame) =>
+        kind === 'buy' ? (
+          <div data-testid="trade-frame" data-frame-id={frame.testId}>
+            {frame.content}
+            {frame.action ? (
+              <button type="button" disabled={frame.action.disabled} onClick={frame.action.onClick}>
+                {frame.action.label}
+              </button>
+            ) : null}
+          </div>
+        ) : undefined,
+      );
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      offer(...DEV);
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ tradeFrame }, '/wallet/buy');
+      await act(async () => undefined);
+      expect(tradeFrame).toHaveBeenLastCalledWith('buy', {
+        content: expect.anything(),
+        action: { label: 'Try again', disabled: false, onClick: expect.any(Function) },
+        testId: 'passkey-config-failed',
+      });
+      const framed = screen.getByTestId('trade-frame');
+      expect(framed).toHaveAttribute('data-frame-id', 'passkey-config-failed');
+      expect(framed).toHaveTextContent('This wallet could not be loaded. Please try again.');
+      // Not the unframed view with its own small button.
+      expect(screen.queryByTestId('passkey-config-failed')).toBeNull();
+      expect(mockTradeCalls).not.toHaveBeenCalled();
+      const reads = mockGetConfig.mock.calls.length;
+      await act(async () => {
+        fireEvent.click(within(framed).getByRole('button', { name: 'Try again' }));
+      });
+      await waitFor(() => expect(mockGetConfig.mock.calls.length).toBeGreaterThan(reads));
+      await waitFor(() => expect(screen.queryByText('This wallet could not be loaded. Please try again.')).toBeNull());
+    });
+
     it('a refused account read (AccountRateLimited): Receive says the receive address is not known yet, no address; new data shows it', async () => {
       FeatureFlags.walletExpertMode = false;
       offer('Bitcoin');

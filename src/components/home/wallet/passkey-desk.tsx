@@ -2310,7 +2310,22 @@ export default function PasskeyDesk({
       // Before a config answer (also after a failed read), a payment of this session that a trade page holds or kept
       // keeps its page (as offline): it was started on an offered chain, and its result or its resubmission must stay
       // reachable. Once a config answer says that Bitcoin Onchain is not offered, the page says so, held payment or not.
-      if (families === undefined && !tradeBusy && !tradeOutcomeShown) return waitingView;
+      if (families === undefined && !tradeBusy && !tradeOutcomeShown) {
+        // A failed config read of the fitted bank purchase stands in its frame like its sign-in states (tradeFrame, see
+        // WalletTradeFrameSlot): the sentence on top, Try again as the main button at the bottom.
+        const framedFailure = configFailedNow
+          ? tradeFrame?.(current, {
+              content: (
+                <p role="status" className="px-4 pt-8 text-center text-base text-dfxGray-800">
+                  {t('This wallet could not be loaded. Please try again.')}
+                </p>
+              ),
+              action: { label: t('Try again'), disabled: busy || refreshing, onClick: refreshHome },
+              testId: 'passkey-config-failed',
+            })
+          : undefined;
+        return framedFailure ?? waitingView;
+      }
       if (hostedChain || (families !== undefined && !bitcoinOn)) {
         return (
           <p role="status" data-testid="passkey-trade-unavailable" className="px-4 pt-4 text-base text-dfxGray-800">

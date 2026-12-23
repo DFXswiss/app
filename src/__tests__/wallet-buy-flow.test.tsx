@@ -69,16 +69,6 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
-// The user of the current session (session-user.context.tsx), the one the capabilities come from: 'mirror' hands out
-// mockUser, as for a session whose user is loaded.
-let mockSessionUser: unknown = 'mirror';
-jest.mock('../contexts/session-user.context', () => ({
-  useSessionUser: () => {
-    const user = mockSessionUser === 'mirror' ? mockUser : mockSessionUser;
-    return { user, isSettled: user !== undefined };
-  },
-}));
-
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({
     isComplete: mockIsComplete,
@@ -178,14 +168,12 @@ function quoteOf(overrides: Record<string, unknown>) {
     retry: jest.fn(),
     needsPersonalIbanAcknowledgement: false,
     personalIbanVerificationFailed: false,
-    personalIbanMismatch: false,
+    screeningNotice: false,
     personalIbanFallbackHint: false,
     personalIbanFallbacks: 0,
     providerPending: false,
     showBank: false,
     providerSwitchTarget: undefined,
-    frickCurrencies: ['EUR', 'CHF'],
-    activeFiatNames: ['CHF', 'EUR'],
     continueWithoutPersonalIban: jest.fn(),
     showAvailableIban: jest.fn(),
     switchProvider: jest.fn(),
@@ -268,7 +256,6 @@ beforeEach(() => {
   mockPageStep = { report: mockReport, setBack: mockSetBack };
   mockUser = { kyc: { level: 50 }, mail: 'someone@example.com', capabilities: capabilities(false) };
   mockIsComplete = false;
-  mockSessionUser = 'mirror';
   mockWriteClipboard.mockResolvedValue(true);
   mockCopyIsCurrent.length = 0;
 });
@@ -542,16 +529,16 @@ describe('WalletBuyFlow', () => {
     expect(primary()).toBeDisabled();
   });
 
-  it('asks to acknowledge a personal IBAN that does not apply or could not be verified', () => {
-    const value = quote({ needsPersonalIbanAcknowledgement: true });
-    const { update } = show(value);
-    expect(screen.getByTestId('wallet-buy-personal-iban')).toHaveTextContent('only available for EUR and CHF');
+  // The only acknowledgement left is an answer of the API that could not be verified: the wallet checks no currency of
+  // Bank Frick itself, so no notice names the currencies of Bank Frick.
+  it('asks to acknowledge a personal IBAN answer that could not be verified, never a currency', () => {
+    const value = quote({ needsPersonalIbanAcknowledgement: true, personalIbanVerificationFailed: true });
+    show(value);
+    expect(screen.getByTestId('wallet-buy-personal-iban')).toHaveTextContent('could not be verified');
+    expect(screen.getByTestId('wallet-buy-personal-iban')).not.toHaveTextContent('only available for');
     expect(primary()).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Continue without personal IBAN' }));
     expect(value.continueWithoutPersonalIban).toHaveBeenCalled();
-
-    update(quote({ needsPersonalIbanAcknowledgement: true, personalIbanVerificationFailed: true }));
-    expect(screen.getByTestId('wallet-buy-personal-iban')).toHaveTextContent('could not be verified');
   });
 
   it('shows the bank transfer of step 2 and confirms the purchase', async () => {
@@ -1066,9 +1053,10 @@ describe('WalletBuyFlow', () => {
   });
 
   // The held transfer has no provider (the existing Yapeal IBAN); the switch to Bank Frick is refused, and the buy asks
-  // again without a personal IBAN: that answer carries the held key, and it ends the switch with the hint on step 2.
-  // An answer with the held key before the refusal ends nothing.
-  it('ends a refused switch from Yapeal to Bank Frick with the answer of the fallback, the hint on the transfer', () => {
+  // again without a personal IBAN: that answer carries the held key, and it ends the switch on step 2. The answer of the
+  // fallback is the account's Yapeal IBAN, a personal IBAN (isPersonalIban true): no hint that the personal IBAN cannot
+  // be used. An answer with the held key before the refusal ends nothing.
+  it('ends a refused switch from Yapeal to Bank Frick with the answer of the fallback, a personal IBAN without the hint', () => {
     const held = { kind: 'quote', buy: yapeal(), final: true, key: 'y' };
     const value = quote({ state: held, providerSwitchTarget: 'Frick' });
     const { update } = show(value);
@@ -1096,7 +1084,7 @@ describe('WalletBuyFlow', () => {
     expect(screen.queryByTestId('wallet-buy-updating')).not.toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
     expect(screen.getByTestId('wallet-buy-transferred')).toBeEnabled();
-    expect(screen.getByTestId('wallet-buy-personal-iban-fallback')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-personal-iban-fallback')).not.toBeInTheDocument();
   });
 
   it('leads back to the amount when the answer of a refused switch needs an acknowledgement', () => {
@@ -1783,6 +1771,11 @@ describe('WalletBuyFlow', () => {
     ['with an empty IBAN', { iban: ' ' }],
     ['without a recipient', { name: '' }],
     ['without the remittance info it is assigned by', { remittanceInfo: undefined }],
+    // Only the boolean true marks a personal IBAN that needs no remittance info.
+    [
+      'marked a personal IBAN only by the text "true", without remittance info',
+      { isPersonalIban: 'true', remittanceInfo: undefined },
+    ],
   ])('opens no transfer for a quote %s', (_, overrides) => {
     const value = quote({ state: { kind: 'quote', buy: buy(overrides), final: true } });
     show(value);
@@ -1796,7 +1789,6 @@ describe('WalletBuyFlow', () => {
   });
 
   it('shows the hints of a provisional, unverified, personal IBAN account without confirmation', () => {
-    mockUser = { kyc: { level: 20 }, capabilities: capabilities(true) };
     show(
       quote({
         state: {
@@ -1810,20 +1802,15 @@ describe('WalletBuyFlow', () => {
           }),
           final: true,
         },
-        personalIbanFallbackHint: true,
-        personalIbanMismatch: true,
+        screeningNotice: true,
         showBank: true,
       }),
     );
     fireEvent.click(primary());
     expect(screen.getByTestId('wallet-buy-provisional')).toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-sanction')).toBeInTheDocument();
-    // The general hint after the fallback from a refused personal IBAN, without a KYC level.
-    expect(screen.getByTestId('wallet-buy-personal-iban-fallback')).toHaveTextContent(
-      'Your personal IBAN cannot be used for this purchase right now - the payment details show the IBAN DFX offers instead.',
-    );
-    expect(screen.getByTestId('wallet-buy-personal-iban-fallback')).not.toHaveTextContent('KYC');
-    expect(screen.getByTestId('wallet-buy-mismatch')).toHaveTextContent('only available for EUR and CHF');
+    // No currency check of Bank Frick in the wallet: no note of a currency mismatch.
+    expect(screen.queryByTestId('wallet-buy-mismatch')).not.toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
     expect(screen.queryByTestId('wallet-buy-transferred')).not.toBeInTheDocument();
     expect(screen.queryByTestId('wallet-buy-remittance')).not.toBeInTheDocument();
@@ -1831,50 +1818,26 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent('no remittance info is required');
   });
 
-  // The notice of the name screening follows only the API's capability screeningNoticeRequired, never the KYC level:
-  // only the value true shows it; false, a missing field, a missing or malformed `capabilities`, any other value and a
-  // missing user show none.
+  // The notice of the name screening is the hook's decision (screeningNotice: the capability of the current session's
+  // user within its deadline, wallet-buy-quote.hook.ts); the transfer never reads a user's capability itself.
   it.each([
-    ['true at level 50', { kyc: { level: 50 }, capabilities: { screeningNoticeRequired: true } }, true],
-    ['false at level 20', { kyc: { level: 20 }, capabilities: { screeningNoticeRequired: false } }, false],
-    ['missing at level 20', { kyc: { level: 20 }, capabilities: { canRequestPersonalIban: false } }, false],
-    ['without capabilities at level 20', { kyc: { level: 20 } }, false],
-    ['not an object at level 20', { kyc: { level: 20 }, capabilities: 'yes' }, false],
-    ['another value at level 20', { kyc: { level: 20 }, capabilities: { screeningNoticeRequired: 'true' } }, false],
-    ['without a user', undefined, false],
-  ])('shows the screening notice from the capability: %s', (_, user, shown) => {
+    ['the hook decides it', true, { kyc: { level: 50 }, capabilities: { screeningNoticeRequired: false } }],
+    ['the hook decides against it', false, { kyc: { level: 20 }, capabilities: { screeningNoticeRequired: true } }],
+  ])('shows the screening notice only where %s, whatever the user says', (_, notice, user) => {
     mockUser = user;
-    show(quote());
+    show(quote({ screeningNotice: notice }));
     fireEvent.click(primary());
-    if (shown) {
+    if (notice) {
       expect(screen.getByTestId('wallet-buy-sanction')).toHaveTextContent('Note: Your account is not verified.');
     } else {
       expect(screen.queryByTestId('wallet-buy-sanction')).not.toBeInTheDocument();
     }
   });
 
-  // The capability comes from the user of the current session, not from the SDK's user, which may be the previous
-  // session's (session-user.context.tsx).
-  it('shows the screening notice only for the user of the current session', () => {
-    // The SDK still hands out the previous session's user with the capability; the current session has none yet.
-    mockUser = { kyc: { level: 20 }, capabilities: { screeningNoticeRequired: true } };
-    mockSessionUser = undefined;
-    const { unmount } = show(quote());
-    fireEvent.click(primary());
-    expect(screen.queryByTestId('wallet-buy-sanction')).not.toBeInTheDocument();
-    unmount();
-
-    // The current session's user asks for it.
-    mockUser = { kyc: { level: 50 }, capabilities: { screeningNoticeRequired: false } };
-    mockSessionUser = { kyc: { level: 20 }, capabilities: { screeningNoticeRequired: true } };
-    show(quote());
-    fireEvent.click(primary());
-    expect(screen.getByTestId('wallet-buy-sanction')).toHaveTextContent('Note: Your account is not verified.');
-  });
-
   // The note of the fallback belongs to the quote that delivered the shown IBAN: a held transfer of a quote asked for
-  // Bank Frick never shows it, a quote asked without a provider does.
-  it('shows the note of the fallback only with a transfer asked without a personal IBAN provider', () => {
+  // Bank Frick never shows it; a quote asked without a provider shows it only while its answer is explicitly no personal
+  // IBAN (isPersonalIban not the boolean true).
+  it('shows the note of the fallback only with a transfer asked without a provider whose answer is no personal IBAN', () => {
     const frick = personalFrick().state as Record<string, unknown>;
     const { unmount } = show(quote({ state: { ...frick, provider: 'Frick' }, personalIbanFallbackHint: true }));
     fireEvent.click(primary());
@@ -1882,9 +1845,30 @@ describe('WalletBuyFlow', () => {
     expect(screen.queryByTestId('wallet-buy-personal-iban-fallback')).not.toBeInTheDocument();
     unmount();
 
-    show(quote({ personalIbanFallbackHint: true }));
+    // The fallback's answer is a personal IBAN (the account's Yapeal IBAN): no note.
+    const personal = show(
+      quote({ state: { kind: 'quote', buy: yapeal(), final: true, key: 'y' }, personalIbanFallbackHint: true }),
+    );
     fireEvent.click(primary());
-    expect(screen.getByTestId('wallet-buy-personal-iban-fallback')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
+    expect(screen.queryByTestId('wallet-buy-personal-iban-fallback')).not.toBeInTheDocument();
+    personal.unmount();
+
+    // Not a personal IBAN (field missing, false, or only the text "true"): the general note, without a KYC level.
+    for (const isPersonalIban of [undefined, false, 'true']) {
+      const view = show(
+        quote({
+          state: { kind: 'quote', buy: buy({ isPersonalIban }), final: true, key: 'n' },
+          personalIbanFallbackHint: true,
+        }),
+      );
+      fireEvent.click(primary());
+      expect(screen.getByTestId('wallet-buy-personal-iban-fallback')).toHaveTextContent(
+        'Your personal IBAN cannot be used for this purchase right now - the payment details show the IBAN DFX offers instead.',
+      );
+      expect(screen.getByTestId('wallet-buy-personal-iban-fallback')).not.toHaveTextContent('KYC');
+      view.unmount();
+    }
   });
 
   it('switches only to the other personal IBAN provider, the IBAN and QR code staying the API answer', () => {
@@ -1929,6 +1913,14 @@ describe('WalletBuyFlow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
     expect(value.switchProvider).toHaveBeenCalledWith('Yapeal');
+  });
+
+  // The details name the quote they are of (data-quote-id), which the full-stack case PW-TR-020 compares with the API's
+  // exact answer.
+  it('names the id of the held quote on its details', () => {
+    show(quote({ state: { kind: 'quote', buy: buy({ id: 9001 }), final: true, key: 'q' } }));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', '9001');
   });
 
   it('runs without a page around it', () => {

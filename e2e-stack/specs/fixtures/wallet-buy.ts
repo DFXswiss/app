@@ -668,13 +668,23 @@ export async function walletRefusedPersonalIbanCase(
     [null, false],
     [null, true],
   ]);
-  for (const step of pair) expect(step.status, 'the quote without a personal IBAN answered').toBeLessThan(300);
-  // The IBAN and remittance info shown come from the exact answer of that pair: the provisional quote.
+  // Both answered by the API with a success (2xx); a request without an answer (status 0) is no answer.
+  for (const step of pair) {
+    expect(step.status, 'the quote without a personal IBAN answered with a success').toBeGreaterThanOrEqual(200);
+    expect(step.status, 'the quote without a personal IBAN answered with a success').toBeLessThan(300);
+  }
+  // The held transfer is the exact answer of that pair (the provisional quote): its quote id, IBAN and remittance info.
   const offer = pair.find((step) => step.exactPrice)?.offer as BuyOffer;
   expect(offer.provisionalApproval, 'the quote without a personal IBAN is the provisional one').toBe(true);
+  await expect(transfer.getByTestId('wallet-buy-details'), 'the held quote is the exact answer').toHaveAttribute(
+    'data-quote-id',
+    String(offer.id),
+  );
   await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(offer.iban));
   if (offer.remittanceInfo) {
     await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(offer.remittanceInfo);
+  } else {
+    await expect(transfer.getByTestId('wallet-buy-remittance'), 'no remittance row without one').toHaveCount(0);
   }
 }
 

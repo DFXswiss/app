@@ -480,8 +480,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   ("Continue without personal IBAN"), and none of them opens a page of the app. The wallet buy takes the Bank Frick
   choice and the notice of the name screening from the capabilities of `GET /v2/user` (`canRequestPersonalIban`,
   `screeningNoticeRequired`) and reads a refused quote and a confirmation by their status and code, never their text (a
-  missing value: no Bank Frick choice, no notice). When the API refuses a quote that asked for a personal IBAN, it asks
-  once again without one and shows a general hint (owner decision of 2026-12-23). The transfer offers only the payment
+  missing value: no Bank Frick choice, no notice); both wait for that user under one deadline of the running session,
+  after which neither counts for it. It checks no currency for Bank Frick itself: with the capability it asks Bank
+  Frick in any currency and the API decides. When the API refuses a quote that asked for a personal IBAN, it asks
+  once again without one and shows a general hint while that answer is no personal IBAN (owner decision of
+  2026-12-23). The estimate of `buyPriceEstimate` is asked together with the quote and shows only for the verification
+  error that asks for it. The transfer offers only the payment
   targets the API answers, no collection IBAN of its own (owner decision of 2026-12-23). The code of the page loads as
   soon as `/wallet/buy` is the page, alongside the desk's requests (`WalletBuyPreload` of
   `src/components/home/wallet-trade.tsx`). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
@@ -2396,15 +2400,18 @@ its own without a button, and the main button stays off; the notices of the pers
 the KYC steps, `/profile` nor a support issue; a refused DFX login locks the wallet, which signs in again, instead of `/login`.
 It decides no KYC level itself: the Bank Frick choice and the notice of the name screening come from the capabilities
 of `GET /v2/user` (`canRequestPersonalIban`, `screeningNoticeRequired`; a missing value means no Bank Frick choice and
-no notice), and a refused quote and a confirmation are read by their status and the typed code of the API
+no notice; both under one deadline bound to the running session, after which neither counts for it, also when the
+user answers later). It checks no currency for Bank Frick either: with the capability it asks Bank Frick in any
+currency, and the API decides (REVIEW.md, "The app holds no authority"). A refused quote and a confirmation are read by their status and the typed code of the API
 (`KycRequired`, `EmailRequired`, `RecommendationRequired`, `PaymentMethodNotAllowed`;
 `TRANSACTION_REQUEST_ALREADY_CONFIRMED`, `TRANSACTIONS_PAUSED`), never by their text; any other refusal shows the API's
 message as it came, except where DFX could not be reached (no answer, status 0, or a server fault of 500 and above): the
 page then says so in its own words ("DFX could not be reached", "Your wallet is fine. Try again in a moment.").
 When the API refuses a quote that asked for a personal IBAN (400 to 499 except 401, with any code
 or none), the wallet buy asks once again without a personal IBAN and shows a general hint that the payment details show
-the IBAN DFX offers instead (owner decision of 2026-12-23); a refusal of that second request reads as above, so it falls
-back only once. The transfer shows only the payment targets the API answers (the IBAN of the quote, and the other
+the IBAN DFX offers instead (owner decision of 2026-12-23), as long as that answer is no personal IBAN (`isPersonalIban`
+not `true`); a refusal of that second request reads as above, so it falls back only once. Only `isPersonalIban: true`
+makes a quote without remittance info payable. The transfer shows only the payment targets the API answers (the IBAN of the quote, and the other
 provider's quote); it offers no collection IBAN of its own (REVIEW.md, "The app holds no authority"; owner decision of
 2026-12-23).
 A buy at DFX is not binding: a buy that gets no transfer drops out after the API's waiting days (7,

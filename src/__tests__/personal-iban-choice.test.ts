@@ -73,6 +73,50 @@ describe('planPersonalIbanRequest', () => {
     ).toBeUndefined();
   });
 
+  // The wallet's own buy checks no currency (currencyCheck false, REVIEW.md "The app holds no authority"): the provider
+  // goes out in any currency of a bank transfer, and the API decides; the app's buy page keeps its check (absent).
+  it('asks for the provider in any currency of a bank transfer without the currency check', () => {
+    const gbp = planPersonalIbanRequest(
+      input({ currencyName: 'GBP', providerOverride: PersonalIbanProvider.FRICK, currencyCheck: false }),
+    );
+    expect(gbp).toMatchObject({ eligible: true, requestProvider: PersonalIbanProvider.FRICK });
+    // Unknown active currencies do not hold it back either.
+    expect(
+      planPersonalIbanRequest(
+        input({
+          currencyName: 'GBP',
+          activeFiatNames: undefined,
+          providerOverride: PersonalIbanProvider.FRICK,
+          currencyCheck: false,
+        }),
+      ).requestProvider,
+    ).toBe(PersonalIbanProvider.FRICK);
+    // Still no provider without a currency or for another payment method.
+    expect(
+      planPersonalIbanRequest(
+        input({ currencyName: undefined, providerOverride: PersonalIbanProvider.FRICK, currencyCheck: false }),
+      ).requestProvider,
+    ).toBeUndefined();
+    expect(
+      planPersonalIbanRequest(
+        input({ paymentMethod: undefined, providerOverride: PersonalIbanProvider.FRICK, currencyCheck: false }),
+      ).requestProvider,
+    ).toBeUndefined();
+    // An answer in such a currency is no mismatch to acknowledge; with the check (the app's buy page) it is.
+    const options = {
+      sentProvider: undefined,
+      personalIbanSelector: 'Frick',
+      paymentMethod: FiatPaymentMethod.BANK,
+      activeFiatNames: ['CHF', 'EUR'],
+      continueWithout: false,
+      hasYapealAlternative: false,
+      kycAllowsFrick: true,
+    };
+    const gbpAnswer = { id: 1, iban: 'GB00', currency: { name: 'GBP' } } as never;
+    expect(readPersonalIbanAnswer(gbpAnswer, { ...options, currencyCheck: false }).needsAcknowledgement).toBe(false);
+    expect(readPersonalIbanAnswer(gbpAnswer, options).needsAcknowledgement).toBe(true);
+  });
+
   it('waits for the customer of an explicit selector and refuses an unknown one', () => {
     const explicit = { requestedPersonalIban: 'Frick', personalIbanSelector: 'Frick', effectivePersonalIban: 'Frick' };
     expect(planPersonalIbanRequest(input({ ...explicit, isWalletInitialized: false })).waitForExplicitCustomer).toBe(

@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, type JSX } from 'react';
 import { useInRouterContext, useLocation } from 'react-router-dom';
 import { walletBuyFlowOn } from '../../config/feature-flags';
 import type { WalletTradeFrame } from './wallet/passkey-desk';
+import { walletPage } from './wallet/passkey-wallet-routes';
 import { FitScreen } from './wallet-trade-kit/fit-screen';
 
 // The DFX buy and sell forms on the passkey wallet's own pages /wallet/buy and /wallet/sell. They run on the DFX API
@@ -38,7 +39,8 @@ export function WalletBuyPreload(): JSX.Element | null {
 
 function WalletBuyPreloadOnPage(): null {
   const { pathname } = useLocation();
-  const buyPage = /^\/wallet\/buy\/?$/.test(pathname) && walletTradeFits('buy');
+  // The wallet's own reading of the path (case-insensitive, trailing slash), the same the desk opens its page with.
+  const buyPage = walletPage(pathname) === 'buy' && walletTradeFits('buy');
   useEffect(() => {
     if (buyPage) void walletBuyFlowCode.load().catch(() => undefined);
   }, [buyPage]);

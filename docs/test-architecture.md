@@ -2739,7 +2739,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
   `AmountTooHigh` above 50 000, or `KycRequired`, `TradingNotAllowed`, a provisional approval, a personal Bank Frick or Yapeal IBAN, the
   collection account for the automatic Bank Frick request, a `400` with the code `KycRequired` for the Bank Frick
-  request of the case of the refused personal IBAN, a GBP quote for a currency no personal IBAN serves, a quote
+  request of the case of the refused personal IBAN, a quote
   without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
   `QUOTE_TIMEOUT_MS` of 30 s the page says DFX could not be reached and offers to try again, which the spec drives with
   Playwright's clock; the one exception is the estimate below, whose deadline leaves the verification notice without a
@@ -2751,14 +2751,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   provisional approval: for CHF an SVG of the Swiss QR code of its SPC text, drawn by the fixture with the app's own QR
   encoder (`qr.js`), for every other currency a GiroCode text with that currency in its amount line. The sizes are
   measured, and a screenshot at 390×844 is taken, for exactly these states: the DFX sign-in of `/wallet/buy` while it
-  waits and when it fails; step 1 without an amount, with an offer (details closed, open, and open in EUR), with an offer
-  while the choice of the provider is open (the account's personal IBAN rows without an answer: price and rate, Continue
-  to transfer off; the shot is taken before the rows' own limit of 10 s), with the held
+  waits and when it fails; the wallet's config read that failed (`GET /v1/wallet/config` with `500` after the
+  registration: the sentence and Try again in the buy's fitted screen); step 1 without an amount, with an offer (details
+  closed, open, and open in EUR), with an offer while the choice of the provider is open (the account's personal IBAN
+  rows without an answer: price and rate, Continue to transfer off; Playwright's clock stops the page's time once it
+  shows, so neither the rows' own limit of 10 s nor that of the session's user passes, and every size checks the open
+  state), with the held
   transfer whose confirmation has an unknown result (its figures, the inputs held, its notice and Continue to transfer), while the offer loads (details closed and open), below the
   minimum (details closed and open), above the maximum, an amount the buy does not take, verification first, trading not
   allowed for a complete account (`TradingNotAllowed`: the app's verification sentence without a button), DFX not
-  reachable, the catalogue that does not come, incomplete bank details, the three notices of the personal IBAN (the
-  link's selector not offered for GBP, the Bank Frick answer not verified, the link's provider not recognized); step 2
+  reachable, the catalogue that does not come, incomplete bank details, the two notices of the personal IBAN (the Bank
+  Frick answer not verified, the link's provider not recognized; the wallet checks no currency of Bank Frick itself);
+  step 2
   as details, as the CHF QR bill and as the EUR GiroCode, of a provisionally approved and unverified account, with the
   personal IBAN and with the legacy Yapeal IBAN (no collection IBAN of the wallet's own), after a refused personal IBAN (asked again
   without one, with the hint that the payment details show the IBAN DFX offers), while the switched provider answers, after a

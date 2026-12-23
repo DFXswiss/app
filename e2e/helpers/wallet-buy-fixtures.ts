@@ -17,10 +17,7 @@ const LOGIN_TEXT =
 
 export const BTC_REGTEST = { ...BTC, id: 334, uniqueName: 'BitcoinRegtest/BTC', blockchain: 'BitcoinRegtest' };
 
-// A currency the buy offers in the `mismatch` scenario and no personal IBAN serves.
-export const GBP = { ...CHF, id: 3, name: 'GBP', description: 'Pound Sterling' };
-
-type QuoteCurrency = 'CHF' | 'EUR' | 'GBP';
+type QuoteCurrency = 'CHF' | 'EUR';
 
 // What the DFX API answers (an amount below 10 or above 50 000 is refused with its limit in every scenario; `min` and
 // `max` name the cases that type such an amount): an offer, a verification first, DFX
@@ -28,12 +25,12 @@ type QuoteCurrency = 'CHF' | 'EUR' | 'GBP';
 // (`confirm-error`), was confirmed before (`earlier`) or is no longer valid (`dead`); `personal` is a verified account
 // with its Yapeal IBAN, which gets Bank Frick by default and may switch back (`switch-wait`: the same, but the quote
 // of the Yapeal IBAN never answers); `catalog`: the asset list fails; `confirm-hang`: the confirmation never answers;
-// `incomplete`: the quote names no IBAN. The two acknowledgements of the personal IBAN: `mismatch` offers GBP besides
-// CHF and EUR, which no personal IBAN serves (the case opens the page with the link's selector and chooses GBP), and
-// `unverified` answers the automatic Bank Frick request of a verified account with its Yapeal IBAN by the collection
+// `incomplete`: the quote names no IBAN. The acknowledgement of the personal IBAN: `unverified` answers the automatic Bank Frick request of a verified account with its Yapeal IBAN by the collection
 // account, which the wallet cannot verify as Bank Frick.
 // `trading`: a complete account whose quote names TradingNotAllowed. `signin-wait` and `signin-failed`: the wallet's DFX
-// sign-in on /wallet/buy gets no answer, or a 503, before any form. `provider-pending`: a verified account (the
+// sign-in on /wallet/buy gets no answer, or a 503, before any form. `config-failed`: the wallet's own config read
+// (GET /v1/wallet/config) fails with 500 once the passkey is registered, so /wallet/buy says the wallet could not be
+// loaded. `provider-pending`: a verified account (the
 // capability for Bank Frick) whose personal IBAN rows do not answer, so the choice of the provider stays open: the quote
 // shows its price, Continue to transfer stays off (until the rows' own limit of 10 s). `confirm-paused`: buying is paused, the confirmation is
 // answered 503 TRANSACTIONS_PAUSED with the API's message; `confirm-paused-unknown`: the first confirmation gets no
@@ -46,7 +43,7 @@ export type BuyScenario =
   | 'trading'
   | 'signin-wait'
   | 'signin-failed'
-  | 'mismatch'
+  | 'config-failed'
   | 'unverified'
   | 'min'
   | 'max'
@@ -205,8 +202,8 @@ const FEES = { rate: 0.0099, fixed: 0, min: 0, dfx: 0.99, bank: 0, network: 0.45
 
 // A buy quote of `amount` in `currency` for regtest BTC, its bank details placeholders of zeros.
 export function buyQuote(amount: number, currency: QuoteCurrency, overrides: Record<string, unknown> = {}) {
-  const fiat = currency === 'CHF' ? CHF : currency === 'EUR' ? EUR : GBP;
-  const exchangeRate = currency === 'CHF' ? 86420.5 : currency === 'EUR' ? 92150 : 78300;
+  const fiat = currency === 'CHF' ? CHF : EUR;
+  const exchangeRate = currency === 'CHF' ? 86420.5 : 92150;
   const estimatedAmount = Math.max(amount - FEES.total, 0) / exchangeRate;
   const iban = currency === 'CHF' ? 'CH0000000000000000000' : 'LI0000000000000000000';
   const quote = {
@@ -289,7 +286,7 @@ export async function installBuyRoutes(
       return fulfillJson(route, [BTC_REGTEST]);
     }
     if (method === 'GET' && path === '/v1/fiat') {
-      return fulfillJson(route, scenario === 'mismatch' ? [CHF, EUR, GBP] : [CHF, EUR]);
+      return fulfillJson(route, [CHF, EUR]);
     }
     if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
     if (method === 'GET' && path === '/v1/buy/personalIban') {
@@ -309,8 +306,7 @@ export async function installBuyRoutes(
         currency?: { name?: string };
         personalIbanProvider?: string;
       };
-      const currency: QuoteCurrency =
-        body.currency?.name === 'EUR' ? 'EUR' : body.currency?.name === 'GBP' ? 'GBP' : 'CHF';
+      const currency: QuoteCurrency = body.currency?.name === 'EUR' ? 'EUR' : 'CHF';
       const amount = body.amount ?? 100;
       // `unverified`: the automatic Bank Frick request is answered with the collection account (no personal IBAN).
       if (scenario === 'unverified' && body.personalIbanProvider === 'Frick') {
@@ -411,6 +407,29 @@ export async function installBuyRoutes(
 }
 
 /**
+ * GET /v1/wallet/config answers a server error once the passkey was registered: the sign-in had its config (the wallet
+ * package reads it before register/finish), the desk's own read of it fails (as failConfigAfterSignIn of
+ * passkey-expert-mode.spec.ts).
+ */
+async function failConfigAfterRegistration(page: Page): Promise<void> {
+  let registered = false;
+  await page.route(
+    (url) => url.pathname.endsWith('/register/finish'),
+    (route) => {
+      registered = true;
+      return route.fallback();
+    },
+  );
+  await page.route(
+    (url) => url.pathname.endsWith('/wallet/config'),
+    (route) =>
+      registered && route.request().method() === 'GET'
+        ? fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500)
+        : route.fallback(),
+  );
+}
+
+/**
  * Opens the fixture wallet, then /wallet/buy by an in-app navigation, as the wallet's tile makes it: the wallet stays
  * unlocked and signs in to DFX against the routes above.
  */
@@ -419,12 +438,13 @@ export async function openWalletBuy(
   scenario: BuyScenario,
   options: { kycLevel?: number; form?: boolean; search?: string } = {},
 ): Promise<string[]> {
-  // The app loads its currencies at the start: the buy offers CHF and EUR (and GBP in the `mismatch` scenario).
-  await openDesk(page, 'unlocked', true, {}, scenario === 'mismatch' ? [CHF, EUR, GBP] : [CHF, EUR]);
+  // The app loads its currencies at the start: the buy offers CHF and EUR.
+  await openDesk(page, 'unlocked', true, {}, [CHF, EUR]);
+  if (scenario === 'config-failed') await failConfigAfterRegistration(page);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   const unexpected = await installBuyRoutes(page, scenario, options);
-  // `search`: the query of the link the page opens with (the personal IBAN selector of the `mismatch` case).
+  // `search`: the query of the link the page opens with (a personal IBAN selector).
   await page.evaluate((search) => {
     window.history.pushState({}, '', `/wallet/buy${search}`);
     window.dispatchEvent(new PopStateEvent('popstate'));

@@ -28,6 +28,8 @@ let mockPrefCurrency: { name: string } | undefined;
 // The user of the current session (session-user.context.tsx), the one the capabilities come from: 'mirror' hands out
 // mockUser, as for a session whose user is loaded.
 let mockSessionUser: unknown = 'mirror';
+// The identity of the running session (session-user.context.tsx): the wait for its user is bound to it.
+let mockSessionKey: string | undefined = 's7';
 
 jest.mock('@dfx.swiss/react', () => ({
   AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
@@ -68,7 +70,7 @@ jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => ({ 
 jest.mock('../contexts/session-user.context', () => ({
   useSessionUser: () => {
     const user = mockSessionUser === 'mirror' ? mockUser : mockSessionUser;
-    return { user, isSettled: user !== undefined };
+    return { user, isSettled: user !== undefined, session: mockSessionKey };
   },
 }));
 jest.mock('../contexts/wallet.context', () => ({
@@ -183,6 +185,7 @@ beforeEach(() => {
   mockRows = { activePersonalIbans: [], personalIbanRowsSettled: true, userLoadTimedOut: false };
   mockPrefCurrency = undefined;
   mockSessionUser = 'mirror';
+  mockSessionKey = 's7';
   FeatureFlags.buyPriceEstimate = true;
   mockReceiveEstimate.mockResolvedValue({ estimatedAmount: 0.5 });
   mockReceiveFor.mockImplementation((data: { exactPrice?: boolean; amount: number }) =>
@@ -273,7 +276,6 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.catalog).toBe('loading');
     expect(result.current.currencies).toEqual([]);
     expect(result.current.currency).toBeUndefined();
-    expect(result.current.activeFiatNames).toBeUndefined();
     expect(result.current.state).toEqual({ kind: 'idle' });
 
     // Never an endless spinner: after the timeout the page says it could not load.
@@ -496,8 +498,6 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.needsPersonalIbanAcknowledgement).toBe(false);
     expect(result.current.showBank).toBe(false);
     expect(result.current.providerSwitchTarget).toBeUndefined();
-    expect(result.current.personalIbanMismatch).toBe(false);
-    expect(result.current.frickCurrencies).toEqual(['EUR', 'CHF']);
 
     // The shown quote belongs to its amount, currency and asset: another one shows no old figures.
     act(() => result.current.setAmount('100,5'));
@@ -858,12 +858,41 @@ describe('useWalletBuyQuote', () => {
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'KycRequired' }));
     mockReceiveEstimate.mockReturnValueOnce(estimate.promise);
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    // The deadline runs from the start of the run, when the estimate is asked for (settle took QUOTE_DEBOUNCE_MS of it).
     await settle();
     await act(async () => {
-      jest.advanceTimersByTime(QUOTE_TIMEOUT_MS - 1);
+      jest.advanceTimersByTime(QUOTE_TIMEOUT_MS - QUOTE_DEBOUNCE_MS - 1);
     });
     await act(async () => estimate.resolve({ estimatedAmount: 0.002 }));
     expect(result.current.state).toMatchObject({ kind: 'kyc', estimate: { estimatedAmount: 0.002 } });
+  });
+
+  // The estimate does not wait for the account's answer (REVIEW.md: no request waits for another one): it is asked for
+  // with the account's quote, once per run, only with buyPriceEstimate on, and dropped when the answer needs none.
+  it('asks for the estimate together with the account quote, once per run, and drops it without a verification error', async () => {
+    const first = deferred<unknown>();
+    const exact = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(first.promise).mockReturnValueOnce(exact.promise);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await act(async () => undefined);
+    // Before any answer of the account.
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+    expect(mockReceiveEstimate).toHaveBeenCalledTimes(1);
+    expect(mockReceiveEstimate).toHaveBeenCalledWith({ currency: CHF, asset: BTC, amount: 100, paymentMethod: 'Bank' });
+    await act(async () => {
+      first.resolve(quoteOf());
+      exact.resolve(quoteOf({ exactPrice: true }));
+    });
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+    expect(result.current.state).not.toHaveProperty('estimate');
+    expect(mockReceiveEstimate).toHaveBeenCalledTimes(1);
+
+    // With the switch off, no estimate at all.
+    FeatureFlags.buyPriceEstimate = false;
+    act(() => result.current.retry());
+    await settle();
+    expect(mockReceiveFor).toHaveBeenCalledTimes(4);
+    expect(mockReceiveEstimate).toHaveBeenCalledTimes(1);
   });
 
   // CONTRIBUTING.md, buyPriceEstimate: with the switch off an answer with a verification error carries its own amount
@@ -900,7 +929,7 @@ describe('useWalletBuyQuote', () => {
     });
   });
 
-  it('loads no estimate with the switch off, for a restriction, after a failure or for an older amount', async () => {
+  it('shows no estimate with the switch off, for a restriction, after a failure or for an older amount', async () => {
     FeatureFlags.buyPriceEstimate = false;
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'KycRequired' }));
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
@@ -913,8 +942,9 @@ describe('useWalletBuyQuote', () => {
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'NationalityNotAllowed' }));
     act(() => result.current.setAmount('150'));
     await settle();
+    // Asked for with the quote, but a restriction shows none.
     expect(result.current.state).toEqual({ kind: 'kyc', error: 'NationalityNotAllowed' });
-    expect(mockReceiveEstimate).not.toHaveBeenCalled();
+    expect(mockReceiveEstimate).toHaveBeenCalledTimes(1);
 
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'LimitExceeded' }));
     mockReceiveEstimate.mockRejectedValueOnce(new Error('down'));
@@ -1113,6 +1143,88 @@ describe('useWalletBuyQuote', () => {
     await settle();
     expect(mockReceiveFor).toHaveBeenCalledTimes(2);
     expect(result.current.providerPending).toBe(false);
+  });
+
+  // The notice of the name screening follows only the API's capability screeningNoticeRequired of the current session's
+  // user, never the KYC level: only the value true decides it; false, a missing field, a missing or malformed
+  // `capabilities`, any other value and a missing user do not.
+  it.each([
+    ['true at level 50', { accountId: 7, kyc: { level: 50 }, capabilities: { screeningNoticeRequired: true } }, true],
+    [
+      'false at level 20',
+      { accountId: 7, kyc: { level: 20 }, capabilities: { screeningNoticeRequired: false } },
+      false,
+    ],
+    [
+      'missing at level 20',
+      { accountId: 7, kyc: { level: 20 }, capabilities: { canRequestPersonalIban: false } },
+      false,
+    ],
+    ['without capabilities at level 20', { accountId: 7, kyc: { level: 20 } }, false],
+    ['not an object at level 20', { accountId: 7, kyc: { level: 20 }, capabilities: 'yes' }, false],
+    [
+      'another value at level 20',
+      { accountId: 7, kyc: { level: 20 }, capabilities: { screeningNoticeRequired: 'true' } },
+      false,
+    ],
+    ['without a user', undefined, false],
+  ])('decides the screening notice from the capability: %s', async (_, user, notice) => {
+    mockSessionUser = user;
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.screeningNotice).toBe(notice);
+  });
+
+  it('decides the screening notice only from the user of the current session, not the SDK user', async () => {
+    mockUser = { accountId: 7, kyc: { level: 20 }, capabilities: { screeningNoticeRequired: true } };
+    mockSessionUser = undefined;
+    const { result, rerender } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.screeningNotice).toBe(false);
+    mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: { screeningNoticeRequired: false } };
+    mockSessionUser = { accountId: 7, kyc: { level: 20 }, capabilities: { screeningNoticeRequired: true } };
+    rerender();
+    expect(result.current.screeningNotice).toBe(true);
+  });
+
+  // One deadline for both capabilities, bound to the running session: after it neither Bank Frick nor the notice of the
+  // name screening counts for that session, also when its user answers later; another session waits anew.
+  it('binds the deadline to the session: no capability counts after it, a new session waits anew', async () => {
+    mockUser = {
+      accountId: 7,
+      kyc: { level: 50 },
+      capabilities: { canRequestPersonalIban: true, screeningNoticeRequired: true },
+    };
+    mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
+    mockRows = { activePersonalIbans: [YAPEAL_ROW], personalIbanRowsSettled: true, userLoadTimedOut: false };
+    mockSessionUser = undefined;
+    const { result, rerender } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.screeningNotice).toBe(false);
+    await act(async () => {
+      jest.advanceTimersByTime(SESSION_USER_TIMEOUT_MS);
+    });
+    expect(result.current.providerPending).toBe(false);
+    // The user of this session answers after its deadline: neither capability counts.
+    mockSessionUser = 'mirror';
+    rerender();
+    await settle();
+    expect(result.current.screeningNotice).toBe(false);
+    expect(withoutProvider(mockReceiveFor.mock.calls)).toBe(true);
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+
+    // A new session of the same account waits anew, and its user's answer within the deadline counts.
+    mockSessionKey = 's8';
+    mockSessionUser = undefined;
+    rerender();
+    expect(result.current.providerPending).toBe(true);
+    mockSessionUser = 'mirror';
+    rerender();
+    await settle();
+    expect(result.current.screeningNotice).toBe(true);
+    expect(mockReceiveFor).toHaveBeenLastCalledWith(
+      expect.objectContaining({ personalIbanProvider: 'Frick', exactPrice: true }),
+    );
   });
 
   // A link's selector for Bank Frick waits for the user of the session too: before it the quote goes without a personal
@@ -1453,29 +1565,69 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.personalIbanVerificationFailed).toBe(true);
   });
 
-  it('needs an acknowledgement for a selector the currency does not apply to, and shows the mismatch', async () => {
-    mockBuyCurrencies = [{ name: 'GBP', sellable: true }, CHF];
-    mockFiatCurrencies = [CHF, EUR, { name: 'GBP' }];
-    mockSelection = {
-      requestedPersonalIban: 'Frick',
-      personalIban: 'Frick',
-      customerIdentity: 7,
-      hasAuthenticatedCustomer: true,
-    };
-    mockReceiveFor.mockImplementation((data: { exactPrice?: boolean }) =>
-      Promise.resolve(quoteOf({ currency: { name: 'GBP' }, exactPrice: data.exactPrice === true })),
-    );
+  // The wallet checks no currency of Bank Frick itself (REVIEW.md, "The app holds no authority"): with the API's
+  // capability it asks Bank Frick in any currency, by the link, the account's default and a switch. The API decides; its
+  // refusal falls back once without a personal IBAN, with the hint.
+  const GBP = { name: 'GBP', sellable: true };
+  function gbpOnly() {
+    mockBuyCurrencies = [GBP];
+    mockFiatCurrencies = [CHF, EUR, GBP];
+  }
+
+  it('asks Bank Frick in a currency the wallet knows no Bank Frick IBAN for, and falls back on its refusal', async () => {
+    gbpOnly();
+    frickLink(true);
+    mockReceiveFor.mockRejectedValueOnce(apiError('Personal IBAN not available for GBP', 400));
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
-    expect(result.current.needsPersonalIbanAcknowledgement).toBe(true);
-    expect(result.current.personalIbanMismatch).toBe(true);
-    act(() => result.current.continueWithoutPersonalIban());
-    expect(result.current.needsPersonalIbanAcknowledgement).toBe(false);
-
-    // Another currency is another scope: the acknowledgement does not carry over to its (unverified) answer.
-    act(() => result.current.setCurrency('CHF'));
+    expect(mockReceiveFor).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ currency: GBP, personalIbanProvider: 'Frick' }),
+    );
     await settle();
-    expect(result.current.needsPersonalIbanAcknowledgement).toBe(true);
+    expect(withoutProvider(mockReceiveFor.mock.calls.slice(2))).toBe(true);
+    expect(result.current.personalIbanFallbackHint).toBe(true);
+    expect(result.current.needsPersonalIbanAcknowledgement).toBe(false);
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, provider: undefined });
+  });
+
+  it.each([
+    [
+      'the account default',
+      () => {
+        mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
+        mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
+        // The default applies to a holder of a Yapeal IBAN of the currency.
+        mockRows = {
+          activePersonalIbans: [{ ...YAPEAL_ROW, currency: 'GBP' }],
+          personalIbanRowsSettled: true,
+          userLoadTimedOut: false,
+        };
+      },
+      undefined,
+    ],
+    [
+      'a switch',
+      () => {
+        mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
+        mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
+      },
+      'Frick',
+    ],
+  ])('asks Bank Frick in any currency by %s', async (_, arrange, switchTo) => {
+    gbpOnly();
+    arrange();
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    if (switchTo) {
+      expect(withoutProvider(mockReceiveFor.mock.calls)).toBe(true);
+      act(() => result.current.switchProvider(switchTo as never));
+      await settle();
+    }
+    expect(mockReceiveFor).toHaveBeenLastCalledWith(
+      expect.objectContaining({ currency: GBP, personalIbanProvider: 'Frick', exactPrice: true }),
+    );
+    expect(result.current.personalIbanFallbackHint).toBe(false);
   });
 
   describe('confirm', () => {

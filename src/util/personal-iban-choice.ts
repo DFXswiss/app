@@ -32,6 +32,21 @@ export interface PersonalIbanRequestInput {
   personalIbanRowsSettled: boolean;
   hasAuthenticatedCustomer: boolean;
   isWalletInitialized: boolean;
+  // false: no check of the currency in the browser (the wallet's own buy: the API decides, a refusal falls back). The
+  // app's buy page keeps the check (absent: true).
+  currencyCheck?: boolean;
+}
+
+// Whether a personal IBAN may be asked for this currency and payment method: by the table of Bank Frick currencies,
+// or, without the check, for every currency by bank transfer.
+function personalIbanAllowed(
+  currencyCheck: boolean | undefined,
+  currencyName: string | undefined,
+  paymentMethod: FiatPaymentMethod | undefined,
+  activeFiatNames: string[] | undefined,
+): boolean {
+  if (currencyCheck === false) return currencyName !== undefined && paymentMethod === FiatPaymentMethod.BANK;
+  return isPersonalIbanApplicable(currencyName, paymentMethod, activeFiatNames);
 }
 
 export interface PersonalIbanRequestPlan {
@@ -68,7 +83,12 @@ export function planPersonalIbanRequest(input: PersonalIbanRequestInput): Person
     kycAllowsFrick: input.kycAllowsFrick,
     automaticFrickSuppressed: input.automaticFrickSuppressed,
   });
-  const eligible = isPersonalIbanApplicable(input.currencyName, input.paymentMethod, input.activeFiatNames);
+  const eligible = personalIbanAllowed(
+    input.currencyCheck,
+    input.currencyName,
+    input.paymentMethod,
+    input.activeFiatNames,
+  );
   const requestProvider = eligible ? effectiveProvider : undefined;
   const unsupportedSelector = isUnrecognizedPersonalIbanSelector(input.personalIbanSelector);
   return {
@@ -116,6 +136,7 @@ export function readPersonalIbanAnswer(
     continueWithout,
     hasYapealAlternative,
     kycAllowsFrick,
+    currencyCheck,
   }: {
     sentProvider: PersonalIbanProvider | undefined;
     personalIbanSelector: string | undefined;
@@ -124,6 +145,8 @@ export function readPersonalIbanAnswer(
     continueWithout: boolean;
     hasYapealAlternative: boolean;
     kycAllowsFrick: boolean;
+    // As in PersonalIbanRequestInput: false asks no acknowledgement for the currency of the answer.
+    currencyCheck?: boolean;
   },
 ): PersonalIbanAnswer {
   const verifiedFrick =
@@ -139,7 +162,7 @@ export function readPersonalIbanAnswer(
     !continueWithout &&
     ((personalIbanSelector !== undefined &&
       paymentMethod !== undefined &&
-      !isPersonalIbanApplicable(info.currency.name, paymentMethod, activeFiatNames)) ||
+      !personalIbanAllowed(currencyCheck, info.currency.name, paymentMethod, activeFiatNames)) ||
       verificationFailed);
   const switchTarget =
     verifiedFrick && hasYapealAlternative

@@ -225,14 +225,29 @@ async function holdLoosest(page: Page): Promise<void> {
   });
 }
 
+// The page's time stands still (Playwright's clock paused with pauseAt): the page moves on only by the clock's own
+// small steps, so no deadline of the page passes while the sizes are measured. Each step lets the frames of a refit run.
+const FROZEN_STEP_MS = 20;
+
+async function settleFrozen(page: Page): Promise<void> {
+  for (let step = 0; step < 4; step++) await page.clock.runFor(FROZEN_STEP_MS);
+}
+
 // Runs the fit check of the current screen on every size of SIZES and the scroll check on every size of
 // MAY_SCROLL_SIZES, and fails with every size that does not hold. `mayScroll` names sizes of SIZES on which this one
 // state may scroll (PAUSED_UNKNOWN_MAY_SCROLL_SIZES only): there the scroll check runs instead of the fit check.
+// `frozen`: the page's clock is paused (settleFrozen), and `frozen.each` checks the state itself on every size.
 async function fitsEverywhere(
   page: Page,
   state: string,
   mayScroll: { width: number; height: number }[] = [],
+  frozen?: { each: (size: { width: number; height: number }) => Promise<void> },
 ): Promise<void> {
+  const rest = (): Promise<void> => (frozen ? settleFrozen(page) : settle(page));
+  const pause = async (): Promise<void> => {
+    await page.waitForTimeout(100);
+    if (frozen) await page.clock.runFor(FROZEN_STEP_MS);
+  };
   const failures: string[] = [];
   const inSizes = (size: { width: number; height: number }) =>
     SIZES.some((own) => own.width === size.width && own.height === size.height);
@@ -242,11 +257,12 @@ async function fitsEverywhere(
     mayScroll.some((allowed) => allowed.width === size.width && allowed.height === size.height);
   for (const size of SIZES) {
     await page.setViewportSize(size);
-    await settle(page);
+    await rest();
+    await frozen?.each(size);
     if (scrollAllowed(size)) {
       let problems = await scrollProblems(page);
       for (let attempt = 0; problems.length > 0 && attempt < 20; attempt++) {
-        await page.waitForTimeout(100);
+        await pause();
         problems = await scrollProblems(page);
       }
       if (problems.length > 0) failures.push(`${state} ${size.width}x${size.height} (scroll): ${problems.join('; ')}`);
@@ -255,7 +271,7 @@ async function fitsEverywhere(
     // The screen refits in the frame after the change of size; a busy runner may need a few frames for it.
     let fit = await measure(page);
     for (let attempt = 0; !fit.fits && attempt < 20; attempt++) {
-      await page.waitForTimeout(100);
+      await pause();
       fit = await measure(page);
     }
     if (!fit.fits)
@@ -263,16 +279,17 @@ async function fitsEverywhere(
   }
   for (const size of MAY_SCROLL_SIZES) {
     await page.setViewportSize(size);
-    await settle(page);
+    await rest();
+    await frozen?.each(size);
     let problems = await scrollProblems(page);
     for (let attempt = 0; problems.length > 0 && attempt < 20; attempt++) {
-      await page.waitForTimeout(100);
+      await pause();
       problems = await scrollProblems(page);
     }
     if (problems.length > 0) failures.push(`${state} ${size.width}x${size.height} (scroll): ${problems.join('; ')}`);
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await settle(page);
+  await rest();
   // Soft: a case goes on to its further states, so a run names every state and size that does not fit, and the
   // message counts them (the counter-checks read that number).
   const count = SIZES.length + MAY_SCROLL_SIZES.length;
@@ -430,15 +447,25 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
 
   // The choice of the provider is still open (the account's personal IBAN rows have not answered, and Bank Frick may
   // yet apply): the offer shows its price and rate, Continue to transfer stays off (wallet-buy-flow.tsx, `payable`).
-  // The shot is taken before the rows' own limit of 10 s settles the choice.
+  // The rows' own limit of 10 s (and that of the session's user) would settle the choice: Playwright's clock stops the
+  // page's time once the open state shows, so neither limit passes while the shot is taken and the sizes are measured,
+  // and every size checks that the choice is still open.
   test('step 1 with an offer while the choice of the provider is open', async ({ page }) => {
+    await page.clock.install();
     await openForm(page, 'provider-pending');
     await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0', { timeout: 5_000 });
-    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 86 420.50 CHF');
-    await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
-    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1);
+    const open = async (): Promise<void> => {
+      await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');
+      await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 86 420.50 CHF');
+      await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
+      await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    };
+    await open();
     await shot(page, 'wallet-buy-provider-pending-390.png');
-    await fitsEverywhere(page, 'form while the choice of the provider is open');
+    await fitsEverywhere(page, 'form while the choice of the provider is open', [], { each: open });
+    // Still open after every size: the page's time stood still.
+    await open();
   });
 
   test('step 1 with an offer, the details closed and open', async ({ page }) => {
@@ -541,6 +568,22 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(failed.getByRole('button', { name: 'Try again' })).toBeVisible();
     await shot(page, 'wallet-buy-signin-failed-390.png');
     await fitsEverywhere(page, 'DFX sign-in failed');
+  });
+
+  // The wallet's config read failed (passkey-desk.tsx, configFailedView): on the fitted bank purchase it stands in the
+  // buy's FitScreen like the sign-in states, the sentence on top and Try again as the main button at the bottom.
+  test('the page when the config read of the wallet failed', async ({ page }) => {
+    await holdLoosest(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletBuy(page, 'config-failed', { form: false });
+    const failed = page.getByTestId('passkey-config-failed');
+    await expect(failed).toContainText('This wallet could not be loaded. Please try again.', { timeout: 30_000 });
+    // The FitScreen of the buy itself, with Try again as its main button among its actions.
+    await expect(failed).toHaveClass(/wtk-fit/);
+    await expect(failed.locator('.wtk-actions .wtk-primary')).toHaveText('Try again');
+    await expect(failed.locator('.wtk-actions .wtk-primary')).toBeEnabled();
+    await shot(page, 'wallet-buy-config-failed-390.png');
+    await fitsEverywhere(page, 'config read failed');
   });
 
   test('step 1 when the identity must be verified first', async ({ page }) => {
@@ -872,22 +915,9 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     await fitsEverywhere(page, 'incomplete bank details');
   });
 
-  // The two acknowledgements of the personal IBAN (wallet-buy-personal-iban): the selector of the link names a personal
-  // IBAN, but the chosen currency (GBP) has none; and the automatic Bank Frick request is answered by an account the
-  // wallet cannot verify as Bank Frick. Each keeps "Continue to transfer" off until the customer goes on without.
-  test('step 1 when the personal IBAN of the link is not offered for the currency', async ({ page }) => {
-    await holdLoosest(page);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await openWalletBuy(page, 'mismatch', { search: '?personal-iban=frick' });
-    await page.getByRole('group', { name: 'Pay with' }).getByRole('button', { name: 'GBP', exact: true }).click();
-    const notice = page.getByTestId('wallet-buy-personal-iban');
-    await expect(notice).toContainText('so it was not used for this offer', { timeout: 30_000 });
-    await expect(notice.getByRole('button', { name: 'Continue without personal IBAN' })).toBeVisible();
-    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
-    await shot(page, 'wallet-buy-personal-iban-mismatch-390.png');
-    await fitsEverywhere(page, 'personal IBAN not offered for the currency');
-  });
-
+  // The acknowledgement of the personal IBAN (wallet-buy-personal-iban): the automatic Bank Frick request is answered by
+  // an account the wallet cannot verify as Bank Frick. It keeps "Continue to transfer" off until the customer goes on
+  // without. The wallet checks no currency of Bank Frick itself (the API decides), so there is no notice of a currency.
   test('step 1 when the answer to the personal IBAN cannot be verified', async ({ page }) => {
     await openForm(page, 'unverified');
     const notice = page.getByTestId('wallet-buy-personal-iban');

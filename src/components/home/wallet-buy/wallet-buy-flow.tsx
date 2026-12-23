@@ -10,9 +10,7 @@ import {
 } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
-import { useSessionUser } from '../../../contexts/session-user.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { personalIbanMismatchSentence } from '../../../util/personal-iban';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
 import { ibanSwitchLabelKey, type IbanSwitchTarget } from '../../payment/payment-info-buy';
 import { QrBasic } from '../../payment/qr-code';
@@ -30,7 +28,6 @@ import {
   TradeUnit,
   type UnitOption,
 } from '../wallet-trade-kit/trade-parts';
-import { hasCapability } from './wallet-buy-capabilities';
 import { useWalletBuyQuote, type ConfirmResult, type WalletBuyQuote } from './wallet-buy-quote.hook';
 import { BUY_UNAVAILABLE, cryptoAmount, fiatAmount, rateQuote } from './wallet-buy-texts';
 
@@ -264,9 +261,10 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
         confirming={confirming}
         dead={dead}
         unknown={unknownShown}
-        // The note of the fallback belongs to the quote that delivered the shown IBAN: never with a quote asked for a
-        // personal IBAN provider (a held Bank Frick transfer).
-        fallbackHint={quote.personalIbanFallbackHint && held.provider === undefined}
+        // The note of the fallback belongs to the quote that delivered the shown IBAN: only for a quote asked without the
+        // personal IBAN chosen (a fallback, or Bank Frick without the capability; never a held Bank Frick transfer) whose
+        // answer is explicitly no personal IBAN.
+        fallbackHint={quote.personalIbanFallbackHint && held.provider === undefined && held.buy.isPersonalIban !== true}
         onSwitchProvider={(provider) => {
           setSwitchFallbacks(quote.personalIbanFallbacks);
           setSwitching(true);
@@ -302,7 +300,9 @@ export function deadSentence(buy: Buy): string {
 // The bank details a transfer needs: an IBAN and a recipient, and the remittance info of a quote that is assigned by it
 // (every quote but one to a personal IBAN).
 export function bankDetailsComplete(buy: Buy): boolean {
-  return Boolean(buy.iban?.trim() && buy.name?.trim() && (buy.isPersonalIban || buy.remittanceInfo?.trim()));
+  // Only the boolean true marks a personal IBAN: any other value of the field ("true" as text, 1) keeps the remittance
+  // info required.
+  return Boolean(buy.iban?.trim() && buy.name?.trim() && (buy.isPersonalIban === true || buy.remittanceInfo?.trim()));
 }
 
 // The recipient of a transfer in the lines a bank's form asks for, each with its own value: name, street and number,
@@ -499,7 +499,7 @@ function BuyForm({
         <span>
           {unreachable
             ? translate('screens/home', 'Your wallet is fine. Try again in a moment.')
-            : translate('screens/payment', state.message, { currencies: quote.frickCurrencies.join(', ') })}
+            : translate('screens/payment', state.message)}
         </span>
       </TradeNotice>
     );
@@ -535,14 +535,12 @@ function BuyForm({
         testId="wallet-buy-personal-iban"
       >
         <span>
-          {quote.personalIbanVerificationFailed
-            ? translate(
-                'screens/payment',
-                'The personal IBAN response could not be verified for this offer. You can continue with the standard payment details, or cancel.',
-              )
-            : translate('screens/payment', personalIbanMismatchSentence(quote.activeFiatNames), {
-                currencies: quote.frickCurrencies.join(', '),
-              })}
+          {/* The wallet checks no currency of Bank Frick itself (the API decides): the only acknowledgement left is an
+              answer of the API that could not be verified. */}
+          {translate(
+            'screens/payment',
+            'The personal IBAN response could not be verified for this offer. You can continue with the standard payment details, or cancel.',
+          )}
         </span>
       </TradeNotice>
     );
@@ -702,9 +700,6 @@ function BuyTransfer({
   onNewOffer: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  // The capabilities come from the user of the current session only (session-user.context.tsx): none while it is not
-  // loaded, none of a session left behind.
-  const { user: sessionUser } = useSessionUser();
   const [tab, setTab] = useState<'text' | 'qr'>('text');
   const [copied, setCopied] = useState<{ key: string; value: string; ok: boolean }>();
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -807,7 +802,8 @@ function BuyTransfer({
 
   const ibanSwitchLabel = ibanSwitch ? p(ibanSwitchLabelKey(ibanSwitch)) : undefined;
   const list = (
-    <dl className="wtk-list" data-testid="wallet-buy-details">
+    // data-quote-id: the id of the quote whose details these are (the full-stack cases compare it with the API's answer).
+    <dl className="wtk-list" data-testid="wallet-buy-details" data-quote-id={buy.id}>
       {row('amount', p('Amount in {{currency}}', { currency: buy.currency.name }), amountText, amountText)}
       {buy.remittanceInfo
         ? row('remittance', p('Remittance info'), buy.remittanceInfo, buy.remittanceInfo, {
@@ -872,8 +868,9 @@ function BuyTransfer({
     });
   }
   // The notice of the name screening only where the API asks for it (capabilities.screeningNoticeRequired); without
-  // that answer, no notice (it only informs, the screening runs on the server either way).
-  if (hasCapability(sessionUser, 'screeningNoticeRequired')) {
+  // that answer, no notice (it only informs, the screening runs on the server either way). The decision is the hook's
+  // (screeningNotice): the capability of the current session's user while it came within the deadline, never later.
+  if (quote.screeningNotice) {
     hints.push({
       key: 'sanction',
       text: translate(
@@ -889,12 +886,6 @@ function BuyTransfer({
       text: p(
         'Your personal IBAN cannot be used for this purchase right now - the payment details show the IBAN DFX offers instead.',
       ),
-    });
-  }
-  if (quote.personalIbanMismatch) {
-    hints.push({
-      key: 'mismatch',
-      text: p(personalIbanMismatchSentence(quote.activeFiatNames), { currencies: quote.frickCurrencies.join(', ') }),
     });
   }
 

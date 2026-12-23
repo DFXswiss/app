@@ -69,14 +69,18 @@ describe('WalletBuyPreload', () => {
     );
   }
 
-  it('loads the code of the bank purchase on /wallet/buy with walletBuyFlow on', async () => {
-    setSwitches(true);
-    const load = jest.spyOn(walletBuyFlowCode, 'load');
-    renderAt('/wallet/buy');
-    expect(load).toHaveBeenCalledTimes(1);
-    await act(async () => undefined);
-    load.mockRestore();
-  });
+  // The page as the wallet reads it (walletPage): the router opens /Wallet/Buy and /wallet/buy/ as the same page.
+  it.each(['/wallet/buy', '/Wallet/Buy', '/wallet/buy/'])(
+    'loads the code of the bank purchase on %s with walletBuyFlow on',
+    async (path) => {
+      setSwitches(true);
+      const load = jest.spyOn(walletBuyFlowCode, 'load');
+      renderAt(path);
+      expect(load).toHaveBeenCalledTimes(1);
+      await act(async () => undefined);
+      load.mockRestore();
+    },
+  );
 
   it.each([
     ['another page', '/wallet/sell', true],

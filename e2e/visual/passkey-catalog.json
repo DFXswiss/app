@@ -3988,10 +3988,10 @@
       "description": "/wallet/buy when its DFX sign-in failed: DFX could not be reached, Try again pinned as the main button"
     },
     {
-      "id": "wallet-buy-personal-iban-mismatch-390",
+      "id": "wallet-buy-config-failed-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-personal-iban-mismatch-390",
-      "description": "Step 1 when the personal IBAN of the link is not offered for the chosen currency: the notice and Continue without personal IBAN, no transfer"
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-config-failed-390",
+      "description": "/wallet/buy when the wallet's config read failed: the wallet could not be loaded, in the fitted screen of the buy, Try again pinned as the main button"
     },
     {
       "id": "wallet-buy-personal-iban-unverified-390",
