@@ -552,7 +552,8 @@
     "The customer receives the mail about the unassigned transaction again, with a new link. The link of the earlier mail stops working.": "Der Kunde erhält die Mail zur nicht zugeordneten Transaktion erneut, mit einem neuen Link. Der Link der früheren Mail funktioniert danach nicht mehr.",
     "This credit was not found, or resending the mail is switched off.": "Diese Gutschrift wurde nicht gefunden, oder das erneute Senden der Mail ist ausgeschaltet.",
     "The mail will be sent shortly.": "Die Mail wird in Kürze gesendet.",
-    "The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.": "Die Mail wurde nicht erneut gesendet: Die Gutschrift wurde bereits zugeordnet, oder sie ist nicht mehr diesem Kunden zugeordnet."
+    "The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.": "Die Mail wurde nicht erneut gesendet: Die Gutschrift wurde bereits zugeordnet, oder sie ist nicht mehr diesem Kunden zugeordnet.",
+    "Bank transaction {{id}}": "Banktransaktion {{id}}"
   },
   "screens/2fa": {
     "2FA": "2FA",

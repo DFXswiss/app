@@ -962,7 +962,72 @@ describe('ComplianceBankTxUnassignedScreen customer confirmation and mail resend
     await waitFor(() => expect(within(rowOf(42)).getByText('Not bound to a customer')).toBeInTheDocument());
     expect(within(rowOf(42)).queryByRole('button', { name: 'Resend mail' })).not.toBeInTheDocument();
     expect(within(rowOf(42)).getByTestId('resend-feedback')).toHaveTextContent('The mail was not resent');
+    expect(screen.getAllByTestId('resend-feedback')).toHaveLength(1);
     expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2);
+  });
+
+  const ALREADY_ASSIGNED =
+    'The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.';
+
+  it('shows the refusal above the list, with its credit, when the reload no longer returns the credit', async () => {
+    mockResendUnassignedTxMail.mockRejectedValue({ statusCode: 409, message: 'BankTx is no longer unassigned' });
+    mockGetUnassignedBankTx
+      .mockResolvedValueOnce([baseEntry({ id: 42, ...BOUND }), baseEntry({ id: 43, ...BOUND })])
+      .mockResolvedValueOnce([baseEntry({ id: 43, ...BOUND })]);
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+
+    await confirmResend(42);
+
+    await waitFor(() => expect(screen.queryByRole('cell', { name: '42' })).not.toBeInTheDocument());
+    const line = screen.getByTestId('resend-feedback');
+    expect(line).toHaveAttribute('role', 'status');
+    expect(line).toHaveTextContent(`Bank transaction 42: ${ALREADY_ASSIGNED}`);
+    expect(line.className).toContain('text-dfxRed-100');
+    expect(line.closest('tr')).toBeNull();
+    expect(within(rowOf(43)).queryByTestId('resend-feedback')).not.toBeInTheDocument();
+  });
+
+  it('shows the refusal above the empty list when the reload returns no credit', async () => {
+    mockResendUnassignedTxMail.mockRejectedValue({ statusCode: 409, message: 'BankTx is no longer unassigned' });
+    mockGetUnassignedBankTx.mockResolvedValueOnce([baseEntry({ id: 42, ...BOUND })]).mockResolvedValueOnce([]);
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+
+    await confirmResend();
+
+    await waitFor(() => expect(screen.getByText('No unassigned bank transactions')).toBeInTheDocument());
+    expect(screen.getByTestId('resend-feedback')).toHaveTextContent(`Bank transaction 42: ${ALREADY_ASSIGNED}`);
+  });
+
+  it.each([
+    [
+      'a refusal',
+      () => mockResendUnassignedTxMail.mockRejectedValue({ statusCode: 404, message: 'Not Found' }),
+      'This credit was not found, or resending the mail is switched off.',
+      'text-dfxRed-100',
+    ],
+    [
+      'an accepted order',
+      () => mockResendUnassignedTxMail.mockResolvedValue(undefined),
+      'The mail will be sent shortly.',
+      'text-dfxBlue-800',
+    ],
+  ])('shows the outcome of %s next to the error when the reload fails', async (_, setUp, text, colour) => {
+    setUp();
+    mockGetUnassignedBankTx
+      .mockResolvedValueOnce([baseEntry({ id: 42, ...BOUND })])
+      .mockRejectedValueOnce(new Error('Reload failed'));
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+
+    await confirmResend();
+
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('Reload failed'));
+    const line = screen.getByTestId('resend-feedback');
+    expect(line).toHaveTextContent(`Bank transaction 42: ${text}`);
+    expect(line.className).toContain(colour);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it.each([

@@ -552,7 +552,8 @@
     "The customer receives the mail about the unassigned transaction again, with a new link. The link of the earlier mail stops working.": "Il cliente riceve di nuovo l’e-mail sulla transazione non assegnata, con un nuovo link. Il link dell’e-mail precedente non funziona più.",
     "This credit was not found, or resending the mail is switched off.": "Questo accredito non è stato trovato, oppure il nuovo invio dell’e-mail è disattivato.",
     "The mail will be sent shortly.": "L’e-mail verrà inviata a breve.",
-    "The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.": "L’e-mail non è stata inviata di nuovo: l’accredito è già stato assegnato, oppure non è più legato a questo cliente."
+    "The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.": "L’e-mail non è stata inviata di nuovo: l’accredito è già stato assegnato, oppure non è più legato a questo cliente.",
+    "Bank transaction {{id}}": "Transazione bancaria {{id}}"
   },
   "screens/2fa": {
     "2FA": "2FA",

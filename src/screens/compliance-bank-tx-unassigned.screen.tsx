@@ -181,11 +181,30 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
       setResendFeedback({ id, ok: false, message: resendErrorMessage(e) });
       setResendId(undefined);
       // a refusal may follow a change of the credit (assigned or no longer bound meanwhile): the list shows the state
-      // the API has now, and the feedback stays in the row
+      // the API has now. The feedback shows in the credit's row while the list holds it, else above the list (see
+      // renderFeedbackLine), so it is never lost when the credit left the list or the reload failed
       await loadData();
     } finally {
       setIsResending(false);
     }
+  }
+
+  function feedbackClass(feedback: ResendFeedback): string {
+    return feedback.ok ? 'text-dfxBlue-800' : 'text-dfxRed-100';
+  }
+
+  // The outcome of the last resend above the list, named with its credit, whenever its row is not shown: the reload no
+  // longer returned the credit (assigned meanwhile, gone), returned no credit at all, or failed (`showsTable` false).
+  function renderFeedbackLine(showsTable: boolean): JSX.Element | null {
+    if (!resendFeedback) return null;
+    if (showsTable && data.some((entry) => entry.id === resendFeedback.id)) return null;
+
+    return (
+      <div role="status" className={`text-sm text-left ${feedbackClass(resendFeedback)}`} data-testid="resend-feedback">
+        {translate('screens/compliance', 'Bank transaction {{id}}', { id: resendFeedback.id })}:{' '}
+        {resendFeedback.message}
+      </div>
+    );
   }
 
   // Who the credit waits for, whether staff bound it, the last mail and the resend the API allows.
@@ -230,11 +249,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
           </button>
         )}
         {feedback && (
-          <span
-            role="status"
-            className={`text-xs ${feedback.ok ? 'text-dfxBlue-800' : 'text-dfxRed-100'}`}
-            data-testid="resend-feedback"
-          >
+          <span role="status" className={`text-xs ${feedbackClass(feedback)}`} data-testid="resend-feedback">
             {feedback.message}
           </span>
         )}
@@ -253,6 +268,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   if (error) {
     return (
       <StyledVerticalStack gap={6} full>
+        {renderFeedbackLine(false)}
         <ErrorHint message={error} />
       </StyledVerticalStack>
     );
@@ -264,6 +280,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
 
   return (
     <StyledVerticalStack gap={6} full>
+      {renderFeedbackLine(true)}
       {data.length === 0 ? (
         <div className="text-center text-dfxGray-700 py-8">
           {translate('screens/compliance', 'No unassigned bank transactions')}
