@@ -100,6 +100,10 @@ test.describe('Customer KYC capabilities', () => {
       if (requestLimitIncrease?.available === true) {
         await expect(page.getByText('Issue type', { exact: true })).toBeVisible({ timeout: 15000 });
         expect(new URL(page.url()).pathname).toBe('/support/issue');
+        // The link selects the limit request, and the form shows its fields.
+        const issueTypeField = page.getByText('Issue type', { exact: true }).locator('xpath=../..');
+        await expect(issueTypeField.locator('#dropDownButton')).toContainText('Limit increase request');
+        await expect(page.getByText('Investment volume', { exact: true })).toBeVisible();
       } else {
         expect(requestLimitIncrease?.missingPrerequisite).toBe('Kyc');
         await expect.poll(() => new URL(page.url()).pathname, { timeout: 15000 }).toBe('/kyc');

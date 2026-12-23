@@ -1483,15 +1483,19 @@ describe('SupportIssueScreen limit increase gate', () => {
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/kyc');
     expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Set limit' })).not.toBeInTheDocument();
     expect(issueTypeOptions()).not.toContain('Limit increase request');
   });
 
-  it('opens a limit increase link when the API allows it', () => {
+  // The link selects the limit request, and the form shows its fields (the investment volume first).
+  it('opens a limit increase link with the limit request selected when the API allows it', () => {
     withLimitIncrease({ available: true }, 0);
     renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/kyc');
     expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Limit increase request' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set limit' })).toBeInTheDocument();
   });
 });
 
