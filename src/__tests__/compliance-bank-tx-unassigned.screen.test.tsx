@@ -868,13 +868,11 @@ describe('ComplianceBankTxUnassignedScreen customer confirmation and mail resend
     expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(1);
   });
 
-  it('resends on confirmation, locks the button while it runs, reloads the list and says so', async () => {
+  it('orders the resend on confirmation, locks the button while it runs, reloads the list and says the mail follows', async () => {
     const resend = createDeferred<void>();
     mockResendUnassignedTxMail.mockReturnValue(resend.promise);
-    const sentAgain = { ...BOUND, mailSendDate: '2026-12-23T09:00:00.000Z' };
-    mockGetUnassignedBankTx
-      .mockResolvedValueOnce([baseEntry({ id: 42, ...BOUND })])
-      .mockResolvedValueOnce([baseEntry({ id: 42, ...sentAgain })]);
+    // the API only queues the mail (202): the reloaded row still shows the earlier mail date until the job has run
+    mockGetUnassignedBankTx.mockResolvedValue([baseEntry({ id: 42, ...BOUND })]);
     render(<ComplianceBankTxUnassignedScreen />);
     await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
 
@@ -885,10 +883,13 @@ describe('ComplianceBankTxUnassignedScreen customer confirmation and mail resend
     expect(within(rowOf(42)).getByRole('button', { name: 'Resend mail' })).toBeDisabled();
 
     resend.resolve(undefined);
-    await waitFor(() => expect(screen.getByTestId('resend-feedback')).toHaveTextContent('Mail sent again.'));
+    await waitFor(() =>
+      expect(screen.getByTestId('resend-feedback')).toHaveTextContent('The mail will be sent shortly.'),
+    );
+    expect(screen.getByTestId('resend-feedback').className).not.toContain('text-dfxRed-100');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2);
-    expect(within(rowOf(42)).getByText(`Mail sent ${formatSwissDate(sentAgain.mailSendDate)}`)).toBeInTheDocument();
+    await waitFor(() => expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2));
+    expect(within(rowOf(42)).getByText(`Mail sent ${formatSwissDate(BOUND.mailSendDate)}`)).toBeInTheDocument();
     expect(within(rowOf(42)).getByRole('button', { name: 'Resend mail' })).not.toBeDisabled();
   });
 
@@ -916,17 +917,24 @@ describe('ComplianceBankTxUnassignedScreen customer confirmation and mail resend
     ],
     [400, 'Staff account is missing', 'Staff account is missing'],
     [404, 'Not Found', 'This credit was not found, or resending the mail is switched off.'],
+    // every 409 has one sentence: already assigned (no longer unassigned), not bound, or another owner
+    [
+      409,
+      'BankTx is no longer unassigned',
+      'The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.',
+    ],
     [
       409,
       'BankTx is not bound to an account',
-      'The mail was not resent: the credit is no longer bound to this customer or no link can be issued for it, or the customer has just been sent a mail.',
+      'The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.',
     ],
     [
-      500,
-      'Internal server error',
-      'The resend failed and its outcome is unknown: the customer may have received the mail. Check the list before trying again.',
+      409,
+      'Owner rule does not name the bound account',
+      'The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.',
     ],
-    [503, 'Service Unavailable', 'The mail provider refused the mail, so nothing was sent. Please try again later.'],
+    // no other status has a sentence of its own: it shows the API's message
+    [500, 'Internal server error', 'Internal server error'],
   ])('explains the answer %s "%s" and reloads the list', async (statusCode, message, text) => {
     mockResendUnassignedTxMail.mockRejectedValue({ statusCode, message });
     await renderWithData([baseEntry({ id: 42, ...BOUND })]);

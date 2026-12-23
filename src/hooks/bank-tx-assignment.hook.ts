@@ -72,10 +72,11 @@ export function useBankTxAssignment(): {
     });
   }
 
-  // Sends the bound customer the unassigned-transaction mail again with a new action link (the earlier link stops
-  // working). The API answers without a body; otherwise with 400 (the account has no mail address, or the clerk of the
-  // session has no verified name), 404 (unknown credit or its switch off), 409 (not bound, no link to issue, or a mail
-  // was sent a moment ago), 500 (failed, outcome unknown) or 503 (the mail provider refused).
+  // Orders the unassigned-transaction mail again for the bound customer, with a new action link (the earlier link stops
+  // working once it is sent). The API (DFXswiss/backend#7148) only accepts the order, 202 without a body, and a job sends the mail; it
+  // refuses with 400 (the account has no mail address, or the clerk of the session has no verified name), 404 (unknown
+  // credit or its switch off) or 409 (no longer unassigned or a debit, not bound, or the owner rule names another
+  // account), and a refusal queues nothing.
   async function resendUnassignedTxMail(id: number): Promise<void> {
     return call<void>({ url: `bankTx/${id}/unassignedMail`, method: 'PUT' });
   }

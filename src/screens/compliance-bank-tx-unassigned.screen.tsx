@@ -42,16 +42,14 @@ interface ResendFeedback {
 
 const BUY_CRYPTO = 'BuyCrypto';
 
-// The answers of PUT bankTx/:id/unassignedMail (DFXswiss/backend#7140) whose status alone names what happened, each as a
-// sentence staff can act on: 404 unknown credit or switch off; 409 not bound, no link to issue, or a mail was sent a
-// moment ago; 500 failed with an unknown outcome; 503 the mail provider refused. A 400 has several reasons (the account
-// has no mail address, the clerk of the session has no verified name), so it shows the API's own message: the app reads
-// no meaning out of an error text.
+// The refusals of PUT bankTx/:id/unassignedMail (DFXswiss/backend#7140 and #7148) whose status alone names what
+// happened, each as a sentence staff can act on: 404 unknown credit or switch off; 409 the credit is no longer unassigned
+// (already assigned) or a debit, bound to no account, or the owner rule no longer names the bound account. A 400 has
+// several reasons (the account has no mail address, the clerk of the session has no verified name), so it shows the
+// API's own message: the app reads no meaning out of an error text. A refusal queues nothing.
 const ResendErrorMessages: Record<number, string> = {
   404: 'This credit was not found, or resending the mail is switched off.',
-  409: 'The mail was not resent: the credit is no longer bound to this customer or no link can be issued for it, or the customer has just been sent a mail.',
-  500: 'The resend failed and its outcome is unknown: the customer may have received the mail. Check the list before trying again.',
-  503: 'The mail provider refused the mail, so nothing was sent. Please try again later.',
+  409: 'The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.',
 };
 
 const headerClass = 'px-3 py-2 text-sm font-semibold text-dfxBlue-800';
@@ -175,14 +173,15 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
 
     try {
       await resendUnassignedTxMail(id);
-      setResendFeedback({ id, ok: true, message: translate('screens/compliance', 'Mail sent again.') });
+      // the API accepts the order (202) and a job sends the mail; the mail date of the row changes once it has run
+      setResendFeedback({ id, ok: true, message: translate('screens/compliance', 'The mail will be sent shortly.') });
       setResendId(undefined);
       await loadData();
     } catch (e: unknown) {
       setResendFeedback({ id, ok: false, message: resendErrorMessage(e) });
       setResendId(undefined);
-      // a refusal may follow a change of the credit (no longer bound, mailed meanwhile), and a failure may have mailed
-      // after all: the list shows the state the API has now, and the feedback stays in the row
+      // a refusal may follow a change of the credit (assigned or no longer bound meanwhile): the list shows the state
+      // the API has now, and the feedback stays in the row
       await loadData();
     } finally {
       setIsResending(false);

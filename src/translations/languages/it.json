@@ -550,11 +550,9 @@
     "Resend mail": "Invia di nuovo l’e-mail",
     "Resend the mail?": "Inviare di nuovo l’e-mail?",
     "The customer receives the mail about the unassigned transaction again, with a new link. The link of the earlier mail stops working.": "Il cliente riceve di nuovo l’e-mail sulla transazione non assegnata, con un nuovo link. Il link dell’e-mail precedente non funziona più.",
-    "Mail sent again.": "E-mail inviata di nuovo.",
     "This credit was not found, or resending the mail is switched off.": "Questo accredito non è stato trovato, oppure il nuovo invio dell’e-mail è disattivato.",
-    "The mail was not resent: the credit is no longer bound to this customer or no link can be issued for it, or the customer has just been sent a mail.": "L’e-mail non è stata inviata di nuovo: l’accredito non è più legato a questo cliente o non è possibile emettere un link, oppure il cliente ha appena ricevuto un’e-mail.",
-    "The resend failed and its outcome is unknown: the customer may have received the mail. Check the list before trying again.": "Il nuovo invio non è riuscito e il suo esito è sconosciuto: il cliente potrebbe aver ricevuto l’e-mail. Controlla l’elenco prima di riprovare.",
-    "The mail provider refused the mail, so nothing was sent. Please try again later.": "Il fornitore di posta ha rifiutato l’e-mail, quindi non è stato inviato nulla. Riprova più tardi."
+    "The mail will be sent shortly.": "L’e-mail verrà inviata a breve.",
+    "The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.": "L’e-mail non è stata inviata di nuovo: l’accredito è già stato assegnato, oppure non è più legato a questo cliente."
   },
   "screens/2fa": {
     "2FA": "2FA",

@@ -550,11 +550,9 @@
     "Resend mail": "Mail erneut senden",
     "Resend the mail?": "Mail erneut senden?",
     "The customer receives the mail about the unassigned transaction again, with a new link. The link of the earlier mail stops working.": "Der Kunde erhält die Mail zur nicht zugeordneten Transaktion erneut, mit einem neuen Link. Der Link der früheren Mail funktioniert danach nicht mehr.",
-    "Mail sent again.": "Mail erneut gesendet.",
     "This credit was not found, or resending the mail is switched off.": "Diese Gutschrift wurde nicht gefunden, oder das erneute Senden der Mail ist ausgeschaltet.",
-    "The mail was not resent: the credit is no longer bound to this customer or no link can be issued for it, or the customer has just been sent a mail.": "Die Mail wurde nicht erneut gesendet: Die Gutschrift ist nicht mehr diesem Kunden zugeordnet oder es kann kein Link dafür ausgestellt werden, oder der Kunde hat soeben eine Mail erhalten.",
-    "The resend failed and its outcome is unknown: the customer may have received the mail. Check the list before trying again.": "Das erneute Senden ist fehlgeschlagen und sein Ergebnis ist unbekannt: Der Kunde hat die Mail möglicherweise erhalten. Prüfe die Liste, bevor du es erneut versuchst.",
-    "The mail provider refused the mail, so nothing was sent. Please try again later.": "Der Mail-Anbieter hat die Mail abgelehnt, es wurde nichts gesendet. Bitte versuche es später erneut."
+    "The mail will be sent shortly.": "Die Mail wird in Kürze gesendet.",
+    "The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.": "Die Mail wurde nicht erneut gesendet: Die Gutschrift wurde bereits zugeordnet, oder sie ist nicht mehr diesem Kunden zugeordnet."
   },
   "screens/2fa": {
     "2FA": "2FA",

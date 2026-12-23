@@ -503,13 +503,13 @@ test.describe('Compliance area (cases)', () => {
   });
 
   // The customer confirms an unassigned credit himself through the unassigned-transaction mail; Support resends that
-  // mail for a credit bound to a customer (PUT bankTx/:id/unassignedMail, DFXswiss/backend#7140, behind the API switch
-  // unassignedTxApprovalMail). The case reads the switch's effect from the API (mailResendAllowed of the bound credit in
-  // GET /v1/bankTx/unassigned) and follows it: allowed, Support resends; not allowed, the row offers no resend and the
-  // route answers 404. Starting state: a customer with a mail address, an unassigned credit bound to that customer by
+  // mail for a credit bound to a customer (PUT bankTx/:id/unassignedMail, DFXswiss/backend#7140 and #7148, behind the API
+  // switch unassignedTxApprovalMail). The case reads the switch's effect from the API (mailResendAllowed of the bound
+  // credit in GET /v1/bankTx/unassigned) and follows it: allowed, Support orders the resend (202, the order and the
+  // request's audit entry); not allowed, the row offers no resend and the route answers 404. Starting state: a customer with a mail address, an unassigned credit bound to that customer by
   // staff (as a bank data approval leaves it) whose last mail is an old one, and a Support account with a verified name
   // (the clerk of the support log entry).
-  test('/compliance/bank-tx/unassigned shows the bound customer and Support resends the unassigned-transaction mail', async ({
+  test('/compliance/bank-tx/unassigned shows the bound customer and Support orders the unassigned-transaction mail again', async ({
     page,
   }) => {
     const { jwt, userId } = await loginAs('Support');
@@ -570,22 +570,23 @@ test.describe('Compliance area (cases)', () => {
         new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/unassignedMail`),
     );
     await dialog.getByRole('button', { name: 'Resend mail', exact: true }).click();
-    expect((await resendAnswer).status()).toBe(200);
+    // the API accepts the order and answers at once; a job of the worker sends the mail (DFXswiss/backend#7148)
+    expect((await resendAnswer).status()).toBe(202);
 
-    await expect(row.getByText('Mail sent again.', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(row.getByText('The mail will be sent shortly.', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(dialog).toHaveCount(0);
-    // the reloaded list shows the new mail date, and the credit still waits for the customer
-    await expect(row.getByText('Mail sent 02.01.2026', { exact: true })).toHaveCount(0);
-    await expect(row.getByText(/^Mail sent \d{2}\.\d{2}\.\d{4}$/)).toBeVisible();
     await expect(row.getByText('Waits for customer confirmation', { exact: true })).toBeVisible();
 
-    const sent = await waitForRow<{ mailSendDate: Date; userDataId: number }>(
-      `SELECT "mailSendDate", "userDataId" FROM transaction WHERE id = $1 AND "mailSendDate" > $2`,
-      [transactionId, oldMailDate],
+    // The order: one processing event of the credit, stored with the request. The harness's API runs no process outside
+    // its DISABLED_PROCESSES allowlist (env/api.env), which does not hold UnassignedMailResend, so the job never sends
+    // here: the mail, its new mail date and the outcome entry of the job are not checked by this case.
+    const order = await waitForRow<{ id: number }>(
+      `SELECT id FROM processing_event WHERE type = 'UnassignedMailResend' AND "entityType" = 'BankTx' AND "entityId" = $1`,
+      [btx.bankTxId],
       20000,
     );
-    expect(sent.userDataId).toBe(customer.userDataId);
-    // support_log.message is stored encrypted (PII column), so the entry is matched on its decrypted text
+    trackRow('processing_event', order.id);
+    // the request's audit: support_log.message is stored encrypted (PII column), so the entry is matched on its text
     const log = await waitForMatchingRow<{ id: number; clerk: string | null; message: string | null }>(
       `SELECT id, clerk, message FROM support_log WHERE "userDataId" = $1`,
       [customer.userDataId],
