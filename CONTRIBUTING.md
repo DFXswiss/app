@@ -1002,6 +1002,15 @@ rolled out. Until the tool exists, it is rolled out only by hand, after the two 
 
 ## Pull requests
 
+### A task opens only the pull requests of its job
+
+A task opens only the pull requests of its job; side findings are recorded and reported, not built. An answer of the
+orchestrator is not an owner decision and is never named one. Owner rule of 2026-12-23, verbatim: „die regel so ändern
+dass 100ms verstösse dokumentiert aber nicht direkt umgebaut werden“. A side finding is recorded where this repository
+keeps it (a 100 ms violation in `docs/100-ms-inventory.md`) in the pull request of the task's job when that pull request
+is in this repository, otherwise only in the task's answer. Its repair starts only when a person or the orchestrator
+orders that repair as a job of its own; an answer to a task's question is no such order.
+
 ### CI start rule
 
 The owner's CI start rule is binding for every workflow of this repository: **no CI before Review 1.**
@@ -2635,10 +2644,15 @@ the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
 - **Every page within 100 ms.** A signed-in visitor who opens a page inside the app sees its content within 100 ms of
   the navigation, measured in the full-stack harness. Every request a page waits for answers within 50 ms at its
   server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
-- **A violation is a product defect.** It is repaired in a pull request of its own with the figures before and after,
-  never explained with the noise of a test machine and never answered with a higher bound. Work that needs longer is
-  rebuilt (an index, a figure kept up to date, a result prepared in the background, accept and return, a call to
-  another system moved into a job); only the owner exempts a call.
+- **A violation is a product defect, documented and not rebuilt right away.** Owner rule of 2026-12-23, verbatim: „die
+  regel so ändern dass 100ms verstösse dokumentiert aber nicht direkt umgebaut werden“. A task that measures a violation
+  documents it with its figures in `docs/100-ms-inventory.md` and reports it, as the
+  section "A task opens only the pull requests of its job" says; it does not
+  rebuild the call or page. The repair starts only when it is ordered as a job, and is then a pull request of its own
+  with the figures before and after. A violation is never hidden, never excused, never explained with the noise of a
+  test machine and never answered with a higher bound. Work that needs longer is rebuilt in that ordered repair (an
+  index, a figure kept up to date, a result prepared in the background, accept and return, a call to another system
+  moved into a job); only the owner exempts a call.
 - **Every review checks it.** A pull request that adds or changes a page or an API call the app makes shows that it
   holds the rule at a volume like production's (the rows of the tables it reads, as production has them); a
   measurement on an empty or small database is no proof.
