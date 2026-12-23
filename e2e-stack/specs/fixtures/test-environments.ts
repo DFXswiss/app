@@ -150,8 +150,9 @@ export function checkTestEnvironments(text: string, specFiles: readonly string[]
   for (const spec of specFiles) {
     if (!(spec in parsed)) {
       errors.push(
-        `${ENVIRONMENTS_LABEL} has no line for the spec file e2e-stack/specs/${spec}. Add this line to it:\n` +
-          `${entryLine(spec)}\n(ci true, dev, stg and prd false; switch a real environment on in a reviewed line of its own.)`,
+        `${ENVIRONMENTS_LABEL} has no line for the spec file e2e-stack/specs/${spec}. Add this line to it, in the` +
+          ` order of the file names (as the last line, without its comma):\n${entryLine(spec)}\n` +
+          '(ci true, dev, stg and prd false; switch a real environment on in a reviewed line of its own.)',
       );
     }
   }
@@ -437,9 +438,19 @@ export interface AllowedRequest {
 }
 
 const METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'];
+/**
+ * The methods a list of dev, stg or prd may name: reads only. PUT /v1/buy/quote, the public price quote, is no pure
+ * read (DFXswiss/backend 0a7601f: a due price rule is refreshed and saved in the background, and a crossed quote can
+ * send a monitoring mail), so it stays out until the owner decides; a test-only stand-in list may name any method.
+ */
+export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
 
-/** Checks one list of allowed requests; `label` names it in the errors. */
-export function checkAllowedList(list: unknown, label: string): { list: AllowedRequest[]; errors: string[] } {
+/** Checks one list of allowed requests; `label` names it in the errors; `readsOnly` for the lists of dev, stg, prd. */
+export function checkAllowedList(
+  list: unknown,
+  label: string,
+  readsOnly = false,
+): { list: AllowedRequest[]; errors: string[] } {
   const errors: string[] = [];
   const valid: AllowedRequest[] = [];
   if (!Array.isArray(list)) return { list: valid, errors: [`${label} must be a list of allowed requests`] };
@@ -456,6 +467,13 @@ export function checkAllowedList(list: unknown, label: string): { list: AllowedR
     const { method, host, path: pathname, why } = entry;
     if (typeof method !== 'string' || !METHODS.includes(method))
       errors.push(`${at}.method must be one of ${METHODS.join(', ')}`);
+    else if (readsOnly && !REAL_ENVIRONMENT_METHODS.includes(method)) {
+      errors.push(
+        `${at} allows ${method} ${String(pathname)}: a real environment allows reads only (` +
+          `${REAL_ENVIRONMENT_METHODS.join(', ')}). A request that may write or trigger anything needs the owner's` +
+          ' decision first.',
+      );
+    }
     if (typeof host !== 'string' || !/^[a-z0-9.-]+(:\d+)?$/.test(host))
       errors.push(`${at}.host must be a host name (with a port only when it has one)`);
     if (typeof pathname !== 'string' || !/^(\/[^?#*]*)?\/\*$|^\/[^?#*]*$/.test(pathname)) {
@@ -487,7 +505,7 @@ export function loadAllowedRequests(file = ALLOWED_REQUESTS_FILE): Record<RealEn
       errors.push(`${ALLOWED_LABEL} has the unknown environment "${key}"; only dev, stg and prd exist`);
   }
   for (const environment of REAL_ENVIRONMENTS) {
-    const checked = checkAllowedList(parsed[environment], `${ALLOWED_LABEL} ${environment}`);
+    const checked = checkAllowedList(parsed[environment], `${ALLOWED_LABEL} ${environment}`, true);
     errors.push(...checked.errors);
     lists[environment] = checked.list;
   }

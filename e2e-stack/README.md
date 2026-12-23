@@ -674,8 +674,13 @@ To add a test to an environment:
 1. Write it in its own spec file without login, database or test data. Take `test`, `expect`, `runEnvironment()`
    (the addresses) and `featureSwitch()` from `./fixtures/environment`.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
-   reads). Allow only reads.
+   reads). The lists of dev, stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method.
 3. Set the environment to `true` in its line of `test-environments.json`.
+
+`price-quote.spec.ts` stays `ci` only until the owner decides: `PUT /v1/buy/quote` is public and creates no
+transaction request, but it is no pure read (a due price rule is refreshed and saved in the background, and a crossed
+quote can send a monitoring mail; DFXswiss/backend 0a7601f), so it is in no list of dev, stg or prd. Its run-mode path
+is proven against the local stand-in only.
 
 Run it, from `e2e-stack/`, with the environment named (there is no default; a missing or unknown name stops the run):
 

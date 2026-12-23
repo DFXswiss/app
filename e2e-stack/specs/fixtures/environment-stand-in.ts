@@ -85,7 +85,31 @@ export async function startStandIn(): Promise<StandIn> {
         upstreams: { backend: { commit: STAND_IN_COMMIT } },
       });
     else if (url.pathname === '/v1/read') json(200, { ok: true });
-    else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), 150);
+    else if (url.pathname === '/v1/fiat') json(200, [{ id: 1, name: 'CHF', buyable: true }]);
+    else if (url.pathname === '/v1/asset') json(200, [{ id: 2, name: 'BTC', blockchain: 'Bitcoin', buyable: true }]);
+    else if (url.pathname === '/v1/buy/quote' && request.method === 'PUT') {
+      let body = '';
+      request.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
+      request.on('end', () => {
+        // A synthetic quote at 50,000 CHF per BTC with 1 CHF fees, only for CHF id 1 to BTC id 2.
+        const asked = JSON.parse(body || '{}') as {
+          currency?: { id?: number };
+          asset?: { id?: number };
+          amount?: number;
+        };
+        const amount = asked.amount ?? 0;
+        const valid = asked.currency?.id === 1 && asked.asset?.id === 2 && amount > 1;
+        json(200, {
+          amount,
+          estimatedAmount: valid ? (amount - 1) / 50_000 : 0,
+          exchangeRate: valid ? 50_000 : 0,
+          rate: valid ? amount / ((amount - 1) / 50_000) : 0,
+          fees: { total: valid ? 1 : 0 },
+          isValid: valid,
+          error: valid ? null : 'Unsupported',
+        });
+      });
+    } else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), 150);
     else if (url.pathname === '/redirect-in') {
       response.writeHead(302, { location: '/v1/read' });
       response.end();
@@ -131,6 +155,8 @@ export interface StandInRun {
 export async function runStandIn(options: {
   standIn: StandIn;
   specs: Record<string, boolean>;
+  /** Where the switched-on files are: the stand-in checks by default, or e2e-stack/specs for a real spec file. */
+  specsDir?: string;
   allowed?: AllowedRequest[];
   name?: string;
   env?: Record<string, string | undefined>;
@@ -144,7 +170,7 @@ export async function runStandIn(options: {
       appUrl: `${options.standIn.url}/`,
       apiUrl: `${options.standIn.url}/`,
       switchSet: 'test',
-      specsDir: CHECKS_DIR,
+      specsDir: options.specsDir ?? CHECKS_DIR,
       specs: options.specs,
       allowedRequests: options.allowed ?? standInReads(options.standIn.host),
       outputDir: path.join(dir, 'output'),

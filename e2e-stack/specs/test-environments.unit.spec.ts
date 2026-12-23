@@ -50,11 +50,13 @@ test.describe('test-environments.json', () => {
   });
 
   test('a spec file without a line fails, named with the line to add', () => {
+    // As when two pull requests each add a spec file: whichever merges second is told the exact line.
     const text = FILE_TEXT([entryLine('a.spec.ts').replace(/,$/, '')]);
     const { errors } = checkTestEnvironments(text, ['a.spec.ts', 'new-case.spec.ts']);
     expect(errors).toEqual([
       expect.stringContaining(
-        'has no line for the spec file e2e-stack/specs/new-case.spec.ts. Add this line to it:\n' +
+        'has no line for the spec file e2e-stack/specs/new-case.spec.ts. Add this line to it, in the order of the' +
+          ' file names (as the last line, without its comma):\n' +
           '  "new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },',
       ),
     ]);
@@ -184,8 +186,15 @@ test.describe('allowed-requests.json', () => {
     const lists = loadAllowedRequests();
     expect(Object.keys(lists).sort()).toEqual([...REAL_ENVIRONMENTS].sort());
     expect(allowedEntry(lists.prd, 'GET', 'https://app.dfx.swiss/static/js/main.js', true)).toBeDefined();
-    expect(allowedEntry(lists.prd, 'PUT', 'https://api.dfx.swiss/v1/buy/quote', true)).toBeDefined();
     expect(allowedEntry(lists.prd, 'GET', 'https://api.dfx.swiss/v1/fiat?x=1', true)).toBeDefined();
+    expect(allowedEntry(lists.prd, 'GET', 'https://api.dfx.swiss/version', true)).toBeDefined();
+    // Reads only: the price quote is no pure read (DFXswiss/backend 0a7601f) and stays out until the owner decides.
+    for (const environment of REAL_ENVIRONMENTS) {
+      expect(lists[environment].map((entry) => entry.method).filter((method) => method !== 'GET')).toEqual([]);
+      expect(allowedEntry(lists[environment], 'PUT', `https://${lists[environment][1].host}/v1/buy/quote`, true)).toBe(
+        undefined,
+      );
+    }
     // Blocked: another method, another path, another environment's host, plain HTTP.
     expect(allowedEntry(lists.prd, 'POST', 'https://api.dfx.swiss/v1/buy/quote', true)).toBeUndefined();
     expect(allowedEntry(lists.prd, 'GET', 'https://api.dfx.swiss/v1/user', true)).toBeUndefined();
@@ -207,6 +216,16 @@ test.describe('allowed-requests.json', () => {
       expect.stringContaining('prd[1].method must be one of'),
       expect.stringContaining('prd[1].path must start with /'),
     ]);
+  });
+
+  test('a list of a real environment allows reads only', () => {
+    const quote = { method: 'PUT', host: 'api.dfx.swiss', path: '/v1/buy/quote', why: 'the price quote' };
+    expect(checkAllowedList([quote], 'prd', true).errors).toEqual([
+      'prd[0] allows PUT /v1/buy/quote: a real environment allows reads only (GET, HEAD). A request that may write' +
+        " or trigger anything needs the owner's decision first.",
+    ]);
+    // A test-only stand-in list may name it.
+    expect(checkAllowedList([quote], 'allowedRequests').errors).toEqual([]);
   });
 });
 
@@ -417,6 +436,31 @@ test.describe('the run mode against a local stand-in', () => {
     const run = runLine(result.lines);
     expect(run?.result).toBe('failed');
     expect((run?.problems as string[]).join('\n')).toContain('a test without the guard": no log of the request guard');
+  });
+
+  test('price-quote.spec.ts runs in the run mode where its list allows the quote, and is stopped where it does not', async () => {
+    const reads = [
+      { method: 'GET', host: standIn.host, path: '/version.json', why: 'the app version' },
+      { method: 'GET', host: standIn.host, path: '/version', why: 'the API version' },
+      { method: 'GET', host: standIn.host, path: '/v1/fiat', why: 'the currencies' },
+      { method: 'GET', host: standIn.host, path: '/v1/asset', why: 'the assets' },
+    ];
+    const quote = { method: 'PUT', host: standIn.host, path: '/v1/buy/quote', why: 'test-only: the quote' };
+    const specs = { 'price-quote.spec.ts': true };
+
+    const passing = await runStandIn({ standIn, specs, specsDir: SPECS_DIR, allowed: [...reads, quote] });
+    expect(passing.status, passing.stderr).toBe(0);
+    expect(runLine(passing.lines)).toMatchObject({ result: 'passed', tests: { passed: 1 }, problems: [] });
+    expect(standIn.hits).toContain('PUT /v1/buy/quote');
+
+    // With the reads only, as allowed-requests.json has them for dev, stg and prd: the quote never leaves.
+    standIn.hits.length = 0;
+    const stopped = await runStandIn({ standIn, specs, specsDir: SPECS_DIR, allowed: reads });
+    expect(stopped.status, stopped.stderr).toBe(1);
+    expect(standIn.hits).not.toContain('PUT /v1/buy/quote');
+    expect((runLine(stopped.lines)?.problems as string[]).join('\n')).toContain(
+      `blocked PUT ${standIn.url}/v1/buy/quote`,
+    );
   });
 
   test('a spec cannot let service workers back in', async () => {

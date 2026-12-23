@@ -31,12 +31,6 @@
       "host": "dev.api.dfx.swiss",
       "path": "/v1/setting/infoBanner",
       "why": "the info banner the app loads at start"
-    },
-    {
-      "method": "PUT",
-      "host": "dev.api.dfx.swiss",
-      "path": "/v1/buy/quote",
-      "why": "the public price quote of a buy, without an account; PENDING: whether it writes or triggers anything on the server is being checked in DFXswiss/backend, keep price-quote.spec.ts false for dev, stg and prd until it is confirmed read-only"
     }
   ],
   "stg": [
@@ -71,12 +65,6 @@
       "host": "stg.api.dfx.swiss",
       "path": "/v1/setting/infoBanner",
       "why": "the info banner the app loads at start"
-    },
-    {
-      "method": "PUT",
-      "host": "stg.api.dfx.swiss",
-      "path": "/v1/buy/quote",
-      "why": "the public price quote of a buy, without an account; PENDING: whether it writes or triggers anything on the server is being checked in DFXswiss/backend, keep price-quote.spec.ts false for dev, stg and prd until it is confirmed read-only"
     }
   ],
   "prd": [
@@ -101,12 +89,6 @@
       "host": "api.dfx.swiss",
       "path": "/v1/setting/infoBanner",
       "why": "the info banner the app loads at start"
-    },
-    {
-      "method": "PUT",
-      "host": "api.dfx.swiss",
-      "path": "/v1/buy/quote",
-      "why": "the public price quote of a buy, without an account; PENDING: whether it writes or triggers anything on the server is being checked in DFXswiss/backend, keep price-quote.spec.ts false for dev, stg and prd until it is confirmed read-only"
     }
   ]
 }
