@@ -22,9 +22,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#the-app-holds-no-authority).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#every-page-and-every-api-call-within-100-ms).
 
-- A pull request that adds or changes a page, or an API call the app makes, without figures that show it holds the
-  100 ms rule (and 50 ms for a request a page waits for) at a volume like production's is a defect; figures from an
-  empty or small database are no proof.
+- A pull request that adds or changes a page, or an API call the app makes, without figures measured at a volume like
+  production's is a defect; figures from an empty or small database are no proof. A value over the 100 ms rule (or 50
+  ms for a request a page waits for) is no defect when it is recorded in the known violations of
+  `docs/100-ms-inventory.md` with its cause.
 - A page that waits for one request before it starts the next, or requests its code after its data, is a defect.
 - A higher bound, an exemption not decided by the owner, or a slow request explained with the test machine is a
   defect.

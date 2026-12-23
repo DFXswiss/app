@@ -75,7 +75,7 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     // wallet-api refuses a fee above the amount (FeeExceedsAmount), and its highest custom rate may be 1000 sat/vB
     // (feature nextBlockFee): 150 000 sats from 400 000 leave room for a fee of about 142 000 sats at that rate.
     const { accountId } = await createWallet(page, 'E2E custom fee bounds');
-    await fund(page, accountId, [400_000], /^Total balance 290 \.06 CHF/);
+    await fund(page, accountId, [400_000], 400_000);
     const destination = await receiverAddress();
     const review = await reviewPayment(page, accountId, destination, 150_000);
     if (!(await customFeeOn(review, accountId))) return;

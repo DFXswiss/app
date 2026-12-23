@@ -76,16 +76,12 @@
       }
     },
     "src/screens/buy-info.screen.tsx": {
-      "kyc-level-threshold": {
-        "kyc.level >= 50": 1
-      },
       "error-text-control-flow": {
         ".message?.includes('PersonalIbanProviderNotAvailable'": 1
       }
     },
     "src/screens/buy.screen.tsx": {
       "kyc-level-threshold": {
-        "kyc.level >= 50": 1,
         "kyc.level === 0": 1
       },
       "error-text-control-flow": {

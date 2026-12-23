@@ -1922,6 +1922,8 @@
     "The requested personal IBAN provider is not recognized.": "Der angeforderte Anbieter für die persönliche IBAN ist nicht bekannt.",
     "Bank Frick personal IBANs are currently only available for EUR and CHF.": "Persönliche IBANs von Bank Frick sind derzeit nur für EUR und CHF verfügbar.",
     "Bank Frick personal IBANs are currently only available for {{currencies}}.": "Persönliche IBANs von Bank Frick sind derzeit nur für {{currencies}} verfügbar.",
+    "Bank Frick personal IBANs are currently not available.": "Persönliche IBANs von Bank Frick sind derzeit nicht verfügbar.",
+    "Your requested personal IBAN is currently not available, so it was not used for this offer.": "Deine angeforderte persönliche IBAN ist derzeit nicht verfügbar und wurde daher für dieses Angebot nicht verwendet.",
     "This stored payment detail is incomplete. Please start a new purchase.": "Diese gespeicherte Zahlungsdetail-Angabe ist unvollständig. Bitte starte einen neuen Kauf.",
     "The bank for this payment is no longer available. Please start a new purchase.": "Die Bank für diese Zahlung ist nicht mehr verfügbar. Bitte starte einen neuen Kauf.",
     "This stored personal IBAN is no longer valid for your account. Please start a new purchase.": "Diese gespeicherte persönliche IBAN ist für Dein Konto nicht mehr gültig. Bitte starte einen neuen Kauf.",
