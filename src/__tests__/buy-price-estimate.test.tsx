@@ -14,8 +14,11 @@ const mockCurrencies = [
   { id: 1, name: 'CHF', sellable: true },
   { id: 2, name: 'EUR', sellable: true },
 ];
-const mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
-const mockPrefCurrency = { name: 'CHF' };
+const mockFiatCurrencies = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
+const mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
 const mockAssetsMap = new Map([['Bitcoin', mockAssets]]);
 const mockUser = { accountId: 1, kyc: { level: 0 } };
 const mockGetAssets = () => mockAssets;
@@ -274,7 +277,7 @@ function accountQuote(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const kycRefusal = { statusCode: 400, message: 'KycRequired' };
+const kycRefusal = { statusCode: 400, message: 'KycRequired', code: 'KycRequired' };
 
 function targetAmountField(): HTMLInputElement {
   return screen.getByLabelText('targetAmount') as HTMLInputElement;
@@ -405,11 +408,15 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
   });
 
   it('shows no price for a refusal that verification does not lift', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'NationalityNotAllowed' });
+    mockReceiveFor.mockRejectedValue({
+      statusCode: 400,
+      message: 'PaymentMethodNotAllowed',
+      code: 'PaymentMethodNotAllowed',
+    });
 
     render(<BuyScreen />);
 
-    await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('NationalityNotAllowed'));
+    await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('PaymentMethodNotAllowed'));
     expect(mockQuoteFor).not.toHaveBeenCalled();
     expect(screen.queryByTestId('exchange-rate')).not.toBeInTheDocument();
     expect(targetAmountField().value).toBe('');
