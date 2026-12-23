@@ -840,8 +840,10 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       );
     });
 
+    // On the page, whose translation fills in the bounds (renderReview's `t` returns the text as it is, without values).
     it('keeps the field with wallet-api’s bounds when the answer names them', async () => {
-      await renderReview();
+      await renderPage();
+      await openReview();
       const review = screen.getByTestId('passkey-speed-up');
       expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
       expect(within(review).getByText('0.1 to 50 sat/vB')).toBeInTheDocument();
@@ -5303,6 +5305,9 @@ describe('the helpers of the review', () => {
     );
     pin(speedUpTexts.SPEED_UP_RATE_MIN).toBe(
       'At {{requested}} sat/vB this speed-up is not possible. The next fee rate to try is {{rate}} sat/vB.',
+    );
+    pin(speedUpTexts.SPEED_UP_RATE_NOT_OFFERED).toBe(
+      'At {{rate}} sat/vB this transaction cannot be sped up, and no other fee rate can be chosen here right now. Please try again later.',
     );
     pin(speedUpTexts.SPEED_UP_RATE_PAID).toBe(
       'At {{rate}} sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.',
