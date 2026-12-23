@@ -3388,7 +3388,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   case checks the login's selection (`/login` → Crypto wallet, `/login/wallet`) with its tiles in order and without the
   tile. Further cases check the view and the tiles only: other spellings of the login's URLs for a standalone visitor
   (`/login/`, `/login/wallet/`, `/Login/Wallet`), `/login/wallet/` framed by another site and with a redirect-uri, and
-  the wallets allowlist `Passkey,MetaMask` in the login's selection and on `/connect`. Every one of these cases runs in
+  the wallets allowlist `Passkey,MetaMask` in the login's selection and on `/connect`, and the login's selection as the
+  older tile grid of `?borderless=1` and `?headless=true` (both entries: MetaMask or Rabby shows, no DFX Wallet tile).
+  Every one of these cases runs in
   both positions of `walletEntryPoints`.
 - **The widget mail-code test forces the closed shadow root open.** `forceOpenShadowRoots`
   (`e2e-stack/specs/fixtures/shadow-root.ts`) patches `Element.prototype.attachShadow` in the test

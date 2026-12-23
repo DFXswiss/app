@@ -11,7 +11,8 @@
  * with the PRF extension (fixtures/passkey-wallet.ts). Each case starts where a visitor starts and uses the entry point
  * the visitor has in that position. The cases that call `createWalletHere` create a wallet from there with a real
  * WebAuthn ceremony, and the outcome is checked on the screen and in wallet-api's table of passkeys; the other cases
- * check which tiles the screen offers (their order, Back, with the integrator's wallets allowlist Passkey,MetaMask),
+ * check which tiles the screen offers (their order, Back, with the integrator's wallets allowlist Passkey,MetaMask, in
+ * the older tile grid of ?borderless=1 and ?headless=true),
  * which view another spelling of a login URL (/login/, /login/wallet/, /Login/Wallet) opens, also
  * framed by another site (fixtures/embedder.ts) or with an integrator's redirect-uri, or that the entry reaches /wallet.
  * The position off is switched off by each case itself
@@ -295,6 +296,27 @@ test.describe('Passkey wallet entry points', () => {
         await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
         await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(1);
       });
+
+      // The older tile grid of the login's wallet selection, which a standalone visitor gets without the wallet card
+      // (?borderless=1, ?headless=true; src/components/layout.tsx): MetaMask or Rabby in the grid, no DFX Wallet tile.
+      for (const layout of ['borderless=1', 'headless=true']) {
+        test(`the login wallet selection as a tile grid with ?${layout} offers no DFX Wallet`, async ({ page }) => {
+          await setPosition(page, position);
+          const query = `${entryQuery(position)}&${layout}`;
+          const dfxWallet = page.locator('img[data-dfx-tile="dfx-passkey-wallet"]');
+
+          await page.goto(`${FRONTEND}/login${query}`);
+          await page.locator('img[data-dfx-tile="login-with-crypto-wallet"]').click({ timeout: 20000 });
+          await expect(page.locator('img[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
+          await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+          await expect(dfxWallet).toHaveCount(0);
+
+          await page.goto(`${FRONTEND}/login/wallet${query}`);
+          await expect(page.locator('img[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
+          await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+          await expect(dfxWallet).toHaveCount(0);
+        });
+      }
 
       test('the DFX Wallet tile of the wallet selection opens /wallet and a wallet is created there', async ({
         page,
