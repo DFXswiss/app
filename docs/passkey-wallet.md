@@ -1456,7 +1456,11 @@ Tickets, solange sie das Konto liest; **That did not work. Please try again.** i
 diese Schritte, solange die Adresse gespeichert oder die Zusammenführungs-Mail geprüft wird; und im Chat eine gewählte
 Datei in der Eingabezeile, eine abgelehnte Datei, einen Anhang beim Laden, nach **Download failed** und geladen, eine
 Nachricht auf dem Weg, die Eingabezeile, solange die Datei einer Nachricht gelesen wird, sowie **That did not work. Your
-message is still here, please try again.** nach einer Datei, die sich nicht lesen ließ. Geht der Browser offline (mit `walletOfflineView`), bleibt eine Support-Seite, die gerade
+message is still here, please try again.** nach einer Datei, die sich nicht lesen ließ; die Eingabezeile des Chats mit
+getipptem Text (**Send** aktiv); ein geschlossenes Ticket, das eine Nachricht des Kunden wieder geöffnet hat (das
+Abzeichen wird **Open**, der Hinweis des geschlossenen Tickets geht); jede Support-Seite ab 640 px Breite (die
+zentrierte Spalte von 560 px von `main.passkey-support-main`); **Open your passkey wallet first.** auf einer
+Support-Seite; und die Einstellungen ohne `walletSettingsGroups` mit der Zeile **Contact support**. Geht der Browser offline (mit `walletOfflineView`), bleibt eine Support-Seite, die gerade
 ihr **Back** hält, statt der Offline-Ansicht stehen und zeigt ihr Ergebnis, bis sie verlassen wird; eine Support-Seite,
 die nichts hält, macht der Offline-Ansicht Platz.
 

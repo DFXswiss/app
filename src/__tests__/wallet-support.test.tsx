@@ -1472,6 +1472,40 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(back()).toBeEnabled();
   });
 
+  // An earlier message that settles while the SDK still reads the file of a later send does not end that send's hold.
+  it('keeps the hold of a file send when an earlier message settles during the read', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    await show('support-ticket');
+    const back = () => screen.getByRole('button', { name: 'Back' });
+    fireEvent.change(composer(), { target: { value: 'First' } });
+    await click('Send');
+    const read = deferred();
+    fileRead = read.promise;
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('photo.png')]);
+    await click('Send');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    await answer(-1, true);
+    expect(screen.queryByText('photo.png')).not.toBeInTheDocument();
+    expect(back()).toBeDisabled();
+    await act(async () => read.resolve());
+    expect(screen.getByText('photo.png')).toBeInTheDocument();
+    expect(back()).toBeDisabled();
+  });
+
+  // The note of a refused file goes with the next send.
+  it('clears the note of a refused file once the next message is sent', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    await show('support-ticket');
+    await choose(screen.getByTestId('wallet-support-chat-file'), [html()]);
+    expect(screen.getByRole('alert')).toHaveTextContent('This file does not work. Please choose a PDF, JPG or PNG.');
+    fireEvent.change(composer(), { target: { value: 'After' } });
+    await click('Send');
+    expect(screen.getByText('After')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   // A file that can no longer be read gives no message: the hold of its send ends, and text and file stay with the alert.
   it('frees the way back and keeps text and file with the alert when the file of a send cannot be read', async () => {
     chooseTicket('account-1', 'a');

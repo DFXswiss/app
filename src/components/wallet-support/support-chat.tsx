@@ -87,8 +87,9 @@ function SupportTicketChat({
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const fileInput = useRef<HTMLInputElement>(null);
-  // A send with a file: the ids of the messages at Send, until the SDK shows the message (it reads the file first).
-  const [reading, setReading] = useState<Set<number>>();
+  // A send with a file: its file's name and how many messages of the customer had that file at Send, until the SDK shows
+  // this send's message (it reads the file first). An earlier message that settles meanwhile changes neither.
+  const [reading, setReading] = useState<{ name: string; count: number }>();
   // The calls of Try again still running (retryMessage resolves once the DFX API answered).
   const [retrying, setRetrying] = useState(0);
   // The messages shown before: a new one from the support is announced to a screen reader.
@@ -158,12 +159,12 @@ function SupportTicketChat({
 
   const messages = shown ? issue.messages : [];
 
-  // The message sent with a file shows (a message of the customer the page did not have at Send): the hold of the
+  // The message sent with a file shows (one more message of the customer with that file than at Send): the hold of the
   // messages takes over. Once the DFX API answered quickly, it may show already settled, with the API's id.
+  const withFile = (name: string) =>
+    messages.filter((message) => fromCustomer(message) && message.fileName === name).length;
   useEffect(() => {
-    if (reading && messages.some((message) => fromCustomer(message) && !reading.has(message.id))) {
-      setReading(undefined);
-    }
+    if (reading && withFile(reading.name) > reading.count) setReading(undefined);
   }, [reading, messages]);
 
   useEffect(() => {
@@ -218,9 +219,9 @@ function SupportTicketChat({
   async function send(): Promise<void> {
     stick.current = true;
     setSendError(false);
+    setFileError(false);
     if (file) {
-      const before = new Set(messages.map((message) => message.id));
-      setReading(before);
+      setReading({ name: file.name, count: withFile(file.name) });
       // A file that can no longer be read (moved since it was chosen) gives no message: the hold ends, and text and file
       // stay for another try.
       try {

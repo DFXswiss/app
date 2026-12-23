@@ -445,7 +445,11 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   mail is checked; in the chat a file chosen in the input line, a refused file, an attachment while it loads, after
   **Download failed** and once loaded, a message of the customer on its way, the input line while the file of a send is
   read (disabled), and **That did not work. Your message is still here, please try again.** with text and file kept
-  after a file that could not be read. For the settings of a build with the switch off
+  after a file that could not be read; the chat's input line with typed text (Send enabled); a closed ticket that a
+  message of the customer opened again (the badge turns Open, the note of the closed ticket goes); every support page
+  from 640 px wide (the centred column of 560 px of `main.passkey-support-main`); **Open your passkey wallet first.** on
+  a support page; and the settings with `walletSettingsGroups` off and the row Contact support. For the settings of a
+  build with the switch off
   (`passkey-support-off-settings`) it sets `window.__dfxWalletSupportOff`, the runtime switch-off that only a
   development or test build reads (`passkey-support-switch.ts`), which takes away only the settings entry; the gate
   builds with the switch on, so the shot does not prove the routes of a build with it off (Jest: `App.tsx`'s

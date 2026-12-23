@@ -340,6 +340,7 @@ test.describe('Passkey wallet support', () => {
     await chat.getByRole('textbox', { name: 'Message' }).fill(afterRefused);
     await chat.getByRole('button', { name: 'Send' }).click();
     await expect(chat.getByTestId('wallet-support-messages').getByText(afterRefused)).toBeVisible({ timeout: 30_000 });
+    await expect(chat.getByRole('alert').filter({ hasText: FILE_REFUSED })).toHaveCount(0);
     const refusedRow = await waitForRow<{ fileUrl: string | null }>(
       `SELECT "fileUrl" AS "fileUrl" FROM support_message WHERE "issueId" = $1 AND message = $2 AND author = 'Customer'`,
       [issue.id, afterRefused],
