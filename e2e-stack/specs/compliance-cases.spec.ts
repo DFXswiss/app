@@ -16,8 +16,6 @@
 
 import type { Locator, Page } from '@playwright/test';
 import {
-  apiGet,
-  apiPut,
   autofill,
   blockedBankIban,
   decryptPii,
@@ -37,7 +35,6 @@ import {
   cleanupCreatedData,
   createBankAccount,
   createBankTx,
-  createBuy,
   createCallQueueEntry,
   createKycStep,
   createTransaction,
@@ -47,15 +44,6 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
-
-/**
- * Whether the API grants the session the buy assignment of an unassigned credit (PUT bankTx/:id/assign), read from the
- * capability canAssignBankTxToBuy of its GET /v2/user answer, as the app reads it.
- */
-async function grantsBuyAssignment(jwt: string): Promise<boolean> {
-  const user = await apiGet<{ capabilities?: { canAssignBankTxToBuy?: unknown } }>('/user', { jwt, version: 'v2' });
-  return user.capabilities?.canAssignBankTxToBuy === true;
-}
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -480,12 +468,9 @@ test.describe('Compliance area (cases)', () => {
   // /compliance/bank-tx/unassigned — pending credit visible with role-based assignment action
   // -------------------------------------------------------------------------
 
-  // The assignment of Compliance follows the capability canAssignBankTxToBuy the API grants the session in
-  // GET /v2/user: granted, Compliance assigns a credit to a buy route like Admin; refused, the list offers Compliance
-  // no assignment.
-  test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin and Compliance', async ({
-    page,
-  }) => {
+  // Only Admin assigns a credit a type (PUT bankTx/:id). Staff never assign a customer's payment to a buy route: the
+  // customer confirms it through the unassigned-transaction mail, so Compliance sees the list without an assignment.
+  test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin only', async ({ page }) => {
     const { jwt, userId } = await loginAs('Admin');
     await ensureStaffReady(userId);
 
@@ -506,192 +491,13 @@ test.describe('Compliance area (cases)', () => {
 
     const { jwt: complianceJwt, userId: complianceUserId } = await loginAs('Compliance');
     await ensureStaffReady(complianceUserId);
-    const granted = await grantsBuyAssignment(complianceJwt);
     await openScreen(page, '/compliance/bank-tx/unassigned', complianceJwt);
 
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
-    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(granted ? 1 : 0);
-  });
-
-  test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
-    page,
-  }) => {
-    const { jwt, userId } = await loginAs('Compliance');
-    await ensureStaffReady(userId);
-    // the API stamps the clerk from the verified name of the staff account (StaffActorService)
-    await queryRows(
-      `UPDATE user_data SET "verifiedName" = 'E2E Compliance' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
-      [userId],
-    );
-
-    // Starting state: a customer with one buy route who entered the sender IBAN, and a credit from that IBAN whose
-    // reference carries no route code. Like every credit of a bank statement (TxAmt of the SEPA entry), it carries its
-    // transaction amount and currency: the buy the assignment creates takes txCurrency as its input asset
-    // (BuyCryptoService.createFromBankTx), and without it the API answered PUT bankTx/:id/assign with 500 (release run
-    // 50355202890, shard 4).
-    const customer = await createUser({ tag: 'cmp-btx-owner', kycLevel: 30, completePersonalData: true });
-    const iban = syntheticSwissIban();
-    await createBankAccount(customer.jwt, { iban });
-    const { buyId } = await createBuy(customer.jwt);
-    const btx = await createBankTx({ tag: 'cmp-btx-iban', amount: 250, type: 'Pending', iban });
-    trackRow('bank_tx', btx.bankTxId);
-    await queryRows(
-      `UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP', "txAmount" = 250, "txCurrency" = 'CHF'
-       WHERE id = $2`,
-      [iban, btx.bankTxId],
-    );
-
-    const granted = await grantsBuyAssignment(jwt);
-    await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
-
-    const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
-    await expect(row).toBeVisible({ timeout: 15000 });
-
-    if (!granted) {
-      // Refused: the list offers Compliance no assignment, and the route of the buy assignment does not exist.
-      await expect(row.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
-      let status = 0;
-      await apiPut(
-        `/bankTx/${btx.bankTxId}/assign`,
-        { buyId },
-        { jwt, expectOk: false, onStatus: (code) => (status = code) },
-      );
-      expect(status, 'PUT bankTx/:id/assign without the capability').toBe(404);
-      return;
-    }
-
-    await expect(row.getByText('Sender IBAN', { exact: true })).toBeVisible();
-    await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
-
-    await row.getByRole('button', { name: 'Assign', exact: true }).click();
-    // the API sends the routes of the suggested customer (its loc configuration has bankTxRoutePicker on): the only
-    // route is preselected in the list
-    await expect(page.getByLabel('Buy route', { exact: true })).toHaveValue(String(buyId));
-    const assignAnswer = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'PUT' &&
-        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/assign`),
-    );
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    // the audited staff route answers the assignment with 200
-    expect((await assignAnswer).status()).toBe(200);
-
-    // the assigned credit leaves the list, and the API stored the assignment with its clerk
-    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
-      timeout: 20000,
-    });
-    const assigned = await waitForRow<{ type: string }>(
-      `SELECT type FROM bank_tx WHERE id = $1 AND type = 'BuyCrypto'`,
-      [btx.bankTxId],
-      20000,
-    );
-    expect(assigned.type).toBe('BuyCrypto');
-    const buyCrypto = await waitForRow<{ id: number; buyId: number }>(
-      `SELECT id, "buyId" FROM buy_crypto WHERE "bankTxId" = $1`,
-      [btx.bankTxId],
-      20000,
-    );
-    trackRow('buy_crypto', buyCrypto.id);
-    expect(buyCrypto.buyId).toBe(buyId);
-    // support_log.message is stored encrypted (PII column), so the entry is matched on its decrypted text, as the other
-    // support log checks of this file do; the clerk is the verified name this case gave the Compliance account above
-    const log = await waitForMatchingRow<{ id: number; clerk: string | null; message: string | null }>(
-      `SELECT id, clerk, message FROM support_log WHERE "userDataId" = $1`,
-      [customer.userDataId],
-      (entry) =>
-        decryptPii(entry.message) === `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${buyId}`,
-      20000,
-    );
-    trackRow('support_log', log.id);
-    expect(log.clerk).toBe('E2E Compliance');
-  });
-
-  test('/compliance/bank-tx/unassigned searches the customer of an unknown sender and assigns a picked route', async ({
-    page,
-  }) => {
-    const { jwt, userId } = await loginAs('Compliance');
-    await ensureStaffReady(userId);
-    await queryRows(
-      `UPDATE user_data SET "verifiedName" = 'E2E Compliance' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
-      [userId],
-    );
-
-    // Starting state: a customer with two buy routes of different assets, and a credit from an IBAN nobody entered
-    // whose reference carries no route code, so the list suggests no customer.
-    const customer = await createUser({ tag: 'cmp-btx-search', kycLevel: 30, completePersonalData: true });
-    const first = await createBuy(customer.jwt);
-    const otherAsset = await queryOne<{ id: number }>(
-      `SELECT id FROM asset WHERE buyable = true AND id <> (SELECT "assetId" FROM buy WHERE id = $1) ORDER BY id LIMIT 1`,
-      [first.buyId],
-    );
-    const second = await createBuy(customer.jwt, { assetId: otherAsset?.id });
-    const secondRoute = await queryOne<{ bankUsage: string }>(`SELECT "bankUsage" FROM buy WHERE id = $1`, [
-      second.buyId,
-    ]);
-    const btx = await createBankTx({ tag: 'cmp-btx-search', amount: 180, type: 'Pending' });
-    trackRow('bank_tx', btx.bankTxId);
-    await queryRows(
-      `UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP', "txAmount" = 180, "txCurrency" = 'CHF'
-       WHERE id = $2`,
-      [syntheticSwissIban(), btx.bankTxId],
-    );
-
-    await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
-    const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
-    await expect(row).toBeVisible({ timeout: 15000 });
-    // Whether Compliance assigns at all is decided by the API (the capability canAssignBankTxToBuy of GET /v2/user) and
-    // tested by the cases above; this case needs the assignment.
-    const assign = row.getByRole('button', { name: 'Assign', exact: true });
-    test.skip((await assign.count()) === 0, 'Compliance has no assignment in this build');
-    await assign.click();
-
-    // no customer yet: Save stays off until a customer and a route are chosen
-    const save = page.getByRole('button', { name: 'Save', exact: true });
-    await expect(page.getByText('Choose a customer first', { exact: true })).toBeVisible();
-    await expect(save).toBeDisabled();
-
-    await page.getByLabel('Search customer', { exact: true }).fill(String(customer.userDataId));
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await page
-      .getByRole('list', { name: 'Customers' })
-      .getByRole('button', { name: new RegExp(`^#${customer.userDataId}\\b`) })
-      .click();
-
-    // two routes: none is preselected, so Save waits for the pick
-    const routeSelect = page.getByLabel('Buy route', { exact: true });
-    await expect(routeSelect.locator('option')).toHaveCount(3, { timeout: 15000 });
-    await expect(routeSelect).toHaveValue('');
-    await expect(save).toBeDisabled();
-    await expect(routeSelect.locator('option', { hasText: secondRoute?.bankUsage })).toHaveCount(1);
-    await routeSelect.selectOption(String(second.buyId));
-
-    const assignAnswer = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'PUT' &&
-        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/assign`),
-    );
-    await save.click();
-    expect((await assignAnswer).status()).toBe(200);
-
-    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
-      timeout: 20000,
-    });
-    const buyCrypto = await waitForRow<{ id: number; buyId: number }>(
-      `SELECT id, "buyId" FROM buy_crypto WHERE "bankTxId" = $1`,
-      [btx.bankTxId],
-      20000,
-    );
-    trackRow('buy_crypto', buyCrypto.id);
-    expect(buyCrypto.buyId).toBe(second.buyId);
-    const log = await waitForMatchingRow<{ id: number; message: string | null }>(
-      `SELECT id, message FROM support_log WHERE "userDataId" = $1`,
-      [customer.userDataId],
-      (entry) =>
-        decryptPii(entry.message) === `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${second.buyId}`,
-      20000,
-    );
-    trackRow('support_log', log.id);
+    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('columnheader', { name: 'Assign', exact: true })).toHaveCount(0);
+    await expect(page.getByText('Buy candidate', { exact: true })).toHaveCount(0);
   });
 
   // -------------------------------------------------------------------------

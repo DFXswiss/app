@@ -51,16 +51,10 @@ describe('useBankTxAssignment', () => {
     });
   });
 
-  it('assignBankTxToBuy calls PUT bankTx/:id/assign with the buy id only', async () => {
+  it('offers no staff buy assignment (PUT bankTx/:id/assign)', () => {
     const { result } = renderHook(() => useBankTxAssignment());
-    await result.current.assignBankTxToBuy(227507, 1018324);
 
-    expect(mockCall).toHaveBeenCalledTimes(1);
-    expect(mockCall).toHaveBeenCalledWith({
-      url: 'bankTx/227507/assign',
-      method: 'PUT',
-      data: { buyId: 1018324 },
-    });
+    expect(Object.keys(result.current).sort()).toEqual(['assignBankTx', 'getUnassignedBankTx']);
   });
 
   it('AssignableBankTxTypes excludes the three unassigned markers Pending, GSheet, Unknown', () => {

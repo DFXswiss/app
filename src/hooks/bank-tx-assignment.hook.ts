@@ -14,26 +14,7 @@ export interface UnassignedBankTx {
   iban?: string;
   remittanceInfo?: string;
   endToEndId?: string;
-  buyCandidateId?: number;
-  // Account of the suggested route, or the account holding the sender IBAN when no route is unambiguous.
-  buyCandidateUserDataId?: number;
-  buyCandidateReason?: BuyCandidateReason;
-  // The active buy routes of buyCandidateUserDataId (empty without a suggested account). The API sends the field only
-  // while its route picker is on (DFXswiss/backend switch bankTxRoutePicker); without it the form keeps the manual id.
-  buyCandidateRoutes?: BuyCandidateRoute[];
 }
-
-export interface BuyCandidateRoute {
-  id: number;
-  assetName?: string;
-  blockchain?: string;
-  bankUsage: string;
-}
-
-// Why the API suggests a buy route or an account (DFXswiss/backend, BuyCandidateReason): the reference carries the
-// route's code, an account holds the sender IBAN, or it does and the reference carries a code one character off one of
-// its routes. A suggestion only pre-fills the form; staff save it with an explicit click.
-export type BuyCandidateReason = 'Code' | 'Iban' | 'IbanNearCode';
 
 export interface AssignBankTxDto {
   type: string;
@@ -65,18 +46,8 @@ export const AssignableBankTxTypes = [
 export function useBankTxAssignment(): {
   getUnassignedBankTx: () => Promise<UnassignedBankTx[]>;
   assignBankTx: (id: number, dto: AssignBankTxDto) => Promise<void>;
-  assignBankTxToBuy: (id: number, buyId: number) => Promise<void>;
 } {
   const { call } = useGuardedApi();
-
-  // The staff assignment (Support, Compliance, Admin): only a buy route, only for an unassigned credit.
-  async function assignBankTxToBuy(id: number, buyId: number): Promise<void> {
-    return call<void>({
-      url: `bankTx/${id}/assign`,
-      method: 'PUT',
-      data: { buyId },
-    });
-  }
 
   async function getUnassignedBankTx(): Promise<UnassignedBankTx[]> {
     return call<UnassignedBankTx[]>({ url: 'bankTx/unassigned', method: 'GET' });
@@ -94,7 +65,6 @@ export function useBankTxAssignment(): {
     () => ({
       getUnassignedBankTx,
       assignBankTx,
-      assignBankTxToBuy,
     }),
     [call],
   );

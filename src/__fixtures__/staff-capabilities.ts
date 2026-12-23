@@ -33,7 +33,6 @@ export function staffCapabilitiesForRole(role: string | undefined): Record<strin
     canUseDebugQuery: support || role === 'Debug',
     canManuallySetAmlPass: admin,
     canTransferMessageFileToKycFile: compliance,
-    canAssignBankTxToBuy: support,
     canAssignBankTx: admin,
     supportDepartments: departments,
     supportNoteDepartments: admin ? NOTE_DEPARTMENTS : [],
