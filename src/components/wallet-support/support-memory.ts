@@ -36,7 +36,8 @@ export function forgetChosenTicket(): void {
 // for, stays here (memory of the page only, like the chosen ticket) until the step of the merge mail of the same wallet
 // account settles it, or a newer check replaces it. When the remounted page goes straight to the form (the account has
 // an address now), the finished check stays behind unread: the e-mail steps do not show again for that account.
-export type MailCheckResult = 'confirmed' | 'unconfirmed' | 'failed';
+// Confirmed, the result names the address the DFX API answered for the account.
+export type MailCheckResult = { mail: string } | 'unconfirmed' | 'failed';
 
 interface MailCheck {
   account: string;

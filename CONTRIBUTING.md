@@ -2178,7 +2178,8 @@ sends (`sparkSendConfirmer` of `WalletApiAuth`), `passkey-spark.tsx` the screen 
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
 service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-offs of
-`passkey-opening.ts`, `passkey-login-start.ts` and `passkey-network-mode.ts`, for the hosted test chain of
+`passkey-opening.ts`, `passkey-login-start.ts` and `passkey-network-mode.ts` and the settings entry of `walletSupport`
+in `passkey-support-switch.ts`, for the hosted test chain of
 `passkey-network-mode.ts`, and for the Bitcoin Onchain label of a local chain in `passkey-desk.tsx`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
 `WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the

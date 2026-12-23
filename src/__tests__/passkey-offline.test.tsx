@@ -111,13 +111,14 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
 import { ApiException, DfxHttpClient } from '@dfx.swiss/core';
 import type { WalletPortfolioAsset, WalletRegistryAsset, WalletRegistryNetwork } from '@dfx.swiss/react';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { MemoryRouter, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { RECEIVE_MISMATCH } from '../components/home/wallet/passkey-bitcoin';
 import { clearChartCache } from '../components/home/wallet/passkey-chart';
 import PasskeyDesk, { ACCOUNT_RETRY_MS, PasskeyOfflineDesk } from '../components/home/wallet/passkey-desk';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
+import { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import {
   DISPLAY_VERSION,
   displayAssetRows,
@@ -536,11 +537,35 @@ function trade(kind: 'buy' | 'sell', actions: { onBusy: (busy: boolean) => void 
   return <TradeForm kind={kind} onBusy={actions.onBusy} />;
 }
 
+// A support page holds its way back through the page (SendPageStep.setBusy) while its request runs, then shows the
+// outcome.
+function SupportPage(): JSX.Element {
+  const step = useSendPageStep();
+  const [outcome, setOutcome] = useState<string>();
+  return (
+    <div data-testid="support-page">
+      <button type="button" onClick={() => step?.setBusy?.(true)}>
+        Send ticket
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setOutcome('Not sent');
+          step?.setBusy?.(false);
+        }}
+      >
+        Refuse ticket
+      </button>
+      {outcome}
+    </div>
+  );
+}
+
 async function renderDesk(path = '/wallet') {
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <RouterProbe />
-      <PasskeyDesk onCancel={jest.fn()} onRevoked={jest.fn()} trade={trade} />
+      <PasskeyDesk onCancel={jest.fn()} onRevoked={jest.fn()} trade={trade} support={() => <SupportPage />} />
     </MemoryRouter>,
   );
   await act(async () => undefined);
@@ -1427,6 +1452,23 @@ describe('PasskeyDesk offline', () => {
     await click('End payment');
     await act(async () => undefined);
     expect(mockGetConfig.mock.calls.length).toBe(loads);
+  });
+
+  it('keeps a support page while its request runs and with its outcome while the browser is offline, until it is left', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk('/wallet/support/new');
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
+    await click('Send ticket');
+    setOnline(false);
+    expect(screen.getByTestId('support-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    await click('Refuse ticket');
+    expect(screen.getByTestId('support-page')).toHaveTextContent('Not sent');
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    await navigateTo('/wallet');
+    await navigateTo('/wallet/support/new');
+    expect(screen.getByTestId('passkey-offline')).toBeInTheDocument();
   });
 
   it('shows the offline view on the send page while the browser is offline, also with a kept sell payment', async () => {

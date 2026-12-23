@@ -113,8 +113,8 @@ export default function SupportNew({
       </SupportFrame>
     );
   }
-  // The form only with a known address: the chat names it when the ticket was sent. The mail step names the address that
-  // was confirmed through the merge mail; without one (a save, or the account had another address already) the page
+  // The form only with a known address: the chat names it when the ticket was sent. The mail step names the address the
+  // DFX API answered after the merge mail; without one (a save, or the account had another address already) the page
   // reads the account and names the address it answers.
   if (!account.mail) {
     return <SupportMail onDone={(mail) => (mail ? setAccount({ ...account, mail }) : read())} actions={actions} />;

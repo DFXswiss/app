@@ -703,9 +703,10 @@ export default function PasskeyDesk({
   const currentPage = useRef(page);
   // The sign-in a trade page started on its own for this page and passkey; a tile click is not recorded.
   const pageAttempt = useRef<string | undefined>(undefined);
-  // The buy or sell form of a trade page runs a payment (reported by the form through onBusy).
+  // The buy or sell form of a trade page runs a payment (reported by the form through onBusy), or a support page holds
+  // its way back (SendPageStep.setBusy: a ticket or an e-mail step on its way, a chat message on its way).
   const [tradeBusy, setTradeBusy] = useState(false);
-  // The trade page whose form held the wallet during this visit of it: it shows that payment's result until it is left.
+  // The trade or support page that held during this visit of it: it shows that result until it is left.
   const [tradeRun, setTradeRun] = useState<WalletPage>();
   // Back from the support list opened from the settings (supportFromSettings) carries that to the wallet home.
   const reopenSettings = useRef(false);
@@ -1665,8 +1666,8 @@ export default function PasskeyDesk({
     if (back && FeatureFlags.walletOfflineView) reloadOpenWallet();
   }, [online]);
 
-  // A trade page's form holds the wallet (its payment from the click on, a kept sell payment): the page keeps showing it
-  // (tradeRun). When the hold ends - the payment went through, failed, or the page was left - while wallet-api counted
+  // A trade page's form holds the wallet (its payment from the click on, a kept sell payment), or a support page holds
+  // its way back: the page keeps showing it (tradeRun). When the hold ends - the payment went through, failed, or the page was left - while wallet-api counted
   // as unreachable, the desk loads the wallet again, as after its own send: only a successful load ends the offline
   // view, and nothing else asks wallet-api again once it answers while the switch walletLiveUpdates is off (its value
   // per environment is in `src/config/features/`). The effect runs on a change of the hold, and on mount, where
@@ -1705,8 +1706,9 @@ export default function PasskeyDesk({
   // away. The same holds for a sell payment of this session whose submission got no answer (kept by the sell page in
   // the session, also after that page was left): while the browser is online the send pages lead to it (To bank, which
   // needs the network), and the sell page submits it again, until it is sent or refused for good. A trade page whose
-  // form held the wallet during this visit keeps showing that payment's result. Without a synced state the desk shows
-  // as before.
+  // form held the wallet during this visit keeps showing that payment's result, and a support page that held keeps its
+  // outcome (a ticket sent or refused, an e-mail step's answer, a chat message marked Not sent). Without a synced state
+  // the desk shows as before.
   const sendPage = page === 'send' || page === 'send-address';
   const keptSell = open !== undefined && keptSellPayment(open) !== undefined;
   const sendOutcomeShown = sendPage && (sendProgress !== undefined || (keptSell && online));
@@ -2572,6 +2574,7 @@ export default function PasskeyDesk({
           busy={busy || sendBusy}
           fit={receiveStage || supportStage}
           onBack={() => leavePage(current)}
+          onBusy={supportStage ? setTradeBusy : undefined}
         >
           {subpage(current)}
         </PasskeyWalletPage>

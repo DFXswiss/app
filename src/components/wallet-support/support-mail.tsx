@@ -31,7 +31,7 @@ export default function SupportMail({
   onDone,
 }: {
   actions: WalletSupportActions;
-  // The address the account has now: the one confirmed through the merge mail. Without one the page reads the account
+  // The address the account has now: the one the DFX API answered after the merge mail. Without one the page reads the account
   // again and names the address it answers: after a save (the DFX API also takes an address the account cannot have
   // yet: with another address already it answers 202 and only sends a code to the new one), and when the account had
   // another address already.
@@ -145,7 +145,7 @@ export default function SupportMail({
     try {
       await actions.renewSignIn();
       const account = await getUser();
-      return account?.mail ? 'confirmed' : 'unconfirmed';
+      return account?.mail ? { mail: account.mail } : 'unconfirmed';
     } catch {
       return 'failed';
     }
@@ -157,9 +157,10 @@ export default function SupportMail({
     if (!mounted.current) return;
     endMailCheck(result);
     setBusy(false);
-    if (outcome === 'confirmed') {
-      // The account the address belonged to holds it now, and the wallet's address with it.
-      return onDone(mail);
+    if (typeof outcome === 'object') {
+      // The account the address belonged to holds it now, and the wallet's address with it: the page names the address
+      // the DFX API answered, not the one typed.
+      return onDone(outcome.mail);
     }
     setFailure(outcome);
   }

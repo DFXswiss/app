@@ -22,6 +22,8 @@ interface PasskeyWalletPageProps {
   titleInContent?: boolean;
   fit?: boolean;
   onBack: () => void;
+  // Told every change of the hold of a step (SendPageStep.setBusy).
+  onBusy?: (busy: boolean) => void;
 }
 
 // Send steps report an English source key and replace the route heading in this bar.
@@ -69,6 +71,7 @@ export default function PasskeyWalletPage({
   titleInContent = false,
   fit = false,
   onBack,
+  onBusy,
   children,
 }: PropsWithChildren<PasskeyWalletPageProps>): JSX.Element {
   const { translate } = useSettingsContext();
@@ -80,6 +83,13 @@ export default function PasskeyWalletPage({
   const [stepInset, setStepInset] = useState(false);
   const [stepBack, setStepBackState] = useState<(() => void) | undefined>(undefined);
   const [stepBusy, setStepBusy] = useState(false);
+  const setBusy = useCallback(
+    (next: boolean) => {
+      setStepBusy(next);
+      onBusy?.(next);
+    },
+    [onBusy],
+  );
   const sendBarHidden = stepHeading === null;
   const reportSendStep = useCallback((next: string | null | undefined, options?: { inset?: boolean }) => {
     setStepHeading(next);
@@ -101,10 +111,10 @@ export default function PasskeyWalletPage({
       setBack: setStepBack,
       barHidden: sendBarHidden,
       formShown,
-      setBusy: setStepBusy,
+      setBusy,
       name: nameStep,
     }),
-    [reportSendStep, setStepBack, sendBarHidden, formShown, nameStep],
+    [reportSendStep, setStepBack, sendBarHidden, formShown, setBusy, nameStep],
   );
   const shownTitle =
     ownName?.title ??

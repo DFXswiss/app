@@ -325,7 +325,7 @@ describe('the chosen ticket in the page memory', () => {
 describe('the check of the merge mail in the page memory', () => {
   it('belongs to its account and ends only with its own result', () => {
     const first = Promise.resolve<MailCheckResult>('unconfirmed');
-    const second = Promise.resolve<MailCheckResult>('confirmed');
+    const second = Promise.resolve<MailCheckResult>({ mail: 'name@example.com' });
     expect(pendingMailCheck('account-1')).toBeUndefined();
     startMailCheck('account-1', 'name@example.com', first);
     expect(pendingMailCheck('account-1')).toEqual({ mail: 'name@example.com', result: first });
@@ -1044,6 +1044,20 @@ describe('a new ticket (/wallet/support/new)', () => {
         );
       });
 
+      it('names the address the DFX API answers after the merge mail, not the one typed', async () => {
+        await show('support-new');
+        await toMerge();
+        mockGetUser.mockResolvedValueOnce({ mail: 'merged@example.com' });
+        await click('I have confirmed');
+        expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+        mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-merged');
+        fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: 'Hello' } });
+        await click('Send');
+        await waitFor(() =>
+          expect(chosenTicket('account-1')).toEqual({ uid: 'uid-merged', sentTo: 'merged@example.com' }),
+        );
+      });
+
       it('holds the way back while the merge mail is checked', async () => {
         const signedIn = deferred();
         const given = actions();
@@ -1339,6 +1353,16 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await act(async () => again.resolve());
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument();
+  });
+
+  it('keeps Send disabled for a message of spaces only', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    await show('support-ticket');
+    fireEvent.change(composer(), { target: { value: '   ' } });
+    expect(send()).toBeDisabled();
+    fireEvent.click(send());
+    expect(mockChat.submitMessage).not.toHaveBeenCalled();
   });
 
   it('sends text and a file, keeps nothing in the input line, and refuses a wrong file', async () => {
