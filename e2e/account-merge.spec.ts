@@ -58,8 +58,9 @@ const OPEN: MergeAnswers = {
   reject: { status: 201 },
 };
 
-function apiError(statusCode: number, message: string): Answer {
-  return { status: statusCode, body: { statusCode, message } };
+// The error body of the API; `code` is the stable code of a rejection the page decides on.
+function apiError(statusCode: number, message: string, code?: string): Answer {
+  return { status: statusCode, body: { statusCode, message, ...(code && { code }) } };
 }
 
 async function json(route: Route, body: unknown, status = 200): Promise<void> {
@@ -237,7 +238,11 @@ test.describe('Account Merge - UI Flow', () => {
     ],
     [
       'accounts that changed since the request',
-      apiError(400, 'Accounts changed since the merge request, please request the merge again'),
+      apiError(
+        400,
+        'Accounts changed since the merge request, please request the merge again',
+        'MERGE_ACCOUNTS_CHANGED',
+      ),
       'Accounts changed',
       'account-merge-final-accounts-changed.png',
     ],

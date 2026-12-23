@@ -107,7 +107,7 @@ export function PasskeySparkMerchantConfirm({
   if (complete) {
     rows.push(
       [t('Amount (sats)'), `${prepared.amountSat} ${t('sats')}`],
-      [t('Fee'), `${prepared.feeSat} ${t('sats')}`],
+      [t('Network fee'), `${prepared.feeSat} ${t('sats')}`],
       [t('Total'), `${prepared.totalSat} ${t('sats')}`],
     );
   }
@@ -180,7 +180,7 @@ export function SparkMerchantStatus({
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
   const rows: [string, string][] = [];
   if (typeof amountSat === 'number') rows.push([t('Amount (sats)'), `${amountSat} ${t('sats')}`]);
-  if (typeof feeSat === 'number') rows.push([t('Fee'), `${feeSat} ${t('sats')}`]);
+  if (typeof feeSat === 'number') rows.push([t('Network fee'), `${feeSat} ${t('sats')}`]);
   if (shown.fiat) rows.push([t(SPARK_MERCHANT_FIAT), sparkFiatText(shown.fiat, locale)]);
   return (
     <div className="grid gap-3" data-testid={paid ? 'passkey-spark-merchant-paid' : 'passkey-spark-merchant-paying'}>

@@ -90,6 +90,14 @@ jest.mock('src/components/error-hint', () => ({
 
 import { act, render, screen, waitFor } from '@testing-library/react';
 import EditMailScreen from 'src/screens/edit-mail.screen';
+import { AccountErrorCode } from 'src/util/account-error-code';
+
+const MERGE_REQUESTED = {
+  statusCode: 409,
+  code: AccountErrorCode.ACCOUNT_MERGE_REQUESTED,
+  message: 'Account already exists - account merge request sent',
+};
+const ACCOUNT_EXISTS = { statusCode: 409, code: AccountErrorCode.ACCOUNT_EXISTS, message: 'Account already exists' };
 
 const STORE_KEY = 'dfx.editMailReturn';
 
@@ -247,7 +255,7 @@ describe('EditMailScreen return path', () => {
 
   it('clears store and redirectPath on Merge-OK and navigates to /account', async () => {
     sessionStorage.setItem(STORE_KEY, '/support/issue');
-    mockUpdateMail.mockRejectedValue({ statusCode: 409, message: 'exists merge' });
+    mockUpdateMail.mockRejectedValue(MERGE_REQUESTED);
 
     render(<EditMailScreen />);
     const save = await screen.findByRole('button', { name: 'Save' });
@@ -324,16 +332,28 @@ describe('EditMailScreen return path', () => {
     });
   });
 
-  it('shows ErrorHint when updateMail returns 409 exists without merge', async () => {
-    mockUpdateMail.mockRejectedValue({ statusCode: 409, message: 'already exists' });
+  it('shows ErrorHint when updateMail returns ACCOUNT_EXISTS', async () => {
+    mockUpdateMail.mockRejectedValue(ACCOUNT_EXISTS);
 
     render(<EditMailScreen />);
     await clickSave();
 
     await waitFor(() => {
-      expect(screen.getByTestId('error-hint').textContent).toBe('already exists');
+      expect(screen.getByTestId('error-hint').textContent).toBe('Account already exists');
     });
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'OK' })).toBeNull();
+  });
+
+  it('shows ErrorHint, not the merge hint, when updateMail returns the merge message without its code', async () => {
+    mockUpdateMail.mockRejectedValue({ statusCode: 409, message: MERGE_REQUESTED.message });
+
+    render(<EditMailScreen />);
+    await clickSave();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('error-hint').textContent).toBe(MERGE_REQUESTED.message);
+    });
     expect(screen.queryByRole('button', { name: 'OK' })).toBeNull();
   });
 
@@ -386,8 +406,8 @@ describe('EditMailScreen return path', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it('shows the OK button when verifyMail returns 409 exists with merge', async () => {
-    mockVerifyMail.mockRejectedValue({ statusCode: 409, message: 'exists merge' });
+  it('shows the OK button when verifyMail returns ACCOUNT_MERGE_REQUESTED', async () => {
+    mockVerifyMail.mockRejectedValue(MERGE_REQUESTED);
 
     render(<EditMailScreen />);
     await clickSave();
@@ -397,17 +417,30 @@ describe('EditMailScreen return path', () => {
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
   });
 
-  it('shows ErrorHint when verifyMail returns 409 exists without merge', async () => {
-    mockVerifyMail.mockRejectedValue({ statusCode: 409, message: 'already exists' });
+  it('shows ErrorHint when verifyMail returns ACCOUNT_EXISTS', async () => {
+    mockVerifyMail.mockRejectedValue(ACCOUNT_EXISTS);
 
     render(<EditMailScreen />);
     await clickSave();
     await clickNext();
 
     await waitFor(() => {
-      expect(screen.getByTestId('error-hint').textContent).toBe('already exists');
+      expect(screen.getByTestId('error-hint').textContent).toBe('Account already exists');
     });
     expect(screen.getByRole('button', { name: 'Next' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'OK' })).toBeNull();
+  });
+
+  it('shows ErrorHint, not the merge hint, when verifyMail returns the merge message without its code', async () => {
+    mockVerifyMail.mockRejectedValue({ statusCode: 409, message: MERGE_REQUESTED.message });
+
+    render(<EditMailScreen />);
+    await clickSave();
+    await clickNext();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('error-hint').textContent).toBe(MERGE_REQUESTED.message);
+    });
     expect(screen.queryByRole('button', { name: 'OK' })).toBeNull();
   });
 

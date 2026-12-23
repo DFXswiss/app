@@ -202,7 +202,7 @@ describe('PasskeySparkHistory: the entries', () => {
     expect(received).toHaveTextContent(when(RECEIVED.time));
     expect(received).toHaveTextContent('Completed');
     expect(received).toHaveTextContent('21000 sats');
-    expect(received).toHaveTextContent('Fee 0 sats');
+    expect(received).toHaveTextContent('Network fee 0 sats');
     expect(received).toHaveAttribute('data-status', 'completed');
 
     expect(sent).toHaveTextContent('Sent');
@@ -210,14 +210,14 @@ describe('PasskeySparkHistory: the entries', () => {
     expect(sent).toHaveTextContent(when(SENT.time));
     expect(sent).toHaveTextContent('Pending');
     expect(sent).toHaveTextContent('1500 sats');
-    expect(sent).toHaveTextContent('Fee 12 sats');
+    expect(sent).toHaveTextContent('Network fee 12 sats');
     expect(sent).toHaveAttribute('data-status', 'pending');
 
     expect(toSpark).toHaveTextContent('Sent');
     expect(toSpark).toHaveTextContent(sparkPaymentParty(TO_SPARK) as string);
     expect(toSpark).toHaveTextContent('Failed');
     expect(toSpark).toHaveTextContent('700 sats');
-    expect(toSpark).toHaveTextContent('Fee 3 sats');
+    expect(toSpark).toHaveTextContent('Network fee 3 sats');
     expect(toSpark).toHaveAttribute('data-status', 'failed');
     expect(screen.queryByText(SPARK_PAYMENTS_EMPTY)).not.toBeInTheDocument();
   });
@@ -276,7 +276,7 @@ describe('PasskeySparkHistory: the detail view of a payment', () => {
     expect(detail).toHaveTextContent('Received');
     expect(detailRow('Status')).toHaveTextContent('Completed');
     expect(detailRow('Amount')).toHaveTextContent('21000 sats');
-    expect(detailRow('Fee')).toHaveTextContent('0 sats');
+    expect(detailRow('Network fee')).toHaveTextContent('0 sats');
     expect(detailRow('Date')).toHaveTextContent(when(RECEIVED.time));
     expect(detailRow('Payment')).toHaveTextContent('Lightning');
     expect(detailRow('Description')).toHaveTextContent('Coffee');
@@ -302,7 +302,7 @@ describe('PasskeySparkHistory: the detail view of a payment', () => {
     expect(detail).toHaveTextContent('Sent');
     expect(detailRow('Status')).toHaveTextContent('Failed');
     expect(detailRow('Amount')).toHaveTextContent('700 sats');
-    expect(detailRow('Fee')).toHaveTextContent('3 sats');
+    expect(detailRow('Network fee')).toHaveTextContent('3 sats');
     expect(detailRow('Payment')).toHaveTextContent('Spark');
     expect(detailRow('Spark address')).toHaveTextContent(SPARK_ADDRESS);
     expect(within(detail).queryByText('Description', { selector: 'dt' })).not.toBeInTheDocument();

@@ -68,6 +68,11 @@ include runs 1 and 2.
   counts (never production data), the access line and the time of every statement of at least 20 uploads, each
   request and each statement within 100 ms. It was not run because the work machine of the pull request had one core
   and 2 GiB of memory, less than the backend build needs, and production's row counts were not readable there.
+- The notes calls of `/notes` in the harness: the list `GET /v1/support/note` and the single note
+  `GET /v1/support/note/:id`, which the page calls when the list carries no text (DFXswiss/backend#7123). They are
+  measured in the DFX API's own spec against a real PostgreSQL with production's 368,871 accounts and 222 notes
+  (production holds 33, 2026-12-22), as the service call against the database, slowest of 20 runs each: list 8.6 ms,
+  search by text 4.9 ms, search by name 4.5 ms, notes of one account 4.4 ms, single note 13.1 ms (DFXswiss/app#2341).
 - Pages whose state the measuring accounts did not reach: `/support/tickets`, `/support/issue` and `/account/mail` led
   to `/2fa`, `/account-merge` to `/kyc`, `/recommendation` to `/account`; pages with an id in the path were not opened.
 
