@@ -20,12 +20,7 @@ jest.mock('@dfx.swiss/react', () => ({
   },
 }));
 
-import {
-  FiatPaymentMethod,
-  PersonalIbanProvider,
-  TransactionError,
-  VirtualIbanStatus,
-} from '@dfx.swiss/react';
+import { FiatPaymentMethod, PersonalIbanProvider, TransactionError, VirtualIbanStatus } from '@dfx.swiss/react';
 import { readFileSync } from 'fs';
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
@@ -33,13 +28,10 @@ import italian from '../translations/languages/it.json';
 import {
   FRICK_ACCOUNT_HOLDER_NAME,
   FRICK_BANK_NAME,
-  FRICK_COLLECTION_IBANS,
-  FRICK_CURRENCIES,
   YAPEAL_BANK_NAME,
+  canRequestPersonalIban,
   deriveEffectivePersonalIbanProvider,
-  displayedFrickCurrencies,
-  getFrickCollectionIban,
-  getOfferableCollectionIban,
+  getOfferableCollectionAccount,
   getPersonalIbanErrorMessage,
   getPersonalIbanKycMessage,
   getStoredPaymentDetailErrorMessage,
@@ -47,14 +39,15 @@ import {
   isExplicitPersonalIbanRequest,
   isKycRequiredMessage,
   isPersonalIbanApplicable,
+  isPersonalIbanDeclined,
   isUnrecognizedPersonalIbanSelector,
   isVerifiedFrickPersonalIbanResponse,
   isVerifiedYapealPersonalIbanResponse,
   normalizePersonalIban,
   parsePersonalIbanProvider,
+  personalIbanCurrencies,
   personalIbanMismatchSentence,
   personalIbanOnlyParams,
-  toCollectionIbanGiroCode,
   toPersonalIbanProviderRequest,
 } from '../util/personal-iban';
 
@@ -97,7 +90,7 @@ describe('deriveEffectivePersonalIbanProvider', () => {
     personalIban: undefined,
     hasYapealAlternative: true,
     isUserLoading: false,
-    kycAllowsFrick: true,
+    personalIbanAllowed: true,
     automaticFrickSuppressed: false,
   };
 
@@ -132,214 +125,156 @@ describe('deriveEffectivePersonalIbanProvider', () => {
   });
 
   it('selects Frick for an eligible loaded Yapeal holder', () => {
-    expect(deriveEffectivePersonalIbanProvider(autoFrickParams)).toBe(
-      PersonalIbanProvider.FRICK,
-    );
+    expect(deriveEffectivePersonalIbanProvider(autoFrickParams)).toBe(PersonalIbanProvider.FRICK);
   });
 
   it.each([
     ['no Yapeal alternative', { hasYapealAlternative: false }],
     ['user still loading', { isUserLoading: true }],
-    ['KYC below threshold', { kycAllowsFrick: false }],
+    ['the API does not allow a personal IBAN', { personalIbanAllowed: false }],
     ['automatic Frick default suppressed', { automaticFrickSuppressed: true }],
   ])('omits the automatic provider when %s', (_case, override) => {
-    expect(
-      deriveEffectivePersonalIbanProvider({ ...autoFrickParams, ...override }),
-    ).toBeUndefined();
+    expect(deriveEffectivePersonalIbanProvider({ ...autoFrickParams, ...override })).toBeUndefined();
   });
 });
 
-describe('displayedFrickCurrencies', () => {
-  it('keeps FRICK_CURRENCIES order even when active names are unordered', () => {
-    expect(FRICK_CURRENCIES).toEqual(['EUR', 'CHF', 'USD']);
-    expect(displayedFrickCurrencies(['USD', 'CHF', 'EUR', 'GBP'])).toEqual(['EUR', 'CHF', 'USD']);
+// The currencies come from GET /fiat (personalIbanAvailable); the app keeps no list of its own.
+describe('personalIbanCurrencies', () => {
+  it('names the currencies the API offers a personal IBAN for, in the order of the list', () => {
+    expect(
+      personalIbanCurrencies([
+        { name: 'CHF', personalIbanAvailable: true },
+        { name: 'GBP', personalIbanAvailable: false },
+        { name: 'USD', personalIbanAvailable: true },
+        { name: 'EUR', personalIbanAvailable: true },
+      ]),
+    ).toEqual(['CHF', 'USD', 'EUR']);
   });
 
-  it('omits Bank Frick currencies that are absent from the active list', () => {
-    expect(displayedFrickCurrencies(['EUR', 'CHF', 'GBP'])).toEqual(['EUR', 'CHF']);
-    expect(displayedFrickCurrencies([])).toEqual([]);
-    expect(displayedFrickCurrencies(['usd'])).toEqual([]);
+  it.each([
+    ['an older API without the flag', [{ name: 'EUR' }, { name: 'CHF' }]],
+    ['a flag that is no boolean', [{ name: 'EUR', personalIbanAvailable: 'true' }]],
+    ['an entry without a name', [{ personalIbanAvailable: true }]],
+    ['an empty list', []],
+  ])('offers none for %s', (_, fiats) => {
+    expect(personalIbanCurrencies(fiats)).toEqual([]);
+  });
+
+  it.each([undefined, null])('is unknown while the list has not loaded (%s)', (fiats) => {
+    expect(personalIbanCurrencies(fiats)).toBeUndefined();
+  });
+});
+
+describe('isPersonalIbanDeclined', () => {
+  it('is true only for a currency the API flags without a personal IBAN', () => {
+    expect(isPersonalIbanDeclined({ name: 'GBP', personalIbanAvailable: false })).toBe(true);
+    expect(isPersonalIbanDeclined({ name: 'EUR', personalIbanAvailable: true })).toBe(false);
+  });
+
+  it.each([
+    ['an older API without the flag', { name: 'GBP' }],
+    ['a flag that is no boolean', { name: 'GBP', personalIbanAvailable: 'false' }],
+    ['no currency', undefined],
+  ])('is false for %s', (_, fiat) => {
+    expect(isPersonalIbanDeclined(fiat)).toBe(false);
+  });
+});
+
+// The KYC part comes from /v2/user (capability canRequestPersonalIban); the app compares no KYC level.
+describe('canRequestPersonalIban', () => {
+  it('follows the capability of the API', () => {
+    expect(canRequestPersonalIban({ kyc: { level: 0 }, capabilities: { canRequestPersonalIban: true } })).toBe(true);
+    expect(canRequestPersonalIban({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: false } })).toBe(false);
+  });
+
+  it.each([
+    ['no user', undefined],
+    ['an older API without capabilities', { kyc: { level: 50 } }],
+    ['a capability that is no boolean', { capabilities: { canRequestPersonalIban: 'true' } }],
+  ])('denies it for %s', (_, user) => {
+    expect(canRequestPersonalIban(user)).toBe(false);
   });
 });
 
 describe('isPersonalIbanApplicable', () => {
-  it('returns true for EUR with bank payment', () => {
-    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.BANK)).toBe(true);
+  const offered = ['EUR', 'CHF'];
+
+  it.each(['EUR', 'CHF'])('returns true for %s with bank payment when the API offers it', (currency) => {
+    expect(isPersonalIbanApplicable(currency, FiatPaymentMethod.BANK, offered)).toBe(true);
   });
 
-  it('returns true for CHF with bank payment', () => {
-    expect(isPersonalIbanApplicable('CHF', FiatPaymentMethod.BANK)).toBe(true);
-  });
-
-  it('returns false for CHF with a non-bank payment method', () => {
-    expect(isPersonalIbanApplicable('CHF', FiatPaymentMethod.CARD)).toBe(false);
-  });
-
-  it('returns false for USD with bank payment when the active fiat list is omitted', () => {
-    // USD is in the Bank Frick set but hidden unless the active fiat list contains it.
-    expect(isPersonalIbanApplicable('USD', FiatPaymentMethod.BANK)).toBe(false);
-  });
-
-  it('returns true for USD with bank payment when the active fiat list includes USD', () => {
+  it('returns true for USD once the API offers it', () => {
     expect(isPersonalIbanApplicable('USD', FiatPaymentMethod.BANK, ['EUR', 'CHF', 'USD'])).toBe(true);
   });
 
-  it('returns false for USD with bank payment when the active fiat list is only EUR and CHF', () => {
-    expect(isPersonalIbanApplicable('USD', FiatPaymentMethod.BANK, ['EUR', 'CHF'])).toBe(false);
-  });
-
-  it('returns false when the displayed set is empty', () => {
+  it('returns false for a currency the API does not offer', () => {
+    expect(isPersonalIbanApplicable('USD', FiatPaymentMethod.BANK, offered)).toBe(false);
     expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.BANK, [])).toBe(false);
   });
 
-  it('returns false for EUR with a non-bank payment method', () => {
-    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.INSTANT)).toBe(false);
+  it('returns false while the offered currencies are unknown', () => {
+    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.BANK, undefined)).toBe(false);
   });
+
+  it.each([FiatPaymentMethod.CARD, FiatPaymentMethod.INSTANT, undefined])(
+    'returns false for the payment method %s',
+    (method) => {
+      expect(isPersonalIbanApplicable('EUR', method, offered)).toBe(false);
+    },
+  );
 
   it('returns false for undefined currency', () => {
-    expect(isPersonalIbanApplicable(undefined, FiatPaymentMethod.BANK)).toBe(false);
-  });
-
-  it('returns false for undefined payment method', () => {
-    expect(isPersonalIbanApplicable('EUR', undefined)).toBe(false);
+    expect(isPersonalIbanApplicable(undefined, FiatPaymentMethod.BANK, offered)).toBe(false);
   });
 });
 
-describe('getFrickCollectionIban', () => {
-  it('returns the EUR collection IBAN for EUR', () => {
-    expect(getFrickCollectionIban('EUR')).toBe('LI75088110105923K000E');
-  });
-
-  it('returns the CHF collection IBAN for CHF', () => {
-    expect(getFrickCollectionIban('CHF')).toBe('LI32088110105923K000C');
-  });
-
-  it('returns the USD collection IBAN for USD', () => {
-    expect(getFrickCollectionIban('USD')).toBe('LI31088110105923K000U');
-  });
-
-  it('returns undefined for a currency without a configured collection IBAN', () => {
-    expect(getFrickCollectionIban('GBP')).toBeUndefined();
-  });
-
-  it('returns undefined for undefined', () => {
-    expect(getFrickCollectionIban(undefined)).toBeUndefined();
-  });
-
-  it('returns undefined for an inherited Object property name instead of resolving through the prototype chain', () => {
-    expect(getFrickCollectionIban('constructor')).toBeUndefined();
-  });
-});
-
-describe('getOfferableCollectionIban', () => {
-  const verifiedFrickBase = {
+describe('getOfferableCollectionAccount', () => {
+  const account = { iban: 'LI00000000000000K000X', bic: 'COLLBIC22', bank: 'Collection Bank', sepaInstant: true };
+  const quote = {
     isPersonalIban: true,
-    bank: FRICK_BANK_NAME,
-    name: FRICK_ACCOUNT_HOLDER_NAME,
     remittanceInfo: 'DFX-BUY-1',
+    iban: 'LI21088110102979K002E',
+    collectionAccount: account,
+    collectionPaymentRequest: 'COLLECTION-PAYLOAD',
   };
 
-  it('returns the EUR collection IBAN for a verified EUR Frick personal IBAN with remittanceInfo', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'EUR' },
-        iban: 'LI21088110102979K002E',
-      }),
-    ).toBe('LI75088110105923K000E');
+  it('offers the account and payload the API names', () => {
+    expect(getOfferableCollectionAccount(quote)).toEqual({ ...account, paymentRequest: 'COLLECTION-PAYLOAD' });
   });
 
-  it('returns the CHF collection IBAN for a verified CHF Frick personal IBAN with remittanceInfo', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'CHF' },
-        iban: 'LI35088110102979K002E',
-      }),
-    ).toBe('LI32088110105923K000C');
+  it('offers the account without a payload when the API sends none', () => {
+    expect(getOfferableCollectionAccount({ ...quote, collectionPaymentRequest: undefined })).toEqual({
+      ...account,
+      paymentRequest: undefined,
+    });
   });
 
-  it('returns undefined when the CHF IBAN given is the CHF collection account itself', () => {
+  it('reads a missing bank as unknown and a missing SEPA instant flag as false', () => {
     expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'CHF' },
-        iban: 'LI32088110105923K000C',
-      }),
-    ).toBeUndefined();
+      getOfferableCollectionAccount({ ...quote, collectionAccount: { iban: account.iban, bic: account.bic } }),
+    ).toEqual({
+      iban: account.iban,
+      bic: account.bic,
+      bank: undefined,
+      sepaInstant: false,
+      paymentRequest: 'COLLECTION-PAYLOAD',
+    });
   });
 
-  it('returns the USD collection IBAN for a verified USD Frick personal IBAN with remittanceInfo', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'USD' },
-        iban: 'LI35088110102979K002E',
-      }),
-    ).toBe('LI31088110105923K000U');
-  });
-
-  it('returns undefined for a currency without a configured collection IBAN (GBP)', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'GBP' },
-        iban: 'LI35088110102979K002E',
-      }),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the response is not a verified Bank Frick personal IBAN', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        isPersonalIban: false,
-        currency: { name: 'CHF' },
-        iban: 'LI35088110102979K002E',
-      }),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when remittanceInfo is missing', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        remittanceInfo: undefined,
-        currency: { name: 'CHF' },
-        iban: 'LI35088110102979K002E',
-      }),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when iban is missing', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'CHF' },
-        iban: undefined,
-      }),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when remittanceInfo is whitespace-only', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        remittanceInfo: '   ',
-        currency: { name: 'EUR' },
-        iban: 'LI21088110102979K002E',
-      }),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when iban is whitespace-only', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'EUR' },
-        iban: '  ',
-      }),
-    ).toBeUndefined();
+  it.each([
+    ['an older API sends no account', { collectionAccount: undefined }],
+    ['the quote carries no personal IBAN', { isPersonalIban: false }],
+    ['the quote has no remittance reference', { remittanceInfo: undefined }],
+    ['the remittance reference is blank', { remittanceInfo: '  ' }],
+    ['the quote has no IBAN', { iban: undefined }],
+    ['the named IBAN is the personal IBAN', { collectionAccount: { ...account, iban: 'li21 0881 1010 2979 k002 e' } }],
+    ['the named IBAN is blank', { collectionAccount: { ...account, iban: ' ' } }],
+    ['the named BIC is blank', { collectionAccount: { ...account, bic: ' ' } }],
+    ['the named IBAN is no text', { collectionAccount: { ...account, iban: 7 } }],
+    ['the account is null', { collectionAccount: null }],
+    ['the account is no object', { collectionAccount: 'LI00000000000000K000X' }],
+  ])('offers nothing when %s', (_, overrides) => {
+    expect(getOfferableCollectionAccount({ ...quote, ...overrides })).toBeUndefined();
   });
 });
 
@@ -352,28 +287,17 @@ describe('getPersonalIbanErrorMessage', () => {
   } as const;
 
   function publishedSdkToken(member: string): string | undefined {
-    const source = readFileSync(
-      require.resolve('@dfx.swiss/core/dist/definitions/transaction.js'),
-      'utf8',
-    );
-    return new RegExp(
-      `TransactionError\\["${member}"\\] = "([^"]+)"`,
-    ).exec(source)?.[1];
+    const source = readFileSync(require.resolve('@dfx.swiss/core/dist/definitions/transaction.js'), 'utf8');
+    return new RegExp(`TransactionError\\["${member}"\\] = "([^"]+)"`).exec(source)?.[1];
   }
 
   it('matches the real SDK members to the tokens emitted by the API', () => {
-    const sdkPaymentMethodNotAllowed = publishedSdkToken(
-      'PAYMENT_METHOD_NOT_ALLOWED',
-    );
+    const sdkPaymentMethodNotAllowed = publishedSdkToken('PAYMENT_METHOD_NOT_ALLOWED');
     const sdkKycRequired = publishedSdkToken('KYC_REQUIRED');
 
-    expect(sdkPaymentMethodNotAllowed).toBe(
-      apiQuoteError.paymentMethodNotAllowed,
-    );
+    expect(sdkPaymentMethodNotAllowed).toBe(apiQuoteError.paymentMethodNotAllowed);
     expect(sdkKycRequired).toBe(apiQuoteError.kycRequired);
-    expect(TransactionError.PAYMENT_METHOD_NOT_ALLOWED).toBe(
-      sdkPaymentMethodNotAllowed,
-    );
+    expect(TransactionError.PAYMENT_METHOD_NOT_ALLOWED).toBe(sdkPaymentMethodNotAllowed);
     expect(TransactionError.KYC_REQUIRED).toBe(sdkKycRequired);
   });
 
@@ -413,51 +337,41 @@ describe('getPersonalIbanErrorMessage', () => {
     );
   });
 
-  it('uses the uninterpolated template when the displayed set includes USD', () => {
-    expect(
-      getPersonalIbanErrorMessage('PersonalIbanCurrencyNotSupported', ['EUR', 'CHF', 'USD']),
-    ).toBe('Bank Frick personal IBANs are currently only available for {{currencies}}.');
-    expect(displayedFrickCurrencies(['EUR', 'CHF', 'USD']).join(', ')).toBe('EUR, CHF, USD');
+  it('uses the uninterpolated template when the API offers more than EUR and CHF', () => {
+    expect(getPersonalIbanErrorMessage('PersonalIbanCurrencyNotSupported', ['EUR', 'CHF', 'USD'])).toBe(
+      'Bank Frick personal IBANs are currently only available for {{currencies}}.',
+    );
   });
 
-  it('keeps the legacy sentence when extra non-Frick names do not change the displayed set', () => {
-    expect(
-      getPersonalIbanErrorMessage('PersonalIbanCurrencyNotSupported', ['EUR', 'CHF', 'GBP']),
-    ).toBe('Bank Frick personal IBANs are currently only available for EUR and CHF.');
+  it('keeps the legacy sentence when the API offers exactly EUR and CHF, in any order', () => {
+    expect(getPersonalIbanErrorMessage('PersonalIbanCurrencyNotSupported', ['CHF', 'EUR'])).toBe(
+      'Bank Frick personal IBANs are currently only available for EUR and CHF.',
+    );
   });
 
   it.each([
     ['de', de['screens/payment'], /Bank Frick/i],
     ['fr', fr['screens/payment'], /Bank Frick/i],
     ['it', italian['screens/payment'], /Bank Frick/i],
-  ])(
-    'qualifies the %s currency rejection as Bank Frick-specific',
-    (_locale, translations, bankFrick) => {
-      const message =
-        translations[
-          'Bank Frick personal IBANs are currently only available for EUR and CHF.'
-        ];
-      const template =
-        translations[
-          'Bank Frick personal IBANs are currently only available for {{currencies}}.'
-        ];
-      const mismatchTemplate =
-        translations[
-          'Your requested personal IBAN is only available for {{currencies}} bank transfers, so it was not used for this offer.'
-        ];
+  ])('qualifies the %s currency rejection as Bank Frick-specific', (_locale, translations, bankFrick) => {
+    const message = translations['Bank Frick personal IBANs are currently only available for EUR and CHF.'];
+    const template = translations['Bank Frick personal IBANs are currently only available for {{currencies}}.'];
+    const mismatchTemplate =
+      translations[
+        'Your requested personal IBAN is only available for {{currencies}} bank transfers, so it was not used for this offer.'
+      ];
 
-      expect(message).toMatch(bankFrick);
-      expect(message).toMatch(/EUR/i);
-      expect(message).toMatch(/CHF/i);
-      expect(template).toContain('{{currencies}}');
-      expect(mismatchTemplate).toContain('{{currencies}}');
-      expect(
-        translations[
-          'Your requested personal IBAN is only available for EUR and CHF bank transfers, so it was not used for this offer.'
-        ],
-      ).toBeTruthy();
-    },
-  );
+    expect(message).toMatch(bankFrick);
+    expect(message).toMatch(/EUR/i);
+    expect(message).toMatch(/CHF/i);
+    expect(template).toContain('{{currencies}}');
+    expect(mismatchTemplate).toContain('{{currencies}}');
+    expect(
+      translations[
+        'Your requested personal IBAN is only available for EUR and CHF bank transfers, so it was not used for this offer.'
+      ],
+    ).toBeTruthy();
+  });
 
   it('keeps the legacy de/fr/it currency-rejection copy unchanged', () => {
     expect(de['screens/payment']['Bank Frick personal IBANs are currently only available for EUR and CHF.']).toBe(
@@ -503,20 +417,40 @@ describe('personalIbanMismatchSentence', () => {
   const template =
     'Your requested personal IBAN is only available for {{currencies}} bank transfers, so it was not used for this offer.';
 
-  it('returns the legacy sentence when the active list is omitted', () => {
+  it('returns the legacy sentence while the offered currencies are unknown', () => {
     expect(personalIbanMismatchSentence()).toBe(legacy);
   });
 
-  it('returns the legacy sentence when the displayed set is exactly EUR and CHF', () => {
+  it('returns the legacy sentence when the API offers exactly EUR and CHF', () => {
     expect(personalIbanMismatchSentence(['EUR', 'CHF'])).toBe(legacy);
     expect(personalIbanMismatchSentence(['CHF', 'EUR'])).toBe(legacy);
-    expect(personalIbanMismatchSentence(['EUR', 'CHF', 'GBP'])).toBe(legacy);
   });
 
-  it('returns the uninterpolated template when the displayed set is not exactly EUR and CHF', () => {
+  it('returns the uninterpolated template for every other set the API offers', () => {
     expect(personalIbanMismatchSentence(['EUR', 'CHF', 'USD'])).toBe(template);
+    expect(personalIbanMismatchSentence(['EUR', 'CHF', 'GBP'])).toBe(template);
+    expect(personalIbanMismatchSentence(['EUR', 'GBP'])).toBe(template);
     expect(personalIbanMismatchSentence(['EUR'])).toBe(template);
-    expect(personalIbanMismatchSentence([])).toBe(template);
+  });
+
+  it('names no currency when the API offers a personal IBAN for none', () => {
+    expect(personalIbanMismatchSentence([])).toBe(
+      'Your requested personal IBAN is currently not available, so it was not used for this offer.',
+    );
+    expect(getPersonalIbanErrorMessage('PersonalIbanCurrencyNotSupported', [])).toBe(
+      'Bank Frick personal IBANs are currently not available.',
+    );
+  });
+
+  it.each([
+    ['de', de['screens/payment']],
+    ['fr', fr['screens/payment']],
+    ['it', italian['screens/payment']],
+  ])('translates the sentences without a currency in %s', (_locale, translations) => {
+    expect(translations['Bank Frick personal IBANs are currently not available.']).toBeTruthy();
+    expect(
+      translations['Your requested personal IBAN is currently not available, so it was not used for this offer.'],
+    ).toBeTruthy();
   });
 });
 
@@ -662,9 +596,7 @@ describe('getYapealAlternative', () => {
   });
 
   it('ignores a matching row from a bank other than Yapeal', () => {
-    expect(
-      getYapealAlternative([{ ...activeChfYapealRow, bank: FRICK_BANK_NAME }], 'CHF'),
-    ).toBeUndefined();
+    expect(getYapealAlternative([{ ...activeChfYapealRow, bank: FRICK_BANK_NAME }], 'CHF')).toBeUndefined();
   });
 
   it('ignores an inactive row', () => {
@@ -676,9 +608,7 @@ describe('getYapealAlternative', () => {
   });
 
   it('ignores an expired row', () => {
-    expect(
-      getYapealAlternative([{ ...activeChfYapealRow, status: VirtualIbanStatus.EXPIRED }], 'CHF'),
-    ).toBeUndefined();
+    expect(getYapealAlternative([{ ...activeChfYapealRow, status: VirtualIbanStatus.EXPIRED }], 'CHF')).toBeUndefined();
   });
 
   it('accepts a row with no status set', () => {
@@ -709,637 +639,5 @@ describe('personalIbanOnlyParams', () => {
   it('returns an empty set when personal-iban is absent', () => {
     const params = personalIbanOnlyParams('?user=alice@example.com&arbitrary=value');
     expect([...params.keys()]).toEqual([]);
-  });
-});
-
-const PERSONAL_GIRO_IBAN = 'LI21088110102979K002E';
-const SAMPLE_REMITTANCE = 'DFX-BUY-1';
-const SAMPLE_AMOUNT = 100;
-
-/** Production-shaped GiroCode (api config: version 001, encoding 2). */
-function sampleGiroCode(
-  overrides: {
-    line0?: string;
-    line1?: string;
-    line2?: string;
-    line3?: string;
-    line5?: string;
-    iban?: string;
-    line7?: string;
-    line9?: string;
-    line10?: string;
-  } = {},
-): string {
-  return [
-    overrides.line0 ?? 'BCD',
-    overrides.line1 ?? '001',
-    overrides.line2 ?? '2',
-    overrides.line3 ?? 'SCT',
-    'BFRILI22',
-    overrides.line5 ?? 'DFX AG, Bahnhofstrasse 7, 6300 Zug, Schweiz',
-    overrides.iban ?? PERSONAL_GIRO_IBAN,
-    overrides.line7 ?? 'EUR100',
-    '',
-    overrides.line9 ?? '',
-    overrides.line10 ?? SAMPLE_REMITTANCE,
-  ].join('\n');
-}
-
-describe('toCollectionIbanGiroCode', () => {
-  it('returns undefined when personalIban is undefined', () => {
-    expect(
-      toCollectionIbanGiroCode(sampleGiroCode(), undefined, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'EUR'),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when remittanceInfo is undefined', () => {
-    expect(
-      toCollectionIbanGiroCode(sampleGiroCode(), PERSONAL_GIRO_IBAN, undefined, SAMPLE_AMOUNT, 'EUR'),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when amount is undefined', () => {
-    expect(
-      toCollectionIbanGiroCode(sampleGiroCode(), PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, undefined, 'EUR'),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined unless the quote currency is exactly EUR', () => {
-    const paymentRequest = sampleGiroCode();
-    expect(
-      toCollectionIbanGiroCode(paymentRequest, PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'CHF'),
-    ).toBeUndefined();
-    expect(
-      toCollectionIbanGiroCode(paymentRequest, PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'EUR'),
-    ).toBeDefined();
-  });
-
-  it('returns undefined when currencyName is undefined', () => {
-    expect(
-      toCollectionIbanGiroCode(sampleGiroCode(), PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, undefined),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the creditor line names another holder', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line5: 'Jane Doe, Musterweg 1, 8000 Zürich, Schweiz' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the creditor name only begins with the holder', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line5: 'DFX AGENT GmbH, Musterweg 1, 8000 Zürich, Schweiz' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('rewrites a creditor line that carries the holder without an address', () => {
-    const result = toCollectionIbanGiroCode(
-      sampleGiroCode({ line5: 'DFX AG' }),
-      PERSONAL_GIRO_IBAN,
-      SAMPLE_REMITTANCE,
-      SAMPLE_AMOUNT,
-      'EUR',
-    );
-    expect(result).toBeDefined();
-    if (result === undefined) return;
-    expect(result.split('\n')[5]).toBe('DFX AG');
-    expect(result.split('\n')[6]).toBe(FRICK_COLLECTION_IBANS.EUR);
-  });
-
-  it('rewrites the IBAN and preserves an empty amount line', () => {
-    const result = toCollectionIbanGiroCode(
-      sampleGiroCode({ line7: '' }),
-      PERSONAL_GIRO_IBAN,
-      SAMPLE_REMITTANCE,
-      123.456,
-      'EUR',
-    );
-    expect(result).toBeDefined();
-    if (result === undefined) return;
-    expect(result.split('\n')[6]).toBe(FRICK_COLLECTION_IBANS.EUR);
-    expect(result.split('\n')[7]).toBe('');
-  });
-
-  it('rewrites a matching integer quote amount', () => {
-    const result = toCollectionIbanGiroCode(
-      sampleGiroCode({ line7: 'EUR100' }),
-      PERSONAL_GIRO_IBAN,
-      SAMPLE_REMITTANCE,
-      100,
-      'EUR',
-    );
-    expect(result).toBeDefined();
-    if (result === undefined) return;
-    expect(result.split('\n')[6]).toBe(FRICK_COLLECTION_IBANS.EUR);
-  });
-
-  it('rewrites a matching one-decimal quote amount', () => {
-    const result = toCollectionIbanGiroCode(
-      sampleGiroCode({ line7: 'EUR100.5' }),
-      PERSONAL_GIRO_IBAN,
-      SAMPLE_REMITTANCE,
-      100.5,
-      'EUR',
-    );
-    expect(result).toBeDefined();
-    if (result === undefined) return;
-    expect(result.split('\n')[6]).toBe(FRICK_COLLECTION_IBANS.EUR);
-  });
-
-  it('rewrites a matching three-decimal quote amount', () => {
-    const result = toCollectionIbanGiroCode(
-      sampleGiroCode({ line7: 'EUR100.004' }),
-      PERSONAL_GIRO_IBAN,
-      SAMPLE_REMITTANCE,
-      100.004,
-      'EUR',
-    );
-    expect(result).toBeDefined();
-    if (result === undefined) return;
-    expect(result.split('\n')[6]).toBe(FRICK_COLLECTION_IBANS.EUR);
-  });
-
-  it('returns undefined when line 7 is a formatting variant the api does not produce', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line7: 'EUR100.00' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        100,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined because a whitespace-only amount line is malformed, not absent', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line7: '   ' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when line 7 amount does not match the quote amount', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line7: 'EUR200' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when line 7 uses exponent notation (EUR1e2)', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line7: 'EUR1e2' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when line 7 uses hex notation (EUR0x64)', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line7: 'EUR0x64' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when line 7 has an empty numeric part (EUR)', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line7: 'EUR' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when line 7 has a signed amount (EUR-100)', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line7: 'EUR-100' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when line 7 carries leading zeros in the amount', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line7: 'EUR000000000100' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when line 7 has a non-EUR currency prefix', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line7: 'CHF100' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('replaces only line 6 on an LF payload without a trailing blank line, leaving all other lines and the line count untouched', () => {
-    const input = sampleGiroCode();
-    const originalLines = input.split('\n');
-    const result = toCollectionIbanGiroCode(input, PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'EUR');
-
-    expect(result).toBeDefined();
-    if (result === undefined) return;
-    const resultLines = result.split('\n');
-    expect(resultLines).toHaveLength(originalLines.length);
-
-    for (let i = 0; i < originalLines.length; i++) {
-      if (i === 6) {
-        expect(resultLines[i]).toBe(FRICK_COLLECTION_IBANS.EUR);
-      } else {
-        expect(resultLines[i]).toBe(originalLines[i]);
-      }
-    }
-  });
-
-  it('returns undefined when both remittance carriers are populated and structured matches', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line9: SAMPLE_REMITTANCE, line10: 'OTHER-REF' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when both remittance carriers are populated and unstructured matches', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line9: 'OTHER-REF', line10: SAMPLE_REMITTANCE }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when both remittance carriers are populated with the same matching reference', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line9: SAMPLE_REMITTANCE, line10: SAMPLE_REMITTANCE }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('normalizes CRLF input to LF separators and rewrites only line 6', () => {
-    const lfPayload = sampleGiroCode();
-    const originalLines = lfPayload.split('\n');
-    const input = originalLines.join('\r\n');
-    const result = toCollectionIbanGiroCode(input, PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'EUR');
-
-    expect(result).toBeDefined();
-    if (result === undefined) return;
-    expect(result).not.toContain('\r');
-    expect(result.includes('\n')).toBe(true);
-    const resultLines = result.split('\n');
-    expect(resultLines[6]).toBe(FRICK_COLLECTION_IBANS.EUR);
-    for (let i = 0; i < originalLines.length; i++) {
-      if (i === 6) {
-        expect(resultLines[i]).toBe(FRICK_COLLECTION_IBANS.EUR);
-      } else {
-        expect(resultLines[i]).toBe(originalLines[i]);
-      }
-    }
-  });
-
-  it('silently drops a trailing blank line on rebuild', () => {
-    const base = sampleGiroCode();
-    const withTrailing = base + '\n';
-    const result = toCollectionIbanGiroCode(
-      withTrailing,
-      PERSONAL_GIRO_IBAN,
-      SAMPLE_REMITTANCE,
-      SAMPLE_AMOUNT,
-      'EUR',
-    );
-    const expected = toCollectionIbanGiroCode(
-      base,
-      PERSONAL_GIRO_IBAN,
-      SAMPLE_REMITTANCE,
-      SAMPLE_AMOUNT,
-      'EUR',
-    );
-
-    expect(result).toBeDefined();
-    expect(result).toBe(expected);
-  });
-
-  it('returns undefined when the charset line is 9 (outside EPC069-12 1..8)', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line2: '9' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the charset line is empty', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line2: '' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('rewrites when the charset line is explicitly 2 (production value)', () => {
-    const result = toCollectionIbanGiroCode(
-      sampleGiroCode({ line2: '2' }),
-      PERSONAL_GIRO_IBAN,
-      SAMPLE_REMITTANCE,
-      SAMPLE_AMOUNT,
-      'EUR',
-    );
-    expect(result).toBeDefined();
-    if (result === undefined) return;
-    expect(result.split('\n')[6]).toBe(FRICK_COLLECTION_IBANS.EUR);
-  });
-
-  it('returns undefined when line 0 has leading whitespace before BCD (fail-closed, no silent trim)', () => {
-    expect(
-      toCollectionIbanGiroCode(' ' + sampleGiroCode(), PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'EUR'),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the payload starts with a leading blank line', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        '\n' + sampleGiroCode(),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when line 0 is not BCD', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line0: 'EPC' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when line 3 is not SCT', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line3: 'SDD' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when line 6 is a different IBAN than the given personal IBAN', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ iban: 'LI99088110100000K999E' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the payload contains a Swiss QR-Bill SVG marker', () => {
-    // Valid GiroCode shape so only the <svg guard (not BCD/length) rejects it.
-    const svgEmbedded = [
-      'BCD',
-      '001',
-      '2',
-      'SCT',
-      'BFRILI22',
-      'DFX AG, Bahnhofstrasse 7, 6300 Zug, Schweiz',
-      PERSONAL_GIRO_IBAN,
-      'EUR100',
-      '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-      '',
-      SAMPLE_REMITTANCE,
-    ].join('\n');
-    expect(
-      toCollectionIbanGiroCode(svgEmbedded, PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'EUR'),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the payload has fewer than 10 lines', () => {
-    const shortPayload = [
-      'BCD',
-      '001',
-      '2',
-      'SCT',
-      'BFRILI22',
-      'DFX AG, Bahnhofstrasse 7, 6300 Zug, Schweiz',
-      PERSONAL_GIRO_IBAN,
-      'EUR100',
-      '',
-    ].join('\n');
-    expect(shortPayload.split('\n')).toHaveLength(9);
-    expect(
-      toCollectionIbanGiroCode(shortPayload, PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'EUR'),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the payload has exactly 7 lines (BCD..IBAN only)', () => {
-    const sevenLinePayload = [
-      'BCD',
-      '001',
-      '2',
-      'SCT',
-      'BFRILI22',
-      'DFX AG, Bahnhofstrasse 7, 6300 Zug, Schweiz',
-      PERSONAL_GIRO_IBAN,
-    ].join('\n');
-    expect(sevenLinePayload.split('\n')).toHaveLength(7);
-    expect(
-      toCollectionIbanGiroCode(sevenLinePayload, PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'EUR'),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the payload has 13 lines', () => {
-    const thirteenLinePayload = [sampleGiroCode(), 'GDDS', 'EXTRA'].join('\n');
-    expect(thirteenLinePayload.split('\n')).toHaveLength(13);
-    expect(
-      toCollectionIbanGiroCode(
-        thirteenLinePayload,
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('rewrites a 12-line payload with a populated beneficiary-to-originator line', () => {
-    const twelveLinePayload = [sampleGiroCode(), 'GDDS'].join('\n');
-    expect(twelveLinePayload.split('\n')).toHaveLength(12);
-    expect(
-      toCollectionIbanGiroCode(
-        twelveLinePayload,
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeDefined();
-  });
-
-  it('returns undefined when the remittance does not match the payload', () => {
-    expect(
-      toCollectionIbanGiroCode(sampleGiroCode(), PERSONAL_GIRO_IBAN, 'OTHER-REF', SAMPLE_AMOUNT, 'EUR'),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the expected remittance is empty', () => {
-    expect(toCollectionIbanGiroCode(sampleGiroCode(), PERSONAL_GIRO_IBAN, '', SAMPLE_AMOUNT, 'EUR')).toBeUndefined();
-  });
-
-  it('returns undefined when the version line is not 001 or 002', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line1: '003' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the remittance is carried on the structured-reference line (outside the shape this function validates)', () => {
-    expect(
-      toCollectionIbanGiroCode(
-        sampleGiroCode({ line9: SAMPLE_REMITTANCE, line10: '' }),
-        PERSONAL_GIRO_IBAN,
-        SAMPLE_REMITTANCE,
-        SAMPLE_AMOUNT,
-        'EUR',
-      ),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined for a 10-line payload — below the 11-line minimum', () => {
-    const tenLinePayload = [
-      'BCD',
-      '001',
-      '2',
-      'SCT',
-      'BFRILI22',
-      'DFX AG, Bahnhofstrasse 7, 6300 Zug, Schweiz',
-      PERSONAL_GIRO_IBAN,
-      'EUR100',
-      '',
-      SAMPLE_REMITTANCE,
-    ].join('\n');
-    expect(tenLinePayload.split('\n')).toHaveLength(10);
-    expect(
-      toCollectionIbanGiroCode(tenLinePayload, PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'EUR'),
-    ).toBeUndefined();
-  });
-
-  it('tolerates surrounding whitespace on the payload remittance line', () => {
-    const result = toCollectionIbanGiroCode(
-      sampleGiroCode({ line10: ' DFX-BUY-1 ' }),
-      PERSONAL_GIRO_IBAN,
-      SAMPLE_REMITTANCE,
-      SAMPLE_AMOUNT,
-      'EUR',
-    );
-    expect(result).toBeDefined();
-    if (result === undefined) return;
-    expect(result.split('\n')[6]).toBe(FRICK_COLLECTION_IBANS.EUR);
-  });
-
-  it('returns undefined when the personal IBAN is empty', () => {
-    expect(
-      toCollectionIbanGiroCode(sampleGiroCode({ iban: '' }), '', SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'EUR'),
-    ).toBeUndefined();
-  });
-
-  it('tolerates CRLF line endings from the payload', () => {
-    const input = sampleGiroCode().replace(/\n/g, '\r\n');
-    const result = toCollectionIbanGiroCode(input, PERSONAL_GIRO_IBAN, SAMPLE_REMITTANCE, SAMPLE_AMOUNT, 'EUR');
-    expect(result).toBeDefined();
-    if (result === undefined) return;
-    expect(result.split('\n')[6]).toBe(FRICK_COLLECTION_IBANS.EUR);
-  });
-
-  it('tolerates whitespace and lowercase in the given personal IBAN', () => {
-    const result = toCollectionIbanGiroCode(
-      sampleGiroCode(),
-      'li21 0881 1010 2979 k002 e',
-      SAMPLE_REMITTANCE,
-      SAMPLE_AMOUNT,
-      'EUR',
-    );
-    expect(result).toBeDefined();
-    if (result === undefined) return;
-    expect(result.split('\n')[6]).toBe(FRICK_COLLECTION_IBANS.EUR);
   });
 });
