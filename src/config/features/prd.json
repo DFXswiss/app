@@ -41,5 +41,6 @@
   "agentWalletLogin": false,
   "walletLoginCreate": false,
   "walletExpertMode": false,
-  "walletReferral": false
+  "walletReferral": false,
+  "complianceBankDataReReview": false
 }

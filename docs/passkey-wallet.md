@@ -742,8 +742,8 @@ und **Continue** lässt das Wallet-Paket genau diese Antwort bezahlen (`sendDest
 der Rechnung, der des Codes oder der eingegebene, entscheidet das Paket aus der Antwort von wallet-api, nicht die App.
 
 Danach steht **Preparing the payment…**, dann die vorbereitete Zahlung: der Gesamtbetrag gross, darunter **Amount**,
-**Fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1 BTC** mit dem
-Kurs und Zeitpunkt von wallet-api, **Expires** und **Offer valid until**. Nennt die vorbereitete Zahlung Betrag,
+**Network fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1 BTC** mit
+dem Kurs und Zeitpunkt von wallet-api, **Expires** und **Offer valid until**. Nennt die vorbereitete Zahlung Betrag,
 Gebühr oder Gesamtbetrag nicht, bleibt **Confirm and send** deaktiviert, und es steht **This payment cannot be
 confirmed: its amount, fee or total is missing.** **Confirm and send** lässt das Gerät genau die gezeigten Sats
 signieren und nichts darüber, **Refresh the offer** holt ein aktuelles Angebot, **Back** lehnt ab und führt zur Kamera
@@ -1128,8 +1128,10 @@ Passkey-Wallet nicht bezahlt.
 Die Wallet zeigt Waystone in der gemeinsamen Anlagenliste von Testnet und die Transaktionen im gemeinsamen
 Verlauf mit Links zu waystone.info. **Receive** und **Send** verwenden dieselben Seiten wie die anderen Netze.
 Ist Waystone das einzige aktive Netz des angezeigten Modus, öffnet Receive Waystone direkt ohne Netzwahl. Send zeigt
-nie eine Netzwahl: auf Testnet öffnet es Waystone, wo wallet-api Waystone anbietet, sonst sagt es, dass Waystone nicht
-verfügbar ist.
+nie eine Netzwahl: auf Testnet öffnet es Waystone, wo wallet-api Waystone anbietet; bietet wallet-api auf Testnet nur
+andere Netze an, sagt es, dass Waystone nicht verfügbar ist. Bietet wallet-api im Modus gar kein Netz an, oder nennt
+ein Link (`?network=`) ein Netz, das wallet-api im Modus nicht anbietet, zeigt Send stattdessen den allgemeinen Hinweis
+(`NoChoice` in `PasskeyNetworkSend`): dass kein Netz verfügbar ist, oder dass das verlinkte Netz nicht verfügbar ist.
 Bietet wallet-api insgesamt nur Waystone an, öffnet sich Testnet auch bei ausgeschaltetem Expertenmodus und
 bei gespeicherter Mainnet-Einstellung. Die gespeicherte Einstellung bleibt erhalten.
 

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Location, MemoryRouter, MemoryRouterProps, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import KycScreen from '../screens/kyc.screen';
+import { AccountErrorCode } from '../util/account-error-code';
 
 type Entry = NonNullable<MemoryRouterProps['initialEntries']>[number];
 
@@ -1269,7 +1270,11 @@ describe('KycScreen API error routing', () => {
 
   it('shows and retries the merge hint', async () => {
     mockGetKycInfo
-      .mockRejectedValueOnce({ statusCode: 409, message: 'account exists and needs merge' })
+      .mockRejectedValueOnce({
+        statusCode: 409,
+        code: AccountErrorCode.ACCOUNT_MERGE_REQUESTED,
+        message: 'Account already exists - account merge request sent',
+      })
       .mockResolvedValueOnce(info());
     renderPath('/kyc?code=CODE');
     fireEvent.click(await screen.findByRole('button', { name: 'OK' }, { timeout: 10000 }));
@@ -1278,13 +1283,22 @@ describe('KycScreen API error routing', () => {
   });
 
   it.each([
-    [{ statusCode: 409, message: 'account exists elsewhere' }, 'account exists elsewhere'],
+    [
+      { statusCode: 409, code: AccountErrorCode.ACCOUNT_EXISTS, message: 'Account already exists' },
+      'Account already exists',
+    ],
+    // the merge message without its code is no merge answer: no hint, the message is shown
+    [
+      { statusCode: 409, message: 'Account already exists - account merge request sent' },
+      'Account already exists - account merge request sent',
+    ],
     [{ statusCode: 409, message: 'generic conflict' }, 'generic conflict'],
     [{ statusCode: 409 }, 'Unknown error'],
   ])('shows ordinary conflict errors', async (failure, expected) => {
     mockGetKycInfo.mockRejectedValueOnce(failure);
     renderPath('/kyc?code=CODE');
     expect(await screen.findByText(expected, undefined, { timeout: 10000 })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'OK' })).not.toBeInTheDocument();
   });
 });
 
