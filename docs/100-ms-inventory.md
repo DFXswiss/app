@@ -167,3 +167,58 @@ first. Every call not listed stayed at or below 5.8 ms at the backend and 12.1 m
 
 The browser does not name the method of a request, so a `PUT` or `POST` shares the browser's row of its path; "-"
 marks a call the browser's figures do not separate.
+
+## Support template calls
+
+The three calls of the support template picker, the token picker and the issue composer (DFXswiss/app#2206).
+`POST /v1/support/template/resolve` broke the rule until its repair DFXswiss/backend#7131 was merged; the first table
+is the measurement through front-api before that repair, the second the repair's own measurement before and after it.
+
+### Before the repair
+
+Measured 2026-12-22 on DFXswiss/backend `develop` (91a1e2e) and DFXswiss/front-api `develop` (4aa6d9c) with the
+harness's API environment (`e2e-stack/env/api.env`) and Postgres 16, on a work machine of 1 ARM core and 2 GiB that
+ran the database, the API, front-api and the client together. A Support session (proven hardware key) sent each call
+100 times after 5 warm-up requests through front-api, one after another, timed from the request to its last byte; the
+backend column is the API's access line of the same requests. The account held 1, 100 and 1,000 synthetic completed
+buy transactions (one transaction with its `bank_tx` and `buy_crypto` rows, copied by SQL); no production data. The
+API then filled a template from the newest 100 transactions of the account, so a larger account read the same rows.
+
+| Call                                                     | Volume             | Median ms | p95 ms | Max ms | Over 100 ms |
+| -------------------------------------------------------- | ------------------ | --------: | -----: | -----: | ----------: |
+| `GET /v1/support/template/tokens`                        | -                  |       0.9 |    2.4 |    4.7 |     0 / 100 |
+| `POST /v1/support/template/placeholders`                 | 76 characters      |       1.1 |    2.7 |    4.3 |     0 / 100 |
+| `POST /v1/support/template/placeholders`                 | 3,709 characters   |       1.1 |    2.2 |    5.1 |     0 / 100 |
+| `POST /v1/support/template/resolve` (issue)              | 1 transaction      |      41.8 |  173.8 |  220.7 |    11 / 100 |
+| `POST /v1/support/template/resolve` (account)            | 1 transaction      |      24.4 |   36.5 |  138.1 |     3 / 100 |
+| `POST /v1/support/template/resolve` (issue, transaction) | 1 transaction      |      28.3 |   31.5 |  187.8 |     2 / 100 |
+| `POST /v1/support/template/resolve` (issue)              | 100 transactions   |      56.2 |   60.9 |  320.1 |     2 / 100 |
+| `POST /v1/support/template/resolve` (account)            | 100 transactions   |      51.9 |   95.8 |  288.9 |     4 / 100 |
+| `POST /v1/support/template/resolve` (issue, transaction) | 100 transactions   |      57.3 |   73.9 |  261.3 |     2 / 100 |
+| `POST /v1/support/template/resolve` (issue)              | 1,000 transactions |      57.6 |   62.4 |  266.2 |     2 / 100 |
+| `POST /v1/support/template/resolve` (account)            | 1,000 transactions |      53.4 |   60.0 |  271.0 |     2 / 100 |
+
+At the backend (access line, all requests of the run): `tokens` 106 requests, slowest 2.8 ms; `placeholders` 210
+requests, slowest 2.0 ms; `resolve` 840 requests, mean 50.5 ms, slowest 317.3 ms, 24 over 100 ms. `resolve` broke the
+rule. Not measured: the production count of transactions per account (no read of production was available) and the
+case with a chosen transaction at 1,000 transactions, whose copied rows share one creation time.
+
+### After the repair (DFXswiss/backend#7131)
+
+DFXswiss/backend#7131 makes `resolve` read only the transactions its placeholders need, each by the account's index
+(the chosen one, the issue's, the newest and the oldest), instead of the account's newest 100 with their relations; it
+also resolves a chosen transaction older than the newest 100, which was refused with 400 before. Its measurement: the
+API's real stack over HTTP (guards, validation, `SupportService` and `TransactionService`) on PostgreSQL 16 with
+synthetic rows only (20,004 accounts, 201,101 transactions), on a work machine of 1 ARM core and 2 GiB; server time
+per request from the first middleware to the last byte, 120 requests per volume after 10 warm-up requests, 6 request
+kinds (account and last, first, issue, the newest chosen, the oldest chosen, a transaction of another account). It was
+not measured through front-api.
+
+| Account transactions | Before median / p99 / max ms | Before over 100 ms | After median / p99 / max ms | After over 100 ms |
+| -------------------: | ---------------------------: | -----------------: | --------------------------: | ----------------: |
+|                    1 |       19.51 / 93.46 / 100.19 |                  1 |        6.15 / 15.39 / 24.02 |                 0 |
+|                  100 |       49.02 / 70.10 / 277.69 |                  1 |        5.42 / 38.16 / 62.61 |                 0 |
+|                1,000 |      48.76 / 134.92 / 215.91 |                  2 |        5.72 / 16.65 / 21.52 |                 0 |
+
+Not measured there: accounts with more than 1,000 transactions (the newest and oldest reads sort all rows of the
+account with only the `userDataId` index), production hardware and production's own latency view.
