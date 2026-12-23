@@ -847,21 +847,46 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       expect(within(review).getByText('0.1 to 50 sat/vB')).toBeInTheDocument();
     });
 
+    // A refusal of the rate asked would ask for another rate, which no field offers: its own sentence asks for none.
     it.each([
-      ['a refusal that depends on the rate', () => refusedAt({ live: LIVE_CHANGE_ONLY })],
-      ['FeeRateTooLow with its lowest rate', () => refusedAt({ live: liveAt(1_720) })],
+      [
+        'FeeRateTooLow with its lowest rate',
+        { direction: 'outgoing', txid: P } as const,
+        () => refusedAt({ live: liveAt(1_720) }),
+      ],
+      [
+        'FeeRateOutOfRange without a usable pair',
+        { direction: 'outgoing', txid: P } as const,
+        () => deliberateRefusal(refusal(422, 'FeeRateOutOfRange'), 'a FeeRateOutOfRange without bounds'),
+      ],
+      [
+        'ParentFeeSufficient',
+        { direction: 'incoming', txid: PARENT } as const,
+        () => refusedAt({ parent: parentPaying(16_920) }),
+      ],
     ])(
-      'ends the review with wallet-api’s own sentence on %s, without a field or another prepare',
-      async (_case, error) => {
+      'ends the review on %s with a sentence that asks for no other rate, without a field or another prepare',
+      async (_case, target, error) => {
         noBoundsFees();
         const refused = error();
         mockPrepareSpeedUp.mockRejectedValueOnce(refused);
-        const { onEnded } = await renderReview();
+        const { onEnded } = await renderReview(target);
         expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
-        expect(onEnded).toHaveBeenCalledWith(speedUpErrorMessage(refused));
+        expect(onEnded).toHaveBeenCalledWith(speedUpTexts.SPEED_UP_RATE_NOT_OFFERED, { rate: '10' });
+        expect(onEnded).not.toHaveBeenCalledWith(speedUpErrorMessage(refused));
         expect(screen.queryByLabelText('Fee rate (sat/vB)')).not.toBeInTheDocument();
       },
     );
+
+    it('ends the review with wallet-api’s own sentence on another refusal, without a field or another prepare', async () => {
+      noBoundsFees();
+      const refused = refusedAt({ live: LIVE_CHANGE_ONLY });
+      mockPrepareSpeedUp.mockRejectedValueOnce(refused);
+      const { onEnded } = await renderReview();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      expect(onEnded).toHaveBeenCalledWith(speedUpErrorMessage(refused));
+      expect(screen.queryByLabelText('Fee rate (sat/vB)')).not.toBeInTheDocument();
+    });
   });
 
   // Speed up and Cancel payment show only from an answer read after the review closed (Keep), sent or ended. A live

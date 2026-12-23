@@ -79,6 +79,14 @@ export const SPEED_UP_RATE_PAID =
 // for a higher rate. It names that maximum, so it stays true when wallet-api's maximum (a multiple of the live fast
 // estimate) has risen since: it speaks of the rates up to it, not of what wallet-api would take now.
 export const SPEED_UP_RATE_PAID_AT_MAX = 'No fee rate up to {{max}} sat/vB can speed up this transaction.';
+// A refusal of the rate asked (FeeRateTooLow, FeeRateOutOfRange, ParentFeeSufficient) while wallet-api named no bounds
+// of a fee rate: the review offers no rate field then (speedUpRateBounds), so the sentence asks for no other rate, which
+// the customer could not choose; it names only the rate asked and that nothing else can be chosen here now.
+export const SPEED_UP_RATE_NOT_OFFERED =
+  'At {{rate}} sat/vB this transaction cannot be sped up, and no other fee rate can be chosen here right now. Please try again later.';
+// The refusals of the rate asked: their own sentences ask for another rate, so without a rate field they end the
+// review with SPEED_UP_RATE_NOT_OFFERED.
+const RATE_CODES = ['FeeRateTooLow', 'FeeRateOutOfRange', 'ParentFeeSufficient'];
 // The refusals of a prepare that depend on the rate asked for (rateRefusal): the review stays open with the rate field
 // and the sentence, which names that rate. Each says a lower rate may help only where a lower rate can.
 // FeeRateTooLow a second time (the first prepares at wallet-api's `min` by itself): the rate asked and the next one to
@@ -511,10 +519,15 @@ export default function PasskeySpeedUp({
       return;
     }
     // A refusal of a prepare while wallet-api named no bounds: no rate field can follow (none would know its limits), so
-    // the review ends with wallet-api's own sentence for the refusal, which names no bound of the app's.
+    // the review ends. A refusal of the rate asked ends with a sentence that asks for no other rate; every other one
+    // with wallet-api's own sentence for the refusal, which names no bound of the app's.
     const bounds = rate !== undefined ? fieldBounds() : undefined;
     if (rate !== undefined && bounds === undefined) {
-      onEndedRef.current(speedUpErrorMessage(error));
+      if (code !== undefined && RATE_CODES.includes(code)) {
+        onEndedRef.current(SPEED_UP_RATE_NOT_OFFERED, { rate: feeRateText(rate, separator) });
+      } else {
+        onEndedRef.current(speedUpErrorMessage(error));
+      }
       return;
     }
     if (rate !== undefined && isWaitRefusal(error)) {
