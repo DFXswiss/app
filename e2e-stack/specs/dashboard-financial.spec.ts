@@ -380,6 +380,55 @@ test.describe('Financial dashboard', () => {
     }
   });
 
+  // The API names the account and position of every booked difference (DFXswiss/backend#7034); the screen shows the
+  // names as they come. The booked side of 2024 is a constant of the API (BOOKED_KUNDENGELDER), so the difference
+  // exists without a movement; the SQL starting state is the bank row of its IBAN, which gives the API a Kontenblatt
+  // to name the difference after. Without that row, or with an API that does not name the differences, the row shows
+  // the bare key instead.
+  test('/dashboard/financial/kundengelder names a booked difference after its account and position', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('Admin');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    const iban = 'CH3408573177975200001'; // the Maerki Baumann CHF account of the API's 2024 booked figures
+    const existing = await queryRows<{ id: number }>(`SELECT id FROM bank WHERE iban = $1 AND currency = 'CHF'`, [
+      iban,
+    ]);
+    // Inert: the bank neither receives nor sends, so no route or payout picks it.
+    const inserted =
+      existing.length > 0
+        ? []
+        : await queryRows<{ id: number }>(
+            `INSERT INTO bank (name, iban, bic, currency, receive, send, "amlEnabled")
+             VALUES ($1, $2, 'E2EKGXXX', 'CHF', false, false, false) RETURNING id`,
+            [`e2e-kg-diff-${randomUUID().slice(0, 8)}`, iban],
+          );
+    try {
+      await openScreen(page, '/dashboard/financial/kundengelder?year=2024', jwt);
+      await expect(page.getByRole('heading', { name: 'Abweichung zur Buchhaltung' })).toBeVisible({ timeout: 20000 });
+      const comparison = page.locator('table', { has: page.locator('thead').getByText('Gebucht', { exact: true }) });
+
+      const row = (account: string, position: string): Locator =>
+        comparison
+          .locator('tbody tr')
+          .filter({ has: page.getByRole('cell', { name: account, exact: true }) })
+          .filter({ has: page.getByRole('cell', { name: position, exact: true }) });
+
+      // The account is the API's sheet title of the IBAN, the position the ledger line; the bare key is not shown.
+      await expect(row('Maerki Baumann CHF', 'BuyCrypto after Fee')).toHaveCount(1);
+      await expect(row('Maerki Baumann CHF', 'BuyCrypto Fee')).toHaveCount(1);
+      await expect(comparison.getByRole('cell', { name: `${iban}|BuyCrypto after Fee` })).toHaveCount(0);
+      // A difference without a sheet keeps its account key as the API names it; CryptoCrypto is no Konto option.
+      await expect(row('CryptoCrypto', 'BuyCrypto after Fee')).toHaveCount(1);
+      await expect(page.locator('#kundengelder-account option', { hasText: 'CryptoCrypto' })).toHaveCount(0);
+
+      assertNoErrors(pageErrors, consoleErrors);
+    } finally {
+      for (const { id } of inserted) await queryRows(`DELETE FROM bank WHERE id = $1`, [id]);
+    }
+  });
+
   test('/dashboard/financial/kundengelder/lines opens the bookings page', async ({ page }) => {
     const { jwt } = await loginAs('Admin');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);

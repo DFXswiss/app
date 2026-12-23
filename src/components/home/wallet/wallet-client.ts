@@ -338,7 +338,22 @@ export function createWalletClient() {
   // on they are dropped without a copy.
   dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId), Date.now, !dataCentral);
   const cache = new CredentialCache(undefined, cachePrefix, rpId);
-  const ceremonies = new PasskeyCeremonies(env);
+  // Given up for good by cancelCeremony: from then on this client opens no passkey prompt, also not one whose
+  // wallet-api request (the challenge) or whose create() of a registration was still running then. The ceremonies get
+  // the browser's navigator.credentials through this gate; a browser without it keeps the package's own fallback.
+  let givenUp = false;
+  const browserCredentials: CredentialsContainer | undefined = window.navigator.credentials;
+  const refuseGivenUp = (): Promise<never> =>
+    Promise.reject(new DOMException('The passkey ceremony was given up', 'AbortError'));
+  const ceremonies =
+    typeof browserCredentials?.create === 'function' && typeof browserCredentials?.get === 'function'
+      ? new PasskeyCeremonies(env, {
+          create: (options) =>
+            givenUp ? refuseGivenUp() : (browserCredentials.create(options) as Promise<PublicKeyCredential | null>),
+          get: (options) =>
+            givenUp ? refuseGivenUp() : (browserCredentials.get(options) as Promise<PublicKeyCredential | null>),
+        })
+      : new PasskeyCeremonies(env);
   const auth = new WalletApiAuth({ api, ceremonies, env, cache });
   const bitcoinNetwork: PasskeyBitcoinNetwork = walletApiBitcoinNetwork(env);
 
@@ -878,6 +893,14 @@ export function createWalletClient() {
     // (seedProtection "password") and comes back locked, without keys: the customer then sets the password.
     register: async (walletName: string, allowPassword = false): Promise<OpenPasskey> =>
       open(await auth.register(allowPassword ? { walletName, allowPassword: true } : { walletName })),
+    // Gives the passkey ceremony of this client up for good (login, or create() and the confirming get() of register):
+    // a running navigator.credentials call is aborted by the package (CeremonySupersededError), and no later one opens,
+    // also not after a wallet-api request that was still running. On iOS and iPadOS the package passes no abort signal,
+    // so a system prompt that is already open stays open there.
+    cancelCeremony: (): void => {
+      givenUp = true;
+      ceremonies.cancel();
+    },
     // GET /v1/wallet/seed of the session's account; the next device unlock of the session reuses the answer.
     seedState: readSeedState,
     // A new password account: the package draws the seed, encrypts it under the password and stores the ciphertext.

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MdDelete, MdEdit } from 'react-icons/md';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
@@ -15,30 +15,89 @@ interface Props {
 
 export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: Readonly<Props>): JSX.Element {
   const navigate = useNavigate();
-  const { updateSupportNote, deleteSupportNote } = useCompliance();
+  const { getSupportNote, updateSupportNote, deleteSupportNote } = useCompliance();
 
   const [editingId, setEditingId] = useState<number>();
   const [editSubject, setEditSubject] = useState('');
   const [editContent, setEditContent] = useState('');
   const [error, setError] = useState<string>();
 
+  // The notes list returns no text: a note's text is loaded from the single note when it is shown or edited
+  const [loadedTexts, setLoadedTexts] = useState<Record<number, string>>({});
+  const [loadingIds, setLoadingIds] = useState<ReadonlySet<number>>(new Set());
+
+  // Raised on every Edit, Save and Cancel: the answer of a text load opens the editor only if none of them came meanwhile
+  const editAttempt = useRef(0);
+  const [isSaving, setIsSaving] = useState(false);
+
   const [deleteId, setDeleteId] = useState<number>();
   const [isDeleting, setIsDeleting] = useState(false);
 
-  function startEdit(note: SupportNoteInfo): void {
-    setEditingId(note.id);
-    setEditSubject(note.subject ?? '');
-    setEditContent(note.content);
+  function textOf(note: SupportNoteInfo): string | undefined {
+    return note.content ?? loadedTexts[note.id];
   }
 
-  async function handleUpdate(id: number): Promise<void> {
-    if (!editContent.trim()) return;
+  function setLoading(id: number, loading: boolean): void {
+    setLoadingIds((ids) => {
+      const next = new Set(ids);
+      if (loading) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  async function loadText(note: SupportNoteInfo): Promise<string | undefined> {
+    const known = textOf(note);
+    if (known != null) return known;
+
+    setError(undefined);
+    setLoading(note.id, true);
     try {
-      await updateSupportNote(id, editContent.trim(), { subject: editSubject.trim() || undefined });
-      setEditingId(undefined);
+      const { content } = await getSupportNote(note.id);
+      const text = content ?? '';
+      setLoadedTexts((texts) => ({ ...texts, [note.id]: text }));
+      return text;
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to load note');
+      return undefined;
+    } finally {
+      setLoading(note.id, false);
+    }
+  }
+
+  async function startEdit(note: SupportNoteInfo): Promise<void> {
+    const attempt = ++editAttempt.current;
+    const text = await loadText(note);
+    if (text == null || attempt !== editAttempt.current) return;
+
+    setEditingId(note.id);
+    setEditSubject(note.subject ?? '');
+    setEditContent(text);
+  }
+
+  function cancelEdit(): void {
+    editAttempt.current++;
+    setEditingId(undefined);
+  }
+
+  // Only reachable with a text and no save running: the save button is disabled while the text is empty, and every
+  // Save and Edit button while a save runs (the lock). A save raises the attempt number, so a text load still pending
+  // from an earlier Edit opens no editor: while the attempt number is unchanged, the open form is the saved note's own.
+  // After a Cancel the answer neither closes a form nor shows a message.
+  async function handleUpdate(id: number): Promise<void> {
+    const attempt = ++editAttempt.current;
+    setError(undefined);
+    setIsSaving(true);
+    try {
+      const content = editContent.trim();
+      await updateSupportNote(id, content, { subject: editSubject.trim() || undefined });
+      setLoadedTexts((texts) => ({ ...texts, [id]: content }));
+      if (attempt === editAttempt.current) setEditingId(undefined);
       onChange();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to update note');
+      if (attempt === editAttempt.current) setError(e instanceof Error ? e.message : 'Failed to update note');
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -70,6 +129,8 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
       {notes.map((note) => {
         const canModify = note.isOwn || note.isAdmin;
         const isEditing = editingId === note.id;
+        const text = textOf(note);
+        const isLoading = loadingIds.has(note.id);
         return (
           <div key={note.id} className="bg-white rounded-lg shadow-sm p-3 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -104,6 +165,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
                     type="button"
                     className="p-1 text-dfxBlue-800 hover:bg-dfxGray-300 rounded transition-colors"
                     onClick={() => startEdit(note)}
+                    disabled={isLoading || isSaving}
                     title="Edit"
                   >
                     <MdEdit size={16} />
@@ -138,7 +200,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
                   <button
                     type="button"
                     className="px-3 py-1 text-xs text-dfxBlue-800 bg-dfxGray-300 rounded hover:bg-dfxGray-400 transition-colors"
-                    onClick={() => setEditingId(undefined)}
+                    onClick={cancelEdit}
                   >
                     Abbrechen
                   </button>
@@ -146,7 +208,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
                     type="button"
                     className="px-3 py-1 text-xs font-medium bg-dfxBlue-800 text-white rounded hover:bg-dfxBlue-800/80 transition-colors disabled:opacity-50"
                     onClick={() => handleUpdate(note.id)}
-                    disabled={!editContent.trim()}
+                    disabled={!editContent.trim() || isSaving}
                   >
                     Speichern
                   </button>
@@ -155,7 +217,18 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
             ) : (
               <>
                 {note.subject && <p className="text-sm font-semibold text-dfxBlue-800 text-left">{note.subject}</p>}
-                <p className="text-sm text-dfxBlue-800 whitespace-pre-wrap text-left">{note.content}</p>
+                {text != null ? (
+                  <p className="text-sm text-dfxBlue-800 whitespace-pre-wrap text-left">{text}</p>
+                ) : (
+                  <button
+                    type="button"
+                    className="self-start text-xs text-dfxBlue-300 underline hover:text-dfxBlue-800 disabled:opacity-50"
+                    onClick={() => loadText(note)}
+                    disabled={isLoading}
+                  >
+                    {isLoading ? 'Lädt…' : 'Text anzeigen'}
+                  </button>
+                )}
               </>
             )}
           </div>
