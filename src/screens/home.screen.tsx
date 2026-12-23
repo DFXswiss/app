@@ -15,6 +15,7 @@ import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/custody-assets';
 import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
 import { PasskeyGlyph } from 'src/components/home/wallet/passkey-glyph';
+import { PASSKEY_LOGIN_START, passkeyTilePromptOn } from 'src/components/home/wallet/passkey-login-start';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { WalletChoice } from 'src/components/home/wallet/passkey-wallet-choice';
 import { isWalletNewPath, isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
@@ -99,8 +100,11 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
   return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
 }
 
-// The passkey login tile of /login: a link to /wallet. In the sign-in card it shows the passkey icon in the same field
-// as the signs of its neighbours; the older layout without the card keeps its picture (TileComponent).
+// The passkey login tile of /login (handleNext): for a fresh target of LOGIN_RETURN_PATHS (passkeyLoginReturn) it
+// signs in here with loginReturn; otherwise, also with an expired target, it is a link to /wallet, which with the
+// switch walletPasskeyTilePrompt it asks to open the passkey prompt itself. In the sign-in card it shows the passkey
+// icon in the same field as the signs of its neighbours; the older layout without the card keeps its picture
+// (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
 
 // The DFX Bitcoin Wallet tile of the wallet choice (page `wallets`), a link to /wallet.
@@ -285,7 +289,13 @@ function HomeScreenContent(): JSX.Element {
       connectToRef.current = wallet;
       setConnectTo(wallet);
     } else if (tile.link) {
-      navigate(tile.link);
+      // Without a fresh sign-in target of LOGIN_RETURN_PATHS (that case is the branch above, for this tile and for
+      // DFX Bitcoin Wallet of the wallet selection; an expired one lands here), only the Passkey tile of /login, and
+      // only with the switch walletPasskeyTilePrompt, hands /wallet the request of its passkey prompt
+      // (passkey-login-start.ts). The other links into the wallet (home Wallet tile, DFX Bitcoin Wallet of the
+      // wallet selection), and this tile with the switch off, open /wallet without it, as before.
+      if (tile.id === PASSKEY_LOGIN_TILE && passkeyTilePromptOn()) navigate(tile.link, { state: PASSKEY_LOGIN_START });
+      else navigate(tile.link);
     } else if (tile.next) {
       if (tile.next.options) setOptions(tile.next.options);
       const page = { page: tile.next.page, allowedTiles: tile.next.tiles };

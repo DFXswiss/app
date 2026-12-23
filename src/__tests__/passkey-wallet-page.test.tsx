@@ -60,6 +60,8 @@ describe('PasskeyWalletPage', () => {
 
     const heading = screen.getByRole('heading', { level: 1, name: 'Send' });
     expect(heading).toHaveFocus();
+    // The title takes the wallet font whatever the page's content is (here a plain note, as on the no-network page).
+    expect(heading).toHaveClass('text-[20px]', 'font-bold', '[font-family:var(--passkey-font)]');
     expect(screen.getByRole('region', { name: 'Send' })).toContainElement(screen.getByText('content'));
     expect(document.title).toBe('Send · DFX t:Wallet');
 
@@ -133,6 +135,7 @@ describe('PasskeyWalletPage', () => {
     const heading = screen.getByRole('heading', { level: 1, name: 'Receive Bitcoin to my address' });
     expect(heading).toHaveTextContent('Receive');
     expect(heading).toHaveAttribute('aria-label', 'Receive Bitcoin to my address');
+    expect(heading).toHaveClass('[font-family:var(--passkey-font)]');
     const region = screen.getByRole('region', { name: 'Receive Bitcoin to my address' });
     expect(region).toContainElement(screen.getByText('address'));
     expect(region).not.toHaveAttribute('aria-labelledby');

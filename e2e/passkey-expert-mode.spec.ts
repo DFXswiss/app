@@ -104,12 +104,13 @@ async function openExpert(
   settings: Record<string, unknown>,
   mutinynet?: { balanceSats: number },
   answers?: (page: Page) => Promise<void>,
+  config: WalletConfigFixture = BITCOIN_AND_SPARK,
 ): Promise<void> {
   await page.setViewportSize(SIZES[size]);
   await switchOn(page);
   await openCameraFixture(page);
   // The session names its account (slotKey), which the Spark identity proof binds.
-  await openDesk(page, 'unlocked', true, { config: BITCOIN_AND_SPARK, settings, slotKey: true, mutinynet });
+  await openDesk(page, 'unlocked', true, { config, settings, slotKey: true, mutinynet });
   // Answers of the case registered after the gate's own, so they answer their paths first.
   await answers?.(page);
   await answerSparkChallenge(page);
@@ -241,7 +242,7 @@ async function failLater(page: Page, pattern: string, method: 'GET' | 'POST'): P
   };
 }
 
-/** Chooses a network of the Receive or Send page and waits until it is the chosen one. */
+/** Chooses a network of the Receive page and waits until it is the chosen one (Send has no choice). */
 async function chooseNetwork(page: Page, name: string): Promise<void> {
   const choice = choices(page).getByRole('button', { name, exact: true });
   if ((await choice.getAttribute('aria-pressed')) !== 'true') await choice.click();
@@ -328,9 +329,13 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-receive-mutinynet.png`);
 
       await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
+      // The wallet's one Send of Testnet is Waystone, without a network choice; the gate's local host offers no Waystone.
       await page.getByRole('button', { name: 'Send', exact: true }).click();
-      await expect(choices(page).getByRole('button')).toHaveText(TESTNET_CHOICES);
-      await expect(page.getByTestId('passkey-network-hint')).toBeVisible();
+      await expect(choices(page)).toHaveCount(0);
+      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
+        'Waystone is not available for this wallet right now.',
+      );
+      await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1);
       await expect(page.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0);
       await shot(page, `passkey-expert-${size}-send-testnet.png`);
     });
@@ -407,10 +412,10 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
       await shot(page, `passkey-expert-${size}-receive-waystone.png`);
 
-      // The wallet's one Send: Waystone's steps on the page itself, up to the review of the payment.
+      // The wallet's one Send: Waystone's steps on the page itself, without a network choice, up to the review.
       await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
       await page.getByRole('button', { name: 'Send', exact: true }).click();
-      await chooseNetwork(page, 'Waystone');
+      await expect(choices(page)).toHaveCount(0);
       const send = page.getByTestId('waystone-send-inline');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(send.getByRole('button', { name: 'Enter', exact: true })).toBeVisible();
@@ -436,7 +441,6 @@ for (const size of Object.keys(SIZES) as Size[]) {
       const routes = await openDevTestnet(page, size);
       await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
       await page.getByRole('button', { name: 'Send', exact: true }).click();
-      await chooseNetwork(page, 'Waystone');
       const send = page.getByTestId('waystone-send-inline');
       await send.getByRole('button', { name: 'Enter', exact: true }).click();
       await send.getByRole('textbox', { name: 'Waystone address' }).fill(WAYSTONE_DESTINATION);
@@ -505,7 +509,6 @@ for (const size of Object.keys(SIZES) as Size[]) {
       }) => {
         await openDevTestnet(page, size, { account });
         await page.getByRole('button', { name: 'Send', exact: true }).click();
-        await chooseNetwork(page, 'Waystone');
         if (account === 'hold') {
           await expect(page.getByTestId('passkey-send-loading')).toBeVisible();
           await shot(page, `passkey-expert-${size}-send-waystone-loading.png`);
@@ -518,30 +521,33 @@ for (const size of Object.keys(SIZES) as Size[]) {
       });
     }
 
-    test('Send on Mainnet: the three networks, and the note of a network that cannot send yet', async ({ page }) => {
+    test('Send on Mainnet: the one destination field, without a network choice', async ({ page }) => {
       await openExpert(page, size, MAINNET);
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       await expect(page.getByTestId('passkey-send-networks')).toHaveAttribute('data-mode', 'mainnet');
-      await expect(choices(page).getByRole('button')).toHaveText(MAINNET_CHOICES);
-      await expect(choices(page).getByRole('button', { name: GATE_BITCOIN, exact: true })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
+      await expect(choices(page)).toHaveCount(0);
+      await expect(page.getByTestId('passkey-deposit-network')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeVisible();
       await shot(page, `passkey-expert-${size}-send-mainnet.png`);
-      await chooseNetwork(page, 'Spark');
-      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText('Sending is not available on Spark yet.');
-      await shot(page, `passkey-expert-${size}-send-spark-unavailable.png`);
     });
 
-    test('Send on Testnet: Bitcoin Testnet (Mutinynet) cannot send yet', async ({ page }) => {
-      await openExpert(page, size, TESTNET, { balanceSats: 125000 });
+    test('Send on Mainnet where wallet-api does not offer Bitcoin Onchain: the note, no field and no choice', async ({
+      page,
+    }) => {
+      const withoutBitcoin: WalletConfigFixture = {
+        ...BITCOIN_AND_SPARK,
+        networks: { ...BITCOIN_AND_SPARK.networks, Bitcoin: false, BitcoinRegtest: false },
+      };
+      await openExpert(page, size, MAINNET, undefined, undefined, withoutBitcoin);
       await page.getByRole('button', { name: 'Send', exact: true }).click();
-      await chooseNetwork(page, 'Bitcoin Testnet (Mutinynet)');
+      await expect(page.getByTestId('passkey-send-networks')).toHaveAttribute('data-mode', 'mainnet');
+      await expect(choices(page)).toHaveCount(0);
+      // The gate's Bitcoin is named by its chain (GATE_BITCOIN); a hosted build names it Bitcoin Onchain.
       await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
-        'Sending is not available on Bitcoin Testnet (Mutinynet) yet.',
+        `${GATE_BITCOIN} is not available for this wallet right now.`,
       );
-      await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1);
-      await shot(page, `passkey-expert-${size}-send-mutinynet-unavailable.png`);
+      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0);
+      await shot(page, `passkey-expert-${size}-send-mainnet-no-bitcoin.png`);
     });
 
     test('Receive on Testnet while the Mutinynet address loads, then its read fails', async ({ page }) => {

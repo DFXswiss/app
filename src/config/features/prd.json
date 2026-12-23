@@ -26,16 +26,15 @@
   "lastPasskeyWarning": true,
   "walletSeedImport": false,
   "optionalMails": false,
-  "complianceOrganizationEdit": false,
   "walletSettingsGroups": false,
   "complianceCustomerBankData": true,
-  "complianceBankTxStaffAssign": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
   "buyPriceEstimate": false,
   "walletPullToRefresh": false,
   "walletAssetIcons": false,
   "walletOnchainIcon": false,
+  "walletPasskeyTilePrompt": false,
   "rootLoginRedirect": true,
   "walletLoginResilience": false,
   "walletLoginMetrics": false,
@@ -43,5 +42,6 @@
   "agentWalletLogin": false,
   "walletLoginCreate": false,
   "walletExpertMode": false,
-  "walletReferral": false
+  "walletReferral": false,
+  "complianceBankDataReReview": false
 }

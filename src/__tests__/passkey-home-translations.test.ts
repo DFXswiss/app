@@ -502,7 +502,6 @@ const sendDestinationKeys = [
   'Amount ({{currency}})',
   'This payment cannot be confirmed: its amount, fee or total is missing.',
   'The amount in sats and the fee are shown before you confirm.',
-  'Fee',
   'Total',
   'Amount you entered',
   'Price of 1 BTC',

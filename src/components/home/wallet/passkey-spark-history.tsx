@@ -140,7 +140,7 @@ function SparkPayments({ wallet, running }: { wallet: SparkWalletInterface; runn
             <span className="block text-right">
               <span className="block whitespace-nowrap text-base font-semibold">{sats(payment.amountSats)}</span>
               <span className="block whitespace-nowrap text-sm leading-[1.43] text-dfxGray-800">
-                {t('Fee')} {sats(payment.feeSats)}
+                {t('Network fee')} {sats(payment.feeSats)}
               </span>
             </span>
           </button>
@@ -171,7 +171,7 @@ function SparkPayments({ wallet, running }: { wallet: SparkWalletInterface; runn
                 [
                   [t('Status'), t(STATUS[shown.status])],
                   [t('Amount'), sats(shown.amountSats)],
-                  [t('Fee'), sats(shown.feeSats)],
+                  [t('Network fee'), sats(shown.feeSats)],
                   [t('Date'), time(shown.time)],
                   [t('Payment'), t(KIND[shown.kind])],
                   [t('Description'), shown.description],
