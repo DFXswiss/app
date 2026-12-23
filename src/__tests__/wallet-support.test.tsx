@@ -27,6 +27,8 @@ const mockUserContext = {
   reloadUser: jest.fn(),
 };
 const mockGetUser = jest.fn();
+// The SDK's plain PUT of the first e-mail address (useUser().updateMail).
+const mockUser = { updateMail: jest.fn() };
 
 jest.mock('@dfx.swiss/react', () => {
   const { createContext, createElement, useContext, useEffect, useState } = jest.requireActual('react');
@@ -65,7 +67,7 @@ jest.mock('@dfx.swiss/react', () => {
         Promise.resolve(mockSupportChat.createIssue(request)).then((uid: unknown) => ({ uid })),
     }),
     useUserContext: () => mockUserContext,
-    useUser: () => ({ getUser: mockGetUser }),
+    useUser: () => ({ getUser: mockGetUser, updateMail: mockUser.updateMail }),
   };
 });
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -290,11 +292,13 @@ beforeEach(() => {
   });
   Object.assign(mockUserContext, {
     user: { mail: 'name@example.com' },
-    updateMail: jest.fn().mockResolvedValue(undefined),
+    // As the SDK's updateMail: the PUT, then its own read of the account (dist/contexts/user.context.js).
+    updateMail: jest.fn((mail: string) => mockUser.updateMail(mail).then(() => mockGetUser())),
     isUserUpdating: false,
     // As the SDK's reloadUser: it starts the read and resolves at once, never rejecting (dist/contexts/user.context.js).
     reloadUser: jest.fn().mockResolvedValue(undefined),
   });
+  mockUser.updateMail = jest.fn().mockResolvedValue(undefined);
   // The DFX API's account: the one the user context holds, read anew by the page of a new ticket.
   mockGetUser.mockReset().mockImplementation(() => Promise.resolve(mockUserContext.user));
 });
@@ -796,7 +800,8 @@ describe('a new ticket (/wallet/support/new)', () => {
       await show('support-new');
       await toCheck();
       await click('Confirm');
-      expect(mockUserContext.updateMail).toHaveBeenCalledWith('name@example.com');
+      expect(mockUser.updateMail).toHaveBeenCalledWith('name@example.com');
+      // One read on arrival and one after the save: the address goes with the plain PUT, not the context's updateMail.
       expect(mockGetUser).toHaveBeenCalledTimes(2);
       expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
       expect(heading()).toHaveTextContent('route:support-new');
@@ -828,7 +833,7 @@ describe('a new ticket (/wallet/support/new)', () => {
       await show('support-new');
       await toCheck();
       await click('Confirm');
-      expect(mockUserContext.updateMail).toHaveBeenCalledWith('name@example.com');
+      expect(mockUser.updateMail).toHaveBeenCalledWith('name@example.com');
       expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
       mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-kept');
       fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: 'Hello' } });
@@ -839,7 +844,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     // Another DFX account has the address and cannot be merged with this one (ACCOUNT_EXISTS): no mail was sent, and
     // every retry fails the same way, so the step says so and Change leads to another address.
     it('says that the address belongs to another account that cannot be merged, and Change leads on', async () => {
-      mockUserContext.updateMail = jest
+      mockUser.updateMail = jest
         .fn()
         .mockRejectedValue({ statusCode: 409, code: 'ACCOUNT_EXISTS', message: 'Account already exists' });
       await show('support-new');
@@ -868,7 +873,7 @@ describe('a new ticket (/wallet/support/new)', () => {
       const saved = deferred();
       const again = deferred();
       const third = deferred();
-      mockUserContext.updateMail = jest
+      mockUser.updateMail = jest
         .fn()
         .mockImplementationOnce(() => saved.promise)
         .mockImplementationOnce(() => again.promise)
@@ -895,7 +900,7 @@ describe('a new ticket (/wallet/support/new)', () => {
       expect(backButton()).toBeDisabled();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       await act(async () => third.reject({ statusCode: 400, message: 'Invalid' }));
-      expect(mockUserContext.updateMail).toHaveBeenCalledTimes(3);
+      expect(mockUser.updateMail).toHaveBeenCalledTimes(3);
     });
 
     // The step gives the bar back when it goes another way than to the form: the route's title, and Back of the page.
@@ -915,7 +920,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     it('goes on to the form after a save also when React mounted the step twice', async () => {
       let stored: string | undefined;
       mockGetUser.mockReset().mockImplementation(() => Promise.resolve(stored ? { mail: stored } : {}));
-      mockUserContext.updateMail = jest.fn((mail: string) => {
+      mockUser.updateMail = jest.fn((mail: string) => {
         stored = mail;
         return Promise.resolve();
       });
@@ -929,12 +934,12 @@ describe('a new ticket (/wallet/support/new)', () => {
 
     // The account has another address already: the page reads it, and the chat names that one.
     it('reads the account again and goes on with its address when it has one already', async () => {
-      mockUserContext.updateMail = jest.fn().mockRejectedValue({ statusCode: 403, code: 'TFA_REQUIRED' });
+      mockUser.updateMail = jest.fn().mockRejectedValue({ statusCode: 403, code: 'TFA_REQUIRED' });
       mockGetUser.mockReset().mockResolvedValueOnce({}).mockResolvedValueOnce({ mail: 'old@example.com' });
       await show('support-new');
       await toCheck();
       await click('Confirm');
-      expect(mockUserContext.reloadUser).toHaveBeenCalled();
+      expect(mockUserContext.reloadUser).not.toHaveBeenCalled();
       expect(mockGetUser).toHaveBeenCalledTimes(2);
       expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
       mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-old');
@@ -946,7 +951,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     it.each([['another refusal', { statusCode: 400, message: 'Invalid' }]])(
       'stays in the wallet and offers to try again after %s',
       async (_label, refusal) => {
-        mockUserContext.updateMail = jest.fn().mockRejectedValue(refusal);
+        mockUser.updateMail = jest.fn().mockRejectedValue(refusal);
         await show('support-new');
         await toCheck();
         await click('Confirm');
@@ -960,7 +965,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     // itself opens neither the form nor the merge step and reads no account, so nothing goes on over the refused session;
     // until the wallet locks, the step says that it did not work and offers both of its buttons again.
     it('opens nothing and reads no account after the refusal of a merged account', async () => {
-      mockUserContext.updateMail = jest.fn().mockRejectedValue({ statusCode: 401, switchToCode: 'master' });
+      mockUser.updateMail = jest.fn().mockRejectedValue({ statusCode: 401, switchToCode: 'master' });
       await show('support-new');
       await toCheck();
       const reads = mockGetUser.mock.calls.length;
@@ -978,7 +983,7 @@ describe('a new ticket (/wallet/support/new)', () => {
 
     describe('when another DFX account has the address', () => {
       beforeEach(() => {
-        mockUserContext.updateMail = jest.fn().mockRejectedValue({
+        mockUser.updateMail = jest.fn().mockRejectedValue({
           statusCode: 409,
           code: 'ACCOUNT_MERGE_REQUESTED',
           message: 'Account already exists - account merge request sent',
@@ -1170,13 +1175,13 @@ describe('a new ticket (/wallet/support/new)', () => {
     // The account has an address already (TFA_REQUIRED): a page that was left meanwhile reads no account again.
     it('reads no account again when the answer of the save comes after the page was left', async () => {
       const saved = deferred();
-      mockUserContext.updateMail = jest.fn(() => saved.promise);
+      mockUser.updateMail = jest.fn(() => saved.promise);
       await show('support-new');
       await toCheck();
       await click('Confirm');
       view.unmount();
       await act(async () => saved.reject({ statusCode: 403, code: 'TFA_REQUIRED' }));
-      expect(mockUserContext.reloadUser).not.toHaveBeenCalled();
+      expect(mockGetUser).toHaveBeenCalledTimes(1);
     });
   });
 });

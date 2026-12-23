@@ -1,7 +1,7 @@
-import { Validations, useUser, useUserContext } from '@dfx.swiss/react';
+import { ApiError, Validations, useUser, useUserContext } from '@dfx.swiss/react';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
-import { useFirstMail } from '../../hooks/first-mail.hook';
+import { firstMailRefusal } from '../../hooks/first-mail.hook';
 import type { WalletSupportActions } from '../home/wallet/passkey-desk';
 import { useSendPageStep } from '../home/wallet/passkey-wallet-page';
 import { endMailCheck, pendingMailCheck, startMailCheck, type MailCheckResult } from './support-memory';
@@ -40,8 +40,9 @@ export default function SupportMail({
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const { reloadUser } = useUserContext();
-  const { getUser } = useUser();
-  const { saveFirstMail } = useFirstMail();
+  // The plain PUT of the address, not the user context's updateMail, which reads the account after it: the page reads
+  // it once itself (SupportNew).
+  const { getUser, updateMail } = useUser();
   const pageStep = useSendPageStep();
   // A check after the merge mail that a page before this one started (its new DFX sign-in mounted this page afresh):
   // this page continues on the step of the merge mail and shows its result.
@@ -98,7 +99,14 @@ export default function SupportMail({
     setBusy(true);
     setFailure(undefined);
     try {
-      const { outcome } = await saveFirstMail(mail);
+      const outcome = await updateMail(mail).then(
+        () => 'saved',
+        (error: ApiError) => {
+          const refusal = firstMailRefusal(error);
+          if (refusal === undefined) throw error;
+          return refusal;
+        },
+      );
       // A page that was left meanwhile reads no account again and opens no form.
       if (!mounted.current) return;
       // Saved: the page reads the account before it names an address (a 202 left the account's address as it was).
@@ -108,8 +116,7 @@ export default function SupportMail({
       // so and Change leads to another address.
       if (outcome === 'taken') return setFailure('taken');
       if (outcome === 'exists') {
-        // The account has an address already: its answer is read again, and the form follows.
-        reloadUser();
+        // The account has an address already: the page reads it again, and the form follows.
         return onDone();
       }
       // `merged`: the DFX API refused the session of the account (it was merged into another one). The SDK drops that

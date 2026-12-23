@@ -6,8 +6,8 @@
  * Postgres, network time zero), on the desktop profile of the `chromium` project, a visitor opens each page by an
  * in-app navigation, and a visit lasts from the navigation to the animation frame in which a CSS selector of the page's
  * content is visible: the list's tickets, the form with the note that the message joins a ticket (it needs both the
- * account and the tickets), the messages of the chat. Three kinds of visit, five of each per page, the first two after
- * one warm-up visit each, as docs/100-ms-inventory.md measured the other pages:
+ * account and the tickets), the messages of the chat. Three kinds of visit, five of each per page, the first and the
+ * third after one warm-up visit each, as docs/100-ms-inventory.md measured the other pages:
  * - over the wallet's own DFX session (signed in by an earlier support page): the page reads its data only;
  * - the first support page of a fresh page load over the wallet's own DFX session (a reload of the wallet home, then
  *   /wallet/referral, then the list or the form): the code of the support pages is not loaded yet and is requested
@@ -432,6 +432,7 @@ test.describe('Passkey wallet support within 100 ms', () => {
       30_000,
     );
     trackRow('user_data', user.userDataId);
+    await plant(volumeGiven, user);
 
     // The first address, through the page as a visitor gives it: its save is one of the calls.
     const formArrival = answers(page, [LIST, ACCOUNT]);
@@ -449,9 +450,9 @@ test.describe('Passkey wallet support within 100 ms', () => {
       timeout: 30_000,
     });
     await saved();
-    await took('the save of the first address', ['PUT /v2/user/mail', ACCOUNT]);
-
-    await plant(volumeGiven, user);
+    const save = await took('the save of the first address', ['PUT /v2/user/mail', ACCOUNT]);
+    const reads = save.filter((call) => call.call === ACCOUNT);
+    expect(reads, 'the account read once after the save').toHaveLength(1);
 
     const visits: Visit[] = [];
     // The scripts the page requested so far: a visit on a fresh page load requests the code of the support pages.
@@ -572,11 +573,17 @@ test.describe('Passkey wallet support within 100 ms', () => {
         await visit(name, { kind: 'history', path: PATHS[name] }, false, round, true);
       }
     }
+    // The reloads emptied the page memory: the chat's ticket is chosen again, unmeasured, from the list.
+    await toList('back to the list after the reloads');
+    const chosen = answers(page, [TICKET]);
+    await measure(page, { kind: 'button', text: 'Generic issue' }, CONTENT.chat);
+    await chosen();
+    await took('the chat chosen again', [TICKET]);
 
     // Arriving with the wallet's sign-in: Use another passkey ends the wallet and its DFX session, Log in opens it again
     // in the same tab, and the support page then signs in before it reads its data. The chat opens the ticket chosen
-    // last (the page memory keeps it for the same wallet account): the newest Generic issue, which the ticket above
-    // joined (the DFX API adds a message of that kind to it).
+    // last (the page memory keeps it for the same wallet account, also over the new sign-in): the newest Generic issue,
+    // chosen again from the list after the reloads above.
     for (let round = 0; round <= VISITS; round++) {
       for (const name of ['list', 'form', 'chat'] as const) {
         await go(page, '/wallet');

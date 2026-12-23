@@ -472,6 +472,7 @@ test.describe('Passkey wallet support', () => {
     for (const text of [message, reply, answer, withFile]) {
       await expect(opened.getByTestId('wallet-support-messages').getByText(text)).toBeVisible({ timeout: 30_000 });
     }
+    await expect(opened.getByText(/Your message has arrived/)).toHaveCount(0);
     // The bar names the ticket's state beside its name.
     const barState = page.locator('#passkey-wallet-page-title + span');
     await expect(barState).toHaveText('Open');

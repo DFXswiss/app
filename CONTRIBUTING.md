@@ -292,14 +292,17 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-four runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+five runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
 gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
-`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off.
+`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off;
+and `window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
+takes the settings entry of `walletSupport` away under the same condition, so the visual gate shows the settings as a
+build with the switch off has them; the routes of the support pages follow the switch alone.
 `window.__dfxHandbookSpark` (see Spark below) shows a given Spark session and switches nothing.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
@@ -761,7 +764,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   (`featureRoute` in `src/App.tsx`), the settings show no entry (with `walletSettingsGroups` on, the FAQ row as before),
   and no request of the support goes out; `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-settings-sheet.test.tsx`
   and `src/__tests__/passkey-desk.test.tsx` test both positions, and `e2e-stack/specs/wallet-support.spec.ts` runs the
-  pages with it on, as the test switch set has it.
+  pages with it on, as the test switch set has it. The runtime override `window.__dfxWalletSupportOff` (above) takes
+  only its settings entry away.
 - `walletPullToRefresh` (reload of the passkey wallet home in the installed app, which has no browser bar and no reload
   of its own): when it is on and the wallet runs as an installed app (display mode `standalone`, or
   `navigator.standalone` of Safari on iOS; followed when the display mode changes), the header of the wallet home has a
@@ -1801,9 +1805,9 @@ pull request that sends any of them, or that decrypts or encrypts a seed in this
 incomplete.
 
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login, the
-existing buy and sell flows, the orders of the EUR and CHF balances, and the support tickets of the signed-in DFX
-account with the first e-mail address that a ticket needs may use the DFX API (the exception below); swap, KYC, and
-other banking are not part of it.
+existing buy and sell flows, the orders of the EUR and CHF balances, the invoice of a scanned DFX payment link (D1),
+and the support tickets of the signed-in DFX account with the first e-mail address that a ticket needs may use the DFX
+API (the exceptions below); swap, KYC, and other banking are not part of it.
 
 ### The device never stores wallet data
 
@@ -1987,8 +1991,8 @@ The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). The o
 as narrowly, to the support tickets of the signed-in DFX account (`/wallet/support`, `/wallet/support/new`,
 `/wallet/support/ticket`, switch `walletSupport`; of `@dfx.swiss/react` the list, a ticket's messages, a new message
 and its attachment through `useSupportChatContext`, a new ticket through `useSupportChat().createIssue`) and to the
-first e-mail address of that account (`useUserContext().updateMail` and `reloadUser`, and `useUser().getUser` to read
-the account), because the DFX API takes a ticket only from an account with one: the wallet signs in the same way and
+first e-mail address of that account (`useUser().updateMail`, `useUser().getUser` to read the account, and
+`useUserContext().reloadUser` after the merge mail), because the DFX API takes a ticket only from an account with one: the wallet signs in the same way and
 frames those pages, which live
 outside the wallet files (`src/components/wallet-support/`, handed to the wallet by `src/components/home/wallet-support.tsx`).
 Nothing else: not swap, not KYC, no other banking, and wallet data (balances, history, prices, fees, the blocklist)

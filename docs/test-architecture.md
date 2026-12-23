@@ -416,7 +416,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   it aborts the script chunks the page requests. That state (**The support could not be loaded.** with **Try again**)
   has no baseline: a declared visual variant without one, decided by the owner, because develop's visual update fails
   on its own country-hint tests, so no render of it can be committed; the spec still drives it and checks its text and
-  Try again. For the settings of a build with the switch off
+  Try again. Declared visual variants without a baseline as well, which the spec does not shoot: the spinner of the slot
+  while the code of the support pages loads (decided by the owner); `/wallet/support/new` while it reads the account;
+  **That did not work. Please try again.** on the e-mail steps, and those steps while the address is saved or the merge
+  mail is checked; in the chat a file chosen in the input line, a refused file, an attachment while it loads, after
+  **Download failed** and once loaded, and a message of the customer on its way. For the settings of a build with the switch off
   (`passkey-support-off-settings`) it sets `window.__dfxWalletSupportOff`, the runtime switch-off that only a
   development or test build reads (`passkey-support-switch.ts`), which takes away only the settings entry; the gate
   builds with the switch on, so the shot does not prove the routes of a build with it off (Jest: `App.tsx`'s
