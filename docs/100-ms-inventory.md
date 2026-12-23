@@ -6,12 +6,13 @@ A violation stays listed until its repair is merged.
 
 ## Known violations and calls at the bound
 
-| What                                              | Figures                                                                             | Cause                                                                                                      | Repair                                               |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)                                            | a pull request of the DFX API, DFXswiss/packages#373 |
-| Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms                                    | DFXswiss/app#2207                                    |
-| `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer | none yet                                             |
-| Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit; waits for its requests one after another                        | none yet                                             |
+| What                                              | Figures                                                                             | Cause                                                                                                                                                                        | Repair                                               |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)                                                                                                              | a pull request of the DFX API, DFXswiss/packages#373 |
+| Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms                                                                                                      | DFXswiss/app#2207                                    |
+| `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer                                                                   | none yet                                             |
+| Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit; waits for its requests one after another                                                                                          | none yet                                             |
+| Full load of the address `/support/issue`         | median 146.8 and 147.8 ms, slowest 193.8 ms; requests waited for up to 58.6 ms      | a full load starts the app: its code and ten API calls of the shell, which the visit waits for; three of them took over 50 ms in the browser (section "Support ticket form") | none yet                                             |
 
 ## Open calls
 
@@ -59,8 +60,9 @@ include runs 1 and 2.
   from the code, not measured.
 - The passkey wallet's calls to wallet-api (`/v1/wallet/*` beyond `GET /v1/wallet/config`): they need a passkey
   ceremony the measurement did not run.
-- Pages whose state the measuring accounts did not reach: `/support/tickets`, `/support/issue` and `/account/mail` led
-  to `/2fa`, `/account-merge` to `/kyc`, `/recommendation` to `/account`; pages with an id in the path were not opened.
+- Pages whose state the measuring accounts did not reach: `/support/tickets` and `/account/mail` led to `/2fa`,
+  `/account-merge` to `/kyc`, `/recommendation` to `/account`; pages with an id in the path were not opened.
+  `/support/issue` is measured in the section "Support ticket form".
 
 ## Pages
 
@@ -116,6 +118,56 @@ Every other page measured stayed at or below 19.0 ms: `/`, `/2fa` (User), `/buy`
 `/hardware-key`, `/invoice`, `/kyc/log`, `/login`, `/login/mail`, `/login/wallet`, `/notes`, `/payment-link`, `/pl`,
 `/sell/info`, `/sepa`, `/settings`, `/sitemap`, `/stickers`, `/support`, `/support/dashboard/all`, `/support/debug`,
 `/swap`, `/templates` and `/wallet`, for both roles where both opened them.
+
+## Support ticket form
+
+The account's ticket form `/support/issue` (DFXswiss/app#2197). The rows of `/support/issue` in the table above are
+from the run of 2026-12-17, whose accounts landed on `/2fa`.
+
+Measured 2026-12-23 on the app of DFXswiss/app#2197 (9486454) built as the harness's frontend image builds it (API
+`http://localhost:3000`, feature set `test`; without source maps, type check and lint, which change no emitted code),
+DFXswiss/backend `develop` (e399d87) and DFXswiss/front-api `develop` (4aa6d9c), with the harness's API environment
+(`e2e-stack/env/api.env`), its seed and its boot-cached rows, on PostgreSQL 16.16 and a work machine of 1 ARM core and
+2 GiB that ran the database, the API, front-api, the app's files and the browser (Chromium 159, headless) together. The
+API was compiled with `tsc --noCheck` (the emitted code is that of a full build). wallet-api did not run; no visit
+called `/v1/wallet/*`. The data is the harness's, far below production's volume: the accounts hold no transaction.
+
+Two customers (role User), created as the harness's `createUser` creates them (sign-up by signature login, the mail by
+`PUT /v2/user/mail`): one at KYC level 0, one at KYC level 50 with the deposit limit 1,000,000,000, both written by
+SQL as the starting state of `e2e-stack/specs/customer-kyc-capabilities.spec.ts` writes them. Both reached the form
+without 2FA. The method is that of "How it was measured", from `/account`: one warm-up visit and five measured ones;
+the visit's end also waits for the last change of the page's DOM, so a visit without a request lasts until the form
+is rendered. The browser's time of a request is its request timing from the start to the last byte; the backend's is
+its access line.
+
+| Opened by                | Account      | Landed on | Median ms | p95 ms | Max ms | API requests per visit |
+| ------------------------ | ------------ | --------- | --------: | -----: | -----: | ---------------------: |
+| in-app navigation        | KYC level 0  | same      |       3.9 |    4.8 |    5.0 |                      0 |
+| in-app navigation        | KYC level 50 | same      |       8.2 |   17.5 |   19.6 |                      0 |
+| full load of the address | KYC level 0  | same      |     147.8 |  179.8 |  185.0 |                     10 |
+| full load of the address | KYC level 50 | same      |     146.8 |  185.4 |  193.8 |                     10 |
+
+The warm-up visits took 20.5 and 16.9 ms in the app and 173.3 and 167.0 ms as a full load. Opened in the app, the form
+sends no request: the user and its capabilities are those the app loaded at its start. A full load of the address
+starts the app and waits for the shell's calls (both accounts, ten measured visits):
+
+| Call                         | Requests | Backend median ms | Backend max ms | Browser median ms | Browser max ms | Over 50 ms |
+| ---------------------------- | -------: | ----------------: | -------------: | ----------------: | -------------: | ---------: |
+| `GET /v1/setting/infoBanner` |       10 |              23.3 |           31.5 |              36.6 |           58.6 |          1 |
+| `GET /v2/user`               |       20 |               7.7 |           19.9 |              37.6 |           56.2 |          3 |
+| `GET /v1/bankAccount`        |       10 |              12.5 |           26.3 |              37.6 |           55.2 |          1 |
+| `GET /v1/language`           |       10 |               0.4 |            2.9 |              20.2 |           41.5 |          0 |
+| `GET /v1/auth/invite/config` |       10 |               1.1 |            2.9 |              23.5 |           37.8 |          0 |
+| `GET /v1/asset`              |       20 |               4.5 |            8.7 |              19.2 |           36.5 |          0 |
+| `GET /v1/fiat`               |       10 |                 - |              - |               2.0 |           20.0 |          0 |
+| `GET /v1/country`            |       10 |               4.0 |            5.8 |               7.2 |           14.9 |          0 |
+
+No request took over 100 ms. front-api answered `GET /v1/fiat` from its cache (no access line) and forwarded
+`GET /v1/country` to the API, because its own database read of the country failed (front-api `develop` reads the
+column `country.taxTinIndividual`, which backend `develop` does not have). The full load is listed under the known
+violations: the page took over 100 ms and five of its requests over 50 ms in the browser. The pages of the table above
+were opened only in the app, so no other page has a full-load figure to compare. Not measured: a staff account (role
+Admin, which needs a proven hardware key), a volume like production's and production hardware.
 
 ## API calls
 
