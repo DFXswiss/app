@@ -361,7 +361,7 @@
   },
   "support-issue-receiver-iban": {
     "title": "Support-Ticket Formular",
-    "description": "Kunden-Supportformular: Empfänger-IBAN-Check; Ticket erst nach gesetzter Konto-Mail."
+    "description": "Kunden-Supportformular: Empfänger-IBAN-Check; Ticket erst nach gesetzter Konto-Mail; geschlossenes Formular mit Hinweis, wenn die API dem Konto kein Ticket anbietet."
   },
   "support-dashboard": {
     "title": "Support-Dashboard",

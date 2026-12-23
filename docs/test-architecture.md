@@ -587,9 +587,10 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
 - **The support-issue receiver-IBAN spec pins the two support capabilities on GET /v2/user.**
   `e2e/support-issue-receiver-iban.spec.ts` rewrites that response so `capabilities.createSupportTicket`
   is available and `capabilities.requestLimitIncrease` is unavailable with the missing prerequisite
-  `Kyc`; `kyc.level` and `mail` stay as the API answers them. A green visual run therefore does not
-  prove that the API offers this account a ticket, the mail-first redirect, the closed form of an
-  account the API offers no ticket, nor which limit request the API offers the account.
+  `Kyc`; `kyc.level` and `mail` stay as the API answers them. Its case of the closed ticket form pins
+  both capabilities as unavailable without a prerequisite instead. A green visual run therefore does not
+  prove that the API offers this account a ticket or refuses it one, the mail-first redirect, nor which
+  limit request the API offers the account.
 - **The stubbed list Open-invoice and Open-receipt tests fulfill the document routes.**
   In `e2e-stack/specs/transactions.spec.ts`, the two cases that set
   `page.route('**/v1/transaction/*/invoice')` — the delayed-tab case and the error-message case —
