@@ -71,8 +71,8 @@ waits for work it started, and a bound in bytes for a file.
 A call, a statement or a page over the bound is a product defect. In app and backend documenting a violation is
 enough; in agent, wallet-api and front-api the rule is implemented fully strict.
 
-A violation of a call or page that a task's job does not add or change is documented, not rebuilt right away: the task
-that measures it records it with its figures in
+A violation is documented, not rebuilt right away, also for a call or page that the pull request itself adds or
+changes: the task that measures it records it with its figures in
 [docs/100-ms-inventory.md](100-ms-inventory.md) (in the pull request of its own job when that pull request is in this
 repository and its scope allows a document change, otherwise, as for a switch pull request, in its answer) and reports it. Its repair starts only when a person or the orchestrator orders it
 as a job of its own. The ordered repair is a pull request of its own, with the figures before and after, measured as
@@ -80,15 +80,18 @@ above. It is never repaired behind a feature switch, and once ordered the repair
 violation is never hidden, never excused, never explained with the noise of a test machine and never answered with a
 higher bound: the calls are made fast enough to stay far under 100 ms on the machines the CI runs on.
 
-A pull request that adds or changes a page or a call shows that it holds the bound at a volume like production's (the
-rows of the tables it reads, as production has them); a measurement on an empty or small database is no proof.
+A pull request that adds or changes a page or a call measures it at a volume like production's (the rows of the tables
+it reads, as production has them) and records the figures; a measurement on an empty or small database is no proof. A
+value over the bound goes into the known violations of [docs/100-ms-inventory.md](100-ms-inventory.md) with its cause
+and does not block the merge; its repair starts only when it is ordered.
 
 ### 5. What the rule requires of its enforcement
 
 The rule requires the following; this decision states them as requirements, not as things that exist:
 
 - A timing test in the normal CI, on the machines the CI runs on, that fails when a single request of a call, a
-  statement behind it, or a page visit takes longer than 100 ms, measured as above, at a volume like production's. The
+  statement behind it, or a page visit takes longer than 100 ms, measured as above, at a volume like production's,
+  unless the call or page is listed in the known violations of [docs/100-ms-inventory.md](100-ms-inventory.md). The
   pages need a browser and the real backends, which the light checks of this repository do not run today, so the test
   needs a CI job of its own that the CI start rule admits.
 - The servers record the duration of every request, per route, as section 1 measures it, and of every statement,
