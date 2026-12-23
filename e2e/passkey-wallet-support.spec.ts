@@ -348,8 +348,8 @@ test.describe('Passkey wallet support', () => {
     await openWallet(page, { mail: 'name@example.com', tickets: [], create: 'fail' });
     const form = await openNewTicket(page);
     await form.getByRole('radio', { name: /Bug report/ }).click();
-    await form.getByRole('textbox', { name: 'Your message' }).fill(MESSAGE);
-    // Attach file opens the browser's file chooser, as for a visitor.
+    // Attach file opens the browser's file chooser, as for a visitor; the message follows, so the shot shows its field
+    // focused.
     const chooser = page.waitForEvent('filechooser');
     await form.getByRole('button', { name: /Attach file/ }).click();
     await (
@@ -363,6 +363,7 @@ test.describe('Passkey wallet support', () => {
       ),
     });
     await expect(form.getByText('screenshot.png')).toBeVisible();
+    await form.getByRole('textbox', { name: 'Your message' }).fill(MESSAGE);
     await shot(page, 'passkey-support-filled.png');
     await form.getByRole('button', { name: 'Send' }).click();
     await expect(form.getByRole('alert')).toHaveText(
@@ -385,7 +386,8 @@ test.describe('Passkey wallet support', () => {
     await openWallet(page, { mail: 'name@example.com', tickets: [OPEN] });
     const form = await openNewTicket(page);
     await expect(form.getByText(/You already have a ticket about this/)).toBeVisible();
-    await form.getByRole('textbox', { name: 'Your message' }).fill('One more question about my purchase.');
+    const message = form.getByRole('textbox', { name: 'Your message' });
+    await message.fill('One more question about my purchase.');
     await shot(page, 'passkey-support-join.png');
     const chooser = page.waitForEvent('filechooser');
     await form.getByRole('button', { name: /Attach file/ }).click();
@@ -397,6 +399,8 @@ test.describe('Passkey wallet support', () => {
       buffer: Buffer.from('<!DOCTYPE html><html></html>'),
     });
     await expect(form.getByRole('alert')).toHaveText('This file does not work. Please choose a PDF, JPG or PNG.');
+    // The message is filled after the file, so the shot shows its field focused.
+    await message.fill('One more question about my purchase.');
     await shot(page, 'passkey-support-file-type.png');
   });
 

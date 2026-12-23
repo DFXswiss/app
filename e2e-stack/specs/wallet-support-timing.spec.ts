@@ -61,7 +61,7 @@
  * e2e-test-results, e2e-stack/README.md says how to copy it out; also attached to the HTML report, and printed), with
  * the volume given, the rows planted, every visit with its calls and every other call. Its figures replace "to be
  * measured" in docs/100-ms-inventory.md. The test fails when a visit takes longer than 100 ms, a request a page waits
- * for longer than 50 ms, any other request longer than 100 ms (each in the browser, an upper bound), a call fails, or a
+ * for longer than 50 ms (also in a warm-up and an unmeasured arrival at a page), any other request longer than 100 ms (each in the browser, an upper bound), a call fails, or a
  * step lacks a call it names.
  */
 
@@ -145,6 +145,8 @@ interface Visit {
 
 interface Step {
   step: string;
+  // The calls of the step a page waits for, held to the bound of such a request.
+  waited: string[];
   calls: Call[];
 }
 
@@ -235,8 +237,9 @@ async function measure(page: Page, trigger: Trigger, selector: string): Promise<
           if (!button) return reject(new Error(`no button "${given.text}"`));
           button.click();
         }
-        const frame = (time: number) => {
-          if (visible()) return resolve(time - start);
+        const frame = () => {
+          // The frame in which the content is visible is presented before the next one starts: the time is read then.
+          if (visible()) return requestAnimationFrame(() => resolve(performance.now() - start));
           if (performance.now() - start > 30_000) return reject(new Error(`"${content}" not visible after 30 s`));
           requestAnimationFrame(frame);
         };
@@ -407,12 +410,12 @@ test.describe('Passkey wallet support within 100 ms', () => {
     const steps: Step[] = [];
     // The chat's sync, wherever it lands (never waited for by a page).
     const syncs: Call[] = [];
-    async function took(step: string, named: string[] = []): Promise<Call[]> {
+    async function took(step: string, named: string[] = [], waited: string[] = []): Promise<Call[]> {
       const all = await calls.take();
       syncs.push(...all.filter((call) => call.call === SYNC));
       const list = all.filter((call) => call.call !== SYNC);
       expectCalls(step, list, named);
-      steps.push({ step, calls: list });
+      steps.push({ step, waited, calls: list });
       return list;
     }
     await installPrfAuthenticator(page);
@@ -428,7 +431,7 @@ test.describe('Passkey wallet support within 100 ms', () => {
       timeout: 60_000,
     });
     await firstArrival();
-    await took('the first support page, with the sign-in', [...SIGN_IN, LIST]);
+    await took('the first support page, with the sign-in', [...SIGN_IN, LIST], [...SIGN_IN, LIST]);
     const address = await page.evaluate(() => {
       const payload = (localStorage.getItem('dfx.authenticationToken') ?? '').split('.')[1] ?? '';
       return (JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { address: string }).address;
@@ -450,7 +453,7 @@ test.describe('Passkey wallet support within 100 ms', () => {
     await mailStep.getByRole('textbox', { name: 'E-mail address' }).fill(testEmail('wallet-support-timing'));
     await formArrival();
     await mailStep.getByRole('button', { name: 'Next' }).click();
-    await took('the page of a new ticket, without an address', [LIST, ACCOUNT]);
+    await took('the page of a new ticket, without an address', [LIST, ACCOUNT], [LIST, ACCOUNT]);
     const saved = answers(page, ['PUT /v2/user/mail', ACCOUNT]);
     await mailStep.getByRole('button', { name: 'Confirm' }).click();
     await expect(walletPage(page, 'Create ticket').getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({
@@ -484,8 +487,8 @@ test.describe('Passkey wallet support within 100 ms', () => {
       await answered();
       const label = `${PATHS[name]}${signIn ? ' with the sign-in' : ''}${fresh ? ' on a fresh page load' : ''}`;
       if (round === 0 && !fresh) {
-        // The warm-up visit: its page time is not measured, its calls are held to the bound of a call.
-        await took(`warm-up ${label}`, waited);
+        // The warm-up visit: its page time is not measured; the calls it waits for are held to their bound all the same.
+        await took(`warm-up ${label}`, waited, waited);
         return;
       }
       const all = await calls.take();
@@ -504,7 +507,7 @@ test.describe('Passkey wallet support within 100 ms', () => {
       await go(page, PATHS.list);
       await expect(page.locator(CONTENT.list)).toBeVisible({ timeout: 30_000 });
       await listed();
-      await took(step, [LIST]);
+      await took(step, [LIST], [LIST]);
     }
 
     // Over the wallet's own DFX session.
@@ -539,7 +542,7 @@ test.describe('Passkey wallet support within 100 ms', () => {
     const formShown = answers(page, [LIST, ACCOUNT]);
     await measure(page, { kind: 'button', text: 'Create ticket' }, CONTENT.form);
     await formShown();
-    await took('the page of a new ticket', [LIST, ACCOUNT]);
+    await took('the page of a new ticket', [LIST, ACCOUNT], [LIST, ACCOUNT]);
     const form = walletPage(page, 'Create ticket');
     const ticketSent = answers(page, ['POST /v1/support/issue', TICKET]);
     await form.getByRole('textbox', { name: 'Your message' }).fill(`E2E timing ticket ${Date.now()}`);
@@ -587,7 +590,7 @@ test.describe('Passkey wallet support within 100 ms', () => {
     const chosen = answers(page, [TICKET]);
     await measure(page, { kind: 'button', text: 'Generic issue' }, CONTENT.chat);
     await chosen();
-    await took('the chat chosen again', [TICKET]);
+    await took('the chat chosen again', [TICKET], [TICKET]);
 
     // Arriving with the wallet's sign-in: Use another passkey ends the wallet and its DFX session, Log in opens it again
     // in the same tab, and the support page then signs in before it reads its data. The chat opens the ticket chosen
@@ -606,7 +609,12 @@ test.describe('Passkey wallet support within 100 ms', () => {
     }
 
     // Every call: the ones of the visits, the steps around them and the chat's sync.
-    const others = [...steps.flatMap((step) => step.calls), ...syncs];
+    const others = [
+      ...steps.flatMap((step) =>
+        step.calls.map((call) => ({ call, bound: step.waited.includes(call.call) ? WAITED_BOUND_MS : CALL_BOUND_MS })),
+      ),
+      ...syncs.map((call) => ({ call, bound: CALL_BOUND_MS })),
+    ];
     const result = {
       volume: volumeGiven,
       planted: await queryOne<{ issues: string; messages: string; accounts: string; users: string }>(
@@ -633,11 +641,11 @@ test.describe('Passkey wallet support within 100 ms', () => {
         expect(call.ms, `${call.call} of ${label} within ${bound} ms`).toBeLessThanOrEqual(bound);
       }
     }
-    for (const call of others) {
+    for (const { call, bound } of others) {
       expect(call.status, `${call.call} answered`).toBeGreaterThanOrEqual(200);
       expect(call.status, `${call.call} answered`).toBeLessThan(400);
       expect(call.ms, `${call.call} timed`).toBeGreaterThanOrEqual(0);
-      expect(call.ms, `${call.call} within ${CALL_BOUND_MS} ms`).toBeLessThanOrEqual(CALL_BOUND_MS);
+      expect(call.ms, `${call.call} within ${bound} ms`).toBeLessThanOrEqual(bound);
     }
   });
 });

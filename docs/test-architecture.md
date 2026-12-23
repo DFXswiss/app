@@ -443,7 +443,9 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   while the code of the support pages loads (decided by the owner); `/wallet/support/new` while it reads the account;
   **That did not work. Please try again.** on the e-mail steps, and those steps while the address is saved or the merge
   mail is checked; in the chat a file chosen in the input line, a refused file, an attachment while it loads, after
-  **Download failed** and once loaded, and a message of the customer on its way. For the settings of a build with the switch off
+  **Download failed** and once loaded, a message of the customer on its way, the input line while the file of a send is
+  read (disabled), and **That did not work. Your message is still here, please try again.** with text and file kept
+  after a file that could not be read. For the settings of a build with the switch off
   (`passkey-support-off-settings`) it sets `window.__dfxWalletSupportOff`, the runtime switch-off that only a
   development or test build reads (`passkey-support-switch.ts`), which takes away only the settings entry; the gate
   builds with the switch on, so the shot does not prove the routes of a build with it off (Jest: `App.tsx`'s

@@ -1454,8 +1454,9 @@ loaded.** mit **Try again**, das den Code erneut lädt. Für diesen Zustand gibt
 ebenso nicht (erklärte Abweichungen) für den Ladekreis, solange der Code der Support-Seiten lädt; die Seite eines neuen
 Tickets, solange sie das Konto liest; **That did not work. Please try again.** in den Schritten der E-Mail-Adresse und
 diese Schritte, solange die Adresse gespeichert oder die Zusammenführungs-Mail geprüft wird; und im Chat eine gewählte
-Datei in der Eingabezeile, eine abgelehnte Datei, einen Anhang beim Laden, nach **Download failed** und geladen sowie
-eine Nachricht auf dem Weg. Geht der Browser offline (mit `walletOfflineView`), bleibt eine Support-Seite, die gerade
+Datei in der Eingabezeile, eine abgelehnte Datei, einen Anhang beim Laden, nach **Download failed** und geladen, eine
+Nachricht auf dem Weg, die Eingabezeile, solange die Datei einer Nachricht gelesen wird, sowie **That did not work. Your
+message is still here, please try again.** nach einer Datei, die sich nicht lesen ließ. Geht der Browser offline (mit `walletOfflineView`), bleibt eine Support-Seite, die gerade
 ihr **Back** hält, statt der Offline-Ansicht stehen und zeigt ihr Ergebnis, bis sie verlassen wird; eine Support-Seite,
 die nichts hält, macht der Offline-Ansicht Platz.
 
@@ -1489,7 +1490,9 @@ die nichts hält, macht der Offline-Ansicht Platz.
   geht (Bild `passkey-support-sent`); sonst zeigt er das Gespräch nach Tagen, mit **Support** über den Antworten und den
   Anhängen zum Laden (Bilder `passkey-support-chat` und `passkey-support-chat-small`). Ein geschlossenes Ticket sagt,
   dass es mit der nächsten Nachricht wieder aufgeht (Bild `passkey-support-closed`); eine Nachricht, die die DFX API
-  ablehnt, steht als **Not sent** mit **Try again** (Bild `passkey-support-not-sent`). Während das Ticket lädt, stehen
+  ablehnt, steht als **Not sent** mit **Try again** (Bild `passkey-support-not-sent`). Während die Datei einer Nachricht
+  gelesen wird, warten Eingabefeld, **Attach file** und **Send**; lässt sie sich nicht mehr lesen, bleiben Text und Datei
+  mit **That did not work. Your message is still here, please try again.**. Während das Ticket lädt, stehen
   Platzhalter (Bild `passkey-support-chat-loading`), lädt es nicht, **The ticket could not be loaded.** mit **Try
   again** (Bild `passkey-support-chat-error`). Nach dem Neuladen der Seite kennt die Wallet das Ticket nicht mehr, und
   die Liste tritt an seine Stelle. **Back** führt zur Liste.
