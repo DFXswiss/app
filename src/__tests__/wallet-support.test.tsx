@@ -1493,6 +1493,31 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(back()).toBeDisabled();
   });
 
+  // A message of the customer without that file that arrives during the read (the SDK's sync, sent from the main app)
+  // does not end the hold of a file send.
+  it('keeps the hold of a file send when a message without its file arrives during the read', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    await show('support-ticket');
+    const back = () => screen.getByRole('button', { name: 'Back' });
+    const read = deferred();
+    fileRead = read.promise;
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('photo.png')]);
+    await click('Send');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    await act(async () =>
+      changeMessages((messages) => [
+        ...messages,
+        { id: 2000, author: 'Customer', message: 'From the main app', status: 'Received', created: new Date() },
+      ]),
+    );
+    expect(screen.getByText('From the main app')).toBeInTheDocument();
+    expect(back()).toBeDisabled();
+    await act(async () => read.resolve());
+    expect(screen.getByText('photo.png')).toBeInTheDocument();
+    expect(back()).toBeDisabled();
+  });
+
   // The note of a refused file goes with the next send.
   it('clears the note of a refused file once the next message is sent', async () => {
     chooseTicket('account-1', 'a');
