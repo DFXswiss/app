@@ -1209,7 +1209,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `WebAuthn.setAutomaticPresenceSimulation`), so the ceremony waits as an open dialog does while Cancel is pressed.
   Cancel gives the ceremony up (`cancelCeremony` of the wallet client, which aborts the pending
   `navigator.credentials.get`); a green run proves that Log in signs in again after it, not a person's dialog, and not
-  iOS or iPadOS, where the package passes no abort signal. In the unit tests
+  iOS or iPadOS, where the package passes no abort signal. The case of a Cancel before the prompt (PW-LG-023) holds
+  wallet-api's challenge request (`authenticate/begin`) back in the browser (`page.route`) until Cancel is pressed,
+  then lets the real answer through unchanged, and counts the prompts as calls of `navigator.credentials.get`. In the
+  unit tests
   (`src/__tests__/connect-passkey.test.tsx`) the request reaches the screen as a replaced router state, also together
   with `loginReturn`, which the app never passes on `/wallet`.
 - **`e2e/passkey-login.spec.ts`: unknown credential.**

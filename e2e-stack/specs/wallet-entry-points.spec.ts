@@ -116,6 +116,24 @@ async function watchLoginCard(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Counts the passkey prompts of the documents of this page from now on: every navigator.credentials.get, which still
+ * reaches the virtual authenticator. Unlike countPasskeySignIns it does not count a challenge request that opens none.
+ */
+async function countPrompts(page: Page): Promise<() => Promise<number>> {
+  await page.addInitScript(() => {
+    const counted = window as unknown as { __passkeyPrompts?: number };
+    counted.__passkeyPrompts = 0;
+    const credentials = navigator.credentials;
+    const get = credentials.get.bind(credentials);
+    credentials.get = ((options?: CredentialRequestOptions) => {
+      counted.__passkeyPrompts = (counted.__passkeyPrompts ?? 0) + 1;
+      return get(options);
+    }) as CredentialsContainer['get'];
+  });
+  return () => page.evaluate(() => (window as unknown as { __passkeyPrompts?: number }).__passkeyPrompts ?? 0);
+}
+
 async function loginCardShown(page: Page): Promise<boolean> {
   return page.evaluate(() => (window as unknown as { __loginCardShown?: boolean }).__loginCardShown === true);
 }
@@ -417,6 +435,49 @@ test.describe('Passkey wallet entry points', () => {
         await device.setPresence(true);
         await page.getByRole('button', { name: 'Log in' }).click();
         await expectDesk(page);
+        expect(signIns(), 'the second passkey sign-in, started by Log in').toBe(2);
+      });
+
+      // PW-LG-023: Cancel before the prompt is open. The browser holds wallet-api's challenge request of the tile's
+      // sign-in (authenticate/begin) back, Cancel is pressed, then the real answer goes through unchanged: the given-up
+      // sign-in opens no prompt (no navigator.credentials.get), the wallet does not open by itself, and Log in then
+      // signs in. With walletPasskeyTilePrompt off the tile opens the login form and no prompt.
+      test('Cancel of the passkey login tile of /login before its prompt opens no prompt afterwards', async ({
+        page,
+      }) => {
+        test.setTimeout(150000);
+        const { signIns } = await signedOutCustomer(page, position);
+        if (!tilePromptOn()) {
+          await openLoginTile(page, position);
+          expect(signIns(), 'no passkey sign-in before Log in').toBe(0);
+          return;
+        }
+        const prompts = await countPrompts(page);
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((next) => (release = next));
+        await page.route(
+          '**/wallet/authenticate/begin',
+          async (route) => {
+            await held;
+            await route.continue();
+          },
+          { times: 1 },
+        );
+        await clickLoginTile(page, position);
+        await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible({ timeout: 30000 });
+        await expect.poll(signIns, { timeout: 15000 }).toBe(1);
+        await page.getByRole('button', { name: 'Cancel' }).click();
+        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
+
+        release();
+        await page.waitForTimeout(3000);
+        expect(await prompts(), 'the given-up sign-in opened no prompt').toBe(0);
+        await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+
+        await page.getByRole('button', { name: 'Log in' }).click();
+        await expectDesk(page);
+        expect(await prompts(), 'one prompt, opened by Log in').toBe(1);
         expect(signIns(), 'the second passkey sign-in, started by Log in').toBe(2);
       });
 

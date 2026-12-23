@@ -5152,7 +5152,30 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
-  // The header Back during the prompt removes the screen without Cancel; the prompt is given up all the same.
+  // Cancel while the tab claim of the tile's sign-in is still pending: no login starts once the claim is granted, and
+  // the claim goes back.
+  it('starts no login after Cancel during its tab claim, and releases the claim', async () => {
+    const claims: { resolve: (value: string) => void }[] = [];
+    mockClaim.mockImplementation(() => {
+      const claim = deferred<string>();
+      claims.push(claim);
+      return claim.promise;
+    });
+    await renderReady();
+    // The first claim is the restore of a kept session (none here), the second the tile's sign-in.
+    await act(async () => claims[0].resolve('acquired'));
+    expect(claims).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    const released = mockRelease.mock.calls.length;
+
+    await click('Cancel');
+    await act(async () => claims[1].resolve('acquired'));
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockCancelCeremony).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledTimes(released + 1);
+  });
+
+  // The browser's Back during the prompt removes the screen without Cancel; the prompt is given up all the same.
   it('gives the prompt up once when the screen is removed during it', async () => {
     const answer = deferred<OpenPasskey>();
     mockLogin.mockReturnValue(answer.promise);

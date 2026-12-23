@@ -471,7 +471,7 @@ export default function ConnectPasskey(
     return () => {
       unmountedRef.current = true;
       abandonedRef.current = true;
-      // The header Back during a prompt leaves it open as Cancel would; give it up too.
+      // The browser's Back during a prompt removes the screen without Cancel; give the prompt up all the same.
       giveUpCeremony();
       leavePasswordStep(step);
     };
@@ -846,6 +846,8 @@ export default function ConnectPasskey(
         return;
       }
       claim.held = true;
+      // Cancel or the removal of the screen during the claim: no ceremony starts; the claim goes back below.
+      if (abandonedRef.current) return;
       const next = await action(initialSession, step);
       // The password step of a password account keeps the claim until its session opens the wallet or ends.
       if (lockedSessionRef.current) {
