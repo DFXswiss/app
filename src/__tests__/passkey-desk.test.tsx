@@ -3847,6 +3847,8 @@ describe('PasskeyDesk', () => {
 
       // Locked: the note inside the frame, without an action.
       act(() => setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined }));
+      // The locked ring reads the config again; the note shows once its answer is there.
+      expect(await within(page('Buy')).findByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
       expect(tradeFrame).toHaveBeenLastCalledWith('buy', { content: expect.anything() });
       expect(within(framed()).getByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
 
