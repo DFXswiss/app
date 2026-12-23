@@ -262,7 +262,7 @@ services:
     volumes:
       - e2e-db-payments:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U sa -d dfx"]
+      test: ['CMD-SHELL', 'pg_isready -U sa -d dfx']
       interval: 5s
       timeout: 5s
       retries: 20
@@ -282,7 +282,7 @@ services:
       LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
-      UV_THREADPOOL_SIZE: "64"
+      UV_THREADPOOL_SIZE: '64'
       # The address of the regtest wallet dfx-payments-out (scripts/up.sh creates the wallet, funds it from e2e-funding
       # and records the address in .env.generated): the liquidity of the regtest DEX and the payout.
       BTC_REGTEST_OUT_WALLET_ADDRESS: ${E2E_PAYMENTS_BTC_OUT_ADDRESS:-}
@@ -297,12 +297,18 @@ services:
       bitcoind:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))",
+        ]
       interval: 10s
       timeout: 5s
       retries: 30
       start_period: 60s
-    restart: "no"
+    restart: 'no'
 
   frontend:
     # Mirrors the E2E_API_IMAGE pattern on the api service above. Unset, `compose build` tags
@@ -1009,7 +1015,7 @@ services:
       api-payments:
         condition: service_healthy
     healthcheck: *front-api-hosted-health
-    restart: "no"
+    restart: 'no'
 
   # ---------------------------------------------------------------------------------------------------------
   # The isolated loc build on DEV's wallet-api profile (owner decision of 2026-12-20: no hosted Regtest). The STG and
