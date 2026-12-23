@@ -321,16 +321,15 @@ test.describe('KYC area e2e', () => {
 
   // A visitor without a session gets the country and language lists of the app from front-api's database routes
   // (compose.yml, front-api: FRONT_API_DB_ROUTES), read with its read-only login: the browser's requests are answered
-  // with `x-front-api: db`, and each body is the API's own answer for the same rows. A signed-in visitor's requests
-  // carry a token in their Authorization header, which front-api always forwards to the API, so this case runs
-  // without a session (the header is then empty).
-  // fixme until DFXswiss/front-api#86 is merged: front-api's develop, which the full-stack E2E builds by default, still
-  // forwards a request with an empty Authorization header to the API, so the answers carry no `x-front-api: db`.
-  // Change test.fixme back to test once #86 is merged into front-api's develop.
+  // with `x-front-api: db` (below: expectedSource), and each body is the API's own answer for the same rows. A
+  // signed-in visitor's requests carry a token in their Authorization header, which front-api always forwards to the
+  // API, so this case runs without a session (the header is then empty).
   // Until DFXswiss/backend#6927 is merged, /v1/country is out of FRONT_API_DB_ROUTES (compose.yml, front-api) and
   // answered from front-api's cache (`x-front-api: hit`), because front-api's country read selects four TIN columns
-  // only that pull request adds to the API's schema. Once it is merged and /v1/country is back in the list, its
-  // expected header below goes back to `db`. The case keeps its name: front-api's offered-routes.json points at it.
+  // only that pull request adds to the API's schema; /v1/language stays a database route (`db`).
+  // fixme until then, the condition front-api's offered-routes.json names for this case: once DFXswiss/backend#6927 is
+  // merged and /v1/country is back in the list, its expected header below goes back to `db` and test.fixme back to
+  // test. The case keeps its name, since front-api's offered-routes.json points at it.
   const expectedSource: Record<'/v1/country' | '/v1/language', string> = { '/v1/country': 'hit', '/v1/language': 'db' };
   test.fixme('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
     const answerOf = (path: string) =>

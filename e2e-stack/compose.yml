@@ -327,15 +327,15 @@ services:
   # DFXswiss/front-api, every feature on, for test harnesses only) and FRONT_API_DB_ROUTES lists the path; a path left
   # out of the list is answered from the cache. front-api reads it as front_api_e2e, a login with SELECT on country and
   # language only (all front-api needs, front-api's README, Database routes), which scripts/up.sh creates once the API
-  # has built the schema. kyc.spec.ts checks the header and that the body equals the API's own answer (test.fixme until
-  # DFXswiss/front-api#86).
-  # /v1/country is out of FRONT_API_DB_ROUTES and answered from the cache until DFXswiss/backend#6927 is merged: since
-  # DFXswiss/front-api#103 front-api's country read selects four TIN columns (taxTinIndividual, taxTinEntity,
-  # taxTinFormat, taxTinFormatDescription) that the API's schema gets only with DFXswiss/backend#6927, so as a database
-  # route /v1/country answers 503 `not served` on this stack. Put /v1/country back into the list once that pull request
-  # is merged; until then the suite does not cover the database route of /v1/country.
-  # Pending DFXswiss/front-api#86: front-api's develop has no feature dbMasterData and forwards a request with an empty
-  # Authorization header, so these answers do not carry `x-front-api: db` yet.
+  # has built the schema. A request with an empty Authorization header (the app's while no one is signed in) is answered
+  # there; one with a token is forwarded to the API.
+  # /v1/country is out of FRONT_API_DB_ROUTES and answered from the cache (`x-front-api: hit`) until DFXswiss/backend#6927
+  # is merged: since DFXswiss/front-api#103 front-api's country read selects four TIN columns (taxTinIndividual,
+  # taxTinEntity, taxTinFormat, taxTinFormatDescription) that the API's schema gets only with DFXswiss/backend#6927, so
+  # as a database route /v1/country answers 503 `not served` on this stack. Put /v1/country back into the list once that
+  # pull request is merged; until then the suite does not cover the database route of /v1/country. kyc.spec.ts checks
+  # both headers and that each body equals the API's own answer; that case is test.fixme until then (front-api's
+  # offered-routes.json names the same condition).
   # FEATURE_ENV (here and in front-api-stg and front-api-dev) is E2E_FRONT_API_FEATURE_ENV, which scripts/up.sh reads
   # from the image (scripts/front-api-feature-env.sh): `test` when the image ships that set; `loc` for a front-api from
   # before it existed (its `staging` and `main` until its release carries it), which refuses `test` at boot and whose
