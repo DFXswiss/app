@@ -420,26 +420,9 @@ test.describe('Auth area e2e', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // / — bare top-level root follows rootLoginRedirect; a query keeps the HomeScreen root
+  // / — bare top-level root follows rootLoginRedirect (its case without a session is app-start.spec.ts, which also
+  // runs outside the test stack); a query keeps the HomeScreen root
   // ---------------------------------------------------------------------------
-
-  test('/ follows rootLoginRedirect: the login screen, or the home screen when it is off', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-
-    if (ROOT_LOGIN_REDIRECT) {
-      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
-      await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
-      await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
-      await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
-    } else {
-      expect(normPath(new URL(page.url()).pathname)).toBe('/');
-      await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
-      await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
-      await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
-      await expect(page.locator('img[src*="swap"]')).toBeVisible();
-    }
-  });
 
   test('/?lang=en keeps the home service tiles for a signed-out visitor', async ({ page }) => {
     await page.goto('/?lang=en');

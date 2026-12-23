@@ -4176,8 +4176,10 @@ therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
 navigates there. The ownership half — one claim per route, and every claim
 naming an existing suite — needs no stack, so the lint job runs it with the light
 checks (step `Check route ownership`; see [CI start rule](#ci-start-rule)); a route added without its claim fails
-there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness (`playwright test --list`, no
-stack and no browser), so a spec file Playwright refuses to load fails there instead of stopping every shard of
+there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness that
+`e2e-stack/test-environments.json` sets `"ci": true` (`playwright test --list`, no stack and no browser; that file names
+every spec file once with the places `ci`, `dev`, `stg` and `prd`, see `e2e-stack/README.md`, "Where a test runs", and
+loading the config fails on a missing or wrong line), so a spec file Playwright refuses to load fails there instead of stopping every shard of
 `Full-stack E2E` before its first test (as `test.use({ channel, launchOptions })` inside a describe group did in run
 49740268281). It also runs the unit tests of the harness's own fixtures (`e2e-stack/specs/*.unit.spec.ts`, for example
 the PDF text reader of the receipt cases), which need no stack, no browser and no page either. The navigation half runs in

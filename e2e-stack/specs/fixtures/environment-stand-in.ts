@@ -1,0 +1,190 @@
+/**
+ * A local stand-in for a real environment, to prove the run mode of playwright.environments.config.ts, its request
+ * guard and its log without sending anything to dev, stg or prd (test-environments.unit.spec.ts without a browser,
+ * environment-run.spec.ts with one).
+ *
+ * startStandIn serves an app and an API on 127.0.0.1 (one port for both) and counts every request it gets, so a test
+ * can show that a blocked request never arrived. runStandIn writes a test-only configuration (E2E_ENVIRONMENT_TEST_CONFIG:
+ * a name that is none of ci, dev, stg and prd, loopback addresses only, its own allowed list) and starts Playwright on
+ * the checks of specs/environment-checks it switches on, as a child process (asynchronously, so the stand-in in this
+ * process keeps answering).
+ */
+
+import { spawn } from 'child_process';
+import * as fs from 'fs';
+import * as http from 'http';
+import type { AddressInfo } from 'net';
+import * as os from 'os';
+import * as path from 'path';
+import type { AllowedRequest } from './test-environments';
+
+export const STAND_IN_NAME = 'stand-in';
+export const STAND_IN_COMMIT = '0123456789abcdef0123456789abcdef01234567';
+export const STAND_IN_SECRET = 'stand-in-secret-value';
+const HARNESS_DIR = path.join(__dirname, '..', '..');
+export const CHECKS_DIR = path.join(__dirname, '..', 'environment-checks');
+
+const PAGE = `<!doctype html>
+<html><head><title>stand-in</title></head>
+<body>
+<p id="state">loading</p>
+<img src="/redirect-in" alt="">
+<img src="/redirect-out" alt="">
+<script>
+  (async () => {
+    console.error('stand-in console error with token=${STAND_IN_SECRET}');
+    console.warn('stand-in console warning');
+    const read = await fetch('/v1/read?token=${STAND_IN_SECRET}&lang=en').then((r) => r.status, () => 'failed');
+    const slow = await fetch('/v1/slow').then((r) => r.status, () => 'failed');
+    const write = await fetch('/v1/write', { method: 'POST', body: '{}' }).then((r) => r.status, () => 'blocked');
+    const outside = await fetch('http://localhost:1/elsewhere').then((r) => r.status, () => 'blocked');
+    let worker = 'none';
+    // serviceWorkers 'block' answers register() without registering anything, so count what is really registered.
+    try { await navigator.serviceWorker.register('/sw.js'); } catch (e) {}
+    worker = (await navigator.serviceWorker.getRegistrations()).length === 0 ? 'refused' : 'registered';
+    let socket = 'none';
+    await new Promise((resolve) => {
+      const ws = new WebSocket(location.origin.replace('http', 'ws') + '/ws');
+      ws.onopen = () => { socket = 'open'; resolve(); };
+      ws.onclose = () => { if (socket === 'none') socket = 'closed'; resolve(); };
+      ws.onerror = () => { socket = 'closed'; resolve(); };
+      setTimeout(resolve, 3000);
+    });
+    document.getElementById('state').textContent = JSON.stringify({ read, slow, write, outside, worker, socket });
+  })();
+</script>
+</body></html>`;
+
+export interface StandIn {
+  url: string;
+  host: string;
+  /** Every request the stand-in got, as `METHOD /path`. */
+  hits: string[];
+  close: () => Promise<void>;
+}
+
+export async function startStandIn(): Promise<StandIn> {
+  const hits: string[] = [];
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://stand-in');
+    hits.push(`${request.method} ${url.pathname}`);
+    const json = (status: number, body: unknown): void => {
+      const text = JSON.stringify(body);
+      response.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) });
+      response.end(text);
+    };
+    if (url.pathname === '/') {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(PAGE);
+    } else if (url.pathname === '/version.json')
+      json(200, { version: '0.0.0-stand-in', commit: STAND_IN_COMMIT, buildTime: '2026-12-23T00:00:00.000Z' });
+    else if (url.pathname === '/version')
+      json(200, {
+        commit: STAND_IN_COMMIT,
+        startedAt: '2026-12-23T00:00:00.000Z',
+        upstreams: { backend: { commit: STAND_IN_COMMIT } },
+      });
+    else if (url.pathname === '/v1/read') json(200, { ok: true });
+    else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), 150);
+    else if (url.pathname === '/redirect-in') {
+      response.writeHead(302, { location: '/v1/read' });
+      response.end();
+    } else if (url.pathname === '/redirect-out') {
+      response.writeHead(302, { location: 'http://localhost:1/outside' });
+      response.end();
+    } else json(404, { message: 'not found' });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    host: `127.0.0.1:${port}`,
+    hits,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+/** The reads of the stand-in: its page, its static files, the version addresses, /v1/read and /v1/slow. */
+export function standInReads(host: string): AllowedRequest[] {
+  return [
+    { method: 'GET', host, path: '/', why: 'the stand-in app' },
+    { method: 'GET', host, path: '/redirect-in', why: 'a redirect to an allowed address' },
+    { method: 'GET', host, path: '/redirect-out', why: 'a redirect to an address outside the list' },
+    { method: 'GET', host, path: '/version.json', why: 'the app version' },
+    { method: 'GET', host, path: '/version', why: 'the API version' },
+    { method: 'GET', host, path: '/v1/read', why: 'a read' },
+    { method: 'GET', host, path: '/v1/slow', why: 'a read above 100 ms' },
+  ];
+}
+
+export interface StandInRun {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  /** The JSON lines of stdout; a line that is no JSON is kept as { type: 'not-json', text }. */
+  lines: Array<Record<string, unknown>>;
+  /** Where the run kept the screenshot and trace of a failed test (a new temporary directory per run). */
+  outputDir: string;
+}
+
+/** Runs playwright.environments.config.ts as the stand-in with the checks of `specs` switched on. */
+export async function runStandIn(options: {
+  standIn: StandIn;
+  specs: Record<string, boolean>;
+  allowed?: AllowedRequest[];
+  name?: string;
+  env?: Record<string, string | undefined>;
+}): Promise<StandInRun> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-run-'));
+  const config = path.join(dir, 'stand-in.json');
+  fs.writeFileSync(
+    config,
+    JSON.stringify({
+      name: options.name ?? STAND_IN_NAME,
+      appUrl: `${options.standIn.url}/`,
+      apiUrl: `${options.standIn.url}/`,
+      switchSet: 'test',
+      specsDir: CHECKS_DIR,
+      specs: options.specs,
+      allowedRequests: options.allowed ?? standInReads(options.standIn.host),
+      outputDir: path.join(dir, 'output'),
+    }),
+  );
+  // The configuration file stays until the child ended; the directory goes with the operating system's temp files.
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    E2E_RUN_ENVIRONMENT: STAND_IN_NAME,
+    E2E_ENVIRONMENT_TEST_CONFIG: config,
+    E2E_ENVIRONMENT_CONFIG: undefined,
+    ...options.env,
+  };
+  for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
+  const outputDir = path.join(dir, 'output');
+  return await new Promise<StandInRun>((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      [require.resolve('@playwright/test/cli'), 'test', '-c', 'playwright.environments.config.ts'],
+      { cwd: HARNESS_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
+    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+    const timer = setTimeout(() => child.kill('SIGKILL'), 120_000);
+    child.on('error', reject);
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      const lines = stdout
+        .split('\n')
+        .filter((line) => line.trim() !== '')
+        .map((line) => {
+          try {
+            return JSON.parse(line) as Record<string, unknown>;
+          } catch {
+            return { type: 'not-json', text: line };
+          }
+        });
+      resolve({ status, stdout, stderr, lines, outputDir });
+    });
+  });
+}

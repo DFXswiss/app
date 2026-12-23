@@ -1,0 +1,429 @@
+/**
+ * Unit tests of e2e-stack/test-environments.json, e2e-stack/allowed-requests.json and the run mode on a real
+ * environment (fixtures/test-environments.ts, fixtures/environment.ts, fixtures/environment-reporter.ts,
+ * playwright.environments.config.ts). Each check is proven with a failing example. No stack, no browser and nothing
+ * sent to dev, stg or prd: the run mode runs as a child process against a local stand-in with a test-only
+ * configuration (fixtures/environment-stand-in.ts); environment-run.spec.ts proves the browser half.
+ *
+ * Runs in the coverage-gate project, so the light checks run it on every pull request (step `Check route ownership`).
+ */
+
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { expect, test } from '@playwright/test';
+import {
+  runStandIn,
+  STAND_IN_COMMIT,
+  STAND_IN_SECRET,
+  startStandIn,
+  type StandIn,
+} from './fixtures/environment-stand-in';
+import {
+  allowedEntry,
+  checkAllowedList,
+  checkEnvironmentSpecs,
+  checkTestEnvironments,
+  checkTestLog,
+  entryLine,
+  loadAllowedRequests,
+  loadTestEnvironments,
+  MISSING_ENVIRONMENT,
+  NOTHING_SWITCHED_ON_EXIT_CODE,
+  REAL_ENVIRONMENTS,
+  redactText,
+  redactUrl,
+  REQUEST_KEYS,
+  resolveEnvironmentRun,
+  selectedSpecs,
+  specFilesIn,
+  SPECS_DIR,
+} from './fixtures/test-environments';
+
+const FILE_TEXT = (lines: string[]): string => `{\n${lines.join('\n')}\n}\n`;
+
+test.describe('test-environments.json', () => {
+  test('the versioned file names every spec file once with the four places', () => {
+    const entries = loadTestEnvironments();
+    expect([...entries.keys()].sort()).toEqual(specFilesIn(SPECS_DIR));
+    expect(selectedSpecs(entries, 'ci')).toContain('app-start.spec.ts');
+  });
+
+  test('a spec file without a line fails, named with the line to add', () => {
+    const text = FILE_TEXT([entryLine('a.spec.ts').replace(/,$/, '')]);
+    const { errors } = checkTestEnvironments(text, ['a.spec.ts', 'new-case.spec.ts']);
+    expect(errors).toEqual([
+      expect.stringContaining(
+        'has no line for the spec file e2e-stack/specs/new-case.spec.ts. Add this line to it:\n' +
+          '  "new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },',
+      ),
+    ]);
+  });
+
+  test('a line without a spec file fails', () => {
+    const text = FILE_TEXT([entryLine('a.spec.ts'), entryLine('gone.spec.ts').replace(/,$/, '')]);
+    const { errors } = checkTestEnvironments(text, ['a.spec.ts']);
+    expect(errors).toEqual([
+      expect.stringContaining('has a line for "gone.spec.ts", but e2e-stack/specs/gone.spec.ts does not exist'),
+    ]);
+  });
+
+  test('a missing key, an unknown key and a value other than true or false fail', () => {
+    const text = [
+      '{',
+      '  "a.spec.ts": { "ci": true, "dev": false, "stg": false },',
+      '  "b.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false, "qa": false },',
+      '  "c.spec.ts": { "ci": true, "dev": "yes", "stg": false, "prd": false }',
+      '}',
+    ].join('\n');
+    const { errors, entries } = checkTestEnvironments(text, ['a.spec.ts', 'b.spec.ts', 'c.spec.ts']);
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('"a.spec.ts" has no key "prd"'),
+        expect.stringContaining('"b.spec.ts" has the unknown key "qa"'),
+        expect.stringContaining('"c.spec.ts" sets "dev" to "yes". It must be true or false.'),
+      ]),
+    );
+    expect(entries.size).toBe(0);
+  });
+
+  test('two lines for one file, and an entry on several lines, fail', () => {
+    const twice = FILE_TEXT([entryLine('a.spec.ts'), entryLine('a.spec.ts').replace(/,$/, '')]);
+    expect(checkTestEnvironments(twice, ['a.spec.ts']).errors).toEqual([
+      expect.stringContaining('names "a.spec.ts" 2 times'),
+    ]);
+    const spread = '{\n  "a.spec.ts": {\n    "ci": true, "dev": false, "stg": false, "prd": false\n  }\n}\n';
+    expect(checkTestEnvironments(spread, ['a.spec.ts']).errors.join('\n')).toContain('is not one entry on one line');
+  });
+});
+
+test.describe('spec files of a real environment', () => {
+  let root: string;
+
+  test.beforeAll(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-imports-'));
+    const write = (file: string, text: string): void => {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text);
+    };
+    write('specs/fixtures/environment.ts', "export { test, expect } from '@playwright/test';\n");
+    write('specs/fixtures/db.ts', "import { Client } from 'pg';\nexport const db = Client;\n");
+    write('specs/fixtures/factories.ts', 'export const createUser = () => 1;\n');
+    write('specs/helper.ts', "import { db } from './fixtures/db';\nexport const helper = db;\n");
+    write('specs/deep.ts', "export * from './helper';\n");
+    write('specs/clean.spec.ts', "import { test } from './fixtures/environment';\ntest('x', async () => {});\n");
+    write(
+      'specs/db.spec.ts',
+      "import { test } from './fixtures/environment';\nimport { helper } from './deep';\ntest('x', async () => helper);\n",
+    );
+    write(
+      'specs/factory.spec.ts',
+      "import { test } from './fixtures/environment';\nimport { createUser } from './fixtures/factories';\ntest('x', async () => createUser());\n",
+    );
+    write(
+      'specs/pg.spec.ts',
+      "import { test } from './fixtures/environment';\nimport * as pg from 'pg';\ntest('x', async () => pg);\n",
+    );
+    write(
+      'specs/unroute.spec.ts',
+      "import { test } from './fixtures/environment';\ntest('x', async ({ page }) => { await page.unroute('**'); });\n",
+    );
+    write(
+      'specs/worker.spec.ts',
+      "import { test } from './fixtures/environment';\ntest.use({ serviceWorkers: 'allow' });\n",
+    );
+    write('specs/plain.spec.ts', "import { test } from '@playwright/test';\ntest('x', async () => {});\n");
+    write(
+      'specs/type-only.spec.ts',
+      "import { test } from './fixtures/environment';\nimport type { helper } from './helper';\ntest('x', async () => undefined as unknown as typeof helper);\n",
+    );
+  });
+
+  test.afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const check = (spec: string): string[] => checkEnvironmentSpecs([spec], path.join(root, 'specs'), root);
+
+  test('a spec without database, factories or seeding passes', () => {
+    expect(check('clean.spec.ts')).toEqual([]);
+    // A type-only import runs nothing.
+    expect(check('type-only.spec.ts')).toEqual([]);
+  });
+
+  test('a transitive import of the database helpers fails with the chain', () => {
+    expect(check('db.spec.ts')).toEqual([
+      'db.spec.ts is switched on for a real environment, but specs/db.spec.ts -> specs/deep.ts -> specs/helper.ts -> specs/fixtures/db.ts: database, test-data or seeding module',
+    ]);
+  });
+
+  test('an import of the test-data factories or of pg fails', () => {
+    expect(check('factory.spec.ts').join('\n')).toContain(
+      'specs/fixtures/factories.ts: database, test-data or seeding module',
+    );
+    expect(check('pg.spec.ts').join('\n')).toContain('imports pg');
+  });
+
+  test('a spec that would switch the guard off, or does not use it, fails', () => {
+    expect(check('unroute.spec.ts').join('\n')).toContain('calls .unroute()');
+    expect(check('worker.spec.ts').join('\n')).toContain('uses serviceWorkers');
+    const plain = check('plain.spec.ts').join('\n');
+    expect(plain).toContain('does not take test from ./fixtures/environment');
+    expect(plain).toContain('imports test from @playwright/test');
+  });
+
+  test('the spec files of this change may be switched on for a real environment', () => {
+    expect(checkEnvironmentSpecs(['app-start.spec.ts', 'front-api-version.spec.ts', 'price-quote.spec.ts'])).toEqual(
+      [],
+    );
+    // auth.spec.ts, where the app start case came from, may not: it seeds and reads the database.
+    expect(checkEnvironmentSpecs(['auth.spec.ts']).join('\n')).toContain('database, test-data or seeding module');
+  });
+});
+
+test.describe('allowed-requests.json', () => {
+  test('the versioned lists load and allow only what they name', () => {
+    const lists = loadAllowedRequests();
+    expect(Object.keys(lists).sort()).toEqual([...REAL_ENVIRONMENTS].sort());
+    expect(allowedEntry(lists.prd, 'GET', 'https://app.dfx.swiss/static/js/main.js', true)).toBeDefined();
+    expect(allowedEntry(lists.prd, 'PUT', 'https://api.dfx.swiss/v1/buy/quote', true)).toBeDefined();
+    expect(allowedEntry(lists.prd, 'GET', 'https://api.dfx.swiss/v1/fiat?x=1', true)).toBeDefined();
+    // Blocked: another method, another path, another environment's host, plain HTTP.
+    expect(allowedEntry(lists.prd, 'POST', 'https://api.dfx.swiss/v1/buy/quote', true)).toBeUndefined();
+    expect(allowedEntry(lists.prd, 'GET', 'https://api.dfx.swiss/v1/user', true)).toBeUndefined();
+    expect(allowedEntry(lists.prd, 'GET', 'https://dev.api.dfx.swiss/v1/fiat', true)).toBeUndefined();
+    expect(allowedEntry(lists.prd, 'GET', 'http://app.dfx.swiss/', true)).toBeUndefined();
+  });
+
+  test('a wrong entry fails and is named', () => {
+    const { errors } = checkAllowedList(
+      [
+        { method: 'GET', host: 'api.dfx.swiss', path: '/v1/fiat' },
+        { method: 'FETCH', host: 'api.dfx.swiss', path: '/v1/*/x', why: 'x' },
+      ],
+      'prd',
+    );
+    expect(errors).toEqual([
+      expect.stringContaining('prd[0] must have exactly the keys method, host, path and why'),
+      expect.stringContaining('prd[0].why must say what the request reads'),
+      expect.stringContaining('prd[1].method must be one of'),
+      expect.stringContaining('prd[1].path must start with /'),
+    ]);
+  });
+});
+
+test.describe('the run and its log', () => {
+  test('a missing, unknown or test-stack environment name stops the run, and a stand-in is never a real environment', () => {
+    expect(() => resolveEnvironmentRun({})).toThrow(MISSING_ENVIRONMENT);
+    expect(() => resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: 'qa' })).toThrow(
+      'Unknown environment "qa". Name dev, stg or prd.',
+    );
+    expect(() => resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: 'ci' })).toThrow(
+      /ci is the run in the Docker test stack/,
+    );
+    expect(() =>
+      resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: 'prd', E2E_ENVIRONMENT_TEST_CONFIG: '/tmp/x.json' }),
+    ).toThrow('A test-only configuration (E2E_ENVIRONMENT_TEST_CONFIG) never runs as prd.');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-config-'));
+    try {
+      const config = path.join(dir, 'c.json');
+      fs.writeFileSync(
+        config,
+        JSON.stringify({
+          name: 'fake',
+          appUrl: 'https://app.dfx.swiss/',
+          apiUrl: 'https://api.dfx.swiss/',
+          switchSet: 'prd',
+          specsDir: dir,
+          specs: {},
+          allowedRequests: [{ method: 'GET', host: 'api.dfx.swiss', path: '/', why: 'x' }],
+          outputDir: dir,
+        }),
+      );
+      expect(() => resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: 'fake', E2E_ENVIRONMENT_TEST_CONFIG: config })).toThrow(
+        /appUrl and apiUrl must be http addresses of 127\.0\.0\.1 or localhost[\s\S]*allowedRequests may name loopback hosts only/,
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('dev, stg and prd take their addresses from scripts/build.sh and their own switch set; nothing is on yet', () => {
+    const expected = {
+      dev: ['https://dev-app.dfx.swiss', 'https://dev.api.dfx.swiss'],
+      stg: ['https://stg-app.dfx.swiss', 'https://stg.api.dfx.swiss'],
+      prd: ['https://app.dfx.swiss', 'https://api.dfx.swiss'],
+    };
+    for (const environment of REAL_ENVIRONMENTS) {
+      // Resolving reads the versioned files only; nothing is sent.
+      const run = resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: environment });
+      expect([run.appUrl, run.apiUrl]).toEqual(expected[environment]);
+      expect(run.switchSet).toBe(environment);
+      expect(run.requireHttps).toBe(true);
+      expect(run.specs, `nothing is switched on for ${environment} in this change`).toEqual([]);
+    }
+  });
+
+  test('tokens, cookies, authorization headers and sensitive query values never reach the log', () => {
+    expect(redactUrl('https://user:pw@app.dfx.swiss/login?session=abc&lang=en&code=1#frag')).toBe(
+      'https://app.dfx.swiss/login?session=%5Bremoved%5D&lang=en&code=%5Bremoved%5D',
+    );
+    const text = redactText(
+      'Authorization: Bearer abc.def.ghi cookie=sid=1 at https://api.dfx.swiss/v1/x?otp=99 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOjF9.sig',
+    );
+    for (const secret of ['abc.def.ghi', 'sid=1', 'otp=99', 'eyJhbGciOiJIUzI1NiJ9']) expect(text).not.toContain(secret);
+    // A step title names a relative address.
+    expect(redactText('GET "/v1/read?token=abc&lang=en"')).toBe('GET "/v1/read?token=[removed]&lang=en"');
+    // A console message names pairs in free text; a bare number stays.
+    expect(redactText('failed with token=abc, {"apiKey": "k-1"}, session: s1, status code: 404')).toBe(
+      'failed with token=[removed], {"apiKey": "[removed]"}, session: [removed], status code: 404',
+    );
+  });
+
+  test('an incomplete test log is named', () => {
+    expect(checkTestLog(undefined).problems).toEqual(['no log of the request guard']);
+    const guard = JSON.stringify({ type: 'guard' });
+    expect(checkTestLog(`${guard}\n{"type":"request","method":"GET"}\n`).problems).toEqual([
+      'the log does not end with its complete line',
+      `a request line has the keys type,method, not ${REQUEST_KEYS.join(',')}`,
+    ]);
+    expect(checkTestLog(`${guard}\n${JSON.stringify({ type: 'complete', records: 3 })}\n`).problems).toEqual([
+      'the complete line counts 3 lines, the log has 0',
+    ]);
+  });
+});
+
+test.describe('the run mode against a local stand-in', () => {
+  let standIn: StandIn;
+
+  test.beforeAll(async () => {
+    standIn = await startStandIn();
+  });
+
+  test.afterAll(async () => {
+    await standIn.close();
+  });
+
+  test.beforeEach(() => {
+    test.setTimeout(150_000);
+    standIn.hits.length = 0;
+  });
+
+  const runLine = (lines: Array<Record<string, unknown>>): Record<string, unknown> | undefined =>
+    lines.find((line) => line.type === 'run');
+
+  test('a run without an environment name stops before anything is sent', async () => {
+    const result = await runStandIn({
+      standIn,
+      specs: { 'reads.check.ts': true },
+      env: { E2E_RUN_ENVIRONMENT: undefined },
+    });
+    expect(result.status, result.stderr).not.toBe(0);
+    expect(result.stderr).toContain(MISSING_ENVIRONMENT);
+    expect(standIn.hits).toEqual([]);
+  });
+
+  test('a run with nothing switched on says so and ends with its own exit code', async () => {
+    const result = await runStandIn({ standIn, specs: { 'reads.check.ts': false } });
+    expect(result.status, result.stderr).toBe(NOTHING_SWITCHED_ON_EXIT_CODE);
+    expect(result.stderr).toContain('Nothing is switched on for stand-in');
+    expect(runLine(result.lines)).toMatchObject({
+      type: 'run',
+      environment: 'stand-in',
+      result: 'nothing_switched_on',
+    });
+    expect(standIn.hits).toEqual([]);
+  });
+
+  test('a passing run logs the run, each step and each request, without secrets', async () => {
+    const result = await runStandIn({ standIn, specs: { 'reads.check.ts': true } });
+    expect(result.status, result.stderr).toBe(0);
+    expect(
+      result.lines.filter((line) => line.type === 'not-json'),
+      'stdout holds JSON lines only',
+    ).toEqual([]);
+    expect(result.stdout).not.toContain(STAND_IN_SECRET);
+
+    const run = runLine(result.lines);
+    expect(run).toMatchObject({
+      environment: 'stand-in',
+      result: 'passed',
+      app_version: { version: '0.0.0-stand-in', commit: STAND_IN_COMMIT },
+      api_version: { frontApiCommit: STAND_IN_COMMIT, backendCommit: STAND_IN_COMMIT },
+      problems: [],
+    });
+    for (const key of ['run', 'start', 'end', 'duration_ms']) expect(run?.[key], key).toBeDefined();
+    expect(
+      result.lines.every((line) => line.run === run?.run),
+      'every line carries the run id',
+    ).toBe(true);
+    expect(result.lines.filter((line) => line.type === 'step').length).toBeGreaterThan(0);
+    for (const step of result.lines.filter((line) => line.type === 'step')) {
+      expect(Object.keys(step)).toEqual([
+        'run',
+        'type',
+        'test',
+        'name',
+        'category',
+        'start',
+        'duration_ms',
+        'result',
+        'error',
+      ]);
+    }
+
+    const requests = result.lines.filter((line) => line.type === 'request');
+    for (const request of requests) expect(Object.keys(request)).toEqual(['run', 'test', ...REQUEST_KEYS]);
+    const fromTest = requests.filter((line) => line.source === 'request');
+    expect(fromTest.map((line) => line.url)).toEqual([
+      `${standIn.url}/v1/read?token=%5Bremoved%5D&lang=en`,
+      `${standIn.url}/v1/slow`,
+    ]);
+    for (const line of fromTest) {
+      expect(line).toMatchObject({ method: 'GET', status: 200, outcome: 'finished', timing: 'total-only' });
+      // The request fixture gives no phase times: null, never 0 or an estimate.
+      expect([line.connect_ms, line.wait_ms, line.download_ms]).toEqual([null, null, null]);
+      expect(typeof line.total_ms).toBe('number');
+      expect(typeof line.size).toBe('number');
+    }
+    expect(fromTest[1].slow, 'a request above 100 ms is marked, the run does not fail on it').toBe(true);
+    expect(requests.filter((line) => line.source === 'fetch')).toEqual([
+      expect.objectContaining({ method: 'GET', url: `${standIn.url}/v1/read`, status: 200, outcome: 'finished' }),
+    ]);
+    expect(requests.filter((line) => line.source === 'reporter').map((line) => line.url)).toEqual(
+      expect.arrayContaining([`${standIn.url}/version.json`, `${standIn.url}/version`]),
+    );
+  });
+
+  test('a request outside the list is blocked before it leaves, and the run fails naming it', async () => {
+    const result = await runStandIn({ standIn, specs: { 'blocked.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    expect(standIn.hits, 'the stand-in never got the write').not.toContain('POST /v1/write');
+    expect(standIn.hits).not.toContain('DELETE /v1/write');
+    const blocked = result.lines.filter((line) => line.type === 'request' && line.outcome === 'blocked');
+    expect(blocked.map((line) => `${String(line.source)} ${String(line.method)} ${String(line.url)}`)).toEqual([
+      `request POST ${standIn.url}/v1/write`,
+      `fetch DELETE ${standIn.url}/v1/write`,
+    ]);
+    const run = runLine(result.lines);
+    expect(run?.result).toBe('failed');
+    expect((run?.problems as string[]).join('\n')).toContain(`blocked POST ${standIn.url}/v1/write`);
+    expect(result.lines.find((line) => line.type === 'test')?.error).toEqual(
+      expect.stringContaining('The request guard of stand-in stopped requests'),
+    );
+  });
+
+  test('a test without the guard leaves the log incomplete, and the run fails', async () => {
+    const result = await runStandIn({ standIn, specs: { 'unguarded.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    const run = runLine(result.lines);
+    expect(run?.result).toBe('failed');
+    expect((run?.problems as string[]).join('\n')).toContain('a test without the guard": no log of the request guard');
+  });
+
+  test('a spec cannot let service workers back in', async () => {
+    const result = await runStandIn({ standIn, specs: { 'service-workers.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.lines.find((line) => line.type === 'test')?.error).toEqual(
+      expect.stringContaining('serviceWorkers: allow is not allowed in a run on stand-in'),
+    );
+  });
+});

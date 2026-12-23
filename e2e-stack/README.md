@@ -647,6 +647,55 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   is on, or switch the route on first (#1689). Use only input the API accepts; where the API serves
   the allowed values, take them from that endpoint instead of a hard-coded value (#1686).
 
+## Where a test runs: ci, dev, stg, prd
+
+Every spec file exists once. `test-environments.json` says for each `*.spec.ts` of `specs/` where it runs, one line
+with four places, each `true` or `false`:
+
+```
+"app-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+```
+
+- `ci` is this test stack with its synthetic data (`playwright.config.ts`, the Full-stack E2E workflow): it runs
+  exactly the files with `"ci": true`.
+- `dev`, `stg` and `prd` are the running systems (`playwright.environments.config.ts`). A run there takes exactly the
+  files with `true` for it, the app and API addresses `scripts/build.sh` builds that environment with, and the
+  feature switches of its own file (`src/config/features/dev.json`, `stg.json`, `prd.json`).
+
+A new spec file needs its line, else loading the config fails and names the line to add (`"ci": true`, the others
+`false`). Switching a file on for an environment is one reviewed line. Loading the config also refuses a file that is
+`true` for dev, stg or prd when it, or anything it imports, uses the database helpers, the test-data factories or the
+seeding setup, a network module of its own, `route`/`unroute`, a new context or page, or the options
+`serviceWorkers` and `storageState`, and when it does not take `test` from `specs/fixtures/environment.ts`. Its unit
+tests are `specs/test-environments.unit.spec.ts` (light checks) and `specs/environment-run.spec.ts` (browser).
+
+To add a test to an environment:
+
+1. Write it in its own spec file without login, database or test data. Take `test`, `expect`, `runEnvironment()`
+   (the addresses) and `featureSwitch()` from `./fixtures/environment`.
+2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
+   reads). Allow only reads.
+3. Set the environment to `true` in its line of `test-environments.json`.
+
+Run it, from `e2e-stack/`, with the environment named (there is no default; a missing or unknown name stops the run):
+
+```
+E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
+```
+
+- No setup project, so no seeding and no database. Each test starts in a new browser context: no cookies, cache or
+  storage, service workers blocked.
+- Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
+  before it leaves, and the run fails naming it. The browser's allowed requests go out through the guard's own client,
+  so a redirect to an address outside the list is blocked too. A spec cannot switch the guard off.
+- The log is JSON lines on stdout, also for a passed run: one line for the run (id, environment, start, end,
+  duration, result, app and API version), one per test, per test step, per request (method, address, status, size,
+  start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`
+  above 100 ms) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
+  removed first. An incomplete log fails the run. A failed test keeps its screenshot and trace in
+  `environment-results/<environment>/`.
+- When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
+
 ## Relation to the existing suite under `e2e/`
 
 The suite under `e2e/` is visual-regression testing (screenshot baselines). Its gate specs run on demand in `.github/workflows/visual.yml`, in one pinned Playwright image, and answer the API themselves; see "Visual regression tests (Playwright)" in CONTRIBUTING.md.
