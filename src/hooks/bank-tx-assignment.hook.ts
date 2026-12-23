@@ -73,8 +73,9 @@ export function useBankTxAssignment(): {
   }
 
   // Sends the bound customer the unassigned-transaction mail again with a new action link (the earlier link stops
-  // working). The API answers without a body; it refuses with 400 (account without mail address), 404 (unknown credit
-  // or its switch off) or 409 (no longer unassigned, not bound, the owner rule names another account, mail not sent).
+  // working). The API answers without a body; otherwise with 400 (the account has no mail address, or the clerk of the
+  // session has no verified name), 404 (unknown credit or its switch off), 409 (not bound, no link to issue, or a mail
+  // was sent a moment ago), 500 (failed, outcome unknown) or 503 (the mail provider refused).
   async function resendUnassignedTxMail(id: number): Promise<void> {
     return call<void>({ url: `bankTx/${id}/unassignedMail`, method: 'PUT' });
   }

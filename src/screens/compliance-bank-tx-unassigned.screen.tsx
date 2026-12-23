@@ -42,12 +42,16 @@ interface ResendFeedback {
 
 const BUY_CRYPTO = 'BuyCrypto';
 
-// The refusals of PUT bankTx/:id/unassignedMail (DFXswiss/backend#7140) whose status alone names the reason, each as a
-// sentence staff can act on. A 400 has several reasons (the account has no mail address, the clerk of the session has
-// no verified name), so it shows the API's own message: the app reads no meaning out of an error text.
+// The answers of PUT bankTx/:id/unassignedMail (DFXswiss/backend#7140) whose status alone names what happened, each as a
+// sentence staff can act on: 404 unknown credit or switch off; 409 not bound, no link to issue, or a mail was sent a
+// moment ago; 500 failed with an unknown outcome; 503 the mail provider refused. A 400 has several reasons (the account
+// has no mail address, the clerk of the session has no verified name), so it shows the API's own message: the app reads
+// no meaning out of an error text.
 const ResendErrorMessages: Record<number, string> = {
   404: 'This credit was not found, or resending the mail is switched off.',
-  409: 'The mail was not resent: the credit is no longer unassigned or no longer bound to this customer, or the mail could not be sent.',
+  409: 'The mail was not resent: the credit is no longer bound to this customer or no link can be issued for it, or the customer has just been sent a mail.',
+  500: 'The resend failed and its outcome is unknown: the customer may have received the mail. Check the list before trying again.',
+  503: 'The mail provider refused the mail, so nothing was sent. Please try again later.',
 };
 
 const headerClass = 'px-3 py-2 text-sm font-semibold text-dfxBlue-800';
@@ -177,6 +181,9 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     } catch (e: unknown) {
       setResendFeedback({ id, ok: false, message: resendErrorMessage(e) });
       setResendId(undefined);
+      // a refusal may follow a change of the credit (no longer bound, mailed meanwhile), and a failure may have mailed
+      // after all: the list shows the state the API has now, and the feedback stays in the row
+      await loadData();
     } finally {
       setIsResending(false);
     }

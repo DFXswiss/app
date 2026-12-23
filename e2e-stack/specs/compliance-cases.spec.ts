@@ -16,6 +16,8 @@
 
 import type { Locator, Page } from '@playwright/test';
 import {
+  apiGet,
+  apiPut,
   autofill,
   blockedBankIban,
   decryptPii,
@@ -501,10 +503,12 @@ test.describe('Compliance area (cases)', () => {
   });
 
   // The customer confirms an unassigned credit himself through the unassigned-transaction mail; Support resends that
-  // mail for a credit bound to a customer (PUT bankTx/:id/unassignedMail, DFXswiss/backend#7140, whose switch
-  // unassignedTxApprovalMail the harness's API runs on in its loc configuration). Starting state: a customer with a mail
-  // address, an unassigned credit bound to that customer by staff (as a bank data approval leaves it) whose last mail
-  // is an old one, and a Support account with a verified name (the clerk of the support log entry).
+  // mail for a credit bound to a customer (PUT bankTx/:id/unassignedMail, DFXswiss/backend#7140, behind the API switch
+  // unassignedTxApprovalMail). The case reads the switch's effect from the API (mailResendAllowed of the bound credit in
+  // GET /v1/bankTx/unassigned) and follows it: allowed, Support resends; not allowed, the row offers no resend and the
+  // route answers 404. Starting state: a customer with a mail address, an unassigned credit bound to that customer by
+  // staff (as a bank data approval leaves it) whose last mail is an old one, and a Support account with a verified name
+  // (the clerk of the support log entry).
   test('/compliance/bank-tx/unassigned shows the bound customer and Support resends the unassigned-transaction mail', async ({
     page,
   }) => {
@@ -541,6 +545,21 @@ test.describe('Compliance area (cases)', () => {
     await expect(row.getByText('Bound by staff', { exact: true })).toBeVisible();
     await expect(row.getByText('Mail sent 02.01.2026', { exact: true })).toBeVisible();
     await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
+
+    // the API decides whether the resend is offered (its switch unassignedTxApprovalMail); the case follows its answer
+    const listed = await apiGet<{ id: number; mailResendAllowed?: boolean }[]>('/bankTx/unassigned', { jwt });
+    const resendAllowed = listed.find((entry) => entry.id === btx.bankTxId)?.mailResendAllowed === true;
+    if (!resendAllowed) {
+      await expect(row.getByRole('button', { name: 'Resend mail', exact: true })).toHaveCount(0);
+      let status = 0;
+      await apiPut(
+        `/bankTx/${btx.bankTxId}/unassignedMail`,
+        {},
+        { jwt, expectOk: false, onStatus: (code) => (status = code) },
+      );
+      expect(status, 'PUT bankTx/:id/unassignedMail while the API offers no resend').toBe(404);
+      return;
+    }
 
     await row.getByRole('button', { name: 'Resend mail', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Resend the mail?' });

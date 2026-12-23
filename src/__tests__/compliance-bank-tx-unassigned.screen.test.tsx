@@ -919,9 +919,15 @@ describe('ComplianceBankTxUnassignedScreen customer confirmation and mail resend
     [
       409,
       'BankTx is not bound to an account',
-      'The mail was not resent: the credit is no longer unassigned or no longer bound to this customer, or the mail could not be sent.',
+      'The mail was not resent: the credit is no longer bound to this customer or no link can be issued for it, or the customer has just been sent a mail.',
     ],
-  ])('explains the refusal %s "%s" and keeps the list', async (statusCode, message, text) => {
+    [
+      500,
+      'Internal server error',
+      'The resend failed and its outcome is unknown: the customer may have received the mail. Check the list before trying again.',
+    ],
+    [503, 'Service Unavailable', 'The mail provider refused the mail, so nothing was sent. Please try again later.'],
+  ])('explains the answer %s "%s" and reloads the list', async (statusCode, message, text) => {
     mockResendUnassignedTxMail.mockRejectedValue({ statusCode, message });
     await renderWithData([baseEntry({ id: 42, ...BOUND })]);
 
@@ -930,13 +936,30 @@ describe('ComplianceBankTxUnassignedScreen customer confirmation and mail resend
     await waitFor(() => expect(screen.getByTestId('resend-feedback')).toHaveTextContent(text));
     expect(screen.getByTestId('resend-feedback').className).toContain('text-dfxRed-100');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('button', { name: 'Resend mail' })).not.toBeDisabled();
+    expect(screen.getByTestId('resend-feedback')).toHaveTextContent(text);
+  });
+
+  it('shows the state of the reloaded list after a refusal and keeps the feedback in the row', async () => {
+    mockResendUnassignedTxMail.mockRejectedValue({ statusCode: 409, message: 'BankTx is not bound to an account' });
+    mockGetUnassignedBankTx
+      .mockResolvedValueOnce([baseEntry({ id: 42, ...BOUND })])
+      .mockResolvedValueOnce([baseEntry({ id: 42, boundByStaff: false, mailResendAllowed: false })]);
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+
+    await confirmResend();
+
+    await waitFor(() => expect(within(rowOf(42)).getByText('Not bound to a customer')).toBeInTheDocument());
+    expect(within(rowOf(42)).queryByRole('button', { name: 'Resend mail' })).not.toBeInTheDocument();
+    expect(within(rowOf(42)).getByTestId('resend-feedback')).toHaveTextContent('The mail was not resent');
+    expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2);
   });
 
   it.each([
     ['an error', new Error('Network down'), 'Network down'],
-    ['an API error of another status', { statusCode: 500, message: 'Internal server error' }, 'Internal server error'],
+    ['an API error of another status', { statusCode: 502, message: 'Bad gateway' }, 'Bad gateway'],
     ['a plain value', 'boom', 'boom'],
     ['nothing', undefined, 'undefined'],
   ])('shows the text of %s it does not know', async (_, failure, text) => {
