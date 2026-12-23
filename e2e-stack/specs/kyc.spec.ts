@@ -688,6 +688,75 @@ test.describe('KYC area e2e', () => {
     expect(kycRequests.filter((request) => request.startsWith('PUT ') && request.endsWith('/kyc'))).toEqual([]);
   });
 
+  // The customer gives the ref code of an existing DFX customer in the KYC step Recommendation. The API keeps the step in
+  // review until that customer confirms (the review job KycRecommendationReview is off in the harness), and the step
+  // opened again says what it needs instead of "already been finished"; Continue leads to the overview.
+  // Starting rows (docs/test-architecture.md): the recommender's KYC level, trade approval, trade volume and ref code,
+  // and the customer's open Recommendation step (the harness has TradeApprovalDate off, so no flow opens it).
+  test('/kyc?step=Recommendation says that a submitted recommendation needs the confirmation of the customer', async ({
+    page,
+  }) => {
+    const RECOMMENDATION_IN_REVIEW =
+      'This step is not finished yet. Your recommendation request must be confirmed by the existing DFX customer.';
+    const RECOMMENDATION_PROMPT = 'Do you want to start the step "Recommendation"?';
+
+    const recommender = await createUser({
+      tag: 'kyc-rec-recommender',
+      kycLevel: 50,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    let ref = '';
+    for (let attempt = 0; attempt < 20 && !ref; attempt += 1) {
+      const candidate = `${Math.floor(Math.random() * 46656)
+        .toString(36)
+        .padStart(3, '0')}-e2e`;
+      if (!(await queryOne(`SELECT id FROM "user" WHERE ref = $1`, [candidate]))) ref = candidate;
+    }
+    expect(ref, 'a free ref code for this run').not.toBe('');
+    await withDb(async (client) => {
+      await client.query(`UPDATE "user" SET ref = $1 WHERE id = $2`, [ref, recommender.userId]);
+      await client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW(), "buyVolume" = 1000 WHERE id = $1`, [
+        recommender.userDataId,
+      ]);
+    });
+
+    const customer = await createUser({ tag: 'kyc-rec-customer', kycLevel: 30, completePersonalData: true, language: 'EN' });
+    const step = await createKycStep(customer.userDataId, { name: 'Recommendation', status: 'InProgress' });
+
+    // the customer enters the ref code of the existing customer
+    await gotoWithSession(page, '/kyc?step=Recommendation', customer.jwt);
+    await page.getByRole('button', { name: 'Start' }).click({ timeout: 15000 });
+    await expect(page.getByText(RECOMMENDATION_PROMPT)).toHaveCount(0);
+    await page.getByPlaceholder('Invitation/referral code or email').fill(ref);
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    const request = await waitForRow<{ recommenderId: number; isConfirmed: boolean | null; status: string }>(
+      `SELECT r."recommenderId" AS "recommenderId", r."isConfirmed" AS "isConfirmed", s.status
+       FROM recommendation r JOIN kyc_step s ON s.id = r."kycStepId"
+       WHERE r."recommendedId" = $1 AND s.id = $2`,
+      [customer.userDataId, step.kycStepId],
+      20000,
+    );
+    expect(request).toEqual({ recommenderId: recommender.userDataId, isConfirmed: null, status: 'InternalReview' });
+    await expect(page.getByPlaceholder('Invitation/referral code or email')).toHaveCount(0, { timeout: 20000 });
+
+    // the customer opens the step again, as the button "Enter recommendation" of a refused quote does
+    await gotoWithSession(page, '/kyc?step=Recommendation', customer.jwt);
+    await page.getByRole('button', { name: 'Start' }).click({ timeout: 15000 });
+
+    await expect(page.getByText(RECOMMENDATION_IN_REVIEW)).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('This step has already been finished.')).toHaveCount(0);
+    await expect(page.getByPlaceholder('Invitation/referral code or email')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Continue' }).click();
+    // the overview of the KYC page, not the same step again
+    await expect(page.getByText(/^Level \d+$/).first()).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(RECOMMENDATION_IN_REVIEW)).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.get('step')).toBeNull();
+    expect((await kycStepState(step.kycStepId)).status).toBe('InternalReview');
+  });
+
   test('/kyc?code&step without a session starts the step directly', async ({ page }) => {
     const user = await createUser({ tag: 'kyc-step-mail', kycLevel: 0, language: 'EN' });
     const hash = await kycHashOf(user.userDataId);
