@@ -4804,6 +4804,20 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
 
   // The open wallet shows before the platform check is in, so it ends the request at once: a lock that comes before
   // the check leaves the login card once the check is in, not the tile's prompt.
+  // A failed restore of a kept session shows its error card: a settled view that is not the login card, so it ends the
+  // request, and the login card reached from it with Back opens no prompt either.
+  it('opens no prompt over the error card of a failed restore, nor after leaving it for the login card', async () => {
+    mockRestore.mockRejectedValue(new Error('the kept session could not be restored'));
+    await renderReady();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(mockLogin).not.toHaveBeenCalled();
+
+    await flowBack();
+    await act(async () => undefined);
+    expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
   it('opens no prompt when the wallet open at mount locks while the platform check still runs', async () => {
     setOpenPasskey(session());
     const check = deferred<unknown>();

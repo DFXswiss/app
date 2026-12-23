@@ -1204,7 +1204,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   In the full-stack cases the prompt fails in two ways, both refusals of the virtual authenticator
   (`NotAllowedError`), not a real cancelled dialog: the cases of a returning customer whose prompt is refused
   (PW-LG-007, PW-LG-022, through `signedOutReturningCustomer`) call `device.setUserVerified(false)`, and in the first
-  tile case the authenticator holds no passkey of the site. In the unit tests
+  tile case the authenticator holds no passkey of the site. The Cancel case (PW-LG-021) holds the prompt open instead:
+  `device.setPresence(false)` turns off the authenticator's automatic presence (CDP
+  `WebAuthn.setAutomaticPresenceSimulation`), so the ceremony waits as an open dialog does while Cancel is pressed; a
+  green run proves the app's Cancel during an open ceremony, not a person's dialog. In the unit tests
   (`src/__tests__/connect-passkey.test.tsx`) the request reaches the screen as a replaced router state, also together
   with `loginReturn`, which the app never passes on `/wallet`.
 - **`e2e/passkey-login.spec.ts`: unknown credential.**
