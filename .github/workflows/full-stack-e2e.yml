@@ -86,11 +86,12 @@ env:
   # three shards get no test; they only bring the stack up and pass. The last job needs every shard, so the release
   # gate waits for all of them.
   # The payment chain adds two long cases, one per spec file (e2e-stack/specs/buy-payment-chain.spec.ts, time limit
-  # 15 minutes, and sell-payment-chain.spec.ts, 19 minutes; e2e-stack/specs/fixtures/payment-chain.ts). The two names
+  # 17.5 minutes, and sell-payment-chain.spec.ts, 21.5 minutes, each with up to 2.5 minutes for the staff clearance of
+  # its Admin session in the starting state; e2e-stack/specs/fixtures/payment-chain.ts). The two names
   # lie far apart in the file order and are no dense passkey files, so each lands in a shard of its own among ordinary
   # tests (an estimate like the cut above, not proven). Its API (api-payments) boots in parallel with the api service and the further API processes
   # (e2e-stack/scripts/up.sh), so the setup keeps its 7 to 10 minutes. Such a shard's worst case is therefore setup 10
-  # + its ordinary tests (at most about 16) + the sell's 19 = about 45 minutes: the shard job's limit is 50 for that
+  # + its ordinary tests (at most about 16) + the sell's 21.5 = about 47.5 minutes: the shard job's limit is 55 for that
   # margin; a normal run of the payment cases takes far less than their limits.
   SHARDS: 24
 
@@ -363,8 +364,8 @@ jobs:
     name: Shard ${{ matrix.shard }}
     needs: [heads, api-image, images]
     runs-on: ubuntu-24.04-arm
-    # 45 before the payment chain; 50 for the shard that holds its sell case (see SHARDS above).
-    timeout-minutes: 50
+    # 45 before the payment chain; 55 for the shard that holds its sell case (see SHARDS above).
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:

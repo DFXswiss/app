@@ -55,7 +55,10 @@ export async function paymentsRows<T = Record<string, unknown>>(sql: string, par
   return withPaymentsDb(async (client) => (await client.query(sql, params)).rows as T[]);
 }
 
-export async function paymentsRow<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T | undefined> {
+export async function paymentsRow<T = Record<string, unknown>>(
+  sql: string,
+  params?: unknown[],
+): Promise<T | undefined> {
   return (await paymentsRows<T>(sql, params))[0];
 }
 
@@ -282,7 +285,8 @@ let adminSession: Promise<string> | undefined;
  * received), never to change a transaction of the API. The account is new per worker: signed up with a random EVM key,
  * its role and verified name set with SQL on db-payments as starting state (as loginAs does on db), and, while the
  * API asks staff for the hardware-key proof, proven with a planted deterministic key through the API's own challenge
- * (as hardware-key-proof.ts does on db).
+ * (as hardware-key-proof.ts does on db). It resolves only once the stand-in's routes admit the session
+ * (waitForAdminAccess: the API's staff KYC clearance arrives asynchronously, within PAYMENTS_ADMIN_CLEARANCE_MS).
  */
 export function paymentsAdminJwt(): Promise<string> {
   adminSession ??= createPaymentsAdminSession();
@@ -314,7 +318,48 @@ async function evmLogin(wallet: ethers.Wallet): Promise<string> {
   return ((await authRes.json()) as { accessToken: string }).accessToken;
 }
 
+/**
+ * How long the Admin session may take until the bank stand-in's routes admit it. Their RoleGuard(Admin) is an elevated
+ * gate: it also asks for the account in the API's in-memory staff KYC clearance (backend role.guard.ts,
+ * staff-kyc-clearance.ts). The worker cron derives the clearance from the role and the verified name every minute
+ * (staff-kyc-clearance.service.ts) and the serving process reloads it every 30 seconds (process.service.ts,
+ * resyncStaffKycClearance); in api-payments both run in the one process (CRON_ROLE=all). 60 + 30 seconds and room for
+ * a cron run that is late or still running: 150 seconds.
+ */
+export const PAYMENTS_ADMIN_CLEARANCE_MS = 150_000;
+
+/**
+ * Waits until the bank stand-in admits the finished Admin session: GET /v1/bankFrick/loc/paymentOrders, a read with
+ * the same guards as the booking route (AuthGuard with the hardware-key proof, RoleGuard(Admin) with the staff KYC
+ * clearance, UserActiveGuard; backend frick-loc.controller.ts), answers 200. Only this read is repeated; the booking
+ * POST of the buy is sent once, after this wait, in the starting state of the case.
+ */
+async function waitForAdminAccess(jwt: string): Promise<void> {
+  await waitForState(
+    async () => {
+      const res = await fetch(`${PAYMENTS_API_URL}/v1/bankFrick/loc/paymentOrders`, {
+        headers: { Authorization: `Bearer ${jwt}` },
+      });
+      return { status: res.status, body: res.ok ? '' : (await res.text()).slice(0, 300) };
+    },
+    (answer) => answer.status === 200,
+    {
+      what:
+        'the bank stand-in admits the Admin session of api-payments (GET /v1/bankFrick/loc/paymentOrders 200; a 403 ' +
+        'STAFF_KYC_REQUIRED means the staff KYC clearance of the account did not arrive)',
+      timeoutMs: PAYMENTS_ADMIN_CLEARANCE_MS,
+      intervalMs: 3000,
+    },
+  );
+}
+
 async function createPaymentsAdminSession(): Promise<string> {
+  const jwt = await createPaymentsAdminToken();
+  await waitForAdminAccess(jwt);
+  return jwt;
+}
+
+async function createPaymentsAdminToken(): Promise<string> {
   const wallet = ethers.Wallet.createRandom();
   await evmLogin(wallet);
   await withPaymentsDb(async (client) => {
@@ -342,9 +387,10 @@ async function createPaymentsAdminSession(): Promise<string> {
       `SELECT 1 FROM information_schema.columns WHERE table_name = 'hardware_key' AND column_name = 'approvedAt'`,
     );
     if (approval.rowCount) {
-      await client.query(`UPDATE hardware_key SET "approvedAt" = now() WHERE "userDataId" = $1 AND "approvedAt" IS NULL`, [
-        claims.account,
-      ]);
+      await client.query(
+        `UPDATE hardware_key SET "approvedAt" = now() WHERE "userDataId" = $1 AND "approvedAt" IS NULL`,
+        [claims.account],
+      );
     }
   });
   const challenge = await paymentsApi<{ challenge: string; message: string; namespace: string }>(
@@ -413,7 +459,11 @@ export async function receiptsAt(address: string): Promise<ChainReceipt[]> {
     [0, 9999999, [address], true],
     WATCH_WALLET,
   );
-  return unspent.map((u) => ({ txid: u.txid, sats: Math.round(u.amount * SATS_PER_BTC), confirmations: u.confirmations }));
+  return unspent.map((u) => ({
+    txid: u.txid,
+    sats: Math.round(u.amount * SATS_PER_BTC),
+    confirmations: u.confirmations,
+  }));
 }
 
 /** BTC to satoshis, for comparing chain amounts with the API's float columns. */

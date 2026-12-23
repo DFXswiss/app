@@ -8,7 +8,7 @@
 import type { Page, Response } from '@playwright/test';
 import { expect, gotoWithSession, required } from './index';
 import type { QuoteForFeeDisclosure } from './quote-fees';
-import { paymentsRow } from './payments';
+import { PAYMENTS_ADMIN_CLEARANCE_MS, paymentsRow } from './payments';
 import { mempoolTxids, mineBlocks } from './regtest';
 
 /**
@@ -33,20 +33,32 @@ export const PAYMENT_CHAIN_LIMITS = {
   restMs: 2 * 60_000,
 } as const;
 
-/** The case limit of the buy: the sum of its waits. */
-export const BUY_CASE_TIMEOUT_MS =
+/**
+ * The buy's waits from the network-fee check on (the page, the chain, the rest): the longest the case runs after that
+ * check, so the stored network fee must stay valid that long (expectFreshNetworkFee).
+ */
+export const BUY_AFTER_FEE_CHECK_MS =
   PAYMENT_CHAIN_LIMITS.pageMs +
   PAYMENT_CHAIN_LIMITS.buyPayoutMs +
   PAYMENT_CHAIN_LIMITS.buyCompleteMs +
   PAYMENT_CHAIN_LIMITS.restMs;
 
-/** The case limit of the sell: the sum of its waits. */
-export const SELL_CASE_TIMEOUT_MS =
+/** The sell's waits from the network-fee check on, as for the buy. */
+export const SELL_AFTER_FEE_CHECK_MS =
   PAYMENT_CHAIN_LIMITS.pageMs +
   PAYMENT_CHAIN_LIMITS.sellOutputMs +
   PAYMENT_CHAIN_LIMITS.sellBookedMs +
   PAYMENT_CHAIN_LIMITS.sellCompleteMs +
   PAYMENT_CHAIN_LIMITS.restMs;
+
+/**
+ * The case limit of the buy: the sum of its waits, the wait for the Admin session's clearance in the starting state
+ * (PAYMENTS_ADMIN_CLEARANCE_MS, before the network-fee check) included: 17.5 minutes.
+ */
+export const BUY_CASE_TIMEOUT_MS = PAYMENTS_ADMIN_CLEARANCE_MS + BUY_AFTER_FEE_CHECK_MS;
+
+/** The case limit of the sell, likewise: 21.5 minutes. */
+export const SELL_CASE_TIMEOUT_MS = PAYMENTS_ADMIN_CLEARANCE_MS + SELL_AFTER_FEE_CHECK_MS;
 
 export interface PaymentQuote {
   id?: number;
@@ -120,9 +132,10 @@ const REGTEST_BTC_ASSET_ID = 424;
  * the stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424) and takes 0 when it is missing or older
  * than 30 minutes, while the buy-crypto and buy-fiat jobs compute the same fee live. scripts/up.sh writes the row and
  * the API's job BlockchainFeeUpdate (env/api-payments.env) keeps it fresh every 10 minutes. The row must hold a fee
- * above 0 and stay valid for the whole case (`caseLimitMs`), so a quote at any point of the case prices it.
+ * above 0 and stay valid for the rest of the case (`remainingCaseMs`, the sum of the case's waits after this check:
+ * BUY_AFTER_FEE_CHECK_MS, SELL_AFTER_FEE_CHECK_MS), so a quote at any later point of the case prices it.
  */
-export async function expectFreshNetworkFee(caseLimitMs: number): Promise<number> {
+export async function expectFreshNetworkFee(remainingCaseMs: number): Promise<number> {
   const row = await paymentsRow<{ amount: number; ageMs: number }>(
     `SELECT amount, EXTRACT(EPOCH FROM (now() - updated)) * 1000 AS "ageMs"
      FROM blockchain_fee WHERE "assetId" = $1`,
@@ -133,7 +146,7 @@ export async function expectFreshNetworkFee(caseLimitMs: number): Promise<number
   expect(
     Number(row.ageMs),
     'the stored network fee stays valid (30 minutes) for the whole case: refreshed by BlockchainFeeUpdate',
-  ).toBeLessThanOrEqual(NETWORK_FEE_VALIDITY_MS - caseLimitMs);
+  ).toBeLessThanOrEqual(NETWORK_FEE_VALIDITY_MS - remainingCaseMs);
   return Number(row.amount);
 }
 

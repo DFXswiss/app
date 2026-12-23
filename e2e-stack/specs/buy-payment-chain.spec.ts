@@ -24,6 +24,7 @@
  */
 import { expect, gotoWithSession, required, test } from './fixtures';
 import {
+  BUY_AFTER_FEE_CHECK_MS,
   BUY_CASE_TIMEOUT_MS,
   captureExactQuote,
   expectCompletedInHistory,
@@ -56,12 +57,13 @@ test.describe('Payment chain: one complete buy through the API jobs', () => {
     test.setTimeout(BUY_CASE_TIMEOUT_MS);
 
     // Starting state (fixtures/payments.ts), all of it before the feed-in: a level-50 customer with a limit and its
-    // own approved IBAN, and the Admin session of the bank stand-in's routes, on api-payments only.
+    // own approved IBAN, and the Admin session of the bank stand-in's routes, on api-payments only; paymentsAdminJwt
+    // returns once the stand-in admits it (staff KYC clearance), so the single booking below finds it cleared.
     const customer = await createPaymentsCustomer('buy');
     await paymentsAdminJwt();
     // The stored network fee the quote reads (scripts/up.sh, kept fresh by BlockchainFeeUpdate) is above 0 and valid
-    // for the whole case, so the quote charges the network fee the jobs compute live.
-    await expectFreshNetworkFee(BUY_CASE_TIMEOUT_MS);
+    // for the rest of the case, so the quote charges the network fee the jobs compute live.
+    await expectFreshNetworkFee(BUY_AFTER_FEE_CHECK_MS);
     await watchAddress(customer.address);
     await usePaymentsApi(page);
     // The final quote: the answer of the page's exact-price request for this amount, never the preliminary one.

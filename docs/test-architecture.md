@@ -3860,8 +3860,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `POST /v1/bankFrick/loc/bookedTransactions`, and the sell's payout is read through `GET /v1/bankFrick/loc/paymentOrders`;
   both need an Admin session, which a test account on `db-payments` gets as starting state (role Admin and a verified
   name with SQL, and, while the API asks staff for the hardware-key proof, a planted deterministic key proven through the
-  API's own challenge; `paymentsAdminJwt` in `specs/fixtures/payments.ts`). It is used for the bank's side only and
-  never changes a row or a transaction of the API.
+  API's own challenge; `paymentsAdminJwt` in `specs/fixtures/payments.ts`). Those routes are elevated: the API admits
+  the account only once its staff KYC clearance, derived from role and verified name by a job every minute and
+  reloaded by the serving process every 30 seconds, has arrived, so the starting state waits until
+  `GET /v1/bankFrick/loc/paymentOrders` answers 200 with the final session (up to 150 seconds) before the buy's single
+  booking. It is used for the bank's side only and never changes a row or a transaction of the API.
+  The rest of the starting state that the API holds in memory is either written before the restart of `api-payments`
+  (prices, deposit minimums, the bank's asset, country CH; read at boot or through caches emptied by the restart) or
+  read fresh from the database by the request or job that uses it (the customer's KYC data, limit and approved IBAN,
+  read by the quote, whose valid answer each case waits for before its feed-in, and by the AML check of the jobs).
   The starting state is written before the external payment is fed in and never after it: the customer's KYC level 50
   with KYC type DFX, a deposit limit of 100000, complete personal data with a Swiss address, a verified name equal to the
   bank sender's name, and the customer's own synthetic IBAN as an approved `bank_data` row (BankIn), which the AML check
@@ -3892,8 +3899,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   environment funds its payout wallet, or that those rows exist elsewhere.
   After the feed-in the cases only read `db-payments`, the chain and the bank stand-in, and mine regtest blocks whenever
   a transaction waits in the mempool, so the confirmation times of a real chain are not proven. Each wait of the chain
-  has a time limit sized to the job runs of its step (`e2e-stack/specs/fixtures/payment-chain.ts`: 15 minutes for the
-  buy, 19 for the sell), so a slower chain is not proven either. The cases need an API
+  has a time limit sized to the job runs of its step (`e2e-stack/specs/fixtures/payment-chain.ts`: 17.5 minutes for the
+  buy, 21.5 for the sell, each with the 2.5 minutes of the Admin session's clearance), so a slower chain is not proven either. The cases need an API
   image with the stand-in: until DFXswiss/backend#7162 is merged, the Full-stack E2E workflow runs with the input
   `backend=7162`.
 

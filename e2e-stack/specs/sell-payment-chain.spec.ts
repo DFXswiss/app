@@ -32,6 +32,7 @@ import {
   feeTotal,
   mineWaitingTransactions,
   PAYMENT_CHAIN_LIMITS,
+  SELL_AFTER_FEE_CHECK_MS,
   SELL_CASE_TIMEOUT_MS,
 } from './fixtures/payment-chain';
 import {
@@ -55,13 +56,14 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
     test.setTimeout(SELL_CASE_TIMEOUT_MS);
 
     // Starting state, all of it before the feed-in: a level-50 customer with its own payout IBAN (its own call), and
-    // the Admin session that reads the stand-in bank's payment orders, on api-payments only.
+    // the Admin session that reads the stand-in bank's payment orders, on api-payments only (returned once the stand-in
+    // admits it: staff KYC clearance).
     const customer = await createPaymentsCustomer('sell');
     await createPaymentsBankAccount(customer.jwt, customer.iban);
     await paymentsAdminJwt();
     // The network fee of the BTC input: the quote reads the cached blockchain_fee row, the jobs compute it live; the
-    // row must be fresh for the whole case, or the quote would fall back to another fee than the jobs charge.
-    await expectFreshNetworkFee(SELL_CASE_TIMEOUT_MS);
+    // row must be fresh for the rest of the case, or the quote would fall back to another fee than the jobs charge.
+    await expectFreshNetworkFee(SELL_AFTER_FEE_CHECK_MS);
     await usePaymentsApi(page);
     // The final quote: the answer of the page's exact-price request for this amount, never the preliminary one.
     const quotes = captureExactQuote(page, 'sell', SELL_AMOUNT_BTC);

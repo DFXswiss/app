@@ -197,8 +197,9 @@ processes of the API image it is not in `public-log-services.txt`.
 
 `specs/buy-payment-chain.spec.ts` runs one complete buy and `specs/sell-payment-chain.spec.ts` one complete sell in
 which the API's own jobs move the transaction from the external payment to the payout. They are two files so that
-`--shard` gives each to a shard of its own; their shared helpers and time limits (15 minutes for the buy, 19 for the
-sell, each the sum of the waits of its steps) are in `specs/fixtures/payment-chain.ts`. Every other API process of this harness shares the database `db`,
+`--shard` gives each to a shard of its own; their shared helpers and time limits (17.5 minutes for the buy, 21.5 for
+the sell, each the sum of the waits of its steps, among them up to 150 seconds until the stand-in's routes admit the
+Admin session: the API's staff KYC clearance arrives asynchronously, within a minute's job and a 30-second reload) are in `specs/fixtures/payment-chain.ts`. Every other API process of this harness shares the database `db`,
 runs with every job off (`DISABLED_PROCESSES=*,…` without a job) and the other specs insert transaction states there
 with SQL: a job running on `db` would pick those rows up, and the rows of a running job would meet the SQL of the other
 specs. So the payment cases have an API of their own:
