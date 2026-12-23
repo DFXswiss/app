@@ -42,7 +42,7 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { FieldPath, FieldPathValue, useForm, useWatch } from 'react-hook-form';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-buy';
 import { useWindowContext } from 'src/contexts/window.context';
-import { ApiErrorCode, getKycErrorFromMessage, hasApiErrorCode } from 'src/util/api-error';
+import { ApiErrorCode, getBuyQuoteErrorFromCode, hasApiErrorCode } from 'src/util/api-error';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { isProvisionalApproval } from 'src/util/provisional-approval';
 import { ErrorHint } from '../components/error-hint';
@@ -73,8 +73,8 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { usePersonalIbanRows } from '../hooks/personal-iban-rows.hook';
 import { usePersonalIbanSelection } from '../hooks/personal-iban.hook';
 import {
+  canRequestPersonalIban,
   deriveEffectivePersonalIbanProvider,
-  displayedFrickCurrencies,
   getPersonalIbanErrorMessage,
   getPersonalIbanKycMessage,
   getYapealAlternative,
@@ -83,7 +83,9 @@ import {
   isPersonalIbanApplicable,
   isUnrecognizedPersonalIbanSelector,
   isVerifiedFrickPersonalIbanResponse,
+  isPersonalIbanDeclined,
   isVerifiedYapealPersonalIbanResponse,
+  personalIbanCurrencies,
   personalIbanMismatchSentence,
 } from '../util/personal-iban';
 
@@ -322,8 +324,9 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
 
   const effectivePersonalIban = activeSuppressPersonalIban ? undefined : personalIban;
   const personalIbanSelector = activeSuppressPersonalIban ? undefined : requestedPersonalIban;
-  const activeFiatNames = fiatCurrencies == null ? undefined : fiatCurrencies.map((currency) => currency.name);
-  const displayedFrickCurrencyList = displayedFrickCurrencies(activeFiatNames).join(', ');
+  // the currencies the API offers a personal IBAN for (GET /fiat); undefined until the list has loaded
+  const personalIbanCurrencyNames = personalIbanCurrencies(fiatCurrencies);
+  const displayedFrickCurrencyList = (personalIbanCurrencyNames ?? []).join(', ');
 
   // form
   const { control, handleSubmit, setValue, resetField } = useForm<FormData>();
@@ -534,9 +537,9 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
 
   // The customer's existing, still-payable Yapeal row for the selected currency, if any.
   const yapealAlternative = getYapealAlternative(activePersonalIbans, selectedCurrency?.name);
-  // NOT a ?? default: kyc is only readable once `user` exists, so both conditions are spelled
-  // out explicitly.
-  const kycAllowsFrick = activeUser !== undefined && activeUser.kyc.level >= 50;
+  // The API decides whether the account may hold a personal IBAN (capability canRequestPersonalIban of /v2/user);
+  // no user yet means no.
+  const personalIbanAllowed = activeUser !== undefined && canRequestPersonalIban(activeUser);
   // Raw hook value (ignores local suppression state) - any URL/widget selector, even one that
   // later gets suppressed for being unrecognized, must take this customer out of the automatic
   // default path entirely rather than falling through to it.
@@ -545,7 +548,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   // Explicit decision tree, no ?? cascade:
   // 1) an explicit toggle-button choice always wins;
   // 2) an explicit URL/widget selector is untouched, existing logic applies as before;
-  // 3) otherwise, an existing Yapeal holder with KYC >= 50 gets the new Bank Frick IBAN by
+  // 3) otherwise, an existing Yapeal holder the API allows a personal IBAN (canRequestPersonalIban) gets the new Bank Frick IBAN by
   //    default (unless that default already failed KYC once this generation);
   // 4) otherwise no selector is sent - the server defaults to the customer's existing Yapeal row.
   const effectiveProvider = deriveEffectivePersonalIbanProvider({
@@ -554,14 +557,14 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
     personalIban: effectivePersonalIban,
     hasYapealAlternative: yapealAlternative !== undefined,
     isUserLoading: isActiveUserLoading,
-    kycAllowsFrick,
+    personalIbanAllowed,
     automaticFrickSuppressed: activeAutomaticFrickSuppressed,
   });
 
   const selectedPersonalIbanProvider = isPersonalIbanApplicable(
     selectedCurrency?.name,
     selectedPaymentMethod,
-    activeFiatNames,
+    personalIbanCurrencyNames,
   )
     ? effectiveProvider
     : undefined;
@@ -635,7 +638,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
     personalIban: effectivePersonalIban,
     hasYapealAlternative: requestYapealAlternative !== undefined,
     isUserLoading: isActiveUserLoading,
-    kycAllowsFrick,
+    personalIbanAllowed,
     automaticFrickSuppressed: activeAutomaticFrickSuppressed,
   });
   const isPersonalIbanEligible =
@@ -643,7 +646,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
     isPersonalIbanApplicable(
       debouncedValidatedData.currency.name,
       debouncedValidatedData.paymentMethod,
-      activeFiatNames,
+      personalIbanCurrencyNames,
     );
   const requestPersonalIbanProvider = isPersonalIbanEligible ? requestEffectiveProvider : undefined;
   const hasUnsupportedPersonalIbanRequest = isUnrecognizedPersonalIbanSelector(personalIbanSelector);
@@ -652,7 +655,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   const shouldWaitForApplicableExplicitCustomer =
     hasApplicableExplicitPersonalIbanRequest && (!isWalletInitialized || !hasAuthenticatedCustomer);
   // The row list only matters for the automatic Frick-default branch (no explicit override or
-  // URL/widget selector, eligible currency, KYC permits Frick or is still loading, not already
+  // URL/widget selector, eligible currency, the API allows a personal IBAN or the user is still loading, not already
   // retried this generation) - gating any other request would delay an unrelated quote.
   // The row list decides the default provider, so the first quote must not race it; a failed load
   // resolves the gate immediately via the empty list from the usePersonalIbanRows hook.
@@ -663,7 +666,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
     !hasRequestedPersonalIbanSelector &&
     !activeAutomaticFrickSuppressed &&
     ((isActiveUserLoading && !userLoadTimedOut) ||
-      (!isActiveUserLoading && kycAllowsFrick && !personalIbanRowsSettled));
+      (!isActiveUserLoading && personalIbanAllowed && !personalIbanRowsSettled));
   const personalIbanErrorApplies =
     (isPersonalIbanEligible && requestPersonalIbanProvider !== undefined) || hasUnsupportedPersonalIbanRequest;
 
@@ -837,7 +840,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
           return;
         }
 
-        // The client snapshot allowed the automatic Frick default (KYC >= 50), but the
+        // The client snapshot allowed the automatic Frick default (canRequestPersonalIban), but the
         // authoritative server-side check rejected it with KycRequired. Do not show the blocking
         // KYC screen for a choice the customer never made themselves: retry without a selector
         // (the server re-derives the existing Yapeal IBAN) and keep a permanently visible hint.
@@ -864,7 +867,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
           return;
         }
         const personalIbanErrorText = personalIbanErrorApplies
-          ? getPersonalIbanErrorMessage(error.message, activeFiatNames)
+          ? getPersonalIbanErrorMessage(error.message, personalIbanCurrencyNames)
           : undefined;
         if (personalIbanErrorText) {
           setErrorMessage(
@@ -877,11 +880,11 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
             });
           }
         } else {
-          const kycErrorFromMessage = getKycErrorFromMessage(error.message);
-          if (kycErrorFromMessage) {
-            setKycError(kycErrorFromMessage);
+          const quoteError = getBuyQuoteErrorFromCode(error);
+          if (quoteError) {
+            setKycError(quoteError);
             setKycMessageOverride(undefined);
-            if (FeatureFlags.buyPriceEstimate && isEstimateQuoteError(kycErrorFromMessage)) loadEstimate();
+            if (FeatureFlags.buyPriceEstimate && isEstimateQuoteError(quoteError)) loadEstimate();
           } else {
             setErrorMessage(error.message ?? 'Unknown error');
           }
@@ -1156,7 +1159,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   const switchTarget: PersonalIbanProvider | undefined =
     verifiedFrick && yapealAlternative !== undefined
       ? PersonalIbanProvider.YAPEAL
-      : hasVerifiedYapealResponse && sentPersonalIbanProvider !== PersonalIbanProvider.FRICK && kycAllowsFrick
+      : hasVerifiedYapealResponse && sentPersonalIbanProvider !== PersonalIbanProvider.FRICK && personalIbanAllowed
         ? PersonalIbanProvider.FRICK
         : undefined;
 
@@ -1167,7 +1170,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
     !activeContinueWithoutPersonalIban &&
     ((personalIbanSelector !== undefined &&
       paymentInfoPaymentMethod !== undefined &&
-      !isPersonalIbanApplicable(paymentInfo.currency.name, paymentInfoPaymentMethod, activeFiatNames)) ||
+      !isPersonalIbanApplicable(paymentInfo.currency.name, paymentInfoPaymentMethod, personalIbanCurrencyNames)) ||
       personalIbanProviderVerificationFailed);
 
   const isUnrecognizedBlocked =
@@ -1373,9 +1376,13 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
                                     'screens/payment',
                                     'The personal IBAN response could not be verified for this offer. You can continue with the standard payment details, or cancel.',
                                   )
-                                : translate('screens/payment', personalIbanMismatchSentence(activeFiatNames), {
-                                    currencies: displayedFrickCurrencyList,
-                                  })}
+                                : translate(
+                                    'screens/payment',
+                                    personalIbanMismatchSentence(personalIbanCurrencyNames),
+                                    {
+                                      currencies: displayedFrickCurrencyList,
+                                    },
+                                  )}
                             </StyledInfoText>
                             <StyledButton
                               width={StyledButtonWidth.FULL}
@@ -1425,18 +1432,17 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
                             !isPersonalIbanApplicable(
                               paymentInfo.currency.name,
                               paymentInfoPaymentMethod,
-                              activeFiatNames,
+                              personalIbanCurrencyNames,
                             ) && (
                               <StyledInfoText iconColor={IconColor.BLUE}>
-                                {translate('screens/payment', personalIbanMismatchSentence(activeFiatNames), {
+                                {translate('screens/payment', personalIbanMismatchSentence(personalIbanCurrencyNames), {
                                   currencies: displayedFrickCurrencyList,
                                 })}
                               </StyledInfoText>
                             )}
                           {!isProvisionalApproval(paymentInfo) &&
                             !paymentInfo.isPersonalIban &&
-                            (selectedCurrency?.name === undefined ||
-                              !displayedFrickCurrencies(activeFiatNames).includes(selectedCurrency.name)) &&
+                            (selectedCurrency?.name === undefined || isPersonalIbanDeclined(selectedCurrency)) &&
                             effectivePersonalIban === undefined && (
                               <StyledVerticalStack gap={4}>
                                 <h2 className="text-dfxBlue-800 text-center">

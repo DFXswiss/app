@@ -18,9 +18,10 @@
  * Austria takes a TIN in the format 99-999/9999 (optional for individuals, required for entities), and the Netherlands
  * requires one of individuals in the format of 9 digits; Germany requires one of individuals, without a format, and the
  * case of an optional TIN sets that level from Required to Optional by SQL and writes it back afterwards. The browser
- * gets the country list from front-api's database route (compose.yml, FRONT_API_DB_ROUTES), whose mapper carries the
- * TIN settings only from DFXswiss/front-api#103 on: the four cases that depend on the levels check the browser's own
- * GET /v1/country answer when they open the step (openStep) and name that cause when the settings are missing.
+ * gets the country list from front-api's cache of the API's own GET /v1/country answer (compose.yml: /v1/country is out
+ * of FRONT_API_DB_ROUTES), which carries the TIN settings only from an API with DFXswiss/backend#6927: the four cases
+ * that depend on the levels check the browser's own GET /v1/country answer when they open the step (openStep) and name
+ * that cause when the settings are missing.
  */
 
 import type { Locator, Page } from '@playwright/test';
@@ -93,9 +94,10 @@ const TIN_SETTINGS = {
 } satisfies Record<string, CountryTinSettings>;
 
 const MISSING_TIN_SETTINGS =
-  'the country list the browser got carries no or other TIN settings. In the harness it comes from front-api, whose ' +
-  "database route (FRONT_API_DB_ROUTES) maps the countries with @dfx.swiss/api-core's CountryDtoMapper, which has the " +
-  'TIN fields only from DFXswiss/front-api#103 on: run the suite with that pull request (workflow input front_api)';
+  'the country list the browser got carries no or other TIN settings. In the harness it comes from front-api, which ' +
+  "answers /v1/country from its cache of the API's own answer (compose.yml: the path is out of FRONT_API_DB_ROUTES), " +
+  'and the API names the TIN fields only from DFXswiss/backend#6927 on: run the suite with that pull request ' +
+  '(workflow input backend)';
 
 /**
  * Opens the step. With `tinSettings` the case depends on the TIN levels: the app loads the country list once at its
@@ -569,8 +571,9 @@ test.describe('KYC step TaxResidence', () => {
 
     // Two readers must serve the level before the case: the API, which checks the submission against its country list
     // (a cache of 5 minutes), and the source of the browser's list, front-api (E2E_LOOPBACK_UPSTREAM, where the
-    // browser's localhost:3000 goes), whose database route answers from a snapshot it re-reads every 30 seconds
-    // (FRONT_API_DB_REFRESH_MS). front-api is asked as the app asks at its start: without a session.
+    // browser's localhost:3000 goes), which answers /v1/country from its cache of the API's answer (compose.yml: the
+    // path is out of FRONT_API_DB_ROUTES) and fetches that answer again every 60 seconds in the background. front-api
+    // is asked as the app asks at its start: without a session.
     async function germanyIndividualLevel(base: string): Promise<string | undefined> {
       const response = await fetch(`${base.replace(/\/$/, '')}/v1/country`, {
         headers: { Accept: 'application/json' },

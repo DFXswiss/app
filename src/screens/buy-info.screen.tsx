@@ -41,11 +41,11 @@ import { useAddressGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { usePersonalIbanRows } from '../hooks/personal-iban-rows.hook';
 import { usePersonalIbanSelection } from '../hooks/personal-iban.hook';
-import { getKycErrorFromMessage } from '../util/api-error';
+import { getBuyQuoteErrorFromCode } from '../util/api-error';
 import { isProvisionalApproval } from '../util/provisional-approval';
 import {
+  canRequestPersonalIban,
   deriveEffectivePersonalIbanProvider,
-  displayedFrickCurrencies,
   getPersonalIbanErrorMessage,
   getPersonalIbanKycMessage,
   getYapealAlternative,
@@ -55,6 +55,7 @@ import {
   isUnrecognizedPersonalIbanSelector,
   isVerifiedFrickPersonalIbanResponse,
   isVerifiedYapealPersonalIbanResponse,
+  personalIbanCurrencies,
   personalIbanMismatchSentence,
 } from '../util/personal-iban';
 
@@ -179,12 +180,17 @@ export default function BuyInfoScreen(): JSX.Element {
 
   const effectivePersonalIban = activeSuppressPersonalIban ? undefined : personalIban;
   const personalIbanSelector = activeSuppressPersonalIban ? undefined : requestedPersonalIban;
-  const activeFiatNames = fiatCurrencies == null ? undefined : fiatCurrencies.map((fiatCurrency) => fiatCurrency.name);
-  const displayedFrickCurrencyList = displayedFrickCurrencies(activeFiatNames).join(', ');
-  const isPersonalIbanEligible = isPersonalIbanApplicable(currency?.name, FiatPaymentMethod.BANK, activeFiatNames);
-  // NOT a ?? default: kyc is only readable once `user` exists, so both conditions are spelled
-  // out explicitly.
-  const kycAllowsFrick = activeUser !== undefined && activeUser.kyc.level >= 50;
+  // the currencies the API offers a personal IBAN for (GET /fiat); undefined until the list has loaded
+  const personalIbanCurrencyNames = personalIbanCurrencies(fiatCurrencies);
+  const displayedFrickCurrencyList = (personalIbanCurrencyNames ?? []).join(', ');
+  const isPersonalIbanEligible = isPersonalIbanApplicable(
+    currency?.name,
+    FiatPaymentMethod.BANK,
+    personalIbanCurrencyNames,
+  );
+  // The API decides whether the account may hold a personal IBAN (capability canRequestPersonalIban of /v2/user);
+  // no user yet means no.
+  const personalIbanAllowed = activeUser !== undefined && canRequestPersonalIban(activeUser);
   // Raw hook value (ignores local suppression state) - see buy.screen.tsx for why.
   const hasRequestedPersonalIbanSelector = requestedPersonalIban !== undefined;
   const hasApplicableExplicitPersonalIbanRequest =
@@ -192,7 +198,7 @@ export default function BuyInfoScreen(): JSX.Element {
   const shouldWaitForApplicableExplicitCustomer =
     hasApplicableExplicitPersonalIbanRequest && (!isWalletInitialized || !hasAuthenticatedCustomer);
   // The row list only matters for the automatic Frick-default branch (no explicit override or
-  // URL/widget selector, eligible currency, KYC permits Frick or is still loading, not already
+  // URL/widget selector, eligible currency, the API allows a personal IBAN or the user is still loading, not already
   // retried this generation) - gating any other request would delay an unrelated quote.
   // The row list decides the default provider, so the first quote must not race it; a failed load
   // resolves the gate immediately via the empty list from the usePersonalIbanRows hook.
@@ -203,7 +209,7 @@ export default function BuyInfoScreen(): JSX.Element {
     !hasRequestedPersonalIbanSelector &&
     !activeAutomaticFrickSuppressed &&
     ((isActiveUserLoading && !userLoadTimedOut) ||
-      (!isActiveUserLoading && kycAllowsFrick && !personalIbanRowsSettled));
+      (!isActiveUserLoading && personalIbanAllowed && !personalIbanRowsSettled));
 
   // The customer's existing, still-payable Yapeal row for the selected currency, if any.
   const yapealAlternative = getYapealAlternative(activePersonalIbans, currency?.name);
@@ -215,7 +221,7 @@ export default function BuyInfoScreen(): JSX.Element {
     personalIban: effectivePersonalIban,
     hasYapealAlternative: yapealAlternative !== undefined,
     isUserLoading: isActiveUserLoading,
-    kycAllowsFrick,
+    personalIbanAllowed,
     automaticFrickSuppressed: activeAutomaticFrickSuppressed,
   });
   const requestPersonalIbanProvider = isPersonalIbanEligible ? effectiveProvider : undefined;
@@ -296,7 +302,10 @@ export default function BuyInfoScreen(): JSX.Element {
     const personalIbanErrorApplies = requestPersonalIbanProvider !== undefined;
 
     if (isUnrecognizedPersonalIbanSelector(personalIbanSelector)) {
-      const personalIbanErrorText = getPersonalIbanErrorMessage('PersonalIbanProviderUnsupported', activeFiatNames);
+      const personalIbanErrorText = getPersonalIbanErrorMessage(
+        'PersonalIbanProviderUnsupported',
+        personalIbanCurrencyNames,
+      );
       setPaymentInfoState(undefined);
       setErrorMessage(
         personalIbanErrorText
@@ -375,7 +384,7 @@ export default function BuyInfoScreen(): JSX.Element {
           return;
         }
         const personalIbanErrorText = personalIbanErrorApplies
-          ? getPersonalIbanErrorMessage(error.message, activeFiatNames)
+          ? getPersonalIbanErrorMessage(error.message, personalIbanCurrencyNames)
           : undefined;
         if (personalIbanErrorText) {
           setErrorMessage(
@@ -388,9 +397,9 @@ export default function BuyInfoScreen(): JSX.Element {
             });
           }
         } else {
-          const kycErrorFromMessage = getKycErrorFromMessage(error.message);
-          if (kycErrorFromMessage) {
-            setKycError(kycErrorFromMessage);
+          const quoteError = getBuyQuoteErrorFromCode(error);
+          if (quoteError) {
+            setKycError(quoteError);
             setKycMessageOverride(undefined);
           } else {
             setErrorMessage(error.message ?? 'Unknown error');
@@ -527,7 +536,7 @@ export default function BuyInfoScreen(): JSX.Element {
   const switchTarget: PersonalIbanProvider | undefined =
     verifiedFrick && yapealAlternative !== undefined
       ? PersonalIbanProvider.YAPEAL
-      : hasVerifiedYapealResponse && sentPersonalIbanProvider !== PersonalIbanProvider.FRICK && kycAllowsFrick
+      : hasVerifiedYapealResponse && sentPersonalIbanProvider !== PersonalIbanProvider.FRICK && personalIbanAllowed
         ? PersonalIbanProvider.FRICK
         : undefined;
 
@@ -537,8 +546,8 @@ export default function BuyInfoScreen(): JSX.Element {
     paymentInfo != null &&
     !activeContinueWithoutPersonalIban &&
     ((personalIbanSelector !== undefined &&
-      !isPersonalIbanApplicable(paymentInfo.currency.name, FiatPaymentMethod.BANK, activeFiatNames) &&
-      !isPersonalIbanApplicable(currency?.name, FiatPaymentMethod.BANK, activeFiatNames)) ||
+      !isPersonalIbanApplicable(paymentInfo.currency.name, FiatPaymentMethod.BANK, personalIbanCurrencyNames) &&
+      !isPersonalIbanApplicable(currency?.name, FiatPaymentMethod.BANK, personalIbanCurrencyNames)) ||
       personalIbanProviderVerificationFailed);
 
   const isUnrecognizedBlocked = isUnrecognizedPersonalIbanSelector(personalIbanSelector) && errorMessage != null;
@@ -622,7 +631,7 @@ export default function BuyInfoScreen(): JSX.Element {
                   'screens/payment',
                   'The personal IBAN response could not be verified for this offer. You can continue with the standard payment details, or cancel.',
                 )
-              : translate('screens/payment', personalIbanMismatchSentence(activeFiatNames), {
+              : translate('screens/payment', personalIbanMismatchSentence(personalIbanCurrencyNames), {
                   currencies: displayedFrickCurrencyList,
                 })}
           </StyledInfoText>
@@ -675,9 +684,13 @@ export default function BuyInfoScreen(): JSX.Element {
             )}
 
             {effectivePersonalIban !== undefined &&
-              !isPersonalIbanApplicable(paymentInfo.currency.name, FiatPaymentMethod.BANK, activeFiatNames) && (
+              !isPersonalIbanApplicable(
+                paymentInfo.currency.name,
+                FiatPaymentMethod.BANK,
+                personalIbanCurrencyNames,
+              ) && (
                 <StyledInfoText invertedIcon>
-                  {translate('screens/payment', personalIbanMismatchSentence(activeFiatNames), {
+                  {translate('screens/payment', personalIbanMismatchSentence(personalIbanCurrencyNames), {
                     currencies: displayedFrickCurrencyList,
                   })}
                 </StyledInfoText>

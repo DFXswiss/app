@@ -5,8 +5,11 @@
 const mockReceiveFor = jest.fn();
 const mockUseAppParams = jest.fn();
 const mockPersonalIban = jest.fn();
-const mockCurrencies = [{ name: 'EUR' }];
-const mockFiatCurrencies: { name: string }[] | undefined = [{ name: 'EUR' }, { name: 'CHF' }];
+const mockCurrencies = [{ name: 'EUR', personalIbanAvailable: true }];
+const mockFiatCurrencies: { name: string; personalIbanAvailable?: boolean }[] | undefined = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
 const mockEmptyPersonalIbans: never[] = [];
 
 jest.mock('@dfx.swiss/react', () => {
@@ -141,7 +144,7 @@ describe('BuyInfoScreen quote race protection', () => {
       return {
         id: provider === undefined ? 1 : 2,
         amount: provider === undefined ? 111 : 222,
-        currency: { name: 'EUR' },
+        currency: { name: 'EUR', personalIbanAvailable: true },
         estimatedAmount: 0.01,
         asset: { name: 'BTC' },
         minVolume: 1,
