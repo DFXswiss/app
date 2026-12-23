@@ -193,8 +193,8 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       // Two coins, so the second payment would need no confirmation of the first one's change.
       await fund(page, accountId, [200_000, 200_000], 400_000);
       if (!(await fiatValuesOn(page))) return;
-      // The wallet's balance in sats: wallet-api values the total at the price mock's price (CENTS_PER_BTC), and each
-      // payment takes its amount and its fee from it.
+      // The coin's balance in sats: wallet-api values the coin's row (fundedCoinRow) at the price mock's price
+      // (CENTS_PER_BTC), and each payment takes its amount and its fee from it.
       let balance = 400_000;
 
       for (const [currency, symbol, key] of [
