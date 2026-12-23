@@ -6,13 +6,12 @@ A violation stays listed until its repair is merged.
 
 ## Known violations and calls at the bound
 
-| What                                                    | Figures                                                                                                                        | Cause                                                                                                      | Repair                                               |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `GET /v1/sell/address-check`                            | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms                                            | calls the screening provider inside the request (deadline 15 s)                                            | a pull request of the DFX API, DFXswiss/packages#373 |
-| Page `/dashboard/financial/history` (staff)             | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                                                           | the browser's work after its data is there; its requests take 2 to 9 ms                                    | DFXswiss/app#2207                                    |
-| `GET /v1/transaction/detail`, waited for by `/tx`       | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)                                                        | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer | none yet                                             |
-| Page `/account`                                         | median 63.1 to 66.8 ms, slowest 97.2 ms                                                                                        | 3 ms under the bound at its slowest visit; waits for its requests one after another                        | none yet                                             |
-| `POST /v1/support/template/resolve` (DFXswiss/app#2206) | 24 of 840 requests over 100 ms at the backend, slowest 317.3 ms; through front-api 2 to 11 of 100 per volume, slowest 320.1 ms | loads the issue, the account and its newest 100 transactions with their relations inside the request       | a backend defect, none yet                           |
+| What                                              | Figures                                                                             | Cause                                                                                                      | Repair                                               |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)                                            | a pull request of the DFX API, DFXswiss/packages#373 |
+| Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms                                    | DFXswiss/app#2207                                    |
+| `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer | none yet                                             |
+| Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit; waits for its requests one after another                        | none yet                                             |
 
 ## Open calls
 
@@ -163,14 +162,19 @@ marks a call the browser's figures do not separate.
 
 ## Support template calls
 
-The three calls of the support template picker, the token picker and the issue composer (DFXswiss/app#2206), measured
-2026-12-22 on DFXswiss/backend `develop` (91a1e2e) and DFXswiss/front-api `develop` (4aa6d9c) with the harness's API
-environment (`e2e-stack/env/api.env`) and Postgres 16, on a work machine of 1 ARM core and 2 GiB that ran the
-database, the API, front-api and the client together. A Support session (proven hardware key) sent each call 100
-times after 5 warm-up requests through front-api, one after another, timed from the request to its last byte; the
+The three calls of the support template picker, the token picker and the issue composer (DFXswiss/app#2206).
+`POST /v1/support/template/resolve` broke the rule until its repair DFXswiss/backend#7131 was merged; the first table
+is the measurement through front-api before that repair, the second the repair's own measurement before and after it.
+
+### Before the repair
+
+Measured 2026-12-22 on DFXswiss/backend `develop` (91a1e2e) and DFXswiss/front-api `develop` (4aa6d9c) with the
+harness's API environment (`e2e-stack/env/api.env`) and Postgres 16, on a work machine of 1 ARM core and 2 GiB that
+ran the database, the API, front-api and the client together. A Support session (proven hardware key) sent each call
+100 times after 5 warm-up requests through front-api, one after another, timed from the request to its last byte; the
 backend column is the API's access line of the same requests. The account held 1, 100 and 1,000 synthetic completed
 buy transactions (one transaction with its `bank_tx` and `buy_crypto` rows, copied by SQL); no production data. The
-API fills a template from the newest 100 transactions of the account, so a larger account reads the same rows.
+API then filled a template from the newest 100 transactions of the account, so a larger account read the same rows.
 
 | Call                                                     | Volume             | Median ms | p95 ms | Max ms | Over 100 ms |
 | -------------------------------------------------------- | ------------------ | --------: | -----: | -----: | ----------: |
@@ -187,7 +191,26 @@ API fills a template from the newest 100 transactions of the account, so a large
 | `POST /v1/support/template/resolve` (account)            | 1,000 transactions |      53.4 |   60.0 |  271.0 |     2 / 100 |
 
 At the backend (access line, all requests of the run): `tokens` 106 requests, slowest 2.8 ms; `placeholders` 210
-requests, slowest 2.0 ms; `resolve` 840 requests, mean 50.5 ms, slowest 317.3 ms, 24 over 100 ms. `resolve` breaks the
-rule; it is listed under the known violations above. Not measured: the production count of transactions per account
-(no read of production was available) and the case with a chosen transaction at 1,000 transactions, whose copied rows
-share one creation time.
+requests, slowest 2.0 ms; `resolve` 840 requests, mean 50.5 ms, slowest 317.3 ms, 24 over 100 ms. `resolve` broke the
+rule. Not measured: the production count of transactions per account (no read of production was available) and the
+case with a chosen transaction at 1,000 transactions, whose copied rows share one creation time.
+
+### After the repair (DFXswiss/backend#7131)
+
+DFXswiss/backend#7131 makes `resolve` read only the transactions its placeholders need, each by the account's index
+(the chosen one, the issue's, the newest and the oldest), instead of the account's newest 100 with their relations; it
+also resolves a chosen transaction older than the newest 100, which was refused with 400 before. Its measurement: the
+API's real stack over HTTP (guards, validation, `SupportService` and `TransactionService`) on PostgreSQL 16 with
+synthetic rows only (20,004 accounts, 201,101 transactions), on a work machine of 1 ARM core and 2 GiB; server time
+per request from the first middleware to the last byte, 120 requests per volume after 10 warm-up requests, 6 request
+kinds (account and last, first, issue, the newest chosen, the oldest chosen, a transaction of another account). It was
+not measured through front-api.
+
+| Account transactions | Before median / p99 / max ms | Before over 100 ms | After median / p99 / max ms | After over 100 ms |
+| -------------------: | ---------------------------: | -----------------: | --------------------------: | ----------------: |
+|                    1 |       19.51 / 93.46 / 100.19 |                  1 |        6.15 / 15.39 / 24.02 |                 0 |
+|                  100 |       49.02 / 70.10 / 277.69 |                  1 |        5.42 / 38.16 / 62.61 |                 0 |
+|                1,000 |      48.76 / 134.92 / 215.91 |                  2 |        5.72 / 16.65 / 21.52 |                 0 |
+
+Not measured there: accounts with more than 1,000 transactions (the newest and oldest reads sort all rows of the
+account with only the `userDataId` index), production hardware and production's own latency view.
