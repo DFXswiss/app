@@ -59,15 +59,6 @@ include runs 1 and 2.
   from the code, not measured.
 - The passkey wallet's calls to wallet-api (`/v1/wallet/*` beyond `GET /v1/wallet/config`): they need a passkey
   ceremony the measurement did not run.
-- `POST /v1/bankTx/manual` (Admin screen `/sepa/manual`, DFXswiss/backend#7033): open, not measured. The route
-  stores one statement through the statement import (`BankTxService.storeSepaFile`): it reads the special external
-  accounts, looks for a `bank_tx` row with the same `accountServiceRef`, classifies the entry by the known bank IBANs,
-  inserts one `transaction`, one `bank_tx_batch` and one `bank_tx` row in one database transaction and reads the bank
-  of the account IBAN. The measurement it needs: the backend of develop, which holds the merged DFXswiss/backend#7033,
-  in the full-stack harness, with `bank_tx`, `bank_tx_batch`, `transaction` and `special_external_account` seeded to
-  production's row counts (never production data), the access line and the time of every statement of at least 20 uploads, each
-  request and each statement within 100 ms. It was not run because the work machine of the pull request had one core
-  and 2 GiB of memory, less than the backend build needs, and production's row counts were not readable there.
 - The Kundengelder page (`/dashboard/financial/kundengelder`) and its `GET /v1/dashboard/financial/kundengelder`:
   open. The call reads a whole year of `bank_tx` and `buy_crypto` rows on every request, without a cache, and only
   a volume like production's shows its time, which no local stack here holds (production's counts could not be read
@@ -231,3 +222,35 @@ not measured through front-api.
 
 Not measured there: accounts with more than 1,000 transactions (the newest and oldest reads sort all rows of the
 account with only the `userDataId` index), production hardware and production's own latency view.
+
+## Manual bank transaction call
+
+`POST /v1/bankTx/manual`, which the Admin screen `/sepa/manual` sends (DFXswiss/app#2195, DFXswiss/backend#7033). The
+route builds the statement and stores it through the statement import (`BankTxService.storeSepaFile`): it reads the
+special external accounts, looks for a `bank_tx` row with the same `accountServiceRef`, classifies the entry by the
+known bank IBANs, inserts one `transaction`, one `bank_tx_batch` and one `bank_tx` row in one database transaction and
+reads the bank of the account IBAN.
+
+Measured 2026-12-23 on DFXswiss/backend `develop` (f3cf6ac, which holds DFXswiss/backend#7033) and DFXswiss/front-api
+`develop` (4aa6d9c) with the harness's API environment (`e2e-stack/env/api.env`) and PostgreSQL 16.16, on a work
+machine of 1 ARM core and 2 GiB that ran the database, the API, front-api and the client together. The API was
+compiled with `tsc --noCheck` (the type check of the whole backend does not fit into 2 GiB; the emitted code and its
+decorator metadata are those of a full build). Synthetic rows only, no production data: 1,000,000 `transaction`,
+500,000 `bank_tx`, 50,000 `bank_tx_batch` and 2,000 `special_external_account` rows (200 of them multi-account rows),
+the counts DFXswiss/backend#7033 measured with. An Admin session (proven hardware key) sent the call 150 times after 10
+warm-up requests through front-api, one after another with a new entry each, timed from the request to its last byte;
+the backend column is the API's access line of the same requests. Each request waited for the next full second,
+because the statement's identification carries the time to the second and a second entry in the same second is refused
+as a duplicate statement (`bank_tx_batch.identification` is unique).
+
+| Call                     | Measured at       | Requests | Median ms | p95 ms | p99 ms | Max ms | Over 50 ms | Over 100 ms |
+| ------------------------ | ----------------- | -------: | --------: | -----: | -----: | -----: | ---------: | ----------: |
+| `POST /v1/bankTx/manual` | through front-api |      150 |      7.36 |  13.71 |  26.32 |  35.70 |          0 |           0 |
+| `POST /v1/bankTx/manual` | backend           |      150 |      5.85 |  10.47 |  16.03 |  17.49 |          0 |           0 |
+
+The first request after the API's start, with every cache refilled in the request, took 23.4 ms at the backend; the
+ten warm-up requests 7.6 to 17.1 ms. Every database statement of a request runs inside its request, so none took more
+than the request's 17.49 ms at the backend; the times of single statements were not recorded. Not measured: the
+liquidity balance update the stored statement publishes after the answer (outside the request), production hardware,
+production's own latency view and production's row counts (the volumes are those of DFXswiss/backend#7033, not read
+from production).
