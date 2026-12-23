@@ -1962,8 +1962,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   a real holding of the portfolio, and the total never adds a test coin to real money, so the total is the regtest
   coin's test value only on an account without a Spark holding. Its cases of the total, the chart and the asset list
   need such an account and run on the loc pair, the loc app against the wallet-api of the loc build. They follow the
-  spark family of that wallet-api (`walletFamilies.spark` of DFXswiss/wallet-api) and skip with the reason while it is
-  on; their stored holdings prove that the account has none. One case is about the Spark holding and runs on DEV's profile, the isolated
+  switches of that wallet-api, `portfolioHistory` and `assetList` on and the spark family (`walletFamilies.spark` of
+  DFXswiss/wallet-api) off, and skip with the reason otherwise; their stored holdings prove that the account has none. One case is about the Spark holding and runs on DEV's profile, the isolated
   loc build (`frontend-locdev`) against `wallet-api-locdev`. It follows the spark family, `portfolioHistory` and
   `assetList` there and skips with the reason while one is off. While they are on, it proves that a ready, empty Spark
   wallet makes the total 0.00 CHF while the regtest coin's row keeps its value. A green run proves the loc desk for the

@@ -13,10 +13,11 @@
  *
  * The cases whose subject is the total, the chart and the asset list need an account without a Spark holding. They run
  * on the loc pair, the loc app of this harness (http://localhost:3001) against the wallet-api of the loc build, and
- * follow the spark family of that wallet-api (the switch `walletFamilies.spark` in src/config/environments/<environment>.ts
- * of DFXswiss/wallet-api, read from its GET /v1/wallet/config): they record it and skip with the reason while it is on
- * (noSparkHolding), since a Spark holding leaves the regtest coin out of the total. The first case checks that
- * wallet-api there answers the portfolio routes. Their stored holdings prove that the account has no Spark holding.
+ * follow the switches of that wallet-api (src/config/environments/<environment>.ts of DFXswiss/wallet-api, read from its
+ * GET /v1/wallet/config): `portfolioHistory` and `assetList` must be on, and the spark family (`walletFamilies.spark`)
+ * off, since a Spark holding leaves the regtest coin out of the total. They record the positions and skip with the
+ * reason otherwise (totalCaseSwitches). The first case checks, while both features are on, that wallet-api there
+ * answers the portfolio routes. Their stored holdings prove that the account has no Spark holding.
  *
  * One case is about the Spark holding itself and runs on DEV's profile: the isolated loc build (compose.yml
  * frontend-locdev, http://localhost:3005) against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated
@@ -50,7 +51,7 @@
  *
  * Not covered either, and no case is written for it yet: the EUR and CHF balances of a linked DFX account (assets
  * fiat:EUR and fiat:CHF of the source fiat, DFXswiss/wallet-api#119). Such a case needs wallet-api's switches
- * fiatBalances and dfxHistory on (they are in its dev environment) and a linked DFX account with fiat balances in
+ * fiatBalances and dfxHistory on (src/config/environments/<environment>.ts of DFXswiss/wallet-api) and a linked DFX account with fiat balances in
  * the harness's API, which the harness cannot produce today; only the unit tests passkey-portfolio.test.ts and
  * passkey-asset-list.test.tsx and the visual state passkey-home-fiat of e2e/passkey-wallet-states.spec.ts (fixture
  * fiat) check those rows, against fixtures; none of them is a real test.
@@ -154,21 +155,60 @@ async function paidWallet(
   return { accountId: account!.wallet_account_id, address };
 }
 
+/** The switches of wallet-api the cases of this file follow. */
+type PortfolioSwitch = 'families.spark' | 'features.portfolioHistory' | 'features.assetList';
+
 /**
- * For a case whose total is the regtest coin's test value: such a total needs an account without a Spark holding. Reads
- * the spark family of the loc pair's wallet-api (`families.spark` of GET /v1/wallet/config), records it on the case and
- * skips the case with the reason while it is on: there the desk opens the account's Spark wallet, whose holding leaves
- * the regtest coin out of the total (the Spark case below proves that).
+ * The positions of the switches this file follows in the wallet-api of `env`, read from its GET /v1/wallet/config (the
+ * families unchanged, the effective features) and recorded on the running case (`wallet-api:<name>=on|off`).
  */
-async function noSparkHolding(): Promise<void> {
-  const config = await walletApiGet('/v1/wallet/config', ENV);
+async function portfolioSwitches(env: typeof ENV | typeof SPARK_ENV): Promise<Record<PortfolioSwitch, boolean>> {
+  const config = await walletApiGet('/v1/wallet/config', env);
   expect(config.status).toBe(200);
-  const spark = (config.body as { families?: Record<string, unknown> }).families?.spark;
-  expect(typeof spark, `wallet-api ${ENV} names the family spark in GET /v1/wallet/config`).toBe('boolean');
-  test.info().annotations.push({ type: 'switch', description: `wallet-api:families.spark=${spark ? 'on' : 'off'}` });
-  test.skip(
-    spark === true,
-    `wallet-api in ${ENV} has families.spark on: a Spark holding leaves the regtest coin out of the total`,
+  const { families, features } = config.body as {
+    families?: Record<string, unknown>;
+    features?: Record<string, unknown>;
+  };
+  const positions: Record<PortfolioSwitch, unknown> = {
+    'families.spark': families?.spark,
+    'features.portfolioHistory': features?.portfolioHistory,
+    'features.assetList': features?.assetList,
+  };
+  for (const [name, value] of Object.entries(positions)) {
+    expect(typeof value, `wallet-api ${env} names ${name} in GET /v1/wallet/config`).toBe('boolean');
+    test.info().annotations.push({ type: 'switch', description: `wallet-api:${name}=${value ? 'on' : 'off'}` });
+  }
+  return positions as Record<PortfolioSwitch, boolean>;
+}
+
+/**
+ * Skips the running case with the reason while a switch it needs is not in the position it needs (`needed`: the
+ * position per switch, from portfolioSwitches).
+ */
+function skipUnless(
+  env: typeof ENV | typeof SPARK_ENV,
+  positions: Record<PortfolioSwitch, boolean>,
+  needed: Partial<Record<PortfolioSwitch, boolean>>,
+  why = '',
+): void {
+  const wrong = (Object.entries(needed) as [PortfolioSwitch, boolean][])
+    .filter(([name, on]) => positions[name] !== on)
+    .map(([name]) => `${name} ${positions[name] ? 'on' : 'off'}`);
+  test.skip(wrong.length > 0, `wallet-api in ${env} has ${wrong.join(', ')}${why}`);
+}
+
+/**
+ * For a case of the loc pair whose subject is the total, the chart and the asset list: it needs the portfolio
+ * (portfolioHistory) and the asset registry (assetList) on, and an account without a Spark holding, so the spark family
+ * off: while it is on the desk opens the account's Spark wallet, whose holding leaves the regtest coin out of the total
+ * (the Spark case below proves that). Records the positions and skips with the reason otherwise.
+ */
+async function totalCaseSwitches(): Promise<void> {
+  skipUnless(
+    ENV,
+    await portfolioSwitches(ENV),
+    { 'families.spark': false, 'features.portfolioHistory': true, 'features.assetList': true },
+    ' (a Spark holding leaves the regtest coin out of the total; the portfolio and the asset registry must be on)',
   );
 }
 
@@ -182,6 +222,8 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
   });
 
   test('wallet-api in the stack has the asset registry and the portfolio on', async () => {
+    // The check follows both switches of the loc pair's wallet-api and skips with the reason while one is off.
+    skipUnless(ENV, await portfolioSwitches(ENV), { 'features.portfolioHistory': true, 'features.assetList': true });
     // The registry is public; a portfolio route checks its switch before the session (403 WalletFeatureDisabled
     // when off), so without a session it answers 401 only while the switch is on.
     const registry = await walletApiGet('/v1/wallet/assets', ENV);
@@ -198,7 +240,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(600_000);
-    await noSparkHolding();
+    await totalCaseSwitches();
     const { accountId } = await paidWallet(page, 'E2E portfolio wallet', 100_000);
     await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
 
@@ -275,7 +317,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(600_000);
-    await noSparkHolding();
+    await totalCaseSwitches();
     await paidWallet(page, 'E2E portfolio outage wallet', 50_000);
     await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
     // 50 000 sats at 72 514.31 CHF/BTC.
@@ -326,7 +368,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
   }) => {
     // The waits of the outage case plus up to 61 s until the page's own portfolio requests left wallet-api's window.
     test.setTimeout(660_000);
-    await noSparkHolding();
+    await totalCaseSwitches();
     // The times of the page's own portfolio requests (both portfolio routes), until the loop below starts.
     const ownPortfolioRequests: number[] = [];
     let recordOwn = true;
@@ -408,24 +450,11 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     test.setTimeout(600_000);
     // The switches this case needs, followed as wallet-api of DEV's profile runs them (GET /v1/wallet/config: the
     // families and the effective features) and recorded on the case; while one is off the case skips with the reason.
-    const config = await walletApiGet('/v1/wallet/config', SPARK_ENV);
-    expect(config.status).toBe(200);
-    const { families, features } = config.body as {
-      families?: Record<string, unknown>;
-      features?: Record<string, unknown>;
-    };
-    const needed = {
-      'families.spark': families?.spark === true,
-      'features.portfolioHistory': features?.portfolioHistory === true,
-      'features.assetList': features?.assetList === true,
-    };
-    for (const [name, on] of Object.entries(needed)) {
-      test.info().annotations.push({ type: 'switch', description: `wallet-api:${name}=${on ? 'on' : 'off'}` });
-    }
-    const off = Object.entries(needed)
-      .filter(([, on]) => !on)
-      .map(([name]) => name);
-    test.skip(off.length > 0, `wallet-api in ${SPARK_ENV} has ${off.join(', ')} off`);
+    skipUnless(SPARK_ENV, await portfolioSwitches(SPARK_ENV), {
+      'families.spark': true,
+      'features.portfolioHistory': true,
+      'features.assetList': true,
+    });
 
     const { accountId } = await paidWallet(page, 'E2E portfolio Spark wallet', 100_000, SPARK_ENV);
     // The Spark wallet the desk opened: ready, with its balance stored, and empty.
