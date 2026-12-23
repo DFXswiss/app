@@ -7,8 +7,9 @@ Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die
 Mit dem Schalter `walletPasskeyTilePrompt` (sein Wert je Umgebung steht in `src/config/features/`) öffnet die Wallet
 nach dem Klick auf **Passkey** die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein Passwortmanager) selbst,
 ohne weiteren Klick auf **Log in**. Dahinter steht **Preparing your login…** mit **Cancel**; nach deiner Bestätigung
-geht es weiter wie nach **Log in**: Die Wallet ist offen, bei einem Konto mit Passwort folgt zuerst sein
-Passwortschritt. Keine Abfrage öffnet sich von selbst, wenn die Wallet in diesem Tab schon offen ist oder sich beim
+geht es weiter wie nach **Log in**: Die Wallet ist offen; bei einem Konto mit Passwort öffnet sie der auf dem Gerät
+gemerkte Schlüssel („Keep the wallet unlocked on this device“), sonst folgt zuerst sein Passwortschritt.
+Keine Abfrage öffnet sich von selbst, wenn die Wallet in diesem Tab schon offen ist oder sich beim
 Laden von selbst öffnet, wenn sie nach dem Passwort fragt, offline ihren letzten Stand zeigt, ihre Fehlerkarte zeigt,
 weil sich die behaltene Sitzung beim Laden nicht wiederherstellen liess, in einem anderen Tab offen ist, dieser Browser
 oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und Passwort offen hatte

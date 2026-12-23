@@ -444,6 +444,22 @@ export default function ConnectPasskey(
     };
   }, []);
 
+  // The client of the passkey ceremony that runs now (login, authenticate, register), until that run() ends. Cancel and
+  // the removal of the screen give it up through it, so its navigator.credentials call ends and the next one can start.
+  const ceremonyClientRef = useRef<ReturnType<typeof createWalletClient> | undefined>(undefined);
+
+  function ceremonyClient(): ReturnType<typeof createWalletClient> {
+    const client = createWalletClient();
+    ceremonyClientRef.current = client;
+    return client;
+  }
+
+  function giveUpCeremony(): void {
+    const client = ceremonyClientRef.current;
+    ceremonyClientRef.current = undefined;
+    client?.cancelCeremony();
+  }
+
   // Every removal marks the running ceremony abandoned during the commit that removes this component.
   // The header back button unmounts the screen and does not call cancel(). A passive effect is too late:
   // the wallet-api answer can settle before it.
@@ -455,6 +471,8 @@ export default function ConnectPasskey(
     return () => {
       unmountedRef.current = true;
       abandonedRef.current = true;
+      // The header Back during a prompt leaves it open as Cancel would; give it up too.
+      giveUpCeremony();
       leavePasswordStep(step);
     };
   }, []);
@@ -861,6 +879,8 @@ export default function ConnectPasskey(
       // The ceremony ends its claim; with no wallet open and no other ceremony running, another tab may open it.
       if (claim.held) releaseWalletTab();
       if (restoreClaimRef.current === claim) restoreClaimRef.current = undefined;
+      // An ended ceremony is not given up later.
+      ceremonyClientRef.current = undefined;
       busyRef.current = false;
       if (!unmountedRef.current) setBusy(false);
     }
@@ -1020,7 +1040,7 @@ export default function ConnectPasskey(
   function startLogin(fromTile = false): void {
     void run(
       'login',
-      async (initialSession, step) => remember(await createWalletClient().login(), initialSession, step),
+      async (initialSession, step) => remember(await ceremonyClient().login(), initialSession, step),
       false,
       fromTile,
     );
@@ -1060,7 +1080,7 @@ export default function ConnectPasskey(
 
   function startAuthenticate(): void {
     void run('authenticate', async (initialSession, step) =>
-      remember(await createWalletClient().login(), initialSession, step),
+      remember(await ceremonyClient().login(), initialSession, step),
     );
   }
 
@@ -1120,7 +1140,7 @@ export default function ConnectPasskey(
     // With the switch passwordWallet, a passkey without PRF registers a password account instead of failing; the
     // password step then sets up its seed. A PRF passkey stays password-free.
     void run('register', async (initialSession, step) =>
-      remember(await createWalletClient().register(name, FeatureFlags.passwordWallet), initialSession, step, true),
+      remember(await ceremonyClient().register(name, FeatureFlags.passwordWallet), initialSession, step, true),
     );
   }
 
@@ -1198,10 +1218,12 @@ export default function ConnectPasskey(
     setCopied(false);
   }
 
-  // Close and Cancel abandon the ceremony while this screen is still mounted. The parent may keep it
-  // mounted after onCancel. The layout cleanup above covers every path that removes the component.
+  // Close and Cancel abandon the ceremony while this screen is still mounted, and give its passkey prompt up
+  // (giveUpCeremony): its rejection then shows no error and no choice. The parent may keep it mounted after onCancel.
+  // The layout cleanup above covers every path that removes the component.
   function cancel(): void {
     abandonedRef.current = true;
+    giveUpCeremony();
     onCancel();
   }
 

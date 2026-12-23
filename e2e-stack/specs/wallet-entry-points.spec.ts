@@ -388,9 +388,10 @@ test.describe('Passkey wallet entry points', () => {
       });
 
       // PW-LG-021: a returning customer's device waits for the user's presence (setPresence(false)), so the prompt the
-      // tile asks for stays open behind the preparing view. Cancel starts the wallet over on its login form with its
-      // own Log in, no choice and no error, and no second prompt opens by itself; with presence back, Log in opens the
-      // wallet. With walletPasskeyTilePrompt off the tile opens the login form and no prompt.
+      // tile asks for stays open behind the preparing view. Cancel gives that prompt up (the app aborts its
+      // navigator.credentials call) and starts the wallet over on its login form with its own Log in, no choice and no
+      // error, and no second prompt opens by itself; with presence back, Log in signs in again and opens the wallet.
+      // With walletPasskeyTilePrompt off the tile opens the login form and no prompt.
       test('Cancel during the prompt of the passkey login tile of /login ends on the login form', async ({ page }) => {
         test.setTimeout(150000);
         const { device, signIns } = await signedOutCustomer(page, position);

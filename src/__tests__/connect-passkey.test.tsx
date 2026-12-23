@@ -104,8 +104,11 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     unlockWithPassword: (...args: unknown[]) => mockUnlockWithPassword(...args),
     walletSettings: (...args: unknown[]) => mockWalletSettings(...args),
     walletConfig: () => mockWalletConfig(),
+    cancelCeremony: () => mockCancelCeremony(),
   }),
 }));
+// The cancel of the client of the running ceremony (Cancel, or the removal of the screen during a prompt).
+const mockCancelCeremony = jest.fn();
 // The account's settings (switch walletExpertMode): only the cases of the transaction page in Expert mode read them.
 const mockWalletSettings = jest.fn();
 // wallet-api's config (GET /v1/wallet/config): unanswered by default, so every feature of wallet-api stays off; only
@@ -4802,8 +4805,6 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockState).toBeNull();
   });
 
-  // The open wallet shows before the platform check is in, so it ends the request at once: a lock that comes before
-  // the check leaves the login card once the check is in, not the tile's prompt.
   // A failed restore of a kept session shows its error card: a settled view that is not the login card, so it ends the
   // request, and the login card reached from it with Back opens no prompt either.
   it('opens no prompt over the error card of a failed restore, nor after leaving it for the login card', async () => {
@@ -4818,6 +4819,8 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockLogin).not.toHaveBeenCalled();
   });
 
+  // The open wallet shows before the platform check is in, so it ends the request at once: a lock that comes before
+  // the check leaves the login card once the check is in, not the tile's prompt.
   it('opens no prompt when the wallet open at mount locks while the platform check still runs', async () => {
     setOpenPasskey(session());
     const check = deferred<unknown>();
@@ -5125,14 +5128,55 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
-  it('Cancel of the prompt starts the wallet over (onCancel) and opens no second prompt', async () => {
+  // As the package answers a ceremony its cancel() gave up: the pending navigator.credentials call is aborted.
+  function superseded(): Error {
+    return Object.assign(new Error('A newer passkey ceremony superseded this one'), {
+      name: 'CeremonySupersededError',
+      code: 'ceremony-superseded',
+    });
+  }
+
+  it('Cancel of the prompt gives the ceremony up and starts the wallet over, with no second prompt', async () => {
     const answer = deferred<OpenPasskey>();
     mockLogin.mockReturnValue(answer.promise);
+    // The rejection follows from the cancel of the client, as with the real package.
+    mockCancelCeremony.mockImplementationOnce(() => answer.reject(superseded()));
     await renderReady();
     await click('Cancel');
+    expect(mockCancelCeremony).toHaveBeenCalledTimes(1);
     expect(mockOnCancel).toHaveBeenCalledTimes(1);
-    await act(async () => answer.reject(namedError('AbortError')));
+    await act(async () => undefined);
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-choice-card')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+
+  // The header Back during the prompt removes the screen without Cancel; the prompt is given up all the same.
+  it('gives the prompt up once when the screen is removed during it', async () => {
+    const answer = deferred<OpenPasskey>();
+    mockLogin.mockReturnValue(answer.promise);
+    mockCancelCeremony.mockImplementationOnce(() => answer.reject(superseded()));
+    const view = await renderReady();
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(mockCancelCeremony).toHaveBeenCalledTimes(1);
+    await act(async () => undefined);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives no ceremony up that has ended: neither after an opened wallet nor after a refused prompt', async () => {
+    mockLogin.mockResolvedValueOnce(session());
+    const opened = await renderReady();
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+    opened.unmount();
+
+    setOpenPasskey(undefined);
+    mockState = PASSKEY_LOGIN_START;
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    const refused = await renderReady();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    refused.unmount();
+    expect(mockCancelCeremony).not.toHaveBeenCalled();
   });
 });

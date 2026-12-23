@@ -43,7 +43,7 @@ export type VirtualPasskeyDevice = {
   setUserVerified(verified: boolean): Promise<void>;
   /**
    * Whether the device answers a ceremony by itself (default true, `automaticPresenceSimulation`). Off, a ceremony
-   * waits for the user's presence, as an open passkey dialog does, until it is turned on again or the page aborts it.
+   * waits for the user's presence, as an open passkey dialog does, and stays open until the page aborts it.
    */
   setPresence(present: boolean): Promise<void>;
   /**

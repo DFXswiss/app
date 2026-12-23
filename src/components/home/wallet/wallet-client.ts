@@ -866,6 +866,10 @@ export function createWalletClient() {
     // (seedProtection "password") and comes back locked, without keys: the customer then sets the password.
     register: async (walletName: string, allowPassword = false): Promise<OpenPasskey> =>
       open(await auth.register(allowPassword ? { walletName, allowPassword: true } : { walletName })),
+    // Gives the running passkey ceremony of this client up (login, or create() and the confirming get() of register):
+    // the package aborts its navigator.credentials call and the ceremony rejects with CeremonySupersededError. On iOS
+    // and iPadOS the package passes no abort signal, so the system prompt itself stays open there.
+    cancelCeremony: (): void => ceremonies.cancel(),
     // GET /v1/wallet/seed of the session's account; the next device unlock of the session reuses the answer.
     seedState: readSeedState,
     // A new password account: the package draws the seed, encrypts it under the password and stores the ciphertext.

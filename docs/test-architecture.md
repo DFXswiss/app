@@ -1206,8 +1206,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   (PW-LG-007, PW-LG-022, through `signedOutReturningCustomer`) call `device.setUserVerified(false)`, and in the first
   tile case the authenticator holds no passkey of the site. The Cancel case (PW-LG-021) holds the prompt open instead:
   `device.setPresence(false)` turns off the authenticator's automatic presence (CDP
-  `WebAuthn.setAutomaticPresenceSimulation`), so the ceremony waits as an open dialog does while Cancel is pressed; a
-  green run proves the app's Cancel during an open ceremony, not a person's dialog. In the unit tests
+  `WebAuthn.setAutomaticPresenceSimulation`), so the ceremony waits as an open dialog does while Cancel is pressed.
+  Cancel gives the ceremony up (`cancelCeremony` of the wallet client, which aborts the pending
+  `navigator.credentials.get`); a green run proves that Log in signs in again after it, not a person's dialog, and not
+  iOS or iPadOS, where the package passes no abort signal. In the unit tests
   (`src/__tests__/connect-passkey.test.tsx`) the request reaches the screen as a replaced router state, also together
   with `loginReturn`, which the app never passes on `/wallet`.
 - **`e2e/passkey-login.spec.ts`: unknown credential.**
