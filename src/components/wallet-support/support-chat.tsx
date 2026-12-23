@@ -111,6 +111,9 @@ function SupportTicketChat({
     (message) => fromCustomer(message) && message.id < 0 && message.status === SupportMessageStatus.SENT,
   );
   const holding = onItsWay || reading !== undefined || retrying > 0;
+  // While the page reads the file of a Send (text and file still in the input line), the input line waits, as the form
+  // does while it sends: a second click cannot send the same message twice.
+  const readingFile = reading !== undefined && file !== undefined;
 
   // Try again shows only after an answer, so no two loads of one chat overlap; an answer after the chat was left changes
   // nothing (React drops the state of an unmounted page).
@@ -223,7 +226,7 @@ function SupportTicketChat({
       try {
         await toBase64(file);
       } catch {
-        setReading((current) => (current === before ? undefined : current));
+        setReading(undefined);
         setSendError(true);
         return;
       }
@@ -337,6 +340,7 @@ function SupportTicketChat({
             type="button"
             className={SUPPORT_ICON_BUTTON}
             aria-label={t('Remove attachment')}
+            disabled={readingFile}
             onClick={() => setFile(undefined)}
           >
             <SupportSvg path={SUPPORT_ICONS.x} />
@@ -369,6 +373,7 @@ function SupportTicketChat({
           type="button"
           className={`${SUPPORT_ICON_BUTTON} h-12`}
           aria-label={t('Attach file')}
+          disabled={readingFile}
           onClick={() => fileInput.current?.click()}
         >
           <SupportSvg path={SUPPORT_ICONS.clip} size={22} />
@@ -380,12 +385,13 @@ function SupportTicketChat({
           placeholder={t('Write a message')}
           className="mx-1 block max-h-[132px] min-h-12 min-w-0 flex-1 resize-none rounded-[12px] border border-dfxGray-500 bg-white px-[14px] py-[11px] text-base leading-[1.5] text-dfxBlue-800 [field-sizing:content] placeholder:text-dfxGray-800 placeholder:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-dfxBlue-800"
           value={text}
+          disabled={readingFile}
           onChange={(event) => setText(event.target.value)}
         />
         <button
           type="button"
           aria-label={t('Send')}
-          disabled={!text.trim() && !file}
+          disabled={(!text.trim() && !file) || readingFile}
           onClick={() => void send()}
           className="grid h-12 w-12 shrink-0 place-items-center rounded-[12px] border-0 bg-[#1e6ef7] text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800 disabled:cursor-not-allowed disabled:bg-dfxGray-400 disabled:text-dfxGray-800"
         >

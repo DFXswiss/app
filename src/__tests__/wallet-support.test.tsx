@@ -1493,25 +1493,34 @@ describe('the chat (/wallet/support/ticket)', () => {
     unreadable.mockRestore();
   });
 
-  // The failed read of an earlier file ends only its own send's hold: a later send with a file still holds the page.
-  it('keeps the hold of a later send when the file of an earlier one cannot be read', async () => {
+  // While the page reads the file of a Send, the input line waits: a second Send cannot send the same message twice, and
+  // after the read the next message sends as its own.
+  it('allows no second Send while the file of a send is read, and sends the next message after it', async () => {
     chooseTicket('account-1', 'a');
     mockChat.supportIssue = ticket({ messages: [] });
-    fileRead = new Promise<void>(() => undefined);
-    const earlier = deferred<string | undefined>();
-    const read = jest
-      .spyOn(utils, 'toBase64')
-      .mockImplementationOnce(() => earlier.promise)
-      .mockImplementationOnce(() => new Promise(() => undefined));
+    const fileOfSend = deferred<string | undefined>();
+    const read = jest.spyOn(utils, 'toBase64').mockImplementationOnce(() => fileOfSend.promise);
     await show('support-ticket');
-    const input = screen.getByTestId('wallet-support-chat-file');
-    await choose(input, [png('moved.png')]);
+    fireEvent.change(composer(), { target: { value: 'See the file' } });
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('photo.png')]);
     await click('Send');
-    await choose(input, [png('later.png')]);
+    expect(send()).toBeDisabled();
+    expect(composer()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Attach file' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remove attachment' })).toBeDisabled();
     await click('Send');
-    expect(read).toHaveBeenCalledTimes(2);
-    await act(async () => earlier.reject(new Error('NotFoundError')));
-    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(mockChat.submitMessage).not.toHaveBeenCalled();
+    await act(async () => fileOfSend.resolve('data:image/png;base64,'));
+    expect(mockChat.submitMessage).toHaveBeenCalledTimes(1);
+    expect(mockChat.submitMessage).toHaveBeenLastCalledWith('See the file', [
+      expect.objectContaining({ name: 'photo.png' }),
+    ]);
+    expect(composer()).toBeEnabled();
+    fireEvent.change(composer(), { target: { value: 'Next' } });
+    await click('Send');
+    expect(mockChat.submitMessage).toHaveBeenCalledTimes(2);
+    expect(mockChat.submitMessage).toHaveBeenLastCalledWith('Next', []);
     read.mockRestore();
   });
 
