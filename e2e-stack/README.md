@@ -263,11 +263,11 @@ so:
   `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`,
   `specs/passkey-btc-amount.spec.ts`, `specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts`
   and `specs/passkey-cancel-cases.spec.ts` (their send flow is `specs/fixtures/passkey-send-flow.ts`), the password
-  case of `specs/passkey-spark-identity-proof.spec.ts` and the password wallet cases of
-  `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts` (the password wallet's helpers are in
-  `specs/fixtures/password-wallet.ts`), `specs/passkey-unconfirmed-forward.spec.ts`, the speed-up specs
-  `specs/passkey-speed-up.spec.ts`, `-races`, `-incoming` and `-history` and the on position of
-  `specs/passkey-speed-up-switch.spec.ts`;
+  case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
+  `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
+  `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`),
+  `specs/passkey-unconfirmed-forward.spec.ts`, the speed-up specs `specs/passkey-speed-up.spec.ts`, `-races`,
+  `-incoming` and `-history` and the on position of `specs/passkey-speed-up-switch.spec.ts`;
 - the two onchain cases that need STG's switches (`transactionPasskeyConfirmation` off, in
   `specs/passkey-transaction-confirmation.spec.ts`, and `bitcoinSpeedUp` off, in
   `specs/passkey-speed-up-switch.spec.ts`) run on the isolated loc build of STG's profile (`frontend-locstg`

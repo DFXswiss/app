@@ -2221,6 +2221,8 @@
     "Pay with OpenCryptoPay, Bitcoin Lightning LNURL": "Bezahlen mit OpenCryptoPay, Bitcoin Lightning LNURL",
     "You have no payment routes yet": "Du hast noch keine Payment Routen",
     "Scan the QR-Code with a compatible app to complete the payment.": "Scanne den QR-Code mit einer kompatiblen App, um die Zahlung durchzuführen.",
+    "Open in a Lightning wallet": "In einem Lightning-Wallet öffnen",
+    "Open or paste this address in a Lightning wallet, where you enter the amount.": "Öffne diese Adresse in einem Lightning-Wallet oder füge sie dort ein und gib dort den Betrag ein.",
     "Tell the cashier that you want to pay with crypto and then scan the QR-Code with a compatible app to complete the payment.": "Teile an der Kasse mit, dass Du mit Krypto bezahlen möchtest, und scanne dann den QR-Code mit einer kompatiblen App, um die Zahlung durchzuführen.",
     "Recommended apps": "Empfohlene Apps",
     "Compatible apps": "Kompatible Apps",

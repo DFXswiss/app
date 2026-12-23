@@ -56,6 +56,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     seedState: (...args: unknown[]) => mockSeedState(...args),
     unlockFromDevice: (...args: unknown[]) => mockUnlockFromDevice(...args),
     walletConfig: () => mockWalletConfig(),
+    cancelCeremony: () => undefined,
   }),
 }));
 
