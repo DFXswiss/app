@@ -416,6 +416,81 @@ test.describe('Account area e2e', () => {
     );
   });
 
+  // The mails of the DFX API that ask for a verification call link to /settings?a=call. A signed-out visitor is sent to
+  // the sign-in, and the link of the sign-in mail must lead back to the section: the callback names /settings?a=call and
+  // nothing else of the address bar (here the KYC hash `code` and a foreign parameter), and the return scrolls there.
+  test('/settings?a=call without a session: the sign-in mail leads back to the Verification Call section', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const email = testEmail('settings-call-mail-return');
+    await page.setViewportSize({ width: 1280, height: 400 });
+
+    await page.goto('/settings?a=call&code=e2e-kyc-hash&foreign=1');
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), { message: 'the guard sends to the sign-in', timeout: 15000 })
+      .toBe('/login');
+
+    await page.locator('[data-dfx-tile="login-with-mail"]').first().click();
+    await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+    await page.getByPlaceholder('example@mail.com').fill(email);
+
+    const mailPost = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth/mail';
+    });
+    await page.getByRole('button', { name: 'Next' }).click();
+    const response = await mailPost;
+    expect(response.ok(), `POST /v1/auth/mail returned ${response.status()}`).toBe(true);
+
+    const sent: unknown = response.request().postDataJSON();
+    if (sent === null || typeof sent !== 'object' || Array.isArray(sent)) {
+      throw new Error('POST /v1/auth/mail body is not an object');
+    }
+    const redirectUri = (sent as { redirectUri?: unknown }).redirectUri;
+    if (typeof redirectUri !== 'string') throw new Error('the sign-in should send redirectUri');
+    const callback = new URL(redirectUri);
+    expect(normPath(callback.pathname)).toBe('/settings');
+    expect([...callback.searchParams.entries()]).toEqual([['a', 'call']]);
+
+    const row = await waitForRow<{ data: string }>(
+      `SELECT n.data
+       FROM notification n
+       JOIN user_data ud ON ud.id = n."userDataId"
+       WHERE ud.mail = $1 AND n.context = 'Login'
+       ORDER BY n.id DESC LIMIT 1`,
+      [email],
+      20000,
+    );
+    const parsed = JSON.parse(decryptPii(row.data)) as { texts?: Array<{ params?: { url?: string } }> };
+    const loginUrl = (parsed.texts ?? []).map((entry) => entry?.params?.url).find((url) => typeof url === 'string');
+    await page.goto(required(loginUrl, 'the Login notification should carry the sign-in link'));
+
+    // The return is a new page load with a session on /settings?a=call; the screen scrolls to the section and then
+    // removes a=call from the URL.
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), {
+        message: 'the sign-in returns to /settings',
+        timeout: 30000,
+      })
+      .toBe('/settings');
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('a'), {
+        message: 'the screen removes a=call once it has scrolled',
+        timeout: 20000,
+      })
+      .toBeNull();
+    const heading = page.getByRole('heading', { name: 'Verification Call', exact: true });
+    await expect(heading).toBeInViewport({ timeout: 15000 });
+    const scrolled = await heading.evaluate((element) => {
+      let total = 0;
+      for (let node = element.parentElement; node; node = node.parentElement) total += node.scrollTop;
+      return total;
+    });
+    expect(scrolled, 'the scroll area must have scrolled to the section').toBeGreaterThan(0);
+  });
+
   test('/settings without session redirects away (useUserGuard → /login)', async ({ page }) => {
     await page.goto('/settings');
     await page.waitForLoadState('networkidle');
