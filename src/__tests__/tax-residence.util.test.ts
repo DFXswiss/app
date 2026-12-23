@@ -160,16 +160,31 @@ describe('TIN rules', () => {
 describe('date of birth', () => {
   const now = new Date('2026-12-15T12:00:00Z');
 
-  it.each(['1900-01-01', '1980-02-29', ' 2026-12-15 '])('takes %s', (value) => {
-    expect(isValidBirthday(value, now)).toBe(true);
-  });
-
-  it.each([undefined, '', '1980-2-1', '01.02.1980', '1981-02-29', '1980-13-01', '1899-12-31', '2026-12-16'])(
-    'refuses %s',
+  // every year the API takes (its parseCalendarDay reads 0000 to 9999), also one before 1900 or 1000
+  it.each(['0000-01-01', '0099-12-31', '0999-06-30', '1899-12-31', '1900-01-01', '1980-02-29', ' 2026-12-15 '])(
+    'takes %s',
     (value) => {
-      expect(isValidBirthday(value, now)).toBe(false);
+      expect(isValidBirthday(value, now)).toBe(true);
     },
   );
+
+  it.each([
+    undefined,
+    '',
+    '1980-2-1',
+    '01.02.1980',
+    '1981-02-29',
+    '1980-02-30',
+    '1980-04-31',
+    '1980-13-01',
+    '1980-00-10',
+    '1980-01-00',
+    '1980-01-32',
+    '2026-12-16',
+    '9999-12-31',
+  ])('refuses %s', (value) => {
+    expect(isValidBirthday(value, now)).toBe(false);
+  });
 
   it('compares with the current date by default', () => {
     expect(isValidBirthday('1990-05-05')).toBe(true);

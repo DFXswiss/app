@@ -70,17 +70,18 @@ export function checkTin(
   return level === TaxTinRequirement.REQUIRED ? TinError.REQUIRED : TinError.TIN_OR_NO_TIN;
 }
 
-// A date of birth as the form takes it: YYYY-MM-DD, a real calendar date, from 1900 on and not in the future.
+// A date of birth as the form takes it: YYYY-MM-DD, a real calendar date, not in the future.
 export function isValidBirthday(value: string | undefined, now: Date = new Date()): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value?.trim() ?? '');
-  if (!match) return false;
+  const day = value?.trim() ?? '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
 
-  const [year, month, day] = match.slice(1).map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  const isCalendarDate =
-    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  // Read as the API reads it (parseCalendarDay of DFXswiss/backend), so every year from 0000 to 9999 is a year: the
+  // date parser moves a day the calendar does not have (30 February) into the next month instead of refusing it, so
+  // the date is compared with the day it was written as.
+  const date = new Date(`${day}T00:00:00.000Z`);
+  const isCalendarDate = !isNaN(date.getTime()) && date.toISOString().split('T')[0] === day;
 
-  return isCalendarDate && year >= 1900 && date.getTime() <= now.getTime();
+  return isCalendarDate && date.getTime() <= now.getTime();
 }
 
 // The criteria a classification offers; a passive entity names controlling persons instead.
