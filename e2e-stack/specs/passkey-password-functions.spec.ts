@@ -42,6 +42,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
+import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import {
   backToDesk,
   expectDesk,
@@ -330,11 +331,13 @@ test.describe('Every wallet function with a password account', () => {
     const custom = switchOn('walletCustomFee');
     const customBounds = custom && (await walletApiFeatureOn('customFeeRate'));
     const shownAmount = btc ? '0.00015 BTC' : '15000 sats';
-    const { portfolio } = await portfolioSwitches();
+    const { portfolio, assetList } = await portfolioSwitches();
     const { accountId } = await fundedPasswordWallet(page, 'E2E password send', 200_000);
+    // With the portfolio the coin's row shows the 200 000 sats and their value (fundedCoinRow: the total of DEV's
+    // profile counts the account's Spark wallet, not the regtest coin).
     await reloadUntilShown(
       page,
-      page.getByRole('button', { name: portfolio ? /^Total balance 145 \.03 CHF/ : /^Total balance / }),
+      portfolio && assetList ? fundedCoinRow(page, 200_000) : page.getByRole('button', { name: /^Total balance / }),
       180_000,
     );
     if (fiat) await waitForSyncJobSuccess('price-quotes', 120_000, ENV);
