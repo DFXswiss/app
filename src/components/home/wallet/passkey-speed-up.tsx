@@ -321,12 +321,15 @@ export function sameSpeedUp(
 // rate it does not take is answered with ParentFeeSufficient and its sentence (SPEED_UP_RATE_PAID). The app derives no
 // lower bound of a child from `currentFeeRate`: on wallet-api develop that figure is the sum of fees over sizes and a
 // child well below it is accepted (a grandparent of 5,000 sat / 100 vB and a parent of 200 sat / 100 vB: 2.1 plans with
-// `currentFeeRate` 26).
+// `currentFeeRate` 26). Without either word of wallet-api the app has no bounds and invents none (CONTRIBUTING.md, "The
+// app holds no authority": it fails closed): the review then shows no rate field and no sentence that names a minimum
+// or a maximum, prepares only at wallet-api's fast rate, and ends with wallet-api's own sentence on any refusal.
+export type RateBounds = { min: number; max: number };
 export function speedUpRateBounds(
-  limits: { min: number; max: number } | undefined,
+  limits: RateBounds | undefined,
   fees: Pick<WalletBitcoinFees, 'custom'> | undefined,
-): { min: number; max: number } {
-  return limits ?? fees?.custom ?? { min: 0.1, max: 1000 };
+): RateBounds | undefined {
+  return limits ?? fees?.custom;
 }
 
 // The review's figures in the display currency: wallet-api's values of the prepare (`fiat`) only while they are the
@@ -467,16 +470,12 @@ export default function PasskeySpeedUp({
   // limits keeps the earlier word). They come before the bounds of GET fees read when the review opened (the maximum is
   // a multiple of the live fast estimate and moves), in every step: the figures, the rate-only step after a refusal,
   // Apply's range check and the decisions at the highest rate.
-  const limits = useRef<{ min: number; max: number } | undefined>(undefined);
+  const limits = useRef<RateBounds | undefined>(undefined);
 
-  // The rates the field accepts now (speedUpRateBounds). Asked only once the review's context is read.
-  function fieldBounds(): { min: number; max: number } {
+  // The rates the field accepts now (speedUpRateBounds), or undefined while wallet-api named none: then there is no
+  // field. Asked only once the review's context is read.
+  function fieldBounds(): RateBounds | undefined {
     return speedUpRateBounds(limits.current, (context.current as Context).fees);
-  }
-
-  // The highest rate the field accepts. Asked only about a prepare's refusal, so the review's context is read.
-  function maxRate(): number {
-    return fieldBounds().max;
   }
 
   function release(prepareId: string): Promise<void> {
@@ -511,6 +510,13 @@ export default function PasskeySpeedUp({
       }
       return;
     }
+    // A refusal of a prepare while wallet-api named no bounds: no rate field can follow (none would know its limits), so
+    // the review ends with wallet-api's own sentence for the refusal, which names no bound of the app's.
+    const bounds = rate !== undefined ? fieldBounds() : undefined;
+    if (rate !== undefined && bounds === undefined) {
+      onEndedRef.current(speedUpErrorMessage(error));
+      return;
+    }
     if (rate !== undefined && isWaitRefusal(error)) {
       // Still asked to wait after the bounded tries of prepare (or at the confirmation's own prepare): the sentence above
       // the rate field, which stays, so Apply asks again without reopening the review (as Try again of the send review).
@@ -520,10 +526,10 @@ export default function PasskeySpeedUp({
       return;
     }
     const min = lowestReplacementRate(error);
-    if (rate !== undefined) {
+    if (rate !== undefined && bounds !== undefined) {
       // No rate the field accepts is enough: the review ends instead of asking for a rate it would refuse. A refusal
       // that names no lowest rate counts as 0 here.
-      const max = maxRate();
+      const max = bounds.max;
       const lowest = sendableFeeRate(min ?? 0);
       if (lowest > max) {
         onEndedRef.current(SPEED_UP_RATE_ABOVE_MAX, {
@@ -601,7 +607,10 @@ export default function PasskeySpeedUp({
       if (min !== undefined) {
         const lowest = sendableFeeRate(min);
         namedMin.current = lowest;
-        if (raise && min > rate && lowest <= maxRate()) {
+        // Only within the field's bounds: without bounds of wallet-api's the review prepares at nothing but the fast
+        // rate, and the refusal ends it (failed).
+        const bounds = fieldBounds();
+        if (raise && bounds !== undefined && min > rate && lowest <= bounds.max) {
           await prepare(
             lowest,
             false,
@@ -656,7 +665,8 @@ export default function PasskeySpeedUp({
   }
 
   function apply(): void {
-    const rate = applicableCustomFeeRate(entry, fieldBounds(), separator);
+    // Apply belongs to the rate field, which is shown only with bounds (RateField).
+    const rate = applicableCustomFeeRate(entry, fieldBounds() as RateBounds, separator);
     if (rate === undefined) {
       setEntryError(true);
       return;
@@ -792,7 +802,8 @@ export default function PasskeySpeedUp({
             entryError={entryError}
             applied={false}
             sending={false}
-            bounds={fieldBounds()}
+            // The rate step follows only a refusal while wallet-api named bounds (failed), and they stay once named.
+            bounds={fieldBounds() as RateBounds}
             separator={separator}
             button={button}
             t={t}
@@ -872,8 +883,8 @@ function SpeedUpFigures({
   highFeeChecked: boolean;
   highFeeId: string;
   context: Context;
-  // The rates the field accepts (fieldBounds: wallet-api's newest word on them).
-  bounds: { min: number; max: number };
+  // The rates the field accepts (fieldBounds: wallet-api's newest word on them); undefined: no field.
+  bounds: RateBounds | undefined;
   separator: string;
   locale: string;
   button: string;
@@ -892,7 +903,8 @@ function SpeedUpFigures({
   // and the amount carry a value; the additional fee and what stays have none of wallet-api's.
   const fiat = speedUpFiat(prepared, context.currency);
   const money = (value: string) => formatFiatValue(value, context.currency as WalletCurrency, locale);
-  const applied = applicableCustomFeeRate(entry, bounds, separator) === rate;
+  // Without a field the shown figures are those of the one rate prepared, so they may be confirmed.
+  const applied = bounds === undefined || applicableCustomFeeRate(entry, bounds, separator) === rate;
   const highFee = highFeeReasons({ amount: p.amount, fee: p.fee }, rate, context.fees);
   const blocked = !online || !applied || (highFee.length > 0 && !highFeeChecked);
   // `address`: the value is an address that may break anywhere; an amount or a rate never breaks inside.
@@ -958,18 +970,20 @@ function SpeedUpFigures({
         })}
       </dl>
       {fiat?.testValue && <p className="pt-1 text-sm text-dfxGray-800">{t(TEST_VALUE_HINT)}</p>}
-      <RateField
-        entry={entry}
-        entryError={entryError}
-        applied={applied}
-        sending={sending}
-        bounds={bounds}
-        separator={separator}
-        button={button}
-        t={t}
-        onEntry={onEntry}
-        onApply={onApply}
-      />
+      {bounds && (
+        <RateField
+          entry={entry}
+          entryError={entryError}
+          applied={applied}
+          sending={sending}
+          bounds={bounds}
+          separator={separator}
+          button={button}
+          t={t}
+          onEntry={onEntry}
+          onApply={onApply}
+        />
+      )}
       {highFee.length > 0 && (
         <div className="mt-3 rounded-[12px] bg-dfxGray-300 px-3 py-2" data-testid="passkey-speed-up-high-fee">
           <strong className="block">{t(HIGH_FEE_TITLE)}</strong>
@@ -1046,7 +1060,7 @@ function RateField({
   entryError: boolean;
   applied: boolean;
   sending: boolean;
-  bounds: { min: number; max: number };
+  bounds: RateBounds;
   separator: string;
   button: string;
   t: Translate;

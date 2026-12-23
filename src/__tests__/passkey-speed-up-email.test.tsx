@@ -154,7 +154,7 @@ import {
   type Parent,
   type Planner,
   type Target,
-} from '../test-support/wallet-api-planners';
+} from '../__fixtures__/wallet-api-planners';
 
 const P = 'a'.repeat(64);
 const PARENT = 'c'.repeat(64);
@@ -185,7 +185,7 @@ function passkeySession(): OpenPasskey {
   return { token: 'passkey-token', credentialId: 'AQID', bitcoinNetwork: 'regtest', keys };
 }
 
-// The answers of the two prepare routes, as wallet-api develop computes them (src/test-support/wallet-api-planners.ts):
+// The answers of the two prepare routes, as wallet-api develop computes them (src/__fixtures__/wallet-api-planners.ts):
 // every mocked answer is built from the rate asked, the modelled state and the stored fee estimates (the bounds of the
 // rate), and the prepare of the mocked wallet client checks it, and any refusal it throws, against the rate the review
 // really asked (mockCheckedPrepare); an answer or refusal wallet-api cannot give, a rate the app never sends, or a state

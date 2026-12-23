@@ -255,7 +255,7 @@ import {
   type Parent,
   type Planner,
   type Target,
-} from '../test-support/wallet-api-planners';
+} from '../__fixtures__/wallet-api-planners';
 
 const P = 'a'.repeat(64);
 const S = 'b'.repeat(64);
@@ -399,7 +399,7 @@ function account(history: unknown[], outgoing: WalletBitcoinOutgoing[]) {
   return { history, historyComplete: true, outgoing, addresses: [{ address: OWN }, { address: 'bcrt1qother' }] };
 }
 
-// The answers of the two prepare routes, as wallet-api computes them (src/test-support/wallet-api-planners.ts: develop's
+// The answers of the two prepare routes, as wallet-api computes them (src/__fixtures__/wallet-api-planners.ts: develop's
 // planners and those of DFXswiss/wallet-api#204, after its rate check). Every mocked answer of a prepare, and every
 // mocked refusal of a code the rate check or the planners answer, is built from the rate asked, the modelled state of
 // the wallet (the live version and the further coins of a payment, the unconfirmed ancestors of an incoming payment)
@@ -534,7 +534,7 @@ function stateRefusal(error: ApiException, why: string): ApiException {
 }
 
 // The refusal of the route's guard or state `code` as wallet-api sends it: the status of its `walletError` and
-// `retryable` of its catalog (ROUTE_REFUSALS of src/test-support/wallet-api-planners.ts), with the state it names.
+// `retryable` of its catalog (ROUTE_REFUSALS of src/__fixtures__/wallet-api-planners.ts), with the state it names.
 function routeRefusal(code: string, extra: Record<string, unknown> = {}): ApiException {
   const route = ROUTE_REFUSALS[code];
   return stateRefusal(refusal(route.status, code, { retryable: route.retryable, ...extra }), route.state);
@@ -797,6 +797,71 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(mockHoldRelease).toHaveBeenCalledTimes(1);
     expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
     expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+  });
+
+  // The app holds no authority (CONTRIBUTING.md): the field's bounds are wallet-api's word alone, `feeRateLimits` of a
+  // prepare or `custom` of GET fees. Without either the app invents none: no rate field, no sentence that names a
+  // minimum or a maximum, only the prepare at wallet-api's fast rate, still confirmed by the click on Speed up. Both of
+  // wallet-api's answers always carry them, so each answer here is the review's defensive handling.
+  describe('without bounds of wallet-api', () => {
+    const NO_BOUNDS = 'an answer without feeRateLimits';
+    const noBoundsFees = () => mockFees.mockResolvedValue({ rates: feesOf().rates });
+
+    it.each([
+      ['a payment', { direction: 'outgoing', txid: P } as const],
+      ['an incoming payment', { direction: 'incoming', txid: PARENT } as const],
+    ])('shows no rate field and no bound for %s, and confirms the fast rate', async (_case, target) => {
+      noBoundsFees();
+      const answer = (prepareId: string) =>
+        deliberately(
+          target.direction === 'outgoing'
+            ? prepared({ feeRateLimits: undefined }, prepareId)
+            : preparedChild({ feeRateLimits: undefined }, prepareId),
+          NO_BOUNDS,
+        );
+      mockPrepareSpeedUp.mockResolvedValueOnce(answer('su-1'));
+      await renderReview(target);
+      expect(mockPrepareSpeedUp).toHaveBeenCalledWith(target, expect.objectContaining({ feeRateSatPerVb: 10 }));
+      const review = screen.getByTestId('passkey-speed-up');
+      expect(within(review).getByText(SPEED_UP_TOTAL_FEE)).toBeInTheDocument();
+      expect(within(review).queryByLabelText('Fee rate (sat/vB)')).not.toBeInTheDocument();
+      expect(within(review).queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument();
+      expect(within(review).queryByText(/ to .* sat\/vB/)).not.toBeInTheDocument();
+      expect(within(review).queryByText(/1000|1,000/)).not.toBeInTheDocument();
+      const confirmButton = within(review).getByRole('button', { name: SPEED_UP_CONFIRM });
+      expect(confirmButton).toBeEnabled();
+      expect(mockSpeedUp).not.toHaveBeenCalled();
+      mockPrepareSpeedUp.mockResolvedValueOnce(answer('su-2'));
+      fireEvent.click(confirmButton);
+      await settle();
+      expect(mockSpeedUp).toHaveBeenCalledWith(target, expect.objectContaining({ feeRateSatPerVb: 10 }));
+      expect(mockSign).toHaveBeenCalledWith(
+        expect.objectContaining({ prepare: expect.objectContaining({ prepareId: 'su-2' }) }),
+      );
+    });
+
+    it('keeps the field with wallet-api’s bounds when the answer names them', async () => {
+      await renderReview();
+      const review = screen.getByTestId('passkey-speed-up');
+      expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+      expect(within(review).getByText('0.1 to 50 sat/vB')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['a refusal that depends on the rate', () => refusedAt({ live: LIVE_CHANGE_ONLY })],
+      ['FeeRateTooLow with its lowest rate', () => refusedAt({ live: liveAt(1_720) })],
+    ])(
+      'ends the review with wallet-api’s own sentence on %s, without a field or another prepare',
+      async (_case, error) => {
+        noBoundsFees();
+        const refused = error();
+        mockPrepareSpeedUp.mockRejectedValueOnce(refused);
+        const { onEnded } = await renderReview();
+        expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+        expect(onEnded).toHaveBeenCalledWith(speedUpErrorMessage(refused));
+        expect(screen.queryByLabelText('Fee rate (sat/vB)')).not.toBeInTheDocument();
+      },
+    );
   });
 
   // Speed up and Cancel payment show only from an answer read after the review closed (Keep), sent or ended. A live
@@ -1362,7 +1427,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   ];
 
   // The state in which wallet-api answers each refusal the rate check and the planners decide (PLANNED_CODES of
-  // src/test-support/wallet-api-planners.ts), at the rate the review asks first, and a rate at which the same state
+  // src/__fixtures__/wallet-api-planners.ts), at the rate the review asks first, and a rate at which the same state
   // prepares (the rate-dependent rows). The review asks the fast rate of `GET fees` read at opening (`open`, 10 sat/vB
   // unless named); a FeeRateOutOfRange comes when the stored estimates moved between that read and the prepare, so
   // its bounds are the moved ones. FeeRateTooLow without `min` and FeeRateChoiceInvalid wallet-api never answers to
@@ -5370,8 +5435,9 @@ describe('the helpers of the review', () => {
     // Both present and different: wallet-api's newest word wins over GET fees, read when the review opened.
     expect(speedUpRateBounds({ min: 2, max: 80 }, { custom: { min: 3, max: 50 } })).toEqual({ min: 2, max: 80 });
     expect(speedUpRateBounds(undefined, { custom: { min: 3, max: 50 } })).toEqual({ min: 3, max: 50 });
-    expect(speedUpRateBounds(undefined, undefined)).toEqual({ min: 0.1, max: 1000 });
-    expect(speedUpRateBounds(undefined, {} as never)).toEqual({ min: 0.1, max: 1000 });
+    // Neither word of wallet-api: no bounds at all, none of the app's own (it fails closed).
+    expect(speedUpRateBounds(undefined, undefined)).toBeUndefined();
+    expect(speedUpRateBounds(undefined, {} as never)).toBeUndefined();
   });
 
   it('binds wallet-api’s values to the checked sats: the proven amount or the child’s output, and the new fee', () => {

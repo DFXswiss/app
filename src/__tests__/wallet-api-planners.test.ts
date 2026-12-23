@@ -1,4 +1,4 @@
-// The guard of the mocked prepare answers (src/test-support/wallet-api-planners.ts). Its transcriptions answer as the
+// The guard of the mocked prepare answers (src/__fixtures__/wallet-api-planners.ts). Its transcriptions answer as the
 // planners of DFXswiss/wallet-api do: every row of REAL holds the answers that wallet-api's own code gave for the state at
 // the rate, develop at b1b46a302036eb412998e438fd4561fa9b2e6dc7 and #204 at 8d4d984aebe7a98f54c6eb295d57e3540afeef4d
 // (planSpeedUp and planChildPaysForParent of src/bitcoin/bitcoin-speed-up.ts with the figures of the prepare answers of
@@ -33,7 +33,7 @@ import {
   type Target,
   vsizeOf,
   wireAnswerOf,
-} from '../test-support/wallet-api-planners';
+} from '../__fixtures__/wallet-api-planners';
 
 const PARENT = 'c'.repeat(64);
 const P = 'a'.repeat(64);

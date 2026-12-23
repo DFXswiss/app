@@ -10,7 +10,7 @@
     "**/*.test.tsx",
     "**/__tests__/**",
     "src/setupTests.ts",
-    "src/test-support/**",
+    "src/__fixtures__/wallet-api-planners.ts",
     "**/*.stories.tsx"
   ]
 }
