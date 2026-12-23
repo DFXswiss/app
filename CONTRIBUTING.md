@@ -1991,8 +1991,8 @@ The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). The o
 as narrowly, to the support tickets of the signed-in DFX account (`/wallet/support`, `/wallet/support/new`,
 `/wallet/support/ticket`, switch `walletSupport`; of `@dfx.swiss/react` the list, a ticket's messages, a new message
 and its attachment through `useSupportChatContext`, a new ticket through `useSupportChat().createIssue`) and to the
-first e-mail address of that account (`useUser().updateMail`, `useUser().getUser` to read the account, and
-`useUserContext().reloadUser` after the merge mail), because the DFX API takes a ticket only from an account with one: the wallet signs in the same way and
+first e-mail address of that account (`useUser().updateMail` and `useUser().getUser` to read the account), because
+the DFX API takes a ticket only from an account with one: the wallet signs in the same way and
 frames those pages, which live
 outside the wallet files (`src/components/wallet-support/`, handed to the wallet by `src/components/home/wallet-support.tsx`).
 Nothing else: not swap, not KYC, no other banking, and wallet data (balances, history, prices, fees, the blocklist)

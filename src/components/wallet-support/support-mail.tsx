@@ -1,4 +1,4 @@
-import { ApiError, Validations, useUser, useUserContext } from '@dfx.swiss/react';
+import { ApiError, Validations, useUser } from '@dfx.swiss/react';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { firstMailRefusal } from '../../hooks/first-mail.hook';
@@ -39,7 +39,6 @@ export default function SupportMail({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
-  const { reloadUser } = useUserContext();
   // The plain PUT of the address, not the user context's updateMail, which reads the account after it: the page reads
   // it once itself (SupportNew).
   const { getUser, updateMail } = useUser();
@@ -159,7 +158,6 @@ export default function SupportMail({
     endMailCheck(result);
     setBusy(false);
     if (outcome === 'confirmed') {
-      reloadUser();
       // The account the address belonged to holds it now, and the wallet's address with it.
       return onDone(mail);
     }

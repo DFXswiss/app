@@ -177,17 +177,24 @@ async function ended(request: PageRequest): Promise<Call> {
  * Every request the page sends to the DFX API (wallet-api's /v1/wallet/* aside), in order. take() answers the requests
  * sent since the last take, each once it ended, so none is read before its end and none is read twice or dropped.
  */
-function recordCalls(page: Page): { take: () => Promise<Call[]> } {
+function recordCalls(page: Page): { take: () => Promise<Call[]>; idle: () => Promise<void> } {
   let open: Promise<Call>[] = [];
+  const inFlight = new Set<PageRequest>();
   page.on('request', (request) => {
-    if (toDfxApi(request.url())) open.push(ended(request));
+    if (!toDfxApi(request.url())) return;
+    open.push(ended(request));
+    inFlight.add(request);
   });
+  page.on('requestfinished', (request) => inFlight.delete(request));
+  page.on('requestfailed', (request) => inFlight.delete(request));
   return {
     take: async () => {
       const taken = open;
       open = [];
       return Promise.all(taken);
     },
+    // Resolves once none of these requests is on its way (the wallet-api event stream never ends, so it is not counted).
+    idle: () => expect.poll(() => inFlight.size, { timeout: 30_000 }).toBe(0),
   };
 }
 
@@ -555,6 +562,8 @@ test.describe('Passkey wallet support within 100 ms', () => {
         // From the wallet home, so the reload itself shows no support page.
         await go(page, '/wallet');
         await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+        // A request the reload cut off would end without an answer (status 0).
+        await calls.idle();
         await page.reload();
         if (!kept) {
           const login = page.getByRole('button', { name: 'Log in' });

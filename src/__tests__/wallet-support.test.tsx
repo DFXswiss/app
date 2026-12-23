@@ -1027,9 +1027,13 @@ describe('a new ticket (/wallet/support/new)', () => {
         expect(screen.getByRole('alert')).toHaveTextContent(
           'Your e-mail address is not confirmed yet. Please click the link in our e-mail.',
         );
+        // As the SDK's reloadUser, which reads the account (getUser): every read of the account is counted.
+        mockUserContext.reloadUser.mockImplementation(() => mockGetUser());
+        const reads = mockGetUser.mock.calls.length;
         await click('I have confirmed');
         expect(given.renewSignIn).toHaveBeenCalledTimes(2);
-        expect(mockUserContext.reloadUser).toHaveBeenCalled();
+        // The account is read once after the new sign-in: the page's own read.
+        expect(mockGetUser).toHaveBeenCalledTimes(reads + 1);
         expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
         // The chat names the confirmed address.
         mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-merged');

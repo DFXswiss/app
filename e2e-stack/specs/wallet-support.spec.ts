@@ -455,6 +455,15 @@ test.describe('Passkey wallet support', () => {
     await list.getByRole('button', { name: 'Try again' }).click();
     await expect(list.getByRole('button', { name: /Bug report/ })).toContainText('Open', { timeout: 30_000 });
 
+    // The browser's Forward opens the chat that showed the note that the message arrived again, from the page memory
+    // (no choice in the list, which never carries the note): the note showed once and shows no more.
+    await page.goForward();
+    const again = walletPage(page, 'Bug report');
+    await expect(again.getByTestId('wallet-support-messages').getByText(withFile)).toBeVisible({ timeout: 30_000 });
+    await expect(again.getByText(/Your message has arrived/)).toHaveCount(0);
+    await again.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
+
     // Opening the ticket from the list: its read is lost once (the one GET of the ticket, without the sync's
     // fromMessageId), the chat says so, and Try again shows the whole conversation from the real API.
     const ticketRequest = (url: URL) => url.pathname.endsWith(`/v1/support/issue/${issue.uid}`) && url.search === '';
@@ -472,7 +481,6 @@ test.describe('Passkey wallet support', () => {
     for (const text of [message, reply, answer, withFile]) {
       await expect(opened.getByTestId('wallet-support-messages').getByText(text)).toBeVisible({ timeout: 30_000 });
     }
-    await expect(opened.getByText(/Your message has arrived/)).toHaveCount(0);
     // The bar names the ticket's state beside its name.
     const barState = page.locator('#passkey-wallet-page-title + span');
     await expect(barState).toHaveText('Open');
