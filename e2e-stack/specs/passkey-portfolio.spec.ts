@@ -11,11 +11,12 @@
  * only while the account has no Spark holding. That holding appears once the desk opens the Spark wallet and the sync
  * service stores its balance.
  *
- * The cases whose subject is the total, the chart and the asset list need an account without a Spark holding, so they
- * run on the loc pair: the loc app of this harness (http://localhost:3001) against the wallet-api of the loc build,
- * whose environment the harness runs without a Spark wallet (src/config/environments/loc.ts of DFXswiss/wallet-api).
- * The first case checks that wallet-api there answers the portfolio routes. Their stored holdings prove that the
- * account has no Spark holding.
+ * The cases whose subject is the total, the chart and the asset list need an account without a Spark holding. They run
+ * on the loc pair, the loc app of this harness (http://localhost:3001) against the wallet-api of the loc build, and
+ * follow the spark family of that wallet-api (the switch `walletFamilies.spark` in src/config/environments/<environment>.ts
+ * of DFXswiss/wallet-api, read from its GET /v1/wallet/config): they record it and skip with the reason while it is on
+ * (noSparkHolding), since a Spark holding leaves the regtest coin out of the total. The first case checks that
+ * wallet-api there answers the portfolio routes. Their stored holdings prove that the account has no Spark holding.
  *
  * One case is about the Spark holding itself and runs on DEV's profile: the isolated loc build (compose.yml
  * frontend-locdev, http://localhost:3005) against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated
@@ -85,7 +86,7 @@ import {
 // calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The loc pair: the loc app and the wallet-api of the loc build, where an account has no Spark holding. */
+/** The loc pair: the loc app and the wallet-api of the loc build; its cases of the total follow its spark family. */
 const ENV = 'loc' satisfies WalletApiEnv;
 
 /** DEV's profile behind the isolated loc build: the Spark case. */
@@ -153,6 +154,24 @@ async function paidWallet(
   return { accountId: account!.wallet_account_id, address };
 }
 
+/**
+ * For a case whose total is the regtest coin's test value: such a total needs an account without a Spark holding. Reads
+ * the spark family of the loc pair's wallet-api (`families.spark` of GET /v1/wallet/config), records it on the case and
+ * skips the case with the reason while it is on: there the desk opens the account's Spark wallet, whose holding leaves
+ * the regtest coin out of the total (the Spark case below proves that).
+ */
+async function noSparkHolding(): Promise<void> {
+  const config = await walletApiGet('/v1/wallet/config', ENV);
+  expect(config.status).toBe(200);
+  const spark = (config.body as { families?: Record<string, unknown> }).families?.spark;
+  expect(typeof spark, `wallet-api ${ENV} names the family spark in GET /v1/wallet/config`).toBe('boolean');
+  test.info().annotations.push({ type: 'switch', description: `wallet-api:families.spark=${spark ? 'on' : 'off'}` });
+  test.skip(
+    spark === true,
+    `wallet-api in ${ENV} has families.spark on: a Spark holding leaves the regtest coin out of the total`,
+  );
+}
+
 test.describe('Passkey wallet portfolio with wallet-api', () => {
   // A test that timed out inside whileWalletApiUnreachable may not have reached its finally; every test starts
   // with wallet-api reachable and the price source answering.
@@ -179,6 +198,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(600_000);
+    await noSparkHolding();
     const { accountId } = await paidWallet(page, 'E2E portfolio wallet', 100_000);
     await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
 
@@ -255,6 +275,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(600_000);
+    await noSparkHolding();
     await paidWallet(page, 'E2E portfolio outage wallet', 50_000);
     await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
     // 50 000 sats at 72 514.31 CHF/BTC.
@@ -305,6 +326,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
   }) => {
     // The waits of the outage case plus up to 61 s until the page's own portfolio requests left wallet-api's window.
     test.setTimeout(660_000);
+    await noSparkHolding();
     // The times of the page's own portfolio requests (both portfolio routes), until the loop below starts.
     const ownPortfolioRequests: number[] = [];
     let recordOwn = true;

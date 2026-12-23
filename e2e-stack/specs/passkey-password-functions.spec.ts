@@ -7,8 +7,9 @@
  *
  * The cases run on the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV) against its wallet-api
  * behind front-api. The receive case is the exception: its subject is the total, which needs an account without
- * a Spark holding (one would leave the regtest coin out of the total), so it runs on the loc app's pair, where an
- * account has none. Each case follows the switches it depends on and records their positions (fixtures/password-wallet.ts,
+ * a Spark holding (one would leave the regtest coin out of the total), so it runs on the loc app's pair and follows the
+ * spark family of that pair's wallet-api (`walletFamilies.spark` in src/config/environments/<environment>.ts of
+ * DFXswiss/wallet-api): it skips with the reason while that family is on. Each case follows the switches it depends on and records their positions (fixtures/password-wallet.ts,
  * switchOn and walletApiFeatureOn): first the password wallet on both sides (passwordWalletOn), then the switch of the
  * function it covers. While a switch is on the case runs the function; while it is off the case proves the function
  * unreachable (no control, no screen, no request; wallet-api's refusal where its own feature is off) and ends, or, for
@@ -90,6 +91,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   waitForSyncJobSuccess,
+  walletApiGet,
   walletDb,
   type WalletApiEnv,
 } from './fixtures/wallet-api';
@@ -98,10 +100,7 @@ import {
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const ENV = PASSWORD_ENV;
-/**
- * The loc pair of the receive case: the loc app and the wallet-api of the loc build, where an account has no Spark
- * holding, so its total is the value of its regtest coin.
- */
+/** The loc pair of the receive case: the loc app and the wallet-api of the loc build. */
 const LOC_ENV = 'loc' satisfies WalletApiEnv;
 /** 15 000 sats at the price mock's 72 514.31 CHF/BTC, rounded as wallet-api rounds. */
 const CHF_15000 = '10.88';
@@ -249,11 +248,20 @@ test.describe('Every wallet function with a password account', () => {
     page,
   }) => {
     test.setTimeout(600_000);
-    // This case runs on the loc pair (LOC_ENV), not on the password pair. Where the spark family is on, as it can be on
-    // DEV's profile, which the password pair runs, the desk opens the account's Spark wallet. Once it is stored, that
-    // wallet is a real holding of the portfolio (DFXswiss/wallet-api#218), and the total leaves the regtest coin out
-    // (passkey-portfolio.spec.ts proves that case). On the loc pair an account has no Spark holding, so the total is the
-    // coin's test value, with no race against the Spark sync.
+    // This case runs on the loc pair (LOC_ENV), not on the password pair. Where the spark family is on, the desk opens
+    // the account's Spark wallet. Once it is stored, that wallet is a real holding of the portfolio
+    // (DFXswiss/wallet-api#218), and the total leaves the regtest coin out (passkey-portfolio.spec.ts proves that case).
+    // So the case follows the spark family of the loc pair's wallet-api, records it and skips while it is on; while it
+    // is off an account has no Spark holding there, and the total is the coin's test value.
+    const config = await walletApiGet('/v1/wallet/config', LOC_ENV);
+    expect(config.status).toBe(200);
+    const spark = (config.body as { families?: Record<string, unknown> }).families?.spark;
+    expect(typeof spark, `wallet-api ${LOC_ENV} names the family spark in GET /v1/wallet/config`).toBe('boolean');
+    test.info().annotations.push({ type: 'switch', description: `wallet-api:families.spark=${spark ? 'on' : 'off'}` });
+    test.skip(
+      spark === true,
+      `wallet-api in ${LOC_ENV} has families.spark on: a Spark holding leaves the regtest coin out of the total`,
+    );
     if (!(await passwordWalletOn(page, 'E2E password switched off', 'loc'))) return;
     const requests = recordWalletRequests(page);
     // The portfolio follows wallet-api's portfolioHistory (the total and its chart) and, while it is on, assetList
