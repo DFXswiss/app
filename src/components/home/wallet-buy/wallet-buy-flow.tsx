@@ -973,7 +973,16 @@ function BuyTransfer({
                 </span>
               )}
               {hints.map((hint) => (
-                <span key={hint.key} className="wtk-notice-hint" data-testid={`wallet-buy-${hint.key}`}>
+                <span
+                  key={hint.key}
+                  // The note of the fallback is set tighter held across (wallet-trade-kit.css), so step 2 fits 667×375.
+                  className={
+                    hint.key === 'personal-iban-fallback'
+                      ? 'wtk-notice-hint wtk-notice-hint-fallback'
+                      : 'wtk-notice-hint'
+                  }
+                  data-testid={`wallet-buy-${hint.key}`}
+                >
                   {hint.text}
                 </span>
               ))}
