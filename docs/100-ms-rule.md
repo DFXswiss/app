@@ -72,7 +72,8 @@ A call, a statement or a page over the bound is a product defect. Owner rule of 
 
 > die regel so ändern dass 100ms verstösse dokumentiert aber nicht direkt umgebaut werden
 
-A violation is documented, not rebuilt right away: the task that measures it records it with its figures in
+A violation of a call or page that a task's job does not add or change is documented, not rebuilt right away: the task
+that measures it records it with its figures in
 [docs/100-ms-inventory.md](100-ms-inventory.md) (in the pull request of its own job when that pull request is in this
 repository, otherwise in its answer) and reports it. Its repair starts only when a person or the orchestrator orders it
 as a job of its own. The ordered repair is a pull request of its own, with the figures before and after, measured as

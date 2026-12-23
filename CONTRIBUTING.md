@@ -1008,8 +1008,14 @@ A task opens only the pull requests of its job; side findings are recorded and r
 orchestrator is not an owner decision and is never named one. Owner rule of 2026-12-23, verbatim: „die regel so ändern
 dass 100ms verstösse dokumentiert aber nicht direkt umgebaut werden“. A side finding is recorded where this repository
 keeps it (a 100 ms violation in `docs/100-ms-inventory.md`) in the pull request of the task's job when that pull request
-is in this repository, otherwise only in the task's answer. Its repair starts only when a person or the orchestrator
-orders that repair as a job of its own; an answer to a task's question is no such order.
+is in this repository, otherwise in the task's answer; a bug is also reported on the task's pull request, as "Report
+every bug you find, including pre-existing ones" asks. Its repair starts only when a person or the orchestrator orders
+that repair as a job of its own; an answer to a task's question is no such order.
+
+This does not narrow the job's own work. A call or page the pull request adds or changes holds the 100 ms rule in that
+pull request. A bug a review finds in code the pull request touches is reported, and fixed in the pull request or
+deferred as the reviewer decides in writing on it ("Every pull request is self-contained", "Report every bug you find,
+including pre-existing ones"); only a deferred finding is a side finding.
 
 ### CI start rule
 
@@ -2646,9 +2652,9 @@ the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
   server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
 - **A violation is a product defect, documented and not rebuilt right away.** Owner rule of 2026-12-23, verbatim: „die
   regel so ändern dass 100ms verstösse dokumentiert aber nicht direkt umgebaut werden“. A task that measures a violation
-  documents it with its figures in `docs/100-ms-inventory.md` and reports it, as the
-  section "A task opens only the pull requests of its job" says; it does not
-  rebuild the call or page. The repair starts only when it is ordered as a job, and is then a pull request of its own
+  of a call or page its job does not add or change documents it with its figures in `docs/100-ms-inventory.md` and
+  reports it, as the section "A task opens only the pull requests of its job" says; it does not rebuild that call or
+  page. A call or page the pull request adds or changes holds the bound in that pull request. The repair starts only when it is ordered as a job, and is then a pull request of its own
   with the figures before and after. A violation is never hidden, never excused, never explained with the noise of a
   test machine and never answered with a higher bound. Work that needs longer is rebuilt in that ordered repair (an
   index, a figure kept up to date, a result prepared in the background, accept and return, a call to another system
