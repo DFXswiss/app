@@ -174,10 +174,12 @@ services:
       # The payment chain (compose.yml: api-payments on db-payments, front-api-payments in front of it):
       # specs/buy-payment-chain.spec.ts and specs/sell-payment-chain.spec.ts send their page's API requests to
       # front-api-payments, sign in at api-payments and write their starting state into and read their results from
-      # db-payments only (specs/fixtures/payments.ts).
+      # db-payments only (specs/fixtures/payments.ts). They pay, mine and read the chain on the payment chain's own
+      # regtest node, bitcoind-payments (same login as bitcoind above), never on bitcoind.
       E2E_PAYMENTS_API_URL: ${E2E_PAYMENTS_API_URL:-http://api-payments:3000}
       E2E_PAYMENTS_FRONT_API_URL: ${E2E_PAYMENTS_FRONT_API_URL:-http://front-api-payments:3000}
       E2E_PAYMENTS_PG_HOST: ${E2E_PAYMENTS_PG_HOST:-sql-dfx-api-loc-payments}
+      E2E_PAYMENTS_BITCOIND_RPC_URL: ${E2E_PAYMENTS_BITCOIND_RPC_URL:-http://bitcoind-payments:18443}
     volumes:
       - e2e-test-results:/work/test-results
       - e2e-playwright-report:/work/playwright-report

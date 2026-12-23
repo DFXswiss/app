@@ -9,7 +9,8 @@
  * neither on the buy nor on any other spec or order.
  *
  * Asset and payment method: BitcoinRegtest/BTC to CHF by bank payout. The regtest chain is already part of the harness
- * (bitcoind), the API runs every chain step of that coin on its own process lines while the all-chain lines stay off
+ * (the payment chain's own node bitcoind-payments, compose.yml), the API runs every chain step of that coin on its own
+ * process lines while the all-chain lines stay off
  * (backend docs/staging.md), the coin is sellable in loc, and a CHF bank payout is the plain method with no card or
  * exchange provider in between.
  *
@@ -27,6 +28,7 @@ import {
   captureExactQuote,
   expectCompletedInHistory,
   expectFreshNetworkFee,
+  expectNoNodeFeeEstimate,
   expectWithinQuoteRounding,
   feeNetwork,
   feeTotal,
@@ -40,6 +42,8 @@ import {
   createPaymentsBankAccount,
   createPaymentsCustomer,
   paymentsAdminJwt,
+  paymentsMineBlocks,
+  paymentsPayTo,
   paymentsRow,
   readBankPaymentOrder,
   usePaymentsApi,
@@ -47,7 +51,6 @@ import {
   waitForState,
   type BankPaymentOrder,
 } from './fixtures/payments';
-import { mineBlocks, payTo } from './fixtures/regtest';
 
 const SELL_AMOUNT_BTC = 0.002;
 
@@ -110,10 +113,14 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
       'sell route of the deposit address on db-payments',
     );
 
-    // The external payment: the customer's BTC to the deposit address on the regtest chain, confirmed by one block.
-    // From here on only the API's jobs move the transaction.
-    const payInTxId = await payTo(depositAddress, btcToSats(quote.amount));
-    await mineBlocks(1);
+    // The external payment: the customer's BTC to the deposit address on the payment chain's regtest node, confirmed
+    // by one block. From here on only the API's jobs move the transaction.
+    const payInTxId = await paymentsPayTo(depositAddress, btcToSats(quote.amount));
+    await paymentsMineBlocks(1);
+    // The fee step of the sale (BuyFiat refreshFee) runs only after the AML check, which needs this confirmed
+    // deposit, and the node's fee estimator changes only when a block is connected: the node still has no estimate
+    // now, so the jobs price the network fee at the fallback rate of the quote.
+    await expectNoNodeFeeEstimate('after the deposit block, before the fee step of the sale');
 
     // Pay-in registration, AML check, price and fee, forwarding and the fiat output of the sale.
     const sale = await waitForState(
@@ -169,6 +176,8 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
       (row) => row.isComplete === true,
       { what: 'the completed sale', timeoutMs: PAYMENT_CHAIN_LIMITS.sellCompleteMs, intervalMs: 3000 },
     );
+    // Still no estimate at the end: a fee that differs from the quote below is then no change of the node's rate.
+    await expectNoNodeFeeEstimate('at the end of the sale');
 
     // The bank payment order against the customer's account and the quote.
     expect(order.iban).toBe(customer.iban);

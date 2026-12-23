@@ -264,44 +264,59 @@ if [[ "$(bitcoin_cli getblockcount)" -lt 101 ]]; then
   bitcoin_cli generatetoaddress 101 "$funding_address" > /dev/null
 fi
 
-# The two regtest wallets of api-payments (compose.yml; env/api-payments.env): dfx-payments-in creates the deposit
-# addresses of the sell and receives its pay-in, dfx-payments-out holds the liquidity of the regtest DEX and pays out
-# the buy. Both unencrypted (no wallet password in env/api-payments.env). On a chain kept from an earlier up they exist
-# and are only loaded. dfx-payments-out gets one fixed receive address (label dfx-payments-out), recorded in
-# .env.generated for compose.yml (BTC_REGTEST_OUT_WALLET_ADDRESS of api-payments), and 5 BTC from e2e-funding, confirmed
-# by one block, as its starting liquidity whenever it holds less than 1 BTC: a chain state, not a database row
-# (docs/test-architecture.md, reality declaration of the payment chain). Regtest play money only.
-for wallet in dfx-payments-in dfx-payments-out; do
-  if ! bitcoin_cli listwallets | grep -q "\"${wallet}\""; then
-    if ! bitcoin_cli loadwallet "$wallet" > /dev/null 2>&1; then
-      bitcoin_cli -named createwallet wallet_name="$wallet" load_on_startup=true > /dev/null
-    fi
-  fi
+# The payment chain's own regtest node and database (compose.yml: bitcoind-payments, db-payments; api-payments and
+# front-api-payments use them), fresh at every start: their containers and volumes of an earlier start are removed
+# first. A fresh node keeps the API's network fee deterministic: the API prices it with the node's fee estimate
+# (`estimatesmartfee 1`) and only without one with its regtest fallback of 1 sat/vB, and a node that never saw more
+# than the payments of the payment cases has no estimate (compose.yml, bitcoind-payments). db-payments goes with it,
+# since its deposit addresses belong to the wallets of the removed node.
+log_info "Starting the payment chain's regtest node (bitcoind-payments) on a fresh volume..."
+compose rm -fsv front-api-payments api-payments db-payments bitcoind-payments > /dev/null 2>&1 || true
+docker volume rm -f "${E2E_PROJECT}_e2e-bitcoind-payments" "${E2E_PROJECT}_e2e-db-payments" > /dev/null
+compose up -d --no-deps bitcoind-payments
+# Same healthcheck budget as bitcoind (compose.yml): 325s.
+if ! wait_for_healthy bitcoind-payments 340; then
+  log_error "bitcoind-payments failed to become healthy. Recent logs:"
+  service_logs --tail=100 bitcoind-payments || true
+  exit 1
+fi
+payments_cli() {
+  compose exec -T bitcoind-payments bitcoin-cli -regtest -rpcuser=e2e -rpcpassword=e2e-regtest "$@"
+}
+# The wallets on bitcoind-payments: dfx-payments-in (api-payments: deposit addresses of the sell, its pay-in) and
+# dfx-payments-out (api-payments: liquidity of the regtest DEX, the buy's payout), both unencrypted (no wallet password
+# in env/api-payments.env), and e2e-payments-funding, the wallet the sell spec pays its deposit from
+# (specs/fixtures/payments.ts). They are funded with coinbase outputs only - one block to dfx-payments-out (its 50 BTC
+# of starting liquidity, a chain state and not a database row; docs/test-architecture.md, reality declaration of the
+# payment chain), then 101 blocks to e2e-payments-funding, which mature both - so the setup puts no payment through the
+# mempool and the node's fee estimator starts without data. dfx-payments-out's receive address is recorded in
+# .env.generated for compose.yml (BTC_REGTEST_OUT_WALLET_ADDRESS of api-payments). Regtest play money only.
+for wallet in dfx-payments-in dfx-payments-out e2e-payments-funding; do
+  payments_cli -named createwallet wallet_name="$wallet" load_on_startup=true > /dev/null
 done
-payments_out_address="$(bitcoin_cli -rpcwallet=dfx-payments-out getaddressesbylabel dfx-payments-out 2>/dev/null \
-  | node -e 'let s="";process.stdin.on("data",(c)=>(s+=c)).on("end",()=>{try{process.stdout.write(Object.keys(JSON.parse(s))[0]??"")}catch{}})' || true)"
-if [[ -z "$payments_out_address" ]]; then
-  payments_out_address="$(bitcoin_cli -rpcwallet=dfx-payments-out getnewaddress dfx-payments-out bech32)"
-fi
+payments_out_address="$(payments_cli -rpcwallet=dfx-payments-out getnewaddress dfx-payments-out bech32)"
 printf 'E2E_PAYMENTS_BTC_OUT_ADDRESS=%s\n' "$payments_out_address" >> "$generated_env"
-if node -e 'process.exit(Number(process.argv[1]) < 1 ? 0 : 1)' "$(bitcoin_cli -rpcwallet=dfx-payments-out getbalance)"; then
-  bitcoin_cli -rpcwallet=e2e-funding sendtoaddress "$payments_out_address" 5 > /dev/null
-  bitcoin_cli generatetoaddress 1 "$(bitcoin_cli -rpcwallet=e2e-funding getnewaddress)" > /dev/null
-fi
+payments_cli generatetoaddress 1 "$payments_out_address" > /dev/null
+payments_cli generatetoaddress 101 "$(payments_cli -rpcwallet=e2e-payments-funding getnewaddress '' bech32)" > /dev/null
 
-# The transaction index of bitcoind (-txindex=1, compose.yml), which the pay-in job of api-payments reads through
-# getrawtransaction: on a chain kept from a start without the index it is built in the background, so wait until
-# getindexinfo reports it synced (a few seconds on a regtest chain; at most 120 s, then fail with the node's answer).
+# The transaction index of bitcoind-payments (-txindex=1, compose.yml), which the pay-in job of api-payments reads
+# through getrawtransaction: it is built in the background, so wait until getindexinfo reports it synced (a few seconds
+# on a regtest chain; at most 120 s, then fail with the node's answer).
 txindex_synced=''
 for _ in $(seq 1 120); do
-  if bitcoin_cli getindexinfo txindex | grep -q '"synced": true'; then
+  if payments_cli getindexinfo txindex | grep -q '"synced": true'; then
     txindex_synced=1
     break
   fi
   sleep 1
 done
 if [[ -z "$txindex_synced" ]]; then
-  log_error "The transaction index of bitcoind is not synced: $(bitcoin_cli getindexinfo txindex 2>&1 || true)"
+  log_error "The transaction index of bitcoind-payments is not synced: $(payments_cli getindexinfo txindex 2>&1 || true)"
+  exit 1
+fi
+# The starting state the network fee rests on (scripts/up.sh seeds the fee of the fallback rate below): no estimate.
+if payments_cli estimatesmartfee 1 | grep -q '"feerate"'; then
+  log_error "bitcoind-payments gives a fee estimate on a fresh chain: $(payments_cli estimatesmartfee 1 2>&1 || true)"
   exit 1
 fi
 
@@ -453,7 +468,8 @@ fi
 # specs/sell-payment-chain.spec.ts): an API of its own on a database of its own, so its jobs never see the rows the
 # other specs insert into db. It started its first boot with the stack above (schema and seed, in parallel with the api
 # service); here it gets the boot-cached rows and starts again while the further API processes boot, so neither of its
-# two boots runs alone. The regtest wallets it pays from and receives on exist since the chain started above.
+# two boots runs alone. The regtest wallets it pays from and receives on exist since bitcoind-payments started above;
+# db-payments is fresh like that node (see there), so the first boot always builds the schema and the seed.
 # db's budget (210s, see above).
 if ! wait_for_healthy db-payments 240; then
   log_error "db-payments failed to become healthy."
@@ -488,10 +504,11 @@ fi
 #   another source or a currency or asset above is not linked to the rule named here;
 # - the stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424, in CHF, updated now): the quote reads
 #   only this row (0 when it is missing or older than 30 minutes), while the jobs compute the fee live. The value is
-#   what the API computes on this node: the regtest payout strategy's 140 vB at the send rate max(round(1 * 1.5, 3), 1)
-#   = 1.5 sat/vB (regtest gives no fee estimate, so the base rate is 1 sat/vB, times the regtest fee multiplier 1.5) =
-#   210 sats = 0.0000021 BTC, at 80000 CHF per BTC (the constants above) = 0.168 CHF. The job BlockchainFeeUpdate
-#   (env/api-payments.env) recomputes it every 10 minutes with the jobs' own calculation, so it stays fresh and equal.
+#   what the API computes on bitcoind-payments: the regtest payout strategy's 140 vB at the send rate
+#   max(round(1 * 1.5, 3), 1) = 1.5 sat/vB (the node has no fee estimate - checked above and in the cases - so the base
+#   rate is the regtest fallback of 1 sat/vB, times the regtest fee multiplier 1.5) = 210 sats = 0.0000021 BTC, at 80000
+#   CHF per BTC (the constants above) = 0.168 CHF. The job BlockchainFeeUpdate (env/api-payments.env) recomputes it
+#   every 10 minutes with the jobs' own calculation, so it stays fresh and equal.
 log_info "Seeding boot-cached rows of the payment chain and restarting api-payments..."
 compose exec -T db-payments psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
 UPDATE bank SET "assetId" = 412 WHERE id = 9002;

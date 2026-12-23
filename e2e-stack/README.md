@@ -205,38 +205,49 @@ with SQL: a job running on `db` would pick those rows up, and the rows of a runn
 specs. So the payment cases have an API of their own:
 
 - `db-payments`: a Postgres of its own (volume `e2e-db-payments`, alias `sql-dfx-api-loc-payments`, which the API's
-  loc seed requires of its host). No other spec writes there; only `specs/fixtures/payments.ts` reads it.
+  loc seed requires of its host), fresh at every `scripts/up.sh`. No other spec writes there; only
+  `specs/fixtures/payments.ts` reads it.
+- `bitcoind-payments`: a regtest node of its own (Bitcoin Core, the image of `bitcoind`; volume `e2e-bitcoind-payments`),
+  fresh at every `scripts/up.sh`, used only by `api-payments` and the two payment specs. The API prices the network fee
+  with the node's fee estimate (`estimatesmartfee 1`) and only without one with its regtest fallback of 1 sat/vB;
+  Bitcoin Core gives an estimate once it has seen enough payments confirm, which the wallet specs can cause on the
+  shared `bitcoind`. On this node `scripts/up.sh` funds the wallets with coinbase outputs only, so the estimator sees
+  just the few payments of the payment cases and has no estimate; `scripts/up.sh` and the cases check that
+  (`expectNoNodeFeeEstimate` in `specs/fixtures/payment-chain.ts`: before the quote, after the sell's deposit block and
+  at the end of each case), and a node with an estimate fails there with the rate the API would send with. It runs with
+  `-txindex=1`: the API's pay-in job reads a deposit's sender addresses with `getrawtransaction <txid> 2`
+  (`compose.yml` says why; `scripts/up.sh` waits until the index is synced).
 - `api-payments`: the same image and loc environment (`env/api.env`) with the overrides of `env/api-payments.env`: its
   own database, `CRON_ROLE=all` as the only process there, and a `DISABLED_PROCESSES` that turns on only the processes
   of one BitcoinRegtest buy and one BitcoinRegtest sell (the file lists the reason of each). It pays out and receives
-  on the harness's regtest chain with two wallets of its own, `dfx-payments-in` (deposit addresses, sell pay-ins) and
-  `dfx-payments-out` (liquidity and buy payouts), which `scripts/up.sh` creates; `dfx-payments-out` gets 5 regtest BTC
-  from `e2e-funding` when it holds less than 1. Its pay-in job reads a deposit's sender addresses with
-  `getrawtransaction <txid> 2`, so `bitcoind` runs with `-txindex=1` (`compose.yml` says why; `scripts/up.sh` waits
-  until the index is synced).
+  on `bitcoind-payments` with two wallets of its own, `dfx-payments-in` (deposit addresses, sell pay-ins) and
+  `dfx-payments-out` (liquidity and buy payouts, a mined 50 BTC coinbase), which `scripts/up.sh` creates; the sell spec
+  pays its deposit from `e2e-payments-funding` on the same node.
 - `front-api-payments`: front-api in front of `api-payments`. The payment cases send their page's API requests there
   (`usePaymentsApi`, the same `page.route` rewrite of `localhost:3000` as the switch-off cases use); the page itself is
   the normal `frontend`.
 
-`scripts/up.sh` starts `db-payments` and `api-payments` with the stack, so the first boot of `api-payments` (schema and
+`scripts/up.sh` starts `bitcoind-payments` right after `bitcoind` (both fresh, see above, with `db-payments`), and
+`db-payments` and `api-payments` with the stack, so the first boot of `api-payments` (schema and
 seed) runs in parallel with the api service's. Once both are healthy and the further API processes are starting, it
 writes the starting rows (the stand-in bank's CHF account, bank 9002, linked to its own bank asset 412, the seed's
 Frick/CHF asset, with a liquidity balance of 100000 CHF on it; a constant price on every price rule, without check or sell sources, so no lookup asks a
 price provider: BTC at 100000 USDT, CHF and Frick/CHF at 0.8 CHF, EUR at 0.85 EUR and USD at 1 USD per USDT, every other
 rule at its seed price, checked by the script; the
 `transaction_specification` minimums of a CHF and a BitcoinRegtest BTC deposit; country CH open for the payout bank; the
-stored network fee of BitcoinRegtest BTC, a fresh `blockchain_fee` row of asset 424 at 0.168 CHF, which the quote reads
-while the jobs compute the same fee live, and which `BlockchainFeeUpdate` keeps fresh; each case checks before its
-feed-in that the row stays valid for the whole case) and restarts `api-payments` while the further API processes boot. Then the read-only login of front-api, then
+stored network fee of BitcoinRegtest BTC, a fresh `blockchain_fee` row of asset 424 at 0.168 CHF, the fee at the
+fallback rate of 1.5 sat/vB of a node without estimate, which the quote reads while the jobs compute the same fee live,
+and which `BlockchainFeeUpdate` keeps fresh; each case checks before its quote that the node has no estimate and that
+the row holds that fee and stays valid for the whole case) and restarts `api-payments` while the further API processes boot. Then the read-only login of front-api, then
 `front-api-payments`. The `tests` container
-waits for both to be healthy (`compose.tests.yml`) and gets `E2E_PAYMENTS_API_URL`, `E2E_PAYMENTS_FRONT_API_URL` and
-`E2E_PAYMENTS_PG_HOST`.
+waits for both to be healthy (`compose.tests.yml`) and gets `E2E_PAYMENTS_API_URL`, `E2E_PAYMENTS_FRONT_API_URL`,
+`E2E_PAYMENTS_PG_HOST` and `E2E_PAYMENTS_BITCOIND_RPC_URL`.
 
-The existing specs are not affected: none of them names `api-payments`, `front-api-payments` or `db-payments`, the api
-service and `db` are unchanged (same `DISABLED_PROCESSES`, same seed), and the regtest wallets of `api-payments` are
-other wallets than the ones of the tests and wallet-api; a block the payment cases mine is the chain's normal progress,
-which the passkey specs already produce themselves. The logs of `api-payments` and `db-payments` are never published
-(not in `public-log-services.txt`); `front-api-payments` is listed like `front-api`.
+The existing specs are not affected: none of them names `api-payments`, `front-api-payments`, `db-payments` or
+`bitcoind-payments`, the api service and `db` are unchanged (same `DISABLED_PROCESSES`, same seed), and the shared
+`bitcoind` is as before: the payment cases neither pay nor mine there. The logs of `api-payments` and `db-payments`
+are never published (not in `public-log-services.txt`); `front-api-payments` is listed like `front-api`, and
+`bitcoind-payments` (upstream Bitcoin Core, play money) like `bitcoind`.
 
 The bank is the loc stand-in of the bank's API inside `api-payments` (DFXswiss/backend#7162): `env/api-payments.env`
 points the API's bank client at the bank's test address, which the loc environment answers in-process, so no request

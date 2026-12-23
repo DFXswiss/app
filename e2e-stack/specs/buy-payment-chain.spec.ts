@@ -9,7 +9,7 @@
  * neither on the sell nor on any other spec or order.
  *
  * Asset and payment method: CHF by bank transfer to BitcoinRegtest/BTC. The regtest chain is already part of the
- * harness (bitcoind), the API runs every chain step of that coin on its own process lines while the all-chain lines
+ * harness (the payment chain's own node bitcoind-payments, compose.yml), the API runs every chain step of that coin on its own process lines while the all-chain lines
  * stay off (backend docs/staging.md), the coin is buyable in loc, and CHF by bank transfer is the plain method with no
  * card or exchange provider in between.
  *
@@ -29,6 +29,7 @@ import {
   captureExactQuote,
   expectCompletedInHistory,
   expectFreshNetworkFee,
+  expectNoNodeFeeEstimate,
   expectSameFiatFee,
   expectWithinQuoteRounding,
   feeNetwork,
@@ -130,6 +131,9 @@ test.describe('Payment chain: one complete buy through the API jobs', () => {
         intervalMs: 3000,
       },
     );
+    // The buy's fee steps (price and fee, payout) ran before this point, and no block was mined since the check before
+    // the quote; the node's fee estimator changes only when a block is connected, and it still has no estimate.
+    await expectNoNodeFeeEstimate('after the payout of the buy');
 
     // The regtest chain confirms the payout (blocks are the chain's own progress); the API completes the buy.
     const final = await waitForState(
@@ -160,6 +164,8 @@ test.describe('Payment chain: one complete buy through the API jobs', () => {
       (row) => row?.isComplete === true,
       { what: 'the completed buy-crypto', timeoutMs: PAYMENT_CHAIN_LIMITS.buyCompleteMs, intervalMs: 3000 },
     ).then((row) => required(row, 'buy-crypto row'));
+    // Still no estimate at the end: a fee that differs from the quote below is then no change of the node's rate.
+    await expectNoNodeFeeEstimate('at the end of the buy');
 
     // The final stored state, checked against the final quote and its fees. The fees are CHF fees (FIAT_FEE: up to the
     // cent) on both sides, the network fee included, so they are equal to the cent. The output is stored to 8 decimals,

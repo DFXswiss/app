@@ -3882,20 +3882,29 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   per USDT, rule 39 (EUR, which the jobs' AML checks and stored EUR amounts read; no fee of the two cases is in EUR) at
   0.85 EUR per USDT, rules 1 (USD) and 40 (USDT) at 1 USD per USDT, every other rule at its seed price, and `up.sh`
   fails when a rule still names another source; the minimum of a CHF and of a BitcoinRegtest BTC deposit in `transaction_specification` and
-  `country.yapealEnable` of CH (SQL in `e2e-stack/scripts/up.sh`, read by the API at boot); and 5 regtest BTC in the
-  API's wallet `dfx-payments-out` from the tests' funding wallet (a chain transfer in `scripts/up.sh`), the liquidity of
-  the payout. The regtest node runs with `-txindex=1` (`e2e-stack/compose.yml`), which the API's pay-in job needs to
-  read a deposit's sender addresses. The network fee of BitcoinRegtest BTC is a stored `blockchain_fee` row of asset 424
-  (0.168 CHF: 140 vB at the regtest node's fee rate of 1.5 sat/vB, 210 sats at 80000 CHF per BTC; SQL in
-  `scripts/up.sh`), because the quote reads that row and takes 0 when it is missing or older than 30 minutes, while the
-  jobs compute the fee live; `BlockchainFeeUpdate` refreshes it with the jobs' own computation every 10 minutes, and each
-  case checks before the feed-in that the row holds a fee above 0 and stays valid for the whole case
-  (`expectFreshNetworkFee`). The amounts and fees are checked against
+  `country.yapealEnable` of CH (SQL in `e2e-stack/scripts/up.sh`, read by the API at boot); and a mined 50 BTC coinbase
+  in the API's wallet `dfx-payments-out` (`scripts/up.sh`), the liquidity of the payout. The chain is a regtest node of
+  the payment chain alone, `bitcoind-payments` (`e2e-stack/compose.yml`), fresh at every `scripts/up.sh` together with
+  `db-payments` and used by nothing but `api-payments` and the two cases; it runs with `-txindex=1`, which the API's
+  pay-in job needs to read a deposit's sender addresses. The API prices the network fee with the node's fee estimate
+  (`estimatesmartfee 1`) and only without one with its regtest fallback of 1 sat/vB; Bitcoin Core gives an estimate
+  once it has seen enough payments confirm, which the wallet specs can cause on the shared `bitcoind`. On the fresh
+  node, funded with coinbase outputs only, the estimator sees just the few payments of the two cases and has none, so
+  the rate is 1.5 sat/vB (the fallback times the regtest fee multiplier 1.5). `scripts/up.sh` checks that the fresh node
+  has no estimate, and each case checks it before its quote, after the sell's deposit block (the sell's fee step runs
+  only after that block, and the estimator changes only when a block is connected) and at its end
+  (`expectNoNodeFeeEstimate`); a node with an estimate fails there with the rate the API would send with. The network
+  fee of BitcoinRegtest BTC is a stored `blockchain_fee` row of asset 424 (0.168 CHF: 140 vB at 1.5 sat/vB, 210 sats at
+  80000 CHF per BTC; SQL in `scripts/up.sh`), because the quote reads that row and takes 0 when it is missing or older
+  than 30 minutes, while the jobs compute the fee live; `BlockchainFeeUpdate` refreshes it with the jobs' own
+  computation every 10 minutes, and each case checks before the quote that the row holds exactly that fee and stays
+  valid for the whole case (`expectFreshNetworkFee`). The amounts and fees are checked against
   the final quote, the answer of the page's exact-price request, not the preliminary one: the stored network fee and
   total fee equal the quote's fees, and the stored output equals the quote's estimate, each within the quote's own
   rounding (5 significant digits of an asset amount or fee, cents of a fiat amount, a CHF fee up to the next cent); the
   BTC the chain delivers equals the stored output to the satoshi. A green run therefore does not prove the KYC flow that
-  reaches level 50, the approval of a sender IBAN, real prices or network fees or their sources, how a deployed
+  reaches level 50, the approval of a sender IBAN, real prices or network fees or their sources, a network fee from a
+  node's fee estimate, how a deployed
   environment funds its payout wallet, or that those rows exist elsewhere.
   After the feed-in the cases only read `db-payments`, the chain and the bank stand-in, and mine regtest blocks whenever
   a transaction waits in the mempool, so the confirmation times of a real chain are not proven. Each wait of the chain

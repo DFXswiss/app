@@ -15,7 +15,7 @@ import type { Page, Route } from '@playwright/test';
 import { ethers } from 'ethers';
 import { regtestP2wpkhAddress } from './bip84';
 import { deterministicHardwareKey, tokenClaims } from './hardware-key-proof';
-import { bitcoinRpc, SATS_PER_BTC } from './regtest';
+import { SATS_PER_BTC } from './regtest';
 import { syntheticSwissIban } from './test-data';
 
 /** api-payments, for the sign-in and the API calls of the customer and the bank stand-in's routes. */
@@ -422,28 +422,84 @@ export async function usePaymentsApi(page: Page): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// The regtest chain (read-back of the buy payout, feed-in of the sell pay-in)
+// The payment chain's regtest node (read-back of the buy payout, feed-in of the sell pay-in)
 // ---------------------------------------------------------------------------
+
+/**
+ * bitcoind-payments (compose.yml): the regtest node of api-payments and of the two payment specs alone, fresh at every
+ * scripts/up.sh. No other spec pays or mines on it, so its fee estimator sees only the few payments of these cases and
+ * never reaches an estimate (see expectNoNodeFeeEstimate in payment-chain.ts, which proves it in the cases). Same
+ * test-only login as bitcoind (-rpcauth in compose.yml). Play money only.
+ */
+const PAYMENTS_RPC_URL = process.env.E2E_PAYMENTS_BITCOIND_RPC_URL ?? 'http://bitcoind-payments:18443';
+const PAYMENTS_RPC_AUTH = `Basic ${Buffer.from(
+  `${process.env.E2E_BITCOIND_RPC_USER ?? 'e2e'}:${process.env.E2E_BITCOIND_RPC_PASSWORD ?? 'e2e-regtest'}`,
+).toString('base64')}`;
+/** The funding wallet of the payment specs on bitcoind-payments; scripts/up.sh funds it with coinbase outputs only. */
+const PAYMENTS_FUNDING_WALLET = 'e2e-payments-funding';
+
+export async function paymentsNodeRpc<T>(method: string, params: unknown[] = [], wallet?: string): Promise<T> {
+  const url = wallet ? `${PAYMENTS_RPC_URL}/wallet/${encodeURIComponent(wallet)}` : PAYMENTS_RPC_URL;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: PAYMENTS_RPC_AUTH },
+    body: JSON.stringify({ jsonrpc: '1.0', id: method, method, params }),
+  });
+  const text = await response.text();
+  let body: { result?: T; error?: { code: number; message: string } | null };
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new Error(`bitcoind-payments ${method}: HTTP ${response.status} ${text.slice(0, 200)}`);
+  }
+  if (body.error) throw new Error(`bitcoind-payments ${method}: ${body.error.message} (${body.error.code})`);
+  return body.result as T;
+}
+
+/** Mines `count` blocks on bitcoind-payments to the payment specs' funding wallet. */
+export async function paymentsMineBlocks(count = 1): Promise<string[]> {
+  const address = await paymentsNodeRpc<string>('getnewaddress', ['', 'bech32'], PAYMENTS_FUNDING_WALLET);
+  return paymentsNodeRpc<string[]>('generatetoaddress', [count, address]);
+}
+
+/** Pays `sats` from the payment specs' funding wallet to `address`; the payment stays in the mempool. */
+export async function paymentsPayTo(address: string, sats: number): Promise<string> {
+  return paymentsNodeRpc<string>('sendtoaddress', [address, sats / SATS_PER_BTC], PAYMENTS_FUNDING_WALLET);
+}
+
+export async function paymentsMempoolTxids(): Promise<string[]> {
+  return paymentsNodeRpc<string[]>('getrawmempool');
+}
+
+/**
+ * What bitcoind-payments answers to `estimatesmartfee 1`, the call of the API's fee service (backend
+ * bitcoin-based-fee.service.ts, getRecommendedFeeRate, through the input node): the fee rate in BTC/kvB, or undefined
+ * when the node has no estimate (it then answers errors and no feerate).
+ */
+export async function paymentsNodeFeeEstimate(): Promise<number | undefined> {
+  const { feerate } = await paymentsNodeRpc<{ feerate?: number; errors?: string[] }>('estimatesmartfee', [1]);
+  return feerate !== undefined && feerate > 0 ? feerate : undefined;
+}
 
 /** A watch-only wallet of the tests that follows the payout addresses of the buy cases. */
 const WATCH_WALLET = 'e2e-payments-watch';
 
 async function ensureWatchWallet(): Promise<void> {
-  const loaded = await bitcoinRpc<string[]>('listwallets');
+  const loaded = await paymentsNodeRpc<string[]>('listwallets');
   if (loaded.includes(WATCH_WALLET)) return;
   try {
-    await bitcoinRpc('loadwallet', [WATCH_WALLET]);
+    await paymentsNodeRpc('loadwallet', [WATCH_WALLET]);
   } catch {
     // createwallet name, disable_private_keys, blank
-    await bitcoinRpc('createwallet', [WATCH_WALLET, true, true]);
+    await paymentsNodeRpc('createwallet', [WATCH_WALLET, true, true]);
   }
 }
 
 /** Follows `address` in the watch-only wallet, from the current tip on (no rescan of older blocks is needed). */
 export async function watchAddress(address: string): Promise<void> {
   await ensureWatchWallet();
-  const { descriptor } = await bitcoinRpc<{ descriptor: string }>('getdescriptorinfo', [`addr(${address})`]);
-  await bitcoinRpc('importdescriptors', [[{ desc: descriptor, timestamp: 'now', label: address }]], WATCH_WALLET);
+  const { descriptor } = await paymentsNodeRpc<{ descriptor: string }>('getdescriptorinfo', [`addr(${address})`]);
+  await paymentsNodeRpc('importdescriptors', [[{ desc: descriptor, timestamp: 'now', label: address }]], WATCH_WALLET);
 }
 
 export interface ChainReceipt {
@@ -454,7 +510,7 @@ export interface ChainReceipt {
 
 /** The receipts of a watched address as the chain shows them (amount in satoshis, confirmations). */
 export async function receiptsAt(address: string): Promise<ChainReceipt[]> {
-  const unspent = await bitcoinRpc<{ txid: string; amount: number; confirmations: number }[]>(
+  const unspent = await paymentsNodeRpc<{ txid: string; amount: number; confirmations: number }[]>(
     'listunspent',
     [0, 9999999, [address], true],
     WATCH_WALLET,

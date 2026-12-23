@@ -8,8 +8,13 @@
 import type { Page, Response } from '@playwright/test';
 import { expect, gotoWithSession, required } from './index';
 import type { QuoteForFeeDisclosure } from './quote-fees';
-import { PAYMENTS_ADMIN_CLEARANCE_MS, paymentsRow } from './payments';
-import { mempoolTxids, mineBlocks } from './regtest';
+import {
+  PAYMENTS_ADMIN_CLEARANCE_MS,
+  paymentsMempoolTxids,
+  paymentsMineBlocks,
+  paymentsNodeFeeEstimate,
+  paymentsRow,
+} from './payments';
 
 /**
  * The time limits of the chain's waits. The jobs that move a transaction run every 30 seconds (BankTx, the payout and
@@ -128,21 +133,68 @@ const NETWORK_FEE_VALIDITY_MS = 30 * 60_000;
 const REGTEST_BTC_ASSET_ID = 424;
 
 /**
- * The starting state of the network fee, checked before the feed-in: the quote (PUT /v1/{buy,sell}/paymentInfos) reads
- * the stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424) and takes 0 when it is missing or older
- * than 30 minutes, while the buy-crypto and buy-fiat jobs compute the same fee live. scripts/up.sh writes the row and
- * the API's job BlockchainFeeUpdate (env/api-payments.env) keeps it fresh every 10 minutes. The row must hold a fee
- * above 0 and stay valid for the rest of the case (`remainingCaseMs`, the sum of the case's waits after this check:
- * BUY_AFTER_FEE_CHECK_MS, SELL_AFTER_FEE_CHECK_MS), so a quote at any later point of the case prices it.
+ * The network fee of BitcoinRegtest/BTC in CHF while bitcoind-payments has no fee estimate: the API's base rate is then
+ * its regtest fallback of 1 sat/vB (backend bitcoin-regtest-fee.service.ts, fallbackFeeRate), its send rate
+ * max(round(1 x 1.5, 3), 1) = 1.5 sat/vB (bitcoin-based-fee.service.ts, getSendFeeRate; regtest multiplier 1.5), the
+ * payout estimate 140 vB x 1.5 sat/vB = 210 sats (bitcoin-regtest.strategy.ts) and its price 0.0000021 BTC x 80000 CHF
+ * per BTC (the constant price rules of scripts/up.sh) = 0.168 CHF. scripts/up.sh stores exactly this row.
+ */
+const NETWORK_FEE_WITHOUT_ESTIMATE_CHF = 0.168;
+
+/**
+ * The fee rate the API would send with for a node estimate of `feerate` BTC/kvB, computed as the API does
+ * (node-client.ts estimateSmartFee: sat/vB rounded to 3 decimals; getSendFeeRate: x 1.5, rounded to 3 decimals, at
+ * least 1 sat/vB).
+ */
+function apiSendRateSatPerVb(feerate: number | undefined): number {
+  const base = feerate === undefined ? 1 : Math.round(feerate * 100_000 * 1000) / 1000;
+  return Math.max(Math.round(base * 1.5 * 1000) / 1000, 1);
+}
+
+/**
+ * The fee rate the API's jobs price the network fee with comes from bitcoind-payments (`estimatesmartfee 1`, through
+ * the API's input node) and falls back to 1 sat/vB only while the node has no estimate. The node is the payment chain's
+ * alone and fresh at every scripts/up.sh; it sees only the few payments of these cases, far fewer than Bitcoin Core
+ * needs for any estimate, so the fallback holds and the network fee is NETWORK_FEE_WITHOUT_ESTIMATE_CHF. This checks
+ * it at the point `when` names: before the quote, after the sell's deposit block (the buy-fiat fee step runs only
+ * after that block, and the estimator changes only when a block is connected) and at the end of a case. A node that
+ * gives an estimate fails here with the rate the API would then send with, instead of as a fee mismatch later.
+ */
+export async function expectNoNodeFeeEstimate(when: string): Promise<void> {
+  const feerate = await paymentsNodeFeeEstimate();
+  const message =
+    feerate === undefined
+      ? ''
+      : `bitcoind-payments gives a fee estimate ${when}: ${feerate} BTC/kvB (estimatesmartfee 1), so the API would ` +
+        `send with ${apiSendRateSatPerVb(feerate)} sat/vB instead of ${apiSendRateSatPerVb(undefined)} sat/vB and its ` +
+        `jobs would no longer price the network fee at the ${NETWORK_FEE_WITHOUT_ESTIMATE_CHF} CHF of the quote; ` +
+        `the node must be fresh (scripts/up.sh) and carry the payment specs' payments only`;
+  expect(feerate, message).toBeUndefined();
+}
+
+/**
+ * The starting state of the network fee, checked before the quote and the feed-in: the quote (PUT
+ * /v1/{buy,sell}/paymentInfos) reads the stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424) and
+ * takes 0 when it is missing or older than 30 minutes, while the buy-crypto and buy-fiat jobs compute the same fee
+ * live from the node's rate. scripts/up.sh writes the row and the API's job BlockchainFeeUpdate (env/api-payments.env)
+ * recomputes it every 10 minutes with the jobs' calculation. The node has no estimate (expectNoNodeFeeEstimate), the
+ * row holds the fee of the fallback rate (NETWORK_FEE_WITHOUT_ESTIMATE_CHF), and it stays valid for the rest of the
+ * case (`remainingCaseMs`, the sum of the case's waits after this check: BUY_AFTER_FEE_CHECK_MS,
+ * SELL_AFTER_FEE_CHECK_MS), so a quote at any later point of the case prices it.
  */
 export async function expectFreshNetworkFee(remainingCaseMs: number): Promise<number> {
+  await expectNoNodeFeeEstimate('before the quote');
   const row = await paymentsRow<{ amount: number; ageMs: number }>(
     `SELECT amount, EXTRACT(EPOCH FROM (now() - updated)) * 1000 AS "ageMs"
      FROM blockchain_fee WHERE "assetId" = $1`,
     [REGTEST_BTC_ASSET_ID],
   );
   if (!row) throw new Error('no stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424) on db-payments');
-  expect(Number(row.amount), 'the stored network fee of BitcoinRegtest/BTC (CHF)').toBeGreaterThan(0);
+  expect(
+    Number(row.amount),
+    `the stored network fee of BitcoinRegtest/BTC (CHF) is the one of the node's fallback rate ` +
+      `(${apiSendRateSatPerVb(undefined)} sat/vB)`,
+  ).toBeCloseTo(NETWORK_FEE_WITHOUT_ESTIMATE_CHF, 9);
   expect(
     Number(row.ageMs),
     'the stored network fee stays valid (30 minutes) for the whole case: refreshed by BlockchainFeeUpdate',
@@ -183,9 +235,12 @@ export function expectSameFiatFee(actual: number, quoted: number, what: string):
   expect(Math.round(actual * 100), `${what}: ${actual} against the quote's ${quoted}`).toBe(Math.round(quoted * 100));
 }
 
-/** Mines one block whenever a transaction waits in the mempool: the regtest chain's own progress, no state change. */
+/**
+ * Mines one block on bitcoind-payments whenever a transaction waits in its mempool: the regtest chain's own progress,
+ * no state change.
+ */
 export async function mineWaitingTransactions(): Promise<void> {
-  if ((await mempoolTxids()).length > 0) await mineBlocks(1);
+  if ((await paymentsMempoolTxids()).length > 0) await paymentsMineBlocks(1);
 }
 
 /** The customer's history (/tx) shows a completed transaction of `type` with `amount` (as the row shows it). */

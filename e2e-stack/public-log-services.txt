@@ -35,8 +35,10 @@ wallet-db-stg
 wallet-db-dev
 wallet-link
 wallet-link-dev
-# the regtest chain and the price source
+# the regtest chains (bitcoind, and bitcoind-payments of the payment chain: upstream Bitcoin Core, play money only) and
+# the price source
 bitcoind
+bitcoind-payments
 electrs
 price-mock
 # the Playwright container (compose.tests.yml), whose output the job log shows anyway
