@@ -33,7 +33,7 @@ interface AssignFormData {
   buyId: string;
 }
 
-// The outcome of the last mail resend, shown in the row of its credit.
+// The outcome of the last mail resend: in the row of its credit while the list holds it, otherwise above the list, named with its bank transaction.
 interface ResendFeedback {
   id: number;
   ok: boolean;
