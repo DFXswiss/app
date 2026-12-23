@@ -1,20 +1,18 @@
 # Every page and every API call of app.dfx.swiss within 100 ms
 
-Status: accepted, rule of the owner. This is the decision record of this repository for the rule; the rule is binding
-like every rule of [CONTRIBUTING.md](../CONTRIBUTING.md), which states it in its section "Every page and every API call
-within 100 ms".
+Status: accepted. This is the decision record of this repository for the rule; the rule is binding like every rule of
+[CONTRIBUTING.md](../CONTRIBUTING.md), which states it in its section "Every page and every API call within 100 ms".
 
-## The owner's words
+## Scope
 
-> die 100 ms regel will ich auch für app.dfx.swiss
-
-> Ich will keine RUnner Schwankungs ausreden, ich will eine top performante api
+The 100 ms rule applies to app.dfx.swiss: every page and every API call is fast, and the noise of a runner is never an
+excuse.
 
 The rule is the one of agent.dfx.swiss, carried over as it is written there: rule E-87 of DFXswiss/agent ("every API
 call answers within 100 ms", its ADR-1191) and the page budget of DFXswiss/agent `docs/platform/spec/06-web.md`
-section 12.2a ("alle seiten auf agent sollen innert 100 ms geladen werden"). Since the owner's rule of 2026-12-23 one
-thing differs: in this repository and in DFXswiss/backend a violation is documented and not rebuilt right away
-(section 4), while agent, wallet-api and front-api keep the rule fully strict.
+section 12.2a (every page of agent loads within 100 ms). One thing differs: in this repository and in DFXswiss/backend
+a violation is documented and not rebuilt right away (section 4), while agent, wallet-api and front-api keep the rule
+fully strict.
 
 ## Decision
 
@@ -70,12 +68,8 @@ waits for work it started, and a bound in bytes for a file.
 
 ### 4. A violation is a product defect
 
-A call, a statement or a page over the bound is a product defect. Owner rule of 2026-12-23, verbatim:
-
-> in app und backend nicht, dort reicht es verstösse zu dokumentieren
-
-(The sentence before it, „in agent, wallet-api, front-api ist die 100ms Regel vollständig strikt umzusetzen“, keeps the
-rule fully strict in those repositories.)
+A call, a statement or a page over the bound is a product defect. In app and backend documenting a violation is
+enough; in agent, wallet-api and front-api the rule is implemented fully strict.
 
 A violation of a call or page that a task's job does not add or change is documented, not rebuilt right away: the task
 that measures it records it with its figures in
