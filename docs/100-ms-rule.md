@@ -12,7 +12,9 @@ within 100 ms".
 
 The rule is the one of agent.dfx.swiss, carried over as it is written there: rule E-87 of DFXswiss/agent ("every API
 call answers within 100 ms", its ADR-1191) and the page budget of DFXswiss/agent `docs/platform/spec/06-web.md`
-section 12.2a ("alle seiten auf agent sollen innert 100 ms geladen werden").
+section 12.2a ("alle seiten auf agent sollen innert 100 ms geladen werden"). Since the owner's rule of 2026-12-23 one
+thing differs: in this repository and in DFXswiss/backend a violation is documented and not rebuilt right away
+(section 4), while agent, wallet-api and front-api keep the rule fully strict.
 
 ## Decision
 
@@ -70,7 +72,10 @@ waits for work it started, and a bound in bytes for a file.
 
 A call, a statement or a page over the bound is a product defect. Owner rule of 2026-12-23, verbatim:
 
-> die regel so ändern dass 100ms verstösse dokumentiert aber nicht direkt umgebaut werden
+> in app und backend nicht, dort reicht es verstösse zu dokumentieren
+
+(The sentence before it, „in agent, wallet-api, front-api ist die 100ms Regel vollständig strikt umzusetzen“, keeps the
+rule fully strict in those repositories.)
 
 A violation of a call or page that a task's job does not add or change is documented, not rebuilt right away: the task
 that measures it records it with its figures in
