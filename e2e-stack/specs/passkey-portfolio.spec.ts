@@ -5,19 +5,23 @@
  * registry, the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.
  *
- * The cases whose subject is the total, the chart and the asset list run on the loc pair: the loc app of this harness
- * (http://localhost:3001) against wallet-api's `loc` environment, which has the switches `portfolioHistory` and
- * `assetList` on (since DFXswiss/wallet-api#141) and `spark` off. Such an account holds no Spark wallet, so its total
- * is the regtest coin's value, marked as a test value, with no race against the sync of a Spark wallet. The first case
- * checks the switches before any screen.
+ * Since DFXswiss/wallet-api#218 a ready Spark wallet is a holding of the portfolio, valued as mainnet BTC and so not a
+ * test value, and wallet-api's total never adds a test coin to real money (countedHoldings,
+ * src/portfolio/portfolio-model.ts of DFXswiss/wallet-api). So the total of an account is the regtest coin's test value
+ * only while the account has no Spark holding. That holding appears once the desk opens the Spark wallet and the sync
+ * service stores its balance.
  *
- * One case runs on DEV's profile instead: the isolated loc build (compose.yml frontend-locdev, http://localhost:3005)
- * against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api
- * profile"), whose `dev` environment has `spark` on. There the desk opens the account's Spark wallet. Since
- * DFXswiss/wallet-api#218 a ready Spark wallet is a holding of the portfolio, valued as mainnet BTC and so not a test
- * value. wallet-api's total never adds a test coin to real money (countedHoldings, src/portfolio/portfolio-model.ts of
- * DFXswiss/wallet-api). With a ready, empty Spark wallet the total therefore reads 0.00 CHF, while the regtest coin's
- * row keeps its value.
+ * The cases whose subject is the total, the chart and the asset list need an account without a Spark holding, so they
+ * run on the loc pair: the loc app of this harness (http://localhost:3001) against the wallet-api of the loc build,
+ * whose environment the harness runs without a Spark wallet (src/config/environments/loc.ts of DFXswiss/wallet-api).
+ * The first case checks that wallet-api there answers the portfolio routes. Their stored holdings prove that the
+ * account has no Spark holding.
+ *
+ * One case is about the Spark holding itself and runs on DEV's profile: the isolated loc build (compose.yml
+ * frontend-locdev, http://localhost:3005) against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated
+ * loc build on DEV's wallet-api profile"). It follows the switches it needs there: the spark family, portfolioHistory
+ * and assetList. While one is off it skips with the reason. While all are on, the desk opens the account's Spark wallet,
+ * and with a ready, empty Spark wallet the total reads 0.00 CHF while the regtest coin's row keeps its value.
  *
  * It uses the fixtures of the wallet-api harness (fixtures/passkey-wallet.ts, fixtures/regtest.ts,
  * fixtures/wallet-api.ts, fixtures/hosted-wallet.ts) and the services of both pairs (wallet-api, wallet-sync,
@@ -39,8 +43,8 @@
  *
  * Not covered here: the syncing state of a new account (it lasts until the next run of the `portfolio` job, at most
  * 30 seconds, so a screen check of it would race the job), a stale answer (it needs the job or the chain tip to stop
- * for two minutes), Ethereum assets (the EVM family is off in both environments), and a Spark wallet with a balance
- * (no case here funds a Spark wallet). The unit
+ * for two minutes), Ethereum assets (no case here holds one), and a Spark wallet with a balance (no case here funds a
+ * Spark wallet). The unit
  * tests and the visual gate show these states with answers of the contract.
  *
  * Not covered either, and no case is written for it yet: the EUR and CHF balances of a linked DFX account (assets
@@ -81,13 +85,10 @@ import {
 // calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/**
- * The loc pair: the loc app and wallet-api's `loc` environment, with the portfolio switches on and `spark` off, so an
- * account holds no Spark wallet and its total is the value of its regtest coin.
- */
+/** The loc pair: the loc app and the wallet-api of the loc build, where an account has no Spark holding. */
 const ENV = 'loc' satisfies WalletApiEnv;
 
-/** DEV's profile behind the isolated loc build, with `spark` on: the Spark case. */
+/** DEV's profile behind the isolated loc build: the Spark case. */
 const SPARK_ENV = 'locdev' satisfies WalletApiEnv;
 
 /** The job of wallet-api's sync service that pre-computes the portfolio (DFXswiss/wallet-api#87). */
@@ -376,20 +377,33 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await expect(assetList(page).getByTestId('passkey-assets-error')).toHaveCount(0);
   });
 
-  // DEV's profile has Spark on, and the desk opens the account's Spark wallet with the wallet. Once the sync service has
-  // stored its balance, that wallet is a holding of the portfolio (DFXswiss/wallet-api#218: asset Spark:BTC, valued as
+  // While DEV's profile has the spark family on, the desk opens the account's Spark wallet with the wallet. Once the
+  // sync service has stored its balance, that wallet is a holding of the portfolio (DFXswiss/wallet-api#218: asset Spark:BTC, valued as
   // mainnet BTC, so no test value), and the total never adds a test coin to real money (countedHoldings).
   test("on DEV's profile a ready, empty Spark wallet makes the total 0.00 CHF, while the test coin's row keeps its value", async ({
     page,
   }) => {
     test.setTimeout(600_000);
+    // The switches this case needs, followed as wallet-api of DEV's profile runs them (GET /v1/wallet/config: the
+    // families and the effective features) and recorded on the case; while one is off the case skips with the reason.
     const config = await walletApiGet('/v1/wallet/config', SPARK_ENV);
     expect(config.status).toBe(200);
-    const { features } = config.body as { features: Record<string, unknown> };
-    expect(
-      { spark: features.spark, portfolioHistory: features.portfolioHistory, assetList: features.assetList },
-      "the switches of DEV's profile this case needs",
-    ).toEqual({ spark: true, portfolioHistory: true, assetList: true });
+    const { families, features } = config.body as {
+      families?: Record<string, unknown>;
+      features?: Record<string, unknown>;
+    };
+    const needed = {
+      'families.spark': families?.spark === true,
+      'features.portfolioHistory': features?.portfolioHistory === true,
+      'features.assetList': features?.assetList === true,
+    };
+    for (const [name, on] of Object.entries(needed)) {
+      test.info().annotations.push({ type: 'switch', description: `wallet-api:${name}=${on ? 'on' : 'off'}` });
+    }
+    const off = Object.entries(needed)
+      .filter(([, on]) => !on)
+      .map(([name]) => name);
+    test.skip(off.length > 0, `wallet-api in ${SPARK_ENV} has ${off.join(', ')} off`);
 
     const { accountId } = await paidWallet(page, 'E2E portfolio Spark wallet', 100_000, SPARK_ENV);
     // The Spark wallet the desk opened: ready, with its balance stored, and empty.
@@ -421,7 +435,13 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
           [accountId],
           SPARK_ENV,
         ),
-      (rows) => rows.length === 2 && rows.every((row) => row.state === 'synced'),
+      // Not just any synced snapshot: the one after the payment, with the coin's balance and value and the empty
+      // Spark wallet valued.
+      (rows) =>
+        rows.length === 2 &&
+        rows.every((row) => row.state === 'synced') &&
+        rows.some((row) => row.asset_id === REGTEST_BTC && row.balance === '100000' && row.value_chf === 72.51) &&
+        rows.some((row) => row.asset_id === 'Spark:BTC' && row.balance === '0'),
       180_000,
     );
     expect(holdings).toEqual([

@@ -250,7 +250,7 @@ so:
   regtest chain, run with the same assertions on the **isolated loc build** of DEV's profile (`frontend-locdev`, the
   app built for the local API `http://localhost:3015`, so BitcoinRegtest, on `http://localhost:3005`, against
   `wallet-api-locdev` on DEV's database and sync service): `specs/passkey-portfolio.spec.ts` (its Spark case; its
-  cases of the total run on the loc pair, where `spark` is off), `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-open-bfcache.spec.ts`,
+  cases of the total need an account without a Spark holding and run on the loc pair), `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-open-bfcache.spec.ts`,
   `specs/passkey-wallets.spec.ts`, `specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`,
   `specs/passkey-password-once.spec.ts`, `specs/passkey-password-manager.spec.ts`,
   `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`, `specs/passkey-custom-fee-entry.spec.ts`,
