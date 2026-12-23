@@ -34,8 +34,7 @@ import { getCachedAuth } from './helpers/auth-cache';
  * installReceiveIbanRoutes pins both capabilities in that HTTP response: the ticket is available and
  * the limit request is not, so the "Issue type" list is the same for every account. No account is
  * changed — the pinned values apply only to the response seen by these tests, not to server-side
- * state, and the screenshot is reproducible whatever the local account's KYC state. The last case pins the ticket
- * as not available without a prerequisite instead, which photographs the closed ticket form with its hint.
+ * state, and the screenshot is reproducible whatever the local account's KYC state.
  */
 
 // Example Swiss IBAN (21 alphanumerics once normalized); length is above ReceiverIbanCheckMinLength (15).
@@ -64,10 +63,8 @@ type ReceiveIbanMock = { status: ReceiveIbanStatus } | { httpStatus: number };
 async function installReceiveIbanRoutes(
   page: Page,
   mock: ReceiveIbanMock,
-  options?: { delayMs?: number; capabilities?: Record<string, unknown> },
+  options?: { delayMs?: number },
 ): Promise<void> {
-  const pinnedCapabilities = options?.capabilities ?? PINNED_CAPABILITIES;
-
   await page.route('**/v1/**', async (route: Route) => {
     const request = route.request();
     const url = request.url();
@@ -115,7 +112,7 @@ async function installReceiveIbanRoutes(
 
     await route.fulfill({
       response,
-      json: { ...user, capabilities: { ...user.capabilities, ...pinnedCapabilities } },
+      json: { ...user, capabilities: { ...user.capabilities, ...PINNED_CAPABILITIES } },
     });
   });
 }
@@ -312,33 +309,6 @@ test.describe('Support Issue - Receiver IBAN check - Visual Regression Tests', (
 
     await page.waitForTimeout(1500);
     await expect(page).toHaveScreenshot('support-issue-receiver-iban-07-login-required.png', {
-      fullPage: true,
-      maxDiffPixels: 5000,
-    });
-  });
-
-  test('ticket form stays closed when the API offers the account no ticket', async ({ page }) => {
-    // The API offers no ticket and names no prerequisite (an older API without the capability reads the same way), so
-    // the screen shows its hint instead of the form.
-    await installReceiveIbanRoutes(
-      page,
-      { status: 'DfxIban' },
-      {
-        capabilities: {
-          createSupportTicket: { available: false },
-          requestLimitIncrease: { available: false },
-        },
-      },
-    );
-
-    await page.goto(`/support/issue?session=${token}&lang=en`);
-    await page.waitForLoadState('networkidle');
-
-    await expect(page.getByText('A support ticket cannot be created for this account.')).toBeVisible();
-    await expect(page.getByText('Issue type')).not.toBeVisible();
-
-    await page.waitForTimeout(1500);
-    await expect(page).toHaveScreenshot('support-issue-receiver-iban-08-ticket-unavailable.png', {
       fullPage: true,
       maxDiffPixels: 5000,
     });
