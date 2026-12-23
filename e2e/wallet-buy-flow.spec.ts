@@ -572,7 +572,11 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   test('step 1 when the DFX login expired', async ({ page }) => {
     // A refused DFX login (401) ends the session of the app: the wallet locks and asks for the passkey again, before
     // the buy could say anything (the buy's own notice stays for a refusal the app lets through).
-    await openForm(page, 'expired');
+    // The session may end before the form ever shows, since the desk shows its loading view until the config answers
+    // (develop #2322): the case opens the page without waiting for the form.
+    await holdLoosest(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletBuy(page, 'expired', { form: false });
     await expect(page.getByRole('heading', { name: 'Log in with your passkey' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('wallet-buy-form')).toHaveCount(0);
     await shot(page, 'wallet-buy-expired-390.png');
