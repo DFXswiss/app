@@ -2739,8 +2739,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
   `AmountTooHigh` above 50 000, or `KycRequired`, `TradingNotAllowed`, a provisional approval, a personal Bank Frick or Yapeal IBAN, the
   collection account for the automatic Bank Frick request, a `400` with the code `KycRequired` for the Bank Frick
-  request of the case of the refused personal IBAN, a quote
-  without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
+  request of the case of the refused personal IBAN and the collection account for its request without a provider, a
+  quote without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
   `QUOTE_TIMEOUT_MS` of 30 s the page says DFX could not be reached and offers to try again, which the spec drives with
   Playwright's clock; the one exception is the estimate below, whose deadline leaves the verification notice without a
   price), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
@@ -2765,7 +2765,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   step 2
   as details, as the CHF QR bill and as the EUR GiroCode, of a provisionally approved and unverified account, with the
   personal IBAN and with the legacy Yapeal IBAN (no collection IBAN of the wallet's own), after a refused personal IBAN (asked again
-  without one, with the hint that the payment details show the IBAN DFX offers), while the switched provider answers, after a
+  without one, the collection account, with the hint that the payment details show the IBAN DFX offers), while the switched provider answers, after a
   failed confirmation, after a confirmation that meets a paused buy (the API's message, no unknown result), when Check
   again meets the same pause while the result of an earlier attempt stays unknown, with the result unknown, and of an
   offer no longer valid; the confirmation and the purchase confirmed before. Some of them also have a screenshot at

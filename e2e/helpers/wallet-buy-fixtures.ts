@@ -314,7 +314,8 @@ export async function installBuyRoutes(
       }
       // `personal-refused`: the API refuses the quote for Bank Frick with 400 and the code KycRequired, as its
       // collectionAccountOrThrow does for an account below KYC 50 (buy.service.ts of DFXswiss/backend); the quote
-      // without a personal IBAN then names the account's Yapeal IBAN (below).
+      // without a personal IBAN then names the collection account, as the API answers for an account that gets no
+      // personal IBAN: `isPersonalIban` false, its remittance info, an IBAN placeholder of zeros (below).
       if (scenario === 'personal-refused' && body.personalIbanProvider === 'Frick') {
         return fulfillJson(route, { statusCode: 400, code: 'KycRequired', message: 'KycRequired' }, 400);
       }
@@ -329,7 +330,11 @@ export async function installBuyRoutes(
       if (scenario === 'incomplete') return fulfillJson(route, buyQuote(amount, currency, { iban: '' }));
       // `switch-wait`: the quote of the legacy Yapeal IBAN never answers, so the transfer keeps waiting for it.
       if (scenario === 'switch-wait' && body.personalIbanProvider === 'Yapeal') return;
-      if (scenario === 'personal' || scenario === 'personal-refused' || scenario === 'switch-wait') {
+      // `personal-refused` without a provider: the collection account, as for `unverified`.
+      if (scenario === 'personal-refused') {
+        return fulfillJson(route, buyQuote(amount, currency, { isPersonalIban: false, bank: 'Bank Frick' }));
+      }
+      if (scenario === 'personal' || scenario === 'switch-wait') {
         // Bank Frick when the wallet asks for it, the account's Yapeal IBAN otherwise; both placeholders of zeros.
         const frick = body.personalIbanProvider === 'Frick';
         return fulfillJson(

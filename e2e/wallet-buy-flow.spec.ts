@@ -725,8 +725,9 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   });
 
   // The API refuses the quote for Bank Frick (400, here with the code KycRequired; any 4xx does): the wallet asks once
-  // again without a personal IBAN (owner decision of 2026-12-23), and step 2 shows the account's Yapeal IBAN with the
-  // general hint that the payment details show the IBAN DFX offers instead.
+  // again without a personal IBAN (owner decision of 2026-12-23), and step 2 shows the collection account the API
+  // answers for it (no personal IBAN, with its remittance info) with the general hint that the payment details show
+  // the IBAN DFX offers instead.
   test('step 2 after a refused personal IBAN, asked again without one', async ({ page }) => {
     const frickRequests: string[] = [];
     page.on('request', (request) => {
@@ -736,10 +737,10 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
       }
     });
     await openForm(page, 'personal-refused');
-    await openTransfer(page, false);
+    await openTransfer(page);
     expect(frickRequests).toContain('Frick');
     expect(frickRequests).toContain('none');
-    await expect(page.getByTestId('wallet-buy-iban')).toContainText('CH00 0000 0000 0000 0000 1');
+    await expect(page.getByTestId('wallet-buy-iban')).toContainText('CH00 0000 0000 0000 0000 0');
     await expect(page.getByTestId('wallet-buy-personal-iban-fallback')).toHaveText(
       'Your personal IBAN cannot be used for this purchase right now - the payment details show the IBAN DFX offers instead.',
     );

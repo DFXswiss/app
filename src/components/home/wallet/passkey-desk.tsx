@@ -2311,14 +2311,17 @@ export default function PasskeyDesk({
       // keeps its page (as offline): it was started on an offered chain, and its result or its resubmission must stay
       // reachable. Once a config answer says that Bitcoin Onchain is not offered, the page says so, held payment or not.
       if (families === undefined && !tradeBusy && !tradeOutcomeShown) {
-        // A failed config read of the fitted bank purchase stands in its frame like its sign-in states (tradeFrame, see
-        // WalletTradeFrameSlot): the sentence on top, Try again as the main button at the bottom.
+        // A failed config read of the fitted bank purchase stands in its frame like its failed sign-in (tradeFrame, see
+        // WalletTradeFrameSlot): the same notice box and text class as "DFX could not be reached" on top, without a
+        // padding of its own, and Try again as the main button at the bottom.
         const framedFailure = configFailedNow
           ? tradeFrame?.(current, {
               content: (
-                <p role="status" className="px-4 pt-8 text-center text-base text-dfxGray-800">
-                  {t('This wallet could not be loaded. Please try again.')}
-                </p>
+                <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
+                  <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
+                    {t('This wallet could not be loaded. Please try again.')}
+                  </p>
+                </div>
               ),
               action: { label: t('Try again'), disabled: busy || refreshing, onClick: refreshHome },
               testId: 'passkey-config-failed',
