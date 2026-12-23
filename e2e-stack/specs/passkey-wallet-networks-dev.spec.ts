@@ -118,6 +118,28 @@ test.describe('Passkey wallet: the networks wallet-api offers, several per mode 
     await page.goBack();
     await page.goBack();
 
+    // Send on Mainnet: no network choice. A link to an offered network other than Bitcoin Onchain opens the one Send
+    // field of Mainnet (Bitcoin Onchain), never a page of its own; without Bitcoin Onchain the page says so.
+    const sendNetworks = page.getByTestId('passkey-send-networks');
+    for (const [id, network] of [
+      ['Spark', 'spark'],
+      ['Lightning', 'lightning'],
+    ] as const) {
+      if (networks[id] !== true) continue;
+      await inApp(page, `/wallet/send?network=${network}`);
+      await expect(sendNetworks).toHaveAttribute('data-mode', 'mainnet', { timeout: 30_000 });
+      await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
+      await expect(page.getByTestId('passkey-link-unavailable')).toHaveCount(0);
+      if (networks.Bitcoin === true) {
+        await expect(sendNetworks).toHaveAttribute('data-network', 'bitcoin');
+      } else {
+        await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
+          'Bitcoin Onchain is not available for this wallet right now.',
+        );
+      }
+      await page.goBack();
+    }
+
     // Expert mode follows the switch walletExpertMode of the switch set of the run (this spec is one of
     // EXPERT_MODE_SPECS of fixtures/expert-mode.ts, so the page fixture sets no runtime switch-off). Off: the settings
     // offer no Expert mode, so the account stays on Mainnet and no Testnet network can be chosen; the case ends there.

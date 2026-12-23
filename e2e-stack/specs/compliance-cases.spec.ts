@@ -18,6 +18,7 @@ import type { Locator, Page } from '@playwright/test';
 import {
   apiGet,
   apiPut,
+  autofill,
   blockedBankIban,
   decryptPii,
   expect,
@@ -360,6 +361,85 @@ test.describe('Compliance area (cases)', () => {
       await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible({ timeout: 15000 });
     });
   }
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — a row Compliance rejected goes back to manual review ("Erneut prüfen", switch
+  // complianceBankDataReReview, followed in the switch set of the run)
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id/kyc sends a rejected bank data row back to manual review via UI', async ({ page }) => {
+    const reReviewOn = followSwitch('complianceBankDataReReview');
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-kyc-bd-rereview', kycLevel: 30, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "verifiedName" = $1 WHERE id = $2`, ['E2E Tester', customer.userDataId]);
+
+    // The state a Compliance rejection leaves: Failed, approved and manualApproved false.
+    const iban = syntheticSwissIban();
+    const ba = await createBankAccount(customer.jwt, { iban, label: 'E2E customer BA re-review' });
+    await queryRows(
+      `UPDATE bank_data SET type = 'BankIn', status = 'Failed', approved = false, "manualApproved" = false, name = $1
+       WHERE id = $2`,
+      ['E2E Tester', ba.bankAccountId],
+    );
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+    const bankTab = page.getByRole('button', { name: /BankData Review/ });
+    await expect(bankTab).toBeVisible({ timeout: 15000 });
+    await bankTab.click();
+
+    // Switch off (bank-data-panel.tsx isReReviewableBankData): the panel shows only its empty state, lists no rejected
+    // row and offers no "Erneut prüfen"; the row stays as Compliance rejected it. The empty state is the panel's answer
+    // to the loaded rows, so the absences are checked after it.
+    if (!reReviewOn) {
+      await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Erneut prüfen', exact: true })).toHaveCount(0);
+      await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toHaveCount(0);
+      expect(
+        await queryOne<{ status: string; approved: boolean; manualApproved: boolean }>(
+          `SELECT status, approved, "manualApproved" FROM bank_data WHERE id = $1`,
+          [ba.bankAccountId],
+        ),
+      ).toEqual({ status: 'Failed', approved: false, manualApproved: false });
+      return;
+    }
+
+    // The rejected row is listed read only, without a decision form.
+    await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible();
+    await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toHaveCount(0);
+
+    const reReview = page.getByRole('button', { name: 'Erneut prüfen', exact: true });
+    await expect(reReview).toBeEnabled({ timeout: 5000 });
+    page.once('dialog', (dialog) => void dialog.accept());
+    await reReview.click();
+
+    // Only the status changes; the flags stay for the next decision to overwrite.
+    const after = await waitForRow<{ status: string; approved: boolean; manualApproved: boolean }>(
+      `SELECT status, approved, "manualApproved" FROM bank_data WHERE id = $1 AND status = 'ManualReview'`,
+      [ba.bankAccountId],
+      20000,
+    );
+    expect(after).toEqual({ status: 'ManualReview', approved: false, manualApproved: false });
+    // The API writes the change's KYC log itself, with the verified name of the Compliance session.
+    await waitForMatchingRow<{ id: number; comment: string | null }>(
+      `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (row) =>
+        /^Services - BankData; Editor: .+; result: bankData-approved-false, bankData-status-ManualReview$/.test(
+          decryptPii(row.comment) ?? '',
+        ),
+      15000,
+    );
+
+    // The row is pending again: the decision form is back and the rejected list is gone.
+    await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(ibanTextPattern(iban)).first()).toBeVisible();
+    await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toHaveCount(0);
+  });
 
   // -------------------------------------------------------------------------
   // /compliance/user/:id/kyc — BuyFiat AML reset via UI + DB and KYC log proof
@@ -899,6 +979,172 @@ test.describe('Compliance area (cases)', () => {
     if (recall) trackRow('recall', recall.id);
 
     expect(pageErrors, `uncaught pageerror on bank-tx return: ${pageErrors.join('; ')}`).toEqual([]);
+  });
+
+  // The API stores the creditor of a return as JSON with the country symbol (backend buy-crypto.entity.ts,
+  // chargebackFillUp: `chargebackCreditorData: JSON.stringify(creditorData)`).
+  test('/compliance/bank-tx/:id/return names the reason for an unknown country and stores one autofilled in German', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-btx-return-country', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      state: 'pending_buy',
+      tag: 'cmp-btx-return-country',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 86,
+      inputAsset: 'CHF',
+    });
+    expect(tx.buyCryptoId, 'pending buy must have buy_crypto id').toBeTruthy();
+
+    await openScreen(page, `/compliance/bank-tx/${tx.transactionId}/return`, jwt);
+    await expect(page.getByText('Chargeback IBAN', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await page.getByPlaceholder('CH...').fill(TEST_IBAN);
+    await page.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await page.getByPlaceholder('Street', { exact: true }).fill('Bahnhofstrasse');
+    await page.getByPlaceholder('xx', { exact: true }).fill('1');
+    await page.getByPlaceholder('12345').fill('8001');
+    await page.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const country = page.locator('input[name="country"]');
+    await autofill(country, 'Schwei');
+
+    // a country text that names no country: the button stays enabled, names the reason and sends nothing
+    const confirm = page.getByRole('button', { name: 'Confirm refund', exact: true });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const untouched = await queryOne<{ chargebackCreditorData: string | null; chargebackAmount: number | null }>(
+      `SELECT "chargebackCreditorData", "chargebackAmount" FROM buy_crypto WHERE id = $1`,
+      [tx.buyCryptoId],
+    );
+    expect(untouched?.chargebackCreditorData ?? null).toBeNull();
+    expect(untouched?.chargebackAmount ?? null).toBeNull();
+
+    await autofill(country, 'Schweiz');
+    await confirm.click();
+    await expect(page.getByText('Return initiated successfully', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await expect
+      .poll(
+        async () => {
+          const row = await queryOne<{ chargebackCreditorData: string | null }>(
+            `SELECT "chargebackCreditorData" FROM buy_crypto WHERE id = $1`,
+            [tx.buyCryptoId],
+          );
+          return row?.chargebackCreditorData
+            ? (JSON.parse(row.chargebackCreditorData) as { country?: string }).country
+            : null;
+        },
+        { timeout: 20000, message: 'buy_crypto.chargebackCreditorData must carry the country after Confirm refund' },
+      )
+      .toBe('CH');
+
+    // the return writes rows that point at this transaction; teardown removes them before their parents
+    const followUpBankTxIds = await queryRows<{ id: number }>(
+      `SELECT id FROM bank_tx WHERE "transactionId" = $1 ORDER BY id ASC`,
+      [tx.transactionId],
+    );
+    const recall = await queryOne<{ id: number }>(
+      `SELECT r.id FROM recall r
+       JOIN bank_tx b ON b.id = r."bankTxId"
+       WHERE b."transactionId" = $1
+       ORDER BY r.id DESC LIMIT 1`,
+      [tx.transactionId],
+    );
+    for (const row of followUpBankTxIds) trackRow('bank_tx', row.id);
+    if (recall) trackRow('recall', recall.id);
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id — chargeback modal of a transaction via UI + DB proof
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id chargeback names the reason for an unknown country and stores one autofilled in French', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-chargeback', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      state: 'pending_buy',
+      tag: 'cmp-chargeback',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 87,
+      inputAsset: 'CHF',
+    });
+    expect(tx.buyCryptoId, 'pending buy must have buy_crypto id').toBeTruthy();
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByRole('button', { name: /Transactions \(/ }).click({ timeout: 20000 });
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Chargeback', exact: true }).click({ timeout: 20000 });
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('Chargeback IBAN', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await dialog.getByPlaceholder('CH...').fill(TEST_IBAN);
+    await dialog.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await dialog.getByPlaceholder('Musterstrasse 1').fill('Bahnhofstrasse 1');
+    await dialog.getByPlaceholder('10115').fill('8001');
+    await dialog.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const country = dialog.getByPlaceholder('Select...');
+    await autofill(country, 'Schwei');
+
+    // a country text that names no country: the button stays enabled, names the reason and sends nothing
+    const confirm = dialog.getByRole('button', { name: 'Confirm refund', exact: true });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(dialog.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const untouched = await queryOne<{ chargebackCreditorData: string | null; chargebackAmount: number | null }>(
+      `SELECT "chargebackCreditorData", "chargebackAmount" FROM buy_crypto WHERE id = $1`,
+      [tx.buyCryptoId],
+    );
+    expect(untouched?.chargebackCreditorData ?? null).toBeNull();
+    expect(untouched?.chargebackAmount ?? null).toBeNull();
+
+    await autofill(country, 'Suisse');
+    await confirm.click();
+    await expect(dialog).toHaveCount(0, { timeout: 20000 });
+
+    await expect
+      .poll(
+        async () => {
+          const row = await queryOne<{ chargebackCreditorData: string | null }>(
+            `SELECT "chargebackCreditorData" FROM buy_crypto WHERE id = $1`,
+            [tx.buyCryptoId],
+          );
+          return row?.chargebackCreditorData
+            ? (JSON.parse(row.chargebackCreditorData) as { country?: string }).country
+            : null;
+        },
+        { timeout: 20000, message: 'buy_crypto.chargebackCreditorData must carry the country after Confirm refund' },
+      )
+      .toBe('CH');
+
+    // the chargeback writes rows that point at this transaction; teardown removes them before their parents
+    const followUpBankTxIds = await queryRows<{ id: number }>(
+      `SELECT id FROM bank_tx WHERE "transactionId" = $1 ORDER BY id ASC`,
+      [tx.transactionId],
+    );
+    const recall = await queryOne<{ id: number }>(
+      `SELECT r.id FROM recall r
+       JOIN bank_tx b ON b.id = r."bankTxId"
+       WHERE b."transactionId" = $1
+       ORDER BY r.id DESC LIMIT 1`,
+      [tx.transactionId],
+    );
+    for (const row of followUpBankTxIds) trackRow('bank_tx', row.id);
+    if (recall) trackRow('recall', recall.id);
   });
 
   // -------------------------------------------------------------------------

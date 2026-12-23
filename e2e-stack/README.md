@@ -163,11 +163,25 @@ honours the variable in `loc` only and refuses any value other than `off`). It t
 `api`. The switch-off cases of `specs/hardware-key.spec.ts` log in there and send their page's API requests there
 (`specs/fixtures/hardware-key-switch-off.ts`).
 
+## api-approval
+
+The API switch `hardwareKeyAdminApproval` (a hardware key counts only after an admin of another account approved it)
+is off in every API process of this harness but one: `env/api.env` sets `LOC_HARDWARE_KEY_ADMIN_APPROVAL=off`, which
+the API honours in `loc` only and with the value `off` only, so the hardware-key cases register keys and sign in with
+them at once, as an environment with the switch off does. `api-approval` is one more process of the same image on the
+same database (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`) that clears that override and so runs the switch as the API's
+`loc` file sets it. It has the WebAuthn origin and both test chain roots of `api-webauthn`, so the helper and the
+WebAuthn path register there. The approval cases of `specs/hardware-key.spec.ts` send their page's API requests there
+(`specs/fixtures/hardware-key-approval.ts`). An Active key the harness plants is approved by default (`approvedAt` set,
+no admin of the run gave it; `specs/fixtures/hardware-key-proof.ts`), so it counts in both positions of the switch; a
+case that needs a planted Active key without approval plants it so (`approved` false); keys planted Pending, Revoked or
+Rejected carry none.
+
 ## api-dev-login
 
 The DEV build's passkey wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
 login text of the build's environment, `[dev]_...`, and refuses the `[loc]_...` text of the `api` service before
-`POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fourth process of the same image on the same database
+`POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fifth process of the same image on the same database
 (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`), with the `loc` environment and the hooks of `api`, and with
 `LOC_LOGIN_MESSAGE_ENVIRONMENT=dev`, which makes it hand out and verify the `dev` login text (the API honours the
 variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `stg` and `prd`; DFXswiss/backend#6964).
@@ -499,12 +513,12 @@ What the run does:
 1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
    Each turns on Settings → Expert mode and chooses Testnet (switch `walletExpertMode`, DFXswiss/app#2315), where
    Waystone is a network; wallet-api stores the choice, and every reload below checks that the wallet opens on Testnet
-   again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons, followed by the Network
-   choice of Testnet; its grant, transfers and payments are rows of the one common history with links to waystone.info.
+   again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons; Receive is followed by
+   the Network choice of Testnet, Send opens Waystone at once without a choice; its grant, transfers and payments are rows of the one common history with links to waystone.info.
 2. It waits for each wallet's welcome grant of 10,000 sats on the chain, then reloads both (waiting for the desk or the
    login, whichever comes) and checks that the address, the balance and the single grant are unchanged.
 3. It checks Receive with the QR code and Copy through the Network choice of `/wallet/receive` (Waystone's deposit view).
-4. It sends 4000 sats from A to B and 4000 sats from B to A through the Network choice of `/wallet/send` (the same
+4. It sends 4000 sats from A to B and 4000 sats from B to A on `/wallet/send`, which opens Waystone without a network choice (the same
    review and result as every network), each confirmed with the wallet's passkey. It reads each fee from the device's review and derives the
    change and the confirmed balances from it, and checks the payments, the received transfers and the explorer links.
 5. It checks the refusal of an address of another network and of an amount above the balance.

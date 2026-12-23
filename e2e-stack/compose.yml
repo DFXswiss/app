@@ -158,7 +158,46 @@ services:
       start_period: 60s
     restart: "no"
 
-  # A fourth process of the same API image on the same database, the DFX API of the DEV pair: front-api-dev forwards
+  # One more process of the same API image on the same database, with the API switch hardwareKeyAdminApproval as the
+  # API's loc environment file sets it (DFXswiss/backend src/config/environments/loc.ts), while every other API process
+  # of this harness turns it off with
+  # LOC_HARDWARE_KEY_ADMIN_APPROVAL=off (env/api.env): the existing hardware-key cases register keys and sign in with
+  # them at once, as an environment with the switch off does. The empty value here clears that override for this process
+  # only. The API honours the override in loc only, never turns the switch on with it, and refuses any other non-empty
+  # value at its start (backend src/config/service-switches.ts). specs/hardware-key.spec.ts sends the page's API requests
+  # of its approval cases here (fixtures/hardware-key-approval.ts): the wait for the approval on the helper and the
+  # WebAuthn path, and the sign-in after an admin approved the key. SERVICES_URL as for api-webauthn (WebAuthn origin
+  # http://localhost:3001, RP ID localhost), with both test chain roots, so both paths register here. CRON_ROLE=api and
+  # SQL_SYNCHRONIZE=false as for api-webauthn. Started by up.sh after the api service is healthy and seeded.
+  api-approval:
+    image: ${E2E_API_IMAGE:-dfx-api:e2e}
+    env_file:
+      - env/api.env
+    environment:
+      CRON_ROLE: api
+      SQL_SYNCHRONIZE: "false"
+      LOC_HARDWARE_KEY_ADMIN_APPROVAL: ""
+      SERVICES_URL: "http://localhost:3001;http://frontend.e2e.test"
+      LOC_TEST_WEBAUTHN_ROOT_PEM: ${E2E_WEBAUTHN_TEST_ROOT_PEM:-}
+      LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
+      # as for the api service
+      UV_THREADPOOL_SIZE: "64"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
+    networks:
+      - sandbox
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: "no"
+
+  # A fifth process of the same API image on the same database, the DFX API of the DEV pair: front-api-dev forwards
   # to it, so the DEV build (frontend-dev on https://dev-app.dfx.swiss and http://localhost:3003) and wallet-sync-dev
   # reach this process. It runs the loc environment with every hook of the api service and hands out and verifies the
   # `dev` login text (`[dev]_...`) instead of the `loc` one: LOC_LOGIN_MESSAGE_ENVIRONMENT=dev, which the API honours in

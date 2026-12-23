@@ -410,11 +410,11 @@ export async function readSparkOffer(page: Page, timeout = 120_000): Promise<Spa
     throw new Error(`no offer: the send view shows "${flat(await ended.first().innerText())}"`);
   }
   // The amount, fee and total come with the prepared send.
-  await expect(confirm.first().getByText(/^Fee$/)).toBeVisible({ timeout });
+  await expect(confirm.first().getByText(/^Network fee$/)).toBeVisible({ timeout });
   const text = flat(await confirm.first().innerText());
   const pick = (label: string): number =>
     Number((text.match(new RegExp(`${label} ([0-9][0-9'’,. ]*) sats`)) ?? [])[1]?.replace(/[^0-9]/g, ''));
-  return { amount: pick('Amount'), fee: pick('Fee'), total: pick('Total'), text };
+  return { amount: pick('Amount'), fee: pick('Network fee'), total: pick('Total'), text };
 }
 
 /**

@@ -1,0 +1,150 @@
+{
+  "about": [
+    "Known debt of the frontend authority boundary (CONTRIBUTING.md, \"The app holds no authority\"), listed when scripts/checks/frontend-authority.mjs was introduced.",
+    "Per file, rule and matched text: how often the check finds it. Each entry is owed to DFXswiss/backend, DFXswiss/front-api or DFXswiss/wallet-api and is removed by a migration task; it is never a permission.",
+    "The list only shrinks: never add a file, a rule, a text or a higher count. A pull request that removes a finding lowers its count in the same change."
+  ],
+  "debt": {
+    "src/components/home/wallet-referral.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level ?? 0) >= RECOMMENDATION_KYC_LEVEL": 1,
+        "RECOMMENDATION_KYC_LEVEL": 1
+      }
+    },
+    "src/components/home/wallet/passkey-host.ts": {
+      "error-text-control-flow": {
+        ".message === PASSKEY_SEED_MISMATCH": 1
+      }
+    },
+    "src/components/home/wallet/passkey-send-review.ts": {
+      "fee-or-limit-constant": {
+        "MAX_FEE_SHARE": 1,
+        "HIGHEST_FEE_RATE": 1,
+        "INCREMENTAL_RELAY_FEE_RATE": 1
+      }
+    },
+    "src/components/home/wallet/passkey-transfer.tsx": {
+      "fee-or-limit-constant": {
+        "CUSTOM_FEE_RATE_MIN": 1,
+        "CUSTOM_FEE_RATE_MAX": 1,
+        "FEE_RATE_STEPS_PER_SAT": 1,
+        "HIGH_FEE_SHARE": 1,
+        "HIGH_FEE_RATE_MULTIPLE": 1,
+        "HIGH_FEE_RATE_FLOOR": 1
+      }
+    },
+    "src/components/kyc-status.tsx": {
+      "kyc-level-threshold": {
+        "kycLevel >= KycLevel.Completed": 1,
+        "kyc.level < KycLevel.Completed": 1
+      }
+    },
+    "src/components/sanction-hint.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level < 30": 1
+      }
+    },
+    "src/config/labels.ts": {
+      "client-role-check": {
+        "UserRole.CUSTODY": 1
+      }
+    },
+    "src/hooks/guard.hook.ts": {
+      "kyc-level-threshold": {
+        "kyc.level < minLevel": 1
+      }
+    },
+    "src/hooks/hardware-key-gate.hook.ts": {
+      "client-role-check": {
+        ".includes(session.role as string)": 1,
+        ".includes(hardwareKeySession?.role as string)": 1
+      }
+    },
+    "src/hooks/kyc-helper.hook.ts": {
+      "kyc-level-threshold": {
+        "kyc.level >= KycLevel.Completed": 1
+      }
+    },
+    "src/hooks/wallets/metamask.hook.ts": {
+      "error-text-control-flow": {
+        ".message.includes('Timeout'": 1
+      }
+    },
+    "src/screens/account.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level >= 50": 1
+      }
+    },
+    "src/screens/buy-info.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level >= 50": 1
+      },
+      "error-text-control-flow": {
+        ".message?.includes('PersonalIbanProviderNotAvailable'": 1
+      }
+    },
+    "src/screens/buy.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level >= 50": 1,
+        "kyc.level === 0": 1
+      },
+      "error-text-control-flow": {
+        ".message?.includes('PersonalIbanProviderNotAvailable'": 1
+      }
+    },
+    "src/screens/kyc.screen.tsx": {
+      "kyc-level-threshold": {
+        "kycLevel >= KycLevel.Completed": 1,
+        "kycLevel >= RequiredKycLevel[mode]": 2
+      }
+    },
+    "src/screens/link.screen.tsx": {
+      "kyc-level-threshold": {
+        "kycLevel > 0": 1,
+        "kycLevel === KycLevel.Link": 1,
+        "kycLevel > KycLevel.Link": 1
+      }
+    },
+    "src/screens/personal-iban.screen.tsx": {
+      "error-text-control-flow": {
+        ".message?.includes('KYC level'": 1
+      }
+    },
+    "src/screens/sell.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level === 0": 1
+      }
+    },
+    "src/screens/support-issue.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level >= KycLevel.Completed": 1
+      }
+    },
+    "src/screens/swap.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level === 0": 1
+      }
+    },
+    "src/util/account-access.util.ts": {
+      "client-role-check": {
+        "UserRole.VIP": 1
+      }
+    },
+    "src/util/hardware-key-session.ts": {
+      "client-role-check": {
+        ".includes(claims.role)": 1
+      }
+    },
+    "src/util/onboarding-fee.util.ts": {
+      "fee-or-limit-constant": {
+        "ONBOARDING_FEE_MIN_AMOUNT": 1,
+        "ONBOARDING_FEE_MAX_AMOUNT": 1
+      }
+    },
+    "src/util/user-rejection.ts": {
+      "error-text-control-flow": {
+        ".message === TRON_CONNECTION_REJECTED": 1
+      }
+    }
+  }
+}

@@ -8,10 +8,12 @@
  *
  * Not covered (by design / environment limits):
  * - Staff sessionMode on /2fa (requires support-dashboard elevated sessions).
- * - App/TOTP authenticator branch on /2fa (only staff / non-mail accounts; no authenticator
- *   dependency allowed in this lane). Customer accounts with mail use the mail-code branch.
+ * - First enrollment on the app/TOTP authenticator branch of /2fa (only staff / non-mail accounts). The branch is
+ *   covered for an account without mail whose authenticator is already enrolled: the code is computed with
+ *   node:crypto (no authenticator dependency). Customer accounts with mail use the mail-code branch.
  */
 
+import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { chromium, type Browser, type CDPSession, type Page } from '@playwright/test';
@@ -73,6 +75,23 @@ async function expectSignedOutRoot(page: Page): Promise<void> {
     await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
     await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
   }
+}
+
+// A synthetic authenticator secret (base32) of the /2fa app-branch case.
+const E2E_TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+
+/** The current 6-digit code of a base32 TOTP secret (RFC 6238: HMAC-SHA1, 30-second steps), as an authenticator app shows it. */
+function totpCode(base32Secret: string, now = Date.now()): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits = [...base32Secret.replace(/=+$/, '').toUpperCase()]
+    .map((char) => alphabet.indexOf(char).toString(2).padStart(5, '0'))
+    .join('');
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(now / 30000)));
+  const hmac = createHmac('sha1', key).update(counter).digest();
+  const offset = hmac[hmac.length - 1] & 0xf;
+  return ((hmac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).toString().padStart(6, '0');
 }
 
 /** Parse a 6-digit verification code from a notification row (VerificationMail / EmailVerification). */
@@ -2988,6 +3007,46 @@ test.describe('Auth area e2e', () => {
     expect(Number(after?.c ?? 0)).toBe(0);
   });
 
+  // An account without mail is on the app branch of /2fa. With an authenticator already enrolled, the API answers the
+  // setup with the code TFA_ALREADY_SET_UP; the screen shows no error and asks for the authenticator code, which the
+  // API verifies against the enrolled secret.
+  test('/2fa app branch with an enrolled authenticator: no error, the authenticator code creates a TfaLog', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const user = await createUser({ tag: 'auth-2fa-app', language: 'EN' });
+    // Starting state: an account without mail whose authenticator is enrolled (the TOTP secret a former setup stored).
+    await queryRows(`UPDATE user_data SET mail = NULL, "totpSecret" = $2 WHERE id = $1`, [
+      user.userDataId,
+      E2E_TOTP_SECRET,
+    ]);
+
+    await openScreen(page, '/2fa', user.jwt);
+
+    await expect(
+      page.getByText('Enter the 6-digit dynamic code from your authenticator app', { exact: true }),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(page.getByPlaceholder('Authenticator code')).toBeVisible();
+    // no new enrollment is offered, and the refused setup shows no error
+    await expect(page.getByText('Set up the 2FA authenticator')).toHaveCount(0);
+    await expect(page.getByText('2FA already set up')).toHaveCount(0);
+
+    await page.getByPlaceholder('Authenticator code').fill(totpCode(E2E_TOTP_SECRET));
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    await waitForRow<{ id: number }>(
+      `SELECT id FROM kyc_log WHERE "userDataId" = $1 AND type = 'TfaLog' ORDER BY id DESC LIMIT 1`,
+      [user.userDataId],
+      20000,
+    );
+    const stored = await queryOne<{ totpSecret: string }>(
+      `SELECT "totpSecret" AS "totpSecret" FROM user_data WHERE id = $1`,
+      [user.userDataId],
+    );
+    expect(stored?.totpSecret, 'the enrolled secret is never replaced').toBe(E2E_TOTP_SECRET);
+  });
+
   // ---------------------------------------------------------------------------
   // /account-merge
   // ---------------------------------------------------------------------------
@@ -3274,5 +3333,88 @@ test.describe('Auth area e2e', () => {
 
     const slave = await queryOne<{ status: string }>(`SELECT status FROM user_data WHERE id = $1`, [userB.userDataId]);
     expect(slave?.status).not.toBe('Merged');
+  });
+
+  // The API refuses a click on a request that expired while its preview was open with the code MERGE_REQUEST_EXPIRED;
+  // the page ends on the expired state for both buttons.
+  test('/account-merge?otp=… ends on "Link expired" when the request expires while the preview is open (UI + Postgres)', async ({
+    page,
+  }) => {
+    test.setTimeout(150000);
+
+    const { userB, code } = await requestMerge(page, 'merge-expired-click');
+    await openPreview(page, code, userB.userDataId);
+
+    // The same link in a second tab, for the reject click.
+    const rejectTab = await page.context().newPage();
+    await rejectTab.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
+    await expect(rejectTab.getByRole('button', { name: 'Reject wallet address', exact: true })).toBeEnabled({
+      timeout: 30000,
+    });
+
+    // Starting state: the request's validity runs out while both previews are open.
+    await queryRows(`UPDATE account_merge SET expiration = NOW() - INTERVAL '1 minute' WHERE code = $1`, [code]);
+
+    await page.getByRole('button', { name: 'Add wallet address', exact: true }).click();
+    await expect(page.getByText('Link expired', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Nothing was merged. Please request the merge again.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+
+    await rejectTab.getByRole('button', { name: 'Reject wallet address', exact: true }).click();
+    await expect(rejectTab.getByText('Link expired', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(rejectTab.getByRole('button', { name: 'Reject wallet address', exact: true })).toHaveCount(0);
+    await rejectTab.close();
+
+    const untouched = await queryOne<{ isCompleted: boolean; rejectedAt: Date | null }>(
+      `SELECT "isCompleted" AS "isCompleted", "rejectedAt" AS "rejectedAt" FROM account_merge WHERE code = $1`,
+      [code],
+    );
+    expect(untouched).toEqual({ isCompleted: false, rejectedAt: null });
+
+    const slave = await queryOne<{ status: string }>(`SELECT status FROM user_data WHERE id = $1`, [userB.userDataId]);
+    expect(slave?.status).not.toBe('Merged');
+  });
+
+  // The direction of a merge is decided when the request is sent. When the accounts change so that the other one
+  // would now be the master, the API refuses the add click with the code MERGE_ACCOUNTS_CHANGED.
+  test('/account-merge?otp=… ends on "Accounts changed" when the merge direction flips after the preview (UI + Postgres)', async ({
+    page,
+  }) => {
+    test.setTimeout(150000);
+
+    const { userA, userB, code } = await requestMerge(page, 'merge-changed');
+    await openPreview(page, code, userB.userDataId);
+
+    const stored = await queryOne<{ masterId: number; slaveId: number }>(
+      `SELECT "masterId" AS "masterId", "slaveId" AS "slaveId" FROM account_merge WHERE code = $1`,
+      [code],
+    );
+    expect(stored).toEqual({ masterId: userA.userDataId, slaveId: userB.userDataId });
+
+    // Starting state: the requesting account (the slave) reaches KYC level 20 after the preview, so the ranking of
+    // the pair (AccountMergeService.masterFirst) now puts it first and the stored direction no longer holds.
+    await queryRows(`UPDATE user_data SET "kycLevel" = 20 WHERE id = $1`, [userB.userDataId]);
+
+    await page.getByRole('button', { name: 'Add wallet address', exact: true }).click();
+
+    await expect(page.getByText('Accounts changed', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(
+      page.getByText(
+        'The accounts have changed since the request. Nothing was merged. Please request the merge again.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toHaveCount(0);
+
+    const untouched = await queryOne<{ isCompleted: boolean; rejectedAt: Date | null }>(
+      `SELECT "isCompleted" AS "isCompleted", "rejectedAt" AS "rejectedAt" FROM account_merge WHERE code = $1`,
+      [code],
+    );
+    expect(untouched).toEqual({ isCompleted: false, rejectedAt: null });
+    for (const id of [userA.userDataId, userB.userDataId]) {
+      const account = await queryOne<{ status: string }>(`SELECT status FROM user_data WHERE id = $1`, [id]);
+      expect(account?.status).not.toBe('Merged');
+    }
   });
 });

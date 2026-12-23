@@ -26,10 +26,8 @@
   "lastPasskeyWarning": true,
   "walletSeedImport": false,
   "optionalMails": false,
-  "complianceOrganizationEdit": false,
   "walletSettingsGroups": false,
   "complianceCustomerBankData": true,
-  "complianceBankTxStaffAssign": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
   "buyPriceEstimate": false,
@@ -43,5 +41,6 @@
   "agentWalletLogin": false,
   "walletLoginCreate": false,
   "walletExpertMode": false,
-  "walletReferral": false
+  "walletReferral": false,
+  "complianceBankDataReReview": false
 }
