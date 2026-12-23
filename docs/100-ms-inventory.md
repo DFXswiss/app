@@ -12,7 +12,7 @@ A violation stays listed until its repair is merged.
 | Page `/dashboard/financial/history` (staff)          | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                                                                                                                                                                                           | the browser's work after its data is there; its requests take 2 to 9 ms                                                                  | DFXswiss/app#2207                                    |
 | `GET /v1/transaction/detail`, waited for by `/tx`    | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)                                                                                                                                                                                        | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer                               | none yet                                             |
 | Page `/account`                                      | median 63.1 to 66.8 ms, slowest 97.2 ms                                                                                                                                                                                                                        | 3 ms under the bound at its slowest visit; waits for its requests one after another                                                      | none yet                                             |
-| `GET /v1/fiat`, waited for by `/buy` and `/buy/info` | with every cache refilled in the request: p99 63.2 ms, over the 50 ms of a request a page waits for; 1 of 500 requests over 100 ms (119.1 ms at the backend)                                                                                                   | the backend refills its fiat, country and specification caches inside the request                                                        | DFXswiss/backend#7130                                |
+| `GET /v1/fiat`, waited for by `/buy` and `/buy/info` | with every cache refilled in the request: p99 63.2 ms, over the 50 ms of a request a page waits for; 1 of 500 requests over 100 ms (119.1 ms at the backend)                                                                                                   | the backend refills its fiat, country and specification caches inside the request                                                        | none yet                                             |
 | `PUT /v1/buy/paymentInfos` (buy quote)               | over the 50 ms of a request a page waits for: p99 60.8 ms with warm caches, 55.7 ms with the bank cache refilled (the count over 50 ms was not recorded); 2 of 300 requests over 100 ms (173.9 and 171.3 ms), 1 of 100 with the bank cache refilled (107.1 ms) | the two slowest ran while the machine was still writing the seed, the third waited 81 ms for one `COMMIT`; none in a read the quote adds | none yet                                             |
 
 ## Open calls
@@ -232,30 +232,26 @@ The two calls the buy screens `/buy` and `/buy/info` wait for to show the paymen
 `collectionPaymentRequest`), DFXswiss/app#2198. The app sends no other request for these fields; the figures are the
 backend's own measurements, not repeated here.
 
-The first five rows come from DFXswiss/backend#7036 (2026-12-23, its head 1910cec, runs tr-47c69e400ac3 and
+The rows come from DFXswiss/backend#7036 (2026-12-23, its head 1910cec, runs tr-47c69e400ac3 and
 tr-c3977df37c30): the API's real stack over HTTP (middlewares, global guard, interceptors, validation pipe and exception
 filter) on PostgreSQL 16 with synthetic rows only, on a work machine of 1 ARM core and 2 GiB that ran the database, the
 server and the client; server time from the first middleware to the last byte. `GET /v1/fiat` read 200 fiats, 300
 countries, 400 transaction specifications and 200 settings. The quote ran with the real guards, `BuyController`,
 `BuyService`, `VirtualIbanService` and `BankService` on 1,000,000 accounts with DFX-held personal IBANs; the price and fee
-calculation, the payment-info check and the transaction-request write were stubbed. The last two rows are the repair
-DFXswiss/backend#7130 (runs tr-44c4d828a8b6 before, tr-2dc65f1326db after), with the same setup for `GET /v1/fiat`.
+calculation, the payment-info check and the transaction-request write were stubbed.
 
-| Call, setup                                                                 | Requests | Median ms | p99 ms | Max ms | Over 100 ms |
-| --------------------------------------------------------------------------- | -------: | --------: | -----: | -----: | ----------: |
-| `GET /v1/fiat`, caches warm                                                 |      500 |      3.90 |  24.57 |  32.13 |           0 |
-| `GET /v1/fiat`, every cache refilled in the request                         |      500 |     12.44 |  63.23 | 119.06 |           1 |
-| `GET /v1/fiat`, first request after 11 s idle (3 new database connections)  |        5 |     14.69 |  20.15 |  20.15 |           0 |
-| `PUT /v1/buy/paymentInfos`, bank caches warm                                |      300 |     26.19 |  60.80 | 173.88 |           2 |
-| `PUT /v1/buy/paymentInfos`, bank cache refilled in the request              |      100 |     26.46 |  55.71 | 107.10 |           1 |
-| `GET /v1/fiat` after DFXswiss/backend#7130, caches warm                     |      500 |      3.30 |   6.73 |  10.77 |           0 |
-| `GET /v1/fiat` after DFXswiss/backend#7130, every cache due (refill behind) |      500 |      3.55 |   8.55 |  29.65 |           0 |
+| Call, setup                                                                | Requests | Median ms | p99 ms | Max ms | Over 100 ms |
+| -------------------------------------------------------------------------- | -------: | --------: | -----: | -----: | ----------: |
+| `GET /v1/fiat`, caches warm                                                |      500 |      3.90 |  24.57 |  32.13 |           0 |
+| `GET /v1/fiat`, every cache refilled in the request                        |      500 |     12.44 |  63.23 | 119.06 |           1 |
+| `GET /v1/fiat`, first request after 11 s idle (3 new database connections) |        5 |     14.69 |  20.15 |  20.15 |           0 |
+| `PUT /v1/buy/paymentInfos`, bank caches warm                               |      300 |     26.19 |  60.80 | 173.88 |           2 |
+| `PUT /v1/buy/paymentInfos`, bank cache refilled in the request             |      100 |     26.46 |  55.71 | 107.10 |           1 |
 
 The `GET /v1/fiat` request over the bound used 146 ms of process CPU against 14 ms at the median refill, with every read
 stretched alike. The two slowest quotes were the first after the bulk seeding while the machine was still writing it,
 the third waited 81 ms for one `COMMIT`; none of them in a read the quote's collection account adds (an in-memory
-account-holder check before the `getBank` read the quote already made). The run of #7130 before its repair had no
-request over 100 ms (slowest 72.65 ms); its answers are byte-identical before and after.
+account-holder check before the `getBank` read the quote already made). The `GET /v1/fiat` overrun has no repair yet.
 
 Not measured: the browser's time of the buy screens with these fields, production hardware and production's own latency
 view, production's row counts (the volumes are assumed upper bounds), and the quote's stubbed price, fee and write path.
