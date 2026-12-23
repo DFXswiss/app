@@ -109,7 +109,11 @@ function Login(): JSX.Element {
   );
 }
 
+// ConnectMail reads its callback parameters from the browser's address bar, which the MemoryRouter does not move. In
+// the browser the guard's navigate('/login') keeps the whole query of the link (relativeUrl), so the address bar shows
+// /login with that query while the mail is requested: the test puts it there.
 async function mailCallbackFrom(link: string): Promise<string> {
+  window.history.replaceState(null, '', `/login${link.slice(link.indexOf('?'))}`);
   render(
     <MemoryRouter initialEntries={[link]}>
       <Routes>
@@ -136,6 +140,8 @@ describe('the verification-call link from the mail through the sign-in', () => {
     mockSignInWithMail.mockResolvedValue(undefined);
   });
 
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
   it('leads the sign-in mail back to the section "Verification Call"', async () => {
     expect(await mailCallbackFrom('/settings?a=call')).toBe('http://localhost/settings?a=call');
   });
@@ -148,6 +154,22 @@ describe('the verification-call link from the mail through the sign-in', () => {
 
   it('keeps only the known anchor: another value of a leads back to the plain settings page', async () => {
     expect(await mailCallbackFrom('/settings?a=delete')).toBe('http://localhost/settings');
+  });
+
+  // The navigation merges the query with the last value of a key, so a second `a` would open another anchor on the
+  // return: such an address names no section.
+  it('keeps no section for an address with more than one anchor', async () => {
+    expect(await mailCallbackFrom('/settings?a=call&a=other')).toBe('http://localhost/settings');
+    expect(mockHandling.redirectPath).toBe('/settings');
+  });
+
+  // The address bar is the source of the callback parameters (loginRedirectParams): only the separately allowlisted
+  // `personal-iban` comes from it, as before; it is no part of the stored target.
+  it('forwards only the allowlisted personal-iban of the address bar beside the section', async () => {
+    const callback = await mailCallbackFrom('/settings?a=call&personal-iban=frick&user=a%40b.example');
+
+    expect(callback).toBe('http://localhost/settings?a=call&personal-iban=frick');
+    expect(mockHandling.redirectPath).toBe('/settings?a=call');
   });
 
   // A wallet sign-in and the mail code sign in without a page load and return to this target (start() of

@@ -14,6 +14,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { FrameLocator, Page } from '@playwright/test';
+import { ethers } from 'ethers';
 import {
   addSpecialExternalAccount,
   apiGet,
@@ -21,6 +22,7 @@ import {
   decryptPii,
   expect,
   gotoWithSession,
+  headerBackButton,
   normPath,
   openScreen,
   queryOne,
@@ -29,6 +31,7 @@ import {
   TEST_IBAN,
   test,
   testEmail,
+  testWallet,
   waitForRow,
 } from './fixtures';
 import { cleanupCreatedData, createBankAccount, createUser, e2eMail, syntheticSwissIban } from './fixtures/factories';
@@ -477,10 +480,13 @@ test.describe('Account area e2e', () => {
     // The return is a new page load with a session on /settings?a=call; the screen scrolls to the section and then
     // removes a=call from the URL.
     await expect
-      .poll(() => committed.some((url) => normPath(url.pathname) === '/settings' && url.searchParams.get('a') === 'call'), {
-        message: 'the sign-in returns to /settings?a=call',
-        timeout: 30000,
-      })
+      .poll(
+        () => committed.some((url) => normPath(url.pathname) === '/settings' && url.searchParams.get('a') === 'call'),
+        {
+          message: 'the sign-in returns to /settings?a=call',
+          timeout: 30000,
+        },
+      )
       .toBe(true);
     await expect
       .poll(() => new URL(page.url()).searchParams.get('a'), {
@@ -503,6 +509,86 @@ test.describe('Account area e2e', () => {
         { message: 'the scroll area must have scrolled to the section', timeout: 10000 },
       )
       .toBeGreaterThan(0);
+  });
+
+  // A sign-in in place (here the command-line wallet login; the mail code ends the same way) returns from /login to the
+  // target the guard of /settings kept, without a page load (start() of home.screen.tsx): it opens /settings?a=call and
+  // scrolls to the section. The target is consumed once opened, so a later reader of it - Back of /connect, which goes
+  // to the waiting target or else /account - no longer leads to the section.
+  test('/settings?a=call without a session: a wallet sign-in in place opens the Verification Call section once', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const wallet = testWallet(87);
+    await page.setViewportSize({ width: 1280, height: 400 });
+
+    await page.goto('/settings?a=call&blockchain=Ethereum');
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), { message: 'the guard sends to the sign-in', timeout: 15000 })
+      .toBe('/login');
+
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
+    const address = page.locator('input[name="address"]');
+    await address.fill(wallet.address);
+    await address.blur();
+    const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+    await expect(messageNode).toBeVisible({ timeout: 20000 });
+    const message = required(await messageNode.textContent(), 'command-line sign message');
+    const signatureInput = page.locator('input[name="signature"]');
+    await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(message));
+    await signatureInput.blur();
+    await page.evaluate(() => {
+      (window as Window & { __e2eSignInDocument?: boolean }).__e2eSignInDocument = true;
+    });
+    await page.getByRole('button', { name: 'Login' }).click();
+
+    await expect
+      .poll(() => new URL(page.url()).pathname === '/settings' && new URL(page.url()).searchParams.get('a'), {
+        message: 'the sign-in returns to /settings?a=call',
+        timeout: 20000,
+      })
+      .toBe('call');
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('a'), {
+        message: 'the screen removes a=call once it has scrolled',
+        timeout: 20000,
+      })
+      .toBeNull();
+    const heading = page.getByRole('heading', { name: 'Verification Call', exact: true });
+    await expect(heading).toBeInViewport({ timeout: 15000 });
+    await expect
+      .poll(
+        () =>
+          heading.evaluate((element) => {
+            let total = 0;
+            for (let node = element.parentElement; node; node = node.parentElement) total += node.scrollTop;
+            return total;
+          }),
+        { message: 'the scroll area must have scrolled to the section', timeout: 10000 },
+      )
+      .toBeGreaterThan(0);
+    // in place: the document of the sign-in is still the one that shows the section
+    expect(await page.evaluate(() => (window as Window & { __e2eSignInDocument?: boolean }).__e2eSignInDocument)).toBe(
+      true,
+    );
+
+    // A later reader of the target, without a page load: Back of /connect goes to /account, not to the section.
+    await page.evaluate(() => {
+      window.history.pushState(null, '', '/connect');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/connect');
+    const back = headerBackButton(page);
+    await expect(back).toBeVisible({ timeout: 15000 });
+    await back.click();
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), {
+        message: 'Back of /connect finds no waiting target any more',
+        timeout: 15000,
+      })
+      .toBe('/account');
   });
 
   test('/settings without session redirects away (useUserGuard → /login)', async ({ page }) => {

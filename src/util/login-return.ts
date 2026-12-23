@@ -15,9 +15,12 @@ export const LOGIN_RETURN_PATHS: readonly string[] = ['/partner/onboarding-fee']
 export const LOGIN_RETURN_ANCHORS: readonly string[] = ['/settings?a=call'];
 
 // The page a sign-in returns to from `pathname` with `search`: the allowlisted section when the address names exactly
-// its page and anchor (case and a trailing slash of the page aside), else the bare pathname as before.
+// its page and anchor (case and a trailing slash of the page aside), else the bare pathname as before. An address with
+// more than one `a` names no section: the stored target would keep the first value, while the query merge of the
+// navigation keeps the last one, so the return would open another anchor.
 export function anchoredReturnPath(pathname: string, search: string): string {
-  const anchor = new URLSearchParams(search).get('a');
+  const anchors = new URLSearchParams(search).getAll('a');
+  const anchor = anchors.length === 1 ? anchors[0] : null;
   const wanted = `${normalizeRoute(pathname)}?a=${anchor}`;
   return LOGIN_RETURN_ANCHORS.find((allowed) => anchor != null && allowed === wanted) ?? pathname;
 }

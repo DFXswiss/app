@@ -181,16 +181,20 @@ describe('useNavigation', () => {
     expect(mockAppHandling.setRedirectPath).toHaveBeenCalledWith('/settings?a=call');
   });
 
-  it.each([['/settings?a=delete'], ['/settings?a='], ['/settings?a=Call'], ['/settings?code=call'], ['/buy?a=call']])(
-    'stores only the pathname for %s',
-    (location) => {
-      renderAt(location);
-      act(() => {
-        navigation.navigate('/login', { setRedirect: true });
-      });
-      expect(mockAppHandling.setRedirectPath).toHaveBeenCalledWith(location.slice(0, location.indexOf('?')));
-    },
-  );
+  it.each([
+    ['/settings?a=delete'],
+    ['/settings?a='],
+    ['/settings?a=Call'],
+    ['/settings?a=call&a=other'],
+    ['/settings?code=call'],
+    ['/buy?a=call'],
+  ])('stores only the pathname for %s', (location) => {
+    renderAt(location);
+    act(() => {
+      navigation.navigate('/login', { setRedirect: true });
+    });
+    expect(mockAppHandling.setRedirectPath).toHaveBeenCalledWith(location.slice(0, location.indexOf('?')));
+  });
 
   it('stores the explicit redirect path when supplied', () => {
     renderAt('/buy');

@@ -36,15 +36,17 @@ describe('login-return', () => {
       ['/settings', '?a=call'],
       ['/Settings/', '?a=call'],
       ['/settings', '?code=kyc-hash&a=call&user=a%40b.example&session=token'],
-      ['/settings', '?a=call&a=other'],
     ])('keeps the section for %s%s and nothing else of the query', (pathname, search) => {
       expect(anchoredReturnPath(pathname, search)).toBe('/settings?a=call');
     });
 
-    // Another value of the anchor, an anchor without a value, another page or no anchor at all: the bare pathname, as
-    // before.
+    // Another value of the anchor, an anchor without a value, more than one anchor, another page or no anchor at all:
+    // the bare pathname, as before.
     it.each([
       ['/settings', ''],
+      ['/settings', '?a=call&a=other'],
+      ['/settings', '?a=other&a=call'],
+      ['/settings', '?a=call&a=call'],
       ['/settings', '?a=delete'],
       ['/settings', '?a='],
       ['/settings', '?a'],
