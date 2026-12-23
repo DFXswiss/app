@@ -91,7 +91,8 @@ The rule requires the following; this decision states them as requirements, not 
 
 - A timing test in the normal CI, on the machines the CI runs on, that fails when a single request of a call, a
   statement behind it, or a page visit takes longer than 100 ms, measured as above, at a volume like production's,
-  unless the call or page is listed in the known violations of [docs/100-ms-inventory.md](100-ms-inventory.md). The
+  unless that violation is recorded with its measured figures and cause in the known violations of
+  [docs/100-ms-inventory.md](100-ms-inventory.md). The
   pages need a browser and the real backends, which the light checks of this repository do not run today, so the test
   needs a CI job of its own that the CI start rule admits.
 - The servers record the duration of every request, per route, as section 1 measures it, and of every statement,
