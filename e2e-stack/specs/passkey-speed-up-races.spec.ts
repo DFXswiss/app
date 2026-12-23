@@ -36,6 +36,8 @@ import {
   paceForPrepares,
   reopenOutgoing,
   sendAtRate,
+  speedUpFeatureOn,
+  SWITCH_OFF_HERE,
   TEXT,
   WALLET_KINDS,
   type WalletKind,
@@ -64,6 +66,10 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
   test.beforeEach(async ({ context }) => {
     await setWalletApiReachable(true, ENV);
     await context.setOffline(false);
+    // The position of wallet-api's switch is read, never pinned (REVIEW.md, "A test that pins the shipped value of a real
+    // switch is a defect"): these cases need the position on; the position off is tested where it is off
+    // (passkey-speed-up-switch.spec.ts).
+    test.skip(!(await speedUpFeatureOn()), SWITCH_OFF_HERE);
   });
 
   for (const kind of WALLET_KINDS) {

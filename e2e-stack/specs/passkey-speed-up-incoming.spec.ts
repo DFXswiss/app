@@ -51,6 +51,8 @@ import {
   satsOfShown,
   sendAtRate,
   showHistoryRow,
+  speedUpFeatureOn,
+  SWITCH_OFF_HERE,
   TEXT,
   waitForStored,
   WALLET_KINDS,
@@ -195,6 +197,10 @@ function reopenIncomingOf(amount: string): (page: Page) => Promise<void> {
 test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
+    // The position of wallet-api's switch is read, never pinned (REVIEW.md, "A test that pins the shipped value of a real
+    // switch is a defect"): these cases need the position on; the position off is tested where it is off
+    // (passkey-speed-up-switch.spec.ts).
+    test.skip(!(await speedUpFeatureOn()), SWITCH_OFF_HERE);
   });
 
   for (const kind of WALLET_KINDS) {

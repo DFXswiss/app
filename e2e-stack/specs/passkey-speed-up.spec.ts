@@ -64,6 +64,7 @@ import {
   speedUpAt,
   speedUpFeatureOn,
   speedUpSyncWaits,
+  SWITCH_OFF_HERE,
   waitForStored,
   TEXT,
   WALLET_KINDS,
@@ -89,9 +90,6 @@ const SLOW = 1;
 const FASTER = 5;
 /** wallet-api's bounds of a speed-up's rate in DEV's profile: `customFeeRateLimits` with its feature `nextBlockFee` on. */
 const BOUNDS = { min: 0.1, max: 1000 };
-/** Why a case of the position on does not run: wallet-api of DEV's profile has the switch off here. */
-const SWITCH_OFF_HERE =
-  "wallet-api of DEV's profile has bitcoinSpeedUp off: the cases of the position on have no wallet-api here, and passkey-speed-up-switch.spec.ts tests the position off";
 
 /**
  * Types `rate` into the review, below the replacement's floor: wallet-api answers `FeeRateTooLow` with a rate to try

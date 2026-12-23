@@ -8143,26 +8143,60 @@ describe('the review follows the switch and the connection after every await', (
   const field = () => screen.getByLabelText('Fee rate (sat/vB)');
   const apply = () => screen.getByRole('button', { name: 'Apply' });
 
+  // Every config read the case causes is answered: the live read that ends the review, and the read the page starts
+  // when the review ended (`onEnded` reads wallet-api again, as after every end), both off or both failed. The page then
+  // follows wallet-api's newest word: still off, so nothing is offered, and the sentence stays until the next click (a
+  // failed read after the end shows the page's load error with Try again besides, as after every close on develop).
   it.each([
-    ['says off', () => mockGetConfig.mockResolvedValueOnce(speedUpConfig({ bitcoinSpeedUp: false }))],
-    ['fails', () => mockGetConfig.mockRejectedValueOnce(new Error('offline'))],
+    ['says off', () => mockGetConfig.mockResolvedValue(speedUpConfig({ bitcoinSpeedUp: false })), false],
+    ['fails', () => mockGetConfig.mockRejectedValue(new Error('offline')), true],
   ] as const)(
     'ends the open review with a true sentence and releases its preview when a config read %s',
-    async (_case, read) => {
+    async (_case, read, loadError) => {
       await renderPage();
       await openReview();
       expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
+      const readsBefore = mockGetConfig.mock.calls.length;
       read();
       await act(async () => publishLiveVersion());
       await settle();
+      // The live read and the read after the end, each answered as set above.
+      expect(mockGetConfig.mock.calls.length).toBeGreaterThanOrEqual(readsBefore + 2);
       expect(speedUpEnabled()).toBe(false);
       expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
       expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_SWITCHED_OFF);
+      expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+      if (loadError) expect(screen.getByText(TX_LOAD_ERROR)).toBeInTheDocument();
+      else expect(screen.queryByText(TX_LOAD_ERROR)).not.toBeInTheDocument();
       expect(mockRelease).toHaveBeenCalledWith('su-1');
       expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
       expect(mockSpeedUp).not.toHaveBeenCalled();
+      expect(mockSubmit).not.toHaveBeenCalled();
     },
   );
+
+  it('offers Speed up again once the next read says on, with the sentence until the next click, and asks nothing by itself', async () => {
+    await renderPage();
+    await openReview();
+    mockGetConfig.mockResolvedValue(speedUpConfig({ bitcoinSpeedUp: false }));
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_SWITCHED_OFF);
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    // wallet-api switches it on again: the next read offers the button; the ended sentence stays until a click.
+    mockGetConfig.mockResolvedValue(speedUpConfig({ bitcoinSpeedUp: true }));
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(speedUpEnabled()).toBe(true);
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_SWITCHED_OFF);
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(mockSpeedUp).not.toHaveBeenCalled();
+    // The click opens a new review: the sentence goes, and wallet-api prepares again.
+    await openReview();
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+  });
 
   it('ends the rate step of a wait with the sentence when the switch reads off, and Apply asks nothing', async () => {
     mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('AccountSyncPending'));

@@ -113,6 +113,14 @@ export async function speedUpFeatureOn(): Promise<boolean> {
 }
 
 /**
+ * Why a case of the position on does not run: wallet-api of DEV's profile has the switch off here. Every spec that tests
+ * the position on reads the switch in its beforeEach and skips with this reason (REVIEW.md, "A test that pins the
+ * shipped value of a real switch is a defect"); the position off is tested where it is off.
+ */
+export const SWITCH_OFF_HERE =
+  "wallet-api of DEV's profile has bitcoinSpeedUp off: the cases of the position on have no wallet-api here, and passkey-speed-up-switch.spec.ts tests the position off";
+
+/**
  * wallet-api allows 10 prepares per account and minute (`PREPARE_REQUESTS_PER_WINDOW`, a sliding window shared by
  * `prepare`, the speed-up of an outgoing or incoming transaction and the cancellation); one more answers 429
  * PrepareRateLimited, and the review ends with «Too many attempts in a short time». A case that sends, refuses a rate,
