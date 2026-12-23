@@ -48,6 +48,7 @@ import {
   fillAmount,
   followAppSwitch,
   fund,
+  fundedCoinRow,
   fundedWallet,
   outbox,
   passwordWalletOn,
@@ -190,7 +191,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       test.setTimeout(600_000);
       const { accountId } = await createWallet(page, 'E2E EUR USD wallet');
       // Two coins, so the second payment would need no confirmation of the first one's change.
-      await fund(page, accountId, [200_000, 200_000], /^Total balance 290 \.06 CHF/);
+      await fund(page, accountId, [200_000, 200_000], 400_000);
       if (!(await fiatValuesOn(page))) return;
       // The wallet's balance in sats: wallet-api values the total at the price mock's price (CENTS_PER_BTC), and each
       // payment takes its amount and its fee from it.
@@ -207,15 +208,9 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
         await expect(choice).toHaveAttribute('aria-pressed', 'true');
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
-        // The desk's balance follows: the sats left (400 000 at first, less the EUR payment and its fee for USD), valued
-        // in the chosen currency.
-        const [whole, cents] = fiatOf(balance, key).split('.');
-        await reloadUntilShown(
-          page,
-          page.getByRole('button', {
-            name: new RegExp(`^Total balance ${whole} \\.${cents} (${currency}|\\${symbol})`),
-          }),
-        );
+        // The desk's coin follows: the sats left (400 000 at first, less the EUR payment and its fee for USD), valued
+        // in the chosen currency (fundedCoinRow; the total of DEV's profile counts the Spark wallet, not the coin).
+        await reloadUntilShown(page, fundedCoinRow(page, balance, key));
 
         const destination = await receiverAddress();
         const step = await openSendAmount(page, destination, ENV);
