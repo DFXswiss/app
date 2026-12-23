@@ -7,6 +7,7 @@ const mockAuth = {
   exportMnemonic: jest.fn(),
   seedPasswordAssertion: jest.fn(),
   transactionConfirmation: jest.fn(),
+  sparkSendConfirmer: jest.fn(),
 };
 const mockPasswordWallet = {
   state: jest.fn(),
@@ -41,6 +42,8 @@ const mockHttpRequest = jest.fn();
 const mockWalletApiCreated = jest.fn((_http: unknown, _instance: unknown) => undefined);
 const mockCacheCreated = jest.fn((_storage: unknown, _key: unknown, _rpId: unknown) => undefined);
 const mockAuthCreated = jest.fn((_deps: unknown) => undefined);
+const mockEmailSparkConfirmer = jest.fn((_input: unknown): unknown => ({ emailSparkConfirmer: true }));
+const mockRequestPassword = jest.fn(async (_options: unknown): Promise<{ password: string }> => ({ password: '' }));
 const mockCeremoniesCreated = jest.fn((_env: unknown) => undefined);
 const mockSendCreated = jest.fn((_deps: unknown) => undefined);
 // BitcoinSend.submit of the sends the client builds, and wallet-api's GET /v1/wallet/config.
@@ -50,6 +53,11 @@ const mockReceiveAccount = jest.fn();
 const mockSaveSettings = jest.fn();
 const mockConfig = jest.fn();
 const mockImportsCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
+const mockSparkCreated = jest.fn((_options: unknown) => undefined);
+const mockForgetSparkSendRecords = jest.fn(async (_store: unknown) => undefined);
+const mockFetchPayRequest = jest.fn((..._args: unknown[]): unknown => 'pay request');
+const mockFetchInvoice = jest.fn((..._args: unknown[]): unknown => 'invoice');
+const mockSparkNetworkOf = jest.fn((_config: unknown, _gate: unknown): unknown => 'regtest');
 const mockNetwork = jest.fn((_env: unknown) => 'regtest');
 const mockWalletEnvForHost = jest.fn((_hostname: unknown) => 'stg');
 const mockRpIdFor = jest.fn((_env: unknown, _hostname: unknown) => 'stg-app.dfx.swiss');
@@ -102,6 +110,19 @@ jest.mock('@dfx.swiss/wallet', () => ({
     mockStoresCreated += 1;
     return mockDeviceStore;
   },
+  SparkDeviceSession: function SparkDeviceSession(options: unknown) {
+    mockSparkCreated(options);
+    return { spark: true };
+  },
+  sparkNetworkOf: (config: unknown, gate: unknown) => mockSparkNetworkOf(config, gate),
+  forgetSparkSendRecords: (store: unknown) => mockForgetSparkSendRecords(store),
+  fetchSparkLnurlPayRequest: (...args: unknown[]) => mockFetchPayRequest(...args),
+  fetchSparkLnurlInvoice: (...args: unknown[]) => mockFetchInvoice(...args),
+  emailSparkSendConfirmer: (input: unknown) => mockEmailSparkConfirmer(input),
+}));
+
+jest.mock('../components/home/wallet/passkey-confirm-request', () => ({
+  requestConfirmationPassword: (options: unknown) => mockRequestPassword(options),
 }));
 
 jest.mock('@dfx.swiss/core', () => ({
@@ -139,7 +160,12 @@ import {
   PASSKEY_CONFIRMATION_NO_PASSKEY,
   rememberWalletConfig,
 } from '../components/home/wallet/passkey-transaction-gate';
-import { createWalletApi, createWalletClient, reloadDevice } from '../components/home/wallet/wallet-client';
+import {
+  createWalletApi,
+  createWalletClient,
+  forgetSparkPayments,
+  reloadDevice,
+} from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -162,6 +188,8 @@ describe('createWalletClient', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockNetwork.mockReturnValue('regtest');
+    mockSparkNetworkOf.mockReturnValue('regtest');
+    // The Spark cases set their own position of the switch; every other case runs with it on.
     mockWalletEnvForHost.mockReturnValue('stg');
     mockRpIdFor.mockReturnValue('stg-app.dfx.swiss');
     apiConfig.url = originalApiUrl;
@@ -798,6 +826,7 @@ describe('createWalletClient', () => {
     it.each([
       ['404 EsploraNotConfigured (no Mutinynet on this wallet-api)', { statusCode: 404, code: 'EsploraNotConfigured' }],
       ['403 WalletFamilyDisabled (Bitcoin off)', { statusCode: 403, code: 'WalletFamilyDisabled' }],
+      ['403 WalletNetworkDisabled (BitcoinMutinynet off)', { statusCode: 403, code: 'WalletNetworkDisabled' }],
     ])('answers not available on %s', async (_case, refusal) => {
       const { parent } = rings();
       mockAuth.syncAddresses.mockResolvedValue([]);
@@ -890,7 +919,7 @@ describe('createWalletClient', () => {
         slotKey: passwordKey,
       });
       expect(mockPasswordWallet.create).toHaveBeenCalledWith('correct horse battery');
-      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', created, undefined, locked.accountId);
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', created, undefined, 'account-1');
       await expect(client.unlockWithPassword(locked, 'correct horse battery', true)).resolves.toEqual({
         ...locked,
         keys: unlocked,
@@ -898,7 +927,7 @@ describe('createWalletClient', () => {
         imports: { imported: true },
       });
       expect(mockPasswordWallet.unlock).toHaveBeenCalledWith('correct horse battery');
-      expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', unlocked, undefined, locked.accountId);
+      expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', unlocked, undefined, 'account-1');
       expect(created.wipe).not.toHaveBeenCalled();
       expect(mockPasswordWallet.lock).not.toHaveBeenCalled();
     });
@@ -959,7 +988,7 @@ describe('createWalletClient', () => {
         password: mockPasswordWallet,
       });
       expect(mockPasswordWallet.unlockOnDevice).toHaveBeenCalledWith(mockDeviceStore);
-      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', fromDevice, undefined, locked.accountId);
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', fromDevice, undefined, 'account-1');
       expect(mockPasswordWallet.unlock).not.toHaveBeenCalled();
       expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
     });
@@ -1101,6 +1130,68 @@ describe('createWalletClient', () => {
       expect(offline.wipe).toHaveBeenCalledTimes(1);
       expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(2);
       expect(mockApiLogout).not.toHaveBeenCalled();
+    });
+
+    // Review 2 of #2296, defect 2: a password ring is held to what a PRF sign-in gets. The seed check comes first and
+    // registers nothing (every family narrowed off); a failure there, or a seed mismatch at any step, wipes and locks.
+    // A failure of the registration after it (a Spark identity proof wallet-api refuses, say) is what the package
+    // returns as `addressSyncError` for a PRF sign-in: the wallet opens and the desk's own sync tries again and shows
+    // the error (passkey-desk.tsx).
+    describe('a failed registration after the seed check, as for a PRF sign-in', () => {
+      type WalletClient = ReturnType<typeof createWalletClient>;
+      const SEED_CHECK = { bitcoin: false, spark: false, evm: false };
+      const refused = () => Object.assign(new Error('refused'), { code: 'spark-identity-challenge-invalid' });
+
+      it.each([
+        [
+          'opened with its password',
+          (client: WalletClient) => client.unlockWithPassword(locked, 'correct horse', true),
+        ],
+        [
+          'created with a password',
+          (client: WalletClient) => client.createPasswordWallet(locked, 'correct horse', true),
+        ],
+        ['opened from this device', (client: WalletClient) => client.unlockFromDevice(locked)],
+      ])('opens a password wallet %s and keeps its ring', async (_label, open) => {
+        const opened = ring();
+        mockPasswordWallet.unlock.mockResolvedValueOnce(opened);
+        mockPasswordWallet.create.mockResolvedValueOnce(opened);
+        mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(opened);
+        mockAuth.syncAddresses.mockResolvedValueOnce([]).mockRejectedValueOnce(refused());
+        const client = createWalletClient();
+
+        await expect(open(client)).resolves.toMatchObject({ ...locked, keys: opened, password: mockPasswordWallet });
+        expect(mockAuth.syncAddresses.mock.calls).toEqual([
+          ['wallet-token', opened, SEED_CHECK, locked.accountId],
+          ['wallet-token', opened, undefined, locked.accountId],
+        ]);
+        expect(opened.wipe).not.toHaveBeenCalled();
+        expect(mockPasswordWallet.lock).not.toHaveBeenCalled();
+        expect(mockApiLogout).not.toHaveBeenCalled();
+      });
+
+      it('still wipes and locks when the seed check cannot run or finds another seed', async () => {
+        const client = createWalletClient();
+        const unreachable = new Error('offline');
+        const first = ring();
+        mockPasswordWallet.unlock.mockResolvedValueOnce(first);
+        mockAuth.syncAddresses.mockRejectedValueOnce(unreachable);
+        await expect(client.unlockWithPassword(locked, 'correct horse', true)).rejects.toBe(unreachable);
+        expect(mockAuth.syncAddresses).toHaveBeenCalledTimes(1);
+        expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', first, SEED_CHECK, locked.accountId);
+        expect(first.wipe).toHaveBeenCalledTimes(1);
+
+        // A stored address of another seed that shows only at the registration (it came in between) still locks.
+        const second = ring();
+        mockPasswordWallet.unlock.mockResolvedValueOnce(second);
+        mockAuth.syncAddresses
+          .mockResolvedValueOnce([])
+          .mockRejectedValueOnce(Object.assign(new Error('foreign'), { code: 'seed-mismatch' }));
+        await expect(client.unlockWithPassword(locked, 'correct horse', true)).rejects.toThrow('seed mismatch');
+        expect(second.wipe).toHaveBeenCalledTimes(1);
+        expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(2);
+        expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
+      });
     });
 
     it('changes the password with the passkey step-up of the wallet package', async () => {
@@ -1386,6 +1477,237 @@ describe('createWalletClient', () => {
         addresses: [],
       });
       expect((await createWalletClient().login()).credentialId).toBe('AQID');
+    });
+  });
+
+  describe('Spark session (spark family of wallet-api)', () => {
+    const unlocked: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', keys, bitcoinNetwork: 'regtest' };
+
+    it('builds the session on the same wallet api, for the account and on the network wallet-api names', () => {
+      const client = createWalletClient();
+      const config = { families: { spark: true }, sparkNetwork: 'regtest' };
+
+      const built = client.sparkSession(unlocked, config);
+
+      expect(mockSparkNetworkOf).toHaveBeenCalledWith(config, { env: 'stg' });
+      expect(mockSparkCreated).toHaveBeenCalledTimes(1);
+      expect(mockSparkCreated).toHaveBeenCalledWith({
+        enabled: true,
+        api: mockWalletApiCreated.mock.calls[0][1],
+        token: 'wallet-token',
+        accountId: 'account-1',
+        network: 'regtest',
+        env: 'stg',
+        lnurlDirectCheck: { get: expect.any(Function) },
+        sendRecords: mockDeviceStore,
+      });
+      expect(built).toEqual({ spark: true });
+    });
+
+    // wallet-api's transactionPasskeyConfirmation of a Lightning send: the session gets the package's confirmer of the
+    // session's passkey; an e-mail account has no passkey and gets none (wallet-api decides for it).
+    it("gives the Spark session the package's confirmer of the session passkey, and none to an e-mail account", () => {
+      const confirmer = { confirmer: true };
+      mockAuth.sparkSendConfirmer.mockReturnValue(confirmer);
+      const client = createWalletClient();
+      const config = { families: { spark: true }, sparkNetwork: 'regtest' };
+
+      client.sparkSession({ ...unlocked, credentialId: 'AQID' }, config);
+      client.sparkSession({ ...unlocked, credentialId: 'AQID', email: 'a@example.com' } as OpenPasskey, config);
+
+      expect(mockAuth.sparkSendConfirmer).toHaveBeenCalledTimes(1);
+      expect(mockAuth.sparkSendConfirmer).toHaveBeenCalledWith('wallet-token', credentialBytes('AQID'));
+      expect((mockSparkCreated.mock.calls[0][0] as { confirmTransaction?: unknown }).confirmTransaction).toBe(
+        confirmer,
+      );
+      expect(mockSparkCreated.mock.calls[1][0]).not.toHaveProperty('confirmTransaction');
+    });
+
+    // An e-mail account has no passkey: its sends are confirmed with its wallet password (emailSparkSendConfirmer), the
+    // password checked on the device before the package signs with it, a wrong one asked again with the refusal.
+    it('gives an e-mail session the confirmation with its wallet password, and asks again after a wrong one', async () => {
+      const slotKeyFromPassword = jest
+        .fn()
+        .mockRejectedValueOnce(
+          Object.assign(new Error('wrong'), { code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }),
+        )
+        .mockResolvedValueOnce({ key: true });
+      const password = { slotKeyFromPassword } as unknown as NonNullable<OpenPasskey['password']>;
+      // The app's Jest setup resets implementations before every test.
+      mockEmailSparkConfirmer.mockReturnValue(async () => ({ prepared: true }));
+      const client = createWalletClient();
+      const config = { families: { spark: true }, sparkNetwork: 'regtest' };
+      client.sparkSession({ ...unlocked, email: { address: 'a@example.com' }, password } as OpenPasskey, config);
+
+      const gate = (mockSparkCreated.mock.calls[0][0] as { confirmTransaction: (send: unknown) => Promise<unknown> })
+        .confirmTransaction;
+      await expect(gate({ id: 's-1' })).resolves.toEqual({ prepared: true });
+      const input = mockEmailSparkConfirmer.mock.calls[0][0] as {
+        wallet: unknown;
+        token: string;
+        askPassword: () => Promise<string>;
+      };
+      expect(input.wallet).toBe(password);
+      expect(input.token).toBe('wallet-token');
+      mockRequestPassword
+        .mockResolvedValueOnce({ password: 'wrong one' })
+        .mockResolvedValueOnce({ password: 'right one' });
+      await expect(input.askPassword()).resolves.toBe('right one');
+      expect(mockRequestPassword).toHaveBeenNthCalledWith(1, { error: undefined });
+      expect(mockRequestPassword).toHaveBeenNthCalledWith(2, {
+        error: expect.objectContaining({ reason: 'slot-auth-failed' }),
+      });
+      // Another failure of the check is not asked again.
+      const broken = new Error('wallet-locked');
+      slotKeyFromPassword.mockRejectedValueOnce(broken);
+      mockRequestPassword.mockResolvedValueOnce({ password: 'any' });
+      await expect(input.askPassword()).rejects.toBe(broken);
+      // An e-mail session without its password wallet passes no confirmation.
+      client.sparkSession({ ...unlocked, email: { address: 'a@example.com' } } as OpenPasskey, config);
+      expect(mockSparkCreated.mock.calls[1][0]).not.toHaveProperty('confirmTransaction');
+    });
+
+    // Security review A3: the records live in the page's one device store and go at the sign-out; a failure leaves
+    // them to their own end and is not the caller's.
+    it('removes the records of the Lightning payments from the same device store, and swallows a failure', async () => {
+      const pageStore = reloadDevice().store;
+      const created = mockStoresCreated;
+      createWalletClient().sparkSession(unlocked, { families: { spark: true }, sparkNetwork: 'regtest' });
+      const store = (mockSparkCreated.mock.calls[0][0] as { sendRecords: unknown }).sendRecords;
+      expect(store).toBe(pageStore);
+      mockForgetSparkSendRecords.mockResolvedValueOnce(undefined);
+      await expect(forgetSparkPayments()).resolves.toBeUndefined();
+      expect(mockForgetSparkSendRecords).toHaveBeenCalledWith(store);
+      mockForgetSparkSendRecords.mockRejectedValueOnce(new Error('storage gone'));
+      await expect(forgetSparkPayments()).resolves.toBeUndefined();
+      expect(mockForgetSparkSendRecords).toHaveBeenCalledTimes(2);
+      // No store of their own: the session and the sign-out use the page's one device store.
+      expect(mockStoresCreated).toBe(created);
+    });
+
+    // Owner decision D1 of 17.12.: the device's direct check of a payment link is wired to this page's one GET
+    // (passkey-lnurl-direct.ts); the package chooses the URL.
+    it("gives the session the page's GET for the device's direct check of a payment link", async () => {
+      createWalletClient().sparkSession(unlocked, { families: { spark: true }, sparkNetwork: 'regtest' });
+      const { get } = (mockSparkCreated.mock.calls[0][0] as { lnurlDirectCheck: { get: (url: string) => unknown } })
+        .lnurlDirectCheck;
+      const fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+      const asked: string[] = [];
+      Object.defineProperty(globalThis, 'fetch', {
+        configurable: true,
+        writable: true,
+        value: async (url: string) => {
+          asked.push(url);
+          return { status: 200, body: streamOf('{"pr":"lnbc1"}') };
+        },
+      });
+      try {
+        await expect(get('https://api.dfx.swiss/v1/lnurlp/cb/pl_1?amount=1000')).resolves.toEqual({ pr: 'lnbc1' });
+      } finally {
+        if (fetchDescriptor) Object.defineProperty(globalThis, 'fetch', fetchDescriptor);
+        else delete (globalThis as { fetch?: unknown }).fetch;
+      }
+      expect(asked).toEqual(['https://api.dfx.swiss/v1/lnurlp/cb/pl_1?amount=1000']);
+    });
+
+    // Owner decision D2, reversed flow: the device fetches the pay request and the invoice of a third-party server
+    // itself, with this page's GET, for the environment and the Spark network of the session's config.
+    it("gives the device's own fetch of a third-party server the page's GET, the environment and the network", async () => {
+      mockFetchPayRequest.mockReturnValue('pay request');
+      mockFetchInvoice.mockReturnValue('invoice');
+      const config = { families: { spark: true }, sparkNetwork: 'regtest' };
+      const lnurl = createWalletClient().sparkLnurl(config);
+      expect(mockSparkNetworkOf).toHaveBeenCalledWith(config, { env: 'stg' });
+      expect(await lnurl.payRequest('alice@pay.example.com')).toBe('pay request');
+      const payRequest = { minSats: 1 } as never;
+      expect(await lnurl.invoice(payRequest, 21)).toBe('invoice');
+      const [scanned, direct, env] = mockFetchPayRequest.mock.calls[0] as [
+        string,
+        { get: (url: string) => unknown },
+        string,
+      ];
+      expect([scanned, env]).toEqual(['alice@pay.example.com', 'stg']);
+      const [asked, amount, invoiceDirect, options] = mockFetchInvoice.mock.calls[0] as [
+        unknown,
+        number,
+        { get: unknown },
+        unknown,
+      ];
+      expect([asked, amount, options]).toEqual([payRequest, 21, { env: 'stg', network: 'regtest' }]);
+      expect(invoiceDirect).toBe(direct);
+      const fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+      const urls: string[] = [];
+      Object.defineProperty(globalThis, 'fetch', {
+        configurable: true,
+        writable: true,
+        value: async (url: string) => {
+          urls.push(url);
+          return { status: 200, body: streamOf('{"tag":"payRequest"}') };
+        },
+      });
+      try {
+        await expect(direct.get('https://pay.example.com/.well-known/lnurlp/alice')).resolves.toEqual({
+          tag: 'payRequest',
+        });
+      } finally {
+        if (fetchDescriptor) Object.defineProperty(globalThis, 'fetch', fetchDescriptor);
+        else delete (globalThis as { fetch?: unknown }).fetch;
+      }
+      expect(urls).toEqual(['https://pay.example.com/.well-known/lnurlp/alice']);
+    });
+
+    it('keeps the session switched off while wallet-api has the spark family off', () => {
+      const client = createWalletClient();
+
+      client.sparkSession(unlocked, { families: { spark: false } });
+      client.sparkSession(unlocked, { families: {} });
+
+      expect(mockSparkCreated.mock.calls.map(([options]) => (options as { enabled: boolean }).enabled)).toEqual([
+        false,
+        false,
+      ]);
+    });
+
+    it('passes the refusal of a Spark network this environment does not allow on', () => {
+      const refused = Object.assign(new Error('not allowed'), { code: 'network-not-allowed' });
+      mockSparkNetworkOf.mockImplementationOnce(() => {
+        throw refused;
+      });
+      const client = createWalletClient();
+
+      expect(() => client.sparkSession(unlocked, { families: { spark: true }, sparkNetwork: 'regtest' })).toThrow(
+        refused,
+      );
+      expect(mockSparkCreated).not.toHaveBeenCalled();
+    });
+
+    it('builds the session with the network the package read, and with no SSP or operators of a server', () => {
+      const client = createWalletClient();
+      const config = { families: { spark: true }, sparkNetwork: 'regtest' };
+
+      client.sparkSession(unlocked, config);
+
+      // The package reads the network for the environment of the build; the SSP and the operators are its own pins.
+      expect(mockSparkNetworkOf).toHaveBeenCalledWith(config, { env: 'stg' });
+      expect(mockSparkCreated).toHaveBeenCalledWith({
+        enabled: true,
+        api: mockWalletApiCreated.mock.calls[0][1],
+        token: 'wallet-token',
+        accountId: 'account-1',
+        network: 'regtest',
+        env: 'stg',
+        lnurlDirectCheck: { get: expect.any(Function) },
+        sendRecords: mockDeviceStore,
+      });
+    });
+
+    it('syncs the addresses of every enabled family for the account with the switch on', async () => {
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      const client = createWalletClient();
+
+      await client.syncAddresses(unlocked, keys);
+
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', keys, undefined, 'account-1');
     });
   });
 
@@ -1849,3 +2171,18 @@ describe('createWalletClient', () => {
     });
   });
 });
+
+/** The body of an answer as the page's fetch gives it: a stream read chunk by chunk (passkey-lnurl-direct.ts). */
+function streamOf(text: string) {
+  let sent = false;
+  return {
+    getReader: () => ({
+      read: async () => {
+        if (sent) return { done: true, value: undefined };
+        sent = true;
+        return { done: false, value: new TextEncoder().encode(text) };
+      },
+      cancel: async () => undefined,
+    }),
+  };
+}

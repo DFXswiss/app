@@ -44,9 +44,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletOpaqueTxIds', // passkey wallet: a transaction opens as /wallet/tx/<opaque history id>, never with its txid (wallet-api opaqueHistoryIds)
   'lastPasskeyWarning', // passkey wallet: the block sheet warns for the last passkey and sends confirmLast (M-05)
   'optionalMails', // Emails section of /settings (GET/PUT /v1/mailPreference) — needs the backend endpoint deployed
-  'complianceOrganizationEdit', // compliance dossier: "Edit organization data" of a linked organization; off means read only, no request
   'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
-  'complianceBankTxStaffAssign', // unassigned bank transactions: Support and Compliance assign to a buy route (PUT bankTx/:id/assign), suggestion shown
   'walletEntryPoints', // passkey wallet entry points (menu Wallet, home Wallet tile, DFX Wallet and passkey login tiles) without ?feature=Passkey
   'walletLiveUpdates', // passkey wallet: new events show at once (wallet-api event stream liveUpdates), refresh on focus; off means no stream and no refresh
   'buyPriceEstimate', // buy page: a quote refused until verification still shows amount, rate and fees (standard fee, PUT /v1/buy/quote)
@@ -58,9 +56,11 @@ export const FEATURE_FLAG_NAMES = [
   'walletLoginResilience', // wallet login: the browser wallet screen (EIP-6963 choice, the chosen wallet kept for the tab, bounded phases, cancel, retry) and the bounded, cancel-safe connect path of every other wallet; off means the earlier screens and path
   'walletLoginMetrics', // with walletLoginResilience: one privacy-safe outcome record per login attempt to POST /v1/telemetry/wallet-login; off means no request
   'walletNewEntry', // passkey wallet: /wallet/new (optionally ?invite=) opens the welcome step of a new wallet without a login first; off means no route
+  'agentWalletLogin', // Standalone DFX login with an AI agent's encrypted Ethereum key file
   'walletLoginCreate', // passkey login: "Create a new wallet" under Log in on the login card unless this tab was locked for inactivity or by another tab or the wallet was signed out (a lock without a reason keeps it); off means only Log in
   'walletExpertMode', // passkey wallet settings: Expert mode with a Mainnet/Testnet choice (wallet-api settings), one receive flow for every network; off means the wallet as before
   'walletReferral', // passkey wallet: the DFX referral link and invitations on /wallet/referral with its Settings row; off means no row, no route and no request
+  'complianceBankDataReReview', // compliance BankData Review: "Erneut prüfen" sends a rejected bank data row back to ManualReview; off means no list of rejected rows and no request
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

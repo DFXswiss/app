@@ -52,7 +52,10 @@ let mockRealBusinessDetail = false;
 const mockUseWalletApi = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
   ...jest.requireActual('@dfx.swiss/react'),
-  useWalletApi: (token?: string) => mockUseWalletApi(token),
+  useWalletApi: (token?: string) => ({
+    getConfig: async () => ({ families: { evm: false }, networks: { BitcoinRegtest: true, Waystone: true } }),
+    ...mockUseWalletApi(token),
+  }),
 }));
 jest.mock('../components/home/wallet/passkey-business-detail', () => ({
   __esModule: true,
@@ -247,6 +250,7 @@ import { FeatureFlags } from '../config/feature-flags';
 import {
   passkeyDismissed,
   passkeyMessage,
+  passkeyNetworkRefused,
   passkeyOsTooOld,
   passkeyPlatformView,
   passkeyPrfUnsupported,
@@ -275,6 +279,7 @@ const UNREACHABLE =
   'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.';
 const RATE_LIMITED = 'Too many attempts in a short time. Please wait a few minutes and try again.';
 const FALLBACK = 'Something went wrong. Your bitcoin is safe. Please try again.';
+const NETWORK_REFUSED = 'The wallet service runs on a network this app does not accept. The wallet was not opened.';
 const DID_NOT_UNLOCK = 'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
 const NAME_REJECTED = 'This wallet name cannot be used. Please choose another name.';
 
@@ -592,7 +597,7 @@ describe('ConnectPasskey', () => {
       renderPasskey();
       await act(async () => undefined);
       expect(mockWalletSettings).toHaveBeenCalledWith(expect.objectContaining({ token: 'wallet-token' }));
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     });
 
     it('leaves for the wallet home on Testnet and shows nothing of the transaction', async () => {
@@ -623,7 +628,7 @@ describe('ConnectPasskey', () => {
     it('opens the transaction page of an open wallet and takes the hand-off out of the history', async () => {
       setOpenPasskey(session());
       renderPasskey();
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
       expect(mockState).toBeNull();
     });
@@ -633,7 +638,7 @@ describe('ConnectPasskey', () => {
       await renderReady();
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
       await click('Log in');
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     });
 
     // The home screen has no Cancel payment of its own any more: the old hand-off `{ cancel: true }` is no hand-off.
@@ -641,7 +646,7 @@ describe('ConnectPasskey', () => {
       mockState = { cancel: true };
       setOpenPasskey(session());
       renderPasskey();
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(mockState).toEqual({ cancel: true });
     });
@@ -911,7 +916,7 @@ describe('ConnectPasskey', () => {
     expect(screen.getByRole('button', { name: 'Log in' }).querySelector('svg')).not.toBeNull();
     expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     await click('Log in');
-    expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'tx-back' }));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet');
@@ -3252,6 +3257,35 @@ describe('passkey ceremony helpers', () => {
     expect(getOpenPasskey()).toBe(opened);
   });
 
+  it.each([['invalid-network'], ['network-not-allowed']])(
+    'shows a sign-in the package failed closed with %s as a state of its own and opens nothing',
+    async (code) => {
+      setOpenPasskey(undefined);
+      mockLogin.mockReset();
+      mockLogin.mockRejectedValueOnce(Object.assign(new Error(`The Spark network is refused: ${code}`), { code }));
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByRole('alert')).toHaveTextContent(NETWORK_REFUSED);
+      expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
+      expect(getOpenPasskey()).toBeUndefined();
+      // Try again asks wallet-api again; a config that names an accepted network then opens the wallet.
+      const opened = session();
+      mockLogin.mockResolvedValueOnce(opened);
+      await click('Try again');
+      expect(getOpenPasskey()).toBe(opened);
+    },
+  );
+
+  it('reads a refused network only from the code of the package', () => {
+    expect(passkeyNetworkRefused({ code: 'invalid-network' })).toBe(true);
+    expect(passkeyNetworkRefused(Object.assign(new Error('x'), { code: 'network-not-allowed' }))).toBe(true);
+    expect(passkeyNetworkRefused(new Error('invalid-network'))).toBe(false);
+    expect(passkeyNetworkRefused({ code: 'seed-mismatch' })).toBe(false);
+    expect(passkeyNetworkRefused({ code: 7 })).toBe(false);
+    expect(passkeyNetworkRefused(undefined)).toBe(false);
+    expect(passkeyNetworkRefused('network-not-allowed')).toBe(false);
+  });
+
   it("treats wallet-api's PasskeyCredentialNotFound as an unknown credential", () => {
     const body = { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' };
     expect(passkeyUnknownCredential(body)).toBe(true);
@@ -3469,7 +3503,7 @@ describe('ConnectPasskey after a reload', () => {
     mockParams = { txid: 'abc' };
     mockRestore.mockResolvedValue(session());
     await renderReady();
-    expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
     expect(mockLogin).not.toHaveBeenCalled();
   });
 

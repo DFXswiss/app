@@ -10,6 +10,7 @@
     "@types/pg": "^8.11.10",
     "@types/qrcode": "1.5.5",
     "ethers": "5.8.0",
+    "jsqr": "1.4.0",
     "pg": "^8.13.1",
     "qrcode": "1.5.4",
     "typescript": "^5.7.2"

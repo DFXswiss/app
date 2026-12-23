@@ -232,7 +232,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     await waitForAccountSynced(walletAccountId, 90_000, ENV);
 
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     // The amount step opens in BTC while the app switch walletBtcAmount is on, otherwise it takes sats only: the same
     // 15 000 sats either way.
     if (followAppSwitch('walletBtcAmount')) await amount.getByLabel('Amount (BTC)').fill('0.00015');

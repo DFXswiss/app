@@ -180,7 +180,9 @@ is excluded); the two always switch together, one line in each. It checks `test.
 every switch is on in it. A build whose environment has no file stops. Code reads a switch only through
 `FeatureFlags` of `src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example
 the API address) are not feature switches: they stay in the build environment. No test pins the value of a switch
-(see [Switch pull requests](#switch-pull-requests)).
+(see [Switch pull requests](#switch-pull-requests)). A feature switch releases UI code and grants nothing: it never
+decides a role, access, an entitlement, eligibility, a fee or a limit, and never mirrors a server switch to decide what
+the server decides (see [Feature switches grant nothing](#feature-switches-grant-nothing)).
 
 #### Staging and Production have identical feature switches
 
@@ -298,6 +300,7 @@ outside production builds and in a build of the test switch set `test.json`, whi
 gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
 `walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off.
+`window.__dfxHandbookSpark` (see Spark below) shows a given Spark session and switches nothing.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -699,20 +702,18 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the switch is off included.
 - `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
   `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
-- `complianceOrganizationEdit`: when it is off, the Organization Data section of the compliance dossier stays read
-  only: no "Edit organization data" entry point, the form cannot open and no request goes to
-  `PUT /v1/userData/:id/operatorMutation` with the organization keys; it has no route of its own, and
-  `src/__tests__/user-data-panel.test.tsx` tests both positions.
 - `complianceCustomerBankData`: when it is off, the BankData Review tab of the compliance review lists only bank data
   in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
   own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
-- `complianceBankTxStaffAssign` (DFX API switch `bankTxStaffAssignment`, DFXswiss/backend#6945): when it is on,
-  `/compliance/bank-tx/unassigned` offers Assign to Support and Compliance as well as Admin, sends a BuyCrypto
-  assignment to `PUT /v1/bankTx/:id/assign`, shows the reason of each buy suggestion with a link to the suggested
-  account and pre-fills the form with it. When it is off, only Admin sees Assign, every assignment goes to
-  `PUT /v1/bankTx/:id` as before and no request is made to the new route; it has no route or menu entry of its own.
-  `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both positions.
+- `complianceBankDataReReview`: when it is on, the BankData Review tab of the compliance review also lists the
+  bank data rows Compliance rejected (`Failed` with `approved` and `manualApproved` false, not of type `Ident`; a row
+  the automatic verification failed is not listed) read only, each with the action "Erneut prüfen". After a
+  confirmation it sends `PUT /v1/bankData/:id` with `{ "status": "ManualReview" }` alone, so the row is pending again
+  and is approved or rejected as usual; `approved` and `manualApproved` stay as they are, and no payment is reset.
+  When it is off, the tab lists no rejected row and makes no such request. It has no route or menu entry of its own;
+  `src/__tests__/bank-data-panel.test.tsx` tests both positions and `src/__tests__/compliance-review-screen.test.tsx`
+  the request.
 - `walletEntryPoints` (the entry points of the passkey wallet in the main app): when it is on, the menu entry Wallet,
   the home Wallet tile, the passkey login tile of `/login` and the DFX Wallet tile of the wallet selection show to every
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
@@ -727,6 +728,13 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
   from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
   entries and nothing else.
+- The buy route picker of `/compliance/bank-tx/unassigned` has no switch in this app: it follows the DFX API switch
+  `bankTxRoutePicker` (DFXswiss/backend#7085) through the field `buyCandidateRoutes` of `GET /v1/bankTx/unassigned`.
+  While the API sends the field, a BuyCrypto assignment picks the customer (the suggested one, or one found with
+  `GET /v1/support?key=`) and one of its active routes (`GET /v1/support/:id` for a searched customer). While the
+  field is absent, the form keeps the typed Buy ID as before and makes neither request.
+  `src/__tests__/bank-tx-route-picker.test.tsx` and `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` test
+  both positions.
 - `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
@@ -794,6 +802,45 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
   it is off, the rows show as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
+- Spark and Lightning in the passkey wallet (the device session, the Lightning balance, receiving and paying) have no
+  switch in this app (owner rule of 2026-12-15: a switch of a feature that spans wallet-api and this app exists only in
+  wallet-api, and the app adapts to it). They follow wallet-api's spark family alone (its switch
+  `walletFamilies.spark`, read as `families.spark` of `GET /v1/wallet/config`). While that answer has the family off,
+  or before it arrives, the wallet offers no Spark family (no Lightning choice on Receive, no Lightning row on the
+  home, no section Lightning payments in the History), builds no `SparkDeviceSession`, sends no request to
+  `/v1/wallet/spark/*` and does not load the Breez signer module, and `login`, `register` and the address sync of
+  `@dfx.swiss/wallet` register no Spark address, as the package does for every family that is off.
+  `src/__tests__/passkey-spark.test.tsx`, `src/__tests__/passkey-spark-switch.test.tsx` (against the real packages, with
+  the Breez module and `fetch` recorded), `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-desk.test.tsx`
+  test both positions of the family. The handbook override `window.__dfxHandbookSpark` (`passkey-spark.tsx`, read only outside production builds, for
+  the handbook and the visual gate) shows a given Spark session instead of the device's own; it cannot switch Spark on.
+  From `GET /v1/wallet/config` the Spark session reads the family and the network (`sparkNetwork`; absent means
+  mainnet). The package checks the network for the build (`sparkNetworkOf`) and refuses one it does not know or does
+  not allow there; the wallet then builds no session and sends nothing. The SSP and the Spark operators are the pins
+  of the package for that network; the wallet takes neither from a server.
+  Paying a Lightning invoice or a Spark address from the send page also needs wallet-api's destination check (below);
+  without the spark family the page shows such a destination as unsupported and starts nothing.
+- The passkey confirmation of a Lightning payment has no switch of its own here: it follows wallet-api's
+  `transactionPasskeyConfirmation` (`features.transactionPasskeyConfirmation` of `GET /v1/wallet/config`), the same
+  feature that asks the passkey for a Bitcoin payment through the package's `TransactionConfirmer` (`gatedSend` of
+  `wallet-client.ts`, unchanged). While wallet-api reports it on, the Spark session gets the package's
+  `sparkSendConfirmer` of `WalletApiAuth` (`confirmTransaction`): the click on the confirming button of a Lightning
+  payment (`passkey-spark-send.tsx`) calls `wallet.confirmSend()`, whose first statement opens the passkey prompt
+  (`navigator.credentials.get`) with the challenge wallet-api bound to the destination, the amount, the fee and the
+  request of that payment, with nothing awaited before it; wallet-api refuses the signature of a send without that
+  confirmation. While it is off, nothing is asked and no confirmation route is called. A PRF session and a password
+  session confirm with the passkey of the session alike. An e-mail account has no passkey: its Spark session gets the
+  package's `emailSparkSendConfirmer`, so the confirming click asks the wallet password (the prompt of
+  `passkey-confirm-password.tsx`, checked on the device, asked again after a wrong one) and its key signs the challenge
+  bound to the send, as for a Bitcoin payment. The send page then names the wallet password, never the passkey, on the
+  confirm step, while the confirmation is asked and in its failures. `src/__tests__/passkey-spark-send.test.tsx`,
+  `src/__tests__/passkey-spark-send-email.test.tsx` and `src/__tests__/wallet-client.test.ts` test both positions.
+- The destination check of the send page has no switch in these files: it follows wallet-api's own switch
+  (`features.destinationCheck` of `GET /v1/wallet/config`). While wallet-api
+  reports it on, the scanned, pasted or typed text goes to `POST /v1/wallet/destination` and its answer decides the
+  path. While it is off, or the config names no features, the send page takes the text as the Bitcoin destination
+  unchanged, as before, and sends no request to that route. `src/__tests__/passkey-send-destination.test.tsx` and
+  `src/__tests__/passkey-desk.test.tsx` test both positions.
 - `walletReferral` (the referral link and the invitations of the account page in the passkey wallet): when it is on, the
   passkey wallet settings show the row Recommendations right below the passkey tile, for every kind of account, and it
   opens `/wallet/referral`, which signs in to the DFX API the way the trade pages do and shows the referral and
@@ -840,9 +887,8 @@ are open bugs. Each is fixed in a pull request of its own, and changing what a p
   deciding) or a feature that Staging no longer shows either.
 - The passkey wallet chooses its environment (relying party and wallet-api environment) in `walletEnvForHost`
   (`src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature switch, and no deviation.
-- Spark is described as switched off by configuration (see [Where the logic lives](#where-the-logic-lives)); no such
-  switch exists in this repository, so it is not in these files. When Spark comes into the wallet, its switch comes
-  into these files, off in `stg.json` and `prd.json`.
+- Spark is allowed only behind its switch (see [Wallet client rule](#wallet-client-rule)): wallet-api's spark family
+  (`walletFamilies.spark`); this app has no switch of its own for it (see Spark above).
 
 #### A feature switch exists only once
 
@@ -1585,6 +1631,146 @@ steps and limits are in the README, [Developing against STG](README.md#developin
 against the production API is not allowed; tests never call a hosted environment (see
 [What 100 % means](#what-100--means)).
 
+## The app holds no authority
+
+**The server decides and enforces; the app renders what the server returns and fails closed.** This is binding for the
+whole app and every contributor, human or agent, ordered by the owner on 2026-12-17 after DFXswiss/app#2184. It makes
+[Where the logic lives](#where-the-logic-lives) concrete for authority and takes precedence over softer wording
+elsewhere in this file.
+
+### What the app never decides
+
+The app holds no authority over any of these, also not as a copy of a server rule, also not "only for the UI":
+
+- **Roles and authorization:** who may see a screen, a menu entry, a tab or a button, or send a request. No list of
+  roles, no comparison with `session.role`, no `UserRole.X` that decides what a person may do.
+- **Entitlements and eligibility:** whether a person, account, wallet or partner may buy, sell, swap, pay, withdraw,
+  verify, get an IBAN, use a product or reach a step. No KYC level threshold, no country or account-type rule, no "is
+  this user allowed" derived on the device.
+- **Business switches the server also holds:** a server function that is on or off for a person, a partner or an
+  environment. The app does not keep a switch of its own that mirrors it, and never one of the same name.
+- **Fees, prices, limits and amounts:** fee rates, fee shares, minimum and maximum amounts, volume limits, spreads.
+- **Transaction and compliance policy:** AML decisions, risk, screening, the order or the outcome of a transaction, which
+  status a transaction or an account may move to, which reason is required.
+- **Secrets:** API keys, client secrets, signing keys of a service, credentials of a provider. Nothing the server needs
+  to keep secret is ever in browser code or in a `REACT_APP_` variable.
+- **Server orchestration:** the app does not run a sequence of server calls that together make one business operation
+  (a change and its log entry, a step and its follow-up); the server offers one operation for it (see
+  [Staff screens](#staff-screens), "One audited operation").
+
+### The single authority
+
+Each of these has exactly one authority: [DFXswiss/backend](https://github.com/DFXswiss/backend) for the app's own
+screens, the staff, compliance and RealUnit dashboards, or [DFXswiss/front-api](https://github.com/DFXswiss/front-api)
+where that service owns the function, and [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) for the wallet
+(see [Where the logic lives](#where-the-logic-lives)). That service:
+
+- **enforces every action** itself, on every request, whatever the app shows: a hidden button is never the protection;
+- **returns capabilities** the way
+  [`docs/api-capability-design.md` of DFXswiss/backend](https://github.com/DFXswiss/backend/blob/develop/docs/api-capability-design.md)
+  describes: a boolean for an action the app may hide (`canEditName`), a struct with `available` and a
+  `missingPrerequisite` for an action the app keeps visible and guides to (rule 1, 5 and 7 there), and typed error
+  codes for refusals;
+- **owns the switch** of a function that is on or off on the server, and returns its effect as a capability.
+
+The app:
+
+- renders the capabilities it receives and maps typed codes to UI ("if `missingPrerequisite` is `Email`, show the e-mail
+  form"), never the rule behind them;
+- **fails closed:** a capability that is missing, unknown, not loaded yet, or whose request failed counts as not
+  available; the app never falls back to a role, a KYC level, a switch of its own or the text of an error message to
+  decide;
+- when a capability it needs does not exist yet, does not build the rule; the pull request states what the API must
+  return (as [Where the logic lives](#where-the-logic-lives) asks) and the API change comes first.
+
+### What stays in the app
+
+These belong in the browser and are no authority:
+
+- **Essential browser UI:** routing, layout, navigation, the state of forms and dialogs, loading and error states, the
+  feature switch of a UI surface (below).
+- **Accessibility:** focus, labels, keyboard use, contrast, reduced motion.
+- **Localization:** translations, the language choice, plural forms.
+- **Safe display formatting:** numbers, currencies, dates, addresses and amounts shown in the user's notation, from
+  values the API returned.
+- **Input UX:** masks, parsing of the shown notation, format hints and early checks (an IBAN checksum, a required field)
+  that help the user before sending; the server validates again and its answer wins.
+- **Device, wallet and passkey signing:** WebAuthn ceremonies, the seed, keys and the signature of a payment the server
+  prepared (see [The device never stores wallet data](#the-device-never-stores-wallet-data)).
+- **Secrets that must stay local:** the seed, private keys, PRF output, a wallet password and the keys derived from
+  them. They never leave the device, as the wallet rules above say.
+- **Errors of the device or of an injected wallet** (a cancelled passkey, a rejected wallet request), distinguished by
+  their code or by an error class of the app, never by their text.
+
+### Feature switches grant nothing
+
+The feature switches of `src/config/features/` (see [Feature configuration](#feature-configuration)) stay as they are:
+one line per environment, Staging equal to Production, on only after a person's order. They are **release switches of
+UI code**: a switch decides whether the app ships a screen, an entry or a flow, nothing more.
+
+- A switch may take away: with the switch off, the app does not show the function even when the API offers it. It never
+  adds: with the switch on, the app shows the function only where the API's capability says it is available.
+- A switch never grants or widens a role, access, a permission, an entitlement, eligibility, a fee or a limit, and no
+  role list, guard or menu entry depends on a switch.
+- A switch never mirrors a server switch to decide what the server decides. Where the server has a switch, the app reads
+  its effect from the capability; an app switch of the same function may exist only as the release switch of its UI.
+
+**Example, DFXswiss/app#2184:** the API admits the RealUnit role on its RealUnit staff routes through its service
+switch `realUnitStaffRoleAccess`. The app had a switch of the same name that added `UserRole.REALUNIT` to a role list
+of its own, which every RealUnit guard, menu entry, tab and the staff sign-in read, and #2184 switched it on. The app
+thereby decided a role on its own, from a flag that mirrored the server's: the two could disagree, and switching the
+app's copy was presented as switching access. The binding form, which the app now has, is a capability of the API for
+the session (which RealUnit sections and actions it may use) that the guard, the menu, the tabs and the buttons render,
+failing closed; the server's switch alone decides (see
+[RealUnit staff access comes from the API](#realunit-staff-access-comes-from-the-api)). No mirrored UI flag is a way
+around this: turning one on grants nothing, and turning one off is no security control.
+
+### Existing code and its migration
+
+The app still holds such authority in places. Every occurrence the check below finds is listed in
+`scripts/checks/frontend-authority-debt.json`; authority in a shape the check does not find is debt as well, even
+though the list does not name it. Among them: the remaining role checks of the hardware key sign-in and role
+names used as data (labels, the VIP role of an account), KYC level thresholds, control flow on API error texts, and fee and amount
+limits of the passkey wallet and the onboarding fee. The staff and compliance screens show what the capabilities of
+the API grant (see [Staff screens](#staff-screens)). Each entry is debt owed to the API, not a permission. It stays until a migration
+task of its own replaces it with an API capability; that task removes the app's rule in the same pull request that
+consumes the capability (rule 6 of the capability design). A pull request that changes such code other than removing
+it declares that as a deviation and names the API work that replaces it, as
+[Where the logic lives](#where-the-logic-lives) says. New code never adds to it.
+
+### Enforcement
+
+`scripts/checks/frontend-authority.mjs` checks the browser source under `src/` (tests, mocks, test fixtures,
+declaration files and comments excluded) and fails on every finding that the debt list does not hold:
+
+| Rule                      | Finds                                                                                                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client-role-check`       | `UserRole.X`, a role compared with a text, `roles.includes(session.role)` and its variants                                                                  |
+| `switch-gated-authority`  | a file that checks roles and reads `FeatureFlags.x` (the #2184 shape)                                                                                       |
+| `authority-switch-name`   | a switch in `FEATURE_FLAG_NAMES` named for a role, access, a permission, admin or eligibility                                                               |
+| `kyc-level-threshold`     | `kycLevel` or `kyc.level` (also with `!`, `as T`, `?? default`, `\|\| default`, `Number(…)`) ordered or equal to a value, or a constant named `…KYC_LEVEL…` |
+| `error-text-control-flow` | `.message === '...'`, `.message.includes('...')` and the like                                                                                               |
+| `fee-or-limit-constant`   | a numeric constant named with `FEE`, or with `MIN`/`MAX`/`LIMIT` and `AMOUNT`/`VOLUME`                                                                      |
+| `secret-in-bundle`        | a `REACT_APP_` variable named for a secret, key, token or password, or a private key                                                                        |
+
+- It runs in the job `Lint and Markdown format` of the light checks (`.github/workflows/pr.yml`, step "Check the
+  frontend authority boundary"), together with its tests (`scripts/checks/frontend-authority.test.mjs`, at full
+  coverage), which hold a positive and a negative case of every rule, the #2184 shape and the allowed browser UI above.
+  Locally: `node scripts/checks/frontend-authority.mjs`, or with `--base-ref origin/develop` to compare the list with
+  the base as well.
+- The debt list matches the findings exactly: a finding above its count fails; a count above the findings fails as
+  well, so the pull request that removes a finding lowers its entry.
+- The debt list only shrinks, and the check enforces it for a pull request: the step fetches the pull request's base
+  branch and runs with `--base-ref` set to the commit the branch forked from (`git merge-base`), which fails on every
+  file, rule, text or count the list holds above that commit's list. Debt that the base paid after the fork point does
+  not count against the branch, so no branch has to take in the base for it. A push run of `develop`, `staging` or
+  `main`, and a dispatch by hand without a base, have no base and compare the findings with the list only. Moving existing
+  authority to another file is a change of it and a declared deviation as above, and still fails the check.
+- The check finds shapes, not intent. A finding that is really one of the allowed kinds above is fixed in the check (a
+  narrower rule with a test of that case, in a pull request of its own), never with an entry in the debt list or a
+  comment that silences it. A violation the check does not find is still a violation: the rules of this section bind,
+  the check only catches the common shapes.
+
 ## Where the logic lives
 
 **Logic and control belong in the API; the frontend holds only what must be there.** This is binding for the whole
@@ -1607,11 +1793,16 @@ For Bitcoin and EVM, balances, prices, fees, input selection, destination checks
 submission belong in that service. The device holds the seed, derives an address from that seed, signs the WebAuthn
 challenge, and signs the unsigned payment. It returns the signed payment.
 
-Spark is merged and switched off by configuration; it is completed rule-conforming, with its network traffic through
-wallet-api and its sync service, not from the device (see the wallet client rule below). wallet-api may store the
-Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
-through wallet-api, which answers from its database; only its sync service contacts the LNURL servers. A pull request
-that moves the seed or the private key off the device is incomplete; the one exception follows.
+Spark is allowed in the wallet only through wallet-api and its sync service, behind wallet-api's spark family (owner
+decision of 2026-12-11; the app has no switch of its own for it): its network traffic runs through wallet-api and its sync service, not from the device (see the
+wallet client rule below). wallet-api may store the
+Spark address and return destination checks and prices from its database. The LNURL lookup of a DFX payment link goes
+through wallet-api, which answers from its database; only its sync service resolves it. The requests of the device
+itself are the two exceptions of scan to pay (owner decisions D1 and D2 of 17.12.; see the wallet client rule below):
+the direct check of a DFX payment link, and the pay request and invoice of a Lightning address or an LNURL-pay of a
+third-party server, which the device fetches itself: the pay request from the scanned server, the invoice from the
+callback that pay request names (the scanned host or another public https host).
+A pull request that moves the seed or the private key off the device is incomplete; the one exception follows.
 
 Imported seeds are the one exception, approved by the owner on 2026-12-07 for measure M-03 part B (encrypted seed
 import; the product owner decided on 2026-12-04 that existing seeds can be added). An imported seed leaves the device
@@ -1720,6 +1911,19 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    - The app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and
      `dfx-app-static`, switch `pwaAppShell`): the files of the app's own build only, never an API answer. Required,
      because the web app must start without internet.
+   - The records of the Lightning payments started on this device (`sendRecords` of the Spark session,
+     `wallet-client.ts`; the IndexedDB store `dfx-wallet` of `createDefaultKeyValueStore`, as `@dfx.swiss/wallet`
+     writes it: the index `spark-send-records` of the Spark identities with records, and per identity
+     `spark-send-records:<identity>` one record per request id): the request as the device bound it to what was
+     scanned (the scanned or typed text, the destination, the lookup id or the invoice the device fetched itself, the
+     confirmed amount), the time of the user's last activity with it, and once the device signed a package of it the
+     time of that signature and the send id. Required, because a payment that is taken up again (after a reload, from
+     the list of unfinished payments) may be paid only as what the user scanned on this device, never as the row
+     wallet-api lists, and a payment this device signed must never be signed again; wallet-api cannot hold this for
+     the device, since the binding is what the device checks wallet-api's answers against. A record goes when its send
+     is final, declined or refused, at the sign-out, at "Use another passkey" and when the passkey is blocked
+     (`forgetSparkPayments`), an unsigned record of a send wallet-api no longer lists after a day, and every record at
+     the latest 7 days after the last activity; not at the idle lock (the same wallet takes it up after the unlock).
    - The display cache of the wallet offline (item 5).
    - The browser history of the wallet: the wallet paths (for example `/wallet/receive`), the history state
      `walletParent`, and `/wallet/tx/<id>` with the opaque id wallet-api gives the history entry, which does not reveal
@@ -1844,10 +2048,61 @@ button and the general note); the shared mode shows the note that test coins on 
 only from the operator, and a missing or unknown mode shows no faucet and a general note. The section is labelled
 "EXPERIMENTAL – no value".
 
-There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
-off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
-sync service instead of from the device to Spark operators and Breez; only then is it switched on. Until then Spark is
-not allowed in the wallet, and Spark code in the wallet files is not exempt from the check below.
+Spark is allowed in the wallet only through wallet-api and its sync service (owner decision of 2026-12-11; it replaces
+the earlier rule that Spark is not allowed in the wallet). The app imports no Breez package: the device only signs, every Spark
+and Lightning request goes to wallet-api (`/v1/wallet/spark/*`), and only its sync service talks to the Spark
+operators and Breez. The wallet reaches no other host but for the device's own requests of scan to pay named below
+(owner decisions D1 and D2 of 17.12.). Spark stays behind wallet-api's spark family
+(`walletFamilies.spark` of wallet-api). Spark code in the wallet files is not exempt from the check below.
+
+A fourth named exception, the device's own requests of scan to pay, was decided by the owner on 2026-12-17 (D1 and
+D2; the second exception of wallet-api's architecture rule and of rule 8 of its REVIEW.md; wallet-api
+`docs/spark-scan-to-pay.md`, section 3). D1: "after the user's yes the device fetches the invoice from the DFX API
+itself, host from its own fixed list, host and link id from the scanned text, signs only on exact match". D2:
+"Lightning addresses/LNURL-pay of any host: the device fetches pay request and invoice from the scanned host and pays
+exactly that invoice". For D1, after the user's yes and before it signs, the device asks the DFX API itself for the
+invoice of the scanned payment link and signs only exactly the invoice of the package. `@dfx.swiss/wallet` chooses the URL (its own host list per environment, host and link id from
+the scanned text, never from a server answer) and checks the answer; the app only sends that one GET:
+`passkey-lnurl-direct.ts` is the only wallet file that may use `fetch` (by its bare name), without cookie, login,
+redirect or referrer, with a time and a size limit, and `wallet-client.ts` hands it to the Spark session as
+`lnurlDirectCheck`. When the request gets no answer (offline, a server whose CORS does not allow it), nothing is signed
+and the send page says so. For a Lightning address or an LNURL-pay of any other server (owner decision D2 of 17.12.,
+reversed flow) wallet-api only classifies the scanned text (`resolver` `device`) and asks nothing there: the same
+file sends the device's two GETs: the pay request to the server named in the scanned text and, once the user entered
+the amount, the invoice request to the callback that pay request names, with only the amount (`sparkLnurl` of `wallet-client.ts`, through
+`fetchSparkLnurlPayRequest` and `fetchSparkLnurlInvoice` of the package, which refuses every server that is not a
+public name over https on the default port and checks the invoice). Since `@dfx.swiss/wallet` `2.0.0-beta.5`
+(DFXswiss/packages#399) that callback may be on the scanned host or on another public host, as LUD-06 allows: Wallet
+of Satoshi answers on `walletofsatoshi.com` with a callback on `livingroomofsatoshi.com`; a local host of `loc` is a
+callback only on the pay request's own origin. Both servers must allow the request by CORS, else nothing is signed. The send pays exactly that invoice
+(`send({ lnurlInvoice })`), and the package signs only a package that pays it.
+
+The device pays the destination that was scanned, not the one wallet-api names. `passkey-scanned-destination.ts` (its
+only `@dfx.swiss/wallet` name is `bindSparkScannedDestination`, which reads and compares and sends nothing) binds
+wallet-api's destination answer to the scanned text: the package reads the text on the device, and an answer that
+names another invoice, Spark or Bitcoin address, pay request or amount is refused with `DESTINATION_NOT_SCANNED`.
+The path of a payment and the receiver the page shows (in full) come from the device's read; the send carries the
+scanned text, and the package checks it again before anything is created (`scanned` of the Spark send). The
+on-chain address and amount of a BIP-21 code are the device's own. The device's GET (`passkey-lnurl-direct.ts`) reads
+the answer as a stream and stops at its limit of 64 KiB. A payment taken up again (the unfinished payments, or a payment that
+ended open) is bound to the record the package stored on this device when the user started it (`sendRecords` of the
+Spark session, the page's one device store in `wallet-client.ts`, per wallet identity), never to wallet-api's row;
+a payment this device holds no record of is listed decline-only, with `SPARK_OPEN_UNBOUND` and "Scan the code
+again". A payment the device signed a package of is marked in its record before the signature and never signed
+again (`spark-send-signed`): the page offers no "Try again" for it, only "Scan the code again" with the warning that
+the earlier payment may still complete (`PASSKEY_ERROR_SEND_SIGNED`), and a row the package lists with
+`deviceSigned` shows the same warning (`SPARK_OPEN_SIGNED`). The records go at the sign-out, at "Use another passkey"
+and when the passkey is blocked (`forgetSparkPayments`), not at the idle lock, and at the latest a week after their
+last activity. The merchant confirmation of scan to pay shows only what the device verified: the sats first, then the
+fiat amount of the bound invoice text ("Amount in the invoice text") and the host of the scanned code; never the
+merchant name, fiat amount or host of wallet-api's offer.
+
+**Release note: the package versions.** This code needs the `@dfx.swiss/core`, `@dfx.swiss/react` and
+`@dfx.swiss/wallet` of DFXswiss/packages#380. `package.json` pins exactly the versions published from the develop
+branch of DFXswiss/packages after that pull request was merged: `@dfx.swiss/core` `2.0.0-beta.1`, `@dfx.swiss/react`
+`2.0.0-beta.1` and `@dfx.swiss/wallet` `2.0.0-beta.2` (with its dependency `@dfx.swiss/waystone` `0.2.0-beta.4`), whose
+`gitHead` is the publish commit `6b57230` directly on the merge `2993317` of DFXswiss/packages#380. Nothing is published
+from a feature branch.
 
 The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
 [docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md) on its
@@ -1861,7 +2116,10 @@ and `DfxData`, which stay out) and the app's modules outside the wallet folder, 
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
 `walletApiBitcoinNetwork`, `WalletManagement`, `ImportedWallets` for the imported seeds of M-03 part B and
-`EmailPasswordWallet` for the e-mail account of wallet-api's feature `emailPasswordLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
+`EmailPasswordWallet` for the e-mail account of wallet-api's feature `emailPasswordLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the Spark session of the device on that same `WalletApi` and the check of the Spark network wallet-api names
+(`SparkDeviceSession`, `sparkNetworkOf`; wallet-api's spark family), the passkey confirmation of its
+sends (`sparkSendConfirmer` of `WalletApiAuth`), `passkey-spark.tsx` the screen state of that session
+(`useSparkWallet` of `@dfx.swiss/react`), the key ring of the words a reload
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
 service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-off of
@@ -2346,12 +2604,19 @@ in `docs/test-architecture.md`).
 Manual `amlCheck = Pass` is **Admin-only**. The Compliance UI hides Pass for non-Admin roles
 (`canManuallySetAmlPass`); the API is the source of truth and rejects Pass fail-closed for
 Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-decide.
+`canManuallySetAmlPass` is a capability the API returns for the session; the app reads it and decides no role itself
+([The app holds no authority](#the-app-holds-no-authority)).
 
 ## Staff screens
 
-- **No SuperAdmin role.** SuperAdmin is not a session role in this app: `Admin` covers it, and the
-  page guard (`SUPPORT_DASHBOARD_ROLES`) does not admit it. When the API admits SuperAdmin, the
-  screen's role check admits `Admin` and never lists SuperAdmin separately (#1684).
+- **No role checks.** A staff page, menu link or action is shown from what the API returns, never
+  from the session's role: the staff capabilities of `GET /v2/user` (pages, menu links and the
+  actions of the session) and the permissions of `GET /v1/support/:id` (the actions on that
+  account), read through `src/util/staff-action-capability.util.ts`, which fails closed. The API
+  decides every role there, SuperAdmin included, by the same guard as the endpoint the page or
+  action uses. A new staff action without such a field states in its pull request what the API must
+  return (see [Where the logic lives](#where-the-logic-lives)). This is the rule of
+  [The app holds no authority](#the-app-holds-no-authority) for staff screens.
 - **One audited operation.** A staff change that needs a reason and a log entry is sent as one API
   operation that writes both, for example `PUT userData/:id/operatorMutation`. Do not send the log
   and the change as two browser requests: a browser that switches customers, reloads or closes
@@ -2401,6 +2666,29 @@ no role list, switch or prerequisite of its own for it.
   `realunit-referral-detail.screen.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
   `e2e-stack/specs/hardware-key.spec.ts` run on the real answers of the e2e API, which grants the RealUnit role its
   areas; what that leaves unproven is listed in `docs/test-architecture.md`.
+
+## Every page and every API call within 100 ms
+
+Rule of the owner, verbatim: "die 100 ms regel will ich auch für app.dfx.swiss" and "Ich will keine RUnner Schwankungs
+ausreden, ich will eine top performante api". The decision record is `docs/100-ms-rule.md` (a path, not a link, for
+the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
+
+- **Every API call within 100 ms.** No request this app sends to `api.dfx.swiss` takes longer than 100 ms, for every
+  single request, measured end to end at front-api, the server that receives it: from the request line and headers
+  received to the last byte of the answer handed to the transport, every wait included, also the forwarding to the
+  DFX backend or wallet-api and their work. One request over 100 ms breaks the rule; a percentile is never the bound.
+- **Every page within 100 ms.** A signed-in visitor who opens a page inside the app sees its content within 100 ms of
+  the navigation, measured in the full-stack harness. Every request a page waits for answers within 50 ms at its
+  server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
+- **A violation is a product defect.** It is repaired in a pull request of its own with the figures before and after,
+  never explained with the noise of a test machine and never answered with a higher bound. Work that needs longer is
+  rebuilt (an index, a figure kept up to date, a result prepared in the background, accept and return, a call to
+  another system moved into a job); only the owner exempts a call.
+- **Every review checks it.** A pull request that adds or changes a page or an API call the app makes shows that it
+  holds the rule at a volume like production's (the rows of the tables it reads, as production has them); a
+  measurement on an empty or small database is no proof.
+- **No exemption without the owner.** A call that cannot answer within 100 ms by its nature (a held wait, a live
+  channel, a whole file) is open until the owner decides on it; `docs/100-ms-inventory.md` lists it.
 
 ## Testing
 
@@ -2592,7 +2880,15 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
     override but `app` = the head: its run name is
     `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <head>`), and its summary
     job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>, front-api <sha>)` names every commit
-    that ran. The review bot counts only for this pull request into `main`: its run name is
+    that ran. Once `full-stack-e2e.yml` at the head declares the `workflow_dispatch` input `switch_set` (which set of
+    feature switches a run tests: `test`, the default, or `prd`, the switches of production), it counts once per
+    switch set: the set `test` under these names, the set `prd` (`-f switch_set=prd`) under the same names followed by
+    ` switch set prd`, with its own status `release gate / Full-stack E2E (switch set prd)`; each set is a suite of its
+    own, and a run of one set never counts for the other. While `full-stack-e2e.yml` at the head has no such input, the
+    set `prd` is not required: the gate posts no status for it, says so in its log and adds "prd set not required yet:
+    no switch_set input" to the text of `release gate`; an error reading that file stops the run with the status
+    `error`, it never counts as a missing input. The review bot counts only for this pull request into `main`: its run
+    name is
     `PR Review Bot #<number> into main`.
   - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
     `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.
@@ -3840,7 +4136,7 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   `e2e-stack/public-log-services.txt` only (public code, no private data); a
   service that is not listed is not published. The logs of the private API
   processes
-  (`api`, `api-webauthn`, `api-switch-off`, `api-dev-login`)
+  (`api`, `api-webauthn`, `api-switch-off`, `api-approval`, `api-dev-login`)
   and of its database (`db`) and the build output of the API image are never
   published, neither in an artifact nor in a job log.
 
@@ -3903,8 +4199,10 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.sp
 `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
 `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`,
 `passkey-offline-password.spec.ts`, the link case of `passkey-fiat-balances.spec.ts`, `offline-start.spec.ts`,
-`passkey-email.spec.ts` and `passkey-transaction-confirmation.spec.ts`, which also runs the STG build, and the
-password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`;
+`passkey-email.spec.ts`, `passkey-transaction-confirmation.spec.ts`, which also runs the STG build,
+`passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts` and
+`passkey-cancel-cases.spec.ts`, whose send flow is `e2e-stack/specs/fixtures/passkey-send-flow.ts`, and the password
+wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
@@ -3932,3 +4230,13 @@ harness cannot switch on — swap today, which the API's `loc` environment keeps
 off through a feature flag — is the exception: its cases accept the unavailable
 answer only with an entry in the reality declaration of
 `docs/test-architecture.md` that says what a green run of them does not prove.
+
+Lightning and Spark of the passkey wallet get their real test on the DEV pair of the harness, whose sync service runs
+wallet-api's Spark simulator, a test double of wallet-api for isolated tests only (`wallet-sync-dev` with the
+test-only start command `sync-hermetic` of wallet-api's build target `e2e`; e2e-stack/README.md, "Spark in DEV"):
+`e2e-stack/specs/spark-lightning.spec.ts`, in the default project with every other spec, so a run of `Full-stack E2E`
+runs it. The DEV build of the app scans, receives, pays and confirms as a visitor does; the simulator pays and
+receives inside its own ledger, with the shapes of mainnet, and the harness runs no Spark network, Lightning node or
+Breez key of its own. Each case follows wallet-api's switches in DEV and is skipped with its reason while one it needs
+is off. What the cases leave out, and what a green run does not prove, is in the reality declaration of
+`docs/test-architecture.md`.

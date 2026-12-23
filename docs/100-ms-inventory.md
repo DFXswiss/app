@@ -1,0 +1,161 @@
+# 100 ms inventory of app.dfx.swiss
+
+The pages of the app and the API calls their visits made, with their measured figures, and the calls that cannot
+answer within 100 ms by their nature, for the rule in [100-ms-rule.md](100-ms-rule.md).
+A violation stays listed until its repair is merged.
+
+## Known violations and calls at the bound
+
+| What                                              | Figures                                                                             | Cause                                                                                                      | Repair                                               |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)                                            | a pull request of the DFX API, DFXswiss/packages#373 |
+| Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms                                    | DFXswiss/app#2207                                    |
+| `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer | none yet                                             |
+| Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit; waits for its requests one after another                        | none yet                                             |
+
+## Open calls
+
+Calls the app makes that cannot answer within 100 ms by their nature. This list grants nothing: only the owner decides
+an exemption for each, and until then each one is open ([100-ms-rule.md](100-ms-rule.md), section 3).
+
+| Call                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Why it does not answer within 100 ms                                                                   | Proposal                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUT /v1/sell/paymentInfos/:id/confirm`, `PUT /v1/swap/paymentInfos/:id/confirm` (`confirmSell`, `confirmSwap`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | in their EIP-7702 branch they broadcast a transaction and wait for its confirmation inside the request | accept and return: answer once the transaction is broadcast, and the app follows its status with calls that each answer within 100 ms |
+| `GET /v1/paymentLink/payment/wait` (point of sale), `GET /v1/lnurlp/wait/:id` (payment link)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | wait on purpose until the payment resolves, at most 60 s                                               | the opening and the answer once the payment resolved within 100 ms; the wait itself not counted                                       |
+| `GET /v1/lnurlp/:id` with `timeout` (payment link, a route the DFX API exempts from the segment `wait`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | waits for a pending payment, up to the `timeout` the app sends (10 s)                                  | the opening and the answer once a payment is pending within 100 ms; the wait itself not counted                                       |
+| `GET /v1/lnurlp/tx/:id` (payment link, a route the DFX API exempts from the segment `wait`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | waits for one confirmation of the payer's broadcast                                                    | accept and return: answer at once, and the app follows the status with calls that each answer within 100 ms                           |
+| The event stream of wallet-api (switch `walletLiveUpdates`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | a live channel that stays open                                                                         | the opening and the preparation of every event within 100 ms; the time it stays open not counted                                      |
+| The file downloads: the transaction, IP-log, onboarding and limit-request PDFs of the compliance screens, invoice and receipt PDFs of a transaction, the invoice of a purchase (`PUT /v1/buy/paymentInfos/:id/invoice`), `GET /v1/balance/pdf`, `GET /v1/custody/pdf`, the transaction CSV (`PUT /v1/transaction/detail/csv`, then `GET /v1/transaction/csv`), the stickers (`GET /v1/paymentLink/stickers`), the account data ZIP (`POST /v1/userData/download`), KYC files (`GET /v2/kyc/file/:id`), message files of support (`GET /v1/support/issue/:id/message/:messageId/file`, `GET /v1/realunit/support/:id/message/:messageId/file`), the RealUnit customer files, dossier ZIP and export (`GET /v1/realunit/compliance/customers/:id/files/:uid`, `GET /v1/realunit/compliance/customers/:id/dossier`, `GET /v1/realunit/compliance/customers/export`), and wallet-api's CoinTracking export and PDF receipt (`GET /v1/wallet/history/:id/receipt`) | a whole file in one answer, its size set by the file                                                   | files small enough to hold the bound, or a bound in bytes for the owner to decide                                                     |
+
+## How it was measured
+
+Measured 2026-12-17 on `develop` of this app (d9564fe), the DFX API (d63cb08), DFXswiss/wallet-api (b1b46a3) and
+DFXswiss/front-api (bcad163), in the full-stack harness (`e2e-stack/`, a work machine of 8 ARM cores) with the data
+the harness creates, which is far below production's volume. Three runs; the tables are run 3, the violations above
+include runs 1 and 2.
+
+- **Pages:** a signed-in customer (role User) and a staff member (role Admin, session proven with a hardware key and
+  staff KYC clearance) open each page by an in-app navigation (the router's history), five times after one warm-up
+  visit. A visit lasts from the navigation to the first moment at which no API request the visit started is open and
+  no loading spinner is shown, stable for 150 ms. "Landed on" names the page the app redirected to. This end point is
+  narrower than the rule's (the frame in which the page's content is visible, at a volume like production's), so these
+  page figures are a lower bound; the pages were not measured with the rule's own end point.
+- **API calls, backend:** the access line of the DFX API, which ends when the headers are written, so
+  it is a lower bound of the rule's measure.
+- **API calls, browser:** the browser's Resource Timing duration of each request to `api.dfx.swiss` (here front-api on
+  the same machine), from the start of the request to its last byte: an upper bound of the server's time.
+- **Production, from outside (Zurich, through Cloudflare):** the anonymous calls, 30 requests each and 200 each of the
+  quotes, against a 404 of the backend as baseline (median 23.7 ms, slowest 46.9 ms). Every call's median lies within
+  3 ms of the baseline; `PUT /v1/buy/quote` slowest 38.7 ms, `PUT /v1/sell/quote` 63.9 ms, `PUT /v1/swap/quote`
+  52.1 ms, network included; none of 600 quote requests over 100 ms.
+
+## Not measured
+
+- Production's own server times of the signed-in calls: they are in the backend's latency view, which this measurement
+  could not read.
+- A volume like production's: the harness database holds only the rows of the measuring accounts.
+- The calls only a visitor's action sends (an order and its confirmation, KYC steps, saves, uploads, downloads): the
+  visits only opened pages, so the tables hold the reads of the pages and of the shell, and the open calls are listed
+  from the code, not measured.
+- The passkey wallet's calls to wallet-api (`/v1/wallet/*` beyond `GET /v1/wallet/config`): they need a passkey
+  ceremony the measurement did not run.
+- The notes calls of `/notes` in the harness: the list `GET /v1/support/note` and the single note
+  `GET /v1/support/note/:id`, which the page calls when the list carries no text (DFXswiss/backend#7123). They are
+  measured in the DFX API's own spec against a real PostgreSQL with production's 368,871 accounts and 222 notes
+  (production holds 33, 2026-12-22), as the service call against the database, slowest of 20 runs each: list 8.6 ms,
+  search by text 4.9 ms, search by name 4.5 ms, notes of one account 4.4 ms, single note 13.1 ms (DFXswiss/app#2341).
+- Pages whose state the measuring accounts did not reach: `/support/tickets`, `/support/issue` and `/account/mail` led
+  to `/2fa`, `/account-merge` to `/kyc`, `/recommendation` to `/account`; pages with an id in the path were not opened.
+
+## Pages
+
+| Page                              | Role  | Landed on  | Median ms | p95 ms | Max ms |
+| --------------------------------- | ----- | ---------- | --------: | -----: | -----: |
+| `/account`                        | Admin | same       |      66.8 |   81.5 |   97.2 |
+| `/account`                        | User  | same       |      63.1 |   64.8 |   95.6 |
+| `/dashboard/financial/history`    | Admin | same       |      81.1 |   85.6 |   92.0 |
+| `/tx`                             | Admin | same       |      63.5 |   63.9 |   71.3 |
+| `/recommendation`                 | Admin | `/account` |      64.6 |   67.1 |   68.3 |
+| `/recommendation`                 | User  | `/account` |      63.1 |   65.7 |   66.8 |
+| `/tx`                             | User  | same       |      48.6 |   49.0 |   65.6 |
+| `/support/tickets`                | Admin | `/2fa`     |      49.1 |   58.1 |   65.1 |
+| `/sell`                           | User  | same       |      25.2 |   30.3 |   65.0 |
+| `/link`                           | User  | same       |      48.5 |   61.6 |   65.0 |
+| `/sell`                           | Admin | same       |      30.3 |   31.8 |   65.0 |
+| `/routes`                         | Admin | same       |      29.9 |   31.8 |   61.3 |
+| `/contact`                        | Admin | same       |      47.8 |   48.0 |   60.4 |
+| `/contact`                        | User  | same       |      48.4 |   48.7 |   49.6 |
+| `/profile`                        | Admin | same       |      47.7 |   48.5 |   49.1 |
+| `/profile`                        | User  | same       |      48.1 |   48.5 |   48.9 |
+| `/account/mail`                   | Admin | `/2fa`     |      45.4 |   48.4 |   48.9 |
+| `/compliance/pending-chargebacks` | Admin | same       |      31.7 |   32.0 |   48.8 |
+| `/support/issue`                  | Admin | `/2fa`     |      48.4 |   48.6 |   48.8 |
+| `/link`                           | Admin | same       |      47.2 |   47.9 |   48.5 |
+| `/kyc`                            | Admin | same       |      31.9 |   32.4 |   48.3 |
+| `/account-merge`                  | Admin | `/kyc`     |      32.4 |   43.4 |   48.2 |
+| `/support/tickets`                | User  | `/2fa`     |      32.5 |   32.7 |   47.5 |
+| `/compliance`                     | Admin | same       |      31.1 |   31.5 |   47.4 |
+| `/account/mail`                   | User  | `/2fa`     |      30.3 |   31.9 |   41.2 |
+| `/dashboard/financial/overview`   | Admin | same       |      18.9 |   19.8 |   33.0 |
+| `/admin/hardware-keys`            | Admin | same       |      26.1 |   31.9 |   32.5 |
+| `/kyc`                            | User  | same       |      31.9 |   32.1 |   32.4 |
+| `/realunit`                       | Admin | same       |      29.3 |   30.5 |   32.3 |
+| `/support/issue`                  | User  | `/2fa`     |      30.4 |   31.8 |   32.2 |
+| `/account-merge`                  | User  | `/kyc`     |      30.2 |   30.6 |   32.0 |
+| `/compliance/call-queues`         | Admin | same       |      15.0 |   15.1 |   31.9 |
+| `/routes`                         | User  | same       |      15.4 |   26.4 |   31.8 |
+| `/compliance/kyc-stats`           | Admin | same       |      29.7 |   30.7 |   30.7 |
+| `/safe`                           | Admin | same       |      14.4 |   28.3 |   30.6 |
+| `/2fa`                            | Admin | same       |      27.9 |   28.5 |   28.6 |
+| `/safe`                           | User  | same       |      14.2 |   14.5 |   27.4 |
+| `/compliance/mros`                | Admin | same       |      14.9 |   15.3 |   26.7 |
+| `/buy/info`                       | Admin | same       |      14.6 |   14.7 |   26.5 |
+| `/compliance/custody-orders`      | Admin | same       |      14.6 |   15.2 |   25.9 |
+| `/compliance/recalls`             | Admin | same       |      14.8 |   15.4 |   25.3 |
+| `/compliance/kyc-files`           | Admin | same       |      14.7 |   15.2 |   24.7 |
+| `/support/dashboard`              | Admin | same       |      13.6 |   13.7 |   24.5 |
+
+Every other page measured stayed at or below 19.0 ms: `/`, `/2fa` (User), `/buy`, `/buy/info` (User),
+`/buy/personal-iban`, `/compliance/bank-tx/unassigned`, `/compliance/pending-merges`, `/compliance/transactions`,
+`/connect`, `/dashboard/financial/expenses`, `/dashboard/financial/liquidity`, `/dashboard/financial/live`,
+`/hardware-key`, `/invoice`, `/kyc/log`, `/login`, `/login/mail`, `/login/wallet`, `/notes`, `/payment-link`, `/pl`,
+`/sell/info`, `/sepa`, `/settings`, `/sitemap`, `/stickers`, `/support`, `/support/dashboard/all`, `/support/debug`,
+`/swap`, `/templates` and `/wallet`, for both roles where both opened them.
+
+## API calls
+
+The backend's own time (access line) and the browser's time through front-api of every call the visits made, slowest
+first. Every call not listed stayed at or below 5.8 ms at the backend and 12.1 ms in the browser.
+
+| Call                                   | Requests | Backend median ms | Backend max ms | Browser median ms | Browser max ms |
+| -------------------------------------- | -------: | ----------------: | -------------: | ----------------: | -------------: |
+| `GET /v1/transaction/detail`           |       32 |              46.1 |           72.0 |              51.1 |           77.5 |
+| `GET /v2/kyc`                          |       76 |              17.5 |           43.9 |              20.1 |           49.7 |
+| `GET /v1/paymentLink/config`           |       10 |              10.7 |           36.0 |              15.4 |           41.7 |
+| `POST /v1/auth`                        |        2 |              17.8 |           31.8 |                 - |              - |
+| `GET /v1/transaction/unassigned`       |       32 |              16.2 |           30.8 |              25.4 |           43.9 |
+| `GET /v1/support/pending-chargebacks`  |        5 |              21.6 |           28.8 |              24.1 |           33.0 |
+| `GET /v2/user/ref`                     |       22 |              13.9 |           24.5 |              17.0 |           28.3 |
+| `GET /v1/fiat`                         |        5 |               5.8 |           24.3 |              33.7 |           33.7 |
+| `GET /v1/support/pending-transactions` |        6 |              10.0 |           21.8 |              14.2 |           27.1 |
+| `PUT /v2/kyc`                          |       34 |              14.3 |           19.4 |                 - |              - |
+| `GET /v1/support/call-queues`          |       11 |               7.4 |           17.4 |              14.6 |           27.3 |
+| `GET /v2/kyc/2fa`                      |       30 |              11.7 |           17.3 |              14.1 |           21.5 |
+| `GET /v2/user/profile`                 |       22 |               9.3 |           17.0 |              13.6 |           23.0 |
+| `GET /v1/sell/address-check`           |       10 |              10.6 |           14.4 |              13.2 |           18.4 |
+| `GET /v1/support/pending-reviews`      |        6 |              10.5 |           12.3 |              13.7 |           29.1 |
+| `GET /v1/route`                        |       10 |               5.3 |           11.7 |               8.2 |           16.0 |
+| `GET /v1/support/issue/clerk`          |        1 |              11.4 |           11.4 |              17.0 |           17.0 |
+| `POST /v2/kyc/2fa`                     |       40 |               8.9 |           11.0 |                 - |              - |
+| `GET /v1/support/kycFileStats`         |        5 |               9.4 |           10.7 |              12.5 |           15.7 |
+| `GET /v1/realunit/admin/transactions`  |        5 |               3.6 |           10.1 |               9.2 |           16.6 |
+| `GET /v1/realunit/admin/quotes`        |        5 |               5.9 |            8.7 |              12.8 |           16.0 |
+| `GET /v1/bankAccount`                  |        2 |               6.6 |            6.6 |              13.0 |           13.0 |
+| `GET /v1/hardwareKey`                  |       10 |               4.9 |            6.5 |               9.1 |           22.1 |
+| `GET /v1/mros`                         |        5 |               5.8 |            6.1 |               8.3 |           10.9 |
+| `GET /v1/balance/pdf/blockchains`      |       22 |               0.4 |            0.9 |              11.2 |           20.3 |
+| `GET /v2/user`                         |        4 |               3.9 |            6.0 |              13.1 |           17.9 |
+| `GET /v1/asset`                        |        7 |               1.6 |            2.4 |               6.8 |           15.3 |
+
+The browser does not name the method of a request, so a `PUT` or `POST` shares the browser's row of its path; "-"
+marks a call the browser's figures do not separate.

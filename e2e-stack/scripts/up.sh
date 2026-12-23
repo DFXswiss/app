@@ -8,7 +8,9 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # (E2E_API_IMAGE, E2E_WALLET_API_IMAGE and E2E_ELECTRS_IMAGE, E2E_FRONT_API_IMAGE); otherwise it is built from a
 # checkout: E2E_API_REPO, E2E_WALLET_API_REPO and E2E_FRONT_API_REPO, by default the sibling directories `api`,
 # `wallet-api` and `front-api` next to this repository. There is no pinned revision: the caller decides which
-# commit each checkout holds (CI builds the images of the resolved commits and passes them as E2E_*_IMAGE).
+# commit each checkout holds (CI builds the images of the resolved commits and passes them as E2E_*_IMAGE). A
+# pre-built E2E_WALLET_API_IMAGE must be wallet-api's test-only build target `e2e` (wallet-sync-dev runs its
+# `sync-hermetic`, README "Which wallet-api"); a released image does not start wallet-sync-dev.
 resolve_repo() {
   local raw=$1 marker=$2 what=$3 variable=$4 dir
   if [[ "$raw" = /* ]]; then
@@ -58,7 +60,10 @@ if [[ -z "${E2E_FRONT_API_IMAGE:-}" ]]; then
   # Dockerfile, as for the other two: front-api's entry file moved from server.js into its NestJS build.
   front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" Dockerfile 'front-api' E2E_FRONT_API_REPO)"
   log_info "Building front-api image dfx-front-api:${E2E_PROJECT} from ${front_api_repo} ..."
-  docker build -t "dfx-front-api:${E2E_PROJECT}" "$front_api_repo"
+  # The checkout's commit as build argument GIT_COMMIT (front-api's /version and image label name it); empty when the
+  # folder is no Git checkout, and front-api then reports null.
+  front_api_commit="$(git -C "$front_api_repo" rev-parse HEAD 2>/dev/null || true)"
+  docker build -t "dfx-front-api:${E2E_PROJECT}" --build-arg GIT_COMMIT="$front_api_commit" "$front_api_repo"
   export E2E_FRONT_API_IMAGE="dfx-front-api:${E2E_PROJECT}"
 fi
 
@@ -71,6 +76,12 @@ if ! E2E_FRONT_API_FEATURE_ENV="$(bash "$STACK_DIR/scripts/front-api-feature-env
 fi
 export E2E_FRONT_API_FEATURE_ENV
 log_info "front-api runs with FEATURE_ENV=${E2E_FRONT_API_FEATURE_ENV} (its config/features/${E2E_FRONT_API_FEATURE_ENV}.json)."
+
+# The commit front-api's image was built from, read from its label (prebuilt or built above):
+# specs/front-api-version.spec.ts checks that /version names exactly it. Empty for an image without the label.
+E2E_FRONT_API_COMMIT="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$E2E_FRONT_API_IMAGE" 2>/dev/null || true)"
+[[ "$E2E_FRONT_API_COMMIT" == "<no value>" ]] && E2E_FRONT_API_COMMIT=""
+export E2E_FRONT_API_COMMIT
 
 # Same pattern for the three images built from this repository (frontend, widget, tests): remember whether the
 # caller provided a prebuilt image BEFORE defaulting — after the exports below the variables are always set and
@@ -138,6 +149,7 @@ printf 'E2E_WALLET_API_IMAGE=%s\n' "$E2E_WALLET_API_IMAGE" >> "$generated_env"
 printf 'E2E_ELECTRS_IMAGE=%s\n' "$E2E_ELECTRS_IMAGE" >> "$generated_env"
 printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
 printf 'E2E_FRONT_API_FEATURE_ENV=%s\n' "$E2E_FRONT_API_FEATURE_ENV" >> "$generated_env"
+printf 'E2E_FRONT_API_COMMIT=%s\n' "$E2E_FRONT_API_COMMIT" >> "$generated_env"
 # A fresh PIV attestation test chain for this run, made in memory and never committed: the API's local environment
 # trusts its root (and only that environment does), and the tests sign the attestation of a stand-in YubiKey with its
 # f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests
@@ -367,11 +379,13 @@ GRANT SELECT ON country, language TO front_api_e2e;
 SQL
 
 # The further API processes (compose.yml): api-webauthn with the WebAuthn origin of the staff YubiKey fallback,
-# api-switch-off with the switch hardwareKeyLogin off, and api-dev-login, the DFX API of the DEV pair with the dev
+# api-switch-off with the switch hardwareKeyLogin off, api-approval (the one process without
+# LOC_HARDWARE_KEY_ADMIN_APPROVAL=off, so it runs that switch as backend src/config/environments/loc.ts sets it), and
+# api-dev-login, the DFX API of the DEV pair with the dev
 # login text, which front-api-dev reaches (so before the hosted names below). Only now, on the schema and the seeded rows
 # of the api service, which they neither create nor change; none needs another, so they start together and each gets
 # the api service's healthcheck budget.
-extra_apis=(api-webauthn api-switch-off api-dev-login)
+extra_apis=(api-webauthn api-switch-off api-approval api-dev-login)
 log_info "Starting ${extra_apis[*]} (the further API processes)..."
 if ! compose up -d --no-deps "${extra_apis[@]}"; then
   log_error "The further API processes did not start. Recent logs:"

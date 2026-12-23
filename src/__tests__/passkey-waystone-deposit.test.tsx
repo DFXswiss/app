@@ -16,7 +16,20 @@ jest.mock('../util/waystone-wallet', () => ({
 }));
 jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
   useWalletFeature: () => mockFeature(),
-  loadedWalletConfig: () => ({ families: {}, features: { waystoneRegtest: true } }),
+  loadedWalletConfig: () => ({
+    networks: {
+      Bitcoin: true,
+      BitcoinMutinynet: true,
+      BitcoinTestnet4: true,
+      BitcoinRegtest: true,
+      Spark: true,
+      Lightning: true,
+      Ethereum: true,
+      Waystone: true,
+    },
+    families: {},
+    features: { waystoneRegtest: true },
+  }),
   refreshWalletFeatures: async () => undefined,
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({

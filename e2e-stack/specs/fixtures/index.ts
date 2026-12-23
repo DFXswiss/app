@@ -5,6 +5,7 @@ import { switchExpertModeOff } from './expert-mode';
 
 export * from './api-client';
 export * from './auth';
+export * from './autofill';
 export * from './db';
 export * from './factories';
 export * from './mail';
@@ -14,6 +15,7 @@ export * from './pii';
 export * from './routes';
 export * from './screen-sync';
 export * from './shadow-root';
+export * from './special-accounts';
 export * from './test-data';
 export { expect };
 

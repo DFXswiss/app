@@ -612,6 +612,58 @@ test.describe('Buy flow', () => {
     await expect(page.getByTestId('test-simulation')).toHaveCount(0);
   });
 
+  // The mail form of the purchase completion (BuyCompletion -> MailEdit) sets the first mail of an account. An address
+  // another account holds is answered 409 with ACCOUNT_MERGE_REQUESTED after the merge mail went out; the form then
+  // shows the link hint instead of an error.
+  test('/buy/success mail form with the address of an existing account shows the link hint', async ({ page }) => {
+    test.setTimeout(120000);
+    const existing = await createUser({
+      tag: 'buy-mail-existing',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const user = await createUser({ tag: 'buy-mail-buyer', kycLevel: 30, completePersonalData: true, language: 'EN' });
+    // Starting state: the buyer has no mail yet (createUser always sets one), so the completion offers the mail form.
+    await withDb(async (client) => {
+      await client.query(`UPDATE user_data SET mail = NULL WHERE id = $1`, [user.userDataId]);
+      await client.query(
+        `UPDATE kyc_step SET status = 'InProgress', result = NULL WHERE "userDataId" = $1 AND name = 'ContactData'`,
+        [user.userDataId],
+      );
+    });
+
+    // The completion a purchase returns to (/buy/success without a card payment id renders BuyCompletion).
+    await gotoWithSession(page, '/buy/success', user.jwt);
+    const mailInput = page.locator('input[name="email"]');
+    await expect(mailInput).toBeVisible({ timeout: 25000 });
+    await mailInput.fill(required(existing.mail, 'the existing account must have a mail'));
+    await mailInput.blur();
+
+    await page.getByRole('button', { name: 'Finish' }).click();
+    await expect(page.getByText('Is this email address correct?')).toBeVisible({ timeout: 10000 });
+    const saved = page.waitForResponse(
+      (response) => response.request().method() === 'PUT' && new URL(response.url()).pathname.endsWith('/user/mail'),
+    );
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    expect((await saved).status()).toBe(409);
+    await expect(page.getByText('It looks like you already have an account with DFX.')).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(page.getByRole('button', { name: 'OK' })).toBeVisible();
+
+    await waitForRow(
+      `SELECT id FROM account_merge
+       WHERE ("masterId" = $1 AND "slaveId" = $2) OR ("masterId" = $2 AND "slaveId" = $1)
+       ORDER BY id DESC LIMIT 1`,
+      [existing.userDataId, user.userDataId],
+      20000,
+    );
+    const mail = await queryOne<{ mail: string | null }>(`SELECT mail FROM user_data WHERE id = $1`, [user.userDataId]);
+    expect(mail?.mail, 'the refused address is not set on the buyer').toBeNull();
+  });
+
   // The simulation buttons show only on a DEV/STG/local page host; the page opens through the localhost forwarder.
   test('/buy on a test host: Simulate payment books the bank payment of the confirmed buy', async ({ page }) => {
     test.setTimeout(120000);

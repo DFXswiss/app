@@ -4,6 +4,13 @@
 
 const mockAuth = { session: { role: 'Compliance' as string } };
 
+// The API's answer for the session (capabilities of GET /v2/user), standing in for the role of mockAuth.
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({
+    user: jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockAuth.session?.role),
+  }),
+}));
+
 jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => mockAuth,
   UserRole: { ADMIN: 'Admin', COMPLIANCE: 'Compliance' },
