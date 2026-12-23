@@ -6,12 +6,14 @@ A violation stays listed until its repair is merged.
 
 ## Known violations and calls at the bound
 
-| What                                              | Figures                                                                             | Cause                                                                                                      | Repair                                               |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)                                            | a pull request of the DFX API, DFXswiss/packages#373 |
-| Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms                                    | DFXswiss/app#2207                                    |
-| `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer | none yet                                             |
-| Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit; waits for its requests one after another                        | none yet                                             |
+| What                                                 | Figures                                                                                                               | Cause                                                                                                                                    | Repair                                               |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `GET /v1/sell/address-check`                         | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms                                   | calls the screening provider inside the request (deadline 15 s)                                                                          | a pull request of the DFX API, DFXswiss/packages#373 |
+| Page `/dashboard/financial/history` (staff)          | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                                                  | the browser's work after its data is there; its requests take 2 to 9 ms                                                                  | DFXswiss/app#2207                                    |
+| `GET /v1/transaction/detail`, waited for by `/tx`    | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)                                               | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer                               | none yet                                             |
+| Page `/account`                                      | median 63.1 to 66.8 ms, slowest 97.2 ms                                                                               | 3 ms under the bound at its slowest visit; waits for its requests one after another                                                      | none yet                                             |
+| `GET /v1/fiat`, waited for by `/buy` and `/buy/info` | with every cache refilled in the request: 1 of 500 requests over 100 ms (119.1 ms at the backend)                     | the backend refills its fiat, country and specification caches inside the request                                                        | DFXswiss/backend#7130                                |
+| `PUT /v1/buy/paymentInfos` (buy quote)               | 2 of 300 requests over 100 ms with warm caches (173.9 and 171.3 ms), 1 of 100 with the bank cache refilled (107.1 ms) | the two slowest ran while the machine was still writing the seed, the third waited 81 ms for one `COMMIT`; none in a read the quote adds | none yet                                             |
 
 ## Open calls
 
@@ -59,6 +61,19 @@ include runs 1 and 2.
   from the code, not measured.
 - The passkey wallet's calls to wallet-api (`/v1/wallet/*` beyond `GET /v1/wallet/config`): they need a passkey
   ceremony the measurement did not run.
+- The Kundengelder page (`/dashboard/financial/kundengelder`) and its `GET /v1/dashboard/financial/kundengelder`:
+  open. The call reads a whole year of `bank_tx` and `buy_crypto` rows on every request, without a cache, and only
+  a volume like production's shows its time, which no local stack here holds (production's counts could not be read
+  either). DFXswiss/app#2196 makes the page send one request instead of two (it no longer requests `GET /v1/bank`);
+  the account completion and the diff names it moves into that call (DFXswiss/backend#7034) add no database
+  statement, since the call loads the bank rows already. That added step, timed alone per call on one core:
+  median 0.04 ms at the seed's shape (10 banks, 12 sheets, 15 diffs; production's bank table is of that size), 2.3 ms
+  (slowest 6.1 ms) at ten times that shape, and 5.6 to 19.9 ms on the first call of a fresh process.
+- The notes calls of `/notes` in the harness: the list `GET /v1/support/note` and the single note
+  `GET /v1/support/note/:id`, which the page calls when the list carries no text (DFXswiss/backend#7123). They are
+  measured in the DFX API's own spec against a real PostgreSQL with production's 368,871 accounts and 222 notes
+  (production holds 33, 2026-12-22), as the service call against the database, slowest of 20 runs each: list 8.6 ms,
+  search by text 4.9 ms, search by name 4.5 ms, notes of one account 4.4 ms, single note 13.1 ms (DFXswiss/app#2341).
 - Pages whose state the measuring accounts did not reach: `/support/tickets`, `/support/issue` and `/account/mail` led
   to `/2fa`, `/account-merge` to `/kyc`, `/recommendation` to `/account`; pages with an id in the path were not opened.
 
@@ -154,3 +169,93 @@ first. Every call not listed stayed at or below 5.8 ms at the backend and 12.1 m
 
 The browser does not name the method of a request, so a `PUT` or `POST` shares the browser's row of its path; "-"
 marks a call the browser's figures do not separate.
+
+## Support template calls
+
+The three calls of the support template picker, the token picker and the issue composer (DFXswiss/app#2206).
+`POST /v1/support/template/resolve` broke the rule until its repair DFXswiss/backend#7131 was merged; the first table
+is the measurement through front-api before that repair, the second the repair's own measurement before and after it.
+
+### Before the repair
+
+Measured 2026-12-22 on DFXswiss/backend `develop` (91a1e2e) and DFXswiss/front-api `develop` (4aa6d9c) with the
+harness's API environment (`e2e-stack/env/api.env`) and Postgres 16, on a work machine of 1 ARM core and 2 GiB that
+ran the database, the API, front-api and the client together. A Support session (proven hardware key) sent each call
+100 times after 5 warm-up requests through front-api, one after another, timed from the request to its last byte; the
+backend column is the API's access line of the same requests. The account held 1, 100 and 1,000 synthetic completed
+buy transactions (one transaction with its `bank_tx` and `buy_crypto` rows, copied by SQL); no production data. The
+API then filled a template from the newest 100 transactions of the account, so a larger account read the same rows.
+
+| Call                                                     | Volume             | Median ms | p95 ms | Max ms | Over 100 ms |
+| -------------------------------------------------------- | ------------------ | --------: | -----: | -----: | ----------: |
+| `GET /v1/support/template/tokens`                        | -                  |       0.9 |    2.4 |    4.7 |     0 / 100 |
+| `POST /v1/support/template/placeholders`                 | 76 characters      |       1.1 |    2.7 |    4.3 |     0 / 100 |
+| `POST /v1/support/template/placeholders`                 | 3,709 characters   |       1.1 |    2.2 |    5.1 |     0 / 100 |
+| `POST /v1/support/template/resolve` (issue)              | 1 transaction      |      41.8 |  173.8 |  220.7 |    11 / 100 |
+| `POST /v1/support/template/resolve` (account)            | 1 transaction      |      24.4 |   36.5 |  138.1 |     3 / 100 |
+| `POST /v1/support/template/resolve` (issue, transaction) | 1 transaction      |      28.3 |   31.5 |  187.8 |     2 / 100 |
+| `POST /v1/support/template/resolve` (issue)              | 100 transactions   |      56.2 |   60.9 |  320.1 |     2 / 100 |
+| `POST /v1/support/template/resolve` (account)            | 100 transactions   |      51.9 |   95.8 |  288.9 |     4 / 100 |
+| `POST /v1/support/template/resolve` (issue, transaction) | 100 transactions   |      57.3 |   73.9 |  261.3 |     2 / 100 |
+| `POST /v1/support/template/resolve` (issue)              | 1,000 transactions |      57.6 |   62.4 |  266.2 |     2 / 100 |
+| `POST /v1/support/template/resolve` (account)            | 1,000 transactions |      53.4 |   60.0 |  271.0 |     2 / 100 |
+
+At the backend (access line, all requests of the run): `tokens` 106 requests, slowest 2.8 ms; `placeholders` 210
+requests, slowest 2.0 ms; `resolve` 840 requests, mean 50.5 ms, slowest 317.3 ms, 24 over 100 ms. `resolve` broke the
+rule. Not measured: the production count of transactions per account (no read of production was available) and the
+case with a chosen transaction at 1,000 transactions, whose copied rows share one creation time.
+
+### After the repair (DFXswiss/backend#7131)
+
+DFXswiss/backend#7131 makes `resolve` read only the transactions its placeholders need, each by the account's index
+(the chosen one, the issue's, the newest and the oldest), instead of the account's newest 100 with their relations; it
+also resolves a chosen transaction older than the newest 100, which was refused with 400 before. Its measurement: the
+API's real stack over HTTP (guards, validation, `SupportService` and `TransactionService`) on PostgreSQL 16 with
+synthetic rows only (20,004 accounts, 201,101 transactions), on a work machine of 1 ARM core and 2 GiB; server time
+per request from the first middleware to the last byte, 120 requests per volume after 10 warm-up requests, 6 request
+kinds (account and last, first, issue, the newest chosen, the oldest chosen, a transaction of another account). It was
+not measured through front-api.
+
+| Account transactions | Before median / p99 / max ms | Before over 100 ms | After median / p99 / max ms | After over 100 ms |
+| -------------------: | ---------------------------: | -----------------: | --------------------------: | ----------------: |
+|                    1 |       19.51 / 93.46 / 100.19 |                  1 |        6.15 / 15.39 / 24.02 |                 0 |
+|                  100 |       49.02 / 70.10 / 277.69 |                  1 |        5.42 / 38.16 / 62.61 |                 0 |
+|                1,000 |      48.76 / 134.92 / 215.91 |                  2 |        5.72 / 16.65 / 21.52 |                 0 |
+
+Not measured there: accounts with more than 1,000 transactions (the newest and oldest reads sort all rows of the
+account with only the `userDataId` index), production hardware and production's own latency view.
+
+## Buy quote calls
+
+The two calls the buy screens `/buy` and `/buy/info` wait for to show the payment details: `GET /v1/fiat` (with
+`personalIbanAvailable`) and the buy quote `PUT /v1/buy/paymentInfos` (with `collectionAccount` and
+`collectionPaymentRequest`), DFXswiss/app#2198. The app sends no other request for these fields; the figures are the
+backend's own measurements, not repeated here.
+
+The first five rows come from DFXswiss/backend#7036 (2026-12-23, its head 1910cec, runs tr-47c69e400ac3 and
+tr-c3977df37c30): the API's real stack over HTTP (middlewares, global guard, interceptors, validation pipe and exception
+filter) on PostgreSQL 16 with synthetic rows only, on a work machine of 1 ARM core and 2 GiB that ran the database, the
+server and the client; server time from the first middleware to the last byte. `GET /v1/fiat` read 200 fiats, 300
+countries, 400 transaction specifications and 200 settings. The quote ran with the real guards, `BuyController`,
+`BuyService`, `VirtualIbanService` and `BankService` on 1,000,000 accounts with DFX-held personal IBANs; the price and fee
+calculation, the payment-info check and the transaction-request write were stubbed. The last two rows are the repair
+DFXswiss/backend#7130 (runs tr-44c4d828a8b6 before, tr-2dc65f1326db after), with the same setup for `GET /v1/fiat`.
+
+| Call, setup                                                                 | Requests | Median ms | p99 ms | Max ms | Over 100 ms |
+| --------------------------------------------------------------------------- | -------: | --------: | -----: | -----: | ----------: |
+| `GET /v1/fiat`, caches warm                                                 |      500 |      3.90 |  24.57 |  32.13 |           0 |
+| `GET /v1/fiat`, every cache refilled in the request                         |      500 |     12.44 |  63.23 | 119.06 |           1 |
+| `GET /v1/fiat`, first request after 11 s idle (3 new database connections)  |        5 |     14.69 |  20.15 |  20.15 |           0 |
+| `PUT /v1/buy/paymentInfos`, bank caches warm                                |      300 |     26.19 |  60.80 | 173.88 |           2 |
+| `PUT /v1/buy/paymentInfos`, bank cache refilled in the request              |      100 |     26.46 |  55.71 | 107.10 |           1 |
+| `GET /v1/fiat` after DFXswiss/backend#7130, caches warm                     |      500 |      3.30 |   6.73 |  10.77 |           0 |
+| `GET /v1/fiat` after DFXswiss/backend#7130, every cache due (refill behind) |      500 |      3.55 |   8.55 |  29.65 |           0 |
+
+The `GET /v1/fiat` request over the bound used 146 ms of process CPU against 14 ms at the median refill, with every read
+stretched alike. The two slowest quotes were the first after the bulk seeding while the machine was still writing it,
+the third waited 81 ms for one `COMMIT`; none of them in a read the quote's collection account adds (an in-memory
+account-holder check before the `getBank` read the quote already made). The run of #7130 before its repair had no
+request over 100 ms (slowest 72.65 ms); its answers are byte-identical before and after.
+
+Not measured: the browser's time of the buy screens with these fields, production hardware and production's own latency
+view, production's row counts (the volumes are assumed upper bounds), and the quote's stubbed price, fee and write path.

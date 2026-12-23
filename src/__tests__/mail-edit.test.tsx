@@ -94,6 +94,7 @@ jest.mock('../components/error-hint', () => ({
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MailEdit, MailEditInfoTextPlacement } from '../components/edit/mail.edit';
+import { AccountErrorCode } from '../util/account-error-code';
 
 async function type(value: string) {
   await act(async () => {
@@ -206,7 +207,11 @@ describe('MailEdit', () => {
   });
 
   it('explains a sent merge mail', async () => {
-    mockUpdateMail.mockRejectedValue({ statusCode: 409, message: 'Mail exists, merge requested' });
+    mockUpdateMail.mockRejectedValue({
+      statusCode: 409,
+      code: AccountErrorCode.ACCOUNT_MERGE_REQUESTED,
+      message: 'Account already exists - account merge request sent',
+    });
     render(<MailEdit onSubmit={onSubmit} />);
     await type('existing@example.com');
     await click('Save');
@@ -230,7 +235,15 @@ describe('MailEdit', () => {
   });
 
   it.each([
-    [{ statusCode: 409, message: 'Mail exists' }, 'Mail exists'],
+    [
+      { statusCode: 409, code: AccountErrorCode.ACCOUNT_EXISTS, message: 'Account already exists' },
+      'Account already exists',
+    ],
+    // the merge message without its code is no merge answer: it is shown like any other error
+    [
+      { statusCode: 409, message: 'Account already exists - account merge request sent' },
+      'Account already exists - account merge request sent',
+    ],
     [{ statusCode: 409 }, undefined],
     [{ statusCode: 400, message: 'Invalid mail' }, 'Invalid mail'],
   ])('shows other errors on the confirmation and clears them on change (%j)', async (apiError, message) => {
