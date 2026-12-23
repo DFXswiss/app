@@ -1643,6 +1643,23 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   signed. A DFX payment link paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice
   for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
+  Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
+  Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
+- **`e2e-stack/specs/pl-lightning-address.spec.ts`: `/pl` with the Lightning address of a passkey wallet, the
+  Lightning wallet of the device a stand-in.** The cases open `/pl?lightning=` on the DEV and the STG build of the
+  harness, served on http://localhost (`ensureLocalBuildPage`), with the LNURL of
+  `https://dev.dfx.swiss/.well-known/lnurlp/0123456789abcdef` and of variants of it; the address is one a wallet could
+  hold, not a registered one, because the page asks nothing about it. The only replacement is the Lightning wallet the
+  device would open: `window.open` records the `lightning:` URI the button hands to the browser
+  (`fixtures/lightning-address-page.ts`, `recordOpenedUris`), and a host outside the stack keeps the empty answer of
+  the `page` fixture. A green run proves, through the real build: the page shows the address with Open in a Lightning
+  wallet and Copy address, hands over the `lightning:` URI of the LNURL, puts the plain address on the clipboard,
+  sends no request to the address domain and no payment-link load, keeps a payment link stored in the session as it
+  was without showing it, and ends every other host, look-alike, subdomain, http, port, credentials, query, wrong path,
+  bad name, the production domain on DEV, and the link on the STG build (no address domain) in "Invalid payment link"
+  without a request to that host. It does not prove that a real Lightning wallet app opens the `lightning:` URI or pays
+  the address, nor the page on a PRD build (the harness serves no PRD build; the domain `dfx.swiss` of PRD is covered by
+  `src/__tests__/lightning-address-link.test.ts` and `payment-link-lightning-address.context.test.tsx` only).
 - **`e2e-stack/specs/passkey-transaction-confirmation.spec.ts`: the passkey confirmation against the harness's
   wallet-api.** The cases run against the harness's wallet-api of the DEV and the STG build and skip, with the reason,
   unless they find `transactionPasskeyConfirmation` in the position they need. What they replace or plant: the
