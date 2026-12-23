@@ -80,7 +80,8 @@ app, the passkey tile of `/login` included, which has no switch of its own; with
 show only with `?feature=Passkey`. The widget and the React library show no entry point in either position.
 
 The login's wallet selection (`/login` → Crypto wallet and `/login/wallet`) never offers the DFX Wallet tile; every other
-wallet selection (`/connect`, Buy and Sell → Bitcoin, the Bitcoin pages of WalletPartners) offers it as
+wallet selection whose tile list holds `dfx-passkey-wallet` (for example `/connect`, Buy and Sell → Bitcoin, the Bitcoin
+pages of bitcoinonly and sunnydecree) offers it as
 `walletEntryPoints` says, and the passkey tile of `/login` stays (PW-EP-029).
 
 A scenario whose set is `step 1`, `final` or `both` counts as run only in a harness run built with that set. A case of

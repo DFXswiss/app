@@ -3382,8 +3382,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Of the hosts this spec uses, only `localhost` is a
   relying party (the simulated DEV and STG hosts of `passkey-wallet-hosted.spec.ts` are others the spec does not use),
-  and there the tile shows in either position of `walletEntryPoints` (a local page host) in every selection but the
-  login's, which never shows it; `frontend.e2e.test` is no test network host but
+  and there the tile shows in either position of `walletEntryPoints` (a local page host) in every selection whose tile list
+  holds `dfx-passkey-wallet` but the login's, which never shows it; `frontend.e2e.test` is no test network host but
   runs no passkey ceremony. A green run does not prove a wallet created from that tile on a production host. One
   case checks the login's selection (`/login` → Crypto wallet, `/login/wallet`) with its tiles in order and without the
   tile. Further cases check the view and the tiles only: other spellings of the login's URLs for a standalone visitor

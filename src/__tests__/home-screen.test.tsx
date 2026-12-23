@@ -1660,9 +1660,9 @@ describe('HomeScreen', () => {
 });
 
 // The wallet choice of the login (/login -> Crypto wallet, /login/wallet) offers no DFX Bitcoin Wallet; every other
-// wallet choice, and the Passkey tile of /login, stay as they are.
+// wallet choice whose tile list holds dfx-passkey-wallet, and the Passkey tile of /login, stay as they are.
 describe('HomeScreen: the login wallet choice without the DFX Bitcoin Wallet', () => {
-  // The tiles of the real wallets page in their order, as every other wallet choice shows them.
+  // The tiles of the real wallets page in their order, as the other wallet choices with this tile list show them.
   const walletChoice = [
     'dfx-passkey-wallet',
     'metamask',
@@ -1687,22 +1687,19 @@ describe('HomeScreen: the login wallet choice without the DFX Bitcoin Wallet', (
     return Array.from(container.querySelectorAll('[data-dfx-tile]')).map((tile) => tile.getAttribute('data-dfx-tile'));
   }
 
-  // The methods of the real login page with only the three of develop. A further method behind a switch of its own (the
-  // agent wallet login of #2312, `agentWalletLogin`) is switched off here, so these cases keep proving the return to
-  // exactly this choice; the switch does not exist on this base yet, so it is set only where the configuration has it.
+  // These cases expect the three login methods without the agent wallet login, so `agentWalletLogin` is off here.
   const loginMethods = ['login-with-crypto-wallet', 'login-with-mail', 'login-with-passkey'];
-  const flags = FeatureFlags as unknown as Record<string, boolean>;
-  const agentWalletLoginConfigured = flags.agentWalletLogin;
+  const agentWalletLoginConfigured = FeatureFlags.agentWalletLogin;
 
   beforeEach(() => {
     reset();
     mockState.appParams = {};
-    if (agentWalletLoginConfigured !== undefined) flags.agentWalletLogin = false;
+    FeatureFlags.agentWalletLogin = false;
     realPages('login', 'wallets', 'hw-wallets');
   });
 
   afterEach(() => {
-    if (agentWalletLoginConfigured !== undefined) flags.agentWalletLogin = agentWalletLoginConfigured;
+    FeatureFlags.agentWalletLogin = agentWalletLoginConfigured;
   });
 
   it('shows /login -> Crypto wallet without the DFX Bitcoin Wallet', () => {

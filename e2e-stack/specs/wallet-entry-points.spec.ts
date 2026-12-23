@@ -20,14 +20,14 @@
  * switch set read (src/hooks/feature-flag.hook.ts).
  *
  * The login's wallet selection (/login -> Crypto wallet, /login/wallet) never offers the DFX Wallet tile; the other
- * wallet selections do. So the DFX Wallet tile is used, and the rules that hide it (the redirect-uri, `walletEntryPoints`
+ * wallet selections whose tile list holds dfx-passkey-wallet do. So the DFX Wallet tile is used, and the rules that hide it (the redirect-uri, `walletEntryPoints`
  * off) are checked, on /connect.
  *
  * Owns no route: /, /login, /login/wallet, /connect and /wallet are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * The page host decides one thing here: on `localhost` (the loc relying party, the host where this spec creates its
  * wallets) the DFX Wallet tile of the wallet selection shows anyway (`openOnTestNetwork`) in every
- * selection but the login's, so its
+ * selection whose tile list holds it but the login's, so its
  * position of the switch is checked on `frontend.e2e.test`, which the app treats like the production host. The
  * framed and widget cases are auth.spec.ts ("a third-party page that frames the app never gets the passkey wallet")
  * and the unit tests: an embedded app shows no entry point in either position.
