@@ -6,12 +6,16 @@ A violation stays listed until its repair is merged.
 
 ## Known violations and calls at the bound
 
-| What                                              | Figures                                                                             | Cause                                                                                                      | Repair                                               |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)                                            | a pull request of the DFX API, DFXswiss/packages#373 |
-| Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms                                    | DFXswiss/app#2207                                    |
-| `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer | none yet                                             |
-| Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit; waits for its requests one after another                        | none yet                                             |
+| What                                                                                                              | Figures                                                                                                                                                                                                    | Cause                                                                                                                         | Repair                                               |
+| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `GET /v1/sell/address-check`                                                                                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms                                                                                                                        | calls the screening provider inside the request (deadline 15 s)                                                               | a pull request of the DFX API, DFXswiss/packages#373 |
+| Page `/dashboard/financial/history` (staff)                                                                       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                                                                                                                                       | the browser's work after its data is there; its requests take 2 to 9 ms                                                       | DFXswiss/app#2207                                    |
+| `GET /v1/transaction/detail`, waited for by `/tx`                                                                 | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)                                                                                                                                    | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer                    | none yet                                             |
+| Page `/account`                                                                                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                                                                                                                                                    | 3 ms under the bound at its slowest visit; waits for its requests one after another                                           | none yet                                             |
+| `GET` and `PUT /v2/kyc` of a customer with a mail, waited for by `/kyc`, `/contact`, `/profile` and `/link`       | at the seeded volume: median 134.3 ms, slowest 273.2 ms at the backend, 35 of 35 requests over 50 ms (section "Pages of the customer's KYC capabilities at a seeded volume")                               | looks up the accounts with the same mail by a scan of `user_data`, which has no index on its mail; about 100 ms per statement | none yet                                             |
+| `GET /v1/transaction/detail` and `GET /v1/transaction/unassigned`, waited for by `/account`                       | at the seeded volume: detail median 99.3 to 124.5 ms, slowest 169.5 ms; unassigned median 62.5 to 63.3 ms, slowest 85.7 ms at the backend; 27 of 30 requests over 50 ms                                    | not traced                                                                                                                    | none yet                                             |
+| `GET /v2/user/ref`, `GET /v2/user`, `GET /v2/kyc/2fa` and the staff account's `GET /v2/kyc`                       | at the seeded volume: slowest 68.9, 51.4, 51.6 and 96.2 ms at the backend; 9 of 40 requests over 50 ms                                                                                                     | not traced; they ran on one core beside the slower calls                                                                      | none yet                                             |
+| Pages `/kyc`, `/profile`, `/contact` and `/link` of a customer, `/account` and `/support/issue` of a staff member | at the seeded volume: medians 147.4, 281.0, 386.6, 389.9, 151.8 and 58.3 ms; slowest 191.2, 295.2, 490.1, 392.5, 275.6 and 102.0 ms (`/contact` and `/link` led to `/account`, `/support/issue` to `/2fa`) | wait for the calls above                                                                                                      | none yet                                             |
 
 ## Open calls
 
@@ -53,7 +57,9 @@ include runs 1 and 2.
 
 - Production's own server times of the signed-in calls: they are in the backend's latency view, which this measurement
   could not read.
-- A volume like production's: the harness database holds only the rows of the measuring accounts.
+- A volume like production's in the run of 2026-12-17: the harness database held only the rows of the measuring
+  accounts. Six pages were measured at a synthetic volume in the section "Pages of the customer's KYC capabilities at
+  a seeded volume".
 - The calls only a visitor's action sends (an order and its confirmation, KYC steps, saves, uploads, downloads): the
   visits only opened pages, so the tables hold the reads of the pages and of the shell, and the open calls are listed
   from the code, not measured.
@@ -231,6 +237,80 @@ first. Every call not listed stayed at or below 5.8 ms at the backend and 12.1 m
 
 The browser does not name the method of a request, so a `PUT` or `POST` shares the browser's row of its path; "-"
 marks a call the browser's figures do not separate.
+
+## Pages of the customer's KYC capabilities at a seeded volume
+
+The pages DFXswiss/app#2197 changes or links to, `/account`, `/kyc`, `/contact`, `/profile`, `/link` and
+`/support/issue`, measured at a synthetic volume shaped like production's.
+
+Measured 2026-12-23 on the app sources of DFXswiss/app#2197 (a30c57e, whose `src/` equals 9e7c7bc), DFXswiss/backend
+`develop` (d8f619e) and DFXswiss/front-api `develop` (ef53aa6), built and run as in the section "Support ticket form"
+(the same harness environment, PostgreSQL 16.16, Chromium 159 headless, `tsc --noCheck` for the API, no wallet-api),
+on a work machine of 1 ARM core and 2 GiB that ran all of them together. Before the API started, a synthetic seed
+(no production data; written by SQL with triggers off) added to the harness's rows: 370,000 accounts (`user_data`),
+450,000 users, 1,480,000 KYC steps (four per account), 1,000,000 transactions, 150,000 buy routes, 80,000 sell and
+40,000 swap routes (`deposit_route`) and 200,000 bank accounts (`bank_data`), then `ANALYZE`. The measuring accounts
+themselves hold no transaction.
+
+The method is that of "How it was measured": in-app navigation from `/account` (a visit of `/account` from
+`/sitemap`), one warm-up visit and five measured ones per page and role; the end also waits for the last change of the
+page's DOM. Role User is a customer created by the harness's `createUser` (sign-up by signature login, mail set, KYC
+level 0); role Admin is the harness's staff account (no mail set). Per request the backend's access line and the
+browser's request timing through front-api; front-api's own time was not recorded.
+
+| Page             | Role  | Landed on  | Median ms | p95 ms | Max ms | API requests per visit |
+| ---------------- | ----- | ---------- | --------: | -----: | -----: | ---------------------: |
+| `/contact`       | User  | `/account` |     386.6 |  490.1 |  490.1 |                      7 |
+| `/link`          | User  | `/account` |     389.9 |  392.5 |  392.5 |                      8 |
+| `/profile`       | User  | same       |     281.0 |  295.2 |  295.2 |                      2 |
+| `/account`       | Admin | same       |     151.8 |  275.6 |  275.6 |                    6–7 |
+| `/kyc`           | User  | same       |     147.4 |  191.2 |  191.2 |                      1 |
+| `/support/issue` | Admin | `/2fa`     |      58.3 |  102.0 |  102.0 |                    1–2 |
+| `/profile`       | Admin | same       |      60.3 |   97.5 |   97.5 |                      2 |
+| `/link`          | Admin | same       |      67.4 |   74.6 |   74.6 |                      2 |
+| `/contact`       | Admin | same       |      56.1 |   56.9 |   56.9 |                      2 |
+| `/kyc`           | Admin | same       |      36.8 |   45.1 |   45.1 |                      1 |
+| `/account`       | User  | same       |       6.9 |   14.1 |   14.1 |                      0 |
+| `/support/issue` | User  | same       |      11.6 |   14.3 |   14.3 |                      0 |
+
+Every API call of the measured visits (browser times per address, `GET` and `PUT` together):
+
+| Call                              | Role  | Requests | Backend median ms | Backend max ms | Over 50 ms | Browser median ms | Browser max ms |
+| --------------------------------- | ----- | -------: | ----------------: | -------------: | ---------: | ----------------: | -------------: |
+| `GET /v2/kyc`                     | User  |       30 |             134.3 |          273.2 |         30 |             140.0 |          286.6 |
+| `PUT /v2/kyc`                     | User  |        5 |             126.4 |          130.2 |          5 |             140.0 |          286.6 |
+| `GET /v1/transaction/detail`      | User  |       10 |              99.3 |          169.5 |         10 |             115.1 |          204.2 |
+| `GET /v1/transaction/detail`      | Admin |        5 |             124.5 |          154.9 |          5 |             139.6 |          179.7 |
+| `GET /v2/kyc`                     | Admin |       25 |              24.7 |           96.2 |          5 |              27.0 |          102.1 |
+| `GET /v1/transaction/unassigned`  | User  |       10 |              63.3 |           85.7 |          8 |              87.7 |          106.8 |
+| `GET /v1/transaction/unassigned`  | Admin |        5 |              62.5 |           77.1 |          4 |              82.9 |          112.5 |
+| `GET /v2/user/ref`                | Admin |        5 |              47.6 |           68.9 |          2 |              52.8 |           76.9 |
+| `GET /v2/kyc/2fa`                 | Admin |        5 |              10.8 |           51.6 |          1 |              19.1 |           59.9 |
+| `GET /v2/user`                    | User  |        5 |              40.7 |           51.4 |          1 |              49.6 |           60.7 |
+| `GET /v2/user/ref`                | User  |       10 |              20.0 |           43.9 |          0 |              33.0 |           52.2 |
+| `GET /v2/user/profile`            | User  |       10 |              12.1 |           35.0 |          0 |              33.2 |           41.9 |
+| `GET /v2/user/profile`            | Admin |        5 |              25.9 |           30.1 |          0 |              43.4 |           55.3 |
+| `PUT /v2/kyc`                     | Admin |       15 |              18.4 |           29.9 |          0 |              27.0 |          102.1 |
+| `POST /v2/kyc/2fa`                | Admin |        5 |               9.4 |           17.0 |          0 |              19.1 |           59.9 |
+| `GET /v1/balance/pdf/blockchains` | Admin |        5 |               0.5 |            4.0 |          0 |              32.2 |           41.5 |
+| `GET /v1/balance/pdf/blockchains` | User  |       10 |               0.3 |            1.9 |          0 |              26.2 |           29.6 |
+| `GET /v1/country`                 | Admin |        1 |               1.2 |            1.2 |          0 |               7.2 |            7.2 |
+
+Every request listed was waited for by the visit it belongs to. The customer's `/contact` and `/link` led to
+`/account` in this run, and the visit then loaded the account page's data; `/support/issue` of the staff account led
+to `/2fa`. Opened in the app, the customer's `/account` and `/support/issue` sent no request.
+
+Cause of `/v2/kyc` for the customer: every `GET` and `PUT /v2/kyc` of an account with a mail looks up the accounts with
+the same mail in `user_data` (mail and four states); without an index on `user_data.mail` in the harness's database
+of backend `develop` (d8f619e), PostgreSQL scans all 370,000 rows, about 100 ms per statement (its log, one probe account, three
+requests: 195.7, 98.8 and 102.5 ms). The staff account has no mail and stays at 18 to 36 ms on `/kyc`, `/contact`,
+`/profile` and `/link`. `GET /v1/transaction/detail` and `GET /v1/transaction/unassigned` answer `304` and still take
+their time at the backend; their statements were not traced. Side findings of the run: front-api `develop` logged that
+its database read of `/v1/country` failed on the column `country.taxTinIndividual`, and that its cache refresh of
+`/v1/statistic` timed out at this volume.
+
+Not measured here: production's own volume and hardware, a customer at a higher KYC level, a customer holding
+transactions, and front-api's own time.
 
 ## Support template calls
 
