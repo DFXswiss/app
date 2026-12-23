@@ -48,7 +48,7 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { deterministicHardwareKey, serveFakeHelper, tokenClaims } from './fixtures/hardware-key';
-import { followSwitch, SWITCH_ANNOTATION } from './fixtures/feature-switches';
+import { SWITCH_ANNOTATION } from './fixtures/feature-switches';
 import { recordRequests } from './fixtures/switch-off';
 
 test.describe.configure({ mode: 'serial' });
@@ -808,9 +808,7 @@ test.describe('Compliance area (overview)', () => {
    * permissions.editableOrganizationFields of its GET support/:id answer, as the app reads it
    * (src/components/compliance/user-data-panel.tsx), and recorded on the running case as the DFX API's switch behind it
    * (`api:userDataLinkedOrganizationEdit=on|off`, scripts/switch-report.mjs): while that switch is off the list is empty.
-   * The app switch complianceOrganizationEdit, which the app no longer reads (removed in #2208), is recorded as well
-   * (followSwitch), so the switch report still finds a case for it; the outcome follows the capability in either
-   * position of it. Without the grant the Organization Data section of the open dossier stays read only: no "Edit
+   * The app has no switch of its own for it any more (complianceOrganizationEdit was removed in #2208). Without the grant the Organization Data section of the open dossier stays read only: no "Edit
    * organization data", the form cannot open, and no request goes to the operator mutation, so the organization row is
    * unchanged. Returns whether the case goes on with the edit.
    */
@@ -821,7 +819,6 @@ test.describe('Compliance area (overview)', () => {
     mutations: string[],
     answered: Promise<unknown>,
   ): Promise<boolean> {
-    followSwitch('complianceOrganizationEdit');
     const dossier = await apiGet<{ permissions?: { editableOrganizationFields?: unknown } }>(
       `support/${customer.userDataId}`,
       { jwt },

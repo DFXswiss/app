@@ -53,12 +53,10 @@ import { recordRequests } from './fixtures/switch-off';
  * Whether the API grants the session the buy assignment of an unassigned credit (PUT bankTx/:id/assign), read from the
  * capability canAssignBankTxToBuy of its GET /v2/user answer, as the app reads it, and recorded on the running case as
  * the DFX API's switch behind it (`api:bankTxStaffAssignment=on|off`, scripts/switch-report.mjs): the API grants it to
- * Support and Compliance exactly while bankTxStaffAssignment is on. The app switch complianceBankTxStaffAssign, which
- * the app no longer reads (removed in #2208), is recorded as well (followSwitch), so the switch report still finds a
- * case for it; the outcome follows the capability in either position of it.
+ * Support and Compliance exactly while bankTxStaffAssignment is on. The app has no switch of its own for it any more
+ * (complianceBankTxStaffAssign was removed in #2208).
  */
 async function followBuyAssignment(jwt: string): Promise<boolean> {
-  followSwitch('complianceBankTxStaffAssign');
   const user = await apiGet<{ capabilities?: { canAssignBankTxToBuy?: unknown } }>('/user', { jwt, version: 'v2' });
   const granted = user.capabilities?.canAssignBankTxToBuy === true;
   test
