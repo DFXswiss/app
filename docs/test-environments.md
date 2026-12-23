@@ -113,8 +113,10 @@ needs an owner decision first. Until then the quote is in no list of dev, stg or
 
 ## Planned, not built
 
-- A regular run every few minutes from a separate monitoring host.
-- A report of each run to the existing uptime monitoring, with an alarm when a report is missing.
+- A regular run every few minutes, by a checker of each environment's own: dev is checked from the dev server, stg
+  from the stg server and prd from the prd server, always through the public addresses, like a visitor.
+- A report of each run to the existing uptime monitoring, which runs elsewhere and raises the alarm when a report is
+  missing, so an outage of the server itself is noticed too.
 - The logs stored in the existing log system, at first without alarms.
 - A run after each production deployment.
 
