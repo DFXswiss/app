@@ -72,8 +72,15 @@ import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { usePersonalIbanRows } from '../hooks/personal-iban-rows.hook';
 import { usePersonalIbanSelection } from '../hooks/personal-iban.hook';
-import { displayedFrickCurrencies, isPersonalIbanApplicable, personalIbanMismatchSentence } from '../util/personal-iban';
-import { planPersonalIbanRequest, readPersonalIbanAnswer, readPersonalIbanRefusal } from '../util/personal-iban-choice';
+import {
+  displayedFrickCurrencies,
+  getPersonalIbanErrorMessage,
+  getPersonalIbanKycMessage,
+  isKycRequiredMessage,
+  isPersonalIbanApplicable,
+  personalIbanMismatchSentence,
+} from '../util/personal-iban';
+import { planPersonalIbanRequest, readPersonalIbanAnswer } from '../util/personal-iban-choice';
 
 enum Side {
   SPEND = 'SPEND',
@@ -284,7 +291,8 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   const paymentInfoPaymentMethod = activePaymentInfoState?.paymentMethod;
   const sentPersonalIbanProvider = activePaymentInfoState?.sentProvider;
   const isQuoteFinal = activePaymentInfoState?.isFinalQuote === true;
-  const activeEstimate = estimateState !== undefined && estimateState.identity === customerIdentity ? estimateState.info : undefined;
+  const activeEstimate =
+    estimateState !== undefined && estimateState.identity === customerIdentity ? estimateState.info : undefined;
   // The price the form shows: the standard estimate of a quote refused until verification, else the account's quote.
   const shownQuote: Buy | BuyEstimate | undefined = activeEstimate ?? paymentInfo;
 
@@ -798,15 +806,12 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
         // authoritative server-side check rejected it with KycRequired. Do not show the blocking
         // KYC screen for a choice the customer never made themselves: retry without a selector
         // (the server re-derives the existing Yapeal IBAN) and keep a permanently visible hint.
-        const refusal = readPersonalIbanRefusal(error.message, {
-          requestProvider: requestPersonalIbanProvider,
-          automaticFrickSuppressed: activeAutomaticFrickSuppressed,
-          providerOverride: activeProviderOverride,
-          requestedPersonalIban,
-          personalIbanErrorApplies,
-          activeFiatNames,
-        });
-        if (refusal?.kind === 'frick-fallback') {
+        const isAutoFrickDefaultRequest =
+          requestPersonalIbanProvider === PersonalIbanProvider.FRICK &&
+          !activeAutomaticFrickSuppressed &&
+          activeProviderOverride === undefined &&
+          requestedPersonalIban === undefined;
+        if (isAutoFrickDefaultRequest && isKycRequiredMessage(error.message)) {
           setAutomaticFrickSuppressed({ value: true, identity: loadingCustomerIdentity });
           setFrickKycFallbackHint({ value: true, identity: loadingCustomerIdentity });
           setKycError(undefined);
@@ -816,16 +821,21 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
         }
 
         // KycRequired with an actual selector → action-capable KYC path + feature explanation (A3/B3).
-        if (refusal?.kind === 'kyc') {
+        if (personalIbanErrorApplies && isKycRequiredMessage(error.message)) {
           setKycError(TransactionError.KYC_REQUIRED);
-          setKycMessageOverride(translate('screens/payment', refusal.message));
+          setKycMessageOverride(translate('screens/payment', getPersonalIbanKycMessage()));
           setErrorMessage(undefined);
           if (FeatureFlags.buyPriceEstimate) loadEstimate();
           return;
         }
-        if (refusal?.kind === 'error') {
-          setErrorMessage(translate('screens/payment', refusal.message, { currencies: displayedFrickCurrencyList }));
-          if (refusal.providerUnavailable) {
+        const personalIbanErrorText = personalIbanErrorApplies
+          ? getPersonalIbanErrorMessage(error.message, activeFiatNames)
+          : undefined;
+        if (personalIbanErrorText) {
+          setErrorMessage(
+            translate('screens/payment', personalIbanErrorText, { currencies: displayedFrickCurrencyList }),
+          );
+          if (error.message?.includes('PersonalIbanProviderNotAvailable') === true) {
             setPersonalIbanProviderUnavailable({
               value: true,
               identity: loadingCustomerIdentity,

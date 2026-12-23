@@ -169,7 +169,7 @@ function quoteOf(overrides: Record<string, unknown>) {
     needsPersonalIbanAcknowledgement: false,
     personalIbanVerificationFailed: false,
     personalIbanMismatch: false,
-    frickFallbackHint: false,
+    personalIbanFallbackHint: false,
     showBank: false,
     providerSwitchTarget: undefined,
     frickCurrencies: ['EUR', 'CHF'],
@@ -409,11 +409,6 @@ describe('WalletBuyFlow', () => {
     expect(primary()).toBeDisabled();
   });
 
-  it('shows the message of a personal IBAN refusal for verification', () => {
-    show(quote({ state: { kind: 'kyc', error: 'KycRequired', message: 'Personal IBANs require KYC level 50.' } }));
-    expect(screen.getByTestId('wallet-buy-kyc')).toHaveTextContent('Personal IBANs require KYC level 50.');
-  });
-
   it('shows the estimate of a refused quote with its amount, rate and fees next to the hint', () => {
     show(
       quote({
@@ -453,7 +448,7 @@ describe('WalletBuyFlow', () => {
 
   it('says when DFX cannot be reached and tries again, and shows a refusal with its message', () => {
     const value = quote({
-      state: { kind: 'error', message: 'Service Unavailable', providerUnavailable: false, unreachable: true },
+      state: { kind: 'error', message: 'Service Unavailable', unreachable: true },
     });
     const { update } = show(value);
     expect(screen.getByTestId('wallet-buy-error')).toHaveTextContent('DFX could not be reached');
@@ -462,19 +457,15 @@ describe('WalletBuyFlow', () => {
     fireEvent.click(primary());
     expect(value.retry).toHaveBeenCalled();
 
+    // A refusal shows the API's message; the page offers no way of its own around it (no "Show available IBAN").
     const refused = quote({
-      state: {
-        kind: 'error',
-        message: 'Personal IBAN not available for {{currencies}}',
-        providerUnavailable: true,
-        unreachable: false,
-      },
+      state: { kind: 'error', message: 'Asset not found', unreachable: false },
     });
     update(refused);
-    expect(screen.getByTestId('wallet-buy-error')).toHaveTextContent('Personal IBAN not available for EUR, CHF');
+    expect(screen.getByTestId('wallet-buy-error')).toHaveTextContent('Asset not found');
     expect(screen.getByTestId('wallet-buy-error')).not.toHaveTextContent('DFX could not be reached');
-    fireEvent.click(screen.getByRole('button', { name: 'Show available IBAN' }));
-    expect(refused.showAvailableIban).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Show available IBAN' })).not.toBeInTheDocument();
+    expect(primary()).toHaveTextContent('Try again');
   });
 
   it('leads back into the wallet when the DFX login expired', () => {
@@ -1042,7 +1033,7 @@ describe('WalletBuyFlow', () => {
     // The collection IBAN comes first, then the legacy Yapeal IBAN (nextIbanSwitchTarget).
     fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
-    update(quote({ state: { kind: 'error', message: 'down', providerUnavailable: false, unreachable: true } }));
+    update(quote({ state: { kind: 'error', message: 'down', unreachable: true } }));
     expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
   });
 
@@ -1152,7 +1143,7 @@ describe('WalletBuyFlow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
     expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI75 0881');
     fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
-    update(quote({ state: { kind: 'error', message: 'down', providerUnavailable: false, unreachable: true } }));
+    update(quote({ state: { kind: 'error', message: 'down', unreachable: true } }));
     expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
     update(value);
     fireEvent.click(primary());
@@ -1263,7 +1254,7 @@ describe('WalletBuyFlow', () => {
     // amount, a fault, a dead or an incomplete offer, a limit. Continue opens exactly the held transfer.
     it.each([
       ['another amount', { state: { kind: 'quote', buy: buy({ id: 4712, amount: 250 }), final: true, key: 'b' } }],
-      ['a fault', { state: { kind: 'error', message: 'down', providerUnavailable: false, unreachable: true } }],
+      ['a fault', { state: { kind: 'error', message: 'down', unreachable: true } }],
       ['a dead offer', { state: { kind: 'quote', buy: buy({ id: 4713 }), final: true, key: 'c' }, deadQuotes: [4713] }],
       ['an incomplete offer', { state: { kind: 'quote', buy: buy({ id: 4714, iban: '' }), final: true, key: 'd' } }],
       ['a limit', { state: { kind: 'amount', buy: buy({ id: 4715 }), error: 'AmountTooLow' } }],
@@ -1689,7 +1680,7 @@ describe('WalletBuyFlow', () => {
           }),
           final: true,
         },
-        frickFallbackHint: true,
+        personalIbanFallbackHint: true,
         personalIbanMismatch: true,
         showBank: true,
       }),
@@ -1697,7 +1688,11 @@ describe('WalletBuyFlow', () => {
     fireEvent.click(primary());
     expect(screen.getByTestId('wallet-buy-provisional')).toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-sanction')).toBeInTheDocument();
-    expect(screen.getByTestId('wallet-buy-frick-fallback')).toBeInTheDocument();
+    // The general hint after the fallback from a refused personal IBAN, without a KYC level.
+    expect(screen.getByTestId('wallet-buy-personal-iban-fallback')).toHaveTextContent(
+      'Your personal IBAN cannot be used for this purchase right now - the payment details show the IBAN DFX offers instead.',
+    );
+    expect(screen.getByTestId('wallet-buy-personal-iban-fallback')).not.toHaveTextContent('KYC');
     expect(screen.getByTestId('wallet-buy-mismatch')).toHaveTextContent('only available for EUR and CHF');
     expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
     expect(screen.queryByTestId('wallet-buy-transferred')).not.toBeInTheDocument();

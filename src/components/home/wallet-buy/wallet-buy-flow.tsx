@@ -450,12 +450,9 @@ function BuyForm({
     // TradingNotAllowed takes the classifier's default (limit or verification), but the app's buy form names it with its
     // own verification sentence (useQuoteErrorText): the wallet shows that same sentence.
     const appSentence = action === 'none' || state.error === TransactionError.TRADING_NOT_ALLOWED;
-    const hint =
-      state.message !== undefined
-        ? translate('screens/payment', state.message)
-        : appSentence
-          ? errorText(state.error)
-          : t(WALLET_KYC_TEXTS[action as Exclude<QuoteErrorAction, 'none'>]);
+    const hint = appSentence
+      ? errorText(state.error)
+      : t(WALLET_KYC_TEXTS[action as Exclude<QuoteErrorAction, 'none'>]);
     side = (
       <>
         <TradeNotice
@@ -474,11 +471,6 @@ function BuyForm({
       <TradeNotice
         tone="danger"
         title={unreachable ? translate('screens/home', 'DFX could not be reached') : undefined}
-        action={
-          state.providerUnavailable
-            ? { label: translate('screens/payment', 'Show available IBAN'), onClick: quote.showAvailableIban }
-            : undefined
-        }
         testId="wallet-buy-error"
       >
         <span>
@@ -872,10 +864,13 @@ function BuyTransfer({
       ),
     });
   }
-  if (quote.frickFallbackHint) {
+  // The API refused the quote with a personal IBAN and the buy asked again without one.
+  if (quote.personalIbanFallbackHint) {
     hints.push({
-      key: 'frick-fallback',
-      text: p('Your new Bank Frick IBAN requires KYC level 50 - we are showing your existing IBAN instead.'),
+      key: 'personal-iban-fallback',
+      text: p(
+        'Your personal IBAN cannot be used for this purchase right now - the payment details show the IBAN DFX offers instead.',
+      ),
     });
   }
   if (quote.personalIbanMismatch) {

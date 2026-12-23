@@ -1,11 +1,8 @@
 import { Buy, FiatPaymentMethod, PersonalIbanProvider, VirtualIban } from '@dfx.swiss/react';
 import {
   deriveEffectivePersonalIbanProvider,
-  getPersonalIbanErrorMessage,
-  getPersonalIbanKycMessage,
   getYapealAlternative,
   isExplicitPersonalIbanRequest,
-  isKycRequiredMessage,
   isPersonalIbanApplicable,
   isUnrecognizedPersonalIbanSelector,
   isVerifiedFrickPersonalIbanResponse,
@@ -13,8 +10,8 @@ import {
 } from './personal-iban';
 
 // The choice of the personal IBAN of a bank buy, shared by the app's buy page (buy.screen.tsx) and the passkey
-// wallet's own bank purchase (wallet-buy): which provider a quote asks for, when a quote must wait, how a refusal
-// of the API reads, and what an answer allows. Pure functions; each screen keeps its own state and timing.
+// wallet's own bank purchase (wallet-buy): which provider a quote asks for, when a quote must wait, and what an answer
+// allows. Pure functions; each screen keeps its own state and timing, and reads a refusal of the API itself.
 
 export interface PersonalIbanRequestInput {
   // The currency the request is for (the live one, or the debounced one of a request that is about to start).
@@ -94,54 +91,6 @@ export function planPersonalIbanRequest(input: PersonalIbanRequestInput): Person
       ((input.isUserLoading && !input.userLoadTimedOut) ||
         (!input.isUserLoading && input.kycAllowsFrick && !input.personalIbanRowsSettled)),
     personalIbanErrorApplies: (eligible && requestProvider !== undefined) || unsupportedSelector,
-  };
-}
-
-// How a refused quote reads for the personal IBAN: the automatic Frick default refused by the server's KYC check
-// (ask again without a selector, with a hint), a KYC refusal of a chosen personal IBAN (the KYC path with the personal
-// IBAN sentence), a personal IBAN refusal (its sentence; `providerUnavailable` when the provider is not available), or
-// none of these (undefined: the screen reads the refusal as any other).
-export type PersonalIbanRefusal =
-  | { kind: 'frick-fallback' }
-  | { kind: 'kyc'; message: string }
-  | { kind: 'error'; message: string; providerUnavailable: boolean };
-
-export function readPersonalIbanRefusal(
-  message: string | undefined,
-  {
-    requestProvider,
-    automaticFrickSuppressed,
-    providerOverride,
-    requestedPersonalIban,
-    personalIbanErrorApplies,
-    activeFiatNames,
-  }: {
-    requestProvider: PersonalIbanProvider | undefined;
-    automaticFrickSuppressed: boolean;
-    providerOverride: PersonalIbanProvider | undefined;
-    requestedPersonalIban: string | undefined;
-    personalIbanErrorApplies: boolean;
-    activeFiatNames: string[] | undefined;
-  },
-): PersonalIbanRefusal | undefined {
-  const automaticFrick =
-    requestProvider === PersonalIbanProvider.FRICK &&
-    !automaticFrickSuppressed &&
-    providerOverride === undefined &&
-    requestedPersonalIban === undefined;
-  if (automaticFrick && isKycRequiredMessage(message)) return { kind: 'frick-fallback' };
-  if (personalIbanErrorApplies && isKycRequiredMessage(message)) {
-    return { kind: 'kyc', message: getPersonalIbanKycMessage() };
-  }
-  const text = personalIbanErrorApplies ? getPersonalIbanErrorMessage(message, activeFiatNames) : undefined;
-  if (!text) return undefined;
-  return {
-    kind: 'error',
-    message: text,
-    // Inherited control flow on an error text from buy.screen.tsx: a debt towards the API under "The app holds no
-    // authority" (CONTRIBUTING.md), until PUT /v1/buy/paymentInfos sends this refusal with a `code` (QuoteErrorCodes of
-    // src/shared/exceptions/error-code.ts in DFXswiss/backend does not name it yet).
-    providerUnavailable: message?.includes('PersonalIbanProviderNotAvailable') === true,
   };
 }
 

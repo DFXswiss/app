@@ -2026,6 +2026,7 @@
     "Show available IBAN": "Verfügbare IBAN anzeigen",
     "The requested personal IBAN is not available for your account. Please switch back or contact support.": "Die angeforderte persönliche IBAN ist für Dein Konto nicht verfügbar. Bitte wechsle zurück oder kontaktiere den Support.",
     "Your new Bank Frick IBAN requires KYC level 50 - we are showing your existing IBAN instead.": "Deine neue Bank Frick-IBAN erfordert KYC-Stufe 50 - wir zeigen Dir stattdessen Deine bestehende IBAN.",
+    "Your personal IBAN cannot be used for this purchase right now - the payment details show the IBAN DFX offers instead.": "Deine persönliche IBAN kann für diesen Kauf gerade nicht verwendet werden - die Zahlungsdetails zeigen stattdessen die IBAN, die DFX Dir anbietet.",
     "This offer is not available. Please try again.": "Dieses Angebot ist nicht verfügbar. Bitte versuche es erneut.",
     "Please confirm or close the pending request in your wallet.": "Bitte bestätige oder schliesse die offene Anfrage in Deiner Wallet."
   },

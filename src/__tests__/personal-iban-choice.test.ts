@@ -2,7 +2,6 @@ import { FiatPaymentMethod, PersonalIbanProvider } from '@dfx.swiss/react';
 import {
   planPersonalIbanRequest,
   readPersonalIbanAnswer,
-  readPersonalIbanRefusal,
   type PersonalIbanRequestInput,
 } from '../util/personal-iban-choice';
 
@@ -126,64 +125,6 @@ describe('planPersonalIbanRequest', () => {
       planPersonalIbanRequest(input({ kycAllowsFrick: true, personalIbanRowsSettled: false, currencyName: 'GBP' }))
         .waitForRows,
     ).toBe(false);
-  });
-});
-
-describe('readPersonalIbanRefusal', () => {
-  const base = {
-    requestProvider: undefined,
-    automaticFrickSuppressed: false,
-    providerOverride: undefined,
-    requestedPersonalIban: undefined,
-    personalIbanErrorApplies: false,
-    activeFiatNames: ['CHF', 'EUR'],
-  };
-
-  it('falls back from the automatic Bank Frick default refused for KYC', () => {
-    expect(
-      readPersonalIbanRefusal('KycRequired', {
-        ...base,
-        requestProvider: PersonalIbanProvider.FRICK,
-        personalIbanErrorApplies: true,
-      }),
-    ).toEqual({ kind: 'frick-fallback' });
-  });
-
-  it('reads a KYC refusal of a chosen personal IBAN as the KYC path with its sentence', () => {
-    for (const choice of [
-      { providerOverride: PersonalIbanProvider.FRICK },
-      { requestedPersonalIban: 'Frick' },
-      { automaticFrickSuppressed: true },
-    ]) {
-      expect(
-        readPersonalIbanRefusal('KycRequired', {
-          ...base,
-          ...choice,
-          requestProvider: PersonalIbanProvider.FRICK,
-          personalIbanErrorApplies: true,
-        }),
-      ).toEqual({ kind: 'kyc', message: 'Personal IBANs require KYC level 50.' });
-    }
-  });
-
-  it('names a personal IBAN refusal and whether the provider is unavailable', () => {
-    const applies = { ...base, requestProvider: PersonalIbanProvider.YAPEAL, personalIbanErrorApplies: true };
-    expect(readPersonalIbanRefusal('PersonalIbanProviderNotAvailable', applies)).toEqual({
-      kind: 'error',
-      message: 'The requested personal IBAN is not available for your account. Please switch back or contact support.',
-      providerUnavailable: true,
-    });
-    expect(readPersonalIbanRefusal('PersonalIbanIssuanceFailed', applies)).toMatchObject({
-      kind: 'error',
-      providerUnavailable: false,
-    });
-  });
-
-  it('leaves every other refusal to the screen', () => {
-    expect(readPersonalIbanRefusal('KycRequired', base)).toBeUndefined();
-    expect(readPersonalIbanRefusal('PersonalIbanIssuanceFailed', base)).toBeUndefined();
-    expect(readPersonalIbanRefusal('Asset not found', { ...base, personalIbanErrorApplies: true })).toBeUndefined();
-    expect(readPersonalIbanRefusal(undefined, { ...base, personalIbanErrorApplies: true })).toBeUndefined();
   });
 });
 

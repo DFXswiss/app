@@ -24,13 +24,8 @@ import { BuyEstimate, isEstimateQuoteError, useBuyEstimate } from '../../../hook
 import useDebounce from '../../../hooks/debounce.hook';
 import { usePersonalIbanRows } from '../../../hooks/personal-iban-rows.hook';
 import { usePersonalIbanSelection } from '../../../hooks/personal-iban.hook';
-import { getKycErrorFromMessage } from '../../../util/api-error';
 import { displayedFrickCurrencies, isPersonalIbanApplicable } from '../../../util/personal-iban';
-import {
-  planPersonalIbanRequest,
-  readPersonalIbanAnswer,
-  readPersonalIbanRefusal,
-} from '../../../util/personal-iban-choice';
+import { planPersonalIbanRequest, readPersonalIbanAnswer } from '../../../util/personal-iban-choice';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
 import { hasCapability } from './wallet-buy-capabilities';
 
@@ -94,13 +89,13 @@ export type WalletBuyQuoteState =
   | { kind: 'quote'; buy: Buy; final: boolean; provider?: PersonalIbanProvider; key: string; requested: number }
   // The amount is below the minimum or above the maximum.
   | { kind: 'amount'; buy: Buy; error: TransactionError.AMOUNT_TOO_LOW | TransactionError.AMOUNT_TOO_HIGH }
-  // Verification, data, a limit or a restriction stands before the buy; `message` replaces the standard hint.
+  // Verification, data, a limit or a restriction stands before the buy.
   // `estimate`: the standard estimate (switch buyPriceEstimate on). `received`: with that switch off, the amount an answer
   // with such an error names itself (never one of a refusal), shown without rate and fees.
-  | { kind: 'kyc'; error: TransactionError; message?: string; estimate?: BuyEstimate; received?: number }
-  // DFX refused (its message) or could not be reached (`unreachable`: no answer, status 0, or a server fault);
-  // `providerUnavailable` when the personal IBAN provider is not available.
-  | { kind: 'error'; message: string; providerUnavailable: boolean; unreachable: boolean }
+  | { kind: 'kyc'; error: TransactionError; estimate?: BuyEstimate; received?: number }
+  // DFX refused (its message, shown, never read) or could not be reached (`unreachable`: no answer, status 0, or a
+  // server fault).
+  | { kind: 'error'; message: string; unreachable: boolean }
   // The DFX login was refused: the wallet signs in again.
   | { kind: 'expired' }
   // The personal IBAN selector of the link is not recognized.
@@ -116,7 +111,8 @@ interface PersonalIbanChoices {
   scope: string;
   providerOverride?: PersonalIbanProvider;
   automaticFrickSuppressed?: boolean;
-  frickFallbackHint?: boolean;
+  // The API refused a quote with a personal IBAN; the buy asked again without one (the general hint shows).
+  personalIbanFallbackHint?: boolean;
   suppressSelector?: boolean;
   continueWithout?: boolean;
 }
@@ -148,6 +144,24 @@ function errorCode(error: ApiError): unknown {
   return (error as { code?: unknown }).code;
 }
 
+// The codes PUT /v1/buy/paymentInfos sends with a refused quote (field `code`; QuoteErrorCodes of
+// src/shared/exceptions/error-code.ts in DFXswiss/backend), and the reason each one stands for. A refusal without one
+// of these codes shows the API's message; the message itself is never read.
+const QUOTE_REFUSAL_CODES: Readonly<Record<string, TransactionError>> = {
+  KycRequired: TransactionError.KYC_REQUIRED,
+  EmailRequired: TransactionError.EMAIL_REQUIRED,
+  RecommendationRequired: TransactionError.RECOMMENDATION_REQUIRED,
+  PaymentMethodNotAllowed: TransactionError.PAYMENT_METHOD_NOT_ALLOWED,
+};
+
+// The reason of a refused quote, by its code.
+function refusalReason(error: ApiError): TransactionError | undefined {
+  const code = errorCode(error);
+  return typeof code === 'string' && Object.prototype.hasOwnProperty.call(QUOTE_REFUSAL_CODES, code)
+    ? QUOTE_REFUSAL_CODES[code]
+    : undefined;
+}
+
 export interface WalletBuyQuote {
   catalog: CatalogState;
   retryCatalog: () => void;
@@ -165,7 +179,8 @@ export interface WalletBuyQuote {
   needsPersonalIbanAcknowledgement: boolean;
   personalIbanVerificationFailed: boolean;
   personalIbanMismatch: boolean;
-  frickFallbackHint: boolean;
+  // The API refused the quote with a personal IBAN and the buy asked again without one.
+  personalIbanFallbackHint: boolean;
   showBank: boolean;
   providerSwitchTarget?: PersonalIbanProvider;
   frickCurrencies: string[];
@@ -389,18 +404,18 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     // With buyPriceEstimate off (CONTRIBUTING.md, buyPriceEstimate), an answer with such an error shows its own amount in
     // "You get about", without rate and fees; a refusal (`answer` undefined) shows none.
     let estimateTimer: ReturnType<typeof setTimeout> | undefined;
-    const kycState = (error: TransactionError, message?: string, answer?: Buy) => {
+    const kycState = (error: TransactionError, answer?: Buy) => {
       const received =
         !FeatureFlags.buyPriceEstimate && answer !== undefined && Number.isFinite(answer.estimatedAmount)
           ? answer.estimatedAmount
           : undefined;
-      setState({ kind: 'kyc', error, message, ...(received !== undefined ? { received } : {}) });
+      setState({ kind: 'kyc', error, ...(received !== undefined ? { received } : {}) });
       if (!FeatureFlags.buyPriceEstimate || !isEstimateQuoteError(error)) return;
       let inTime = true;
       estimateTimer = setTimeout(() => (inTime = false), QUOTE_TIMEOUT_MS);
       receiveEstimate({ currency, asset, amount: parsed.value, paymentMethod: FiatPaymentMethod.BANK })
         .then((estimate) => {
-          if (inTime && current()) setState({ kind: 'kyc', error, message, estimate });
+          if (inTime && current()) setState({ kind: 'kyc', error, estimate });
         })
         .catch(() => undefined)
         .finally(() => clearTimeout(estimateTimer));
@@ -410,10 +425,10 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     const show = (buy: Buy, final: boolean): boolean => {
       const read = classifyBuy(buy);
       if (read.kind === 'amount') setState({ kind: 'amount', buy, error: read.error });
-      else if (read.kind === 'kyc') kycState(read.error, undefined, buy);
+      else if (read.kind === 'kyc') kycState(read.error, buy);
       else if (read.kind === 'invalid') {
         // An error code the buy does not know, or an answer marked invalid: no offer, never shown as one.
-        setState({ kind: 'error', message: INVALID_OFFER, providerUnavailable: false, unreachable: false });
+        setState({ kind: 'error', message: INVALID_OFFER, unreachable: false });
       } else {
         setState({
           kind: 'quote',
@@ -432,7 +447,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     const arm = () =>
       setTimeout(() => {
         active = false;
-        setState({ kind: 'error', message: QUOTE_TIMED_OUT, providerUnavailable: false, unreachable: true });
+        setState({ kind: 'error', message: QUOTE_TIMED_OUT, unreachable: true });
       }, QUOTE_TIMEOUT_MS);
     let deadline = arm();
     const cleanupWithDeadline = () => {
@@ -452,7 +467,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
         // The exact price is read like the first answer; only a valid exact price (or a provisional approval) is final.
         if (!show(exact, true)) return;
         if (exact.exactPrice !== true && !isProvisionalApproval(exact)) {
-          setState({ kind: 'error', message: INVALID_OFFER, providerUnavailable: false, unreachable: false });
+          setState({ kind: 'error', message: INVALID_OFFER, unreachable: false });
         }
       })
       .catch((error: ApiError) => {
@@ -462,39 +477,28 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
           setState({ kind: 'expired' });
           return;
         }
-        const refusal = readPersonalIbanRefusal(error.message, {
-          requestProvider,
-          automaticFrickSuppressed: choices.automaticFrickSuppressed === true,
-          providerOverride: choices.providerOverride,
-          requestedPersonalIban,
-          personalIbanErrorApplies: plan.personalIbanErrorApplies,
-          activeFiatNames,
-        });
-        // The automatic Bank Frick default was refused by the server's KYC check: ask again without a selector and
-        // say why the existing IBAN shows.
-        if (refusal?.kind === 'frick-fallback') {
-          updateChoices({ automaticFrickSuppressed: true, frickFallbackHint: true });
+        // The API refused a quote that asked for a personal IBAN (the provider the request sent, by the account's default,
+        // a switch or the link's selector), with any code or none (owner decision of 2026-12-23): ask once again without
+        // a personal IBAN and say so. That request sends no provider, so a refusal of it reads below; no second fallback.
+        const status = error.statusCode;
+        if (data.personalIbanProvider !== undefined && status !== undefined && status >= 400 && status < 500) {
+          updateChoices({
+            suppressSelector: true,
+            automaticFrickSuppressed: true,
+            providerOverride: undefined,
+            continueWithout: undefined,
+            personalIbanFallbackHint: true,
+          });
           return;
         }
-        if (refusal?.kind === 'kyc') {
-          kycState(TransactionError.KYC_REQUIRED, refusal.message);
+        // A reason by the API's code (verification, an e-mail, a recommendation, the payment method).
+        const reason = refusalReason(error);
+        if (reason !== undefined) {
+          kycState(reason);
           return;
         }
-        if (refusal?.kind === 'error') {
-          setState({ ...refusal, unreachable: false });
-          return;
-        }
-        const kycError = getKycErrorFromMessage(error.message);
-        if (kycError) {
-          kycState(kycError);
-          return;
-        }
-        setState({
-          kind: 'error',
-          message: error.message ?? 'Unknown error',
-          providerUnavailable: false,
-          unreachable: unreachable(error),
-        });
+        // Any other refusal shows the API's message as it came; it is never compared.
+        setState({ kind: 'error', message: error.message ?? 'Unknown error', unreachable: unreachable(error) });
       })
       .finally(() => clearTimeout(deadline));
     return cleanupWithDeadline;
@@ -610,7 +614,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       buy !== undefined &&
       effectivePersonalIban !== undefined &&
       !isPersonalIbanApplicable(buy.currency.name, FiatPaymentMethod.BANK, activeFiatNames),
-    frickFallbackHint: choices.frickFallbackHint === true,
+    personalIbanFallbackHint: choices.personalIbanFallbackHint === true,
     showBank: answer.verifiedFrick,
     providerSwitchTarget: answer.switchTarget,
     frickCurrencies: displayedFrickCurrencies(activeFiatNames),
@@ -636,7 +640,11 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
         continueWithout: undefined,
       }),
     switchProvider: (provider) =>
-      updateChoices({ providerOverride: provider, automaticFrickSuppressed: undefined, frickFallbackHint: undefined }),
+      updateChoices({
+        providerOverride: provider,
+        automaticFrickSuppressed: undefined,
+        personalIbanFallbackHint: undefined,
+      }),
     confirm,
     confirmError: confirmFailure?.message,
     confirmErrorQuoteId: confirmFailure?.quoteId,

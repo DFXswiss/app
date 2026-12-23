@@ -519,7 +519,7 @@ describe('useWalletBuyQuote', () => {
     await act(async () => {
       jest.advanceTimersByTime(1);
     });
-    const timedOut = { kind: 'error', message: QUOTE_TIMED_OUT, providerUnavailable: false, unreachable: true };
+    const timedOut = { kind: 'error', message: QUOTE_TIMED_OUT, unreachable: true };
     expect(result.current.state).toEqual(timedOut);
 
     await act(async () => first.resolve(quoteOf()));
@@ -601,12 +601,7 @@ describe('useWalletBuyQuote', () => {
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'SomethingNew' }));
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
-    expect(result.current.state).toEqual({
-      kind: 'error',
-      message: INVALID_OFFER,
-      providerUnavailable: false,
-      unreachable: false,
-    });
+    expect(result.current.state).toEqual({ kind: 'error', message: INVALID_OFFER, unreachable: false });
 
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ isValid: false }));
     act(() => result.current.retry());
@@ -701,9 +696,19 @@ describe('useWalletBuyQuote', () => {
 
     it.each([
       [false, 'an answer', () => mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'KycRequired' })), 0.001],
-      [false, 'a refusal', () => mockReceiveFor.mockRejectedValueOnce(apiError('KYC required', 400)), undefined],
+      [
+        false,
+        'a refusal',
+        () => mockReceiveFor.mockRejectedValueOnce({ ...apiError('KYC required', 400), code: 'KycRequired' }),
+        undefined,
+      ],
       [true, 'an answer', () => mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'KycRequired' })), undefined],
-      [true, 'a refusal', () => mockReceiveFor.mockRejectedValueOnce(apiError('KYC required', 400)), undefined],
+      [
+        true,
+        'a refusal',
+        () => mockReceiveFor.mockRejectedValueOnce({ ...apiError('KYC required', 400), code: 'KycRequired' }),
+        undefined,
+      ],
     ])('with the switch %p, %s carries the amount %p', async (on, _, arrange, received) => {
       FeatureFlags.buyPriceEstimate = on;
       mockReceiveEstimate.mockReturnValue(new Promise(() => undefined));
@@ -728,14 +733,14 @@ describe('useWalletBuyQuote', () => {
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'NationalityNotAllowed' }));
     act(() => result.current.setAmount('150'));
     await settle();
-    expect(result.current.state).toEqual({ kind: 'kyc', error: 'NationalityNotAllowed', message: undefined });
+    expect(result.current.state).toEqual({ kind: 'kyc', error: 'NationalityNotAllowed' });
     expect(mockReceiveEstimate).not.toHaveBeenCalled();
 
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'LimitExceeded' }));
     mockReceiveEstimate.mockRejectedValueOnce(new Error('down'));
     act(() => result.current.setAmount('160'));
     await settle();
-    expect(result.current.state).toEqual({ kind: 'kyc', error: 'LimitExceeded', message: undefined });
+    expect(result.current.state).toEqual({ kind: 'kyc', error: 'LimitExceeded' });
 
     const estimate = deferred<unknown>();
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'LimitExceeded' }));
@@ -757,12 +762,7 @@ describe('useWalletBuyQuote', () => {
     mockReceiveFor.mockRejectedValueOnce(apiError(undefined, undefined));
     act(() => result.current.retry());
     await settle();
-    expect(result.current.state).toEqual({
-      kind: 'error',
-      message: 'Unknown error',
-      providerUnavailable: false,
-      unreachable: true,
-    });
+    expect(result.current.state).toEqual({ kind: 'error', message: 'Unknown error', unreachable: true });
 
     // Status 0: the browser got no answer at all.
     mockReceiveFor.mockRejectedValueOnce(apiError('Failed to fetch', 0));
@@ -778,17 +778,49 @@ describe('useWalletBuyQuote', () => {
     mockReceiveFor.mockRejectedValueOnce(apiError('Asset not found', 400));
     act(() => result.current.retry());
     await settle();
-    expect(result.current.state).toEqual({
-      kind: 'error',
-      message: 'Asset not found',
-      providerUnavailable: false,
-      unreachable: false,
-    });
+    expect(result.current.state).toEqual({ kind: 'error', message: 'Asset not found', unreachable: false });
 
-    mockReceiveFor.mockRejectedValueOnce(apiError('LimitExceeded', 400));
+    // A refusal without a code whose text names a reason is shown as the API's message: the text is never read.
+    for (const text of ['LimitExceeded', 'KycRequired', 'PersonalIbanProviderNotAvailable']) {
+      mockReceiveFor.mockRejectedValueOnce(apiError(text, 400));
+      act(() => result.current.retry());
+      await settle();
+      expect(result.current.state).toEqual({ kind: 'error', message: text, unreachable: false });
+    }
+  });
+
+  // The reasons PUT /v1/buy/paymentInfos names by its code (QuoteErrorCodes of DFXswiss/backend), on a quote without a
+  // personal IBAN: each takes the path of its reason, whatever the message says.
+  it.each([
+    ['KycRequired', 'KycRequired'],
+    ['EmailRequired', 'EmailRequired'],
+    ['RecommendationRequired', 'RecommendationRequired'],
+    ['PaymentMethodNotAllowed', 'PaymentMethodNotAllowed'],
+  ])('reads the refusal code %s as its reason', async (code, error) => {
+    mockReceiveFor.mockRejectedValueOnce({ ...apiError('Some text', 400), code });
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'kyc', error });
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    expect(result.current.personalIbanFallbackHint).toBe(false);
+  });
+
+  it('shows the message of a refusal with a code it does not know, and of one with a code that is no text', async () => {
+    mockReceiveFor.mockRejectedValueOnce({ ...apiError('Something new', 400), code: 'SomethingNew' });
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'error', message: 'Something new', unreachable: false });
+
+    mockReceiveFor.mockRejectedValueOnce({ ...apiError('Odd', 400), code: 7 });
     act(() => result.current.retry());
     await settle();
-    expect(result.current.state).toMatchObject({ kind: 'kyc', error: 'LimitExceeded' });
+    expect(result.current.state).toEqual({ kind: 'error', message: 'Odd', unreachable: false });
+
+    // A code that is a property of every object is no reason.
+    mockReceiveFor.mockRejectedValueOnce({ ...apiError('Odd', 400), code: 'toString' });
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'error', message: 'Odd', unreachable: false });
   });
 
   it('waits for the personal IBAN rows of a verified account before the first quote', () => {
@@ -844,17 +876,17 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
   });
 
-  it('falls back from the automatic Bank Frick default when the server asks for KYC, with a hint', async () => {
+  it('falls back from the refused automatic Bank Frick default once, with the hint, until the own switch', async () => {
     mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
     mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
     mockRows = { activePersonalIbans: [YAPEAL_ROW], personalIbanRowsSettled: true, userLoadTimedOut: false };
-    mockReceiveFor.mockRejectedValueOnce(apiError('KycRequired', 400));
+    mockReceiveFor.mockRejectedValueOnce({ ...apiError('KycRequired', 400), code: 'KycRequired' });
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     expect(mockReceiveFor).toHaveBeenNthCalledWith(1, expect.objectContaining({ personalIbanProvider: 'Frick' }));
     await settle();
-    expect(mockReceiveFor).toHaveBeenNthCalledWith(2, expect.not.objectContaining({ personalIbanProvider: 'Frick' }));
-    expect(result.current.frickFallbackHint).toBe(true);
+    expect(mockReceiveFor.mock.calls[1][0]).not.toHaveProperty('personalIbanProvider');
+    expect(result.current.personalIbanFallbackHint).toBe(true);
     expect(result.current.state).toMatchObject({ kind: 'quote' });
 
     // The other provider when the Yapeal answer is verified; Frick when the Frick answer is.
@@ -872,7 +904,7 @@ describe('useWalletBuyQuote', () => {
     // The quote of the other provider is not shown as the new one.
     expect(result.current.state).toEqual({ kind: 'loading' });
     await settle();
-    expect(result.current.frickFallbackHint).toBe(false);
+    expect(result.current.personalIbanFallbackHint).toBe(false);
     expect(result.current.showBank).toBe(true);
     expect(result.current.providerSwitchTarget).toBe('Yapeal');
 
@@ -919,36 +951,86 @@ describe('useWalletBuyQuote', () => {
     }
   });
 
-  it('asks for KYC with the personal IBAN sentence and names personal IBAN refusals', async () => {
+  // A refused quote that asked for a personal IBAN (here the link's selector), with any code or none (owner decision
+  // of 2026-12-23): the buy asks once again without a personal IBAN and shows the general hint; the text of the refusal
+  // is never read.
+  it.each([
+    ['with the code KycRequired', { ...apiError('KycRequired', 400), code: 'KycRequired' }],
+    ['with another code', { ...apiError('Payment method not allowed', 400), code: 'PaymentMethodNotAllowed' }],
+    ['without a code', apiError('PersonalIbanProviderNotAvailable', 400)],
+    ['without a code or a text', apiError(undefined, 404)],
+    ['with 499', apiError('Client closed', 499)],
+  ])('falls back from a refused personal IBAN %s, once, with the hint', async (_, error) => {
     mockSelection = {
       requestedPersonalIban: 'Frick',
       personalIban: 'Frick',
       customerIdentity: 7,
       hasAuthenticatedCustomer: true,
     };
-    mockReceiveFor.mockRejectedValueOnce(apiError('KycRequired', 400));
+    mockReceiveFor.mockRejectedValueOnce(error);
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
-    expect(result.current.state).toMatchObject({
-      kind: 'kyc',
-      error: 'KycRequired',
-      message: 'Personal IBANs require KYC level 50.',
-    });
+    expect(mockReceiveFor).toHaveBeenNthCalledWith(1, expect.objectContaining({ personalIbanProvider: 'Frick' }));
+    await settle();
+    // The second request carries no personal IBAN, and its answer shows.
+    expect(mockReceiveFor.mock.calls[1][0]).not.toHaveProperty('personalIbanProvider');
+    expect(result.current.personalIbanFallbackHint).toBe(true);
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+  });
 
-    mockReceiveFor.mockRejectedValueOnce(apiError('PersonalIbanProviderNotAvailable', 400));
+  it('falls back only once: a refusal of the request without a personal IBAN reads by its code or shows', async () => {
+    mockSelection = {
+      requestedPersonalIban: 'Frick',
+      personalIban: 'Frick',
+      customerIdentity: 7,
+      hasAuthenticatedCustomer: true,
+    };
+    mockReceiveFor
+      .mockRejectedValueOnce(apiError('PersonalIbanIssuanceFailed', 400))
+      .mockRejectedValueOnce({ ...apiError('KycRequired', 400), code: 'KycRequired' });
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'kyc', error: 'KycRequired' });
+    expect(result.current.personalIbanFallbackHint).toBe(true);
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+
+    // Refused again without a code: the API's message, no further request.
+    mockReceiveFor.mockRejectedValueOnce(apiError('Asset not found', 400));
     act(() => result.current.retry());
     await settle();
-    expect(result.current.state).toMatchObject({ kind: 'error', providerUnavailable: true, unreachable: false });
+    expect(result.current.state).toEqual({ kind: 'error', message: 'Asset not found', unreachable: false });
+    expect(mockReceiveFor).toHaveBeenCalledTimes(3);
+    expect(mockReceiveFor.mock.calls[2][0]).not.toHaveProperty('personalIbanProvider');
+  });
 
-    mockReceiveFor.mockRejectedValueOnce(apiError('PersonalIbanIssuanceFailed', 400));
-    act(() => result.current.retry());
+  // Neither a login refused (401), nor a server fault, nor no answer falls back: they read as before.
+  it.each([
+    ['401', apiError('Unauthorized', 401), { kind: 'expired' }],
+    [
+      '500',
+      apiError('Internal server error', 500),
+      { kind: 'error', message: 'Internal server error', unreachable: true },
+    ],
+    [
+      'no status',
+      apiError('Failed to fetch', undefined),
+      { kind: 'error', message: 'Failed to fetch', unreachable: true },
+    ],
+  ])('does not fall back from a personal IBAN refused with %s', async (_, error, state) => {
+    mockSelection = {
+      requestedPersonalIban: 'Frick',
+      personalIban: 'Frick',
+      customerIdentity: 7,
+      hasAuthenticatedCustomer: true,
+    };
+    mockReceiveFor.mockRejectedValueOnce(error);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
-    expect(result.current.state).toMatchObject({ kind: 'error', providerUnavailable: false });
-
-    mockReceiveFor.mockRejectedValueOnce(apiError(undefined, 400));
-    act(() => result.current.retry());
     await settle();
-    expect(result.current.state).toMatchObject({ kind: 'error', message: 'Unknown error' });
+    expect(result.current.state).toEqual(state);
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    expect(result.current.personalIbanFallbackHint).toBe(false);
   });
 
   it('needs an acknowledgement for an unverifiable personal IBAN answer and drops it on continue', async () => {
