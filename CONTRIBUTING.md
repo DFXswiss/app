@@ -481,7 +481,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   choice and the notice of the name screening from the capabilities of `GET /v2/user` (`canRequestPersonalIban`,
   `screeningNoticeRequired`) and reads a refused quote and a confirmation by their status and code, never their text (a
   missing value: no Bank Frick choice, no notice). When the API refuses a quote that asked for a personal IBAN, it asks
-  once again without one and shows a general hint (owner decision of 2026-12-23). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
+  once again without one and shows a general hint (owner decision of 2026-12-23). The transfer offers only the payment
+  targets the API answers, no collection IBAN of its own (owner decision of 2026-12-23). The code of the page loads as
+  soon as `/wallet/buy` is the page, alongside the desk's requests (`WalletBuyPreload` of
+  `src/components/home/wallet-trade.tsx`). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
   position has a route or a backend request of its own: both ask the DFX API's buy quote (`PUT /v1/buy/paymentInfos`
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation
   (`PUT /v1/buy/paymentInfos/:id/confirm`). `src/__tests__/wallet-trade.test.tsx` and
@@ -2396,10 +2399,14 @@ of `GET /v2/user` (`canRequestPersonalIban`, `screeningNoticeRequired`; a missin
 no notice), and a refused quote and a confirmation are read by their status and the typed code of the API
 (`KycRequired`, `EmailRequired`, `RecommendationRequired`, `PaymentMethodNotAllowed`;
 `TRANSACTION_REQUEST_ALREADY_CONFIRMED`, `TRANSACTIONS_PAUSED`), never by their text; any other refusal shows the API's
-message as it came. When the API refuses a quote that asked for a personal IBAN (400 to 499 except 401, with any code
+message as it came, except where DFX could not be reached (no answer, status 0, or a server fault of 500 and above): the
+page then says so in its own words ("DFX could not be reached", "Your wallet is fine. Try again in a moment.").
+When the API refuses a quote that asked for a personal IBAN (400 to 499 except 401, with any code
 or none), the wallet buy asks once again without a personal IBAN and shows a general hint that the payment details show
 the IBAN DFX offers instead (owner decision of 2026-12-23); a refusal of that second request reads as above, so it falls
-back only once.
+back only once. The transfer shows only the payment targets the API answers (the IBAN of the quote, and the other
+provider's quote); it offers no collection IBAN of its own (REVIEW.md, "The app holds no authority"; owner decision of
+2026-12-23).
 A buy at DFX is not binding: a buy that gets no transfer drops out after the API's waiting days (7,
 `txRequestWaitingExpiryDays`). So no text of the wallet buy calls a step or the confirmation binding or "not binding
 yet" (owner decision of 2026-12-17): no sentence under "Continue to transfer", "I have transferred" or "Check again".

@@ -12,13 +12,9 @@ import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSessionUser } from '../../../contexts/session-user.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import {
-  getOfferableCollectionIban,
-  personalIbanMismatchSentence,
-  toCollectionIbanGiroCode,
-} from '../../../util/personal-iban';
+import { personalIbanMismatchSentence } from '../../../util/personal-iban';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
-import { applyIbanSwitchTarget, ibanSwitchLabelKey, nextIbanSwitchTarget } from '../../payment/payment-info-buy';
+import { ibanSwitchLabelKey, type IbanSwitchTarget } from '../../payment/payment-info-buy';
 import { QrBasic } from '../../payment/qr-code';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
 import { COPY_FAILED, writeClipboard } from '../wallet/passkey-copy';
@@ -71,7 +67,8 @@ type Done = { buy: Buy; result: 'confirmed' | 'earlier'; amount: number };
 
 // The quote a transfer shows, with the amount it was asked with (`amount`: the requested amount the DFX API's QR code
 // carries; the answer's own `amount` is rounded down and may lie a cent below, see WalletBuyQuoteState).
-export type HeldTransfer = { buy: Buy; key: string; amount: number };
+// `provider`: the personal IBAN provider the quote was asked for (none: the IBAN the API offers without one).
+export type HeldTransfer = { buy: Buy; key: string; amount: number; provider?: PersonalIbanProvider };
 
 // What the confirmations proved, by quote id (WalletBuyFlow).
 type Outcomes = { settled: Record<number, 'confirmed' | 'earlier' | 'dead'>; unknown: number[] };
@@ -109,11 +106,6 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
   // confirmation got no answer in time or no answer at all; it stays until a definite result for that id comes (a
   // failed check, Back or opening the same quote again keep it), so the same transfer never looks payable again.
   const [outcomes, setOutcomes] = useState<Outcomes>({ settled: {}, unknown: [] });
-  // The transfer as it was shown belongs to the held quote: with the IBAN the customer chose for it (the collection IBAN
-  // instead of the personal one), bound to its quote id, so the transfer shows the same details when it is built again
-  // (Back and Continue). The customer's provider switch ends the choice: the next held quote begins with the personal
-  // IBAN.
-  const [collectionFor, setCollectionFor] = useState<number>();
   // The page's busy state (onBusy) belongs to the attempt that set it: the number of that attempt, or none. Only that
   // attempt releases it; when the page leaves while it runs, the page releases it once and the attempt no more.
   const attempts = useRef(0);
@@ -168,7 +160,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
   useEffect(() => {
     if (!switching || step !== 'pay' || !held) return;
     if (payable && (payable.key !== held.key || refusedSwitch)) {
-      setHeld({ buy: payable.buy, key: payable.key, amount: payable.requested });
+      setHeld({ buy: payable.buy, key: payable.key, amount: payable.requested, provider: payable.provider });
       setSwitching(false);
     } else if (
       (live && (live.key !== held.key || refusedSwitch)) ||
@@ -195,7 +187,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
   function openTransfer(): void {
     if (!resumable) {
       const target = payable as NonNullable<typeof payable>;
-      setHeld({ buy: target.buy, key: target.key, amount: target.requested });
+      setHeld({ buy: target.buy, key: target.key, amount: target.requested, provider: target.provider });
     }
     setSwitching(false);
     setStep('pay');
@@ -272,11 +264,10 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
         confirming={confirming}
         dead={dead}
         unknown={unknownShown}
-        showCollectionIban={collectionFor === held.buy.id}
-        onShowCollectionIban={(show) => setCollectionFor(show ? held.buy.id : undefined)}
+        // The note of the fallback belongs to the quote that delivered the shown IBAN: never with a quote asked for a
+        // personal IBAN provider (a held Bank Frick transfer).
+        fallbackHint={quote.personalIbanFallbackHint && held.provider === undefined}
         onSwitchProvider={(provider) => {
-          // The choice of the collection IBAN ends with the held quote: the next held quote begins with the personal IBAN.
-          setCollectionFor(undefined);
           setSwitchFallbacks(quote.personalIbanFallbacks);
           setSwitching(true);
           quote.switchProvider(provider);
@@ -688,8 +679,7 @@ function BuyTransfer({
   confirming,
   dead,
   unknown,
-  showCollectionIban,
-  onShowCollectionIban,
+  fallbackHint,
   onSwitchProvider,
   onTransferred,
   onNewOffer,
@@ -704,9 +694,9 @@ function BuyTransfer({
   dead: boolean;
   // The last confirmation got no clear answer.
   unknown: boolean;
-  // The collection IBAN instead of the personal one, as the flow keeps it for the held quote.
-  showCollectionIban: boolean;
-  onShowCollectionIban: (show: boolean) => void;
+  // The note that the quote was asked without the personal IBAN chosen (refused, or Bank Frick without the API's
+  // capability): it belongs to the quote that delivered the shown IBAN.
+  fallbackHint: boolean;
   onSwitchProvider: (provider: PersonalIbanProvider) => void;
   onTransferred: (buy: Buy) => void;
   onNewOffer: () => void;
@@ -725,10 +715,9 @@ function BuyTransfer({
   const p = (text: string, values?: Record<string, string | number>) => translate('screens/payment', text, values);
 
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
-  // When the shown bank details change (another quote, the collection IBAN) and when the transfer leaves, no copy still
-  // running counts as the latest any more: a refusal that comes late shows nothing and puts no older value back on the
-  // clipboard by selection.
-  const shownDetails = buy === undefined ? undefined : `${buy.id}|${showCollectionIban}`;
+  // When the shown bank details change (another quote) and when the transfer leaves, no copy still running counts as the
+  // latest any more: a refusal that comes late shows nothing and puts no older value back on the clipboard by selection.
+  const shownDetails = buy === undefined ? undefined : `${buy.id}`;
   useEffect(
     () => () => {
       latestCopy.current += 1;
@@ -757,21 +746,17 @@ function BuyTransfer({
   }
 
   const provisional = isProvisionalApproval(buy);
-  const collectionIban = getOfferableCollectionIban(buy);
-  // A held quote always carries its IBAN (bankDetailsComplete).
-  const shownIban = showCollectionIban && collectionIban !== undefined ? collectionIban : (buy.iban as string);
+  // The IBAN of the quote as the API answered it (a held quote always carries one, bankDetailsComplete). The wallet
+  // offers no payment target of its own, such as a collection IBAN from a table in the browser (REVIEW.md, "The app
+  // holds no authority"; owner decision of 2026-12-23): the only switch is the other provider, whose quote the API
+  // answers itself.
+  const shownIban = buy.iban as string;
   // The other provider is offered for the held quote only (the live answer it was read from is that quote).
   const switchTarget =
     quote.state.kind === 'quote' && quote.state.buy.id === buy.id ? quote.providerSwitchTarget : undefined;
-  const ibanSwitch = nextIbanSwitchTarget(
-    collectionIban,
-    showCollectionIban,
-    switchTarget === undefined ? undefined : { target: switchTarget, onSwitch: onSwitchProvider },
-  );
-  const qrValue =
-    buy.paymentRequest && showCollectionIban && collectionIban !== undefined
-      ? toCollectionIbanGiroCode(buy.paymentRequest, buy.iban, buy.remittanceInfo, amount, buy.currency?.name)
-      : buy.paymentRequest;
+  const ibanSwitch: Extract<IbanSwitchTarget, { kind: 'provider' }> | undefined =
+    switchTarget === undefined ? undefined : { kind: 'provider', provider: switchTarget, onSwitch: onSwitchProvider };
+  const qrValue = buy.paymentRequest;
   // The amount as the list shows it, as it is copied and as the bank's QR code carries it (two decimals).
   // The requested amount, not `buy.amount`: the API's QR code carries the requested amount, while the answer's `amount`
   // is rounded down and may lie a cent below; one transfer never shows two amounts.
@@ -840,10 +825,9 @@ function BuyTransfer({
               aria-label={ibanSwitchLabel}
               title={ibanSwitchLabel}
               // Held while a confirmation runs, while the result of this quote is unknown, and once the API called the
-              // quote no longer valid: after a possible payment no other transfer details may show (the collection IBAN
-              // or another provider).
+              // quote no longer valid: after a possible payment no other transfer details may show (another provider).
               disabled={confirming || unknown || dead}
-              onClick={() => applyIbanSwitchTarget(ibanSwitch, onShowCollectionIban)}
+              onClick={() => onSwitchProvider(ibanSwitch.provider)}
             >
               <SwapIcon />
             </button>
@@ -899,7 +883,7 @@ function BuyTransfer({
     });
   }
   // The API refused the quote with a personal IBAN and the buy asked again without one.
-  if (quote.personalIbanFallbackHint) {
+  if (fallbackHint) {
     hints.push({
       key: 'personal-iban-fallback',
       text: p(

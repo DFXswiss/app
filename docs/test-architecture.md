@@ -2734,9 +2734,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `canRequestPersonalIban` and `screeningNoticeRequired` the API derives from that level, which the wallet reads
   instead of the level), one BitcoinRegtest BTC,
   `GET /v1/fiat`, `GET /v1/asset` (or no answer at all for the case of the catalog that does not come),
-  `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, or one Yapeal IBAN for the personal IBAN cases),
+  `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, one Yapeal IBAN for the personal IBAN cases, or no answer
+  for the case of the open choice of the provider),
   `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
-  `AmountTooHigh` above 50 000, or `KycRequired`, `TradingNotAllowed`, a provisional approval, a personal Bank Frick or Yapeal IBAN (the Bank Frick one also with its remittance info, which offers the collection IBAN), the
+  `AmountTooHigh` above 50 000, or `KycRequired`, `TradingNotAllowed`, a provisional approval, a personal Bank Frick or Yapeal IBAN, the
   collection account for the automatic Bank Frick request, a `400` with the code `KycRequired` for the Bank Frick
   request of the case of the refused personal IBAN, a GBP quote for a currency no personal IBAN serves, a quote
   without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
@@ -2750,14 +2751,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   provisional approval: for CHF an SVG of the Swiss QR code of its SPC text, drawn by the fixture with the app's own QR
   encoder (`qr.js`), for every other currency a GiroCode text with that currency in its amount line. The sizes are
   measured, and a screenshot at 390×844 is taken, for exactly these states: the DFX sign-in of `/wallet/buy` while it
-  waits and when it fails; step 1 without an amount, with an offer (details closed, open, and open in EUR), with the held
+  waits and when it fails; step 1 without an amount, with an offer (details closed, open, and open in EUR), with an offer
+  while the choice of the provider is open (the account's personal IBAN rows without an answer: price and rate, Continue
+  to transfer off; the shot is taken before the rows' own limit of 10 s), with the held
   transfer whose confirmation has an unknown result (its figures, the inputs held, its notice and Continue to transfer), while the offer loads (details closed and open), below the
   minimum (details closed and open), above the maximum, an amount the buy does not take, verification first, trading not
   allowed for a complete account (`TradingNotAllowed`: the app's verification sentence without a button), DFX not
   reachable, the catalogue that does not come, incomplete bank details, the three notices of the personal IBAN (the
   link's selector not offered for GBP, the Bank Frick answer not verified, the link's provider not recognized); step 2
   as details, as the CHF QR bill and as the EUR GiroCode, of a provisionally approved and unverified account, with the
-  personal IBAN, with its collection IBAN and with the legacy Yapeal IBAN, after a refused personal IBAN (asked again
+  personal IBAN and with the legacy Yapeal IBAN (no collection IBAN of the wallet's own), after a refused personal IBAN (asked again
   without one, with the hint that the payment details show the IBAN DFX offers), while the switched provider answers, after a
   failed confirmation, after a confirmation that meets a paused buy (the API's message, no unknown result), when Check
   again meets the same pause while the result of an earlier attempt stays unknown, with the result unknown, and of an
@@ -2816,8 +2819,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   its collection account (`getOrCreateFrickForUser`, `frickVibanProvider.isAvailable()`, then
   `collectionAccountOrThrow`), which the wallet does not take as Bank Frick and asks to acknowledge; the switch to the
   legacy Yapeal IBAN on step 2 therefore does not run in the stack. A green run proves quotes, fees, QR codes, the Bank
-  Frick request with its acknowledgement, the quote to the planted personal IBAN, the switch of its transfer to the
-  collection account and the confirmation of exactly that quote id by the real API for an account in those planted
+  Frick request with its acknowledgement, the quote to the planted personal IBAN, its transfer without a collection IBAN
+  of the wallet's own, and the confirmation of exactly that quote id by the real API for an account in those planted
   states; it does not prove how an account reaches them, a personal IBAN issued by a
   provider, the provider switch, or a bank transfer. A link whose personal IBAN selector names no known provider
   (PW-TR-017, `walletUnrecognizedProviderCase`, PRF session, an account made ready) is entered by a real navigation to
@@ -2844,10 +2847,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   lowers its KYC to 30 by SQL and sets a provisional approval through the API's support endpoint, without a new
   sign-in. The link's selector `?personal-iban=Frick`, reached inside the app, asks for Bank Frick; the stack issues no
   Frick vIBAN and refuses the account below KYC 50 with `400` and the code `KycRequired` (`collectionAccountOrThrow` of
-  `buy.service.ts` in DFXswiss/backend). The wallet asks once again without a personal IBAN, gets the provisional quote,
-  and step 2 shows its deposit details with the fallback hint. No answer is intercepted. A green run proves the real
-  refusal, the single fallback without a personal IBAN and the hint; it does not prove a refusal of another kind (the
-  wallet falls back from every 4xx alike, which `src/__tests__/wallet-buy-quote.hook.test.tsx` checks).
+  `buy.service.ts` in DFXswiss/backend). The quote requests are recorded in the order the page sends them, from the
+  link on (the tile's own quote answered before): first the Bank Frick request(s), each `400` `KycRequired`, then exactly
+  one pair without a provider (the quote and its exact price), both answered, and none after it; the IBAN and
+  remittance info of step 2 are those of the exact answer of that pair, the provisional quote, shown with the fallback
+  hint. No answer is intercepted. A green run proves the real refusal, the single fallback without a personal IBAN and
+  the hint; it does not prove a refusal of another kind (the wallet falls back from every 4xx alike, which
+  `src/__tests__/wallet-buy-quote.hook.test.tsx` checks).
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

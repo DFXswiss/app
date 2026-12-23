@@ -3790,6 +3790,12 @@
       "description": "Step 1 of the wallet buy (/wallet/buy, switch walletBuyFlow) with an offer: amount, currency segment, what it buys, the exchange rate without a fee line, nothing under the main button"
     },
     {
+      "id": "wallet-buy-provider-pending-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-provider-pending-390",
+      "description": "Step 1 with an offer while the choice of the personal IBAN provider is open (the account's rows have not answered): the price and rate show, Continue to transfer is off"
+    },
+    {
       "id": "wallet-buy-form-fees-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-fees-390",
@@ -3878,12 +3884,6 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-personal-390",
       "description": "Step 2 with the personal Bank Frick IBAN and the switch to the legacy Yapeal IBAN"
-    },
-    {
-      "id": "wallet-buy-transfer-collection-390",
-      "source": "src/components/home/wallet/passkey-desk.tsx",
-      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-collection-390",
-      "description": "Step 2 after Show collection IBAN: the shared Bank Frick collection IBAN with the remittance info, and the switch to the next provider, the legacy Yapeal IBAN"
     },
     {
       "id": "wallet-buy-transfer-yapeal-390",

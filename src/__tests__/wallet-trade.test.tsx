@@ -29,8 +29,15 @@ jest.mock('../components/home/wallet-buy/wallet-buy-flow', () => ({
   },
 }));
 
-import { fireEvent, render, screen } from '@testing-library/react';
-import { WalletTrade, walletTradeFits, walletTradeFrame } from '../components/home/wallet-trade';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import {
+  WalletBuyPreload,
+  walletBuyFlowCode,
+  WalletTrade,
+  walletTradeFits,
+  walletTradeFrame,
+} from '../components/home/wallet-trade';
 import { FeatureFlags } from '../config/feature-flags';
 
 // The frame of the sign-in states of /wallet/buy (WalletTradeFrameSlot of passkey-desk.tsx): the FitScreen of the
@@ -48,6 +55,51 @@ function setSwitches(flow: boolean, pages = true): void {
 afterEach(() => {
   FeatureFlags.walletTradePages = SWITCHES.pages;
   FeatureFlags.walletBuyFlow = SWITCHES.flow;
+});
+
+// The code of the wallet's own bank purchase loads as soon as /wallet/buy with it is the page (REVIEW.md, 100 ms: no
+// page requests its code after its data), not when the desk renders the page after its gates; on any other page, with
+// the switch off, or outside a router, it does not.
+describe('WalletBuyPreload', () => {
+  function renderAt(path: string) {
+    return render(
+      <MemoryRouter initialEntries={[path]}>
+        <WalletBuyPreload />
+      </MemoryRouter>,
+    );
+  }
+
+  it('loads the code of the bank purchase on /wallet/buy with walletBuyFlow on', async () => {
+    setSwitches(true);
+    const load = jest.spyOn(walletBuyFlowCode, 'load');
+    renderAt('/wallet/buy');
+    expect(load).toHaveBeenCalledTimes(1);
+    await act(async () => undefined);
+    load.mockRestore();
+  });
+
+  it.each([
+    ['another page', '/wallet/sell', true],
+    ['the switch off', '/wallet/buy', false],
+  ])('loads nothing for %s', (_, path, flow) => {
+    setSwitches(flow);
+    const load = jest.spyOn(walletBuyFlowCode, 'load');
+    renderAt(path);
+    expect(load).not.toHaveBeenCalled();
+    load.mockRestore();
+  });
+
+  it('loads nothing outside a router, and a failed load changes nothing', async () => {
+    setSwitches(true);
+    const load = jest.spyOn(walletBuyFlowCode, 'load').mockRejectedValue(new Error('offline'));
+    const { container } = render(<WalletBuyPreload />);
+    expect(container).toBeEmptyDOMElement();
+    expect(load).not.toHaveBeenCalled();
+    renderAt('/wallet/buy');
+    await act(async () => undefined);
+    expect(load).toHaveBeenCalledTimes(1);
+    load.mockRestore();
+  });
 });
 
 describe('walletTradeFrame', () => {

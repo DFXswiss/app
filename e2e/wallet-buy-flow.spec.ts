@@ -428,6 +428,19 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   // Every state is measured on ten sizes, some cases two or three states: more than the default minute.
   test.describe.configure({ timeout: 240_000 });
 
+  // The choice of the provider is still open (the account's personal IBAN rows have not answered, and Bank Frick may
+  // yet apply): the offer shows its price and rate, Continue to transfer stays off (wallet-buy-flow.tsx, `payable`).
+  // The shot is taken before the rows' own limit of 10 s settles the choice.
+  test('step 1 with an offer while the choice of the provider is open', async ({ page }) => {
+    await openForm(page, 'provider-pending');
+    await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0', { timeout: 5_000 });
+    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 86 420.50 CHF');
+    await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await shot(page, 'wallet-buy-provider-pending-390.png');
+    await fitsEverywhere(page, 'form while the choice of the provider is open');
+  });
+
   test('step 1 with an offer, the details closed and open', async ({ page }) => {
     await openForm(page, 'ok');
     await quoted(page);
@@ -690,21 +703,6 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(page.getByTestId('wallet-buy-transferred')).toBeEnabled();
     await shot(page, 'wallet-buy-personal-iban-fallback-390.png');
     await fitsEverywhere(page, 'transfer after a refused personal IBAN');
-  });
-
-  // The personal Bank Frick IBAN with its remittance info offers the shared collection IBAN instead (CHF:
-  // LI32088110105923K000C of FRICK_COLLECTION_IBANS); the transfer then shows it, and the switch offers the next step of
-  // its cycle (nextIbanSwitchTarget): the other provider, the account's legacy Yapeal IBAN.
-  test('step 2 with the collection IBAN instead of the personal IBAN', async ({ page }) => {
-    await openForm(page, 'collection');
-    await openTransfer(page);
-    await expect(page.getByTestId('wallet-buy-bank')).toHaveText(/Bank Frick/);
-    await page.getByRole('button', { name: 'Show collection IBAN' }).click();
-    await expect(page.getByTestId('wallet-buy-iban')).toContainText(/LI32\s?0881/);
-    await expect(page.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeVisible();
-    await expect(page.getByTestId('wallet-buy-remittance')).toBeVisible();
-    await shot(page, 'wallet-buy-transfer-collection-390.png');
-    await fitsEverywhere(page, 'transfer with collection IBAN');
   });
 
   test('step 2 when the confirmation fails', async ({ page }) => {

@@ -1,6 +1,7 @@
 import { Blockchain } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { lazy, Suspense, type JSX } from 'react';
+import { lazy, Suspense, useEffect, type JSX } from 'react';
+import { useInRouterContext, useLocation } from 'react-router-dom';
 import { walletBuyFlowOn } from '../../config/feature-flags';
 import type { WalletTradeFrame } from './wallet/passkey-desk';
 import { FitScreen } from './wallet-trade-kit/fit-screen';
@@ -23,7 +24,26 @@ export type WalletTradeKind = 'buy' | 'sell';
 const BuyScreen = lazy(() => import('../../screens/buy.screen'));
 const SellScreen = lazy(() => import('../../screens/sell.screen'));
 // The wallet's own two-step bank purchase (switch walletBuyFlow).
-const WalletBuyFlow = lazy(() => import('./wallet-buy/wallet-buy-flow'));
+// The loader of its code, one for the page and its preload (webpack loads the chunk once).
+export const walletBuyFlowCode = { load: () => import('./wallet-buy/wallet-buy-flow') };
+const WalletBuyFlow = lazy(() => walletBuyFlowCode.load());
+
+// Loads the code of the wallet's own bank purchase as soon as /wallet/buy with it is the page, alongside the desk's
+// requests instead of after them (REVIEW.md, "Every page and every API call within 100 ms": no page requests its code
+// after its data). The page itself takes the same module when it renders.
+// Rendered next to the passkey wallet (connect-wrapper.tsx); outside a router (no page to follow) it does nothing.
+export function WalletBuyPreload(): JSX.Element | null {
+  return useInRouterContext() ? <WalletBuyPreloadOnPage /> : null;
+}
+
+function WalletBuyPreloadOnPage(): null {
+  const { pathname } = useLocation();
+  const buyPage = /^\/wallet\/buy\/?$/.test(pathname) && walletTradeFits('buy');
+  useEffect(() => {
+    if (buyPage) void walletBuyFlowCode.load().catch(() => undefined);
+  }, [buyPage]);
+  return null;
+}
 
 // The one predicate of the fitted bank purchase: /wallet/buy while it is the wallet's own two steps (walletBuyFlowOn:
 // switches walletTradePages and walletBuyFlow). The desk's fitted page (WalletTradeFitSlot of passkey-desk.tsx, handed

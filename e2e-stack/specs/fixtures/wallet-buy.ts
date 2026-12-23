@@ -614,63 +614,68 @@ export async function walletRefusedPersonalIbanCase(
   );
   expect(approval.provisionalApprovalDate).toBeTruthy();
 
-  // Every quote request with what it asked for and the status of its answer.
-  const quotes: { provider?: string; exactPrice: boolean; status: number; code?: unknown }[] = [];
-  const record = async (response: Response) => {
-    const request = response.request();
-    if (request.method() !== 'PUT' || new URL(response.url()).pathname !== '/v1/buy/paymentInfos') return;
-    const body = (request.postDataJSON() ?? {}) as { personalIbanProvider?: string; exactPrice?: boolean };
-    const answer = (await response.json().catch(() => ({}))) as { code?: unknown };
-    quotes.push({
-      provider: body.personalIbanProvider,
-      exactPrice: body.exactPrice === true,
-      status: response.status(),
-      code: response.ok() ? undefined : answer.code,
-    });
-  };
-  page.on('response', record);
-  const fallbackQuote = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'PUT' &&
-      new URL(response.url()).pathname === '/v1/buy/paymentInfos' &&
-      (response.request().postDataJSON() as { personalIbanProvider?: string; exactPrice?: boolean } | null)
-        ?.exactPrice === true &&
-      (response.request().postDataJSON() as { personalIbanProvider?: string }).personalIbanProvider === undefined &&
-      response.ok(),
-    { timeout: 90_000 },
-  );
+  // The page of the tile first, its own quote (without a selector) answered and settled, so no request of it is counted
+  // below.
   await openTile();
+  const buy = walletPage(page, 'Buy');
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
+
+  // From here on every quote request in the order the page sends it, with what it asked for and its answer.
+  type Answer = { status: number; code?: unknown; offer?: BuyOffer };
+  const sequence: { provider?: string; exactPrice: boolean; answer: Promise<Answer> }[] = [];
+  const record = (request: Request) => {
+    if (request.method() !== 'PUT' || new URL(request.url()).pathname !== '/v1/buy/paymentInfos') return;
+    const body = (request.postDataJSON() ?? {}) as { personalIbanProvider?: string; exactPrice?: boolean };
+    const answer = request.response().then(async (response): Promise<Answer> => {
+      if (!response) return { status: 0 };
+      const json = (await response.json().catch(() => ({}))) as BuyOffer & { code?: unknown };
+      return response.ok()
+        ? { status: response.status(), offer: json }
+        : { status: response.status(), code: json.code };
+    });
+    sequence.push({ provider: body.personalIbanProvider, exactPrice: body.exactPrice === true, answer });
+  };
+  page.on('request', record);
   // The link's selector, reached inside the app (the session and its loaded user stay).
   await page.evaluate(() => {
     window.history.pushState({}, '', '/wallet/buy?personal-iban=Frick');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  const offer = (await (await fallbackQuote).json()) as BuyOffer;
-  expect(offer.provisionalApproval, 'the quote without a personal IBAN is the provisional one').toBe(true);
-
-  const buy = walletPage(page, 'Buy');
   await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
   await buy.getByRole('button', { name: 'Continue to transfer' }).click();
   const transfer = walletPage(page, 'Transfer');
   await expect(transfer.getByTestId('wallet-buy-personal-iban-fallback')).toHaveText(
     'Your personal IBAN cannot be used for this purchase right now - the payment details show the IBAN DFX offers instead.',
   );
-  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(offer.iban));
   await expect(transfer.getByTestId('wallet-buy-provisional')).toBeVisible();
-  page.off('response', record);
+  // Room for any further request the page might still send; none may come.
+  await page.waitForTimeout(3_000);
+  page.off('request', record);
+  const answers = await Promise.all(sequence.map((entry) => entry.answer));
+  const steps = sequence.map((entry, index) => ({ ...entry, ...answers[index] }));
 
-  // The Bank Frick requests got the real refusal; after it the wallet asked without a personal IBAN, and only so: the
-  // fallback happens once, no Bank Frick request follows it.
-  const refused = quotes.filter((quote) => quote.provider === 'Frick');
-  expect(refused.length, 'the wallet asked for Bank Frick').toBeGreaterThan(0);
-  for (const quote of refused) {
-    expect(quote.status, 'the real refusal of the Bank Frick quote').toBe(400);
-    expect(quote.code, 'its code (collectionAccountOrThrow of buy.service.ts)').toBe('KycRequired');
+  // First the Bank Frick request(s), each refused with 400 KycRequired (collectionAccountOrThrow of buy.service.ts).
+  const firstWithout = steps.findIndex((step) => step.provider === undefined);
+  expect(firstWithout, 'the wallet asked for Bank Frick first').toBeGreaterThan(0);
+  for (const step of steps.slice(0, firstWithout)) {
+    expect(step.provider, 'before the fallback only Bank Frick requests').toBe('Frick');
+    expect(step.status, 'the real refusal of the Bank Frick quote').toBe(400);
+    expect(step.code, 'its code').toBe('KycRequired');
   }
-  const lastFrick = quotes.map((quote) => quote.provider).lastIndexOf('Frick');
-  const after = quotes.slice(lastFrick + 1);
-  expect(after.length, 'quotes without a personal IBAN after the refusal').toBeGreaterThan(0);
-  expect(after.every((quote) => quote.provider === undefined && quote.status < 300)).toBe(true);
+  // Then exactly one pair without a provider, the first request and its exact price, both answered; nothing after it.
+  const pair = steps.slice(firstWithout);
+  expect(pair.map((step) => [step.provider ?? null, step.exactPrice]).sort(), 'one pair without a provider').toEqual([
+    [null, false],
+    [null, true],
+  ]);
+  for (const step of pair) expect(step.status, 'the quote without a personal IBAN answered').toBeLessThan(300);
+  // The IBAN and remittance info shown come from the exact answer of that pair: the provisional quote.
+  const offer = pair.find((step) => step.exactPrice)?.offer as BuyOffer;
+  expect(offer.provisionalApproval, 'the quote without a personal IBAN is the provisional one').toBe(true);
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(offer.iban));
+  if (offer.remittanceInfo) {
+    await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(offer.remittanceInfo);
+  }
 }
 
 /**
@@ -748,9 +753,8 @@ export async function walletConfirmedBeforeAndDeadCase(
  * needs a verified Bank Frick answer, personal-iban-choice.ts:192-200). The step-2 switch to Yapeal therefore cannot
  * run in the stack. Going on without the personal IBAN asks again without a selector; the API answers with the planted
  * Bank Frick IBAN as a personal IBAN (Bank Frick, DFX AG, with a remittance info), and the transfer shows exactly that
- * quote. The switch to the collection account shows the CHF collection IBAN with the quote's remittance info and offers
- * no QR code (the API's Swiss QR bill names the personal IBAN); "I have transferred" then confirms exactly that quote
- * id on its own route.
+ * quote, without a collection IBAN of the wallet's own; "I have transferred" then confirms exactly that quote id on its
+ * own route.
  */
 export async function walletProviderSwitchCase(
   page: Page,
@@ -831,8 +835,9 @@ export async function walletProviderSwitchCase(
   await buy.getByRole('button', { name: 'Continue to transfer' }).click();
   await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(frickIban));
   // The answer names the planted row as Bank Frick's, held by DFX AG, with the quote's reference as its remittance info
-  // (the API's personal IBAN answer, buy.service.ts:850-856 and :562): the wallet then offers the shared collection
-  // account of the currency in its place (getOfferableCollectionIban of src/util/personal-iban.ts).
+  // (the API's personal IBAN answer, buy.service.ts:850-856 and :562). The wallet shows it as the API answered it and
+  // offers no collection IBAN of its own in its place (REVIEW.md, "The app holds no authority"; owner decision of
+  // 2026-12-23).
   expect(plain.bank, 'the planted row is a Bank Frick IBAN').toBe('Bank Frick');
   expect(plain.name, 'the account holder of a Bank Frick personal IBAN').toBe('DFX AG');
   expect(plain.remittanceInfo, 'the personal IBAN answer carries a remittance info').toBeTruthy();
@@ -844,18 +849,9 @@ export async function walletProviderSwitchCase(
   // The QR code of the personal IBAN is the API's own Swiss QR bill of this quote.
   if (plain.paymentRequest) await expect(transfer.getByRole('button', { name: 'QR Code' })).toBeVisible();
 
-  // The switch to the collection account (FRICK_COLLECTION_IBANS of src/util/personal-iban.ts, CHF): the IBAN line
-  // shows the collection IBAN, the remittance info stays the quote's own, and no QR code is offered, because the API's
-  // Swiss QR bill names the personal IBAN and the wallet rewrites only a EUR GiroCode (toCollectionIbanGiroCode).
-  const collectionIban = 'LI32088110105923K000C';
-  await transfer.getByRole('button', { name: 'Show collection IBAN' }).click();
-  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(collectionIban));
-  await expect(transfer.getByTestId('wallet-buy-iban')).not.toContainText(shownIban(frickIban));
-  await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(remittance);
-  await expect(transfer.getByRole('button', { name: 'QR Code' })).toHaveCount(0);
-  await expect(transfer.getByRole('button', { name: 'Show personal IBAN' })).toBeVisible();
+  await expect(transfer.getByRole('button', { name: 'Show collection IBAN' })).toHaveCount(0);
 
-  // "I have transferred" confirms exactly that quote: one confirmation, of its id, also after the switch.
+  // "I have transferred" confirms exactly that quote: one confirmation, of its id.
   const confirmations: string[] = [];
   const recordConfirmation = (request: Request) => {
     const path = new URL(request.url()).pathname;

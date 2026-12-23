@@ -8,7 +8,7 @@ import { isPendingInviteOn } from '../../util/invite-switches';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
 import { WalletReferralSkeleton } from './wallet-referral-skeleton';
-import { WalletTrade, walletTradeFits, walletTradeFrame, type WalletTradeKind } from './wallet-trade';
+import { WalletBuyPreload, WalletTrade, walletTradeFits, walletTradeFrame, type WalletTradeKind } from './wallet-trade';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
@@ -133,16 +133,20 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
     case WalletType.PASSKEY:
       if (isEmbedded) return <PasskeyFrameNote invite={invite} />;
       return (
-        <ConnectPasskey
-          {...props}
-          scrollRef={scrollRef}
-          invitation={invitation}
-          invite={invite}
-          trade={walletTrade}
-          tradeFrame={walletTradeFrame}
-          fitsTrade={walletTradeFits}
-          referral={walletReferral}
-        />
+        <>
+          {/* The code of the wallet's own bank purchase loads with the desk on /wallet/buy, not after its gates. */}
+          <WalletBuyPreload />
+          <ConnectPasskey
+            {...props}
+            scrollRef={scrollRef}
+            invitation={invitation}
+            invite={invite}
+            trade={walletTrade}
+            tradeFrame={walletTradeFrame}
+            fitsTrade={walletTradeFits}
+            referral={walletReferral}
+          />
+        </>
       );
   }
 }

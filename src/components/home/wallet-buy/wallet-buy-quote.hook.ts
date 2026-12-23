@@ -41,6 +41,9 @@ export const CONFIRM_TIMEOUT_MS = 20_000;
 // How long each quote request (the first answer, the exact price, the quote of a switched provider) may take before
 // the page says DFX could not be reached and offers to try again.
 export const QUOTE_TIMEOUT_MS = 30_000;
+// How long the buy waits for the user of the current session (its capabilities) before it counts the session as one
+// without them: the limit of the wait for the SDK's user (usePersonalIbanRows, 10 s).
+export const SESSION_USER_TIMEOUT_MS = 10_000;
 
 // The quote errors the API answers in the quote that verification, data, a limit or a restriction stand behind.
 const KYC_QUOTE_ERRORS: readonly TransactionError[] = [
@@ -259,6 +262,10 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const [retryToken, setRetryToken] = useState(0);
   // How many times the buy fell back from a refused personal IBAN (the flow binds the end of its provider switch to it).
   const [fallbacks, setFallbacks] = useState(0);
+  // The customer changed the amount, currency or asset: from then on the quote waits for the typing to settle.
+  const [touched, setTouched] = useState(false);
+  // The account whose wait for the user of its session ran out.
+  const [sessionUserTimeout, setSessionUserTimeout] = useState<number>();
   const [stored, setState] = useState<WalletBuyQuoteState>({ kind: 'idle' });
   const [choicesState, setChoices] = useState<PersonalIbanChoices>({ scope: '' });
   const [confirmFailure, setConfirmFailure] = useState<{ quoteId: number; message: string }>();
@@ -339,9 +346,20 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
 
   const effectivePersonalIban = choices.suppressSelector ? undefined : personalIban;
   const personalIbanSelector = choices.suppressSelector ? undefined : requestedPersonalIban;
+  // The user of the current session is not known yet. Its wait has the same limit as the wait for the SDK's user
+  // (SESSION_USER_TIMEOUT_MS): after it, the session counts as one without capabilities (no Bank Frick, no notice of the
+  // name screening), and the choice of the provider is decided.
+  const sessionUserTimedOut = sessionUserTimeout === customerIdentity && customerIdentity !== undefined;
+  const sessionUserOpen = hasAuthenticatedCustomer && sessionUserSettled !== true && !sessionUserTimedOut;
+  useEffect(() => {
+    if (!hasAuthenticatedCustomer || sessionUserSettled === true || customerIdentity === undefined) return;
+    const waiting = customerIdentity;
+    const timer = setTimeout(() => setSessionUserTimeout(waiting), SESSION_USER_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [hasAuthenticatedCustomer, sessionUserSettled, customerIdentity]);
   // Whether the account may hold a Bank Frick personal IBAN, as the API says (capabilities.canRequestPersonalIban of
-  // the current session's user); without that answer, no Bank Frick choice.
-  const kycAllowsFrick = hasCapability(sessionUser, 'canRequestPersonalIban');
+  // the current session's user); without that answer, and after its wait ran out, no Bank Frick choice.
+  const kycAllowsFrick = !sessionUserTimedOut && hasCapability(sessionUser, 'canRequestPersonalIban');
   // The choice of the personal IBAN, shared with the app's buy page (src/util/personal-iban-choice.ts).
   const plan = planPersonalIbanRequest({
     currencyName: currency?.name,
@@ -376,10 +394,13 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     choices.providerOverride === undefined &&
     requestedPersonalIban === undefined &&
     choices.automaticFrickSuppressed !== true;
+  // A link's selector or a switch to Bank Frick waits for the user of the current session as well: before its answer
+  // the quote goes without a personal IBAN, which is not payable until it is known whether Bank Frick applies.
   const providerPending =
-    automaticFrickOpen &&
-    !userLoadTimedOut &&
-    (isActiveUserLoading || sessionUserSettled !== true || (kycAllowsFrick && !personalIbanRowsSettled));
+    (automaticFrickOpen &&
+      !userLoadTimedOut &&
+      (isActiveUserLoading || sessionUserOpen || (kycAllowsFrick && !personalIbanRowsSettled))) ||
+    (plan.requestProvider === PersonalIbanProvider.FRICK && sessionUserOpen);
 
   const parsed = parseBuyAmount(amount);
   // What the customer typed or chose: the amount, currency and asset, and the account. Only these settle
@@ -394,6 +415,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
         })
       : undefined;
   const settledTyped = useDebounce(typed, QUOTE_DEBOUNCE_MS);
+  // The first quote goes at once (REVIEW.md, 100 ms: the prefilled amount waits for nothing); once the customer changed
+  // the amount, currency or asset, a quote waits for the typing to settle.
+  const typedReady = !touched || settledTyped === typed;
   // Everything a quote answers for: amount, currency, asset, provider and the account. A quote of another key is not
   // shown (QuoteState binds it).
   const live =
@@ -425,8 +449,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       setState({ kind: 'idle' });
       return cleanup;
     }
-    // No wait for the account's user and personal IBAN rows (REVIEW.md, 100 ms): the quote goes out with them.
-    if (settledTyped !== typed || plan.waitForExplicitCustomer) {
+    // No wait for the account's user and personal IBAN rows (REVIEW.md, 100 ms): the quote goes out with them. The first
+    // quote goes at once; only what the customer types or chooses settles first.
+    if (!typedReady || plan.waitForExplicitCustomer) {
       setState({ kind: 'loading' });
       return cleanup;
     }
@@ -448,18 +473,26 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     // With buyPriceEstimate off (CONTRIBUTING.md, buyPriceEstimate), an answer with such an error shows its own amount in
     // "You get about", without rate and fees; a refusal (`answer` undefined) shows none.
     let estimateTimer: ReturnType<typeof setTimeout> | undefined;
+    // Every state this run puts counts (`writes`): the estimate completes only the notice of verification it was asked
+    // for, and lapses once any other state replaced it.
+    let writes = 0;
+    const put = (next: WalletBuyQuoteState) => {
+      writes += 1;
+      setState(next);
+    };
     const kycState = (error: TransactionError, answer?: Buy) => {
       const received =
         !FeatureFlags.buyPriceEstimate && answer !== undefined && Number.isFinite(answer.estimatedAmount)
           ? answer.estimatedAmount
           : undefined;
-      setState({ kind: 'kyc', error, ...(received !== undefined ? { received } : {}) });
+      put({ kind: 'kyc', error, ...(received !== undefined ? { received } : {}) });
       if (!FeatureFlags.buyPriceEstimate || !isEstimateQuoteError(error)) return;
+      const notice = writes;
       let inTime = true;
       estimateTimer = setTimeout(() => (inTime = false), QUOTE_TIMEOUT_MS);
       receiveEstimate({ currency, asset, amount: parsed.value, paymentMethod: FiatPaymentMethod.BANK })
         .then((estimate) => {
-          if (inTime && current()) setState({ kind: 'kyc', error, estimate });
+          if (inTime && current() && writes === notice) put({ kind: 'kyc', error, estimate });
         })
         .catch(() => undefined)
         .finally(() => clearTimeout(estimateTimer));
@@ -468,13 +501,13 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     // Shows an answer as the buy reads it; true when it is an offer.
     const show = (buy: Buy, final: boolean): boolean => {
       const read = classifyBuy(buy);
-      if (read.kind === 'amount') setState({ kind: 'amount', buy, error: read.error });
+      if (read.kind === 'amount') put({ kind: 'amount', buy, error: read.error });
       else if (read.kind === 'kyc') kycState(read.error, buy);
       else if (read.kind === 'invalid') {
         // An error code the buy does not know, or an answer marked invalid: no offer, never shown as one.
-        setState({ kind: 'error', message: INVALID_OFFER, unreachable: false });
+        put({ kind: 'error', message: INVALID_OFFER, unreachable: false });
       } else {
-        setState({
+        put({
           kind: 'quote',
           buy,
           final,
@@ -486,16 +519,18 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       return read.kind === 'offer';
     };
 
-    // The quote and its exact price are asked for at once (REVIEW.md: no request waits for another one). The run has
-    // QUOTE_TIMEOUT_MS until its exact price: without it by then the page says DFX could not be reached (Try again), and
-    // a late answer of this run changes nothing any more. `ended`: the run has its result (the exact price was read, the
-    // first answer was no offer, or a refusal was read); no answer that comes after it changes the page. A refusal of
-    // either request counts as before, also after an answer of the other one; only the first refusal is read.
+    // The quote and its exact price are asked for at once (REVIEW.md: no request waits for another one). The run is
+    // decided only once both answered, or once one of them ended it (no offer, or a refusal), all within
+    // QUOTE_TIMEOUT_MS: without that by then the page says DFX could not be reached (Try again). Until it is decided no
+    // offer is final, so nothing is payable; the exact price may show already. A late refusal of the first request after
+    // a valid exact price therefore still counts (with its fallback), and once the run is decided no answer changes the
+    // page any more.
     let ended = false;
-    let refusedOnce = false;
+    let firstOffer = false;
+    let exactOffer: Buy | undefined;
     const deadline = setTimeout(() => {
       active = false;
-      setState({ kind: 'error', message: QUOTE_TIMED_OUT, unreachable: true });
+      put({ kind: 'error', message: QUOTE_TIMED_OUT, unreachable: true });
     }, QUOTE_TIMEOUT_MS);
     const end = () => {
       ended = true;
@@ -509,12 +544,11 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     };
 
     const refused = (error: ApiError) => {
-      if (!current() || refusedOnce) return;
-      refusedOnce = true;
+      if (!open()) return;
       end();
       // The login was refused: a retry would resend the same request.
       if (error.statusCode === 401) {
-        setState({ kind: 'expired' });
+        put({ kind: 'expired' });
         return;
       }
       // The API refused a quote that asked for a personal IBAN (the provider the request sent, by the account's default,
@@ -539,32 +573,56 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
         return;
       }
       // Any other refusal shows the API's message as it came; it is never compared.
-      setState({ kind: 'error', message: error.message ?? 'Unknown error', unreachable: unreachable(error) });
+      put({ kind: 'error', message: error.message ?? 'Unknown error', unreachable: unreachable(error) });
     };
 
     setState({ kind: 'loading' });
-    // The first answer shows as it is (not final); when it is no offer, the run ends with it. An exact price that came
-    // first is never replaced by it.
+    // The first answer shows as it is (not final), unless the exact price came first; when it is no offer, the run ends
+    // with it. When the exact price is there already, it decides the run: the exact price becomes final.
     receiveFor(data)
       .then((buy) => {
         if (!open()) return;
-        if (!show(buy, false)) end();
+        if (classifyBuy(buy).kind !== 'offer') {
+          show(buy, false);
+          end();
+          return;
+        }
+        firstOffer = true;
+        if (exactOffer !== undefined) {
+          end();
+          show(exactOffer, true);
+        } else {
+          show(buy, false);
+        }
       })
       .catch(refused);
-    // The exact price is read like the first answer; only a valid exact price (or a provisional approval) is final.
+    // The exact price is read like the first answer; only a valid exact price (or a provisional approval) is final, and
+    // only once the first answer is an offer too.
     receiveFor({ ...data, exactPrice: true })
       .then((exact) => {
         if (!open()) return;
-        end();
-        if (!show(exact, true)) return;
+        if (classifyBuy(exact).kind !== 'offer') {
+          show(exact, true);
+          end();
+          return;
+        }
         if (exact.exactPrice !== true && !isProvisionalApproval(exact)) {
-          setState({ kind: 'error', message: INVALID_OFFER, unreachable: false });
+          end();
+          put({ kind: 'error', message: INVALID_OFFER, unreachable: false });
+          return;
+        }
+        if (firstOffer) {
+          end();
+          show(exact, true);
+        } else {
+          exactOffer = exact;
+          show(exact, false);
         }
       })
       .catch(refused);
     return cleanupWithDeadline;
     // The request is keyed by what it sends; the callbacks of the SDK are stable.
-  }, [live, settledTyped, parsed.kind, plan.waitForExplicitCustomer, plan.unsupportedSelector, retryToken]);
+  }, [live, typedReady, parsed.kind, plan.waitForExplicitCustomer, plan.unsupportedSelector, retryToken]);
 
   // A quote shows only for the key it was asked for; until the request of the new key starts, the page loads.
   const state: WalletBuyQuoteState = stored.kind === 'quote' && stored.key !== live ? { kind: 'loading' } : stored;
@@ -658,9 +716,18 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     currency,
     asset,
     state,
-    setAmount,
-    setCurrency: setCurrencyName,
-    setAsset: setAssetName,
+    setAmount: (value) => {
+      setTouched(true);
+      setAmount(value);
+    },
+    setCurrency: (name) => {
+      setTouched(true);
+      setCurrencyName(name);
+    },
+    setAsset: (uniqueName) => {
+      setTouched(true);
+      setAssetName(uniqueName);
+    },
     retry: () => setRetryToken((token) => token + 1),
     needsPersonalIbanAcknowledgement: answer.needsAcknowledgement,
     personalIbanVerificationFailed: answer.verificationFailed,
@@ -668,7 +735,8 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       buy !== undefined &&
       effectivePersonalIban !== undefined &&
       !isPersonalIbanApplicable(buy.currency.name, FiatPaymentMethod.BANK, activeFiatNames),
-    personalIbanFallbackHint: choices.personalIbanFallbackHint === true || frickWithoutCapability,
+    // The note of Bank Frick without the capability only once that is decided (not while the session's user loads).
+    personalIbanFallbackHint: choices.personalIbanFallbackHint === true || (frickWithoutCapability && !providerPending),
     personalIbanFallbacks: fallbacks,
     providerPending,
     showBank: answer.verifiedFrick,

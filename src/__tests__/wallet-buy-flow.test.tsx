@@ -652,7 +652,7 @@ describe('WalletBuyFlow', () => {
       );
       expect(screen.queryByRole('button', { name: 'BIC: Copied' })).not.toBeInTheDocument();
 
-      // A new value of the field (the collection IBAN instead) shows no tick of the old one.
+      // A new value of the field (another quote's IBAN) shows no tick of the old one.
       update(quote(personalFrick()));
       await copy('IBAN');
       expect(screen.getByRole('button', { name: 'IBAN: Copied' })).toBeInTheDocument();
@@ -689,7 +689,7 @@ describe('WalletBuyFlow', () => {
   // A copy still running when the shown bank details change or the transfer leaves is no longer the latest: a late
   // refusal may put no older IBAN back on the clipboard by selection (writeClipboard's isCurrent) and shows nothing.
   it('makes no running copy current any more once the shown details change or the transfer leaves', async () => {
-    const view = show(quote(personalFrick()));
+    const view = show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
     fireEvent.click(primary());
     let answer!: (ok: boolean) => void;
     mockWriteClipboard.mockImplementationOnce(() => new Promise<boolean>((resolve) => (answer = resolve)));
@@ -698,11 +698,13 @@ describe('WalletBuyFlow', () => {
     });
     const [running] = mockCopyIsCurrent;
     expect(running?.()).toBe(true);
-    // The collection IBAN instead: other details.
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    // The other provider's quote instead: other details.
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
     expect(running?.()).toBe(false);
     await act(async () => answer(true));
     expect(screen.queryByRole('button', { name: /Copied/ })).not.toBeInTheDocument();
+    view.update(quote({ state: { kind: 'quote', buy: yapeal(), final: true, key: 'y' } }));
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
 
     // The transfer leaves while a copy runs.
     mockWriteClipboard.mockImplementationOnce(() => new Promise<boolean>(() => undefined));
@@ -830,7 +832,6 @@ describe('WalletBuyFlow', () => {
     // The wait for the switched provider.
     const switching = show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
     fireEvent.click(primary());
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
     expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
     noBack();
@@ -862,21 +863,23 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-summary')).toHaveClass('wtk-dense-hidden');
   });
 
-  it('switches from the collection IBAN back to the personal IBAN', () => {
+  // The wallet offers no payment target of its own (REVIEW.md, "The app holds no authority"; owner decision of
+  // 2026-12-23): a personal Bank Frick IBAN with its remittance info shows as the API answered it, its QR code is the
+  // API's, and no collection IBAN from a table in the browser is offered, shown or encoded.
+  it('offers no collection IBAN for a personal Bank Frick IBAN, only the targets the API answers', () => {
     show(quote(personalFrick()));
     fireEvent.click(primary());
-    const personal = screen.getByTestId('wallet-buy-iban').textContent;
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
-    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI75 0881');
-    fireEvent.click(screen.getByRole('button', { name: 'Show personal IBAN' }));
-    expect(screen.getByTestId('wallet-buy-iban').textContent).toBe(personal);
-    expect(screen.getByTestId('wallet-buy-iban')).not.toHaveTextContent('LI75 0881');
-    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeEnabled();
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
+    expect(screen.queryByRole('button', { name: 'Show collection IBAN' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show personal IBAN' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    const qr = screen.getByTestId('qr-code').getAttribute('data-value') as string;
+    expect(qr.split('\n')[6]).toBe('LI0000000000000000000');
+    expect(qr).not.toContain('LI75');
   });
 
   // The DFX API builds the QR code from the requested amount, while the answer's `amount` is rounded down (64.07 answers
-  // 64.06). The transfer lists, copies and encodes the requested amount, also in the GiroCode of the collection IBAN and
-  // after Back on the held transfer.
+  // 64.06). The transfer lists, copies and encodes the requested amount, also after Back on the held transfer.
   it('shows, copies and encodes the requested amount, not the rounded amount of the answer', async () => {
     const giroCode = [
       'BCD',
@@ -913,11 +916,9 @@ describe('WalletBuyFlow', () => {
     });
     expect(mockWriteClipboard).toHaveBeenLastCalledWith('64.07');
 
-    // The collection IBAN: its GiroCode carries the requested amount (the rewrite needs the amount line to match it).
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    // The API's GiroCode carries the requested amount.
     fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
     const qr = screen.getByTestId('qr-code').getAttribute('data-value') as string;
-    expect(qr.split('\n')[6]).toBe('LI75088110105923K000E');
     expect(qr.split('\n')[7]).toBe('EUR64.07');
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
 
@@ -984,13 +985,15 @@ describe('WalletBuyFlow', () => {
   });
 
   it('shows no tick of the IBAN once the field shows another one', async () => {
-    show(quote(personalFrick()));
+    const { update } = show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
     fireEvent.click(primary());
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'IBAN: Copy' }));
     });
     expect(screen.getByRole('button', { name: 'IBAN: Copied' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    update(quote({ state: { kind: 'quote', buy: yapeal(), final: true, key: 'y' } }));
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
     expect(screen.getByRole('button', { name: 'IBAN: Copy' })).toBeInTheDocument();
   });
 
@@ -1116,8 +1119,6 @@ describe('WalletBuyFlow', () => {
     const value = quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' });
     const { update } = show(value);
     fireEvent.click(primary());
-    // The collection IBAN comes first, then the legacy Yapeal IBAN (nextIbanSwitchTarget).
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
     expect(value.switchProvider).toHaveBeenCalledWith('Yapeal');
 
@@ -1139,7 +1140,6 @@ describe('WalletBuyFlow', () => {
   it('holds the requested amount of the switched quote, not the rounded amount of its answer', () => {
     const { update } = show(quote({ ...personalFrick(), amount: '64.07', providerSwitchTarget: 'Yapeal' }));
     fireEvent.click(primary());
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
     update(
       quote({ state: { kind: 'quote', buy: { ...yapeal(), amount: 64.06 }, final: true, key: 'y', requested: 64.07 } }),
@@ -1154,8 +1154,6 @@ describe('WalletBuyFlow', () => {
   it('leads back to the amount when the switched quote needs an acknowledgement or is no offer', () => {
     const { update } = show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
     fireEvent.click(primary());
-    // The collection IBAN comes first, then the legacy Yapeal IBAN (nextIbanSwitchTarget).
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
     update(
       quote({
@@ -1170,8 +1168,6 @@ describe('WalletBuyFlow', () => {
     // Back to the frick quote, then a switch that ends in a refusal.
     update(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
     fireEvent.click(primary());
-    // The collection IBAN comes first, then the legacy Yapeal IBAN (nextIbanSwitchTarget).
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
     update(quote({ state: { kind: 'error', message: 'down', unreachable: true } }));
     expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
@@ -1248,9 +1244,10 @@ describe('WalletBuyFlow', () => {
     expect(value.confirm).toHaveBeenLastCalledWith(expect.objectContaining({ id: 4711 }), expect.any(Function));
   });
 
-  // The whole sequence: the collection IBAN chosen, the confirmation without an answer, Back, a new payable quote B,
-  // Continue. The transfer of A shows again with the collection IBAN, Check again, and the switch held.
-  it('continues the held transfer with its chosen IBAN after Back, also when another quote is payable', async () => {
+  // The whole sequence: the confirmation without an answer, Back, a new payable quote B, Continue. The transfer of A
+  // shows again with its own IBAN, Check again; the other provider is offered only while the live quote is the held one
+  // (here it is B), so no switch shows.
+  it('continues the held transfer with its own IBAN after Back, also when another quote is payable', async () => {
     const value = quote({
       ...personalFrick(),
       providerSwitchTarget: 'Yapeal',
@@ -1258,37 +1255,29 @@ describe('WalletBuyFlow', () => {
     });
     const { update } = show(value);
     fireEvent.click(primary());
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
-    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI75 0881');
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
     await transferred();
     act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
     update(quote({ ...value, state: { kind: 'quote', buy: buy({ id: 4712 }), final: true, key: 'b' } }));
     expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
     fireEvent.click(primary());
-    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI75 0881');
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
     expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
-    // The switch shows, held while the result is unknown. From the collection IBAN it leads back to the personal one;
-    // the other provider is offered only while the live quote is the held one (here it is B), so it is not among them.
-    expect(screen.getByRole('button', { name: 'Show personal IBAN' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Show legacy Yapeal IBAN' })).not.toBeInTheDocument();
   });
 
-  // The choice of the collection IBAN belongs to the held quote: the customer's provider switch ends it, so the next
-  // held quote begins with the personal IBAN, also when the answer leads back to the amount and the same quote is
-  // held again.
-  it('begins a quote held again after a provider switch with the personal IBAN', () => {
+  // A switch that ends in a refusal leads back to the amount; the same quote held again shows its own IBAN and its switch.
+  it('holds the same quote again after a provider switch that ended in a refusal', () => {
     const value = quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' });
     const { update } = show(value);
     fireEvent.click(primary());
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
-    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI75 0881');
     fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
     update(quote({ state: { kind: 'error', message: 'down', unreachable: true } }));
     expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
     update(value);
     fireEvent.click(primary());
-    expect(screen.getByTestId('wallet-buy-iban')).not.toHaveTextContent('LI75 0881');
-    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeEnabled();
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
+    expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeEnabled();
   });
 
   // The confirmation's late answer (after its deadline) settles its own quote only.
@@ -1708,18 +1697,19 @@ describe('WalletBuyFlow', () => {
     expect(screen.queryByTestId('wallet-buy-confirm-error')).not.toBeInTheDocument();
   });
 
-  // After a confirmation without a known result, no other transfer details may show: the switch of the IBAN (collection
-  // IBAN or another provider) is held until a definite result.
+  // After a confirmation without a known result, no other transfer details may show: the switch to another provider is
+  // held until a definite result.
   it('holds the switch of the IBAN while the result of the quote is unknown', async () => {
     const confirm = jest.fn().mockResolvedValueOnce('unknown');
-    show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal', confirm }));
+    const value = quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal', confirm });
+    show(value);
     fireEvent.click(primary());
-    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeEnabled();
     await transferred();
     expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
-    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(value.switchProvider).not.toHaveBeenCalled();
     expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
   });
 
@@ -1766,7 +1756,7 @@ describe('WalletBuyFlow', () => {
   });
 
   // A quote the API called no longer valid: after a possible payment no other transfer details may show, so the IBAN
-  // switch (the collection IBAN, another provider) is held.
+  // switch to another provider is held.
   it('holds the IBAN switch of a quote the API called no longer valid', async () => {
     const value = quote({
       ...personalFrick(),
@@ -1775,11 +1765,11 @@ describe('WalletBuyFlow', () => {
     });
     const { update } = show(value);
     fireEvent.click(primary());
-    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeEnabled();
     await transferred();
     update(quote({ ...value, deadQuotes: [4711] }));
     expect(screen.getByTestId('wallet-buy-dead')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeDisabled();
   });
 
   it('names the personal IBAN, not a remittance info, for a dead quote without one', () => {
@@ -1882,7 +1872,22 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-sanction')).toHaveTextContent('Note: Your account is not verified.');
   });
 
-  it('switches to the collection IBAN and to the other personal IBAN provider', () => {
+  // The note of the fallback belongs to the quote that delivered the shown IBAN: a held transfer of a quote asked for
+  // Bank Frick never shows it, a quote asked without a provider does.
+  it('shows the note of the fallback only with a transfer asked without a personal IBAN provider', () => {
+    const frick = personalFrick().state as Record<string, unknown>;
+    const { unmount } = show(quote({ state: { ...frick, provider: 'Frick' }, personalIbanFallbackHint: true }));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
+    expect(screen.queryByTestId('wallet-buy-personal-iban-fallback')).not.toBeInTheDocument();
+    unmount();
+
+    show(quote({ personalIbanFallbackHint: true }));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-personal-iban-fallback')).toBeInTheDocument();
+  });
+
+  it('switches only to the other personal IBAN provider, the IBAN and QR code staying the API answer', () => {
     const value = quote({
       state: {
         kind: 'quote',
@@ -1917,10 +1922,10 @@ describe('WalletBuyFlow', () => {
     expect(screen.queryByTestId('wallet-buy-address')).not.toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-zip')).toHaveTextContent('6300');
     expect(screen.getByTestId('wallet-buy-country')).toHaveTextContent('Switzerland');
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
-    expect(screen.getByTestId('wallet-buy-iban')).not.toHaveTextContent('LI00 0000');
+    expect(screen.queryByRole('button', { name: 'Show collection IBAN' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
     fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
-    expect(screen.getByTestId('qr-code').getAttribute('data-value')).not.toContain('LI0000000000000000000');
+    expect(screen.getByTestId('qr-code').getAttribute('data-value')).toContain('LI0000000000000000000');
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
     expect(value.switchProvider).toHaveBeenCalledWith('Yapeal');
