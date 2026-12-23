@@ -25,7 +25,7 @@
 import { expect, gotoWithSession, required, test } from './fixtures';
 import {
   BUY_CASE_TIMEOUT_MS,
-  capturePaymentInfos,
+  captureExactQuote,
   expectCompletedInHistory,
   feeTotal,
   mineWaitingTransactions,
@@ -57,7 +57,8 @@ test.describe('Payment chain: one complete buy through the API jobs', () => {
     await paymentsAdminJwt();
     await watchAddress(customer.address);
     await usePaymentsApi(page);
-    const quotes = capturePaymentInfos(page, 'buy');
+    // The final quote: the answer of the page's exact-price request for this amount, never the preliminary one.
+    const quotes = captureExactQuote(page, 'buy', BUY_AMOUNT_CHF);
 
     // The customer creates the buy in the browser and gets the payment instructions.
     await gotoWithSession(
@@ -67,8 +68,8 @@ test.describe('Payment chain: one complete buy through the API jobs', () => {
     );
     await expect(page.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });
     const quote = await waitForState(async () => quotes.get(), (q) => q !== undefined, {
-      what: 'a valid PUT /v1/buy/paymentInfos answer',
-      timeoutMs: 30_000,
+      what: `the exact-price PUT /v1/buy/paymentInfos answer for ${BUY_AMOUNT_CHF} CHF`,
+      timeoutMs: 45_000,
       intervalMs: 250,
     }).then((q) => required(q, 'buy quote'));
     expect(quote.amount).toBeCloseTo(BUY_AMOUNT_CHF, 2);

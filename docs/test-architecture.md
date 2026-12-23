@@ -3872,7 +3872,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   called; the minimum of a CHF and of a BitcoinRegtest BTC deposit in `transaction_specification` and
   `country.yapealEnable` of CH (SQL in `e2e-stack/scripts/up.sh`, read by the API at boot); and 5 regtest BTC in the
   API's wallet `dfx-payments-out` from the tests' funding wallet (a chain transfer in `scripts/up.sh`), the liquidity of
-  the payout. A green run therefore does not prove the KYC flow that reaches level 50, the approval of a sender IBAN,
+  the payout. The regtest node runs with `-txindex=1` (`e2e-stack/compose.yml`), which the API's pay-in job needs to
+  read a deposit's sender addresses. The amounts and fees are checked against
+  the final quote, the answer of the page's exact-price request, not the preliminary one. A green run therefore does not prove the KYC flow that reaches level 50, the approval of a sender IBAN,
   real prices or their sources, how a deployed environment funds its payout wallet, or that those rows exist elsewhere.
   After the feed-in the cases only read `db-payments`, the chain and the bank stand-in, and mine regtest blocks whenever
   a transaction waits in the mempool, so the confirmation times of a real chain are not proven. Each wait of the chain

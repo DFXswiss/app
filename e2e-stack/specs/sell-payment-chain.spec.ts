@@ -24,7 +24,7 @@
  */
 import { expect, gotoWithSession, required, test } from './fixtures';
 import {
-  capturePaymentInfos,
+  captureExactQuote,
   expectCompletedInHistory,
   feeTotal,
   mineWaitingTransactions,
@@ -57,7 +57,8 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
     await createPaymentsBankAccount(customer.jwt, customer.iban);
     await paymentsAdminJwt();
     await usePaymentsApi(page);
-    const quotes = capturePaymentInfos(page, 'sell');
+    // The final quote: the answer of the page's exact-price request for this amount, never the preliminary one.
+    const quotes = captureExactQuote(page, 'sell', SELL_AMOUNT_BTC);
 
     // The customer creates the sell in the browser and gets the deposit details.
     await gotoWithSession(
@@ -70,8 +71,8 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
       page.getByRole('heading', { name: 'Payment Information', exact: true }).or(completeButton).first(),
     ).toBeVisible({ timeout: 60_000 });
     const quote = await waitForState(async () => quotes.get(), (q) => q !== undefined, {
-      what: 'a valid PUT /v1/sell/paymentInfos answer',
-      timeoutMs: 30_000,
+      what: `the exact-price PUT /v1/sell/paymentInfos answer for ${SELL_AMOUNT_BTC} BTC`,
+      timeoutMs: 45_000,
       intervalMs: 250,
     }).then((q) => required(q, 'sell quote'));
     expect(quote.amount).toBeCloseTo(SELL_AMOUNT_BTC, 8);

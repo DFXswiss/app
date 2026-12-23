@@ -66,14 +66,28 @@ export interface PaymentQuote {
   depositAddress?: string;
 }
 
-/** The last successful answer of the page's PUT /v1/<path>/paymentInfos (the URL the page sees stays localhost:3000). */
-export function capturePaymentInfos(page: Page, path: 'buy' | 'sell'): { get: () => PaymentQuote | undefined } {
+/**
+ * The final quote of the page: the answer of its exact-price PUT /v1/<path>/paymentInfos for the case's amount (the URL
+ * the page sees stays localhost:3000). The buy and sell screens first ask for a preliminary quote and then, with the
+ * same inputs, for the exact price (`exactPrice: true`; src/screens/buy.screen.tsx and sell.screen.tsx); only that
+ * second answer is the quote the customer confirms, so every amount and fee assertion uses it. The request is matched
+ * by its own payload (exactPrice true and the expected amount), not by counting or ordering responses, as
+ * specs/buy.spec.ts does; of several such answers the last valid one counts.
+ */
+export function captureExactQuote(
+  page: Page,
+  path: 'buy' | 'sell',
+  amount: number,
+): { get: () => PaymentQuote | undefined } {
   let last: PaymentQuote | undefined;
   page.on('response', async (response: Response) => {
     try {
-      if (response.request().method() !== 'PUT') return;
+      const request = response.request();
+      if (request.method() !== 'PUT') return;
       if (new URL(response.url()).pathname !== `/v1/${path}/paymentInfos`) return;
       if (!response.ok()) return;
+      const sent = request.postDataJSON() as { exactPrice?: boolean; amount?: number | string } | null;
+      if (sent?.exactPrice !== true || Number(sent.amount) !== amount) return;
       const body = (await response.json()) as PaymentQuote;
       if (body.isValid !== false) last = body;
     } catch {

@@ -554,6 +554,15 @@ services:
   # Bitcoin Core on regtest, as in wallet-api's docker-compose.yml (same image and digest). Play money only.
   # electrs reads the cookie from the shared data directory; the tests mine and pay over RPC with the fixed
   # user `e2e` (rpcauth below, password `e2e-regtest`, see specs/fixtures/regtest.ts).
+  # -txindex=1 for api-payments (the payment chain): its pay-in job reads the sender addresses of a confirmed deposit
+  # with `getrawtransaction <txid> 2` without a block hash (backend PayInBitcoinRegtestService, setSenderAddresses),
+  # which Bitcoin Core answers for a confirmed transaction only with the transaction index; without it the sell's
+  # pay-in never registers. The index changes no block, wallet or RPC answer the other users of this node rely on
+  # (electrs reads the blocks, wallet-api goes through electrs, the specs' RPC calls are wallet and mining calls); it
+  # costs a few seconds at the first start of a chain kept without it, which builds the index in the background
+  # (scripts/up.sh waits for it). The other node features the payment chain's regtest services use need no flag:
+  # wallets (created and loaded by scripts/up.sh with load_on_startup), -fallbackfee (below; the API sends with the
+  # minimum relay fee rate anyway, as regtest gives no estimate), getblockchaininfo/gettransaction/listunspent/send.
   bitcoind:
     image: bitcoin/bitcoin:31.3@sha256:bb5098778c3cb2fb27fc53669db68157877df5cbe9a04b210b0b702c5fc422fc
     networks:
@@ -563,6 +572,7 @@ services:
       - -server=1
       - -rest=1
       - -fallbackfee=0.0002
+      - -txindex=1
       - -rpcbind=0.0.0.0
       - -rpcallowip=0.0.0.0/0
       - -rpccookieperms=all

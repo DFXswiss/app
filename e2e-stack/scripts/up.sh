@@ -289,6 +289,22 @@ if node -e 'process.exit(Number(process.argv[1]) < 1 ? 0 : 1)' "$(bitcoin_cli -r
   bitcoin_cli generatetoaddress 1 "$(bitcoin_cli -rpcwallet=e2e-funding getnewaddress)" > /dev/null
 fi
 
+# The transaction index of bitcoind (-txindex=1, compose.yml), which the pay-in job of api-payments reads through
+# getrawtransaction: on a chain kept from a start without the index it is built in the background, so wait until
+# getindexinfo reports it synced (a few seconds on a regtest chain; at most 120 s, then fail with the node's answer).
+txindex_synced=''
+for _ in $(seq 1 120); do
+  if bitcoin_cli getindexinfo txindex | grep -q '"synced": true'; then
+    txindex_synced=1
+    break
+  fi
+  sleep 1
+done
+if [[ -z "$txindex_synced" ]]; then
+  log_error "The transaction index of bitcoind is not synced: $(bitcoin_cli getindexinfo txindex 2>&1 || true)"
+  exit 1
+fi
+
 # wallet-api before its sync service: the sync service waits for a healthy wallet-api (compose.yml), and a
 # `compose up` that waits on a dependency which never gets healthy fails with one line and no logs. Starting
 # wallet-api on its own lets the wait below print what went wrong (migrations, roles, configuration).

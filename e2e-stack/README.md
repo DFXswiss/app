@@ -210,7 +210,9 @@ specs. So the payment cases have an API of their own:
   of one BitcoinRegtest buy and one BitcoinRegtest sell (the file lists the reason of each). It pays out and receives
   on the harness's regtest chain with two wallets of its own, `dfx-payments-in` (deposit addresses, sell pay-ins) and
   `dfx-payments-out` (liquidity and buy payouts), which `scripts/up.sh` creates; `dfx-payments-out` gets 5 regtest BTC
-  from `e2e-funding` when it holds less than 1.
+  from `e2e-funding` when it holds less than 1. Its pay-in job reads a deposit's sender addresses with
+  `getrawtransaction <txid> 2`, so `bitcoind` runs with `-txindex=1` (`compose.yml` says why; `scripts/up.sh` waits
+  until the index is synced).
 - `front-api-payments`: front-api in front of `api-payments`. The payment cases send their page's API requests there
   (`usePaymentsApi`, the same `page.route` rewrite of `localhost:3000` as the switch-off cases use); the page itself is
   the normal `frontend`.
