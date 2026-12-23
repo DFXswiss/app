@@ -185,6 +185,9 @@ export interface WalletBuyQuote {
   personalIbanFallbackHint: boolean;
   // How many times the buy fell back from a refused personal IBAN.
   personalIbanFallbacks: number;
+  // The automatic Bank Frick default may still apply (the account's user or rows have not answered): no quote may open
+  // the transfer yet.
+  providerPending: boolean;
   showBank: boolean;
   providerSwitchTarget?: PersonalIbanProvider;
   frickCurrencies: string[];
@@ -238,7 +241,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const { user, isUserLoading } = useUserContext();
   // The capabilities come from the user of the current session only (session-user.context.tsx): none while it is not
   // loaded, none of a session left behind.
-  const { user: sessionUser } = useSessionUser();
+  const { user: sessionUser, isSettled: sessionUserSettled } = useSessionUser();
   const { isInitialized: isWalletInitialized } = useWalletContext();
   const { requestedPersonalIban, personalIban, customerIdentity, hasAuthenticatedCustomer } =
     usePersonalIbanSelection();
@@ -362,8 +365,35 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   // as after a refusal. The shared plan stays as the app's buy page uses it.
   const frickWithoutCapability = plan.requestProvider === PersonalIbanProvider.FRICK && !kycAllowsFrick;
   const requestProvider = frickWithoutCapability ? undefined : plan.requestProvider;
+  // Whether the automatic Bank Frick default may still apply: the account's user, its capability or its personal IBAN
+  // rows have not answered yet (and the wait for the user has not run out). The quote does not wait for them (REVIEW.md,
+  // "Every page and every API call within 100 ms"): it asks with the provider the plan gives so far, and asks again once
+  // they make it Bank Frick. Meanwhile no quote may open the transfer (`providerPending`), so nobody pays to an IBAN that
+  // is about to be replaced.
+  const automaticFrickOpen =
+    hasAuthenticatedCustomer &&
+    plan.eligible &&
+    choices.providerOverride === undefined &&
+    requestedPersonalIban === undefined &&
+    choices.automaticFrickSuppressed !== true;
+  const providerPending =
+    automaticFrickOpen &&
+    !userLoadTimedOut &&
+    (isActiveUserLoading || sessionUserSettled !== true || (kycAllowsFrick && !personalIbanRowsSettled));
 
   const parsed = parseBuyAmount(amount);
+  // What the customer typed or chose: the amount, currency and asset, and the account. Only these settle
+  // (QUOTE_DEBOUNCE_MS); a provider the page learns later asks at once.
+  const typed =
+    parsed.kind === 'amount' && parsed.value > 0 && currency && asset
+      ? JSON.stringify({
+          amount: parsed.value,
+          currency: currency.name,
+          asset: asset.uniqueName,
+          account: customerIdentity ?? null,
+        })
+      : undefined;
+  const settledTyped = useDebounce(typed, QUOTE_DEBOUNCE_MS);
   // Everything a quote answers for: amount, currency, asset, provider and the account. A quote of another key is not
   // shown (QuoteState binds it).
   const live =
@@ -376,7 +406,6 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
           account: customerIdentity ?? null,
         })
       : undefined;
-  const settled = useDebounce(live, QUOTE_DEBOUNCE_MS);
 
   useEffect(() => {
     generation.current += 1;
@@ -396,7 +425,8 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       setState({ kind: 'idle' });
       return cleanup;
     }
-    if (settled !== live || plan.waitForExplicitCustomer || plan.waitForRows) {
+    // No wait for the account's user and personal IBAN rows (REVIEW.md, 100 ms): the quote goes out with them.
+    if (settledTyped !== typed || plan.waitForExplicitCustomer) {
       setState({ kind: 'loading' });
       return cleanup;
     }
@@ -534,15 +564,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       .catch(refused);
     return cleanupWithDeadline;
     // The request is keyed by what it sends; the callbacks of the SDK are stable.
-  }, [
-    live,
-    settled,
-    parsed.kind,
-    plan.waitForExplicitCustomer,
-    plan.waitForRows,
-    plan.unsupportedSelector,
-    retryToken,
-  ]);
+  }, [live, settledTyped, parsed.kind, plan.waitForExplicitCustomer, plan.unsupportedSelector, retryToken]);
 
   // A quote shows only for the key it was asked for; until the request of the new key starts, the page loads.
   const state: WalletBuyQuoteState = stored.kind === 'quote' && stored.key !== live ? { kind: 'loading' } : stored;
@@ -648,6 +670,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       !isPersonalIbanApplicable(buy.currency.name, FiatPaymentMethod.BANK, activeFiatNames),
     personalIbanFallbackHint: choices.personalIbanFallbackHint === true || frickWithoutCapability,
     personalIbanFallbacks: fallbacks,
+    providerPending,
     showBank: answer.verifiedFrick,
     providerSwitchTarget: answer.switchTarget,
     frickCurrencies: displayedFrickCurrencies(activeFiatNames),

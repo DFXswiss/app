@@ -146,8 +146,12 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
   // known as dead and has no definite result yet (`payable`).
   const { state } = quote;
   const live = state.kind === 'quote' && state.final ? state : undefined;
+  // While the choice of the provider is still open (the automatic Bank Frick default may yet apply), no quote is
+  // payable: Continue to transfer stays off, so nobody pays to an IBAN that is about to be replaced. A transfer held
+  // already is never replaced by a later choice (`held`).
   const payable =
     live &&
+    !quote.providerPending &&
     !quote.needsPersonalIbanAcknowledgement &&
     bankDetailsComplete(live.buy) &&
     !quote.deadQuotes.includes(live.buy.id) &&
@@ -427,7 +431,11 @@ function BuyForm({
   // A final quote that needs no acknowledgement but may not open the transfer: known as dead, or without complete bank
   // details.
   const blocked =
-    state.kind === 'quote' && state.final && !quote.needsPersonalIbanAcknowledgement && !payable
+    state.kind === 'quote' &&
+    state.final &&
+    !quote.needsPersonalIbanAcknowledgement &&
+    !quote.providerPending &&
+    !payable
       ? state.buy
       : undefined;
 

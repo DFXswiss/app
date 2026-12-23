@@ -909,24 +909,107 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.state).toEqual({ kind: 'error', message: 'Odd', unreachable: false });
   });
 
-  it('waits for the personal IBAN rows of a verified account before the first quote', () => {
+  // The quote does not wait for the account's user and personal IBAN rows (REVIEW.md, 100 ms): it goes out with them,
+  // without a provider, and no quote is payable while the automatic Bank Frick default may still apply.
+  function pendingAccount() {
     mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
     mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
-    mockRows = { activePersonalIbans: undefined, personalIbanRowsSettled: false, userLoadTimedOut: false };
-    const { result, rerender } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
-    act(() => {
-      jest.advanceTimersByTime(QUOTE_DEBOUNCE_MS);
-    });
-    expect(result.current.state).toEqual({ kind: 'loading' });
-    expect(mockReceiveFor).not.toHaveBeenCalled();
-
-    // A user of another account is still loading.
-    mockUser = { accountId: 8, kyc: { level: 50 }, capabilities: capabilities(true) };
-    rerender();
-    expect(result.current.state).toEqual({ kind: 'loading' });
     mockUserLoading = true;
+    mockSessionUser = undefined;
+    mockRows = { activePersonalIbans: undefined, personalIbanRowsSettled: false, userLoadTimedOut: false };
+  }
+
+  it('asks for the first quote while the user and the personal IBAN rows have not answered, and holds it unpayable', async () => {
+    pendingAccount();
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+    expect(withoutProvider(mockReceiveFor.mock.calls)).toBe(true);
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, provider: undefined });
+    expect(result.current.providerPending).toBe(true);
+  });
+
+  it('asks again with Bank Frick once the user and rows make it the provider, and only that quote is final then', async () => {
+    pendingAccount();
+    const { result, rerender } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.providerPending).toBe(true);
+
+    // The user with the capability and the account's Yapeal row answer: the automatic Bank Frick default applies.
+    mockUserLoading = false;
+    mockSessionUser = 'mirror';
+    mockRows = { activePersonalIbans: [YAPEAL_ROW], personalIbanRowsSettled: true, userLoadTimedOut: false };
+    rerender();
+    // The first quote is no longer shown: its key has no provider.
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    expect(result.current.providerPending).toBe(false);
+    // No debounce for a provider learned later: the new quote goes out at once.
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(mockReceiveFor).toHaveBeenCalledTimes(4);
+    expect(mockReceiveFor.mock.calls[2][0]).toMatchObject({ personalIbanProvider: 'Frick' });
+    expect(mockReceiveFor.mock.calls[3][0]).toMatchObject({ personalIbanProvider: 'Frick', exactPrice: true });
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, provider: 'Frick' });
+  });
+
+  it('keeps the first quote without a new request when the user and rows leave the provider as it was', async () => {
+    pendingAccount();
+    const { result, rerender } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    const first = result.current.state;
+
+    // The user answers, the account has no Yapeal row: no automatic Bank Frick default.
+    mockUserLoading = false;
+    mockSessionUser = 'mirror';
+    mockRows = { activePersonalIbans: [], personalIbanRowsSettled: true, userLoadTimedOut: false };
+    rerender();
+    await settle();
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+    expect(result.current.providerPending).toBe(false);
+    expect(result.current.state).toBe(first);
+  });
+
+  it('settles the choice when the wait for the user runs out, and when the user has no capability for Bank Frick', async () => {
+    pendingAccount();
+    const { result, rerender } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.providerPending).toBe(true);
     mockRows = { activePersonalIbans: [], personalIbanRowsSettled: true, userLoadTimedOut: true };
     rerender();
+    expect(result.current.providerPending).toBe(false);
+
+    // A loaded user without the capability: the rows do not matter, nothing is pending.
+    mockUserLoading = false;
+    mockSessionUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(false) };
+    mockRows = { activePersonalIbans: undefined, personalIbanRowsSettled: false, userLoadTimedOut: false };
+    rerender();
+    expect(result.current.providerPending).toBe(false);
+    // With the capability the rows decide: pending until they answered.
+    mockSessionUser = 'mirror';
+    rerender();
+    expect(result.current.providerPending).toBe(true);
+  });
+
+  it('leaves nothing pending without a signed-in customer, with a selector, a switch or a fallback', async () => {
+    pendingAccount();
+    mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: false };
+    const { result, rerender } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.providerPending).toBe(false);
+    mockSelection = {
+      requestedPersonalIban: 'Frick',
+      personalIban: 'Frick',
+      customerIdentity: 7,
+      hasAuthenticatedCustomer: true,
+    };
+    rerender();
+    expect(result.current.providerPending).toBe(false);
+    mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
+    rerender();
+    expect(result.current.providerPending).toBe(true);
+    act(() => result.current.switchProvider('Yapeal' as never));
+    expect(result.current.providerPending).toBe(false);
   });
 
   it('waits for the account of an explicit selector, refuses an unrecognized one and goes on without it', async () => {

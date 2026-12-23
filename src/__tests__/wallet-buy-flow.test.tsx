@@ -181,6 +181,7 @@ function quoteOf(overrides: Record<string, unknown>) {
     personalIbanMismatch: false,
     personalIbanFallbackHint: false,
     personalIbanFallbacks: 0,
+    providerPending: false,
     showBank: false,
     providerSwitchTarget: undefined,
     frickCurrencies: ['EUR', 'CHF'],
@@ -1011,6 +1012,41 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('qr-code')).toHaveAttribute('data-value', giroCode);
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByTestId('wallet-buy-details')).toBeInTheDocument();
+  });
+
+  // While the choice of the provider is open (providerPending), a valid final quote shows its figures but opens no
+  // transfer, and no notice of a blocked quote shows; once the choice stands, it is payable.
+  it('opens no transfer while the choice of the provider is open, and shows the quote meanwhile', () => {
+    const { update } = show(quote({ providerPending: true }));
+    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0.00114047');
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC = 86420.50 CHF');
+    expect(primary()).toHaveTextContent('Continue to transfer');
+    expect(primary()).toBeDisabled();
+    expect(screen.queryByTestId('wallet-buy-incomplete')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-dead')).not.toBeInTheDocument();
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-buy-transfer')).not.toBeInTheDocument();
+
+    update(quote({ providerPending: false }));
+    expect(primary()).toBeEnabled();
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+  });
+
+  // A transfer held already is never replaced when the choice of the provider turns afterwards (a new key, Bank Frick).
+  it('keeps the held transfer when the choice of the provider turns after it', () => {
+    const { update } = show(quote());
+    fireEvent.click(primary());
+    update(quote({ providerPending: true }));
+    update(
+      quote({
+        ...personalFrick(),
+        state: { ...(personalFrick().state as Record<string, unknown>), key: 'frick' },
+      }),
+    );
+    expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000');
+    expect(screen.getByTestId('wallet-buy-transferred')).toBeEnabled();
   });
 
   it('holds the quote of step 2: a later answer of the live quote never replaces it', () => {
