@@ -186,10 +186,8 @@ the server decides (see [Feature switches grant nothing](#feature-switches-grant
 
 #### Staging and Production have identical feature switches
 
-Owner decision of 2026-12-14, binding for every feature switch of this repository, in the owner's words: "die Feature
-Schalter müssen zwischen PRD und STG immer identsich sein, wenn es nicht identisch ist, ist es ein bug! bitte
-sicherstellen dass das als Regel definiert und korrekt umgesetzt ist" (the feature switches of PRD and STG must always
-be identical; a difference is a bug).
+Binding for every feature switch of this repository: the feature switches of PRD and STG are always identical, and a
+difference between them is a bug.
 
 - No allowlist, no test exception, no second file, no override that switches a feature on and no environment variable
   that sets a feature switch. The emergency switch-off at runtime (Emergency exception under [Development and release
@@ -1005,9 +1003,9 @@ rolled out. Until the tool exists, it is rolled out only by hand, after the two 
 ### A task opens only the pull requests of its job
 
 A task opens only the pull requests of its job; side findings are recorded and reported, not built. An answer of the
-orchestrator is not an owner decision and is never named one. Owner rule of 2026-12-23 on the 100 ms rule, verbatim: „in
-app und backend nicht, dort reicht es verstösse zu dokumentieren“ (fully strict only in agent, wallet-api and
-front-api). A side finding is recorded where this repository
+orchestrator is not an owner decision and is never named one. In app and backend a violation of the 100 ms rule beside a
+task's job is documented, not repaired (the rule is fully strict only in agent, wallet-api and front-api). A side
+finding is recorded where this repository
 keeps it (a 100 ms violation in `docs/100-ms-inventory.md`) in the pull request of the task's job when that pull request
 is in this repository and its scope allows a document change, otherwise (another repository, or a switch pull request
 that changes only its switch lines) in the task's answer; a bug is also reported on the task's pull request, as "Report
@@ -1018,7 +1016,7 @@ This does not narrow the job's own work. A call or page the pull request adds or
 pull request. A bug a review finds in code the pull request touches is reported, and fixed in the pull request or
 deferred as the reviewer decides in writing on it ("Every pull request is self-contained", "Report every bug you find,
 including pre-existing ones"); only a deferred finding is a side finding. A review lists a side finding that is only
-reported under `Set aside:` with the reason "side finding, documented and reported (owner rule of 2026-12-23)"; that is
+reported under `Set aside:` with the reason "side finding, documented and reported"; that is
 the reviewer's written deferral, and the side finding is no defect of the pull request.
 
 ### CI start rule
@@ -1607,14 +1605,20 @@ apply as recorded and the list of problems show their first 60 entries and then
 the number of the rest. A file that does not fit this shape is reported in the
 comment, and then none of its entries applies.
 
+## Everything is written in English
+
+Everything in this repository is written in English: documentation, rule texts, ADRs and decision records, code
+comments, commit messages, pull request titles and texts. A rule is stated as a rule, in the present tense, with what
+applies and to whom. It never quotes a person, names no speaker and carries no verbatim sentence; the reason and the
+date of a decision belong in the pull request that brings it, not in the rule text. The only exceptions are the
+bilingual EN/DE review comments on pull requests; the user-facing texts of the app and their translations (the catalogs
+in `src/translations/languages/` and the German labels of the staff and compliance screens, which a document names
+literally where it refers to them); and the German texts of the handbook site, its titles and descriptions in
+`scripts/handbook/metadata.json`, which are German by purpose.
+
 ## Internal content belongs in DFXswiss/intern
 
-Rule of the owner, verbatim:
-
-> interne arbeitspläne, und co, das dokumentieren wir alles im intern repo.
-> die anderen 7 repos sollen nur das beinhalten was wirklich in dieses repo gehört und sollen nur die ist situation abbilden. keine historie, keine "geplant" und so
-
-In English: Internal work plans, roadmaps, audits and similar are documented only in the private repository [DFXswiss/intern](https://github.com/DFXswiss/intern). This repository contains only what belongs to it and describes only the current state: no history, no "planned"/roadmap/TODO content.
+Internal work plans, roadmaps, audits and similar are documented only in the private repository [DFXswiss/intern](https://github.com/DFXswiss/intern). This repository contains only what belongs to it and describes only the current state: no history, no "planned"/roadmap/TODO content.
 
 This section is the single allowed mention of a private repository in this repository.
 
@@ -1817,23 +1821,15 @@ KYC, and other banking are not part of it.
 ### The device never stores wallet data
 
 **Every wallet datum lives centrally, in wallet-api or, for the DFX account, in the DFX API; the device keeps only what
-a function strictly requires, each place with its reason.** This is binding, decided by the owner on 2026-12-12:
+a function strictly requires, each place with its reason.** This is binding:
 
-> zwingend alles zentral in die api datenbank, das gerät ist immer nur frontend und nur priv key manager, niemals
-> storage
-
-On 2026-12-12 the owner also decided places that pull request #1920 had left open:
-
-> Sprache, Einladungslinks, Web-App und Transaktions-IDs im Browser-Verlauf. soll alles zentral sein
-
-> „neu laden ohne Anmeldung“, „Wallet entsperrt lassen“ sind gerätespezifische dinge
-
-On 2026-12-12 the owner then set the test every place on the device must pass, and decided the remaining places:
-
-> alles was zwingend auf dem gerät gespeichert sein muss ist erlaubt. klare regel
-
-> soll weiter funktionieren, auch ohne internet soll der letzte stand angezeigt werden, es muss aber sowas stehen wie:
-> zuletzt synchronisiert am ...
+- Everything is stored centrally, in the API database. The device is only the frontend and the private key manager,
+  never storage.
+- The language, the invitation links, the web app and the transaction IDs in the browser history are central as well.
+- Reload without sign-in and keeping the wallet unlocked are device-specific and stay on the device.
+- The test every place on the device passes: what strictly must be stored on the device is allowed, nothing else.
+- Without internet the wallet keeps working and shows its last state, with a line that says when it was last
+  synchronised.
 
 1. Every wallet datum is stored centrally: in the database of wallet-api (balances, history, addresses, the wallet
    list, wallet names and labels, among them the names of watch-only wallets, transaction notes, the settings of the
@@ -1939,7 +1935,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    - the archived copies of the earlier app's passkey entries (`<credential key>.legacy-<timestamp>`): no function
      reads them; the archive is no longer written and the existing copies are deleted;
    - the names of watch-only wallets (`dfx.wallet.labels.v1`) and the display currency (`dfx.wallet.currency`): they
-     move to wallet-api, and the values on devices are deleted without upload (owner: "Einfach löschen");
+     move to wallet-api, and the values on devices are deleted without upload;
    - the language (`dfx.srv.language`): before the sign-in the browser language applies and nothing is stored; after
      it the language of the DFX account (the DFX API user, `PUT /v2/user`) is the source;
    - the invitation (`invite` in `dfx.srv.queryParams`) and the record of delivered invitations
@@ -2413,9 +2409,8 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
    changing the password, "Keep the wallet unlocked on this device", and the password field where a PRF account sees
    the passkey prompt. Any other difference needs a decision of the owner, written into this section.
 
-   Decision of the owner of 2026-12-15, in his words: "wenn ich eine transaktion mache, will ich immer mit passkey
-   bestätigen müssen, bei passkey ohne PRF soll Passkey alleine reichen" (every transaction is confirmed with the
-   passkey; for a passkey without PRF the passkey alone is enough). So the passkey confirmation of a transaction
+   Every transaction is confirmed with the passkey; for a passkey without PRF the passkey alone is enough. So the
+   passkey confirmation of a transaction
    (wallet-api's switch `transactionPasskeyConfirmation`, `passkey-transaction-gate.ts`) is the same passkey ceremony for a password account as
    for a PRF account: a password account does not enter its password for it while the wallet is open. This differs from
    item 2 ("Where a PRF account confirms with its passkey, a password account enters its password") for this
@@ -2643,8 +2638,8 @@ no role list, switch or prerequisite of its own for it.
 
 ## Every page and every API call within 100 ms
 
-Rule of the owner, verbatim: "die 100 ms regel will ich auch für app.dfx.swiss" and "Ich will keine RUnner Schwankungs
-ausreden, ich will eine top performante api". The decision record is `docs/100-ms-rule.md` (a path, not a link, for
+The 100 ms rule applies to app.dfx.swiss: every page and every API call is fast, and the noise of a runner is never an
+excuse. The decision record is `docs/100-ms-rule.md` (a path, not a link, for
 the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
 
 - **Every API call within 100 ms.** No request this app sends to `api.dfx.swiss` takes longer than 100 ms, for every
@@ -2654,9 +2649,9 @@ the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
 - **Every page within 100 ms.** A signed-in visitor who opens a page inside the app sees its content within 100 ms of
   the navigation, measured in the full-stack harness. Every request a page waits for answers within 50 ms at its
   server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
-- **A violation is a product defect, documented and not rebuilt right away.** Owner rule of 2026-12-23, verbatim: „in
-  app und backend nicht, dort reicht es verstösse zu dokumentieren“ (the rule is fully strict in agent, wallet-api and
-  front-api, not here). A task that measures a violation
+- **A violation is a product defect, documented and not rebuilt right away.** In app and backend documenting a
+  violation is enough; the rule is fully strict in agent, wallet-api and front-api, not here. A task that measures a
+  violation
   of a call or page its job does not add or change documents it with its figures in `docs/100-ms-inventory.md` and
   reports it, as the section "A task opens only the pull requests of its job" says; it does not rebuild that call or
   page. A call or page the pull request adds or changes holds the bound in that pull request. The repair starts only when it is ordered as a job, and is then a pull request of its own
@@ -3358,12 +3353,10 @@ outlive the wallet-api session or its idle limit, or keeps it after a lock break
 
 ### Passkey on every opening
 
-Owner order of 2026-12-15, in the owner's words: "wenn ich die app bzw die website öffne, dann will ich immer passkey
-benötigen um die app aufmachen zu können. auch wenn ich es vor 1 min geschlossen habe." (Whenever I open the app or the
-website, I always want to need the passkey to open it, also when I closed it a minute ago.) It is newer than the
-directive of 2026-12-10 above and replaces it for the new tab: while the switch `walletPasskeyOnOpen` is on, a new tab
+Every opening of the app or the website needs the passkey, also when the app was closed a minute ago. This rule is
+newer than the directive of 2026-12-10 above and replaces it for the new tab: while the switch `walletPasskeyOnOpen` is on, a new tab
 asks for the passkey. A reload of the same, still open tab is no opening and keeps the open wallet exactly as above,
-under the directive of 2026-12-10 that the order does not replace for it (the session lifetime stays 12 hours, owner
+under the directive of 2026-12-10 that this rule does not replace for it (the session lifetime stays 12 hours, owner
 decision of 2026-12-11). While the switch is off, everything stays as the section above describes.
 
 While it is on, every load of the app is an opening unless it is the reload of the tab that held the kept entry
@@ -3806,12 +3799,9 @@ pins it open on both widths.
 
 ## Navigation: the way back
 
-Owner order of 2026-12-15: "über oben links soll man zurück kommen zu dem was man
-vorher gemacht hat, unten einen 'schliessen' Button braucht es nicht" (the top
-left takes you back to what you did before; a "Close" button at the bottom is not
-needed), "nicht dass wir die nutzer in irgend einer seite bringen wo sie nicht mehr
-raus kommen" (never leave a user on a page they cannot get out of). Binding for
-every page, sheet, dialog and overlay of the app, the passkey wallet, KYC, the
+The top left takes the user back to what they did before; a "Close" button at the
+bottom is not needed. A user is never left on a page they cannot get out of.
+Binding for every page, sheet, dialog and overlay of the app, the passkey wallet, KYC, the
 compliance and staff pages and the widget build:
 
 1. **One way back, at the top left.** Every page, sheet, dialog and overlay has
