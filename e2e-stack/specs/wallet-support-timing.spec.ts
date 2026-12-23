@@ -460,7 +460,7 @@ test.describe('Passkey wallet support within 100 ms', () => {
       timeout: 30_000,
     });
     await saved();
-    const save = await took('the save of the first address', ['PUT /v2/user/mail', ACCOUNT]);
+    const save = await took('the save of the first address', ['PUT /v2/user/mail', ACCOUNT], [ACCOUNT]);
     const reads = save.filter((call) => call.call === ACCOUNT);
     expect(reads, 'the account read once after the save').toHaveLength(1);
 
@@ -550,7 +550,7 @@ test.describe('Passkey wallet support within 100 ms', () => {
     await expect(page).toHaveURL(/\/wallet\/support\/ticket(\?|$)/, { timeout: 30_000 });
     await expect(page.locator(CONTENT.chat)).toBeVisible({ timeout: 30_000 });
     await ticketSent();
-    await took('the send of a ticket', ['POST /v1/support/issue', TICKET]);
+    await took('the send of a ticket', ['POST /v1/support/issue', TICKET], [TICKET]);
 
     // The first support page of a fresh page load over the wallet's own DFX session: the wallet home is loaded anew (a
     // reload; the wallet opens again by itself where walletReload and wallet-api's sessionReloadSecret allow it,
