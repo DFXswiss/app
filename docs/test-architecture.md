@@ -3832,6 +3832,26 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   proves what the app's screens, router, session handling and metrics do with those answers, not that the DFX API
   issues them, verifies a signature or stores a session, nor that another wallet or version injects the same shapes;
   the opt-in project `extensions` checks the shapes against the pinned real extensions only.
+- **The payment chain runs on an API of its own with a limited process list and a planted starting state.**
+  `e2e-stack/specs/payments-full-chain.spec.ts` runs against `api-payments` on `db-payments` (`e2e-stack/compose.yml`),
+  never the `api` service, with `DISABLED_PROCESSES` of `e2e-stack/env/api-payments.env`: every process off but
+  `Buy`, `Sell`, `SparkDepositPool`, `TransactionRegistration`, `BankTxBitcoinRegtest`, `PayInRegistration`,
+  `PayInBitcoinRegtest`, `PayInForwarding`, `BuyCrypto`, `AutoAmlCheck`, `BuyCryptoRefreshFee`, `BuyCryptoLiquidity`,
+  `DexPurchaseOrder`, `CryptoPayoutBitcoinRegtest`, `PayOutBitcoinRegtest`, `BuyFiat`, `BuyFiatSetFee`, `BuyFiatOutput`
+  and `Scorechain` (from the loc mock). The all-chain lines `PayIn`, `PayOut`, `CryptoPayout`, `BankTx` and `FiatOutput`
+  stay off, so a green run proves the processing chain of BitcoinRegtest/BTC against CHF only, not of another chain,
+  asset, currency or payment method, nor a job that is off here (mails, refunds, ledger booking, monitoring). The
+  starting state is written before the external payment is fed in and never after it: the customer's KYC level 50, a
+  deposit limit of 100000, complete personal data with a Swiss address and a verified name (SQL on `db-payments`,
+  `specs/fixtures/payments.ts`, `createPaymentsCustomer`), because no endpoint sets them without the whole KYC flow;
+  the minimum of a CHF and of a BitcoinRegtest BTC deposit in `transaction_specification` and `country.yapealEnable` of
+  CH (SQL in `e2e-stack/scripts/up.sh`, read by the API at boot); and 5 regtest BTC in the API's wallet
+  `dfx-payments-out` from the tests' funding wallet (a chain transfer in `scripts/up.sh`), the liquidity of the payout.
+  A green run therefore does not prove the KYC flow that reaches level 50, how a deployed environment funds its payout
+  wallet, or that those minimums exist elsewhere. After the feed-in the cases only read `db-payments`, the chain and
+  the bank stand-in, and mine regtest blocks whenever a transaction waits in the mempool, so the confirmation times of a
+  real chain are not proven. Both cases are `test.fixme` until the bank stand-ins of the API's loc environment exist
+  (`PAYMENTS_BANK_STAND_IN_READY`), so today a run proves none of the chain.
 
 ## Known gaps
 
@@ -3866,6 +3886,12 @@ All seven points below concern the full-stack harness.
   DFX API's feature `fiatBalance`) and runs their minute jobs, which find no funded balance, because no spec credits
   one, so no fiat balance order is executed. A process added to the API
   later is off under the star unless it is exempted here.
+  The harness now has a second, separate API for this gap, `api-payments` on its own database `db-payments`
+  (`e2e-stack/compose.yml`, `e2e-stack/env/api-payments.env`; `e2e-stack/README.md`, "The payment chain"), whose
+  processing chain for one BitcoinRegtest buy and one BitcoinRegtest sell is on, and
+  `e2e-stack/specs/payments-full-chain.spec.ts` with one complete buy and one complete sell. Both cases are
+  `test.fixme` until the API's loc environment has the bank stand-ins they feed the bank credit in at and read the
+  bank payment order back from; until then this gap stands as written above.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
   and payment-info cases end at the unavailable answer, HTTP 404 while the routes are unmounted or HTTP 503
@@ -3875,8 +3901,10 @@ All seven points below concern the full-stack harness.
   database. Migrations are covered in `DFXswiss/backend` instead.
 - **The harness lives in the wrong repository.** It tests the API as much as this frontend, but only
   this repository has its workflow. See the target below.
-- **The suite is serialised.** All specs share one database and one API instance — `e2e-stack/compose.yml`
-  declares a single `db` and a single `api` service — with no per-test isolation, so it runs on a single
+- **The suite is serialised.** All specs but the payment chain share one database and one API instance — the
+  `api` service and its `db` in `e2e-stack/compose.yml`, which the further API processes of the hardware-key and DEV
+  cases share as well; only `specs/payments-full-chain.spec.ts` has its own (`api-payments` on `db-payments`) — with
+  no per-test isolation, so it runs on a single
   worker with retries disabled (`workers: 1` and `retries: 0` in `e2e-stack/playwright.config.ts`, whose
   comment states the reason): a retry would mask exactly the order-dependent failure this arrangement
   produces. It bounds how far the suite can grow.

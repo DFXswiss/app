@@ -193,6 +193,42 @@ variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `
 Its container log is readable locally (`docker compose logs api-dev-login`) and never published: like the other
 processes of the API image it is not in `public-log-services.txt`.
 
+## The payment chain: api-payments on db-payments
+
+`specs/payments-full-chain.spec.ts` runs one complete buy and one complete sell in which the API's own jobs move the
+transaction from the external payment to the payout. Every other API process of this harness shares the database `db`,
+runs with every job off (`DISABLED_PROCESSES=*,…` without a job) and the other specs insert transaction states there
+with SQL: a job running on `db` would pick those rows up, and the rows of a running job would meet the SQL of the other
+specs. So the payment cases have an API of their own:
+
+- `db-payments`: a Postgres of its own (volume `e2e-db-payments`, alias `sql-dfx-api-loc-payments`, which the API's
+  loc seed requires of its host). No other spec writes there; only `specs/fixtures/payments.ts` reads it.
+- `api-payments`: the same image and loc environment (`env/api.env`) with the overrides of `env/api-payments.env`: its
+  own database, `CRON_ROLE=all` as the only process there, and a `DISABLED_PROCESSES` that turns on only the processes
+  of one BitcoinRegtest buy and one BitcoinRegtest sell (the file lists the reason of each). It pays out and receives
+  on the harness's regtest chain with two wallets of its own, `dfx-payments-in` (deposit addresses, sell pay-ins) and
+  `dfx-payments-out` (liquidity and buy payouts), which `scripts/up.sh` creates; `dfx-payments-out` gets 5 regtest BTC
+  from `e2e-funding` when it holds less than 1.
+- `front-api-payments`: front-api in front of `api-payments`. The payment cases send their page's API requests there
+  (`usePaymentsApi`, the same `page.route` rewrite of `localhost:3000` as the switch-off cases use); the page itself is
+  the normal `frontend`.
+
+`scripts/up.sh` starts them after the other API processes: `db-payments`, `api-payments` (schema and seed at the first
+boot), the boot-cached rows (`transaction_specification` minimums of a CHF and a BitcoinRegtest BTC deposit, country CH
+open for the payout bank), a restart, the read-only login of front-api, then `front-api-payments`. The `tests` container
+waits for both to be healthy (`compose.tests.yml`) and gets `E2E_PAYMENTS_API_URL`, `E2E_PAYMENTS_FRONT_API_URL` and
+`E2E_PAYMENTS_PG_HOST`.
+
+The existing specs are not affected: none of them names `api-payments`, `front-api-payments` or `db-payments`, the api
+service and `db` are unchanged (same `DISABLED_PROCESSES`, same seed), and the regtest wallets of `api-payments` are
+other wallets than the ones of the tests and wallet-api; a block the payment cases mine is the chain's normal progress,
+which the passkey specs already produce themselves. The logs of `api-payments` and `db-payments` are never published
+(not in `public-log-services.txt`); `front-api-payments` is listed like `front-api`.
+
+The bank side of both cases (the incoming bank credit of the buy, the outgoing bank payment order of the sell) needs the
+bank stand-ins of the API's loc environment; until they exist the two cases are `test.fixme` with that reason
+(`PAYMENTS_BANK_STAND_IN_READY` in `specs/fixtures/payments.ts`).
+
 ## wallet-api
 
 The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below

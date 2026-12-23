@@ -255,6 +255,31 @@ if [[ "$(bitcoin_cli getblockcount)" -lt 101 ]]; then
   bitcoin_cli generatetoaddress 101 "$funding_address" > /dev/null
 fi
 
+# The two regtest wallets of api-payments (compose.yml; env/api-payments.env): dfx-payments-in creates the deposit
+# addresses of the sell and receives its pay-in, dfx-payments-out holds the liquidity of the regtest DEX and pays out
+# the buy. Both unencrypted (no wallet password in env/api-payments.env). On a chain kept from an earlier up they exist
+# and are only loaded. dfx-payments-out gets one fixed receive address (label dfx-payments-out), recorded in
+# .env.generated for compose.yml (BTC_REGTEST_OUT_WALLET_ADDRESS of api-payments), and 5 BTC from e2e-funding, confirmed
+# by one block, as its starting liquidity whenever it holds less than 1 BTC: a chain state, not a database row
+# (docs/test-architecture.md, reality declaration of the payment chain). Regtest play money only.
+for wallet in dfx-payments-in dfx-payments-out; do
+  if ! bitcoin_cli listwallets | grep -q "\"${wallet}\""; then
+    if ! bitcoin_cli loadwallet "$wallet" > /dev/null 2>&1; then
+      bitcoin_cli -named createwallet wallet_name="$wallet" load_on_startup=true > /dev/null
+    fi
+  fi
+done
+payments_out_address="$(bitcoin_cli -rpcwallet=dfx-payments-out getaddressesbylabel dfx-payments-out 2>/dev/null \
+  | node -e 'let s="";process.stdin.on("data",(c)=>(s+=c)).on("end",()=>{try{process.stdout.write(Object.keys(JSON.parse(s))[0]??"")}catch{}})' || true)"
+if [[ -z "$payments_out_address" ]]; then
+  payments_out_address="$(bitcoin_cli -rpcwallet=dfx-payments-out getnewaddress dfx-payments-out bech32)"
+fi
+printf 'E2E_PAYMENTS_BTC_OUT_ADDRESS=%s\n' "$payments_out_address" >> "$generated_env"
+if node -e 'process.exit(Number(process.argv[1]) < 1 ? 0 : 1)' "$(bitcoin_cli -rpcwallet=dfx-payments-out getbalance)"; then
+  bitcoin_cli -rpcwallet=e2e-funding sendtoaddress "$payments_out_address" 5 > /dev/null
+  bitcoin_cli generatetoaddress 1 "$(bitcoin_cli -rpcwallet=e2e-funding getnewaddress)" > /dev/null
+fi
+
 # wallet-api before its sync service: the sync service waits for a healthy wallet-api (compose.yml), and a
 # `compose up` that waits on a dependency which never gets healthy fails with one line and no logs. Starting
 # wallet-api on its own lets the wait below print what went wrong (migrations, roles, configuration).
@@ -403,6 +428,86 @@ for service in "${extra_apis[@]}"; do
     exit 1
   fi
 done
+
+# The payment chain (compose.yml, db-payments, api-payments, front-api-payments; specs/payments-full-chain.spec.ts): an
+# API of its own on a database of its own, so its jobs never see the rows the other specs insert into db. Like the api
+# service it builds its schema and seed at the first boot, gets the boot-cached rows and starts again; the regtest
+# wallets it pays from and receives on exist since the chain started above.
+log_info "Starting the payment chain (db-payments, api-payments)..."
+if ! compose up -d --no-deps db-payments; then
+  log_error "db-payments did not start."
+  exit 1
+fi
+# db's budget (210s, see above).
+if ! wait_for_healthy db-payments 240; then
+  log_error "db-payments failed to become healthy."
+  exit 1
+fi
+if ! compose up -d --no-deps api-payments; then
+  log_error "api-payments did not start. Recent logs:"
+  service_logs --tail=200 api-payments || true
+  exit 1
+fi
+# The api service's budget (510s, see above).
+if ! wait_for_healthy api-payments 540; then
+  log_error "api-payments failed to become healthy. Recent logs:"
+  service_logs --tail=200 api-payments || true
+  exit 1
+fi
+# The rows the API reads into memory at boot (see the seed of the api service above), on db-payments, followed by a
+# restart so the API reads them. Each is a starting state the reality declaration of the payment chain lists
+# (docs/test-architecture.md):
+# - the minimum of a CHF bank deposit (buy) and of a BitcoinRegtest BTC deposit (sell), well below the amounts the
+#   payment cases quote (100 CHF, 0.002 BTC);
+# - country CH open for the payout bank (country.yapealEnable; backend docs/staging.md, "Payout bank"): the customer's
+#   IBAN of the sell is a Swiss one, and without the flag no payout bank account is assigned.
+# TODO(payments-backend): rows the backend's loc stand-ins need at boot (prices, bank stand-in) go here once their
+# interface is fixed.
+log_info "Seeding boot-cached rows of the payment chain and restarting api-payments..."
+compose exec -T db-payments psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
+SELECT 'Fiat', 'CHF', 'In', 1, 0
+WHERE NOT EXISTS (
+  SELECT 1 FROM transaction_specification WHERE system = 'Fiat' AND asset = 'CHF' AND direction = 'In'
+);
+INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
+SELECT 'BitcoinRegtest', 'BTC', 'In', 0.0001, 0
+WHERE NOT EXISTS (
+  SELECT 1 FROM transaction_specification WHERE system = 'BitcoinRegtest' AND asset = 'BTC' AND direction = 'In'
+);
+UPDATE country SET "yapealEnable" = true WHERE symbol = 'CH';
+SQL
+compose restart api-payments
+if ! wait_for_healthy api-payments 540; then
+  log_error "api-payments failed to become healthy after the seed restart. Recent logs:"
+  service_logs --tail=200 api-payments || true
+  exit 1
+fi
+# front-api-payments reads db-payments with the same read-only login as front-api reads db (see above).
+compose exec -T db-payments psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'front_api_e2e') THEN
+    CREATE ROLE front_api_e2e LOGIN PASSWORD 'front_api_e2e';
+  END IF;
+END
+$$;
+GRANT CONNECT ON DATABASE dfx TO front_api_e2e;
+GRANT USAGE ON SCHEMA public TO front_api_e2e;
+GRANT SELECT ON country, language TO front_api_e2e;
+SQL
+log_info "Starting front-api-payments..."
+if ! compose up -d --no-deps front-api-payments; then
+  log_error "front-api-payments did not start. Recent logs:"
+  service_logs --tail=200 front-api-payments || true
+  exit 1
+fi
+# front-api's budget (245s, see below).
+if ! wait_for_healthy front-api-payments 260; then
+  log_error "front-api-payments failed to become healthy. Recent logs:"
+  service_logs --tail=200 front-api-payments || true
+  exit 1
+fi
 
 # wallet-sync healthcheck budget (compose.yml): start_period 20s + retries 60 * (interval 5s + timeout 5s) =
 # 620s. Healthy means /health `ok`: no job is overdue and electrs's index is within 2 blocks of bitcoind's tip.

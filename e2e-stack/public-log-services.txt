@@ -15,10 +15,12 @@ frontend-stg
 frontend-dev
 proxy
 tls-edge
-# front-api (DFXswiss/front-api) per environment
+# front-api (DFXswiss/front-api) per environment, and in front of the payment chain's API. The payment chain's API
+# process and its database (api-payments, db-payments) run the private API image and are never listed.
 front-api
 front-api-stg
 front-api-dev
+front-api-payments
 # wallet-api (DFXswiss/wallet-api), its sync services, its databases and the links of this repository
 wallet-api
 wallet-api-stg

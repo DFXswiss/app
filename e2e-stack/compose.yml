@@ -235,6 +235,71 @@ services:
       start_period: 60s
     restart: "no"
 
+  # ---------------------------------------------------------------------------------------------------------
+  # The payment chain (specs/payments-full-chain.spec.ts): one complete buy and one complete sell moved by the API's
+  # own jobs. Every other API process of this harness shares `db`, runs with every job off but the request gates, and
+  # the other specs insert transaction states into that database with SQL; a job that ran there would pick those rows
+  # up. So the payment cases get an API of their own on a database of their own: api-payments is the only process on
+  # db-payments, its jobs read and write nothing else, and no other spec writes to db-payments. It shares the image,
+  # env/api.env (the loc environment) and the regtest chain (bitcoind, wallets of its own) with the rest of the stack.
+  # front-api-payments is its public entry; the payment specs send their page's API requests there
+  # (specs/fixtures/payments.ts, usePaymentsApi). Started by scripts/up.sh after the regtest wallets of the API exist.
+  # ---------------------------------------------------------------------------------------------------------
+
+  # The database of api-payments alone. The alias starts with sql-dfx-api-loc, which the API's loc seed requires of
+  # its host (see db above).
+  db-payments:
+    image: postgres:16
+    networks:
+      sandbox:
+        aliases:
+          - sql-dfx-api-loc-payments
+    environment:
+      POSTGRES_USER: sa
+      POSTGRES_PASSWORD: LocalDev2026
+      POSTGRES_DB: dfx
+    volumes:
+      - e2e-db-payments:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sa -d dfx"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # The DFX API of the payment chain: the same image and loc environment as the api service (env/api.env), with the
+  # overrides of env/api-payments.env: its own database, the processes the buy and the sell need
+  # (DISABLED_PROCESSES there, which says why each one is on) and the two wallets of the regtest chain it pays from and
+  # receives on. CRON_ROLE=all (env/api.env): it serves HTTP and runs its jobs, as the only process on db-payments.
+  # SQL_SYNCHRONIZE=true (env/api.env) builds its schema, and the loc seed fills it at its first boot.
+  api-payments:
+    image: ${E2E_API_IMAGE:-dfx-api:e2e}
+    env_file:
+      - env/api.env
+      - env/api-payments.env
+    environment:
+      LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
+      # as for the api service
+      UV_THREADPOOL_SIZE: "64"
+      # The address of the regtest wallet dfx-payments-out (scripts/up.sh creates the wallet, funds it from e2e-funding
+      # and records the address in .env.generated): the liquidity of the regtest DEX and the payout.
+      BTC_REGTEST_OUT_WALLET_ADDRESS: ${E2E_PAYMENTS_BTC_OUT_ADDRESS:-}
+    networks:
+      - sandbox
+    depends_on:
+      db-payments:
+        condition: service_healthy
+      bitcoind:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: "no"
+
   frontend:
     # Mirrors the E2E_API_IMAGE pattern on the api service above. Unset, `compose build` tags
     # the local build with the default name below, so `compose up` runs exactly what was just
@@ -913,6 +978,25 @@ services:
     healthcheck: *front-api-hosted-health
     restart: "no"
 
+  # front-api in front of api-payments (the payment chain, see api-payments above), as front-api is in front of the api
+  # service: the page of the payment cases reaches that API through it (specs/fixtures/payments.ts, usePaymentsApi). No
+  # database routes (FRONT_API_DB_ROUTES unset): country and language come from its cache; its read-only login exists on
+  # db-payments as on db (scripts/up.sh). Declared here, after front-api-stg, because it reuses that service's anchors.
+  front-api-payments:
+    image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      <<: *front-api-hosted-env
+      BACKEND_URL: http://api-payments:3000
+      WALLET_API_URL: http://wallet-link:3000
+      SQL_HOST: sql-dfx-api-loc-payments
+    depends_on:
+      api-payments:
+        condition: service_healthy
+    healthcheck: *front-api-hosted-health
+    restart: "no"
+
   # ---------------------------------------------------------------------------------------------------------
   # The isolated loc build on DEV's wallet-api profile (owner decision of 2026-12-20: no hosted Regtest). The STG and
   # DEV builds run Bitcoin mainnet (@dfx.swiss/wallet of DFXswiss/packages#393), which no chain of this sandbox
@@ -1164,6 +1248,7 @@ services:
 
 volumes:
   e2e-db:
+  e2e-db-payments:
   e2e-wallet-db:
   e2e-wallet-db-stg:
   e2e-wallet-db-dev:
