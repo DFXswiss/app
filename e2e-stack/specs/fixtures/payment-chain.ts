@@ -8,6 +8,7 @@
 import type { Page, Response } from '@playwright/test';
 import { expect, gotoWithSession, required } from './index';
 import type { QuoteForFeeDisclosure } from './quote-fees';
+import { paymentsRow } from './payments';
 import { mempoolTxids, mineBlocks } from './regtest';
 
 /**
@@ -101,6 +102,74 @@ export function feeTotal(quote: PaymentQuote): number {
   return Number(required(quote.fees?.total, 'fees.total of the quote'));
 }
 
+export function feeNetwork(quote: PaymentQuote): number {
+  return Number(required(quote.fees?.network, 'fees.network of the quote'));
+}
+
+// ---------------------------------------------------------------------------
+// The network fee: the same in the quote and in the jobs
+// ---------------------------------------------------------------------------
+
+/** How long the API counts a stored network fee as valid (backend fee.service.ts, FeeValidityMinutes). */
+const NETWORK_FEE_VALIDITY_MS = 30 * 60_000;
+/** BitcoinRegtest/BTC in the loc seed (backend migration/seed/asset.csv). */
+const REGTEST_BTC_ASSET_ID = 424;
+
+/**
+ * The starting state of the network fee, checked before the feed-in: the quote (PUT /v1/{buy,sell}/paymentInfos) reads
+ * the stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424) and takes 0 when it is missing or older
+ * than 30 minutes, while the buy-crypto and buy-fiat jobs compute the same fee live. scripts/up.sh writes the row and
+ * the API's job BlockchainFeeUpdate (env/api-payments.env) keeps it fresh every 10 minutes. The row must hold a fee
+ * above 0 and stay valid for the whole case (`caseLimitMs`), so a quote at any point of the case prices it.
+ */
+export async function expectFreshNetworkFee(caseLimitMs: number): Promise<number> {
+  const row = await paymentsRow<{ amount: number; ageMs: number }>(
+    `SELECT amount, EXTRACT(EPOCH FROM (now() - updated)) * 1000 AS "ageMs"
+     FROM blockchain_fee WHERE "assetId" = $1`,
+    [REGTEST_BTC_ASSET_ID],
+  );
+  if (!row) throw new Error('no stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424) on db-payments');
+  expect(Number(row.amount), 'the stored network fee of BitcoinRegtest/BTC (CHF)').toBeGreaterThan(0);
+  expect(
+    Number(row.ageMs),
+    'the stored network fee stays valid (30 minutes) for the whole case: refreshed by BlockchainFeeUpdate',
+  ).toBeLessThanOrEqual(NETWORK_FEE_VALIDITY_MS - caseLimitMs);
+  return Number(row.amount);
+}
+
+// ---------------------------------------------------------------------------
+// The quote's own rounding (backend Util.roundReadable)
+// ---------------------------------------------------------------------------
+
+/** Room for the float representation of two decimals that are equal on paper. */
+const FLOAT_EPSILON = 1e-12;
+
+/**
+ * Half a unit of the last digit the quote shows of `quoted`: an asset amount or asset fee (AmountType ASSET,
+ * ASSET_FEE) is rounded to 5 significant digits (Util.roundByPrecision), a fiat amount to 2 decimals (FIAT).
+ */
+export function halfUnitOfQuote(quoted: number, type: 'asset' | 'fiat'): number {
+  if (type === 'fiat') return 0.005;
+  if (quoted === 0) return 0;
+  const exponent = Math.floor(Math.log10(Math.abs(quoted)));
+  return 0.5 * Math.pow(10, exponent - 4);
+}
+
+/** `actual` (a stored amount) equals the quote's `quoted` within the quote's own rounding, and no more. */
+export function expectWithinQuoteRounding(actual: number, quoted: number, type: 'asset' | 'fiat', what: string): void {
+  const room = halfUnitOfQuote(quoted, type) + FLOAT_EPSILON;
+  const message = `${what}: ${actual} against the quote's ${quoted} (rounding ±${room})`;
+  expect(Math.abs(actual - quoted), message).toBeLessThanOrEqual(room);
+}
+
+/**
+ * A fiat fee of the quote and of the jobs (AmountType FIAT_FEE: up to the next cent from 0.01 on, Util.roundReadable):
+ * both sides round the same amounts the same way, so they are equal to the cent.
+ */
+export function expectSameFiatFee(actual: number, quoted: number, what: string): void {
+  expect(Math.round(actual * 100), `${what}: ${actual} against the quote's ${quoted}`).toBe(Math.round(quoted * 100));
+}
+
 /** Mines one block whenever a transaction waits in the mempool: the regtest chain's own progress, no state change. */
 export async function mineWaitingTransactions(): Promise<void> {
   if ((await mempoolTxids()).length > 0) await mineBlocks(1);
@@ -116,7 +185,10 @@ export async function expectCompletedInHistory(
   await gotoWithSession(page, '/tx?lang=en', jwt);
   await expect(page.getByRole('heading', { name: 'Your Transactions', exact: true })).toBeVisible({ timeout: 30_000 });
   // The row title of transaction.screen.tsx (StyledCollapsible titleContent), see transactions.spec.ts.
-  const row = page.locator('div.flex.flex-row.gap-2.items-center').filter({ hasText: type }).filter({ hasText: amount });
+  const row = page
+    .locator('div.flex.flex-row.gap-2.items-center')
+    .filter({ hasText: type })
+    .filter({ hasText: amount });
   await expect(row.first()).toBeVisible();
   await expect(row.first().getByText('Completed', { exact: true }).first()).toBeVisible();
 }

@@ -221,8 +221,10 @@ specs. So the payment cases have an API of their own:
 seed) runs in parallel with the api service's. Once both are healthy and the further API processes are starting, it
 writes the starting rows (the stand-in bank's CHF account, bank 9002, linked to its own bank asset 412, the seed's
 Frick/CHF asset, with a liquidity balance of 100000 CHF on it; constant prices of BTC and CHF; the
-`transaction_specification` minimums of a CHF and a BitcoinRegtest BTC deposit; country CH open for the payout bank) and
-restarts `api-payments` while the further API processes boot. Then the read-only login of front-api, then
+`transaction_specification` minimums of a CHF and a BitcoinRegtest BTC deposit; country CH open for the payout bank; the
+stored network fee of BitcoinRegtest BTC, a fresh `blockchain_fee` row of asset 424 at 0.168 CHF, which the quote reads
+while the jobs compute the same fee live, and which `BlockchainFeeUpdate` keeps fresh; each case checks before its
+feed-in that the row stays valid for the whole case) and restarts `api-payments` while the further API processes boot. Then the read-only login of front-api, then
 `front-api-payments`. The `tests` container
 waits for both to be healthy (`compose.tests.yml`) and gets `E2E_PAYMENTS_API_URL`, `E2E_PAYMENTS_FRONT_API_URL` and
 `E2E_PAYMENTS_PG_HOST`.

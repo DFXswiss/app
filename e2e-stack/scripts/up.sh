@@ -479,7 +479,13 @@ fi
 # - constant prices, because the price source of the seed rules (Kraken through ccxt) is outside the sandbox: rule 11
 #   (BTC) at 0.00001 BTC per USDT, i.e. 100000 USDT per BTC, and rules 2 and 37 (CHF) at 0.8 CHF per USDT; a constant is
 #   the amount of the source asset per one unit of the reference. Their check and sell sources are cleared, and the
-#   cached price is dropped so the first quote reads the constant.
+#   cached price is dropped so the first quote reads the constant;
+# - the stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424, in CHF, updated now): the quote reads
+#   only this row (0 when it is missing or older than 30 minutes), while the jobs compute the fee live. The value is
+#   what the API computes on this node: the regtest payout strategy's 140 vB at the send rate max(round(1 * 1.5, 3), 1)
+#   = 1.5 sat/vB (regtest gives no fee estimate, so the base rate is 1 sat/vB, times the regtest fee multiplier 1.5) =
+#   210 sats = 0.0000021 BTC, at 80000 CHF per BTC (the constants above) = 0.168 CHF. The job BlockchainFeeUpdate
+#   (env/api-payments.env) recomputes it every 10 minutes with the jobs' own calculation, so it stays fresh and equal.
 log_info "Seeding boot-cached rows of the payment chain and restarting api-payments..."
 compose exec -T db-payments psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
 UPDATE bank SET "assetId" = 412 WHERE id = 9002;
@@ -494,6 +500,10 @@ SET "check1Source" = NULL, "check1Asset" = NULL, "check1Reference" = NULL, "chec
     "sellPriceSource" = NULL, "currentSellPrice" = NULL, "sellPriceTimestamp" = NULL,
     "currentPrice" = NULL, "priceTimestamp" = NULL
 WHERE id IN (2, 11, 37);
+INSERT INTO blockchain_fee ("assetId", amount)
+SELECT 424, 0.168
+WHERE NOT EXISTS (SELECT 1 FROM blockchain_fee WHERE "assetId" = 424);
+UPDATE blockchain_fee SET amount = 0.168, updated = now() WHERE "assetId" = 424;
 SQL
 compose exec -T db-payments psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
 INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")

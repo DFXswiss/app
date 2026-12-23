@@ -3846,7 +3846,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `PayInForwarding`, `BuyCrypto`, `AutoAmlCheck`, `BuyCryptoRefreshFee`, `BuyCryptoLiquidity`, `DexPurchaseOrder`,
   `CryptoPayoutBitcoinRegtest`, `PayOutBitcoinRegtest`, `BuyFiat`, `BuyFiatSetFee`, `BuyFiatOutput`, `FiatOutput`,
   `FiatOutputAssignBankAccount`, `FiatOutputReadyDate`, `FiatOutputRemittanceFill`, `FiatOutputFrickTransmission`,
-  `FiatOutputFrickStatusCheck`, `FiatOutputBankTxSearch` and `Scorechain` (from the loc mock). The all-chain lines
+  `FiatOutputFrickStatusCheck`, `FiatOutputBankTxSearch`, `Scorechain` (from the loc mock) and `BlockchainFeeUpdate`.
+  The all-chain lines
   `PayIn`, `PayOut` and `CryptoPayout` stay off, so a green run proves the processing chain of BitcoinRegtest/BTC against
   CHF through one bank only, not of another chain, asset, currency, bank or payment method, nor a job that is off here
   (mails, refunds, ledger booking, monitoring).
@@ -3873,9 +3874,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `country.yapealEnable` of CH (SQL in `e2e-stack/scripts/up.sh`, read by the API at boot); and 5 regtest BTC in the
   API's wallet `dfx-payments-out` from the tests' funding wallet (a chain transfer in `scripts/up.sh`), the liquidity of
   the payout. The regtest node runs with `-txindex=1` (`e2e-stack/compose.yml`), which the API's pay-in job needs to
-  read a deposit's sender addresses. The amounts and fees are checked against
-  the final quote, the answer of the page's exact-price request, not the preliminary one. A green run therefore does not prove the KYC flow that reaches level 50, the approval of a sender IBAN,
-  real prices or their sources, how a deployed environment funds its payout wallet, or that those rows exist elsewhere.
+  read a deposit's sender addresses. The network fee of BitcoinRegtest BTC is a stored `blockchain_fee` row of asset 424
+  (0.168 CHF: 140 vB at the regtest node's fee rate of 1.5 sat/vB, 210 sats at 80000 CHF per BTC; SQL in
+  `scripts/up.sh`), because the quote reads that row and takes 0 when it is missing or older than 30 minutes, while the
+  jobs compute the fee live; `BlockchainFeeUpdate` refreshes it with the jobs' own computation every 10 minutes, and each
+  case checks before the feed-in that the row holds a fee above 0 and stays valid for the whole case
+  (`expectFreshNetworkFee`). The amounts and fees are checked against
+  the final quote, the answer of the page's exact-price request, not the preliminary one: the stored network fee and
+  total fee equal the quote's fees, and the stored output equals the quote's estimate, each within the quote's own
+  rounding (5 significant digits of an asset amount or fee, cents of a fiat amount, a CHF fee up to the next cent); the
+  BTC the chain delivers equals the stored output to the satoshi. A green run therefore does not prove the KYC flow that
+  reaches level 50, the approval of a sender IBAN, real prices or network fees or their sources, how a deployed
+  environment funds its payout wallet, or that those rows exist elsewhere.
   After the feed-in the cases only read `db-payments`, the chain and the bank stand-in, and mine regtest blocks whenever
   a transaction waits in the mempool, so the confirmation times of a real chain are not proven. Each wait of the chain
   has a time limit sized to the job runs of its step (`e2e-stack/specs/fixtures/payment-chain.ts`: 15 minutes for the

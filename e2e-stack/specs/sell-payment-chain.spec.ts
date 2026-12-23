@@ -26,6 +26,9 @@ import { expect, gotoWithSession, required, test } from './fixtures';
 import {
   captureExactQuote,
   expectCompletedInHistory,
+  expectFreshNetworkFee,
+  expectWithinQuoteRounding,
+  feeNetwork,
   feeTotal,
   mineWaitingTransactions,
   PAYMENT_CHAIN_LIMITS,
@@ -56,6 +59,9 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
     const customer = await createPaymentsCustomer('sell');
     await createPaymentsBankAccount(customer.jwt, customer.iban);
     await paymentsAdminJwt();
+    // The network fee of the BTC input: the quote reads the cached blockchain_fee row, the jobs compute it live; the
+    // row must be fresh for the whole case, or the quote would fall back to another fee than the jobs charge.
+    await expectFreshNetworkFee(SELL_CASE_TIMEOUT_MS);
     await usePaymentsApi(page);
     // The final quote: the answer of the page's exact-price request for this amount, never the preliminary one.
     const quotes = captureExactQuote(page, 'sell', SELL_AMOUNT_BTC);
@@ -70,16 +76,21 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
     await expect(
       page.getByRole('heading', { name: 'Payment Information', exact: true }).or(completeButton).first(),
     ).toBeVisible({ timeout: 60_000 });
-    const quote = await waitForState(async () => quotes.get(), (q) => q !== undefined, {
-      what: `the exact-price PUT /v1/sell/paymentInfos answer for ${SELL_AMOUNT_BTC} BTC`,
-      timeoutMs: 45_000,
-      intervalMs: 250,
-    }).then((q) => required(q, 'sell quote'));
+    const quote = await waitForState(
+      async () => quotes.get(),
+      (q) => q !== undefined,
+      {
+        what: `the exact-price PUT /v1/sell/paymentInfos answer for ${SELL_AMOUNT_BTC} BTC`,
+        timeoutMs: 45_000,
+        intervalMs: 250,
+      },
+    ).then((q) => required(q, 'sell quote'));
     expect(quote.amount).toBeCloseTo(SELL_AMOUNT_BTC, 8);
     expect(quote.asset?.name).toBe('BTC');
     expect(quote.asset?.blockchain).toBe('BitcoinRegtest');
     expect(quote.currency?.name).toBe('CHF');
     expect(quote.estimatedAmount).toBeGreaterThan(0);
+    expect(feeNetwork(quote), 'the quote charges the network fee of the BTC input').toBeGreaterThan(0);
     const depositAddress = required(quote.depositAddress, 'deposit address of the sell');
     expect(depositAddress).toMatch(/^bcrt1/);
     await expect(page.getByText(depositAddress).first()).toBeVisible();
@@ -139,6 +150,7 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
       inputAsset: string;
       outputAmount: number;
       totalFeeAmount: number;
+      blockchainFee: number;
       outputAssetName: string;
       payoutComplete: boolean;
       payoutAmount: number;
@@ -146,7 +158,8 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
     }>(
       `SELECT bf."isComplete" AS "isComplete", bf."amlCheck" AS "amlCheck", bf."inputAmount" AS "inputAmount",
               bf."inputAsset" AS "inputAsset", bf."outputAmount" AS "outputAmount",
-              bf."totalFeeAmount" AS "totalFeeAmount", f.name AS "outputAssetName",
+              bf."totalFeeAmount" AS "totalFeeAmount", bf."blockchainFee" AS "blockchainFee",
+              f.name AS "outputAssetName",
               fo."isComplete" AS "payoutComplete", fo.amount AS "payoutAmount", fo.currency AS "payoutCurrency"
        FROM buy_fiat bf LEFT JOIN fiat f ON f.id = bf."outputAssetId" JOIN fiat_output fo ON fo.id = bf."fiatOutputId"
        WHERE bf.id = $1`,
@@ -162,13 +175,16 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
     expect(order.amount).toBeCloseTo(Number(final.payoutAmount), 2);
     expect(order.amount).toBeCloseTo(Number(final.outputAmount), 2);
 
-    // The final stored state, checked against the quote and its fees.
+    // The final stored state, checked against the final quote and its fees. The fees of a sale are BTC fees (ASSET_FEE:
+    // the quote shows 5 significant digits), the network fee included; the payout is CHF (FIAT: the quote shows
+    // cents). Each stored value equals the quote within the quote's own rounding.
     expect(final.amlCheck).toBe('Pass');
     expect(final.inputAsset).toBe('BTC');
     expect(Number(final.inputAmount)).toBeCloseTo(quote.amount, 8);
-    expect(Number(final.totalFeeAmount)).toBeCloseTo(feeTotal(quote), 8);
+    expectWithinQuoteRounding(Number(final.blockchainFee), feeNetwork(quote), 'asset', 'network fee of the sale (BTC)');
+    expectWithinQuoteRounding(Number(final.totalFeeAmount), feeTotal(quote), 'asset', 'total fee of the sale (BTC)');
     expect(final.outputAssetName).toBe('CHF');
-    expect(Number(final.outputAmount)).toBeCloseTo(quote.estimatedAmount, 2);
+    expectWithinQuoteRounding(Number(final.outputAmount), quote.estimatedAmount, 'fiat', 'CHF output of the sale');
     expect(final.payoutComplete).toBe(true);
     expect(final.payoutCurrency).toBe('CHF');
     expect(Number(final.payoutAmount)).toBeCloseTo(Number(final.outputAmount), 2);
