@@ -393,7 +393,7 @@ function HomeScreenContent(): JSX.Element {
     // DFX Wallet of the wallet selection, passkey login).
     .filter((tile) => !canClose || tile.feature !== PASSKEY_FLAG)
     // The wallet choice of the login (/login -> Crypto wallet, /login/wallet) offers no DFX Bitcoin Wallet; the passkey
-    // keeps its own tile on /login. Every other wallet choice keeps it.
+    // keeps its own tile on /login. Every other wallet choice whose tile list holds it keeps it.
     .filter((tile) => !(loginWalletChoice && tile.id === PASSKEY_WALLET_TILE))
     .filter(
       (tile) =>
