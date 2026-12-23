@@ -28,8 +28,12 @@ Every scenario of the passkey wallet, with the full-stack case that drives it or
 `docs/passkey-wallet-scenarios.md`.
 
 The processing chain behind the API — incoming transfers, AML, purchase calculation, liquidity,
-payout, ledger booking — is **not** testable from this repository. It belongs to the integration
-layer in `DFXswiss/backend`, which runs against a real database. Do not try to cover it from here.
+payout, ledger booking — is **not** testable from this repository, with one exception: one BitcoinRegtest BTC buy and
+one sell against CHF on the harness's own payment API, `api-payments` on `db-payments`
+(`e2e-stack/specs/buy-payment-chain.spec.ts`, `e2e-stack/specs/sell-payment-chain.spec.ts`; what a green run of them
+proves and what not is the reality-declaration entry "The payment chain runs on an API of its own"). Everything else of
+the chain belongs to the integration layer in `DFXswiss/backend`, which runs against a real database. Do not try to
+cover it from here.
 
 ## Current state — measured
 
@@ -1430,7 +1434,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   that a reload keeps the page, that the wallet pays the sell to the quoted deposit address through wallet-api and
   the chain, and that a sell whose submission got no answer is kept with its order across leaving the page and is
   submitted again with Try again as exactly one transaction to that deposit. It does not prove the KYC steps that
-  reach level 50, a buy payout (the processing chain is off, see Known gaps), that the DFX API books the received
+  reach level 50, a buy payout (the processing chain is off on the shared API, see Known gaps), that the DFX API books the received
   sell, the deposit pool of a deployed environment, a lost answer after wallet-api took the payment (the cut is
   before it), or that the kept payment survives a reload (it lives in tab memory only, by design). Nor does it
   prove that a passkey wallet without a mail can sell (the sell quote's `KycDataRequired` and the page's "Enter user
@@ -2217,7 +2221,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   In `e2e-stack/specs/buy.spec.ts`, `/buy on a test host: Simulate payment …` opens the buy through
   `http://localhost:3001`, because only a local, DEV or STG page host shows the simulation. A green run proves the
   button, the API call and the booked `bank_tx` credit of the confirmed buy; it does not prove the purchase that
-  follows, because the stack's processing chain stays off.
+  follows, because the processing chain stays off on the stack's shared API (the purchase of the payment chain's own
+  API is the entry on the payment chain).
 - **The payout simulation full-stack case plants a released payout and runs on the forwarded local host.**
   In `e2e-stack/specs/sell-swap.spec.ts`, `/sell on a test host: Simulate payout …` opens the sell through
   `http://localhost:3001` and, before the visitor's click, writes the starting rows the processing chain would
@@ -2661,7 +2666,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
   mock form `NoCoverage` in `SCORECHAIN_LOC_MOCK`; every other address gets `NoRisk`. `Buy`, `Sell`, `PaymentLinkPayment` and `RealUnitCustomerExport` are the request gates the API checks on the buy, sell, payment-link pay and RealUnit customer export routes, not
-  jobs, so the processing chain still never executes. The mock answers after `SCORECHAIN_LOC_MOCK_DELAY_MS` (5 s),
+  jobs, so the processing chain still never executes on that API (the payment chain's own API, `api-payments`, is the
+  exception: see the entry on the payment chain). The mock answers after `SCORECHAIN_LOC_MOCK_DELAY_MS` (5 s),
   and the tests prove the form is usable before that answer arrives.
   `e2e-stack/specs/sell-swap.spec.ts` proves that the sell page shows no banner for `Ok` and the
   banner for `LikelyReturn`, through the real API and database. A third test opens the sell page on
@@ -3880,15 +3886,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 All seven points below concern the full-stack harness.
 
 - **The invitation link's phone-call exemption is not driven here.** No case runs the AML check that drops the
-  compliance call for a referrer's customers (the processing chain is off, see the next point). It is proven by the
+  compliance call for a referrer's customers (the processing chain is off on the shared API, see the next point, and
+  the payment chain's own API does not run that case). It is proven by the
   flow specs of the backend pull request DFXswiss/backend#6710, against a real database; a green run here does not
   prove it. The account merge is driven: `e2e-stack/specs/sell-swap.spec.ts` ("an invitation link before a partner launch whose
   account is merged…") merges an invited launch account into a verified one through the merge mail.
-- **No layer here verifies a payment end to end.** The harness sets
+- **On the shared API no layer verifies a payment end to end.** For the `api` service and its database `db`, which
+  every spec but the payment chain uses (and the further API processes share), the harness sets
   `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance` (`e2e-stack/compose.yml`, which
   overrides `e2e-stack/env/api.env`); what that switches off in the API is described in the companion document
-  there — every process-gated cron job but the payment address pool and the fiat balance jobs — so the processing
-  chain never executes;
+  there — every process-gated cron job but the payment address pool and the fiat balance jobs — so on that API the
+  processing chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
   interaction, HTTP, validation, authorisation, persistence, display. (A cron without a `process` field
   is not covered by that switch and keeps running — see the companion document in `DFXswiss/backend`.)
@@ -3903,7 +3911,7 @@ All seven points below concern the full-stack harness.
   `Lightning` opens the Lightning request gates and client (its jobs also need `PayInRegistration`, which stays off);
   `PaymentAddressPool` runs one job, every minute, that fills the pool of per-quote EVM payment addresses (the API's
   loc stand-in watches them in place of Alchemy). It is not part of the processing chain: no pay-in, payout or
-  booking runs, so the processing chain stays off; no payment-link payment is settled. `FiatBalance` opens the
+  booking runs, so the processing chain stays off on that API; no payment-link payment is settled. `FiatBalance` opens the
   request gate of the fiat balance routes under `/v1/fiatBalance` (`e2e-stack/specs/fiat-balance.spec.ts`; it needs the
   DFX API's feature `fiatBalance`) and runs their minute jobs, which find no funded balance, because no spec credits
   one, so no fiat balance order is executed. A process added to the API

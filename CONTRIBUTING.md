@@ -3001,7 +3001,13 @@ section there does not relax [Real tests](#real-tests).
   that can express it by replacing part of it is not coverage. A failure that
   is not a website function, and that is reachable against a real database,
   does not belong in a browser test. The processing chain behind the API is
-  not testable from this repository at all.
+  not testable from this repository, with one exception: one BitcoinRegtest
+  BTC buy and one sell against CHF on the harness's own payment API
+  (`api-payments` on `db-payments`; `e2e-stack/specs/buy-payment-chain.spec.ts`,
+  `e2e-stack/specs/sell-payment-chain.spec.ts`; see the reality-declaration
+  entry "The payment chain runs on an API of its own" in
+  `docs/test-architecture.md`). Everything else of the chain belongs to the
+  integration layer in `DFXswiss/backend`.
 - **A fake test of a website function is forbidden, not declared.** A reality
   declaration does not permit one. Where the harness replaces something that
   is not the website function — an external provider, a cron job, or the

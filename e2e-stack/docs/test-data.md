@@ -35,7 +35,9 @@ gates and the Lightning client; its jobs also need `PayInRegistration`, which st
 one job: every minute it fills the pool of per-quote EVM payment addresses. `FiatBalance` is the request gate of the
 fiat balance routes under `/v1/fiatBalance` (it needs the DFX API's feature `fiatBalance`) and also runs their minute
 jobs, which find nothing to credit or pay out, because no spec funds a balance. No other job of the processing chain
-runs. Swap stays off through the API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
+runs on that API. The one exception is the payment chain's own API, `api-payments` on `db-payments`
+(`env/api-payments.env`, README "The payment chain"): it runs the jobs of one BitcoinRegtest buy and one sell against
+CHF for `specs/buy-payment-chain.spec.ts` and `specs/sell-payment-chain.spec.ts`. Swap stays off through the API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
 
@@ -261,7 +263,7 @@ The self-reference check is deliberately conservative for a key spanning several
 
 | Goal                                                             | Why not                                                                                                                                                                                                                                                                 |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real bank/crypto **arrival** → auto process                      | Crons disabled (`DISABLED_PROCESSES=*`)                                                                                                                                                                                                                                 |
+| Real bank/crypto **arrival** → auto process                      | On `api`/`db` crons disabled (`DISABLED_PROCESSES=*`). The payment chain's own API (`api-payments` on `db-payments`, `env/api-payments.env`, README "The payment chain") runs that path for one BitcoinRegtest buy and one sell against CHF only                       |
 | Live **price-based** payment infos                               | Outbound HTTP is mocked. `global.setup.ts` backfills `price_rule` timestamps so `PUT /buy/paymentInfos` can complete from seed prices; without that backfill the path hangs or fails. Customer `WaitingForPayment` bank buys use this path (`waiting_for_payment_buy`). |
 | Full **Sumsub / IdNow** KYC completion                           | External ident providers mocked; use `createKycStep` + SQL `kycLevel`                                                                                                                                                                                                   |
 | Mail **verification codes** after first mail                     | Mail sending disabled; first `PUT /v2/user/mail` applies immediately when mail was null                                                                                                                                                                                 |

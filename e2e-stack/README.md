@@ -692,7 +692,9 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
   `DISABLED_PROCESSES` and the process names). A stale list there claims a coverage the run does
-  not have (#1684).
+  not have (#1684). `api-payments` has a list of its own in `env/api-payments.env` (the processes of one BitcoinRegtest
+  buy and one sell, see "The payment chain"); when you change it, update the same pull request's reality-declaration
+  entry "The payment chain runs on an API of its own" in `docs/test-architecture.md`, which names every one of them.
 - A test reaches the outcome it asserts under the switches the stack actually runs with. A test that
   ends at a paused or switched-off answer does not test what its title says: move it to a path that
   is on, or switch the route on first (#1689). Use only input the API accepts; where the API serves
