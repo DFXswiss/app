@@ -1009,7 +1009,8 @@ orchestrator is not an owner decision and is never named one. Owner rule of 2026
 app und backend nicht, dort reicht es verstösse zu dokumentieren“ (fully strict only in agent, wallet-api and
 front-api). A side finding is recorded where this repository
 keeps it (a 100 ms violation in `docs/100-ms-inventory.md`) in the pull request of the task's job when that pull request
-is in this repository, otherwise in the task's answer; a bug is also reported on the task's pull request, as "Report
+is in this repository and its scope allows a document change, otherwise (another repository, or a switch pull request
+that changes only its switch lines) in the task's answer; a bug is also reported on the task's pull request, as "Report
 every bug you find, including pre-existing ones" asks. Its repair starts only when a person or the orchestrator orders
 that repair as a job of its own; an answer to a task's question is no such order.
 
