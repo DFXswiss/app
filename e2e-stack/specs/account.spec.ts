@@ -520,7 +520,9 @@ test.describe('Account area e2e', () => {
   }) => {
     test.setTimeout(90000);
 
-    const wallet = testWallet(87);
+    // an index of its own, away from the role and staff wallets of test-data.ts, the 50-61 of auth.spec.ts, the run of
+    // fiat-balance.spec.ts from 9100 and the 9310 of pwa-main-app.spec.ts: a plain customer who signs up here
+    const wallet = testWallet(9320);
     await page.setViewportSize({ width: 1280, height: 400 });
 
     await page.goto('/settings?a=call&blockchain=Ethereum');
