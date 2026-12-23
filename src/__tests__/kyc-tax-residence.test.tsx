@@ -936,7 +936,7 @@ describe('an organization', () => {
     await fillPerson(0, 'DE');
     // the person's own residence follows the same TIN rule
     await type('controllingPersons.0.taxResidences.0.tin', '12345678901');
-    await type('controllingPersons.0.houseNumber', '3a');
+    await type('controllingPersons.0.houseNumber', '3ą');
     await pick('controllingPersons.0.roles:SeniorManagingOfficial');
     expect(screen.getByTestId('controllingPersons.0.roles-value')).toHaveTextContent(
       'Ownership,SeniorManagingOfficial',
@@ -945,6 +945,11 @@ describe('an organization', () => {
     await click('Add another controlling person');
     expect(screen.getByText('Controlling person 2')).toBeInTheDocument();
     await fillPerson(1);
+    // the API takes any text it can store for the address of a controlling person: letters outside the set of the bank
+    // payments are sent as they are typed
+    await type('controllingPersons.1.street', 'Křižíkova');
+    await type('controllingPersons.1.zip', '90-001 Ł');
+    await type('controllingPersons.1.city', 'Łódź');
 
     await confirmAndSubmit();
 
@@ -955,7 +960,7 @@ describe('an organization', () => {
       {
         firstName: 'Ada',
         lastName: 'Lovelace',
-        address: { street: 'Main Street', houseNumber: '3a', zip: '8000', city: 'Zurich', country: { id: 1 } },
+        address: { street: 'Main Street', houseNumber: '3ą', zip: '8000', city: 'Zurich', country: { id: 1 } },
         birthday: '1980-01-31',
         roles: ['Ownership', 'SeniorManagingOfficial'],
         taxResidences: [{ country: { id: 2 }, tin: '12345678901' }],
@@ -963,7 +968,7 @@ describe('an organization', () => {
       {
         firstName: 'Ada',
         lastName: 'Lovelace',
-        address: { street: 'Main Street', zip: '8000', city: 'Zurich', country: { id: 1 } },
+        address: { street: 'Křižíkova', zip: '90-001 Ł', city: 'Łódź', country: { id: 1 } },
         birthday: '1980-01-31',
         roles: ['Ownership'],
         taxResidences: [{ country: { id: 1 } }],
@@ -978,8 +983,20 @@ describe('an organization', () => {
 
     await type('controllingPersons.0.firstName', '');
     expect(screen.getByTestId('controllingPersons.0.firstName-error')).toHaveTextContent('error:required');
-    await type('controllingPersons.0.street', 'Straße ł');
-    expect(screen.getByTestId('controllingPersons.0.street-error')).toHaveTextContent('error:unsupported_characters');
+    // an address takes every letter (it is used in no bank payment); only an empty mandatory field has a message
+    await type('controllingPersons.0.street', 'Křižíkova');
+    await type('controllingPersons.0.houseNumber', '12ł');
+    await type('controllingPersons.0.zip', '90-001 Ł');
+    await type('controllingPersons.0.city', 'Łódź');
+    for (const name of ['street', 'houseNumber', 'zip', 'city']) {
+      expect(screen.queryByTestId(`controllingPersons.0.${name}-error`)).not.toBeInTheDocument();
+    }
+    for (const name of ['street', 'zip', 'city']) {
+      await type(`controllingPersons.0.${name}`, '');
+      expect(screen.getByTestId(`controllingPersons.0.${name}-error`)).toHaveTextContent('error:required');
+    }
+    await type('controllingPersons.0.houseNumber', '');
+    expect(screen.queryByTestId('controllingPersons.0.houseNumber-error')).not.toBeInTheDocument();
     await type('controllingPersons.0.birthday', '1980-02-30');
     expect(screen.getByTestId('controllingPersons.0.birthday-error')).toHaveTextContent('error:date_format');
     await pick('controllingPersons.0.roles:Ownership');

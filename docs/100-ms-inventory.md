@@ -14,6 +14,7 @@ A violation stays listed until its repair is merged.
 | Page `/account`                                      | median 63.1 to 66.8 ms, slowest 97.2 ms                                                                                                                                                                                                                        | 3 ms under the bound at its slowest visit; waits for its requests one after another                                                                                                      | none yet                                             |
 | `GET /v1/fiat`, waited for by `/buy` and `/buy/info` | with every cache refilled in the request: p99 63.2 ms, over the 50 ms of a request a page waits for; 1 of 500 requests over 100 ms (119.1 ms at the backend)                                                                                                   | the backend refills its fiat, country and specification caches inside the request                                                                                                        | none yet                                             |
 | `PUT /v1/buy/paymentInfos` (buy quote)               | over the 50 ms of a request a page waits for: p99 60.8 ms with warm caches, 55.7 ms with the bank cache refilled (the count over 50 ms was not recorded); 2 of 300 requests over 100 ms (173.9 and 171.3 ms), 1 of 100 with the bank cache refilled (107.1 ms) | not found yet: a p99 over 50 ms and three requests over 100 ms in the quote's own work; one of the three waited 81 ms for one COMMIT; none in a read the quote's collection account adds | none yet                                             |
+| TaxResidence calls of DFXswiss/backend#6927          | `PUT /v1/kyc/admin/step/:id` on a TaxResidence step and `PUT /v2/kyc/data/tax/:id` of the largest passive entity: 26 of 6,200 requests over 100 ms with control routes in turns, 7 of 3,100 alone, slowest 191.9 ms; at the backend, not through front-api     | while the API process collects its heap, the collector's helper threads take the one core of the machine (1 core, 2 GiB) from the request; no statement took longer than 39.3 ms         | none yet                                             |
 
 ## Open calls
 
@@ -287,3 +288,36 @@ than the request's 17.49 ms at the backend; the times of single statements were 
 liquidity balance update the stored statement publishes after the answer (outside the request), production hardware,
 production's own latency view and production's row counts (the volumes are those of DFXswiss/backend#7033, not read
 from production).
+
+## TaxResidence step and review tab
+
+The pages and calls DFXswiss/app#2038 adds for the KYC step `TaxResidence` (the tax self-certification), which the API
+hands out only while its switch `kycTaxResidence` is on (DFXswiss/backend#6927).
+
+| Page or call                                                             | Where the app sends or shows it                                                                                                                                                             | Measured from the app |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| Page: the step `TaxResidence` of the KYC screen (`/kyc`)                 | the form of `src/components/kyc-tax-residence.tsx`; it waits for `GET /v2/kyc/data/tax/:id`                                                                                                 | no                    |
+| Page: the staff tab "Steuerlicher Wohnsitz" (`/compliance/user/:id/kyc`) | the review tab of `src/screens/compliance-review.screen.tsx`; it reads the account with the screen's existing load and adds no request                                                      | no                    |
+| `GET /v2/kyc/data/tax/:id`                                               | the form info, once when the step opens                                                                                                                                                     | no                    |
+| `PUT /v2/kyc/data/tax/:id`                                               | the submission of the self-certification ("Next")                                                                                                                                           | no                    |
+| `PUT /v1/kyc/admin/step/:id` on a TaxResidence step                      | the staff decision of the tab ("Speichern": `Completed`, or `Failed` with a reason code)                                                                                                    | no                    |
+| `POST /v1/kyc/admin/log` of the tab                                      | the KYC log entry with the review record, sent after the step update answered                                                                                                               | no                    |
+| `GET /v1/support/pending-reviews/items` of the type `TaxResidence`       | the items of the TaxResidence row of the Pending Reviews overview (`/compliance`), on a click; the row comes from the existing `GET /v1/support/pending-reviews`, which gets no new request | no                    |
+
+None of these was measured from the app, neither the two pages nor a call through front-api. The full-stack harness
+(`e2e-stack/`) that could measure them is a heavy suite a person starts, and it needs the API of DFXswiss/backend#6927,
+which is not merged. So this pull request shows no figure of its own that these pages and calls hold the bound.
+
+What is known comes from the backend's own inventory (`docs/100-ms-inventory.md` of DFXswiss/backend#6927 at its head
+cc8fea14, "The same calls in the compiled application"), measured at the backend with the compiled API and PostgreSQL 16
+on one machine of 1 core and 2 GiB, at 275,387 accounts, not through front-api:
+
+- Known violation: `PUT /v1/kyc/admin/step/:id` on a TaxResidence step and `PUT /v2/kyc/data/tax/:id` of the largest
+  passive entity (10 states, 20 controlling persons) took longer than 100 ms in 26 of 6,200 requests of two runs with
+  control routes in turns and in 7 of 3,100 requests of a run of these calls alone; the slowest took 191.9 ms. It is
+  listed under "Known violations and calls at the bound"; its repair: none yet.
+- `GET /v2/kyc/data/tax/:id` there: 0 of 1,200 requests over 100 ms in turns (slowest 30.8 ms) and 0 of 600 alone
+  (slowest 51.9 ms, over the 50 ms of a request a page waits for).
+
+Not measured anywhere: `POST /v1/kyc/admin/log` and `GET /v1/support/pending-reviews/items` for this step, the browser's
+time of the two pages, production hardware and production's own latency view.

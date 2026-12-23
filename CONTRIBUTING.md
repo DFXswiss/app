@@ -971,17 +971,19 @@ cover API data with and without the feature.
     TIN or the tick "no TIN received", which the API sends to manual review, NotIssued neither; the date of birth where
     the API asks it, the classification and controlling persons of an organization, the confirmation) and asks `GET`
     and `PUT /v2/kyc/data/tax/:id`.
-  - Quotes: the error `TaxResidenceRequired` (quote answer or error message, `getKycErrorFromMessage`) shows its hint
-    with "Declare tax residence", which starts the step, on buy, sell and swap.
+  - Quotes: the error `TaxResidenceRequired` in the `error` field of the quote answer shows its hint with "Declare tax
+    residence", which starts the step, on buy, buy-info, sell, sell-info and swap and in the order forms of the Safe
+    (`useOrder`).
   - Compliance: the review tab Steuerlicher Wohnsitz with the submitted self-certification shows only for an account
     that has a `TaxResidence` step (`onlyWithStep` in `compliance-review-configs.ts`), also when the URL names the tab;
     the Pending Reviews overview shows its row only when the API's summary names the step.
   - `src/__tests__/kyc-screen-steps-changes.test.tsx`, `src/__tests__/quote-error-hint.test.tsx`,
-    `src/__tests__/api-error.test.ts`, `src/__tests__/order.hook.test.ts`, the quote tests of the buy, buy-info,
-    sell, sell-info and swap screens, `src/__tests__/compliance-review-screen.test.tsx`,
-    `src/__tests__/compliance-review-configs.test.ts` and `src/__tests__/pending-reviews-section.test.tsx` test API
-    data with and without the feature; `e2e-stack/specs/kyc-tax-residence.spec.ts` runs it against the harness's API,
-    whose `loc` configuration has the switch on.
+    `src/__tests__/order.hook.test.ts`, the quote tests of the buy, buy-info, sell, sell-info and swap screens,
+    `src/__tests__/compliance-review-screen.test.tsx`, `src/__tests__/compliance-review-configs.test.ts` and
+    `src/__tests__/pending-reviews-section.test.tsx` test API data with and without the feature;
+    `src/__tests__/api-error.test.ts` checks that `getBuyQuoteErrorFromCode` reads no error from
+    `TaxResidenceRequired`, which is no rejection code of a buy quote; `e2e-stack/specs/kyc-tax-residence.spec.ts`
+    runs it against the harness's API, whose `loc` configuration has the switch on.
 
 ### Branches and environments
 

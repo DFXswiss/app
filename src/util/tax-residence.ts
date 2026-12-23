@@ -244,7 +244,7 @@ function isControllingPersonComplete(person: ControllingPersonForm): boolean {
 }
 
 // Whether every field the form shows is filled in as the API takes it; the submit button stays disabled until then.
-// The field rules of the form (e.g. the characters of an address) still run on submit.
+// The field rules of the form (a mandatory field filled, the date format) still run on submit.
 export function isTaxResidenceFormComplete(form: TaxResidenceForm, context: TaxResidenceFormContext): boolean {
   if (!form.confirmed || !isResidenceListComplete(form.taxResidences, context.isOrganization)) return false;
 

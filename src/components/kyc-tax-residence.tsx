@@ -61,7 +61,6 @@ import {
   tinRequirement,
   toTaxResidenceData,
 } from '../util/tax-residence';
-import { RequiredSwissPaymentTextValidation, SwissPaymentTextValidation } from '../util/validation-rules';
 import { ErrorHint } from './error-hint';
 
 export interface KycTaxResidenceProps {
@@ -200,7 +199,7 @@ const roleTexts = (): Record<ControllingPersonRole, string> => ({
 });
 
 // error keys the shared validation texts know; every other message of a rule below is already translated
-const SharedErrorKeys = ['required', 'date_format', 'unsupported_characters'];
+const SharedErrorKeys = ['required', 'date_format'];
 
 type ResidencePath = 'taxResidences' | `controllingPersons.${number}.taxResidences`;
 
@@ -444,10 +443,11 @@ function TaxResidenceFormView({
       ...form.controllingPersons.flatMap((person, p): [string, unknown][] => [
         [`controllingPersons.${p}.firstName`, Validations.Required],
         [`controllingPersons.${p}.lastName`, Validations.Required],
-        [`controllingPersons.${p}.street`, RequiredSwissPaymentTextValidation],
-        [`controllingPersons.${p}.houseNumber`, SwissPaymentTextValidation],
-        [`controllingPersons.${p}.zip`, RequiredSwissPaymentTextValidation],
-        [`controllingPersons.${p}.city`, RequiredSwissPaymentTextValidation],
+        // the address is stored with the self-certification and used in no bank payment: the API takes any text it
+        // can store, so the form asks only that street, ZIP code and city are filled; the house number is optional
+        [`controllingPersons.${p}.street`, Validations.Required],
+        [`controllingPersons.${p}.zip`, Validations.Required],
+        [`controllingPersons.${p}.city`, Validations.Required],
         [`controllingPersons.${p}.country`, Validations.Required],
         [`controllingPersons.${p}.birthday`, birthdayRule],
         [
