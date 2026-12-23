@@ -10,7 +10,7 @@ let mockBuyCurrencies: unknown[] | undefined;
 let mockFiatCurrencies: unknown[] | null;
 let mockAssetsLoading = false;
 let mockAssetMap = new Map<string, unknown>([['x', {}]]);
-let mockUser: { accountId: number; kyc: { level: number } } | undefined;
+let mockUser: { accountId: number; kyc: { level: number }; capabilities?: unknown } | undefined;
 let mockUserLoading = false;
 let mockWalletInitialized = true;
 let mockSelection: {
@@ -103,6 +103,19 @@ function apiError(message?: string, statusCode?: number) {
   return { message, statusCode };
 }
 
+// The DFX API's 409 for a quote confirmed already, with its typed code (confirmBuy of DFXswiss/backend).
+function alreadyConfirmed() {
+  return {
+    ...apiError('Transaction request is already confirmed', 409),
+    code: 'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
+  };
+}
+
+// The capabilities of GET /v2/user the buy reads (customer-kyc-access.ts of DFXswiss/backend).
+function capabilities(canRequestPersonalIban: boolean) {
+  return { canRequestPersonalIban, screeningNoticeRequired: false };
+}
+
 // Settles the debounce and every pending answer.
 async function settle(): Promise<void> {
   await act(async () => {
@@ -135,7 +148,7 @@ beforeEach(() => {
   mockGetAssets.mockReturnValue([BTC, PRIVATE, ETH]);
   mockGetCurrencies.mockResolvedValue([CHF, EUR, USD, { name: 'GBP', buyable: false, sellable: false }]);
   mockFetchAssets.mockResolvedValue([]);
-  mockUser = { accountId: 7, kyc: { level: 30 } };
+  mockUser = { accountId: 7, kyc: { level: 30 }, capabilities: capabilities(false) };
   mockUserLoading = false;
   mockWalletInitialized = true;
   mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: false };
@@ -779,7 +792,7 @@ describe('useWalletBuyQuote', () => {
   });
 
   it('waits for the personal IBAN rows of a verified account before the first quote', () => {
-    mockUser = { accountId: 7, kyc: { level: 50 } };
+    mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
     mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
     mockRows = { activePersonalIbans: undefined, personalIbanRowsSettled: false, userLoadTimedOut: false };
     const { result, rerender } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
@@ -790,7 +803,7 @@ describe('useWalletBuyQuote', () => {
     expect(mockReceiveFor).not.toHaveBeenCalled();
 
     // A user of another account is still loading.
-    mockUser = { accountId: 8, kyc: { level: 50 } };
+    mockUser = { accountId: 8, kyc: { level: 50 }, capabilities: capabilities(true) };
     rerender();
     expect(result.current.state).toEqual({ kind: 'loading' });
     mockUserLoading = true;
@@ -832,7 +845,7 @@ describe('useWalletBuyQuote', () => {
   });
 
   it('falls back from the automatic Bank Frick default when the server asks for KYC, with a hint', async () => {
-    mockUser = { accountId: 7, kyc: { level: 50 } };
+    mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
     mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
     mockRows = { activePersonalIbans: [YAPEAL_ROW], personalIbanRowsSettled: true, userLoadTimedOut: false };
     mockReceiveFor.mockRejectedValueOnce(apiError('KycRequired', 400));
@@ -870,7 +883,7 @@ describe('useWalletBuyQuote', () => {
   });
 
   it('offers Bank Frick next to a verified Yapeal answer of a verified account', async () => {
-    mockUser = { accountId: 7, kyc: { level: 50 } };
+    mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
     mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
     mockReceiveFor.mockImplementation((data: { exactPrice?: boolean }) =>
       Promise.resolve(quoteOf({ isPersonalIban: true, bank: 'Yapeal', exactPrice: data.exactPrice === true })),
@@ -878,6 +891,32 @@ describe('useWalletBuyQuote', () => {
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     expect(result.current.providerSwitchTarget).toBe('Frick');
+  });
+
+  // The Bank Frick choice follows only the API's capability canRequestPersonalIban, never the KYC level: only the value
+  // true grants it; false, a missing field, a missing or malformed `capabilities` and any other value refuse it (even
+  // at KYC level 50), and a true capability grants it at any level.
+  it.each([
+    ['true at a low level', 20, { canRequestPersonalIban: true }, 'Frick'],
+    ['false at level 50', 50, { canRequestPersonalIban: false }, undefined],
+    ['missing at level 50', 50, { screeningNoticeRequired: false }, undefined],
+    ['without capabilities at level 50', 50, undefined, undefined],
+    ['not an object at level 50', 50, 'yes', undefined],
+    ['null at level 50', 50, null, undefined],
+    ['another value at level 50', 50, { canRequestPersonalIban: 'true' }, undefined],
+  ])('reads the Bank Frick choice from the capability: %s', async (_, level, caps, target) => {
+    mockUser = { accountId: 7, kyc: { level }, capabilities: caps };
+    mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
+    mockReceiveFor.mockImplementation((data: { exactPrice?: boolean }) =>
+      Promise.resolve(quoteOf({ isPersonalIban: true, bank: 'Yapeal', exactPrice: data.exactPrice === true })),
+    );
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.providerSwitchTarget).toBe(target);
+    // No automatic Bank Frick default without the capability.
+    if (target === undefined) {
+      expect(mockReceiveFor).not.toHaveBeenCalledWith(expect.objectContaining({ personalIbanProvider: 'Frick' }));
+    }
   });
 
   it('asks for KYC with the personal IBAN sentence and names personal IBAN refusals', async () => {
@@ -983,15 +1022,19 @@ describe('useWalletBuyQuote', () => {
 
     it('reports a quote confirmed before as earlier, not as a new confirmation', async () => {
       const { result } = await ready();
-      mockConfirmFor.mockRejectedValueOnce(apiError('Transaction request is already confirmed', 409));
+      mockConfirmFor.mockRejectedValueOnce(alreadyConfirmed());
       await act(async () => {
         await expect(result.current.confirm(buy)).resolves.toBe('earlier');
       });
     });
 
+    // Every 400 ends the quote (confirmBuy answers 400 only for a quote that is not valid or expired), whatever its text
+    // and without a code; so does a 404.
     it.each([
       ['an expired quote', apiError('Transaction request is expired', 400)],
       ['a quote that is not valid', apiError('Transaction request is not valid', 400)],
+      ['a 400 without a code and another text', apiError('Bad request', 400)],
+      ['a 400 without a text', apiError(undefined, 400)],
       ['a quote that is gone', apiError('Transaction request not found', 404)],
     ])('calls %s dead and never confirms it again', async (_, error) => {
       const { result } = await ready();
@@ -1021,13 +1064,14 @@ describe('useWalletBuyQuote', () => {
       expect(result.current.confirmError).toBe('Unknown error');
       // The error belongs to the quote it came for.
       expect(result.current.confirmErrorQuoteId).toBe(42);
-      mockConfirmFor.mockRejectedValueOnce(apiError('Bad request', 400));
+      mockConfirmFor.mockRejectedValueOnce(apiError('Forbidden', 403));
       await act(async () => {
         outcome = await result.current.confirm(buy);
       });
-      expect(result.current.confirmError).toBe('Bad request');
+      expect(outcome).toBe('failed');
+      expect(result.current.confirmError).toBe('Forbidden');
       // A confirmation of another quote clears it and names its own id.
-      mockConfirmFor.mockRejectedValueOnce(apiError('Other', 400));
+      mockConfirmFor.mockRejectedValueOnce(apiError('Other', 422));
       await act(async () => {
         await result.current.confirm(quoteOf({ id: 43 }) as never);
       });
@@ -1039,7 +1083,7 @@ describe('useWalletBuyQuote', () => {
     // `onLate` of exactly that attempt; an answer in time, or a late one that is no definite result, never does.
     it.each([
       ['a 200', undefined, 'confirmed'],
-      ['a 409 confirmed already', apiError('Transaction request is already confirmed', 409), 'earlier'],
+      ['a 409 confirmed already', alreadyConfirmed(), 'earlier'],
       ['a 400 expired', apiError('Transaction request is expired', 400), 'dead'],
     ])('passes %s that comes after the deadline to the attempt', async (_, error, expected) => {
       const { result } = await ready();
@@ -1122,7 +1166,7 @@ describe('useWalletBuyQuote', () => {
       });
       expect(outcome).toBe('unknown');
       expect(result.current.confirmError).toBeUndefined();
-      mockConfirmFor.mockRejectedValueOnce(apiError('Transaction request is already confirmed', 409));
+      mockConfirmFor.mockRejectedValueOnce(alreadyConfirmed());
       await act(async () => {
         outcome = await result.current.confirm(buy);
       });
@@ -1130,12 +1174,20 @@ describe('useWalletBuyQuote', () => {
       expect(mockConfirmFor).toHaveBeenNthCalledWith(2, 42);
     });
 
-    // The API changed no row (a second confirmation met a first one still running, or the quote was deactivated): 409
-    // "Transaction request is deactivated" says nothing about the quote, so the result is unknown. Another 409 stays a
-    // failure.
-    it('calls a 409 deactivated unknown, and another 409 a failure', async () => {
+    // Only the code TRANSACTION_REQUEST_ALREADY_CONFIRMED makes a 409 `earlier`; the text is never read. Every other 409
+    // (the API changed no row, which has no code; the old text of a confirmed quote without its code; any other
+    // conflict) says nothing sure about the quote, so the result is unknown and the same quote may be confirmed again.
+    it.each([
+      ['a 409 deactivated without a code', apiError('Transaction request is deactivated', 409)],
+      [
+        'a 409 with the text of a confirmed quote but without its code',
+        apiError('Transaction request is already confirmed', 409),
+      ],
+      ['a 409 with another text', apiError('Some other conflict', 409)],
+      ['a 409 with another code', { ...apiError('Conflict', 409), code: 'SOMETHING_ELSE' }],
+    ])('calls %s unknown, never earlier', async (_, error) => {
       const { result } = await ready();
-      mockConfirmFor.mockRejectedValueOnce(apiError('Transaction request is deactivated', 409));
+      mockConfirmFor.mockRejectedValueOnce(error);
       let outcome: string | undefined;
       await act(async () => {
         outcome = await result.current.confirm(buy);
@@ -1143,13 +1195,13 @@ describe('useWalletBuyQuote', () => {
       expect(outcome).toBe('unknown');
       expect(result.current.confirmError).toBeUndefined();
       expect(result.current.deadQuotes).toEqual([]);
-
-      mockConfirmFor.mockRejectedValueOnce(apiError('Some other conflict', 409));
+      // The same quote may be confirmed again.
+      mockConfirmFor.mockResolvedValueOnce(undefined);
       await act(async () => {
         outcome = await result.current.confirm(buy);
       });
-      expect(outcome).toBe('failed');
-      expect(result.current.confirmError).toBe('Some other conflict');
+      expect(outcome).toBe('confirmed');
+      expect(mockConfirmFor).toHaveBeenNthCalledWith(2, 42);
     });
 
     // Buying paused (503 with the code TRANSACTIONS_PAUSED) is a refusal before any confirmation: a failure with the
@@ -1232,7 +1284,7 @@ describe('useWalletBuyQuote', () => {
       });
       await expect(pending).resolves.toBe('unknown');
 
-      mockConfirmFor.mockRejectedValueOnce(apiError('Transaction request is already confirmed', 409));
+      mockConfirmFor.mockRejectedValueOnce(alreadyConfirmed());
       await act(async () => {
         await expect(result.current.confirm(buy)).resolves.toBe('earlier');
       });

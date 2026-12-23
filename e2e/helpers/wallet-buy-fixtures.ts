@@ -180,6 +180,10 @@ function dfxUser(address: string, kycLevel: number): Record<string, unknown> {
     currency: CHF,
     language: { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
     kyc: { level: kycLevel, status: 'Completed', hash: '', dataComplete: true },
+    // The capabilities the wallet's buy reads instead of the KYC level, as the API derives them
+    // (src/subdomains/generic/user/models/user-data/customer-kyc-access.ts of DFXswiss/backend: a personal IBAN from
+    // level 50, the screening notice below level 30), so every scenario shows what it showed before.
+    capabilities: { canRequestPersonalIban: kycLevel >= 50, screeningNoticeRequired: kycLevel < 30 },
     tradingLimit: { limit: 50000, period: 'Month' },
     disabledAddresses: [],
   };
@@ -372,7 +376,17 @@ export async function installBuyRoutes(
         return fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500);
       }
       if (scenario === 'earlier') {
-        return fulfillJson(route, { statusCode: 409, message: 'Transaction request is already confirmed' }, 409);
+        // The 409 of a quote confirmed already, with its typed code (confirmBuy of DFXswiss/backend); the wallet reads
+        // the code, never the message.
+        return fulfillJson(
+          route,
+          {
+            statusCode: 409,
+            code: 'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
+            message: 'Transaction request is already confirmed',
+          },
+          409,
+        );
       }
       if (scenario === 'dead') {
         return fulfillJson(route, { statusCode: 400, message: 'Transaction request is expired' }, 400);

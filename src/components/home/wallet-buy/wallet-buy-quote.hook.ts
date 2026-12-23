@@ -32,6 +32,7 @@ import {
   readPersonalIbanRefusal,
 } from '../../../util/personal-iban-choice';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
+import { hasCapability } from './wallet-buy-capabilities';
 
 // The amount the wallet's buy starts with.
 export const DEFAULT_BUY_AMOUNT = '100';
@@ -120,35 +121,32 @@ interface PersonalIbanChoices {
   continueWithout?: boolean;
 }
 
-// What a confirmation proved (readConfirmation below):
+// What a confirmation proved (readConfirmation below). The wallet reads the status and the typed `code` of the API's
+// answer, never its message text (CONTRIBUTING.md, "The app holds no authority"):
 // - `confirmed`: the API answered 200, the order now waits for the payment;
-// - `earlier`: 409 "Transaction request is already confirmed", the API does not say how far it is;
-// - `dead`: the API no longer takes the quote (400 "Transaction request is expired" or "... is not valid", or 404), it
-//   is never confirmed again;
+// - `earlier`: 409 with the code TRANSACTION_REQUEST_ALREADY_CONFIRMED, the API does not say how far the order is;
+// - `dead`: the API no longer takes the quote (any 400, or 404), it is never confirmed again;
 // - `unknown`: whether the quote is confirmed is not known - no answer within CONFIRM_TIMEOUT_MS, none reached the
-//   browser at all (no status, status 0), a gateway answered (502, 503, 504 without the code of a paused buy), or the
-//   API changed no row (409 "Transaction request is deactivated"); the same quote may be confirmed again;
+//   browser at all (no status, status 0), a gateway answered (502, 503, 504 without the code of a paused buy), or any
+//   other 409 (among them the API's conditional update that changed no row, which has no code); the same quote may be
+//   confirmed again;
 // - `failed`: any other refusal, among them a paused buy (503 TRANSACTIONS_PAUSED), shown with the API's message;
 // - `busy`: a confirmation of the same quote runs already.
 export type ConfirmResult = 'confirmed' | 'earlier' | 'dead' | 'failed' | 'busy' | 'unknown';
 
-const ALREADY_CONFIRMED = 'Transaction request is already confirmed';
-// The DFX API confirms with a conditional update (deactivatedAt IS NULL, status neither Completed nor
-// WaitingForPayment) and answers 409 with this message when it changed no row (confirm of
-// src/subdomains/supporting/payment/services/transaction-request.service.ts in DFXswiss/api): a second confirmation of
-// the same quote that meets a first one still running (Check again after the deadline), or a deactivated quote. The
-// answer does not say whether the quote is confirmed, so its result is unknown.
-export const DEACTIVATED = 'Transaction request is deactivated';
+// The code of the DFX API's 409 for a quote confirmed already, its status Completed or WaitingForPayment (confirmBuy of
+// buy.controller.ts and error-code.ts of DFXswiss/backend).
+export const TRANSACTION_REQUEST_ALREADY_CONFIRMED = 'TRANSACTION_REQUEST_ALREADY_CONFIRMED';
 // The code of the DFX API's refusal while buying is switched off (CheckTransactionsAvailable of
 // src/shared/services/transaction-availability.ts in DFXswiss/api, 503): a refusal before any confirmation, no gateway.
 export const TRANSACTIONS_PAUSED = 'TRANSACTIONS_PAUSED';
 // The answers of a gateway in front of the API, after which the API may still have stored a confirmation.
 const GATEWAY_STATUSES: readonly number[] = [502, 503, 504];
-// The refusals of a confirmation that end a quote for good (400 of the DFX API).
-export const DEAD_QUOTE_MESSAGES: readonly string[] = [
-  'Transaction request is expired',
-  'Transaction request is not valid',
-];
+
+// The typed code of a refusal, where the API sends one.
+function errorCode(error: ApiError): unknown {
+  return (error as { code?: unknown }).code;
+}
 
 export interface WalletBuyQuote {
   catalog: CatalogState;
@@ -313,7 +311,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
 
   const effectivePersonalIban = choices.suppressSelector ? undefined : personalIban;
   const personalIbanSelector = choices.suppressSelector ? undefined : requestedPersonalIban;
-  const kycAllowsFrick = activeUser !== undefined && activeUser.kyc.level >= 50;
+  // Whether the account may hold a Bank Frick personal IBAN, as the API says (capabilities.canRequestPersonalIban);
+  // without that answer, no Bank Frick choice.
+  const kycAllowsFrick = hasCapability(activeUser, 'canRequestPersonalIban');
   // The choice of the personal IBAN, shared with the app's buy page (src/util/personal-iban-choice.ts).
   const plan = planPersonalIbanRequest({
     currencyName: currency?.name,
@@ -531,22 +531,22 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     if (error?.statusCode === undefined || error.statusCode === 0) return 'unknown' as const;
     // Buying is paused (TRANSACTIONS_PAUSED, 503): the API refused before any confirmation, so it is a failure with the
     // API's message, not a gateway; an unknown result of an earlier attempt stays.
-    if ((error as { code?: unknown }).code === TRANSACTIONS_PAUSED) return 'failed' as const;
+    if (errorCode(error) === TRANSACTIONS_PAUSED) return 'failed' as const;
     // A gateway answered instead of the API (502, 503, 504): the API may have stored the confirmation behind it, so the
     // result is unknown too; Check again confirms the same quote id.
     if (GATEWAY_STATUSES.includes(error.statusCode)) return 'unknown' as const;
-    // The API answers 409 when the quote was confirmed already (a lost first answer); it does not say whether the order
-    // still waits for the payment or is complete.
-    if (error.statusCode === 409 && error.message === ALREADY_CONFIRMED) return 'earlier' as const;
-    // The API changed no row (DEACTIVATED): another confirmation of the quote ran at the same time, or the quote was
-    // deactivated. Whether it is confirmed is not known.
-    if (error.statusCode === 409 && error.message === DEACTIVATED) return 'unknown' as const;
-    // A quote the API no longer takes (PUT buy/paymentInfos/:id/confirm of DFXswiss/backend: older than its waiting
-    // days, or not valid) and one that is gone: no further confirmation of it.
-    if (
-      error.statusCode === 404 ||
-      (error.statusCode === 400 && DEAD_QUOTE_MESSAGES.includes(error.message as string))
-    ) {
+    if (error.statusCode === 409) {
+      // The quote was confirmed already (a lost first answer); the API does not say whether the order still waits for
+      // the payment or is complete.
+      if (errorCode(error) === TRANSACTION_REQUEST_ALREADY_CONFIRMED) return 'earlier' as const;
+      // Any other 409, among them the conditional update that changed no row (another confirmation of the quote ran at
+      // the same time, or the quote was deactivated; no code): whether it is confirmed is not known.
+      return 'unknown' as const;
+    }
+    // A quote the API no longer takes and one that is gone: no further confirmation of it. confirmBuy of
+    // buy.controller.ts in DFXswiss/backend answers 400 only for a quote that is not valid or expired (older than its
+    // waiting days), so every 400 ends the quote.
+    if (error.statusCode === 404 || error.statusCode === 400) {
       setDeadQuotes((list) => (list.includes(quote.id) ? list : [...list, quote.id]));
       return 'dead' as const;
     }

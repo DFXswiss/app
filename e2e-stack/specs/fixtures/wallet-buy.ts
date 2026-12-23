@@ -221,7 +221,8 @@ export async function transferAndConfirm(
     await transfer.getByRole('button', { name: 'Check again' }).click();
     const answer = await again;
     expect(answer.status(), 'the real answer to a quote confirmed already').toBe(409);
-    expect(((await answer.json()) as { message?: string }).message).toBe('Transaction request is already confirmed');
+    // The wallet reads the code of the 409, never its text (TRANSACTION_REQUEST_ALREADY_CONFIRMED of DFXswiss/backend).
+    expect(((await answer.json()) as { code?: string }).code).toBe('TRANSACTION_REQUEST_ALREADY_CONFIRMED');
     await expect(done.getByText('Purchase confirmed before')).toBeVisible({ timeout: 30_000 });
     // The held first answer (the real 200 of the first confirmation) now reaches the page, after the definite result:
     // it changes nothing. The case waits until the browser has the whole answer, then checks the page again.

@@ -34,6 +34,7 @@ import {
   TradeUnit,
   type UnitOption,
 } from '../wallet-trade-kit/trade-parts';
+import { hasCapability } from './wallet-buy-capabilities';
 import { useWalletBuyQuote, type ConfirmResult, type WalletBuyQuote } from './wallet-buy-quote.hook';
 import { BUY_UNAVAILABLE, cryptoAmount, fiatAmount, rateQuote } from './wallet-buy-texts';
 
@@ -860,7 +861,9 @@ function BuyTransfer({
       ),
     });
   }
-  if (user && user.kyc.level < 30) {
+  // The notice of the name screening only where the API asks for it (capabilities.screeningNoticeRequired); without
+  // that answer, no notice (it only informs, the screening runs on the server either way).
+  if (hasCapability(user, 'screeningNoticeRequired')) {
     hints.push({
       key: 'sanction',
       text: translate(

@@ -7,7 +7,12 @@ const mockCopyIsCurrent: (undefined | (() => boolean))[] = [];
 const mockReport = jest.fn();
 const mockSetBack = jest.fn();
 let mockPageStep: { report: jest.Mock; setBack: jest.Mock } | undefined;
-let mockUser: { kyc: { level: number }; mail?: string } | undefined;
+let mockUser: { kyc: { level: number }; mail?: string; capabilities?: unknown } | undefined;
+
+// The capabilities of GET /v2/user the buy reads (customer-kyc-access.ts of DFXswiss/backend).
+function capabilities(screeningNoticeRequired: boolean) {
+  return { canRequestPersonalIban: !screeningNoticeRequired, screeningNoticeRequired };
+}
 let mockIsComplete = false;
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -249,7 +254,7 @@ async function transferred(): Promise<void> {
 beforeEach(() => {
   jest.clearAllMocks();
   mockPageStep = { report: mockReport, setBack: mockSetBack };
-  mockUser = { kyc: { level: 50 }, mail: 'someone@example.com' };
+  mockUser = { kyc: { level: 50 }, mail: 'someone@example.com', capabilities: capabilities(false) };
   mockIsComplete = false;
   mockWriteClipboard.mockResolvedValue(true);
   mockCopyIsCurrent.length = 0;
@@ -554,7 +559,7 @@ describe('WalletBuyFlow', () => {
   });
 
   it('promises no e-mail to an account without an e-mail address', async () => {
-    mockUser = { kyc: { level: 50 } };
+    mockUser = { kyc: { level: 50 }, capabilities: capabilities(false) };
     show(quote());
     fireEvent.click(primary());
     await transferred();
@@ -767,7 +772,7 @@ describe('WalletBuyFlow', () => {
     dead.unmount();
 
     // A provisional approval and an unverified account: no action at all.
-    mockUser = { kyc: { level: 20 } };
+    mockUser = { kyc: { level: 20 }, capabilities: capabilities(true) };
     const provisional = show(
       quote({ state: { kind: 'quote', buy: buy({ provisionalApproval: true }), final: true, key: 'p' } }),
     );
@@ -1670,7 +1675,7 @@ describe('WalletBuyFlow', () => {
   });
 
   it('shows the hints of a provisional, unverified, personal IBAN account without confirmation', () => {
-    mockUser = { kyc: { level: 20 } };
+    mockUser = { kyc: { level: 20 }, capabilities: capabilities(true) };
     show(
       quote({
         state: {
@@ -1699,6 +1704,28 @@ describe('WalletBuyFlow', () => {
     expect(screen.queryByTestId('wallet-buy-remittance')).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'View' })).not.toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent('no remittance info is required');
+  });
+
+  // The notice of the name screening follows only the API's capability screeningNoticeRequired, never the KYC level:
+  // only the value true shows it; false, a missing field, a missing or malformed `capabilities`, any other value and a
+  // missing user show none.
+  it.each([
+    ['true at level 50', { kyc: { level: 50 }, capabilities: { screeningNoticeRequired: true } }, true],
+    ['false at level 20', { kyc: { level: 20 }, capabilities: { screeningNoticeRequired: false } }, false],
+    ['missing at level 20', { kyc: { level: 20 }, capabilities: { canRequestPersonalIban: false } }, false],
+    ['without capabilities at level 20', { kyc: { level: 20 } }, false],
+    ['not an object at level 20', { kyc: { level: 20 }, capabilities: 'yes' }, false],
+    ['another value at level 20', { kyc: { level: 20 }, capabilities: { screeningNoticeRequired: 'true' } }, false],
+    ['without a user', undefined, false],
+  ])('shows the screening notice from the capability: %s', (_, user, shown) => {
+    mockUser = user;
+    show(quote());
+    fireEvent.click(primary());
+    if (shown) {
+      expect(screen.getByTestId('wallet-buy-sanction')).toHaveTextContent('Note: Your account is not verified.');
+    } else {
+      expect(screen.queryByTestId('wallet-buy-sanction')).not.toBeInTheDocument();
+    }
   });
 
   it('switches to the collection IBAN and to the other personal IBAN provider', () => {

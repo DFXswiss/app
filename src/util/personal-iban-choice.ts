@@ -138,6 +138,9 @@ export function readPersonalIbanRefusal(
   return {
     kind: 'error',
     message: text,
+    // Inherited control flow on an error text from buy.screen.tsx: a debt towards the API under "The app holds no
+    // authority" (CONTRIBUTING.md), until PUT /v1/buy/paymentInfos sends this refusal with a `code` (QuoteErrorCodes of
+    // src/shared/exceptions/error-code.ts in DFXswiss/backend does not name it yet).
     providerUnavailable: message?.includes('PersonalIbanProviderNotAvailable') === true,
   };
 }

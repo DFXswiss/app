@@ -2501,7 +2501,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
   `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above (for the
   two sign-in cases its signature request without an answer, or a `503`),
-  `GET /v2/user` (KYC level 50, or 20 for the unverified case, 10 for the verification case), one BitcoinRegtest BTC,
+  `GET /v2/user` (KYC level 50, or 20 for the unverified case, 10 for the verification case, with the `capabilities`
+  `canRequestPersonalIban` and `screeningNoticeRequired` the API derives from that level, which the wallet reads
+  instead of the level), one BitcoinRegtest BTC,
   `GET /v1/fiat`, `GET /v1/asset` (or no answer at all for the case of the catalog that does not come),
   `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, or one Yapeal IBAN for the personal IBAN cases),
   `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
@@ -2511,7 +2513,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `QUOTE_TIMEOUT_MS` of 30 s the page says DFX could not be reached and offers to try again, which the spec drives with
   Playwright's clock; the one exception is the estimate below, whose deadline leaves the verification notice without a
   price), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
-  already confirmed, `400` expired, `503` `TRANSACTIONS_PAUSED` of a paused buy, or no answer) and
+  already confirmed with the code `TRANSACTION_REQUEST_ALREADY_CONFIRMED`, `400` expired, `503` `TRANSACTIONS_PAUSED` of a paused buy, or no answer) and
   `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
   `404`. The payment request is built from the final fields of the fixture's quote (its IBAN, BIC, remittance info,
   empty for a personal IBAN without one, and currency), as the DFX API builds it, and only for a valid quote or a
@@ -2561,7 +2563,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   page's origin) read back against the API's answer. Its confirmation carries the one intervention of these cases: the
   first `PUT /v1/buy/paymentInfos/<id>/confirm` goes to the real API unchanged (`route.fetch`), only its answer is held
   past the wallet's deadline (`CONFIRM_TIMEOUT_MS`, 20 s), so the wallet shows the result as unknown; "Check again" then
-  confirms the same quote id, and the real API answers `409` "Transaction request is already confirmed". This proves
+  confirms the same quote id, and the real API answers `409` with the code `TRANSACTION_REQUEST_ALREADY_CONFIRMED`
+  (the wallet reads the code, not the text). This proves
   that the wallet reads a late answer as unknown, offers no second transfer, checks the same quote again and takes the
   API's real 409 as confirmed before, and that the first request did confirm the quote (`WaitingForPayment` on its own
   route). The first answer, released only after that, changes nothing: the first definite answer of a quote stays. It

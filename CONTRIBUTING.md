@@ -474,7 +474,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   The spec checks this emergency scroll for every state on 568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360,
   480×360, 568×321 and 640×360. Verification, a limit, missing data and the restrictions of the account show a notice
   without a button (owner decision of 2026-12-17); the notices of the personal IBAN keep their choice on the page ("Show
-  available IBAN", "Continue without personal IBAN"), and none of them opens a page of the app. When it is off, `/wallet/buy` frames the app's buy form as before. Neither
+  available IBAN", "Continue without personal IBAN"), and none of them opens a page of the app. The wallet buy takes the
+  Bank Frick choice and the notice of the name screening from the capabilities of `GET /v2/user`
+  (`canRequestPersonalIban`, `screeningNoticeRequired`) and reads a confirmation by its status and code, never its text
+  (a missing value: no Bank Frick choice, no notice). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
   position has a route or a backend request of its own: both ask the DFX API's buy quote (`PUT /v1/buy/paymentInfos`
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation
   (`PUT /v1/buy/paymentInfos/:id/confirm`). `src/__tests__/wallet-trade.test.tsx` and
@@ -2129,6 +2132,10 @@ of 2026-12-17): verification, a limit, missing data and the restrictions of the 
 its own without a button, and the main button stays off; the notices of the personal IBAN keep their choice on the page
 ("Show available IBAN", "Continue without personal IBAN"). None of them opens a page of the app: the page opens neither
 the KYC steps, `/profile` nor a support issue; a refused DFX login locks the wallet, which signs in again, instead of `/login`.
+It decides no KYC level itself: the Bank Frick choice and the notice of the name screening come from the capabilities
+of `GET /v2/user` (`canRequestPersonalIban`, `screeningNoticeRequired`; a missing value means no Bank Frick choice and
+no notice), and a confirmation is read by its status and the typed code of the API
+(`TRANSACTION_REQUEST_ALREADY_CONFIRMED`, `TRANSACTIONS_PAUSED`), never by its text.
 A buy at DFX is not binding: a buy that gets no transfer drops out after the API's waiting days (7,
 `txRequestWaitingExpiryDays`). So no text of the wallet buy calls a step or the confirmation binding or "not binding
 yet" (owner decision of 2026-12-17): no sentence under "Continue to transfer", "I have transferred" or "Check again".
