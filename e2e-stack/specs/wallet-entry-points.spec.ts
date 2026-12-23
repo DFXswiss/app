@@ -271,10 +271,10 @@ test.describe('Passkey wallet entry points', () => {
         await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
         await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
         await expect(page.getByText('Do you already have a DFX wallet?')).toHaveCount(0);
-        expect(signIns(), 'one passkey prompt, opened by the tile').toBe(1);
+        expect(signIns(), 'one passkey sign-in, started by the tile').toBe(1);
         await page.getByRole('button', { name: 'Log in' }).click();
         await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30000 });
-        expect(signIns(), 'the second prompt came from Log in').toBe(2);
+        expect(signIns(), 'the second passkey sign-in, started by Log in').toBe(2);
         await page.getByRole('button', { name: 'Create a new wallet' }).click();
         await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
         await page.getByRole('button', { name: 'Create wallet' }).click();
@@ -304,7 +304,7 @@ test.describe('Passkey wallet entry points', () => {
           await openLoginTile(page, position);
           await page.getByRole('button', { name: 'Log in' }).click();
           await expectDesk(page);
-          expect(signIns(), 'one passkey prompt, opened by Log in').toBe(1);
+          expect(signIns(), 'one passkey sign-in, started by Log in').toBe(1);
           return;
         }
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
@@ -312,7 +312,7 @@ test.describe('Passkey wallet entry points', () => {
         await page.locator('[data-dfx-tile="login-with-passkey"]').click();
         await expectDesk(page);
         expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
-        expect(signIns(), 'one passkey prompt, opened by the tile').toBe(1);
+        expect(signIns(), 'one passkey sign-in, started by the tile').toBe(1);
         expect(await loginCardShown(page), 'the login card never showed between the click and the prompt').toBe(false);
       });
 
@@ -328,7 +328,7 @@ test.describe('Passkey wallet entry points', () => {
         const signIns = await signedOutReturningCustomer(page, position);
         if (!tilePromptOn()) {
           await openLoginTile(page, position);
-          expect(signIns(), 'no passkey prompt before Log in').toBe(0);
+          expect(signIns(), 'no passkey sign-in before Log in').toBe(0);
           return;
         }
         await clickLoginTile(page, position);
@@ -337,9 +337,9 @@ test.describe('Passkey wallet entry points', () => {
         await expect(page.getByText('Do you already have a DFX wallet?')).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
         await expect(page.getByText(GENERIC_ERROR)).toHaveCount(0);
-        expect(signIns(), 'one passkey prompt, opened by the tile').toBe(1);
+        expect(signIns(), 'one passkey sign-in, started by the tile').toBe(1);
         await page.waitForTimeout(2000);
-        expect(signIns(), 'no second prompt by itself').toBe(1);
+        expect(signIns(), 'no second passkey sign-in by itself').toBe(1);
       });
 
       // PW-LG-022: after the refused prompt the history entry of /wallet holds no request any more, so a reload,
@@ -353,16 +353,16 @@ test.describe('Passkey wallet entry points', () => {
         const signIns = await signedOutReturningCustomer(page, position);
         if (!tilePromptOn()) {
           await openLoginTile(page, position);
-          expect(signIns(), 'no passkey prompt before Log in').toBe(0);
+          expect(signIns(), 'no passkey sign-in before Log in').toBe(0);
           return;
         }
         await clickLoginTile(page, position);
         await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
-        expect(signIns(), 'one passkey prompt, opened by the tile').toBe(1);
+        expect(signIns(), 'one passkey sign-in, started by the tile').toBe(1);
 
         await page.reload();
         await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
-        expect(signIns(), 'no prompt after the reload').toBe(1);
+        expect(signIns(), 'no passkey sign-in after the reload').toBe(1);
 
         await page.goBack();
         await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
@@ -370,7 +370,7 @@ test.describe('Passkey wallet entry points', () => {
         await page.goForward();
         await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
         await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
-        expect(signIns(), 'no prompt after Back and Forward').toBe(1);
+        expect(signIns(), 'no passkey sign-in after Back and Forward').toBe(1);
       });
 
       // PW-LG-020: the switch walletPasskeyTilePrompt off, by its runtime override, as a build with the switch off has
@@ -387,7 +387,7 @@ test.describe('Passkey wallet entry points', () => {
         const signIns = countPasskeySignIns(page);
 
         await openLoginTile(page, position);
-        expect(signIns(), 'no passkey prompt before Log in').toBe(0);
+        expect(signIns(), 'no passkey sign-in before Log in').toBe(0);
         await createWalletHere(page, device);
       });
 
@@ -475,23 +475,23 @@ test.describe('Passkey wallet entry points', () => {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
     if (!tilePromptOn()) {
       await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
-      expect(signIns(), 'no passkey prompt before Log in').toBe(0);
+      expect(signIns(), 'no passkey sign-in before Log in').toBe(0);
       await loginWithPassword(page);
       return;
     }
 
     await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30000 });
-    expect(signIns(), 'one passkey prompt, opened by the tile').toBe(1);
+    expect(signIns(), 'one passkey sign-in, started by the tile').toBe(1);
     expect(await loginCardShown(page), 'the login card never showed between the click and the prompt').toBe(false);
 
     // Back of the password step leads to the login form, and no second prompt opens by itself.
     await leavePasswordStep(page);
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
-    expect(signIns(), 'no second prompt by itself').toBe(1);
+    expect(signIns(), 'no second passkey sign-in by itself').toBe(1);
 
     await loginWithPassword(page);
     expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
-    expect(signIns(), 'the second prompt came from Log in').toBe(2);
+    expect(signIns(), 'the second passkey sign-in, started by Log in').toBe(2);
   });
 
   test('with the switch off a normal visitor sees no entry point', async ({ page }) => {
