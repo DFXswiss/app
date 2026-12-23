@@ -71,8 +71,9 @@ async function installClosedTicketRoutes(page: Page): Promise<void> {
       return json(route, []);
     }
 
+    // null is no banner; an empty object would show an empty banner above the hint
     if (method === 'GET' && path === '/v1/setting/infoBanner') {
-      return json(route, {});
+      return json(route, null);
     }
 
     await json(route, { error: `Unexpected ${method} ${path}` }, 501);
