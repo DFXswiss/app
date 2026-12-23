@@ -36,8 +36,9 @@
  *    signed;
  * 9. the wallet's own Lightning address on Receive (wallet-api feature `lightningAddress`): its QR code decodes to the
  *    DEV build's `https://<app host>/pl?lightning=` link with the LNURL of `https://<domain>/.well-known/lnurlp/<name>`,
- *    and Copy hands over the plain address. The harness registers the address under the DEV build's own domain
- *    `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off;
+ *    and Copy hands over the plain address; that link, opened as a phone camera opens it, shows the address on /pl with
+ *    Open in a Lightning wallet and asks the address domain nothing. The harness registers the address under the DEV
+ *    build's own domain `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off;
  * 10. the same checks as 9 for a password session: an e-mail account, whose seed its wallet password opens
  *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off.
  *
@@ -54,6 +55,7 @@ import type { Browser, Locator, Page } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { allowHostedNames, HOSTED } from './fixtures/hosted-wallet';
+import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
 import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from './fixtures/passkey-wallet';
 import { receiverAddress } from './fixtures/regtest';
 import {
@@ -675,6 +677,21 @@ async function expectOwnLightningAddressQr(page: Page): Promise<void> {
   await page.getByRole('region', { name: 'Receive' }).getByRole('button', { name: 'Copy', exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
   await leaveReceive(page);
+
+  // A phone camera opens the QR code: the DEV build's /pl shows this address with Open in a Lightning wallet, and asks
+  // the address domain nothing (pl-lightning-address.spec.ts holds the other cases of that page).
+  const camera = await page.context().newPage();
+  try {
+    await isolateFromExternalHosts(camera);
+    await allowHostedNames(camera);
+    await recordOpenedUris(camera);
+    const domainRequests = recordRequestsTo(camera, domain);
+    await camera.goto(qr.toString());
+    await expectLightningAddressPage(camera, address, lnurl, { copy: false });
+    expect(domainRequests).toEqual([]);
+  } finally {
+    await camera.close();
+  }
 }
 
 /**

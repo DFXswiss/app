@@ -8,7 +8,9 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # (E2E_API_IMAGE, E2E_WALLET_API_IMAGE and E2E_ELECTRS_IMAGE, E2E_FRONT_API_IMAGE); otherwise it is built from a
 # checkout: E2E_API_REPO, E2E_WALLET_API_REPO and E2E_FRONT_API_REPO, by default the sibling directories `api`,
 # `wallet-api` and `front-api` next to this repository. There is no pinned revision: the caller decides which
-# commit each checkout holds (CI builds the images of the resolved commits and passes them as E2E_*_IMAGE).
+# commit each checkout holds (CI builds the images of the resolved commits and passes them as E2E_*_IMAGE). A
+# pre-built E2E_WALLET_API_IMAGE must be wallet-api's test-only build target `e2e` (wallet-sync-dev runs its
+# `sync-hermetic`, README "Which wallet-api"); a released image does not start wallet-sync-dev.
 resolve_repo() {
   local raw=$1 marker=$2 what=$3 variable=$4 dir
   if [[ "$raw" = /* ]]; then
@@ -377,11 +379,13 @@ GRANT SELECT ON country, language TO front_api_e2e;
 SQL
 
 # The further API processes (compose.yml): api-webauthn with the WebAuthn origin of the staff YubiKey fallback,
-# api-switch-off with the switch hardwareKeyLogin off, and api-dev-login, the DFX API of the DEV pair with the dev
+# api-switch-off with the switch hardwareKeyLogin off, api-approval (the one process without
+# LOC_HARDWARE_KEY_ADMIN_APPROVAL=off, so it runs that switch as backend src/config/environments/loc.ts sets it), and
+# api-dev-login, the DFX API of the DEV pair with the dev
 # login text, which front-api-dev reaches (so before the hosted names below). Only now, on the schema and the seeded rows
 # of the api service, which they neither create nor change; none needs another, so they start together and each gets
 # the api service's healthcheck budget.
-extra_apis=(api-webauthn api-switch-off api-dev-login)
+extra_apis=(api-webauthn api-switch-off api-approval api-dev-login)
 log_info "Starting ${extra_apis[*]} (the further API processes)..."
 if ! compose up -d --no-deps "${extra_apis[@]}"; then
   log_error "The further API processes did not start. Recent logs:"

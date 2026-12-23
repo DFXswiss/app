@@ -6,7 +6,8 @@
 //   whose tree equals its second parent on staging that has a passing release gate (newest status by GitHub Actions)
 //   or a successful `PR CI full` run; every other case, an error included, none;
 // - scripts/checks/type-check.sh: a type error outside test files fails, one in a test file does not (as in the app
-//   build), and a failure of tsc without a file error fails.
+//   build), a failure of tsc without a file error fails, and so does a tsc that did not finish (a signal, a heap
+//   abort, an uncaught exception).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -183,4 +184,17 @@ test('type-check: errors only in test files pass, any other error or a failure w
   assert.equal(typeCheck('error TS5058: The specified path does not exist.\n', 1), 1);
   // An error without a file among the test-file errors still fails (tsc exits 2 for the test files anyway).
   assert.equal(typeCheck(`${inTests}\nerror TS2688: Cannot find type definition file for 'node'.\n`, 2), 1);
+});
+
+test('type-check: a tsc that did not finish fails, also after errors only in test files', () => {
+  const inTests = "src/util/__tests__/x.test.ts(1,1): error TS2304: Cannot find name 'expect'.\n";
+  for (const code of [137, 139, 134, 3]) {
+    assert.equal(typeCheck(inTests, code), 1, String(code));
+    assert.equal(typeCheck('', code), 1, String(code));
+  }
+  const heap = 'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n';
+  assert.equal(typeCheck(`${inTests}${heap}`, 134), 1);
+  const uncaught = 'Error: Debug Failure.\n    at Object.f (/x/node_modules/typescript/lib/_tsc.js:1:2)\n\nNode.js v24.0.0\n';
+  assert.equal(typeCheck(`${inTests}${uncaught}`, 1), 1);
+  assert.equal(typeCheck(`${inTests}${uncaught}`, 2), 1);
 });

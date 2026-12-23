@@ -430,7 +430,7 @@ function SparkEarlierEnd({
     if (result.outcome === 'published') {
       const sent: [string, string][] = [];
       if (result.send.amountSat !== null) sent.push([t('Amount'), `${result.send.amountSat} ${t('sats')}`]);
-      if (result.send.feeSat !== null) sent.push([t('Fee'), `${result.send.feeSat} ${t('sats')}`]);
+      if (result.send.feeSat !== null) sent.push([t('Network fee'), `${result.send.feeSat} ${t('sats')}`]);
       notice = (
         <>
           <p role="status" className="pt-4 text-center text-base font-semibold text-dfxBlue-800">
@@ -827,7 +827,7 @@ function SparkSendFlow({
     if (shown) {
       rows.push(
         [t('Amount'), `${prepared.amountSat} ${t('sats')}`],
-        [t('Fee'), `${prepared.feeSat} ${t('sats')}`],
+        [t('Network fee'), `${prepared.feeSat} ${t('sats')}`],
         [t('Total'), `${prepared.totalSat} ${t('sats')}`],
       );
     }
@@ -953,7 +953,7 @@ function SparkSendFlow({
       // The amounts as wallet-api stored them with the send; a send that was never prepared names none.
       const sent: [string, string][] = [];
       if (result.send.amountSat !== null) sent.push([t('Amount'), `${result.send.amountSat} ${t('sats')}`]);
-      if (result.send.feeSat !== null) sent.push([t('Fee'), `${result.send.feeSat} ${t('sats')}`]);
+      if (result.send.feeSat !== null) sent.push([t('Network fee'), `${result.send.feeSat} ${t('sats')}`]);
       return (
         <div className="grid gap-3" data-testid="passkey-spark-send-done" data-outcome={result.outcome}>
           {paid ? (

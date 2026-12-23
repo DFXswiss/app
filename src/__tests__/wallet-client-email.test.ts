@@ -164,6 +164,39 @@ describe('the e-mail account of the wallet client', () => {
     expect(mockApiLogout).toHaveBeenCalledWith('email-token');
   });
 
+  // Review 2 of #2296, defect 2: an e-mail account gets what a PRF sign-in gets. After the seed check (every family
+  // narrowed off, nothing registered) a failed registration, such as a Spark identity proof wallet-api refuses, opens
+  // the wallet; the desk's own sync tries again and shows the error. Nothing is wiped, locked or signed out.
+  it.each(['spark-identity-challenge-invalid', 'spark-identity-signature-invalid', 'spark-account-missing'])(
+    'opens the wallet when the registration after the seed check fails with %s',
+    async (code) => {
+      const answer = signedIn();
+      mockAccount.login.mockResolvedValue(answer);
+      mockSyncAddresses.mockResolvedValueOnce([]).mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+      const opened = await createWalletClient().emailLogin('person@example.com', 'correct horse battery', true);
+      expect(mockSyncAddresses.mock.calls).toEqual([
+        ['email-token', answer.keys, { bitcoin: false, spark: false, evm: false }, 'account-1'],
+        ['email-token', answer.keys, undefined, 'account-1'],
+      ]);
+      expect(opened).toEqual(expect.objectContaining({ token: 'email-token', keys: answer.keys }));
+      expect(answer.keys.wipe).not.toHaveBeenCalled();
+      expect(answer.wallet.lock).not.toHaveBeenCalled();
+      expect(mockApiLogout).not.toHaveBeenCalled();
+      expect(answer.wallet.rememberOnDevice).toHaveBeenCalledWith({ store: mockDeviceStore, days: 7 });
+    },
+  );
+
+  it('wipes, locks and ends the session when the seed check itself fails', async () => {
+    const answer = signedIn();
+    mockAccount.login.mockResolvedValue(answer);
+    mockSyncAddresses.mockRejectedValueOnce(new Error('network'));
+    await expect(createWalletClient().emailLogin('person@example.com', 'pw', true)).rejects.toThrow('network');
+    expect(mockSyncAddresses).toHaveBeenCalledTimes(1);
+    expect(answer.keys.wipe).toHaveBeenCalled();
+    expect(answer.wallet.lock).toHaveBeenCalled();
+    expect(mockApiLogout).toHaveBeenCalledWith('email-token');
+  });
+
   it('ends the session also when the sign-out fails', async () => {
     mockAccount.login.mockResolvedValue(signedIn());
     mockSyncAddresses.mockRejectedValue(new Error('network'));

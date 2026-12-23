@@ -9,7 +9,7 @@ import {
   openSendAmount,
   openSettings,
 } from './helpers/passkey-spec';
-import { answerSparkChallenge, openSettingsGroup } from './helpers/passkey-wallet';
+import { answerSparkChallenge, openSettingsGroup, walletNetworks, WALLET_NETWORK_IDS } from './helpers/passkey-wallet';
 
 // The wallet of an e-mail address and a password, without a passkey (wallet-api feature emailPasswordLogin, which the
 // app reads from `features` of GET /v1/wallet/config; DFXswiss/app#2065 on DFXswiss/wallet-api#183 and
@@ -297,7 +297,12 @@ async function logIn(page: Page, password = PASSWORD): Promise<void> {
 // payment whose confirmation wallet-api asks for (`passkeyRequired`), and stays at the confirmation after the click.
 // With `restart`, wallet-api first closes the send for want of a confirmation (`transaction-confirmation-restart`), and
 // the payment starts again once. An e-mail account confirms with its wallet password and never reads of a passkey.
-const SPARK_FAMILIES = { families: { bitcoin: true, evm: false, spark: true }, sparkNetwork: 'regtest' };
+// Every network offered (wallet-api's `networks`, DFXswiss/app#2322), as before the wallet followed that table.
+const SPARK_FAMILIES = {
+  families: { bitcoin: true, evm: false, spark: true },
+  sparkNetwork: 'regtest',
+  networks: walletNetworks(...WALLET_NETWORK_IDS),
+};
 // A regtest invoice of 21000 sats that the device decodes itself (the same as in passkey-wallet-states.spec.ts).
 const LN_INVOICE =
   'lnbcrt210u1pvjluezpp5378clru0378clru0378clru0378clru0378clru0378clru0378sdq2gdhkven9v5xqrqpuqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq4r3u7v';

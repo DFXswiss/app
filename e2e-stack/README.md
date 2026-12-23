@@ -132,7 +132,7 @@ Relevant environment variables:
 | ----------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `E2E_API_IMAGE`         | If set, use this pre-built API image instead of building one                                                    |
 | `E2E_API_REPO`          | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set)                          |
-| `E2E_WALLET_API_IMAGE`  | If set, use this pre-built wallet-api image instead of building one                                             |
+| `E2E_WALLET_API_IMAGE`  | If set, use this pre-built wallet-api image instead of building one; it must be the `e2e` target (see below)    |
 | `E2E_WALLET_API_REPO`   | Path to a checked-out DFXswiss/wallet-api; default `../wallet-api`                                              |
 | `E2E_ELECTRS_IMAGE`     | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`) |
 | `E2E_FRONT_API_IMAGE`   | If set, use this pre-built front-api image instead of building one                                              |
@@ -163,11 +163,25 @@ honours the variable in `loc` only and refuses any value other than `off`). It t
 `api`. The switch-off cases of `specs/hardware-key.spec.ts` log in there and send their page's API requests there
 (`specs/fixtures/hardware-key-switch-off.ts`).
 
+## api-approval
+
+The API switch `hardwareKeyAdminApproval` (a hardware key counts only after an admin of another account approved it)
+is off in every API process of this harness but one: `env/api.env` sets `LOC_HARDWARE_KEY_ADMIN_APPROVAL=off`, which
+the API honours in `loc` only and with the value `off` only, so the hardware-key cases register keys and sign in with
+them at once, as an environment with the switch off does. `api-approval` is one more process of the same image on the
+same database (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`) that clears that override and so runs the switch as the API's
+`loc` file sets it. It has the WebAuthn origin and both test chain roots of `api-webauthn`, so the helper and the
+WebAuthn path register there. The approval cases of `specs/hardware-key.spec.ts` send their page's API requests there
+(`specs/fixtures/hardware-key-approval.ts`). An Active key the harness plants is approved by default (`approvedAt` set,
+no admin of the run gave it; `specs/fixtures/hardware-key-proof.ts`), so it counts in both positions of the switch; a
+case that needs a planted Active key without approval plants it so (`approved` false); keys planted Pending, Revoked or
+Rejected carry none.
+
 ## api-dev-login
 
 The DEV build's passkey wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
 login text of the build's environment, `[dev]_...`, and refuses the `[loc]_...` text of the `api` service before
-`POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fourth process of the same image on the same database
+`POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fifth process of the same image on the same database
 (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`), with the `loc` environment and the hooks of `api`, and with
 `LOC_LOGIN_MESSAGE_ENVIRONMENT=dev`, which makes it hand out and verify the `dev` login text (the API honours the
 variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `stg` and `prd`; DFXswiss/backend#6964).
@@ -198,13 +212,17 @@ wallet-api's entrypoint runs its real migration chain as the schema owner and th
 start once electrs has indexed the chain.
 
 **Which wallet-api.** `scripts/up.sh` builds wallet-api and electrs from the checkout in
-`E2E_WALLET_API_REPO` (default `../wallet-api`), or uses `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`. The
-first electrs build compiles Rust for several minutes; Docker's layer cache keeps it afterwards. In CI
+`E2E_WALLET_API_REPO` (default `../wallet-api`), or uses `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`. A
+pre-built `E2E_WALLET_API_IMAGE` must be built with `docker build --target e2e` from a wallet-api with
+DFXswiss/wallet-api#227 or later, as `scripts/up.sh` and CI build it: `wallet-sync-dev` starts it with the test-only
+command `sync-hermetic`, which a released image does not have (it passes the command to its API start, and
+`wallet-sync-dev` fails to become healthy). The first electrs build compiles Rust for several minutes; Docker's layer cache keeps it afterwards. In CI
 (`.github/workflows/full-stack-e2e.yml`) the commit is the current head of the branch the run was started for,
 or the override given for wallet-api; the images are built once per run with the GitHub Actions cache.
 
 **What is switched off, and why that is not a gap of the harness.** wallet-api's `loc` environment, like
-every deployed one, offers Bitcoin only: Spark, Lightning and EVM answer 403 `WalletFamilyDisabled`, and
+STG and PRD, offers Bitcoin only (DEV switches Spark and the Lightning address on, see **Spark in DEV** below): Spark,
+Lightning and EVM answer 403 `WalletFamilyDisabled`, and
 the LNURL and ENS lookups answer 403 `LookupDisabled` because wallet-api does not resolve them yet (step
 7b of its sync migration plan). There is no LNURL server to mock until wallet-api's sync service contacts
 one. The sync service's fee estimates come from regtest, which has none, so wallet-api answers its fallback
@@ -242,10 +260,12 @@ so:
   `specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-business-history.spec.ts`,
   `specs/passkey-business-history-cases.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
   `specs/passkey-offline-password.spec.ts`, the link case of `specs/passkey-fiat-balances.spec.ts`,
-  `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`, the
-  password case of `specs/passkey-spark-identity-proof.spec.ts` and the password wallet cases of
-  `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts` (the password wallet's helpers are in
-  `specs/fixtures/password-wallet.ts`);
+  `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`,
+  `specs/passkey-btc-amount.spec.ts`, `specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts`
+  and `specs/passkey-cancel-cases.spec.ts` (their send flow is `specs/fixtures/passkey-send-flow.ts`), the password
+  case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
+  `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
+  `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`);
 - the one onchain case that needs STG's switches (`transactionPasskeyConfirmation` off, in
   `specs/passkey-transaction-confirmation.spec.ts`) runs on the isolated loc build of STG's profile (`frontend-locstg`
   on `http://localhost:3006`, API `http://localhost:3016`, `wallet-api-locstg` on STG's database).
@@ -274,8 +294,8 @@ and no code is confirmed.
 
 **Spark in DEV.** wallet-api switches Spark and the Lightning address on in DEV (DFXswiss/wallet-api
 `src/config/environments/dev.ts`), so `wallet-sync-dev` starts the Spark part of its sync service. Every deployed DFX
-server, DEV and STG as well as PRD, runs Spark on mainnet with the Breez SDK; the simulator is not a backend of any
-deployed environment. Only this isolated harness, which has no route out and no key, runs wallet-api's in-process
+server, DEV and STG as well as PRD, runs Spark on mainnet with the Breez SDK wherever its environment switches Spark on;
+the simulator is not a backend of any deployed environment. Only this isolated harness, which has no route out and no key, runs wallet-api's in-process
 Spark simulator, which exists for isolated automated tests only: `scripts/up.sh` and the CI build
 (`.github/workflows/full-stack-e2e.yml`) build the wallet-api image with `--target e2e`, and `wallet-sync-dev` starts
 it with the test-only command `sync-hermetic` instead of the deployed `sync`. `compose.yml` gives it a ledger directory
@@ -379,11 +399,14 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. Three exceptions: the case with a failing price source deletes
-points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
-case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
-for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
-the harness" in `docs/test-architecture.md`); and the Waystone registration case
+starting state; it does not write wallet-api's tables. Four exceptions: the case with a failing price source
+(`passkey-wallet.spec.ts`) deletes points of the EUR price series so that the sync service asks for the series again,
+and then puts them back; the case without a stored price (`passkey-fiat-values-cases.spec.ts`) deletes every row of
+`price_quote` of wallet-api of DEV's profile while the price source fails (`whilePriceSource('error', …)`), puts nothing back
+itself, and waits until the sync service's job `price-quotes` has stored the prices again once the source answers
+(the value route answers 200 again); the case of a failure without a sentence of its own (`passkey-wallet.spec.ts`)
+adds a constraint to `passkey_diagnostic` for a moment and drops it again, so wallet-api's write fails with 500 (see
+the reality declaration "wallet-api in the harness" in `docs/test-architecture.md`); and the Waystone registration case
 (`passkey-waystone-registration.spec.ts`) writes the row of a Waystone network that is up as its starting condition,
 puts the earlier row back, and adds a constraint to `waystone_live_address` for a while (see "Waystone registration in
 the harness" there).
@@ -464,12 +487,12 @@ What the run does:
 1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
    Each turns on Settings → Expert mode and chooses Testnet (switch `walletExpertMode`, DFXswiss/app#2315), where
    Waystone is a network; wallet-api stores the choice, and every reload below checks that the wallet opens on Testnet
-   again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons, followed by the Network
-   choice of Testnet; its grant, transfers and payments are rows of the one common history with links to waystone.info.
+   again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons; Receive is followed by
+   the Network choice of Testnet, Send opens Waystone at once without a choice; its grant, transfers and payments are rows of the one common history with links to waystone.info.
 2. It waits for each wallet's welcome grant of 10,000 sats on the chain, then reloads both (waiting for the desk or the
    login, whichever comes) and checks that the address, the balance and the single grant are unchanged.
 3. It checks Receive with the QR code and Copy through the Network choice of `/wallet/receive` (Waystone's deposit view).
-4. It sends 4000 sats from A to B and 4000 sats from B to A through the Network choice of `/wallet/send` (the same
+4. It sends 4000 sats from A to B and 4000 sats from B to A on `/wallet/send`, which opens Waystone without a network choice (the same
    review and result as every network), each confirmed with the wallet's passkey. It reads each fee from the device's review and derives the
    change and the confirmed balances from it, and checks the payments, the received transfers and the explorer links.
 5. It checks the refusal of an address of another network and of an amount above the balance.
