@@ -102,7 +102,8 @@ test('without the runs nothing passes', (t) => {
 });
 
 test('started as a program it judges the list of the repository and refuses an unknown call', () => {
-  const start = (...args) => spawnSync(process.execPath, [path.join(__dirname, 'check.js'), ...args], { encoding: 'utf8' });
+  const start = (...args) =>
+    spawnSync(process.execPath, [path.join(__dirname, 'check.js'), ...args], { encoding: 'utf8' });
   const { status, stdout } = start();
   assert.ok(status === 0 || status === 1);
   assert.match(stdout, new RegExp(`^(All )?${loadDefinition(ROOT).runs.length} test runs`));

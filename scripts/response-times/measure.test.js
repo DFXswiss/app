@@ -116,8 +116,15 @@ describe('what is not measured is said', () => {
 
     assert.equal(code, 1);
     assert.ok(text.includes(`${old}\n`), text);
-    assert.match(output, /1 of 2 pages measured/);
+    assert.match(output, /1 of 2 pages measured; commit docs\/response-times\.csv\./);
     assert.match(output, /the old row stays:\n- \/a /);
+  });
+
+  test('without a new measurement there is nothing to commit', async () => {
+    const { code, output } = await run({ args: ['/a'], text: csv('/a,0,0'), measured: [], exit: 1 });
+
+    assert.equal(code, 1);
+    assert.match(output, /0 of 1 pages measured\.\n/);
   });
 
   test('a due page without a measuring test makes the command fail after the others are measured', async () => {

@@ -39,7 +39,12 @@ test('every check runs as GitHub starts it, also after a red one', (t) => {
   const { root, code, lines } = run(t, [
     { uses: 'actions/checkout@v4' },
     { name: 'Red', run: 'false\ntouch gone' },
-    { name: 'Inner', 'working-directory': 'inner', env: { BASE: '${{ inputs.base }}', A: 1 }, run: 'echo "$BASE$A" > out' },
+    {
+      name: 'Inner',
+      'working-directory': 'inner',
+      env: { BASE: '${{ inputs.base }}', A: 1 },
+      run: 'echo "$BASE$A" > out',
+    },
     { name: 'Conditional', if: 'x', run: 'touch gone' },
   ]);
   assert.equal(code, 1);

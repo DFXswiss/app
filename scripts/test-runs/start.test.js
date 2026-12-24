@@ -139,7 +139,11 @@ case "$*" in 'run list'*) cat list ;; *'--log') cat log ;; *) cat jobs ;; esac`;
   const missing = 'codeql: runs only on GitHub; no new result there, start it: gh workflow run codeql.yml';
   answer('log', 'analyze\tstep\t2026-12-24T08:00:02Z cpu cores: 4\nanalyze\tstep\t2026-12-24T08:00:03Z done\n');
   answer('jobs', JSON.stringify({ jobs: [job('success', '00:00', '02:00'), job('cancelled', '00:01', '03:00')] }));
-  for (const found of ['[]', '[{ "databaseId": 7, "status": "in_progress" }]', '[{ "databaseId": 7, "status": "completed" }]']) {
+  for (const found of [
+    '[]',
+    '[{ "databaseId": 7, "status": "in_progress" }]',
+    '[{ "databaseId": 7, "status": "completed" }]',
+  ]) {
     answer('list', found);
     assert.equal(await start('codeql'), 2);
     assert.equal(lines.pop(), missing);

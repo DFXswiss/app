@@ -105,7 +105,9 @@ function reportOf(result) {
       strayLines.map((line) => `line ${line}`),
     ),
     ...section('Rows without a run (not red, list.js removes them)', gone.map(printable)),
-    ...(isPassed ? [] : ['', 'Start what is due and commit the file: node scripts/test-runs/start.js (CONTRIBUTING.md).']),
+    ...(isPassed
+      ? []
+      : ['', 'Start what is due and commit the file: node scripts/test-runs/start.js (CONTRIBUTING.md).']),
   ];
 }
 
