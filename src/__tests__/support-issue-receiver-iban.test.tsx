@@ -9,17 +9,86 @@
 // focus/blur bubble to the wrapper div that gates non-positive hints.
 
 const mockCheckReceiveIban = jest.fn();
+let mockBankAccounts: { iban: string; label?: string }[] | undefined;
+// The test config resets every mock implementation before each test, so the defaults of these two (a load that
+// finds nothing, a file read as 'BASE64') sit in the mock factories below; a test overrides them once.
+const mockLoadSupportIssue = jest.fn<Promise<unknown> | undefined, [string]>();
+let mockSupportIssue: { uid: string } | undefined;
+const mockToBase64 = jest.fn<Promise<string> | undefined, [File]>();
+/** An IBAN the mocked Utils.formatIban cannot format (returns undefined for it). */
+const UNFORMATTABLE_IBAN = 'XX00UNFORMATTABLE';
+let mockLayoutOptions: { onBack?: () => void } | undefined;
 const mockCreateSupportIssue = jest.fn();
 const mockNavigate = jest.fn();
 const mockClearParams = jest.fn();
 const mockTranslate = jest.fn((_ns: string, key: string) => key);
 const mockUseUserContext = jest.fn(() => ({
-  user: undefined as { mail?: string; kyc?: { level: number } } | undefined,
+  user: undefined as { accountId?: number; mail?: string; kyc?: { level: number }; capabilities?: object } | undefined,
   isUserLoading: false,
 }));
+// The account of the signed-in session (useAuthContext). The users of these tests belong to account 1 unless they name
+// another accountId (mockWithAccount keeps one object per user, so the screen sees a stable user); a test that signs
+// another account in sets mockSessionAccount.
+const MOCK_USER_ACCOUNT = 1;
+let mockSessionAccount: number | undefined = MOCK_USER_ACCOUNT;
+// The token the SDK sends with (useAuthContext().getAuthToken, read when called). The SDK changes it at once when
+// another account signs in and the session only with the next render.
+const MOCK_USER_TOKEN = 'token-of-account-1';
+let mockAuthToken: string | undefined = MOCK_USER_TOKEN;
+const mockUsersWithAccount = new WeakMap<object, object>();
+function mockWithAccount<T extends { user?: object }>(context: T): T {
+  const { user } = context;
+  if (user === undefined || 'accountId' in user) return context;
+  if (!mockUsersWithAccount.has(user)) mockUsersWithAccount.set(user, { accountId: MOCK_USER_ACCOUNT, ...user });
+  return { ...context, user: mockUsersWithAccount.get(user) };
+}
+
+// The /v2/user capabilities of the two gates of this screen, as the API sends them.
+const WITH_MAIL = {
+  createSupportTicket: { available: true },
+  requestLimitIncrease: { available: true },
+};
+const WITHOUT_MAIL = {
+  createSupportTicket: { available: false, missingPrerequisite: 'Email' },
+  requestLimitIncrease: { available: true },
+};
+// The account's own ticket form is shown only to a signed-in account the API offers a ticket (a signed-out visitor is
+// sent to /login by useUserGuard), so the form tests start from such an account.
+const SIGNED_IN_SESSION = () => ({ isLoggedIn: true, logout: jest.fn() });
+const SIGNED_IN_USER = () => ({
+  user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL },
+  isUserLoading: false,
+});
 const mockUseSessionContext = jest.fn(() => ({
   isLoggedIn: false,
   logout: jest.fn(),
+}));
+
+// The answer SessionUserProvider hands out (src/contexts/session-user.context.tsx, which has its own tests): the user
+// the current session loaded itself, once per session, settled also when that load failed or found no user. Like the
+// real provider it does not follow the SDK's updates within a session; it is not in until a test names it
+// (setMockSessionAnswer). The screen reads it only while the SDK holds no user of the session's account
+// (useCustomerUser).
+let mockSessionAnswer: { user?: object } | undefined;
+const mockSessionAnswerListeners = new Set<() => void>();
+function setMockSessionAnswer(answer: { user?: object } | undefined) {
+  mockSessionAnswer = answer;
+  mockSessionAnswerListeners.forEach((listener) => listener());
+}
+function mockUseSessionUser(): { user?: object; isSettled: boolean } {
+  // called only while a component renders, after the imports below are loaded
+  const named = useSyncExternalStore(
+    (listener: () => void) => {
+      mockSessionAnswerListeners.add(listener);
+      return () => mockSessionAnswerListeners.delete(listener);
+    },
+    () => mockSessionAnswer,
+  );
+  return { user: named?.user, isSettled: named !== undefined && mockUseSessionContext().isLoggedIn };
+}
+
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => mockUseSessionUser(),
 }));
 
 jest.mock('@dfx.swiss/react', () => {
@@ -62,7 +131,8 @@ jest.mock('@dfx.swiss/react', () => {
   // Mirrors the screen's only two calls into the real Utils: createRules merges an array of rule
   // objects per field into a single object (a falsy entry, e.g. a condition that evaluated to
   // `false`, is skipped and does not contribute keys), and formatIban is a pass-through here since
-  // no assertion in this file depends on its formatting.
+  // no assertion in this file depends on its formatting - except for UNFORMATTABLE_IBAN, which it
+  // cannot format (undefined), as the real one does for an input that is no IBAN.
   const Utils = {
     createRules: (rules: Record<string, any>) => {
       for (const property in rules) {
@@ -75,7 +145,7 @@ jest.mock('@dfx.swiss/react', () => {
       }
       return rules;
     },
-    formatIban: (iban: string) => iban,
+    formatIban: (iban: string) => (iban === 'XX00UNFORMATTABLE' ? undefined : iban),
   };
 
   // Mirrors the screen's calls into the real Validations: Required returns a react-hook-form
@@ -108,16 +178,17 @@ jest.mock('@dfx.swiss/react', () => {
     UserRole: {},
     Utils,
     Validations,
+    useAuthContext: () => ({ session: { account: mockSessionAccount }, getAuthToken: () => mockAuthToken }),
     useBank: () => ({ checkReceiveIban: mockCheckReceiveIban }),
-    useBankAccountContext: () => ({ bankAccounts: undefined }),
+    useBankAccountContext: () => ({ bankAccounts: mockBankAccounts }),
     useSessionContext: () => mockUseSessionContext(),
     useSupportChatContext: () => ({
       createSupportIssue: mockCreateSupportIssue,
-      loadSupportIssue: jest.fn().mockResolvedValue(undefined),
+      loadSupportIssue: (uid: string) => mockLoadSupportIssue(uid) ?? Promise.resolve(undefined),
       isLoading: false,
-      supportIssue: undefined,
+      supportIssue: mockSupportIssue,
     }),
-    useUserContext: () => mockUseUserContext(),
+    useUserContext: () => mockWithAccount(mockUseUserContext()),
   };
 });
 
@@ -201,7 +272,9 @@ jest.mock('@dfx.swiss/react-components', () => {
     });
   });
 
-  function StyledDropdown({ control, name, label, items, labelFunc, placeholder, disabled }: any) {
+  // An open dropdown renders each option's description (descriptionFunc) next to its button, so the button's
+  // accessible name stays the label alone.
+  function StyledDropdown({ control, name, label, items, labelFunc, descriptionFunc, placeholder, disabled }: any) {
     const [open, setOpen] = useState(false);
     return React.createElement(Controller, {
       control,
@@ -226,16 +299,20 @@ jest.mock('@dfx.swiss/react-components', () => {
                 null,
                 items.map((item: any, i: number) =>
                   React.createElement(
-                    'button',
-                    {
-                      type: 'button',
-                      key: i,
-                      onClick: () => {
-                        onChange(item);
-                        setOpen(false);
+                    'div',
+                    { key: i },
+                    React.createElement(
+                      'button',
+                      {
+                        type: 'button',
+                        onClick: () => {
+                          onChange(item);
+                          setOpen(false);
+                        },
                       },
-                    },
-                    labelFunc(item),
+                      labelFunc(item),
+                    ),
+                    descriptionFunc ? React.createElement('span', null, descriptionFunc(item)) : null,
                   ),
                 ),
               )
@@ -251,7 +328,24 @@ jest.mock('@dfx.swiss/react-components', () => {
   const StyledVerticalStack = ({ children }: any) => React.createElement('div', null, children);
   const StyledLoadingSpinner = () => null;
   const StyledLink = ({ label }: any) => React.createElement('a', null, label);
-  const StyledFileUpload = () => null;
+  // A file input wired through react-hook-form, so the screen's file rules run on the chosen file.
+  const StyledFileUpload = ({ control, name, rules, error }: any) =>
+    React.createElement(Controller, {
+      control,
+      name,
+      rules,
+      render: ({ field: { onChange } }: any) =>
+        React.createElement(
+          'div',
+          null,
+          React.createElement('input', {
+            type: 'file',
+            'data-testid': `${name}-upload`,
+            onChange: (e: any) => onChange(e.target.files?.[0]),
+          }),
+          error ? React.createElement('p', null, error.message) : null,
+        ),
+    });
   const SpinnerSize = { SM: 'sm', LG: 'lg' };
   const StyledButtonWidth = { FULL: 'full', MIN: 'min' };
 
@@ -285,11 +379,12 @@ const mockUseUserGuard = jest.fn();
 
 jest.mock('src/hooks/guard.hook', () => ({
   useUserGuard: (...args: unknown[]) => mockUseUserGuard(...args),
-  useKycLevelGuard: () => undefined,
 }));
 
 jest.mock('src/hooks/layout-config.hook', () => ({
-  useLayoutOptions: () => undefined,
+  useLayoutOptions: (options: { onBack?: () => void }) => {
+    mockLayoutOptions = options;
+  },
 }));
 
 jest.mock('src/hooks/navigation.hook', () => ({
@@ -302,15 +397,84 @@ jest.mock('src/hooks/navigation.hook', () => ({
 }));
 
 jest.mock('src/components/payment/add-bank-account', () => ({
-  AddBankAccount: () => null,
+  AddBankAccount: ({ onSubmit }: { onSubmit: (account: { iban: string }) => void }) =>
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    require('react').createElement(
+      'button',
+      { type: 'button', 'data-testid': 'add-bank-account', onClick: () => onSubmit({ iban: 'CH5604835012345678009' }) },
+      'Save bank account',
+    ),
 }));
 
+// The transaction list offers one transaction that still waits for its payment and one that does not.
 jest.mock('src/screens/transaction.screen', () => ({
-  TransactionList: () => null,
+  TransactionList: ({ onSelectTransaction }: { onSelectTransaction: (uid: string, state: string) => void }) => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const React = require('react');
+    return React.createElement(
+      'div',
+      { 'data-testid': 'transaction-list' },
+      React.createElement(
+        'button',
+        { type: 'button', onClick: () => onSelectTransaction('T-WAIT', 'WaitingForPayment') },
+        'Pick waiting transaction',
+      ),
+      React.createElement(
+        'button',
+        { type: 'button', onClick: () => onSelectTransaction('T-DONE', 'Completed') },
+        'Pick completed transaction',
+      ),
+    );
+  },
 }));
 
+// Called on every render of the limit fields, so a test sees whether they were shown at all, also for a single render.
+const mockLimitFieldsRendered = jest.fn();
+
+// The limit fields of the real component, reduced to one button per field that sets a value.
 jest.mock('src/components/support-issue/limit-request-fields', () => ({
-  LimitRequestFields: () => null,
+  LimitRequestFields: ({ control, rules }: any) => {
+    mockLimitFieldsRendered();
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const React = require('react');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { Controller } = require('react-hook-form');
+    return React.createElement(
+      React.Fragment,
+      null,
+      ['limit', 'investmentDate', 'fundOrigin'].map((name) =>
+        React.createElement(Controller, {
+          key: name,
+          control,
+          name,
+          rules: rules?.[name],
+          render: ({ field: { onChange } }: any) =>
+            React.createElement('button', { type: 'button', onClick: () => onChange(`${name}-value`) }, `Set ${name}`),
+        }),
+      ),
+      // the file upload of the real limit fields, which the screen reads before it sends the request
+      React.createElement(Controller, {
+        key: 'file',
+        control,
+        name: 'file',
+        rules: rules?.file,
+        render: ({ field: { onChange } }: any) =>
+          React.createElement(
+            'button',
+            {
+              type: 'button',
+              onClick: () => onChange(new File(['%PDF'], 'proof.pdf', { type: 'application/pdf' })),
+            },
+            'Set file',
+          ),
+      }),
+    );
+  },
+}));
+
+jest.mock('src/util/utils', () => ({
+  ...jest.requireActual('src/util/utils'),
+  toBase64: (file: File) => mockToBase64(file) ?? Promise.resolve('BASE64'),
 }));
 
 jest.mock('src/components/error-hint', () => {
@@ -325,9 +489,16 @@ jest.mock('src/components/error-hint', () => {
 });
 
 import { ReceiveIbanStatus, SupportIssueReason, SupportIssueType } from '@dfx.swiss/react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useLayoutEffect, useState, useSyncExternalStore, type JSX } from 'react';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import SupportIssueScreen from 'src/screens/support-issue.screen';
+
+beforeEach(() => {
+  mockSessionAccount = MOCK_USER_ACCOUNT;
+  mockAuthToken = MOCK_USER_TOKEN;
+  mockSessionAnswer = undefined;
+});
 
 const ReceiverIbanCheckDelay = 500;
 
@@ -448,8 +619,8 @@ describe('SupportIssueScreen receiver IBAN check', () => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     mockTranslate.mockImplementation((_ns: string, key: string) => key);
-    mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: undefined });
+    mockUseSessionContext.mockReturnValue(SIGNED_IN_SESSION());
+    mockUseUserContext.mockReturnValue(SIGNED_IN_USER());
     mockCheckReceiveIban.mockReset();
     mockCreateSupportIssue.mockReset();
     mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
@@ -1032,7 +1203,7 @@ describe('SupportIssueScreen mail gate', () => {
     jest.clearAllMocks();
     mockTranslate.mockImplementation((_ns: string, key: string) => key);
     mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: undefined });
+    mockUseUserContext.mockReturnValue({ user: undefined, isUserLoading: false });
     mockCheckReceiveIban.mockReset();
     mockCreateSupportIssue.mockReset();
     mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
@@ -1049,7 +1220,10 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('redirects logged-in users without mail to /account/mail and hides the form', () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 } }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL },
+      isUserLoading: false,
+    });
     renderScreen('');
 
     expect(mockNavigate).toHaveBeenCalledWith('/account/mail', { setRedirect: true });
@@ -1071,7 +1245,10 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('shows the form for logged-in users with mail and does not send mail on create', async () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: 'a@b.c', kyc: { level: 50 } }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL },
+      isUserLoading: false,
+    });
     mockCheckReceiveIban.mockResolvedValue({ status: ReceiveIbanStatus.DFX_IBAN });
     renderScreen('');
 
@@ -1098,19 +1275,31 @@ describe('SupportIssueScreen mail gate', () => {
     expect(Object.prototype.hasOwnProperty.call(request, 'mail')).toBe(false);
   });
 
-  it('shows the form for logged-out users without redirect or email field', () => {
+  it.each([
+    ['logged out', { user: undefined, isUserLoading: false }],
+    ['still initializing', { user: undefined, isUserLoading: true }],
+    [
+      'logged out with a user still held from the last session',
+      { user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL }, isUserLoading: false },
+    ],
+  ])('keeps the account ticket form hidden while the session is %s', (_, userContext) => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: undefined });
+    mockUseUserContext.mockReturnValue(userContext);
     renderScreen('');
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
     expect(screen.queryByText('Email address', { selector: 'label' })).not.toBeInTheDocument();
-    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+    expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Next$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('A support ticket cannot be created for this account.')).not.toBeInTheDocument();
   });
 
   it('does not redirect logged-in users without mail to /account/mail on the guest/quote path', () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 } }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL },
+      isUserLoading: false,
+    });
     renderScreen('?quote=Qtest');
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
@@ -1119,7 +1308,10 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('keeps the quote-path latch after the URL quote param is cleared on the same instance', async () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 } }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL },
+      isUserLoading: false,
+    });
     const { router } = renderScreen('?quote=Qtest');
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
@@ -1133,9 +1325,104 @@ describe('SupportIssueScreen mail gate', () => {
     expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
   });
 
+  // The API decides the mail gate (capability createSupportTicket); the account's mail field and KYC level decide
+  // nothing in the app.
+  it('follows the API, not the mail field: a user with mail the API asks a mail for is sent to /account/mail', () => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITHOUT_MAIL },
+      isUserLoading: false,
+    });
+    renderScreen('');
+
+    expect(mockNavigate).toHaveBeenCalledWith('/account/mail', { setRedirect: true });
+    expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
+  });
+
+  // The ticket form is open to every account the API allows a ticket for, whatever its KYC level. The API accepts a ticket of
+  // every account with a mail (support-issue.service), so a rejected or terminated account with a mail reaches the
+  // ticket form instead of a KYC step it cannot complete.
+  it.each([
+    ['with mail at KYC level 0', 0],
+    ['with mail at KYC level Rejected (-20)', -20],
+    ['with mail at KYC level Terminated (-10)', -10],
+  ])('shows the ticket form for an account %s', (_, level) => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: 'a@b.c', kyc: { level }, capabilities: WITH_MAIL },
+      isUserLoading: false,
+    });
+    renderScreen('');
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+  });
+
+  it('shows the form for a user without mail at KYC level 0 when the API asks for no mail', () => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: undefined, kyc: { level: 0 }, capabilities: WITH_MAIL },
+      isUserLoading: false,
+    });
+    renderScreen('');
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+  });
+
+  // The ticket form fails closed: without an explicit available capability it stays closed, and only a missing
+  // `Email` named by the API sends the account to the mail capture.
+  it.each([
+    ['of an older API without capabilities', { mail: 'a@b.c', kyc: { level: 50 } }],
+    [
+      'whose ticket the API refuses without a prerequisite',
+      {
+        mail: 'a@b.c',
+        kyc: { level: 50 },
+        capabilities: { createSupportTicket: { available: false }, requestLimitIncrease: { available: true } },
+      },
+    ],
+    [
+      'whose ticket the API refuses for another prerequisite',
+      {
+        mail: 'a@b.c',
+        kyc: { level: 50 },
+        capabilities: {
+          createSupportTicket: { available: false, missingPrerequisite: 'Kyc' },
+          requestLimitIncrease: { available: true },
+        },
+      },
+    ],
+  ])('keeps the ticket form closed for a user %s', (_, user) => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({ user, isUserLoading: false });
+    renderScreen('');
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText('A support ticket cannot be created for this account.')).toBeInTheDocument();
+    expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Next$/i })).not.toBeInTheDocument();
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+  });
+
+  // A session whose own user load failed or found no user is answered (settled) without a user: its form stays closed
+  // with the hint instead of waiting for an answer nobody fetches.
+  it('keeps the ticket form closed for a session whose user load found no user', () => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    setMockSessionAnswer({ user: undefined });
+    renderScreen('');
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText('A support ticket cannot be created for this account.')).toBeInTheDocument();
+    expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
+  });
+
   it('does not redirect logged-in users without mail to /account/mail on the guest/tx path', () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 } }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL },
+      isUserLoading: false,
+    });
     renderScreen('?tx=T1E448FF200A877DC');
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
@@ -1143,12 +1430,641 @@ describe('SupportIssueScreen mail gate', () => {
   });
 });
 
+// The other branches of the screen: notification of changes, the transaction list with its way back, the sender
+// IBAN of an account with bank accounts and the add-account form, and a failed submission.
+describe('SupportIssueScreen form branches', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockBankAccounts = undefined;
+    mockLayoutOptions = undefined;
+    mockTranslate.mockImplementation((_ns: string, key: string) => key);
+    mockCreateSupportIssue.mockReset();
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    mockUseSessionContext.mockReturnValue(SIGNED_IN_SESSION());
+    mockUseUserContext.mockReturnValue(SIGNED_IN_USER());
+  });
+
+  function signIn() {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL },
+      isUserLoading: false,
+    });
+  }
+
+  it('shows the contact data hint for a notification of changes', () => {
+    renderScreen('');
+    chooseDropdownOption(/Select\.\.\./i, /^Notification of changes$/i);
+
+    expect(screen.getByText(/can be changed directly in your/)).toBeInTheDocument();
+  });
+
+  it('opens the transaction list from the transaction dropdown and returns to the form with the back button', () => {
+    renderScreen(FUNDS_PATH);
+    const transactionLabel = screen.getByText('Transaction');
+    const dropdown = transactionLabel.parentElement?.querySelector('button');
+    if (!dropdown) throw new Error('transaction dropdown not found');
+    fireEvent.click(dropdown);
+    fireEvent.click(screen.getByRole('button', { name: 'Select transaction' }));
+
+    expect(screen.getByTestId('transaction-list')).toBeInTheDocument();
+    expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
+
+    act(() => mockLayoutOptions?.onBack?.());
+
+    expect(screen.queryByTestId('transaction-list')).not.toBeInTheDocument();
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+    expect(mockLayoutOptions?.onBack).toBeUndefined();
+  });
+
+  it('offers the bank accounts of a signed-in account as sender IBAN and opens the add-account form', () => {
+    signIn();
+    mockBankAccounts = [{ iban: 'CH9300762011623852957' }];
+    renderScreen(MISSING_PATH);
+
+    chooseDropdownOption(/Select\.\.\./i, /^Add bank account$/i);
+    expect(screen.getByTestId('add-bank-account')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('add-bank-account'));
+
+    expect(screen.queryByTestId('add-bank-account')).not.toBeInTheDocument();
+    expect(screen.getByText('Sender IBAN', { selector: 'label' })).toBeInTheDocument();
+  });
+
+  it('shows the error of a failed submission', async () => {
+    jest.useFakeTimers();
+    try {
+      mockCreateSupportIssue.mockRejectedValue({ message: 'boom' });
+      renderScreen('');
+      selectTransactionMissingViaUi();
+      fillTransactionMissingForm('not-a-valid-iban!!');
+      fireEvent.blur(getReceiverIbanInput());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(getNextButton()).not.toBeDisabled();
+
+      await act(async () => {
+        fireEvent.click(getNextButton());
+      });
+      await act(async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      });
+
+      expect(mockCreateSupportIssue).toHaveBeenCalled();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('boom');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+// The limit increase request follows the API's capability requestLimitIncrease, not the KYC level.
+describe('SupportIssueScreen limit increase gate', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockTranslate.mockImplementation((_ns: string, key: string) => key);
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+  });
+
+  function withLimitIncrease(requestLimitIncrease: object | undefined, level: number) {
+    mockUseUserContext.mockReturnValue({
+      user: {
+        mail: 'a@b.c',
+        kyc: { level },
+        capabilities: {
+          createSupportTicket: { available: true },
+          ...(requestLimitIncrease && { requestLimitIncrease }),
+        },
+      },
+      isUserLoading: false,
+    });
+  }
+
+  function issueTypeOptions(): string[] {
+    fireEvent.click(screen.getByRole('button', { name: /Select\.\.\./i }));
+    return screen.getAllByRole('button').map((b) => b.textContent ?? '');
+  }
+
+  it('offers the limit increase request when the API allows it, whatever the level', () => {
+    withLimitIncrease({ available: true }, 0);
+    renderScreen('');
+
+    expect(issueTypeOptions()).toContain('Limit increase request');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/kyc');
+  });
+
+  it.each([
+    ['the API names the missing KYC', { available: false, missingPrerequisite: 'Kyc' }, 50],
+    ['the API names no prerequisite', { available: false }, 50],
+    ['an older API sends no capability', undefined, 50],
+  ])('hides the limit increase request when %s', (_, capability, level) => {
+    withLimitIncrease(capability, level);
+    renderScreen('');
+
+    expect(issueTypeOptions()).not.toContain('Limit increase request');
+  });
+
+  // The limit fields are never rendered for a refused request, not even for the render before the screen leaves for
+  // /kyc or resets the form.
+  it('sends a limit increase link to the KYC flow when the API names the missing KYC', () => {
+    withLimitIncrease({ available: false, missingPrerequisite: 'Kyc' }, 50);
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+
+    expect(mockNavigate).toHaveBeenCalledWith('/kyc');
+    expect(mockLimitFieldsRendered).not.toHaveBeenCalled();
+  });
+
+  // Only the prerequisite the API names leads anywhere: without one the link opens the form without the limit request.
+  it.each([
+    ['the API names no prerequisite', { available: false }],
+    ['an older API sends no capability', undefined],
+  ])('opens a limit increase link without the limit request when %s', (_, capability) => {
+    withLimitIncrease(capability, 50);
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+
+    expect(mockNavigate).not.toHaveBeenCalledWith('/kyc');
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Set limit' })).not.toBeInTheDocument();
+    expect(mockLimitFieldsRendered).not.toHaveBeenCalled();
+    expect(issueTypeOptions()).not.toContain('Limit increase request');
+  });
+
+  // The link selects the limit request, and the form shows its fields (the investment volume first).
+  it('opens a limit increase link with the limit request selected when the API allows it', () => {
+    withLimitIncrease({ available: true }, 0);
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+
+    expect(mockNavigate).not.toHaveBeenCalledWith('/kyc');
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Limit increase request' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set limit' })).toBeInTheDocument();
+    expect(mockLimitFieldsRendered).toHaveBeenCalled();
+  });
+
+  // A user context the test changes while the screen stays mounted, as a reload of the user changes the API's answer.
+  function liveUserContext(initial: ReturnType<typeof mockUseUserContext>) {
+    let current = initial;
+    const listeners = new Set<() => void>();
+    mockUseUserContext.mockImplementation(() =>
+      useSyncExternalStore(
+        (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        () => current,
+      ),
+    );
+    return (next: ReturnType<typeof mockUseUserContext>) =>
+      act(() => {
+        current = next;
+        listeners.forEach((listener) => listener());
+      });
+  }
+
+  const limitUser = (requestLimitIncrease: object, createSupportTicket: object = { available: true }) => ({
+    user: {
+      mail: 'a@b.c',
+      kyc: { level: 50 },
+      capabilities: { createSupportTicket, requestLimitIncrease },
+    },
+    isUserLoading: false,
+  });
+
+  it.each([
+    ['for the missing KYC', { available: false, missingPrerequisite: 'Kyc' }, true],
+    ['without a prerequisite', { available: false }, false],
+  ])('stops showing the limit fields at once when the API withdraws the limit request %s', (_, withdrawn, toKyc) => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+    expect(screen.getByRole('button', { name: 'Set limit' })).toBeInTheDocument();
+
+    mockLimitFieldsRendered.mockClear();
+    changeUser(limitUser(withdrawn));
+
+    expect(mockLimitFieldsRendered).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Set limit' })).not.toBeInTheDocument();
+    expect(mockNavigate.mock.calls.some(([to]) => to === '/kyc')).toBe(toKyc);
+  });
+
+  async function settle() {
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+  }
+
+  function fillLimitRequest() {
+    chooseDropdownOption(/Select\.\.\./i, /^Limit increase request$/i);
+    for (const field of ['limit', 'investmentDate', 'fundOrigin', 'file']) {
+      fireEvent.click(screen.getByRole('button', { name: `Set ${field}` }));
+    }
+  }
+
+  function fillGenericIssue() {
+    chooseDropdownOption(/Select\.\.\./i, /^Generic issue$/i);
+    fireEvent.change(screen.getByPlaceholderText('John Doe'), { target: { value: 'Test User' } });
+    const textarea = screen.getByText('Description', { selector: 'label' }).parentElement?.querySelector('textarea');
+    if (!textarea) throw new Error('Description textarea not found');
+    fireEvent.change(textarea, { target: { value: 'Please help.' } });
+    fireEvent.blur(textarea);
+    fireEvent.change(screen.getByTestId('file-upload'), {
+      target: { files: [new File(['%PDF'], 'doc.pdf', { type: 'application/pdf' })] },
+    });
+  }
+
+  // Fills an account ticket with a file and submits it while the file read waits; returns the call that ends the read.
+  async function submitWithPendingFileRead(fill = fillLimitRequest): Promise<() => Promise<void>> {
+    let finishRead: (base64: string) => void = () => undefined;
+    mockToBase64.mockImplementationOnce(() => new Promise<string>((resolve) => (finishRead = resolve)));
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+
+    renderScreen('');
+    fill();
+    await settle();
+    await act(async () => {
+      fireEvent.click(getNextButton());
+    });
+    await settle();
+    expect(mockToBase64).toHaveBeenCalled();
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+
+    return async () => {
+      await act(async () => {
+        finishRead('BASE64');
+      });
+      await settle();
+    };
+  }
+
+  it('sends a limit increase request with its file once the file is read while the API still allows it', async () => {
+    liveUserContext(limitUser({ available: true }));
+    const finishRead = await submitWithPendingFileRead();
+
+    await finishRead();
+
+    expect(mockCreateSupportIssue).toHaveBeenCalledTimes(1);
+    expect(mockCreateSupportIssue.mock.calls[0][0]).toMatchObject({
+      type: SupportIssueType.LIMIT_REQUEST,
+      file: 'BASE64',
+      fileName: 'proof.pdf',
+      limitRequest: { limit: 'limit-value', investmentDate: 'investmentDate-value', fundOrigin: 'fundOrigin-value' },
+    });
+  });
+
+  it('sends an account ticket with its file once the file is read while the API still offers the ticket', async () => {
+    liveUserContext(limitUser({ available: true }));
+    const finishRead = await submitWithPendingFileRead(fillGenericIssue);
+
+    await finishRead();
+
+    expect(mockCreateSupportIssue).toHaveBeenCalledTimes(1);
+    expect(mockCreateSupportIssue.mock.calls[0][0]).toMatchObject({
+      type: SupportIssueType.GENERIC_ISSUE,
+      file: 'BASE64',
+      fileName: 'doc.pdf',
+    });
+  });
+
+  // Every condition that decides whether the form is shown, withdrawn while the file of a submission is being read.
+  // The screen reads the same answer again after the read, so neither kind of ticket is sent.
+  type ChangeUser = ReturnType<typeof liveUserContext>;
+  const withdrawals: { condition: string; limitOnly: boolean; withdraw: (changeUser: ChangeUser) => void }[] = [
+    {
+      condition: 'the session ends while the user is still held',
+      limitOnly: false,
+      withdraw: (changeUser) => {
+        mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
+        changeUser(limitUser({ available: true }));
+      },
+    },
+    {
+      condition: 'the user is being loaded again',
+      limitOnly: false,
+      withdraw: (changeUser) => changeUser({ ...limitUser({ available: true }), isUserLoading: true }),
+    },
+    {
+      condition: 'the user is gone',
+      limitOnly: false,
+      withdraw: (changeUser) => changeUser({ user: undefined, isUserLoading: false }),
+    },
+    {
+      condition: 'another account signs in while the user of the previous one is still held',
+      limitOnly: false,
+      withdraw: (changeUser) => {
+        mockSessionAccount = 2;
+        changeUser(limitUser({ available: true }));
+      },
+    },
+    {
+      condition: 'another account signs in and its user, offered the same, is loaded',
+      limitOnly: false,
+      withdraw: (changeUser) => {
+        mockSessionAccount = 2;
+        const next = limitUser({ available: true });
+        changeUser({ ...next, user: { ...next.user, accountId: 2 } });
+      },
+    },
+    {
+      // the SDK already sends with the new account's token, and the screen has not rendered since
+      condition: 'another account signs in and the screen has not rendered since',
+      limitOnly: false,
+      withdraw: () => {
+        mockAuthToken = 'token-of-account-2';
+      },
+    },
+    {
+      condition: 'the API withdraws the ticket without a prerequisite',
+      limitOnly: false,
+      withdraw: (changeUser) => changeUser(limitUser({ available: true }, { available: false })),
+    },
+    {
+      condition: 'the API withdraws the ticket for the missing mail',
+      limitOnly: false,
+      withdraw: (changeUser) =>
+        changeUser(limitUser({ available: true }, { available: false, missingPrerequisite: 'Email' })),
+    },
+    {
+      condition: 'the API withdraws the limit request for the missing KYC',
+      limitOnly: true,
+      withdraw: (changeUser) => changeUser(limitUser({ available: false, missingPrerequisite: 'Kyc' })),
+    },
+    {
+      condition: 'the API withdraws the limit request without a prerequisite',
+      limitOnly: true,
+      withdraw: (changeUser) => changeUser(limitUser({ available: false })),
+    },
+    {
+      condition: 'the screen is left',
+      limitOnly: false,
+      withdraw: () => cleanup(),
+    },
+  ];
+  const kinds = [
+    { kind: 'a limit increase request', fill: fillLimitRequest, limit: true },
+    { kind: 'an account ticket', fill: fillGenericIssue, limit: false },
+  ];
+
+  it.each(
+    kinds.flatMap(({ kind, fill, limit }) =>
+      withdrawals.filter(({ limitOnly }) => limit || !limitOnly).map((row) => ({ kind, fill, ...row })),
+    ),
+  )('sends no $kind whose file is still being read when $condition', async ({ fill, withdraw }) => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    const finishRead = await submitWithPendingFileRead(fill);
+
+    withdraw(changeUser);
+    await finishRead();
+
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+  });
+
+  // The SDK's user context keeps the user of the previous session when another account signs in; its capabilities
+  // open nothing for the new account, and its mail answer sends nobody to /account/mail.
+  it('keeps the account form closed for a user still held from another account', () => {
+    mockSessionAccount = 2;
+    liveUserContext(limitUser({ available: true }, { available: false, missingPrerequisite: 'Email' }));
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+
+    expect(screen.queryByRole('button', { name: /Select\.\.\./i })).not.toBeInTheDocument();
+    expect(mockLimitFieldsRendered).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  function fillGenericIssueWithoutFile(name = 'Test User', chooseType = true) {
+    if (chooseType) chooseDropdownOption(/Select\.\.\./i, /^Generic issue$/i);
+    fireEvent.change(screen.getByPlaceholderText('John Doe'), { target: { value: name } });
+    const textarea = screen.getByText('Description', { selector: 'label' }).parentElement?.querySelector('textarea');
+    if (!textarea) throw new Error('Description textarea not found');
+    fireEvent.change(textarea, { target: { value: 'Please help.' } });
+    fireEvent.blur(textarea);
+  }
+
+  // The SDK sends with another account's token at once and changes the session only with the next render; a form shown
+  // before that switch is not sent, also without a file, whose ticket has no await before it is sent.
+  it("sends no account ticket without a file whose form was shown before the SDK switched to another account's token", async () => {
+    liveUserContext(limitUser({ available: true }));
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    renderScreen('');
+    fillGenericIssueWithoutFile();
+    await settle();
+    expect(getNextButton()).not.toBeDisabled();
+
+    mockAuthToken = 'token-of-account-2';
+    await act(async () => {
+      fireEvent.click(getNextButton());
+    });
+    await settle();
+
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+  });
+
+  // Another account whose user is offered the same: the next form starts empty, and what it sends carries none of the
+  // previous account's values or file.
+  async function signInOtherAccount(changeUser: ReturnType<typeof liveUserContext>) {
+    mockSessionAccount = 2;
+    mockAuthToken = 'token-of-account-2';
+    const next = limitUser({ available: true });
+    changeUser({ ...next, user: { ...next.user, accountId: 2 } });
+    await settle();
+  }
+
+  async function expectEmptyFormSendingOnlyItsOwnValues() {
+    expect(screen.getByRole('button', { name: /Select\.\.\./i })).toBeInTheDocument();
+    chooseDropdownOption(/Select\.\.\./i, /^Generic issue$/i);
+    expect(screen.getByPlaceholderText('John Doe')).toHaveValue('');
+    fillGenericIssueWithoutFile('Other User', false);
+    await settle();
+    await act(async () => {
+      fireEvent.click(getNextButton());
+    });
+    await settle();
+
+    expect(mockCreateSupportIssue).toHaveBeenCalledTimes(1);
+    expect(mockCreateSupportIssue.mock.calls[0][0]).toMatchObject({ name: 'Other User' });
+    expect(mockCreateSupportIssue.mock.calls[0][0].file).toBeUndefined();
+    expect(mockCreateSupportIssue.mock.calls[0][0].fileName).toBeUndefined();
+  }
+
+  it('discards the unsent draft and file of an account when another account signs in', async () => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    renderScreen('');
+    fillGenericIssue();
+    await settle();
+
+    await signInOtherAccount(changeUser);
+
+    await expectEmptyFormSendingOnlyItsOwnValues();
+    expect(mockToBase64).not.toHaveBeenCalled();
+  });
+
+  // The SDK keeps the previous account's user when another account signs in on top, and loads no new one; the new
+  // session's own answer (SessionUserProvider) decides the form, which opens empty or shows that account's refusal.
+  async function signInOtherAccountWhileTheSdkKeepsThePreviousUser(changeUser: ReturnType<typeof liveUserContext>) {
+    mockSessionAccount = 2;
+    mockAuthToken = 'token-of-account-2';
+    changeUser(limitUser({ available: true }));
+    await settle();
+    expect(screen.queryByRole('button', { name: /Select\.\.\./i })).not.toBeInTheDocument();
+    expect(screen.queryByText('A support ticket cannot be created for this account.')).not.toBeInTheDocument();
+  }
+
+  it("opens another account's empty form from its own answer while the SDK keeps the previous user", async () => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    renderScreen('');
+    fillGenericIssue();
+    await settle();
+
+    await signInOtherAccountWhileTheSdkKeepsThePreviousUser(changeUser);
+    const next = limitUser({ available: true });
+    act(() => setMockSessionAnswer({ user: { ...next.user, accountId: 2 } }));
+    await settle();
+
+    await expectEmptyFormSendingOnlyItsOwnValues();
+    expect(mockToBase64).not.toHaveBeenCalled();
+  });
+
+  it("shows another account's refusal from its own answer while the SDK keeps the previous user", async () => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    renderScreen('');
+    await settle();
+
+    await signInOtherAccountWhileTheSdkKeepsThePreviousUser(changeUser);
+    const refused = limitUser({ available: false }, { available: false });
+    act(() => setMockSessionAnswer({ user: { ...refused.user, accountId: 2 } }));
+    await settle();
+
+    expect(screen.getByText('A support ticket cannot be created for this account.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Select\.\.\./i })).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  // verifyMail updates the SDK user within the session; the way back from /account/mail opens the form without another
+  // redirect, while the session's own answer, loaded once, still holds the state from before the mail.
+  it('opens the form on the way back after the mail was verified within the session', async () => {
+    const withoutMail = { mail: undefined, kyc: { level: 0 }, capabilities: WITHOUT_MAIL };
+    const changeUser = liveUserContext({ user: withoutMail, isUserLoading: false });
+    setMockSessionAnswer({ user: { accountId: MOCK_USER_ACCOUNT, ...withoutMail } });
+    renderScreen('');
+    expect(mockNavigate).toHaveBeenCalledWith('/account/mail', { setRedirect: true });
+
+    cleanup();
+    mockNavigate.mockClear();
+    changeUser({ user: { mail: 'a@b.c', kyc: { level: 0 }, capabilities: WITH_MAIL }, isUserLoading: false });
+    renderScreen('');
+    await settle();
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Select\.\.\./i })).toBeInTheDocument();
+  });
+
+  it('discards the draft and file of a submission refused for an account switch', async () => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    const finishRead = await submitWithPendingFileRead(fillGenericIssue);
+
+    await signInOtherAccount(changeUser);
+    await finishRead();
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+
+    await expectEmptyFormSendingOnlyItsOwnValues();
+  });
+
+  it('discards the draft of an account whose session ended when another account signs in', async () => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    renderScreen('');
+    fillGenericIssue();
+    await settle();
+
+    mockSessionAccount = undefined;
+    mockAuthToken = undefined;
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
+    changeUser({ user: undefined, isUserLoading: false });
+    await settle();
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    await signInOtherAccount(changeUser);
+
+    await expectEmptyFormSendingOnlyItsOwnValues();
+  });
+
+  it("keeps what a link preselected when the screen's first account signs in", async () => {
+    mockSessionAccount = undefined;
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+    expect(screen.queryByRole('button', { name: 'Set limit' })).not.toBeInTheDocument();
+
+    mockSessionAccount = MOCK_USER_ACCOUNT;
+    changeUser(limitUser({ available: true }));
+    await settle();
+
+    expect(screen.getByRole('button', { name: 'Limit increase request' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set limit' })).toBeInTheDocument();
+  });
+
+  // The element that replaces the screen ends the file read in its layout effect: after React removed the screen in
+  // that commit and before the passive effects of that commit run. Its layout effect also takes longer than React's
+  // scheduler frame (5 ms), so the scheduler yields before the passive effects and the continuation of the read runs in
+  // between, as it can in a browser.
+  it.each(kinds)(
+    'sends no $kind whose file read ends after the screen was removed and before its passive effects ran',
+    async ({ fill }) => {
+      liveUserContext(limitUser({ available: true }));
+      let finishRead: (base64: string) => void = () => undefined;
+      mockToBase64.mockImplementationOnce(() => new Promise<string>((resolve) => (finishRead = resolve)));
+      mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+
+      let hide: () => void = () => undefined;
+      function EndRead(): null {
+        useLayoutEffect(() => {
+          finishRead('BASE64');
+          const until = Date.now() + 20;
+          while (Date.now() < until) {
+            // past the scheduler frame
+          }
+        }, []);
+        return null;
+      }
+      function Host(): JSX.Element {
+        const [shown, setShown] = useState(true);
+        hide = () => setShown(false);
+        return shown ? <SupportIssueScreen /> : <EndRead />;
+      }
+      const router = createMemoryRouter([{ path: '/support/issue', element: <Host /> }], {
+        initialEntries: ['/support/issue'],
+      });
+      render(<RouterProvider router={router} />);
+      fill();
+      await settle();
+      await act(async () => {
+        fireEvent.click(getNextButton());
+      });
+      await settle();
+      expect(mockToBase64).toHaveBeenCalled();
+
+      // Outside act, React runs the passive effects of the removal in a task of their own, as in the browser, so the
+      // continuation of the read runs between the commit and those effects.
+      const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      const actEnvironment = environment.IS_REACT_ACT_ENVIRONMENT;
+      environment.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        setTimeout(hide, 0);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      } finally {
+        environment.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+      }
+
+      expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('SupportIssueScreen tx query param', () => {
   beforeEach(() => {
     mockUseUserGuard.mockReset();
     mockClearParams.mockReset();
     mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: undefined });
+    mockUseUserContext.mockReturnValue({ user: undefined, isUserLoading: false });
   });
 
   afterEach(async () => {
@@ -1179,3 +2095,268 @@ describe('SupportIssueScreen tx query param', () => {
     expect(logout).toHaveBeenCalled();
   });
 });
+
+// What the form sends for each kind of issue, the field rules, the failures of a submission and the quote path.
+describe('SupportIssueScreen submission', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockBankAccounts = undefined;
+    mockLayoutOptions = undefined;
+    mockSupportIssue = undefined;
+    mockTranslate.mockImplementation((_ns: string, key: string) => key);
+    mockCreateSupportIssue.mockReset();
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    mockUseSessionContext.mockReturnValue(SIGNED_IN_SESSION());
+    mockUseUserContext.mockReturnValue(SIGNED_IN_USER());
+  });
+
+  afterEach(() => {
+    mockSupportIssue = undefined;
+  });
+
+  function fillNameAndMessage(message = 'Please help.') {
+    fireEvent.change(screen.getByPlaceholderText('John Doe'), { target: { value: 'Test User' } });
+    const textarea = screen.getByText('Description', { selector: 'label' }).parentElement?.querySelector('textarea');
+    if (!textarea) throw new Error('Description textarea not found');
+    fireEvent.change(textarea, { target: { value: message } });
+    fireEvent.blur(textarea);
+  }
+
+  async function flush() {
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+  }
+
+  async function submit() {
+    await flush();
+    expect(getNextButton()).not.toBeDisabled();
+    await act(async () => {
+      fireEvent.click(getNextButton());
+    });
+    await flush();
+  }
+
+  function openTransactionList() {
+    const dropdown = screen.getByText('Transaction').parentElement?.querySelector('button');
+    if (!dropdown) throw new Error('transaction dropdown not found');
+    fireEvent.click(dropdown);
+    expect(screen.getByText('Select a transaction to proceed with')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Select transaction' }));
+    expect(screen.getByTestId('transaction-list')).toBeInTheDocument();
+  }
+
+  function chooseFundsNotReceived() {
+    chooseDropdownOption(/Select\.\.\./i, /^Transaction issue$/i);
+    chooseDropdownOption(/Select\.\.\./i, /^Funds not received$/i);
+  }
+
+  it('loads the issue of a quote and keeps the form when the load fails', async () => {
+    mockLoadSupportIssue.mockImplementationOnce(() => Promise.reject(new Error('not found')));
+    renderScreen('?quote=Q1');
+    await flush();
+
+    expect(mockLoadSupportIssue).toHaveBeenCalledWith('Q1');
+    expect(mockNavigate).not.toHaveBeenCalledWith(expect.objectContaining({ pathname: expect.any(String) }));
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+  });
+
+  it('opens the chat of the existing issue of a quote', () => {
+    mockSupportIssue = { uid: 'ISSUE-1' };
+    renderScreen('?order=O1');
+
+    expect(mockLoadSupportIssue).toHaveBeenCalledWith('O1');
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/chat/ISSUE-1' });
+  });
+
+  it('sends a generic issue with the reason Other, the file in base64 and no transaction, then opens its chat', async () => {
+    renderScreen('');
+    chooseDropdownOption(/Select\.\.\./i, /^Generic issue$/i);
+    fillNameAndMessage();
+    const file = new File(['%PDF'], 'doc.pdf', { type: 'application/pdf' });
+    fireEvent.change(screen.getByTestId('file-upload'), { target: { files: [file] } });
+    await submit();
+
+    expect(mockToBase64).toHaveBeenCalledWith(file);
+    // the request alone, which carries the file: the SDK reads the file no second time after the screen's last check
+    expect(mockCreateSupportIssue).toHaveBeenCalledWith({
+      type: SupportIssueType.GENERIC_ISSUE,
+      name: 'Test User',
+      reason: SupportIssueReason.OTHER,
+      message: 'Please help.',
+      file: 'BASE64',
+      fileName: 'doc.pdf',
+    });
+    expect(mockCreateSupportIssue.mock.calls[0][0]).not.toHaveProperty('transaction');
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/chat/issue-uid-1' });
+  });
+
+  it('rejects a file of a type that is not allowed', async () => {
+    renderScreen('');
+    chooseDropdownOption(/Select\.\.\./i, /^Generic issue$/i);
+    fillNameAndMessage();
+    const file = new File(['MZ'], 'tool.exe', { type: 'application/x-msdownload' });
+    fireEvent.change(screen.getByTestId('file-upload'), { target: { files: [file] } });
+    await flush();
+
+    expect(screen.getByText('file_type')).toBeInTheDocument();
+    expect(getNextButton()).toBeDisabled();
+  });
+
+  it('rejects a description longer than 4000 characters', async () => {
+    renderScreen('');
+    chooseDropdownOption(/Select\.\.\./i, /^Generic issue$/i);
+    fillNameAndMessage('a'.repeat(4001));
+    await flush();
+
+    expect(screen.getByText('message_length')).toBeInTheDocument();
+    expect(getNextButton()).toBeDisabled();
+  });
+
+  it('rejects a transaction date that is not written as YYYY-MM-DD', async () => {
+    renderScreen(MISSING_PATH);
+    const today = new Date().toISOString().split('T')[0];
+    const date = screen.getByPlaceholderText(today);
+    fireEvent.change(date, { target: { value: 'yesterday' } });
+    fireEvent.blur(date);
+    await flush();
+
+    expect(screen.getByText('pattern')).toBeInTheDocument();
+  });
+
+  it('sends the uid, sender IBAN and date of a transaction that still waits for its payment', async () => {
+    renderScreen('');
+    chooseFundsNotReceived();
+    openTransactionList();
+    fireEvent.click(screen.getByRole('button', { name: 'Pick waiting transaction' }));
+
+    expect(screen.queryByTestId('transaction-list')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('XX XXXX XXXX XXXX XXXX X'), {
+      target: { value: 'DE89370400440532013000' },
+    });
+    const today = new Date().toISOString().split('T')[0];
+    fireEvent.change(screen.getByPlaceholderText(today), { target: { value: '2024-06-15' } });
+    fillNameAndMessage();
+    await submit();
+
+    expect(mockCreateSupportIssue).toHaveBeenCalled();
+    const request = mockCreateSupportIssue.mock.calls[0][0];
+    expect(request.reason).toBe(SupportIssueReason.FUNDS_NOT_RECEIVED);
+    expect(request.transaction).toEqual({
+      uid: 'T-WAIT',
+      senderIban: 'DE89370400440532013000',
+      date: new Date('2024-06-15'),
+    });
+  });
+
+  it('sends only the uid of a transaction that does not wait for its payment', async () => {
+    renderScreen('');
+    chooseFundsNotReceived();
+    openTransactionList();
+    fireEvent.click(screen.getByRole('button', { name: 'Pick completed transaction' }));
+
+    expect(screen.queryByText('Sender IBAN', { selector: 'label' })).not.toBeInTheDocument();
+    fillNameAndMessage();
+    await submit();
+
+    expect(mockCreateSupportIssue).toHaveBeenCalled();
+    expect(mockCreateSupportIssue.mock.calls[0][0].transaction).toStrictEqual({ uid: 'T-DONE' });
+  });
+
+  // The screen's URL may change while the transaction list is open (an in-app link or the browser history to the
+  // same screen with another reason). A transaction-missing issue needs no transaction, so the list closes.
+  it('closes the transaction list when the reason changes to transaction missing', async () => {
+    const { router } = renderScreen(FUNDS_PATH);
+    openTransactionList();
+
+    await act(async () => {
+      await router.navigate(`/support/issue${MISSING_PATH}`);
+    });
+
+    expect(screen.queryByTestId('transaction-list')).not.toBeInTheDocument();
+    expect(screen.getByText('Receiver IBAN', { selector: 'label' })).toBeInTheDocument();
+  });
+
+  it('sends the quote as order of a transaction issue', async () => {
+    renderScreen('?quote=Q1');
+    chooseDropdownOption(/Select\.\.\./i, /^Other$/i);
+    fillNameAndMessage();
+    await submit();
+
+    expect(mockCreateSupportIssue).toHaveBeenCalled();
+    const request = mockCreateSupportIssue.mock.calls[0][0];
+    expect(request.type).toBe(SupportIssueType.TRANSACTION_ISSUE);
+    expect(request.transaction).toStrictEqual({ uid: undefined, orderUid: 'Q1' });
+  });
+
+  it('sends the limit, investment date, fund origin and description of a limit increase request', async () => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL },
+      isUserLoading: false,
+    });
+    renderScreen('');
+    chooseDropdownOption(/Select\.\.\./i, /^Limit increase request$/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Set limit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Set investmentDate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Set fundOrigin' }));
+    await submit();
+
+    expect(mockCreateSupportIssue).toHaveBeenCalled();
+    expect(mockCreateSupportIssue.mock.calls[0][0].limitRequest).toStrictEqual({
+      limit: 'limit-value',
+      investmentDate: 'investmentDate-value',
+      fundOrigin: 'fundOrigin-value',
+      fundOriginText: undefined,
+    });
+  });
+
+  it('shows "Unknown error" when the API rejects the issue without a message', async () => {
+    mockCreateSupportIssue.mockRejectedValue({});
+    renderScreen('');
+    chooseDropdownOption(/Select\.\.\./i, /^Generic issue$/i);
+    fillNameAndMessage();
+    await submit();
+
+    expect(mockCreateSupportIssue).toHaveBeenCalled();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Unknown error');
+    expect(mockNavigate).not.toHaveBeenCalledWith(expect.objectContaining({ pathname: expect.any(String) }));
+  });
+
+  it.each([
+    ['its message', { message: 'read failed' }, 'read failed'],
+    ['"Unknown error" without a message', {}, 'Unknown error'],
+  ])('shows %s when the file cannot be read, and sends nothing', async (_, failure, shown) => {
+    mockToBase64.mockImplementationOnce(() => Promise.reject(failure));
+    renderScreen('');
+    chooseDropdownOption(/Select\.\.\./i, /^Generic issue$/i);
+    fillNameAndMessage();
+    fireEvent.change(screen.getByTestId('file-upload'), {
+      target: { files: [new File(['x'], 'photo.png', { type: 'image/png' })] },
+    });
+    await submit();
+
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent(shown);
+  });
+
+  it('shows the bank accounts with their labels as sender IBAN, also one the IBAN format cannot read', () => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL },
+      isUserLoading: false,
+    });
+    mockBankAccounts = [{ iban: UNFORMATTABLE_IBAN, label: 'Main account' }];
+    renderScreen(MISSING_PATH);
+
+    fireEvent.click(screen.getByRole('button', { name: /Select\.\.\./i }));
+
+    expect(screen.getByText('Main account')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add bank account' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: NoIbanLabel })).toBeInTheDocument();
+    // The account whose IBAN cannot be formatted is still offered, with an empty label.
+    expect(screen.getByRole('button', { name: '' })).toBeInTheDocument();
+  });
+});
+
+const NoIbanLabel = 'No IBAN, only account number';

@@ -39,19 +39,9 @@
         "kyc.level < KycLevel.Completed": 1
       }
     },
-    "src/components/sanction-hint.tsx": {
-      "kyc-level-threshold": {
-        "kyc.level < 30": 1
-      }
-    },
     "src/config/labels.ts": {
       "client-role-check": {
         "UserRole.CUSTODY": 1
-      }
-    },
-    "src/hooks/guard.hook.ts": {
-      "kyc-level-threshold": {
-        "kyc.level < minLevel": 1
       }
     },
     "src/hooks/hardware-key-gate.hook.ts": {
@@ -70,11 +60,6 @@
         ".message.includes('Timeout'": 1
       }
     },
-    "src/screens/account.screen.tsx": {
-      "kyc-level-threshold": {
-        "kyc.level >= 50": 1
-      }
-    },
     "src/screens/buy-info.screen.tsx": {
       "error-text-control-flow": {
         ".message?.includes('PersonalIbanProviderNotAvailable'": 1
@@ -90,15 +75,7 @@
     },
     "src/screens/kyc.screen.tsx": {
       "kyc-level-threshold": {
-        "kycLevel >= KycLevel.Completed": 1,
-        "kycLevel >= RequiredKycLevel[mode]": 2
-      }
-    },
-    "src/screens/link.screen.tsx": {
-      "kyc-level-threshold": {
-        "kycLevel > 0": 1,
-        "kycLevel === KycLevel.Link": 1,
-        "kycLevel > KycLevel.Link": 1
+        "kycLevel >= KycLevel.Completed": 1
       }
     },
     "src/screens/personal-iban.screen.tsx": {
@@ -109,11 +86,6 @@
     "src/screens/sell.screen.tsx": {
       "kyc-level-threshold": {
         "kyc.level === 0": 1
-      }
-    },
-    "src/screens/support-issue.screen.tsx": {
-      "kyc-level-threshold": {
-        "kyc.level >= KycLevel.Completed": 1
       }
     },
     "src/screens/swap.screen.tsx": {
