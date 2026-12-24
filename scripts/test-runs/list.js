@@ -1,0 +1,208 @@
+'use strict';
+
+/*
+ * The list of the heavy test runs, docs/test-results.csv: one row per run with the result of its last real run.
+ *
+ *   node scripts/test-runs/list.js              give every run its row and drop the row of a run that is gone
+ *   node scripts/test-runs/list.js --check      fail unless the runs, the list and the code agree
+ *   node scripts/test-runs/list.js --commands   print every run with the command that starts it alone
+ *
+ * runs.json beside this file is the one definition: the name of a run, and either its spec files, which its group (the
+ * name up to the `/`) starts with the command of that group, or a command of its own. A run of a workflow names it; its
+ * command starts the same work here, or the workflow when only GitHub can do it. A run of `jest` names the beginnings of
+ * its test files' names (`tests`); a file belongs to the longest one that fits.
+ *
+ * Heavy is what the heavy workflows and the full run of PR CI run. What is started by hand against live services or real
+ * wallets is no part of the list: the project `local` of e2e/, e2e/synpress, e2e/wallet-login, a run of the harness on
+ * dev, stg or prd, and the Waystone acceptance. What is heavy is read from the code, so nothing heavy is without a run
+ * and no run is about something that is gone:
+ * - `e2e`: the spec files of the full-stack harness with "ci": true in e2e-stack/test-environments.json. The unit
+ *   tests of its fixtures and the ownership half of route-coverage.spec.ts run in the light checks; its navigation half
+ *   follows every run, for the routes the spec files of that run claim (e2e-stack/scripts/run.sh).
+ *   response-times.spec.ts measures for docs/response-times.csv alone (scripts/response-times/measure.js) and skips
+ *   every case in any other run;
+ * - `visual`: the specs of the visual gate (scripts/visual/gate.cjs);
+ * - `jest`: every Jest test file, so no run is the whole suite;
+ * - the workflows of the heavy suites (the concurrency group `heavy:<suite>`) but those of these groups and
+ *   visual-update.yml, which renders new baselines and tests nothing;
+ * - what PR CI runs in the full run alone (.github/workflows/pr.yml), each command a run;
+ * - the light checks of PR CI together (light-checks.js): a pull request runs them before its merge, a release has only
+ *   this run of them.
+ *
+ * A row without a real run holds 0 as time, duration and cores and no result: it counts as due.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '../..');
+const DEFINITION = 'scripts/test-runs/runs.json';
+const LIST = 'docs/test-results.csv';
+const HEADER = 'test,last_run,duration_seconds,cpu_cores,result';
+const NEVER = '0,0,0,';
+const NAME = String.raw`[a-z][a-z0-9/ -]*`;
+const ROW = new RegExp(
+  String.raw`^(${NAME}),(0,0,0,|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z,\d+\.\d{3},[1-9]\d*,(?:pass|fail)?)$`,
+);
+// Where the test files of a group are, and where its command looks for them.
+const GROUPS = {
+  jest: { directory: 'src/', argument: 'src/' },
+  e2e: { directory: 'e2e-stack/specs/', argument: 'specs/', workflow: '.github/workflows/full-stack-e2e.yml' },
+  visual: { directory: 'e2e/', argument: 'e2e/', workflow: '.github/workflows/visual.yml' },
+};
+const LIGHT_CHECKS = 'node scripts/test-runs/light-checks.js';
+const NO_TEST = '.github/workflows/visual-update.yml';
+const NO_HEAVY_SPEC = /(^|\/)(route-coverage|response-times)\.spec\.ts$|\.unit\.spec\.ts$/;
+
+const read = (root, file) => fs.readFileSync(path.join(root, file), 'utf8');
+const groupOf = (run) => run.name.split('/')[0];
+
+// Every test file below src/ (the testMatch of react-scripts).
+const jestTests = (root) =>
+  fs
+    .readdirSync(path.join(root, 'src'), { recursive: true })
+    .filter((file) => /(^|\/)__tests__\/.*\.[jt]sx?$|\.(spec|test)\.[jt]sx?$/.test(file))
+    .sort();
+
+// The definition with the test files of each `jest` run. A beginning no file belongs to stays, as `<beginning>*`.
+function loadDefinition(root) {
+  const { runs, ...definition } = JSON.parse(read(root, DEFINITION));
+  const beginnings = runs
+    .flatMap((run) => (run.tests ?? []).map((text) => ({ run, text, files: [] })))
+    .sort((a, b) => b.text.length - a.text.length);
+  for (const file of jestTests(root)) {
+    beginnings.find(({ text }) => path.basename(file).startsWith(text))?.files.push(file);
+  }
+  const filesOf = (run) =>
+    beginnings
+      .filter((beginning) => beginning.run === run)
+      .flatMap(({ text, files }) => (files.length ? files : [`${text}*`]))
+      .sort();
+  return { ...definition, runs: runs.map((run) => (run.tests ? { ...run, files: filesOf(run) } : run)) };
+}
+
+function commandOf(run, commands, root) {
+  if (run.command) return run.command;
+  const files = run.files.map((file) => GROUPS[groupOf(run)].argument + file).join(' ');
+  const image = () => /^\s+image: (\S+)$/m.exec(read(root, GROUPS.visual.workflow))[1];
+  return commands[groupOf(run)].replace('{image}', image).replace('{files}', files);
+}
+
+// Everything heavy in the code, as the names a run claims it by: a test file, a workflow or a command.
+function heavyParts(root) {
+  const { gateSpecs, liveBackendSpecs } = require('../visual/gate.cjs');
+  const places = JSON.parse(read(root, 'e2e-stack/test-environments.json'));
+  const harness = Object.keys(places).filter((spec) => places[spec].ci && !NO_HEAVY_SPEC.test(spec));
+  const gate = gateSpecs(
+    path.join(root, 'e2e'),
+    liveBackendSpecs(path.join(root, 'e2e/visual/live-backend-specs.json')),
+  );
+
+  const leftOut = [...Object.values(GROUPS).map(({ workflow }) => workflow), NO_TEST];
+  const workflows = fs
+    .readdirSync(path.join(root, '.github/workflows'))
+    .filter((file) => !file.startsWith('heavy-cancel-'))
+    .map((file) => `.github/workflows/${file}`)
+    .filter((file) => /^ {2}group: heavy:/m.test(read(root, file)) && !leftOut.includes(file));
+
+  const prCi = read(root, '.github/workflows/pr.yml');
+  const fullRunSteps = prCi.matchAll(
+    /^ {8}if: steps\.mode\.outputs\.full == 'true'\n(?: {8}env:\n(?: {10}.*\n)+)? {8}run: (.*)$/gm,
+  );
+
+  return [
+    ...harness.map((spec) => GROUPS.e2e.directory + spec),
+    ...gate.map((spec) => GROUPS.visual.directory + spec),
+    ...workflows,
+    ...[...fullRunSteps].map((step) => step[1]),
+    LIGHT_CHECKS,
+    ...jestTests(root).map((file) => GROUPS.jest.directory + file),
+  ];
+}
+
+const claimsOf = (run) =>
+  run.files ? run.files.map((file) => GROUPS[groupOf(run)].directory + file) : [run.workflow ?? run.command];
+
+// What is wrong between the definition and the code, one line each.
+function problemsOf(runs, parts) {
+  const names = runs.map((run) => run.name);
+  const claims = runs.flatMap(claimsOf);
+  const twice = (values) => [...new Set(values.filter((value, index) => values.indexOf(value) !== index))];
+  return [
+    ...names.filter((name) => !new RegExp(`^${NAME}$`).test(name)).map((name) => `${name}: not a name of a run`),
+    ...twice(names).map((name) => `${name}: two runs of this name`),
+    ...twice(claims).map((part) => `${part}: in two runs`),
+    ...parts.filter((part) => !claims.includes(part)).map((part) => `${part}: heavy, but in no run`),
+    ...claims.filter((part) => !parts.includes(part)).map((part) => `${part}: in a run, but nothing heavy in the code`),
+  ];
+}
+
+function parseList(text) {
+  const [header, ...lines] = text.split('\n');
+  if (header !== HEADER) throw new Error(`${LIST}: the first line must be ${HEADER}`);
+  if (lines.pop() !== '') throw new Error(`${LIST}: the file must end with a line break`);
+  const rows = new Map();
+  for (const line of lines) {
+    const match = ROW.exec(line);
+    if (!match) throw new Error(`${LIST}: not a row: ${line}`);
+    if (rows.has(match[1])) throw new Error(`${LIST}: two rows for ${match[1]}`);
+    rows.set(match[1], match[2]);
+  }
+  return rows;
+}
+
+function formatList(runs, rows) {
+  const names = runs.map((run) => run.name).sort();
+  return `${[HEADER, ...names.map((name) => `${name},${rows.get(name) ?? NEVER}`)].join('\n')}\n`;
+}
+
+function main(args, { root = ROOT, log = console.log } = {}) {
+  const [option] = args;
+  if (args.length > 1 || (option && !['--check', '--commands'].includes(option))) {
+    log('usage: list.js [--check | --commands]');
+    return 2;
+  }
+
+  const { commands, runs } = loadDefinition(root);
+  if (option === '--commands') {
+    for (const run of runs) log(`${run.name}: ${commandOf(run, commands, root)}`);
+    return 0;
+  }
+
+  const problems = problemsOf(runs, heavyParts(root));
+  if (problems.length) {
+    log(`${DEFINITION} and the code differ:`);
+    for (const problem of problems) log(`- ${problem}`);
+    return 1;
+  }
+
+  const file = path.join(root, LIST);
+  const before = fs.existsSync(file) ? read(root, LIST) : `${HEADER}\n`;
+  const after = formatList(runs, parseList(before));
+  log(`${runs.length} runs`);
+  if (option === '--check') {
+    if (after === before) return 0;
+    log(`${LIST} is not current: run node scripts/test-runs/list.js`);
+    return 1;
+  }
+  fs.writeFileSync(file, after);
+  return 0;
+}
+
+module.exports = {
+  DEFINITION,
+  HEADER,
+  LIST,
+  ROOT,
+  ROW,
+  commandOf,
+  formatList,
+  groupOf,
+  heavyParts,
+  loadDefinition,
+  main,
+  parseList,
+  problemsOf,
+};
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));

@@ -21,7 +21,7 @@
 # e2e-stack/public-log-services.txt have their container logs published; the processes of the private API image and
 # its database never do, neither in the shard artifact nor in the job logs.
 #
-# What ran, in a checkable form (the release gates of the four repositories read it; keep both formats stable):
+# What ran, in a checkable form (release gates of other repositories read it; keep both formats stable):
 # - the run name (the API's display_title) names the inputs, `-` for an empty override:
 #   `Full-stack E2E (branch <branch>, app <app|->, wallet-api <wallet_api|->, front-api <front_api|->, backend <backend|->)`;
 #   an override of exactly `-` would read like an empty one, so "Resolve heads" refuses it before it resolves anything;
@@ -83,8 +83,7 @@ env:
   # 133 of the about 837 tests at the end. The simulated cut puts at most 39 dense ones into a shard: about 16 to 18
   # minutes of tests plus 7 to 10 minutes of setup with a normal stack start. passkey-transaction-confirmation.spec.ts
   # (about 20 of them, time limits of 6 to 10 minutes, real chain work) may run slower than that average. In that cut
-  # three shards get no test; they only bring the stack up and pass. The last job needs every shard, so the release
-  # gate waits for all of them.
+  # three shards get no test; they only bring the stack up and pass. The last job needs every shard.
   # The payment chain adds two long cases, one per spec file (e2e-stack/specs/buy-payment-chain.spec.ts, time limit
   # 20.5 minutes, and sell-payment-chain.spec.ts, 24.5 minutes, each with up to 2.5 minutes for the staff clearance of
   # its Admin session and up to 3 minutes for a fresh stored network fee in the starting state;
@@ -493,9 +492,7 @@ jobs:
         if: always()
         run: bash e2e-stack/scripts/down.sh
 
-  # Its name carries the branch and every commit that ran: the release gate into main (release-gate-main.yml) counts a
-  # run for the head of the release pull request only when this job,
-  # `Full-stack E2E (branch staging, app <that head>, api <sha>, wallet-api <sha>, front-api <sha>)`, succeeded.
+  # Its name carries the branch and every commit that ran; release gates of other repositories read it.
   result:
     name: Full-stack E2E (branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})
     needs: [heads, api-image, images, shard]

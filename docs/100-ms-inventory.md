@@ -9,8 +9,9 @@ while the owner holds the heavy runs; the page or call is then listed in "Not me
 ## Last load time of every page
 
 The last measured time of every page is in `docs/response-times.csv`: one row per page, `duration_ms` measured as
-[100-ms-rule.md](100-ms-rule.md), section 2 says, `measured_at` in UTC, both empty while no such measurement is
-recorded. A median or a time without its timestamp is left out. The file is renewed from recorded lines, never by hand:
+[100-ms-rule.md](100-ms-rule.md), section 2 says, `measured_at` in UTC. Both are `0` while no such measurement is
+recorded: never measured and therefore due, not a load of 0 ms. A median or a time without its timestamp is left
+out. The file is renewed from recorded lines, never by hand:
 
 ```sh
 node scripts/response-times/update.js requests.log
@@ -18,10 +19,17 @@ node scripts/response-times/update.js requests.log
 
 The script reads lines with a record `response-time <time> <duration>ms <status> <page>`, replaces a row only with a
 newer record (of two of the same millisecond the slower one counts), keeps the other rows, gives a page the code adds a
-row and drops the row of a page the code no longer has; `--check` says whether the file is current. Only a page the code
-has reaches the file, with its parameters as `{name}`, so it holds no identifier. Failed and aborted loads and records
-with a time that does not exist or is still to come are left out and counted in the output, those over 100 ms on a line
-of their own. No run writes such a record of a page load yet, so every row is still empty.
+row and drops the row of a page the code no longer has. `--check` fails when a page has no row or more than one, a row
+has no page or cannot be read, or the rows are out of order; the light check "Check route ownership" runs it for every
+pull request. A missing or old measurement never fails it. Only a page the code has reaches the file, with its parameters
+as `{name}`, so it holds no identifier. Failed and aborted loads and records with a time that does not exist or is still
+to come are left out and counted in the output, those over 100 ms on a line of their own.
+
+`node scripts/response-times/measure.js` measures a page on the full-stack harness and hands its record to the script
+above ([how](../e2e-stack/README.md#measuring-the-load-time-of-a-page)). The harness holds few rows, so such a time
+shows how fast the page is with little data; it is not the measurement at a volume like production's that
+[100-ms-rule.md](100-ms-rule.md), section 4 asks for. Production serves the pages as static files and records no page
+load, so its logs fill no row today.
 
 ## Known violations and calls at the bound
 
