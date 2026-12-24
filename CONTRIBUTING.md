@@ -975,18 +975,23 @@ cover API data with and without the feature.
     the API asks it, the classification and controlling persons of an organization, the confirmation) and asks `GET`
     and `PUT /v2/kyc/data/tax/:id`.
   - Quotes: the error `TaxResidenceRequired` in the `error` field of the quote answer shows its hint with "Declare tax
-    residence", which starts the step, on buy, buy-info, sell, sell-info and swap and in the order forms of the Safe
-    (`useOrder`).
+    residence", which starts the step, on buy, buy-info, sell, sell-info and swap, on the passkey wallet's `/wallet/buy`
+    and `/wallet/sell`, and in the order forms of the Safe (`useOrder`).
   - Compliance: the review tab Steuerlicher Wohnsitz with the submitted self-certification shows only for an account
     that has a `TaxResidence` step (`onlyWithStep` in `compliance-review-configs.ts`), also when the URL names the tab;
-    the Pending Reviews overview shows its row only when the API's summary names the step.
+    the Pending Reviews overview shows its row only when the API's summary names the step. The step update of a staff
+    decision answers without a body, so the screen reads the step back before it writes the KYC log entry: the entry
+    and the tab carry the status the API stored (or `Unconfirmed` when the read-back fails), and the status the clerk
+    asked for where it is another one.
   - `src/__tests__/kyc-screen-steps-changes.test.tsx`, `src/__tests__/quote-error-hint.test.tsx`,
     `src/__tests__/order.hook.test.ts`, the quote tests of the buy, buy-info, sell, sell-info and swap screens,
     `src/__tests__/compliance-review-screen.test.tsx`, `src/__tests__/compliance-review-configs.test.ts` and
     `src/__tests__/pending-reviews-section.test.tsx` test API data with and without the feature;
     `src/__tests__/api-error.test.ts` checks that `getBuyQuoteErrorFromCode` reads no error from
     `TaxResidenceRequired`, which is no rejection code of a buy quote; `e2e-stack/specs/kyc-tax-residence.spec.ts`
-    runs it against the harness's API, whose `loc` configuration has the switch on.
+    runs it against the harness's API and needs one with `kycTaxResidence` enabled (the API's configuration file,
+    `src/config/environments/` of DFXswiss/backend); its Safe cases need an API that mounts the custody routes and are
+    skipped against one that does not.
 
 ### Branches and environments
 

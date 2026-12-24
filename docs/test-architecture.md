@@ -849,9 +849,16 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   name. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
   `/buy`, `/buy/info`, `/sell`, `/sell/info` and `/swap` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
-  create the customer's bank account through the API first. The order forms of the Safe have no such case
-  (`test.fixme`): the backend's product switch `custody` is off in every environment file, so no API mounts the
-  custody routes an order of the Safe needs (see the custody entry above). The API reads that
+  create the customer's bank account through the API first. Two further cases do the same on the passkey wallet's own
+  pages `/wallet/buy` and `/wallet/sell`: each registers a wallet with a virtual passkey, lets its tile sign in to the
+  API with the wallet's address, and makes that account ready for trading by SQL (KYC level, limit, trade approval,
+  mail, personal data) and with a bank account; the sale also pays the wallet on regtest and inserts a `deposit` row.
+  They follow the app switch `walletTradePages` and end after the hand-off to `/buy` while it is off. Three cases open
+  the order forms of the Safe (deposit, withdrawal, swap) the same way; they need an API that mounts the custody
+  routes (the switch `custody` of the API's configuration file, `src/config/environments/` of DFXswiss/backend), ask
+  `GET /v1/custody/account` first and are skipped with that reason when it answers `404` (see the custody entry
+  above). The withdrawal and the swap insert a `custody_balance` row of 500 ZCHF by SQL for the custody user the page
+  created; a green run does **not** prove that a real deposit writes that balance. The API reads the cut-off
   setting through its settings cache of 5 minutes on every signed-in quote and in the AML check, so after the write
   the case asks `PUT /v1/buy/paymentInfos` of a probe account without the self-certification every 5 seconds, for at
   most 6 minutes, until it answers `TaxResidenceRequired`; after it restores the previous value (or removes the row)
@@ -859,8 +866,11 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   gets the cached cut-off. Its case of an optional
   TIN sets the TIN level of individuals of Germany (`country."taxTinIndividual"`) to `Optional` by SQL, waits until
   the API's cached country list serves it and front-api's cache of that answer, the browser's source of that list
-  (`/v1/country` is out of `FRONT_API_DB_ROUTES`), serves it too, and writes the earlier value back afterwards. Its two staff decision cases
-  (accept an organization's step, reject an individual's step with a reason) let the customer submit the
+  (`/v1/country` is out of `FRONT_API_DB_ROUTES`), serves it too, and writes the earlier value back afterwards. Its
+  staff decision cases (accept an organization's step, reject an individual's step with a reason, the same two
+  decisions on an account whose type was changed by SQL after the submission, and the acceptance of an organization's
+  step after the account's link to its organization row was removed by SQL, which the API keeps in `ManualReview` with
+  `OrganizationMissing`) let the customer submit the
   self-certification through the API's own route (`PUT /v2/kyc/data/tax/:id` with the KYC code), which stores it and
   leaves the step `InternalReview`; the harness runs no KYC job (`DISABLED_PROCESSES`), so the case then writes by SQL
   what the API's review job writes for that declaration: the status `ManualReview` and its reason code
@@ -868,7 +878,10 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   Austria). Staff then decide through the real tab and the real API, and the cases read the step and the KYC log entry
   from the database. A further staff case seeds a pending declaration the same way and finds it through the real
   Pending Reviews overview: the API's own summary (`GET /v1/support/pending-reviews`) names the step, a click on its
-  row asks the items (`GET /v1/support/pending-reviews/items`), and the item of the account opens its review tab. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step
+  row asks the items (`GET /v1/support/pending-reviews/items`), and the item of the account opens its review tab. The
+  spec needs an API with `kycTaxResidence` enabled (the same configuration file) and checks the TIN columns of the
+  table `country` before its cases; `e2e-stack/scripts/up.sh` skips its TIN settings, with a log line, on a schema
+  without them. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step
   for an account without a quote, nor that the review job sends a submitted step to `ManualReview`, nor that the API
   mails the customer the rejection (the harness sends no KYC mail).
 - **The full-stack harness writes the TIN settings of four countries at boot.** The API's migration
