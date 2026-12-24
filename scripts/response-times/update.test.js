@@ -116,11 +116,18 @@ describe('renewing the file', () => {
         `response-time ${T1} 100.1ms 503 GET /v1/b`,
         `response-time ${T1} 250.0ms 200 GET /v1/b aborted`,
         `response-time ${T1} 100.0ms 503 GET /v1/b`,
+        `response-time ${T1} 450.0ms 200 HEAD /v1/b`,
+        `response-time ${T1} 450.0ms 503 HEAD /v1/b`,
+        `response-time ${T1} 450.0ms 400 POST unmatched`,
+        `response-time ${T1} 900.0ms 200 GET /v1/b stream`,
       ].join('\n'),
     });
 
     assert.equal(text, csv('GET /v1/a/{id},,', 'GET /v1/b,,', 'POST /v1/b,,'));
-    assert.equal(output[2], '2 refused, failed or aborted requests took longer than 100 ms');
+    assert.deepEqual(output.slice(1), [
+      '7 records read, not taken: 6 refused, failed, aborted or streamed, 1 without a row',
+      '5 of those not taken took longer than 100 ms, open streams not counted',
+    ]);
   });
 
   test('stops at an endpoint whose name the file cannot hold, and writes nothing', () => {
@@ -170,12 +177,16 @@ describe('--check', () => {
 });
 
 describe('reading records', () => {
-  test('finds a record in a plain line, in a JSON line and in a coloured line', () => {
+  test('finds a record at the start of a line and behind the prefix of the log, also coloured and in a JSON line', () => {
     const record = `response-time ${T1} 12.345ms 200 GET /v1/a/{id}`;
     const expected = { measuredAt: T1, ms: 12.345, status: 200, endpoint: 'GET /v1/a/{id}', end: '' };
     const lines = [
       record,
       `GET /v1/a/7 200 1.5 ms - 12 ${record} req=0f client=app`,
+      `GET /v1/a/response-time - - ms - - ${record} req=0f`,
+      `\u001b[0mGET /v1/a/7 \u001b[32m200\u001b[0m 1.5 ms - 12\u001b[0m ${record} req=0f`,
+      `[Nest] 1  - 01/01/2026, 12:00:00 AM     LOG [RequestTime] ${record}`,
+      `\u001b[32m[Nest] 1  - \u001b[39m01/01/2026, 12:00:00 AM \u001b[32m    LOG\u001b[39m \u001b[38;5;3m[RequestTime] \u001b[39m\u001b[32m${record}\u001b[39m`,
       JSON.stringify({ line: record, timestamp: T2 }),
       `\u001b[32m${record}\u001b[39m`,
       JSON.stringify({ line: `\u001b[32m${record}\u001b[39m` }),
@@ -191,20 +202,30 @@ describe('reading records', () => {
     assert.equal(parseRecords(`response-time ${T1} 1.0ms 200 /v1/page`)[0].endpoint, '/v1/page');
   });
 
-  test('leaves out a second mark in a line, so a client cannot place a record behind the real one', () => {
+  test('leaves out a record in text a client sent', () => {
     const forged = `response-time ${T2} 1.0ms 200 GET /v1/b`;
+    const lines = [
+      `GET /v1/b 200 1.5 ms - 12 req=0f ua="${forged}"`,
+      `[Nest] 1  - 01/01/2026, 12:00:00 AM    WARN [ApiExceptionFilter] 400 ua="${forged}"`,
+      `[Nest] 1  - 01/01/2026, 12:00:00 AM     LOG [Trace] body=" LOG [RequestTime] ${forged}"`,
+      JSON.stringify({ line: `body=${forged}` }),
+      JSON.stringify({ line: `body=\n${forged}` }),
+      JSON.stringify({ text: forged }),
+      `{ ${forged}`,
+    ];
 
-    assert.deepEqual(parseRecords(`response-time - ua="${forged}"`), []);
+    assert.deepEqual(parseRecords(lines.join('\n')), []);
     assert.equal(parseRecords(`response-time ${T1} 5.0ms 200 GET /v1/b ua="${forged}"`)[0].ms, 5);
   });
 
-  test('leaves out a line without a record, without a route or with a time that does not exist', () => {
+  test('leaves out a line without a record, with another path or with a time that does not exist or is to come', () => {
     const lines = [
       'started',
-      `response-time ${T1} 1.0ms 404 GET unmatched`,
       `response-time ${T1} 1.0ms 200 GET /v1/b\u00fc`,
       `response-time ${T1} 1.0ms 200 GET /v1/b?x=1`,
       'response-time 2026-13-01T00:00:00.000Z 1.0ms 200 GET /v1/b',
+      'response-time 2026-02-30T00:00:00.000Z 1.0ms 200 GET /v1/b',
+      'response-time 9999-12-31T23:59:59.999Z 1.0ms 200 GET /v1/b',
     ];
 
     assert.deepEqual(parseRecords(lines.join('\n')), []);
@@ -237,6 +258,21 @@ describe('the form of the file', () => {
 
     assert.deepEqual(renew(rows, ['GET /v1/b'], []).rows, rows);
   });
+});
+
+test('reads records from stdin', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-'));
+  const file = path.join(directory, 'response-times.csv');
+  try {
+    const code = `require('./update').main(['-'], { file: process.argv[1], endpoints: ['GET /v1/b'] })`;
+    const input = `response-time ${T1} 5.0ms 200 GET /v1/b\n`;
+    const result = spawnSync(process.execPath, ['-e', code, file], { cwd: __dirname, input, encoding: 'utf8' });
+
+    assert.equal(result.stderr, '');
+    assert.equal(fs.readFileSync(file, 'utf8'), csv(`GET /v1/b,5.0,${T1}`));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('runs from the command line', () => {

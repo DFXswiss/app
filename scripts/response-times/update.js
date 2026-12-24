@@ -6,8 +6,8 @@
  *   node scripts/response-times/update.js [file ...]   renew the file from recorded requests ("-" reads stdin)
  *   node scripts/response-times/update.js --check      fail when the file is not what this script writes
  *
- * A record is part of a log line, at most one per line; the line may be plain text or one JSON object per line, as a
- * log store exports it:
+ * A record starts a log line or stands directly behind what the server itself writes there (BEFORE); the line may be
+ * plain text or one JSON object per line with the text in `line`, as a log store exports it:
  *
  *   response-time 2026-01-31T08:58:08.537Z 18.042ms 200 GET /v1/example/{id}
  *
@@ -15,8 +15,9 @@
  * whose endpoint left the code goes. An endpoint without a record keeps its two values empty. Only endpoints the code
  * registers (routes.js) reach the file, so no path a client sent can. Not taken, but counted in the output: a refused
  * or failed request (status 400 and above), which did not do the work of its endpoint, one that ended `aborted` or was
- * an open `stream`, and a name without a row (a HEAD request, a removed endpoint). How many of the refused, failed and
- * aborted ones took longer than the bound is a line of its own, so the file never hides them silently.
+ * an open `stream`, and a name without a row (a HEAD request, `<method> unmatched`, a removed endpoint). How many of
+ * them took longer than the bound is a line of its own, so the file never hides them silently; an open stream is not
+ * among those, its time is no answer time.
  */
 
 const fs = require('node:fs');
@@ -28,14 +29,18 @@ const FILE = path.join(ROOT, 'docs', 'response-times.csv');
 const HEADER = 'endpoint,duration_ms,measured_at';
 const BOUND_MS = 100;
 
-const MARK = 'response-time ';
 const TIME = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`;
 const ENDPOINT = String.raw`(?:[A-Z]+ )?/[\w/{}.*-]*`;
-// The name ends at a space, at the end of the line or at what a log store puts around it (a quote, an escape), so a path
-// with another character is no record instead of a shorter path.
+// What the server writes in front of a record: nothing, the prefix of Nest's logger or morgan's access line. A record
+// anywhere else in a line is text a client may have sent (a user agent, a body in a trace), so it does not count.
+const BEFORE = String.raw`(?:\[Nest\] [^\[]* LOG \[RequestTime\] |[A-Z]+ \S+ (?:\d{3}|-) (?:[\d.]+|-) ms - (?:\d+|-) )?`;
+// The name ends at a space or at the end of the line, so a path with another character is no record instead of a
+// shorter path.
 const RECORD = new RegExp(
-  `^response-time (${TIME}) (\\d+(?:\\.\\d+)?)ms (\\d{3}) (${ENDPOINT})(?=[\\s"\\\\\\x1b]|$)(?: (aborted|stream))?`,
+  `^${BEFORE}response-time (${TIME}) (\\d+(?:\\.\\d+)?)ms (\\d{3}) (${ENDPOINT}|[A-Z]+ unmatched)(?=\\s|$)(?: (aborted|stream))?`,
 );
+// eslint-disable-next-line no-control-regex -- the colour codes of a terminal
+const COLOUR = /\x1b\[[0-9;]*m/g;
 const ROW = new RegExp(`^(${ENDPOINT}),(?:(\\d+\\.\\d),(${TIME})|,)$`);
 
 const pathOf = (endpoint) => endpoint.slice(endpoint.indexOf('/'));
@@ -68,14 +73,28 @@ function formatCsv(rows) {
   return `${[HEADER, ...lines].join('\n')}\n`;
 }
 
-// Only the first mark of a line counts: in the line of a request, what a client sent (its user agent) can only follow
-// the record.
+// The text of a log line, also of one a log store wrapped into a JSON object.
+function textOf(line) {
+  if (!line.startsWith('{')) return line;
+  try {
+    return String(JSON.parse(line).line);
+  } catch {
+    return line;
+  }
+}
+
+// A day that does not exist (30 February) is moved by Date instead of refused; a time in the future could never be
+// replaced by a later record.
+function isPastTime(time) {
+  const date = new Date(time);
+  return !Number.isNaN(date.getTime()) && date.toISOString() === time && date.getTime() <= Date.now();
+}
+
 function parseRecords(text) {
   const records = [];
   for (const line of text.split('\n')) {
-    const start = line.indexOf(MARK);
-    const match = start < 0 ? null : RECORD.exec(line.slice(start));
-    if (!match || Number.isNaN(Date.parse(match[1]))) continue;
+    const match = RECORD.exec(textOf(line).replace(COLOUR, ''));
+    if (!match || !isPastTime(match[1])) continue;
     records.push({
       measuredAt: match[1],
       ms: Number(match[2]),
@@ -93,13 +112,15 @@ function renew(rows, endpoints, records) {
 
   for (const record of records) {
     const row = next.get(record.endpoint);
-    if (!row) skipped.unknown += 1;
-    else if (record.status >= 400 || record.end) {
-      skipped.incomplete += 1;
-      if (record.end !== 'stream' && record.ms > BOUND_MS) skipped.slow += 1;
-    } else if (record.measuredAt > row.measuredAt) {
-      next.set(record.endpoint, { duration: formatDuration(record.ms), measuredAt: record.measuredAt });
+    const isComplete = record.status < 400 && !record.end;
+    if (row && isComplete) {
+      if (record.measuredAt > row.measuredAt) {
+        next.set(record.endpoint, { duration: formatDuration(record.ms), measuredAt: record.measuredAt });
+      }
+      continue;
     }
+    skipped[isComplete ? 'unknown' : 'incomplete'] += 1;
+    if (record.end !== 'stream' && record.ms > BOUND_MS) skipped.slow += 1;
   }
   return { rows: next, skipped };
 }
@@ -132,7 +153,8 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
       `${records.length} records read, not taken: ${skipped.incomplete} refused, failed, aborted or streamed, ` +
         `${skipped.unknown} without a row`,
     );
-    if (skipped.slow) log(`${skipped.slow} refused, failed or aborted requests took longer than ${BOUND_MS} ms`);
+    if (skipped.slow)
+      log(`${skipped.slow} of those not taken took longer than ${BOUND_MS} ms, open streams not counted`);
   }
   fs.writeFileSync(file, after);
   return 0;
