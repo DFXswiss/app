@@ -24,13 +24,14 @@ import {
   environmentAddresses,
   environmentCheckedSpecs,
   loadAllowedRequests,
-  loadTestEnvironments,
+  loadRunTestEnvironments,
   SPECS_DIR,
 } from './fixtures/test-environments';
 
 /** The stack's front-api as the app's bundle calls it in the tests container (images/playwright/entrypoint.sh). */
 const STACK_API_URL = 'http://localhost:3000';
-const SHARED = environmentCheckedSpecs(loadTestEnvironments());
+// As the run takes test-environments.json: a spec file without its line is ci only and does not stop the run.
+const SHARED = environmentCheckedSpecs(loadRunTestEnvironments().entries);
 const DEV = environmentAddresses(fs.readFileSync(buildScriptFile(), 'utf8')).dev;
 
 test.describe('Shared spec files in the run mode (stand-in of the test stack)', () => {
