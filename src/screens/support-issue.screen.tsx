@@ -225,8 +225,11 @@ export default function SupportIssueScreen(): JSX.Element {
   // not even for the render before the effect below leaves or resets the form.
   const limitRequestAvailable = capabilities?.requestLimitIncrease.available === true;
   // The same answer for a submission that resumes after reading its file: it is false once the API withdraws the limit
-  // request, the account is gone or the screen is left, so such a submission sends no limit request.
+  // request, the account is gone or the screen is left, so such a submission sends no limit request. It is set while
+  // rendering (as buy.screen.tsx sets customerIdentityRef), so it holds the withdrawn answer from that render on; the
+  // effect sets it again after a remount, and its cleanup sets it to false when the screen is left.
   const limitRequestAvailableRef = useRef(limitRequestAvailable);
+  limitRequestAvailableRef.current = limitRequestAvailable;
 
   useEffect(() => {
     limitRequestAvailableRef.current = limitRequestAvailable;
