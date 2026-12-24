@@ -43,7 +43,7 @@ type TinEntry = KycTaxResidenceEntry & { noTin?: true };
 
 const TinLevels: string[] = Object.values(TaxTinRequirement);
 
-// The one rule of the TIN of a tax residence (owner decision of 2026-12-14), per country and person type, from the
+// The one rule of the TIN of a tax residence, per country and person type, from the
 // country list of the API: tinEntity for the residences of an organization account itself, tinIndividual for those of
 // an individual and of every controlling person. Required: a TIN must be given. Optional: a TIN, or the declaration
 // that none was received (noTin), which the API sends to manual review. NotIssued: neither is asked. A country list
