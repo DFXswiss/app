@@ -19,7 +19,7 @@
  * The environment reporter writes `topic: { area, group, label, order }` into each test line of the log.
  *
  * The check reads the files (TypeScript syntax, no run): checkLiveTopics. The light check holds the versioned files to
- * it (test-environments.unit.spec.ts) and proves each rule with a failing example.
+ * it (live-topics.unit.spec.ts) and proves each rule with a failing example.
  */
 
 import * as fs from 'fs';

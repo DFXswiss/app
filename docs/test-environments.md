@@ -95,8 +95,8 @@ review, with the owners `.github/CODEOWNERS` names. How the guard works and what
 ## Log
 
 Every run is logged as JSON lines: the run (environment, start, end, result, app and API version), each test (with its
-topic, above) and step, each console error or warning, and each request on its own line with method, address, status, size and its
-times (connection, first byte, download, total). A request above 100 ms is marked; a time nobody measured is `null`.
+topic, above) and step, each console error or warning, and each request on its own line with method, address, status,
+size and its times (connection, first byte, download, total). A request above 100 ms is marked; a time nobody measured is `null`.
 Tokens, cookies, authorization headers and sensitive query values are removed first. An incomplete log fails the run,
 and so does a version that cannot be read; a test waits for its requests still running before its log is written. A
 failed test keeps its screenshot and trace. A run with nothing switched on says so and ends with exit code 3, no
