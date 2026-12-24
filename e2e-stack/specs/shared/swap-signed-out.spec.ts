@@ -2,7 +2,9 @@
  * The swap page for a visitor without a session: /swap sends the visitor to the sign-in. Moved unchanged from
  * sell-swap.spec.ts.
  *
- * The page asks the API for nothing before the address guard leaves it: a quote needs chosen assets and an address.
+ * The page sends no write before the address guard leaves it: a quote needs chosen assets and an address, and it shows
+ * no error on mount. Its wallet helper reads the public WalletConnect wallet list (GET /v3/wallets, on the lists of
+ * allowed-requests.json).
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.

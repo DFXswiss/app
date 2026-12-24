@@ -993,8 +993,21 @@ test.describe('Sell + Swap e2e', () => {
   // Guards
   // ---------------------------------------------------------------------------
 
-  // /sell and /sell/info without a session: shared/sell-signed-out.spec.ts; /swap without a session:
-  // shared/swap-signed-out.spec.ts.
+  // /sell without a session: shared/sell-signed-out.spec.ts; /swap without a session: shared/swap-signed-out.spec.ts.
+
+  // Ci only: the screen sets "Missing required information" on mount and shows it with ErrorHint, which reports every
+  // error it shows to the API (POST /v1/log/clientError), a write. Only the guard's navigation, batched with that state
+  // update, keeps the report from being sent; a shared test must not stay read-only by timing.
+  test('unauthenticated /sell/info follows rootLoginRedirect (useAddressGuard default /)', async ({ page }) => {
+    await page.goto('/sell/info');
+    await page.waitForLoadState('networkidle');
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), {
+        message: 'useAddressGuard() must send unauthenticated /sell/info through the root',
+        timeout: 15000,
+      })
+      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
+  });
 
   // ---------------------------------------------------------------------------
   // /sell — render + form
