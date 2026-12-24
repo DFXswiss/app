@@ -724,10 +724,12 @@ country …`), sets a field's value without
 - **No stored organization country in the full-stack harness.** The organization address of `/kyc` personal data
   takes its country from the countries the API opens for organizations (`kycOrganizationAllowed`, the column
   `dfxOrganizationEnable`). The stack's seed (`migration/seed/country.csv` of DFXswiss/backend) opens none, and a
-  test cannot open one: the API keeps country rows in a five-minute cache (`CachedRepository`) and front-api answers
-  `GET /v1/country` from its own five-minute cache, so a row a test writes reaches neither the form nor the API's
-  check in `updatePersonalData` within the test. With an empty list the organization country field is disabled, so
-  no visitor or browser autofill can fill it. `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data names the reason
+  test cannot open one: the API keeps country rows in a five-minute cache (`CachedRepository`), and that cache alone
+  keeps a row a test writes out of the API's check in `updatePersonalData` within the test. front-api holds no cache
+  of the countries here: it answers the browser's `GET /v1/country` from its database route, re-read every 30
+  seconds (`FRONT_API_DB_ROUTES` in `e2e-stack/compose.yml`), while no one is signed in, and forwards it to the API,
+  whose cache then answers, when the request carries a token. With an empty list the organization country field is
+  disabled, so no visitor or browser autofill can fill it. `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data names the reason
 for an organization country outside the list …`) therefore covers the refusal only: the field is disabled, Next
   names the reason, and `user_data.organizationCountryId` and `organizationId` stay empty.
   A green run does **not** prove that a localized organization country is stored in
