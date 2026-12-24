@@ -1046,8 +1046,8 @@ This does not narrow the job's own work. A call or page the pull request adds or
 request at a volume like production's, and its figures are recorded; a value over the bound goes into the known
 violations of `docs/100-ms-inventory.md` with its cause and does not block the merge, and its repair starts only when it
 is ordered. While the owner holds the heavy runs, a figure only such a run can deliver may be missing, and the call or
-page is entered as not measured instead (the section "Every page and every API call within 100 ms"). A bug a review finds in code the pull request touches is reported, and fixed in the pull request or
-deferred as the reviewer decides in writing on it ("Every pull request is self-contained", "Report every bug you find,
+page is entered as not measured instead (the section "Every page and every API call within 100 ms"). A bug a review
+finds in code the pull request touches is reported, and fixed in the pull request or deferred as the reviewer decides in writing on it ("Every pull request is self-contained", "Report every bug you find,
 including pre-existing ones"); only a deferred finding is a side finding. A review lists a side finding that is only
 reported under `Set aside:` with the reason "side finding, documented and reported"; that is
 the reviewer's written deferral, and the side finding is no defect of the pull request.

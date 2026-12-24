@@ -10,9 +10,10 @@ excuse.
 
 The rule is the one of agent.dfx.swiss, carried over as it is written there: rule E-87 of DFXswiss/agent ("every API
 call answers within 100 ms", its ADR-1191) and the page budget of DFXswiss/agent `docs/platform/spec/06-web.md`
-section 12.2a (every page of agent loads within 100 ms). One thing differs: in this repository and in DFXswiss/backend
-a violation is documented and not rebuilt right away (section 4), while agent, wallet-api and front-api keep the rule
-fully strict.
+section 12.2a (every page of agent loads within 100 ms). Two things differ, in this repository and in DFXswiss/backend
+only: a violation is documented and not rebuilt right away (section 4), and, while the owner holds the heavy runs, a
+figure only such a run can deliver may be missing and is entered as not measured (section 4, provisional). Agent,
+wallet-api and front-api keep the rule fully strict.
 
 ## Decision
 
