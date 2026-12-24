@@ -29,6 +29,7 @@ jest.mock('@dfx.swiss/react', () => {
     MaxTaxResidences: 10,
     MaxControllingPersons: 20,
     TaxEntityType,
+    TaxTinRequirement: { REQUIRED: 'Required', OPTIONAL: 'Optional', NOT_ISSUED: 'NotIssued' },
     TaxEntityCriterion,
     TaxEntityCriteria: {
       ActiveEntity: Object.values(TaxEntityCriterion).slice(0, 6),

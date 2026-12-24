@@ -11,6 +11,7 @@ jest.mock('@dfx.swiss/react', () => {
     MaxTaxResidences: 10,
     MaxControllingPersons: 20,
     TaxEntityType,
+    TaxTinRequirement: { REQUIRED: 'Required', OPTIONAL: 'Optional', NOT_ISSUED: 'NotIssued' },
     TaxEntityCriterion: { START_UP: 'StartUp', CENTRAL_BANK: 'CentralBank' },
     TaxEntityCriteria: {
       [TaxEntityType.ACTIVE_ENTITY]: ['StartUp'],
@@ -21,11 +22,10 @@ jest.mock('@dfx.swiss/react', () => {
   };
 });
 
-import { Country, TaxEntityCriterion, TaxEntityType } from '@dfx.swiss/react';
+import { Country, TaxEntityCriterion, TaxEntityType, TaxTinRequirement } from '@dfx.swiss/react';
 import {
   ControllingPersonForm,
   TaxResidenceForm,
-  TaxTinRequirement,
   TinError,
   checkTin,
   chosenCountryIds,
@@ -45,7 +45,7 @@ import {
   toTaxResidenceData,
 } from '../util/tax-residence';
 
-function country(id: number, symbol: string, tin: Record<string, unknown> = {}): Country {
+function country(id: number, symbol: string, tin: Partial<Country> = {}): Country {
   return {
     id,
     symbol,
@@ -62,12 +62,11 @@ function country(id: number, symbol: string, tin: Record<string, unknown> = {}):
     tinFormat: null,
     tinFormatDescription: null,
     ...tin,
-  } as Country;
+  };
 }
 
-// the TIN levels per person type are country settings of the API, not rules of the app; the Country type of the
-// package does not have them yet
-type Tin = Record<string, unknown>;
+// the TIN levels per person type are country settings of the API, not rules of the app
+type Tin = Partial<Country>;
 const both = (level: TaxTinRequirement): Tin => ({ tinIndividual: level, tinEntity: level });
 const { REQUIRED, OPTIONAL, NOT_ISSUED } = TaxTinRequirement;
 
@@ -132,7 +131,7 @@ describe('TIN rules', () => {
     expect(tinRequirement(OLD, false)).toBe(NOT_ISSUED);
     expect(tinRequirement(OLD, true)).toBe(NOT_ISSUED);
     expect(tinRequirement(undefined, false)).toBe(NOT_ISSUED);
-    expect(tinRequirement(country(9, 'UK', { tinIndividual: 'Maybe' }), false)).toBe(NOT_ISSUED);
+    expect(tinRequirement(country(9, 'UK', { tinIndividual: 'Maybe' as TaxTinRequirement }), false)).toBe(NOT_ISSUED);
     expect(checkTin(OLD, undefined, false)).toBeUndefined();
   });
 

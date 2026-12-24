@@ -9,6 +9,7 @@ import {
   TaxEntityCriteria,
   TaxEntityCriterion,
   TaxEntityType,
+  TaxTinRequirement,
 } from '@dfx.swiss/react';
 
 // The tax self-certification (KYC step TaxResidence, crypto AEOI / CARF): which fields the form shows, whether the
@@ -30,19 +31,6 @@ export function normalizeTin(tin: string | undefined): string {
   return (tin ?? '').replace(/\s+/g, '');
 }
 
-// TODO: remove this block and import TaxTinRequirement, Country.tinIndividual / tinEntity and
-// KycTaxResidenceEntry.noTin from @dfx.swiss/react once DFXswiss/packages#359 is published and the pins of
-// package.json are bumped to that version.
-export enum TaxTinRequirement {
-  REQUIRED = 'Required',
-  OPTIONAL = 'Optional',
-  NOT_ISSUED = 'NotIssued',
-}
-type TinCountry = Country & { tinIndividual?: TaxTinRequirement; tinEntity?: TaxTinRequirement };
-type TinEntry = KycTaxResidenceEntry & { noTin?: true };
-
-const TinLevels: string[] = Object.values(TaxTinRequirement);
-
 // The one rule of the TIN of a tax residence, per country and person type, from the
 // country list of the API: tinEntity for the residences of an organization account itself, tinIndividual for those of
 // an individual and of every controlling person. Required: a TIN must be given. Optional: a TIN, or the declaration
@@ -50,8 +38,9 @@ const TinLevels: string[] = Object.values(TaxTinRequirement);
 // without these fields, which comes from an API without the TaxResidence step, or with another value asks no TIN for
 // the row; should an API ever ask one there, it refuses the missing TIN with a finding the form shows.
 export function tinRequirement(country: Country | undefined, isEntity: boolean): TaxTinRequirement {
-  const value = isEntity ? (country as TinCountry)?.tinEntity : (country as TinCountry)?.tinIndividual;
-  return value && TinLevels.includes(value) ? value : TaxTinRequirement.NOT_ISSUED;
+  const value = isEntity ? country?.tinEntity : country?.tinIndividual;
+  const levels: string[] = Object.values(TaxTinRequirement);
+  return value && levels.includes(value) ? value : TaxTinRequirement.NOT_ISSUED;
 }
 
 // Whether the TIN field of a tax residence is filled as its level asks, or undefined when it is or no TIN is asked:
@@ -160,7 +149,7 @@ export function chosenCountryIds(rows: TaxResidenceRow[] | undefined, except?: n
 // The entries of a validated list: a TIN where the level asks one, noTin instead where an optional TIN was declared as
 // not received, neither where the country issues none (a TIN or tick left from an earlier country is not sent).
 function toEntries(rows: TaxResidenceRow[], isEntity: boolean): KycTaxResidenceEntry[] {
-  return rows.map(({ country, tin, noTin }): TinEntry => {
+  return rows.map(({ country, tin, noTin }): KycTaxResidenceEntry => {
     const entry = { country: { id: (country as Country).id } };
 
     switch (tinRequirement(country, isEntity)) {
