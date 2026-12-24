@@ -170,6 +170,20 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
   return 0;
 }
 
-module.exports = { FILE, ROOT, byPath, formatCsv, formatDuration, main, parseCsv, parseRecords, renew, summarize };
+module.exports = {
+  BOUND_MS,
+  FILE,
+  HEADER,
+  ROOT,
+  ROW,
+  byPath,
+  formatCsv,
+  formatDuration,
+  main,
+  parseCsv,
+  parseRecords,
+  renew,
+  summarize,
+};
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

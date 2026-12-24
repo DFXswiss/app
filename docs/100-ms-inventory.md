@@ -21,7 +21,14 @@ newer record (of two of the same millisecond the slower one counts), keeps the o
 row and drops the row of a page the code no longer has; `--check` says whether the file is current. Only a page the code
 has reaches the file, with its parameters as `{name}`, so it holds no identifier. Failed and aborted loads and records
 with a time that does not exist or is still to come are left out and counted in the output, those over 100 ms on a line
-of their own. No run writes such a record of a page load yet, so every row is still empty.
+of their own.
+
+`node scripts/response-times/measure.js` names the pages that are due and measures exactly those (CONTRIBUTING.md,
+"Heavy tests and response times"). It opens each page that has an entry in
+`e2e-stack/specs/fixtures/page-visits.json` on the full-stack harness and hands the records to the script above; a page
+without an entry is named and needs one. The harness holds few rows, so such a time shows how fast the page is with
+little data; it is not the measurement at a volume like production's that [100-ms-rule.md](100-ms-rule.md), section 4
+asks for. Production serves the pages as static files and records no page load, so its logs fill no row today.
 
 ## Known violations and calls at the bound
 

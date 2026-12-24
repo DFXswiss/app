@@ -1,7 +1,8 @@
 # release gate: stage 3 of the test and review protocol (CONTRIBUTING.md, "Test and review protocol").
 #
 # Before every merge of the release pull request staging -> main, on exactly its head, every heavy suite of this
-# repository has passed, started by hand, and a release review and a Cloudflare security review are recorded as passed.
+# repository has passed, started by hand, a release review and a Cloudflare security review are recorded as passed, and
+# every page has a load time in docs/response-times.csv that is not older than 74 hours.
 # This workflow judges that and sets commit statuses on the head of the release pull request, one per item and one
 # overall, so a person sees each suite's own state there, and no name of the gate (its workflow, jobs and statuses)
 # carries the protocol's code name:
@@ -15,13 +16,17 @@
 #   hand" otherwise;
 # - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
 #   `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry;
+# - `release gate / response times`: `success` or `failure` with the counts of scripts/response-times/check.js, whose
+#   whole report is in the log of the run;
 # - `release gate`, the required one: `success` only when every item is `success`, `failure` when any item is `failure`,
 #   `pending` otherwise, and `error` when a run stops on an error while it judges;
 # - `Release gate (main)`, the status this gate set before: no rule may require it any more, but a `success` of it left
 #   on the judged head could still read as a pass, so only a `success` of it is set once to `error` "replaced by
 #   release gate". Any other state of it is left as it is: a pending or failed legacy status is never turned red here.
 # A status is posted only when its state, its (140-character) text or its own link (the run that decides a heavy suite)
-# differs from the newest one of its context; a link to the gate's own run is not compared, as it changes every run. It starts no heavy suite itself, checks out nothing and runs no code of the pull request.
+# differs from the newest one of its context; a link to the gate's own run is not compared, as it changes every run. It
+# starts no heavy suite itself, checks out nothing and runs no code of the pull request: the one script it runs
+# (scripts/response-times/check.js) comes from the default branch and reads two files of the head as data.
 #
 # Fail closed:
 # - The required check of main is the commit status `release gate`, not a job of this workflow: a job that is skipped
@@ -90,7 +95,11 @@
 #   recorder's newest entry is fail or blocked and at least one is pass. A record for another SHA counts for nothing: a
 #   new head needs new records and new heavy runs. Residuals: a fail record deleted by its recorder or by an account
 #   with issues write leaves no trace in the API, so any pass then counts; and an edit within the same second as the
-#   comment's creation is invisible (updated_at has a resolution of one second).
+#   comment's creation is invisible (updated_at has a resolution of one second);
+# - docs/response-times.csv at that SHA has a readable row with a measurement for every page of the router at that SHA,
+#   none of them in the future or older than the limit (74 hours, held in scripts/response-times/check.js alone). A value
+#   over 100 ms does not fail the item; the report names it. Time alone turns this item red, on the next judgement: new
+#   measurements reach the head as a commit (CONTRIBUTING.md, "Heavy tests and response times").
 #
 # When it judges (the job resolve finds the release pull request; the job evaluate judges each one, one run at a time
 # per pull request number, in a job-level group without cancel-in-progress: a waiting run replaced by a newer one loses
@@ -223,6 +232,7 @@ jobs:
               pr.yml) echo 'PR CI full' ;;
               release-review) echo 'release review' ;;
               cloudflare-security-review) echo 'Cloudflare security review' ;;
+              response-times) echo 'response times' ;;
               *) return 1 ;;
             esac
           }
@@ -530,7 +540,56 @@ jobs:
             esac
           done
 
-          # 3. The overall status: success only when every item is success, failure when any item failed, else pending.
+          # 3. The load times of the pages (docs/response-times.csv at this head): scripts/response-times/check.js judges
+          #    them, measures nothing and holds the limit of 74 hours. The script comes from the default branch, and the
+          #    file and the router (src/App.tsx) of this head reach it as data only. It reads the router with the
+          #    TypeScript compiler, installed alone from the lock file of the default branch, which pins its hash, without
+          #    install scripts; neither gets the token. The first line of its report is the text of the status, the
+          #    whole report is in the log. Any other end of the script than its two verdicts stops the run (status error).
+          name="$(item_name response-times)"
+          tool="$(mktemp -d)"
+          data="$(mktemp -d)"
+          # Writes a file of this repository to a path; an own message for a file the commit does not have (exit 44).
+          fetch() {
+            local source=$1 ref=$2 target=$3 answer error
+            error="$(mktemp)"
+            if ! answer="$(gh api "repos/${REPO}/contents/${source}${ref:+?ref=${ref}}" 2> "$error")"; then
+              if [[ "$(< "$error")" == *'(HTTP 404)'* ]]; then
+                echo "::notice::${source} does not exist${ref:+ at ${ref}}."
+                return 44
+              fi
+              cat "$error" >&2
+              return 1
+            fi
+            mkdir -p "$(dirname "$target")"
+            jq -r 'if .type == "file" and .encoding == "base64" and (.content | type) == "string" then .content else error("no base64 file") end' <<< "$answer" | base64 -d > "$target"
+          }
+          for script in check.js update.js routes.js; do
+            fetch "scripts/response-times/${script}" '' "${tool}/scripts/response-times/${script}"
+          done
+          fetch e2e-stack/package-lock.json '' "${tool}/source-lock.json"
+          jq '.packages["node_modules/typescript"] | if (.version | type) == "string" and (.integrity | type) == "string" then {name: "release-gate", private: true, dependencies: {typescript: .version}} else error("the lock file pins no typescript") end' "${tool}/source-lock.json" > "${tool}/package.json"
+          jq '.packages["node_modules/typescript"] | del(.dev) | {name: "release-gate", lockfileVersion: 3, requires: true, packages: {"": {name: "release-gate", dependencies: {typescript: .version}}, "node_modules/typescript": .}}' "${tool}/source-lock.json" > "${tool}/package-lock.json"
+          env -u GH_TOKEN npm ci --prefix "$tool" --ignore-scripts --no-audit --no-fund
+          fetch src/App.tsx "$head" "${data}/src/App.tsx"
+          # Without the file no page has a measurement: the script says so, and the item fails.
+          fetch docs/response-times.csv "$head" "${data}/docs/response-times.csv" || [ "$?" = 44 ]
+          code=0
+          report="$(env -u GH_TOKEN node "${tool}/scripts/response-times/check.js" --root "$data")" || code=$?
+          echo "$report"
+          verdict="${report%%$'\n'*}"
+          verdict_re='^[A-Za-z0-9 .,:;/-]{1,140}$'
+          if { [ "$code" != 0 ] && [ "$code" != 1 ]; } || ! [[ "$verdict" =~ $verdict_re ]]; then
+            echo "::error::The response times could not be judged (exit code ${code})."
+            exit 1
+          fi
+          if [ "$code" = 0 ]; then
+            item "$head" "$name" success "$verdict" "$RUN_URL"
+          else
+            item "$head" "$name" failure "$verdict" "$RUN_URL"
+          fi
+
+          # 4. The overall status: success only when every item is success, failure when any item failed, else pending.
           if [ -n "$failed" ]; then
             overall=failure
             post "$head" "$context" failure "failed: ${failed}${prd_note}" "$RUN_URL"
@@ -539,7 +598,7 @@ jobs:
             post "$head" "$context" pending "waiting for: ${waiting}${prd_note}" "$RUN_URL"
           else
             overall=success
-            post "$head" "$context" success "Every heavy suite, the release review and the Cloudflare security review passed on this head${prd_note}" "$RUN_URL"
+            post "$head" "$context" success "Every heavy suite, both reviews and the response times passed on this head${prd_note}" "$RUN_URL"
           fi
           judging=''
           echo "#${NUMBER} ${head}: the release gate is ${overall}${failed:+ (failed: ${failed})}${waiting:+ (waiting for: ${waiting})}."

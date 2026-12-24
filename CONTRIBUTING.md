@@ -14,6 +14,33 @@ The only exception is
 [Complete test coverage is mandatory](#complete-test-coverage-is-mandatory):
 no deviation from it can be declared or granted.
 
+## Heavy tests and response times
+
+Heavy tests and measurements run one at a time, never all at once (the owner's concept):
+
+- **Due** is only what the pull request affects, and what has no result, a red one or one older than **74 hours**. Only
+  what is due runs, alone or in a small group. No pull request needs a run of a whole heavy suite; what a release needs
+  is stage 3 of the [Test and review protocol](#test-and-review-protocol).
+- **Each result is written down on its own**, by the script from the output of a real run, never by hand and never
+  estimated. The pull request that affects a page measures it and commits its row; what did not run keeps its old time.
+- **Nothing starts by a schedule.** One command names the pages that are due and measures exactly those on the Docker
+  test stack ([`e2e-stack/README.md`](e2e-stack/README.md)):
+
+  ```sh
+  node scripts/response-times/measure.js --list       # name what is due, start nothing
+  node scripts/response-times/measure.js              # measure what is due
+  node scripts/response-times/measure.js /buy /sell   # measure the pages the change affects
+  ```
+
+  Records of a production log go into the file with `node scripts/response-times/update.js <log>`. Nothing sends a
+  writing or deleting request to production to measure it.
+
+- **Only the release pull request `staging` -> `main` turns red**, never one into `develop`. The item
+  `release gate / response times` reads `docs/response-times.csv` and the routes in the code at the head and measures
+  nothing. It is red when a page has no row or no measurement, or when one is unreadable, in the future or older than 74
+  hours. A value over 100 ms is not red; the report always names it. The limit stands in one place,
+  `scripts/response-times/check.js`, which also judges a checkout by hand: `node scripts/response-times/check.js`.
+
 ## Complete test coverage is mandatory
 
 This rule is binding for every pull request and every contributor at DFX. It
@@ -1129,7 +1156,7 @@ format` (eslint and the checks that take seconds) and `Build and test` (the type
   `gh workflow run pr.yml --ref <branch> -f head=$(git rev-parse origin/<branch>)`. The release gate requires a
   successful full run on exactly the head of the release pull request into `main`, like a heavy suite (see
   [Test and review protocol](#test-and-review-protocol)); before that release the work it holds is required there. A
-  change of the CI tooling (`.github/`, `scripts/`) gets a full run on its branch by hand before its merge.
+  change of the CI tooling (`.github/`, `scripts/`) runs the tests of the files it changes, each on its own.
 - **A push to `main`** tests and builds nothing again: its `Build and test` passes only with evidence
   (`scripts/checks/release-evidence.sh`): a release merge whose tree equals its second parent on `staging`, whose
   newest `release gate` status by GitHub Actions is `success` or which has a successful `PR CI full` run, or a
@@ -2877,7 +2904,8 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   the release review (one review run of the diff between `main` and the head, posted on the release pull request
   without the A38 review marker, so it is no Review 1 or Review 2 comment); and the Cloudflare security review of the
   released range. `visual-update.yml` renders baselines and tests nothing, so it is no part of stage 3. A new head needs
-  all of it again.
+  all of it again. The load time of every page counts by its age instead, not by the head: see
+  [Heavy tests and response times](#heavy-tests-and-response-times).
 
 - **Release records.** The release review and the Cloudflare security review are each recorded in a comment on the
   release pull request with one line, `kind` `release-review` or `cloudflare-security-review`, `result` `pass` or
@@ -2938,6 +2966,11 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
     `PR Review Bot #<number> into main`.
   - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
     `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.
+  - `release gate / response times`: `success` or `failure` with the counts of `scripts/response-times/check.js`
+    ([Heavy tests and response times](#heavy-tests-and-response-times)); the whole report is in the log of the run. The
+    script comes from the default branch and gets the file and the router of the head as data. It reads the router with
+    the TypeScript compiler, the one package the job installs: pinned by the hash in the lock file, without install
+    scripts and without the token.
   - `release gate`, the required status: `success` only when every item is `success` (the same conditions as
     before), `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
     otherwise, and `error` when a run stops on an error while it judges.

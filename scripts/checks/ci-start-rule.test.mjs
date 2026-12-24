@@ -76,7 +76,14 @@ export const RELEASE_GATE = {
 // The text a pending heavy suite's status shows: the command a person runs (an assignment, it starts nothing).
 export const RELEASE_GATE_START_HINT = 'start="gh workflow run ${file} --ref staging"';
 // The item statuses of the release gate besides its heavy suites (each named by its workflow name).
-export const RELEASE_GATE_REVIEW_ITEMS = ['release review', 'Cloudflare security review'];
+export const RELEASE_GATE_OTHER_ITEMS = ['release review', 'Cloudflare security review', 'response times'];
+// The two lines with which the release gate judges docs/response-times.csv: the TypeScript compiler alone, pinned by the
+// hash of the lock file and without install scripts, and the check of the default branch, which measures nothing. No
+// other tool runs there (h).
+export const RELEASE_GATE_TOOL_LINES = [
+  'env -u GH_TOKEN npm ci --prefix "$tool" --ignore-scripts --no-audit --no-fund',
+  'report="$(env -u GH_TOKEN node "${tool}/scripts/response-times/check.js" --root "$data")" || code=$?',
+];
 export const RELEASE_GATE_BASES = ['main'];
 export const RELEASE_GATE_SWEEP = '4,19,34,49 * * * *';
 export const RELEASE_GATE_EVALUATE_IF = "needs.resolve.outputs.numbers != '' && needs.resolve.outputs.numbers != '[]'";
@@ -416,7 +423,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'f2023da2b9c1784c652a5daef6271d10b396ebb25cf2cd8c8fed06e76bb37572',
-  'release-gate-main.yml': '5a28d3c8281b7311108a83d543d81f912f61ccb560a9110dca472ee24cd3adaa',
+  'release-gate-main.yml': 'f91bcbf73489085f7df47d49971ff5be0056f9d2b706dcccfc2818f4d89033e2',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -1623,12 +1630,17 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   }
 
   // (h) Control and canceller jobs do control work only: no npm, npx, node, yarn, pnpm, make or Docker in a step, and
-  // only the actions the file uses today.
+  // only the actions the file uses today. The release gate's two exact lines (RELEASE_GATE_TOOL_LINES) are left out.
   for (const [id, job] of jobs) {
     if (![...control, ...cancellerJobs].includes(id)) continue;
     const actions = CONTROL_ACTIONS[name] ?? [];
+    const toolLines = name === RELEASE_GATE.file ? RELEASE_GATE_TOOL_LINES : [];
     for (const step of job.steps ?? []) {
-      if (typeof step.run === 'string' && CONTROL_TOOL.test(step.run)) {
+      const commands = String(step.run ?? '')
+        .split('\n')
+        .filter((line) => !toolLines.includes(line.trim()))
+        .join('\n');
+      if (CONTROL_TOOL.test(commands)) {
         fail('h', `control job ${id} runs a build or test tool in step "${step.name ?? step.run.split('\n')[0]}"`);
       }
       if (typeof step.uses === 'string' && !actions.includes(step.uses.split('@')[0])) {
@@ -1881,7 +1893,7 @@ export const releaseGateContexts = () => [
     const name = fs.existsSync(new URL(file, workflowsDir)) ? parse(readWorkflow(file))?.name : `missing ${file}`;
     return `${RELEASE_GATE.context} / ${name}`;
   }),
-  ...RELEASE_GATE_REVIEW_ITEMS.map((item) => `${RELEASE_GATE.context} / ${item}`),
+  ...RELEASE_GATE_OTHER_ITEMS.map((item) => `${RELEASE_GATE.context} / ${item}`),
 ];
 // The heavy suites a release gate script names (`heavy='a.yml b.yml'`).
 export const scriptHeavy = (run) => (/^heavy='([^']*)'$/m.exec(String(run))?.[1] ?? '').split(/\s+/).filter(Boolean);
@@ -3887,6 +3899,24 @@ test('(h) control jobs run no build or test tool and only their pinned actions',
     ).join('\n'),
     /\(h\) control job create-release-pr runs a build or test tool/,
   );
+  // The release gate runs its two exact lines (the check of the response times) and no other tool.
+  const gate = readWorkflow(RELEASE_GATE.file);
+  const lines = gate.split('\n').map((line) => line.trim());
+  for (const line of RELEASE_GATE_TOOL_LINES) assert.equal(lines.filter((l) => l === line).length, 1, line);
+  assert.ok(!rulesOf(problems(RELEASE_GATE.file, gate)).includes('h'));
+  for (const [from, to] of [
+    [' --ignore-scripts', ''],
+    ['node "${tool}/scripts/response-times/check.js"', 'node "${data}/scripts/response-times/check.js"'],
+    ['env -u GH_TOKEN npm ci', 'npm ci'],
+    ["context='release gate'", "context='release gate'; npm test"],
+  ]) {
+    assert.ok(gate.includes(from), from);
+    assert.match(
+      problems(RELEASE_GATE.file, gate.replace(from, to)).join('\n'),
+      /\(h\) control job evaluate runs a build or test tool/,
+      to,
+    );
+  }
 });
 
 test('(i) no automatically started job starts a workflow, a heavy suite, services or a container', () => {
@@ -4065,7 +4095,7 @@ test('release gate: it requires every heavy suite but the listed ones, and is th
   const unset = files.filter((file) => !('permissions' in (parse(readWorkflow(file)) ?? {})));
   assert.deepEqual(unset, []);
   const contexts = releaseGateContexts().map((context) => context.toLowerCase());
-  assert.equal(contexts.length, required.length + 3);
+  assert.equal(contexts.length, required.length + 1 + RELEASE_GATE_OTHER_ITEMS.length);
   assert.ok(contexts.includes('release gate / visual regression'));
   const named = files.flatMap((file) =>
     Object.values(parse(readWorkflow(file))?.jobs ?? {})
