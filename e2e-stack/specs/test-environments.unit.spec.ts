@@ -32,8 +32,10 @@ import {
   checkTestLog,
   entryLine,
   loadAllowedRequests,
+  loadRunTestEnvironments,
   loadTestEnvironments,
   MISSING_ENVIRONMENT,
+  MISSING_LINE_PLACES,
   NOTHING_SWITCHED_ON_EXIT_CODE,
   REAL_ENVIRONMENTS,
   redactText,
@@ -44,6 +46,7 @@ import {
   selectedSpecs,
   specFilesIn,
   SPECS_DIR,
+  writeNotices,
   type AllowedRequest,
 } from './fixtures/test-environments';
 
@@ -51,6 +54,8 @@ const FILE_TEXT = (lines: string[]): string => `{\n${lines.join('\n')}\n}\n`;
 
 test.describe('test-environments.json', () => {
   test('the versioned file names every spec file once with the four places', () => {
+    // The light check is strict: a spec file without its line fails here, named with the line to add, although a run
+    // takes it as ci only (loadRunTestEnvironments).
     const entries = loadTestEnvironments();
     expect([...entries.keys()].sort()).toEqual(specFilesIn(SPECS_DIR));
     // Each place selects exactly the files whose line sets it true, whatever the values are today.
@@ -107,6 +112,108 @@ test.describe('test-environments.json', () => {
     ]);
     const spread = '{\n  "a.spec.ts": {\n    "ci": true, "dev": false, "stg": false, "prd": false\n  }\n}\n';
     expect(checkTestEnvironments(spread, ['a.spec.ts']).errors.join('\n')).toContain('is not one entry on one line');
+  });
+
+  test('lines out of the order of the file names fail', () => {
+    const text = FILE_TEXT([entryLine('b.spec.ts'), entryLine('a.spec.ts').replace(/,$/, '')]);
+    expect(checkTestEnvironments(text, ['a.spec.ts', 'b.spec.ts']).errors).toEqual([
+      expect.stringContaining(
+        'line 3 ("a.spec.ts") comes after "b.spec.ts": keep the lines in the order of the file names',
+      ),
+    ]);
+  });
+});
+
+test.describe('a spec file without its line in test-environments.json', () => {
+  let root: string;
+  let specsDir: string;
+
+  /** A test-environments.json with these lines over a specs directory with exactly `files`. */
+  const harness = (lines: string[], files: string[]): string => {
+    fs.rmSync(specsDir, { recursive: true, force: true });
+    fs.mkdirSync(specsDir, { recursive: true });
+    for (const file of files) fs.writeFileSync(path.join(specsDir, file), '');
+    const file = path.join(root, 'test-environments.json');
+    fs.writeFileSync(file, FILE_TEXT(lines));
+    return file;
+  };
+  const NEW_LINE = '  "new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },';
+
+  test.beforeAll(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-environments-'));
+    specsDir = path.join(root, 'specs');
+  });
+  test.afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  test('the ci run takes it, with a notice naming it and the line to add', () => {
+    const file = harness([entryLine('a.spec.ts').replace(/,$/, '')], ['a.spec.ts', 'new-case.spec.ts']);
+    const { entries, notices } = loadRunTestEnvironments(file, specsDir);
+    expect(entries.get('new-case.spec.ts')).toEqual(MISSING_LINE_PLACES);
+    expect(selectedSpecs(entries, 'ci')).toEqual(['a.spec.ts', 'new-case.spec.ts']);
+    const written: string[] = [];
+    writeNotices(notices, (text) => written.push(text));
+    expect(written).toEqual([
+      'Notice: e2e-stack/test-environments.json has no line for the spec file e2e-stack/specs/new-case.spec.ts. This' +
+        ' run takes it as ci only (dev, stg and prd off). The light check fails until this line is added, in the order' +
+        ` of the file names:\n${NEW_LINE}\n`,
+    ]);
+  });
+
+  test('a run on dev, stg or prd leaves it off, with the same notice', () => {
+    const file = harness(
+      ['  "a.spec.ts": { "ci": true, "dev": true, "stg": true, "prd": true }'],
+      ['a.spec.ts', 'new-case.spec.ts'],
+    );
+    const { entries, notices } = loadRunTestEnvironments(file, specsDir);
+    for (const environment of REAL_ENVIRONMENTS) expect(selectedSpecs(entries, environment)).toEqual(['a.spec.ts']);
+    expect(notices).toEqual([
+      expect.stringContaining('e2e-stack/specs/new-case.spec.ts. This run takes it as ci only'),
+    ]);
+  });
+
+  test('the light check fails on it, naming the file and the line to add', () => {
+    const file = harness([entryLine('a.spec.ts').replace(/,$/, '')], ['a.spec.ts', 'new-case.spec.ts']);
+    expect(() => loadTestEnvironments(file, specsDir)).toThrow(
+      'has no line for the spec file e2e-stack/specs/new-case.spec.ts. Add this line to it, in the order of the file' +
+        ` names (as the last line, without its comma):\n${NEW_LINE}`,
+    );
+  });
+
+  test('every other error still stops a run', () => {
+    const files = ['a.spec.ts', 'b.spec.ts'];
+    const cases: Array<[string[], string]> = [
+      [
+        [entryLine('a.spec.ts'), entryLine('b.spec.ts'), entryLine('gone.spec.ts').replace(/,$/, '')],
+        'gone.spec.ts", but',
+      ],
+      [
+        [entryLine('b.spec.ts'), entryLine('a.spec.ts').replace(/,$/, '')],
+        'keep the lines in the order of the file names',
+      ],
+      [[entryLine('a.spec.ts'), '  "b.spec.ts": { "ci": true, "dev": false, "stg": false }'], 'has no key "prd"'],
+      [
+        [
+          entryLine('a.spec.ts'),
+          '  "b.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false, "qa": false }',
+        ],
+        'the unknown key "qa"',
+      ],
+      [
+        [entryLine('a.spec.ts'), '  "b.spec.ts": { "ci": true, "dev": "yes", "stg": false, "prd": false }'],
+        'must be true or false',
+      ],
+      [
+        [entryLine('a.spec.ts'), entryLine('a.spec.ts'), entryLine('b.spec.ts').replace(/,$/, '')],
+        'names "a.spec.ts" 2 times',
+      ],
+      [
+        [entryLine('a.spec.ts'), '  "b.spec.ts": {', '"ci": true, "dev": false, "stg": false, "prd": false }'],
+        'is not one entry on one line',
+      ],
+    ];
+    for (const [lines, error] of cases) {
+      expect(() => loadRunTestEnvironments(harness(lines, files), specsDir), error).toThrow(error);
+    }
   });
 });
 
@@ -554,7 +661,7 @@ test.describe('the run and its log', () => {
       expect(run.switchSet).toBe(environment);
       expect(run.requireHttps).toBe(true);
       // The files test-environments.json switches on for it, whatever they are today, and the environment's own list.
-      expect(run.specs).toEqual(selectedSpecs(loadTestEnvironments(), environment));
+      expect(run.specs).toEqual(selectedSpecs(loadRunTestEnvironments().entries, environment));
       expect(run.allowed).toEqual(loadAllowedRequests()[environment]);
     }
   });

@@ -23,8 +23,10 @@ Every test exists once. `e2e-stack/test-environments.json` has one line per spec
 ```
 
 `ci` is the test stack in Docker, run by the Full-stack E2E workflow; `dev`, `stg` and `prd` are the running
-development, staging and production systems. A spec file without its line, a line without its file, or a missing value
-stops the run and names the line to fix.
+development, staging and production systems. The light check requires a line for every spec file and names the line
+to add. A run treats a spec file without its line as `ci` only (never dev, stg or prd) and prints a notice naming it.
+A line without its file, a missing or unknown value, a duplicate line or lines out of order stop every run and name
+the line to fix.
 
 ## Start values
 
