@@ -11,7 +11,10 @@
  * name up to the `/`) starts with the command of that group, or a command of its own. A run of a workflow names it. A
  * run of `jest` names the beginnings of its test files' names (`tests`); a file belongs to the longest one that fits.
  *
- * What is heavy is read from the code, so nothing heavy is without a run and no run is about something that is gone:
+ * Heavy is what the heavy workflows and the full run of PR CI run. What is started by hand against live services or real
+ * wallets is no part of the list: the project `local` of e2e/, e2e/synpress, e2e/wallet-login, a run of the harness on
+ * dev, stg or prd, and the Waystone acceptance. What is heavy is read from the code, so nothing heavy is without a run
+ * and no run is about something that is gone:
  * - `e2e`: the spec files of the full-stack harness with "ci": true in e2e-stack/test-environments.json. The unit
  *   tests of its fixtures and the ownership half of route-coverage.spec.ts run in the light checks. The navigation
  *   half of route-coverage.spec.ts judges the navigations of all spec files together, so no single run can hold it.
@@ -57,7 +60,7 @@ const jestTests = (root) =>
 
 // The definition with the test files of each `jest` run. A beginning no file belongs to stays, as `<beginning>*`.
 function loadDefinition(root) {
-  const { commands, runs } = JSON.parse(read(root, DEFINITION));
+  const { runs, ...definition } = JSON.parse(read(root, DEFINITION));
   const beginnings = runs
     .flatMap((run) => (run.tests ?? []).map((text) => ({ run, text, files: [] })))
     .sort((a, b) => b.text.length - a.text.length);
@@ -69,13 +72,13 @@ function loadDefinition(root) {
       .filter((beginning) => beginning.run === run)
       .flatMap(({ text, files }) => (files.length ? files : [`${text}*`]))
       .sort();
-  return { commands, runs: runs.map((run) => (run.tests ? { ...run, files: filesOf(run) } : run)) };
+  return { ...definition, runs: runs.map((run) => (run.tests ? { ...run, files: filesOf(run) } : run)) };
 }
 
 function commandOf(run, commands, root) {
   if (run.command) return run.command;
   const files = run.files.map((file) => GROUPS[groupOf(run)].argument + file).join(' ');
-  const [, image] = /^\s+image: (\S+)$/m.exec(read(root, GROUPS.visual.workflow));
+  const image = () => /^\s+image: (\S+)$/m.exec(read(root, GROUPS.visual.workflow))[1];
   return commands[groupOf(run)].replace('{image}', image).replace('{files}', files);
 }
 
@@ -179,6 +182,18 @@ function main(args, { root = ROOT, log = console.log } = {}) {
   return 0;
 }
 
-module.exports = { HEADER, commandOf, formatList, heavyParts, loadDefinition, main, parseList, problemsOf, ROOT };
+module.exports = {
+  HEADER,
+  LIST,
+  ROOT,
+  commandOf,
+  formatList,
+  groupOf,
+  heavyParts,
+  loadDefinition,
+  main,
+  parseList,
+  problemsOf,
+};
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
