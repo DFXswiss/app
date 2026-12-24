@@ -251,8 +251,14 @@ export async function sparkBalance(page: Page): Promise<number> {
   return digits(await page.getByTestId('passkey-spark-sats').first().textContent());
 }
 
-/** Waits until the Lightning row of the desk shows `expected` sats (the wallet reads its balance by itself). */
+/**
+ * Waits until the Lightning row of the desk shows `expected` sats (the wallet reads its balance by itself). Only the
+ * desk has that row: on another page this fails by its name after 30 s, instead of a poll that never reads a value.
+ */
 export async function expectSparkBalance(page: Page, expected: number, timeout = 180_000): Promise<void> {
+  await expect(page.getByTestId('passkey-spark-sats').first(), 'the desk shows the Lightning balance').toBeVisible({
+    timeout: 30_000,
+  });
   await expect.poll(() => sparkBalance(page), { timeout, intervals: [1_000] }).toBe(expected);
 }
 

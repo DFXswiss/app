@@ -22,11 +22,17 @@ concurrency:
   group: heavy:handbook-check:${{ github.ref_name }}
   cancel-in-progress: true
 
+# Every job below is also in the group `heavy-runner-<branch>`, which all heavy workflows share: one runner at a time per
+# pull request, the others wait in order (CONTRIBUTING.md, "CI start rule").
+
 jobs:
   build-and-smoke:
     name: Build handbook image + container smoke
     # GitHub-hosted arm64 runner (free for public repositories), the platform the deploy builds for.
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
     timeout-minutes: 9
     steps:
       - name: Checkout

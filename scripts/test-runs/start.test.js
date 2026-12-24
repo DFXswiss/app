@@ -157,9 +157,15 @@ case "$*" in 'run list'*) cat list ;; *'--log') cat log ;; *) cat jobs ;; esac`;
     assert.equal(await start('codeql'), 2);
     assert.equal(lines.pop(), missing);
   }
-  answer('jobs', JSON.stringify({ jobs: [job('success', '00:05', '02:00'), job('success', '00:01', '03:00')] }));
+  // A skipped job has no times.
+  const skipped = { conclusion: 'skipped', startedAt: null, completedAt: null };
+  answer('jobs', JSON.stringify({ jobs: [job('success', '00:00', '02:00'), skipped] }));
+  assert.equal(await start('codeql'), 2);
+  assert.equal(lines.pop(), missing);
+  // Jobs of another suite ran in the four minutes between the two jobs: they are no part of the time.
+  answer('jobs', JSON.stringify({ jobs: [job('success', '06:00', '07:30'), job('success', '00:01', '02:00')] }));
   assert.equal(await start('codeql'), 0);
-  assert.deepEqual(list(), ['codeql,2026-12-24T08:00:01Z,179.000,4,pass']);
+  assert.deepEqual(list(), ['codeql,2026-12-24T08:00:01Z,209.000,4,pass']);
   assert.match(
     fs.readFileSync(path.join(root, 'bin/calls'), 'utf8'),
     /^run list --workflow codeql\.yml --branch topic --event workflow_dispatch --limit 1 /,
