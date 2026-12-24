@@ -24,23 +24,31 @@ import {
   queryRows,
   test,
 } from './fixtures';
+import { openPageVisitWallet, walletOrigin } from './fixtures/page-visit-wallet';
 import pageVisits from './fixtures/page-visits.json';
 
 interface PageVisit {
-  /** `customer`: a new customer with KYC level 50, which a bank quote needs; otherwise the staff role. */
-  as: 'customer' | 'Admin' | 'Compliance';
+  /**
+   * `customer`: a new customer with KYC level 50, which a bank quote needs; `wallet`: a new open passkey wallet
+   * (fixtures/page-visit-wallet.ts); otherwise the staff role.
+   */
+  as: 'customer' | 'wallet' | 'Admin' | 'Compliance';
   /** The path to open, for a page whose pattern holds a placeholder. */
   path?: string;
   /** The exact text of an element only this page shows once its content is there. */
   text: string;
+  /** How a status message begins that the loaded page keeps showing; every other one means that it still loads. */
+  keeps?: string;
 }
 
 const VISITS = Object.entries(pageVisits as Record<string, PageVisit>);
 /** How long the page must stay as it is before the time counts. */
 const SETTLED_MS = 1000;
 const LIMIT_MS = 30_000;
+/** Requests wallet-api keeps open for as long as the wallet is: no page waits for their answer. */
+const LONG_LIVED = ['/v1/wallet/events', '/v1/wallet/spark/sign-requests'];
 
-async function sessionOf(as: PageVisit['as']): Promise<string> {
+async function sessionOf(as: Exclude<PageVisit['as'], 'wallet'>): Promise<string> {
   if (as !== 'customer') return (await loginAs(as)).jwt;
   const user = await createUser({
     tag: 'response-times',
@@ -54,13 +62,15 @@ async function sessionOf(as: PageVisit['as']): Promise<string> {
 }
 
 /** Opens `path` through the router and gives the milliseconds until its content is there for good. */
-function visit(page: Page, path: string, text: string): Promise<number> {
+function visit(page: Page, path: string, text: string, keeps?: string): Promise<number> {
   return page.evaluate(
-    ({ path, text, settledMs, limitMs }) =>
+    ({ path, text, keeps, longLived, settledMs, limitMs }) =>
       new Promise<number>((resolve, reject) => {
         const originalFetch = window.fetch;
         let waiting = 0;
         window.fetch = async (...args) => {
+          const url = new URL(args[0] instanceof Request ? args[0].url : args[0], window.location.href);
+          if (longLived.includes(url.pathname)) return originalFetch(...args);
           waiting += 1;
           try {
             const response = await originalFetch(...args);
@@ -85,7 +95,9 @@ function visit(page: Page, path: string, text: string): Promise<number> {
             (element) => ownText(element) === text && isVisible(element),
           );
         const isLoading = () =>
-          Array.from(document.querySelectorAll('[role="status"]:not(:empty), .animate-spin')).some(isVisible);
+          Array.from(document.querySelectorAll('[role="status"]:not(:empty), .animate-spin')).some(
+            (element) => isVisible(element) && !(keeps && ownText(element).startsWith(keeps)),
+          );
 
         const end = (finish: () => void) => {
           window.fetch = originalFetch;
@@ -112,7 +124,7 @@ function visit(page: Page, path: string, text: string): Promise<number> {
         };
         requestAnimationFrame(check);
       }),
-    { path, text, settledMs: SETTLED_MS, limitMs: LIMIT_MS },
+    { path, text, keeps, longLived: LONG_LIVED, settledMs: SETTLED_MS, limitMs: LIMIT_MS },
   );
 }
 
@@ -126,12 +138,16 @@ test.describe('Response times', () => {
     await cleanupCreatedData();
   });
 
-  for (const [name, { as, path = name, text }] of VISITS) {
+  for (const [name, { as, path: pattern = name, text, keeps }] of VISITS) {
     test(`response time of ${name}`, async ({ page }) => {
       test.setTimeout(4 * LIMIT_MS);
       // The measured visit starts on another page, which must not show the text already.
-      const [origin, originText] =
-        name === '/settings' ? ['/account', 'Annual trading volume'] : ['/settings', 'Your Bank Accounts'];
+      const [origin, originText, originKeeps] =
+        as === 'wallet'
+          ? walletOrigin(name)
+          : name === '/settings'
+            ? ['/account', 'Annual trading volume']
+            : ['/settings', 'Your Bank Accounts'];
       const content = page.getByText(text, { exact: true }).filter({ visible: true });
       const refused: string[] = [];
       // Only the requests of the measured visit count, not a late answer to one of the visits before.
@@ -150,18 +166,20 @@ test.describe('Response times', () => {
         if (reason !== 'net::ERR_ABORTED' && measured.has(request)) refused.push(`${reason} ${request.url()}`);
       });
 
-      await gotoWithSession(page, origin, await sessionOf(as));
+      let path = pattern;
+      if (as === 'wallet') path = await openPageVisitWallet(page, origin, pattern);
+      else await gotoWithSession(page, origin, await sessionOf(as));
       await expect(page.getByText(originText, { exact: true }).first()).toBeVisible();
       await expect(content, `${origin} already shows "${text}"`).toHaveCount(0);
 
-      await visit(page, path, text);
-      await visit(page, origin, originText);
+      await visit(page, path, text, keeps);
+      await visit(page, origin, originText, originKeeps);
       await expect(content).toHaveCount(0);
 
       isMeasuring = true;
-      const elapsed = await visit(page, path, text);
+      const elapsed = await visit(page, path, text, keeps);
 
-      expect(normPath(new URL(page.url()).pathname)).toBe(normPath(path));
+      expect(normPath(new URL(page.url()).pathname)).toBe(normPath(new URL(path, page.url()).pathname));
       expect(refused, 'a page with a refused or failed answer did not do its work').toEqual([]);
       // The form of a record scripts/response-times/update.js reads, at the start of a line.
       console.log(`response-time ${new Date().toISOString()} ${elapsed.toFixed(3)}ms 200 ${name}`);

@@ -229,8 +229,9 @@ describe('the measuring tests', () => {
     for (const [name, visit] of Object.entries(JSON.parse(fs.readFileSync(VISITS, 'utf8')))) {
       assert.ok(pages.includes(name), `${name} is no page of the router`);
       assert.ok(visit.text, `${name} has no text`);
-      assert.ok(['customer', 'Admin', 'Compliance'].includes(visit.as), `${name} is opened as ${visit.as}`);
-      if (/[{*]/.test(name)) assert.ok(visit.path, `${name} has no path`);
+      assert.ok(['customer', 'wallet', 'Admin', 'Compliance'].includes(visit.as), `${name} is opened as ${visit.as}`);
+      // The wallet fills in the payment it received itself.
+      if (/[{*]/.test(name) && visit.as !== 'wallet') assert.ok(visit.path, `${name} has no path`);
     }
     assert.ok(fs.existsSync(path.join(ROOT, 'e2e-stack', 'specs', SPEC)));
   });
