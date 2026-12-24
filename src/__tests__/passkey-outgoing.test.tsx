@@ -16,6 +16,7 @@ import {
   pendingBitcoinRow,
   shownOutgoing,
 } from '../components/home/wallet/passkey-outgoing';
+import { SALE_SPEEDING_UP } from '../components/home/wallet/passkey-sale';
 import { followWalletConfig, SPEEDING_UP_TITLE } from '../components/home/wallet/passkey-speed-up-state';
 import PasskeyWalletHistory, { type PasskeyTx } from '../components/home/wallet/passkey-wallet-history';
 import { FeatureFlags } from '../config/feature-flags';
@@ -430,6 +431,106 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     expect(merged[0]).toMatchObject({ txid: 's', pending: true, pendingLabel: SPEEDING_UP_TITLE });
     expect(merged[1]).toMatchObject({ txid: 'o', pending: true });
     expect(merged[2]).toMatchObject({ txid: 'old', pending: false });
+  });
+
+  // One version for every figure: of the pending rows that name versions of one payment, the row of its live version
+  // (wallet-api's `currentTxid` while a faster version is on its way) stays, with that version's chain figures and the
+  // payment's state, at the place of the first of them, whatever order the chain view lists the versions in; without a
+  // row of the live version the first of them stays. A row in a block (`x`) between them keeps its place. The same on
+  // the desk's fallback (rows named by their txid) and on the business history (wallet-api's entry ids, each naming
+  // its chain transaction), for a payment and for a sale.
+  describe('the one row of a payment whose versions the chain view lists together', () => {
+    const SALE = { currency: 'EUR', amount: '10.53', payoutAccount: 'CH…2957' };
+    const versionRow = (txid: string, amount: string, fiatValue: string): PasskeyTx => ({
+      ...chainRow(txid, true),
+      amount,
+      fiatValue,
+    });
+    const FIGURES: Record<string, PasskeyTx> = {
+      b: versionRow('b', '-0.00005141 BTC', '≈ -4.10 CHF'),
+      s: versionRow('s', '-0.00005300 BTC', '≈ -4.22 CHF'),
+      t: versionRow('t', '-0.00005500 BTC', '≈ -4.38 CHF'),
+      x: chainRow('x', false),
+    };
+    const LISTS = {
+      'the desk fallback': (txid: string) => txid,
+      'the business history': (txid: string) => `c-bitcoin-${txid}`,
+    };
+    const KINDS = {
+      payment: { change: {}, label: SPEEDING_UP_TITLE, type: 'send' },
+      sale: { change: { sale: SALE }, label: SALE_SPEEDING_UP, type: 'sell' },
+    };
+    const cases = Object.keys(LISTS).flatMap((list) => Object.keys(KINDS).map((kind) => [list, kind]));
+    const viaT = { ...payment('t', 'broadcast'), replacesTxid: 'b', replacementKind: 'speedUp' as const };
+    // The history as `list` shows the chain rows `order`, merged with the outbox `rows` of `kind`.
+    const merge = (list: keyof typeof LISTS, kind: keyof typeof KINDS, order: string[], rows: unknown[]) => {
+      const rowId = LISTS[list];
+      const outbox = rows.map((row) => ({ ...(row as object), ...KINDS[kind].change }));
+      return historyWithPayments(
+        order.map((txid) => ({ ...FIGURES[txid], txid: rowId(txid) })),
+        order.map((txid) => ({ id: rowId(txid), txids: [txid] })),
+        shownOutgoing(undefined, outbox as never),
+        byTxid as never,
+        t,
+        outbox as never,
+      );
+    };
+    // The kept row: the chain figures of `txid` under the payment's state.
+    const keptRow = (list: keyof typeof LISTS, kind: keyof typeof KINDS, txid: string) => ({
+      txid: LISTS[list](txid),
+      amount: FIGURES[txid].amount,
+      fiatValue: FIGURES[txid].fiatValue,
+      pending: true,
+      pendingLabel: KINDS[kind].label,
+      type: KINDS[kind].type,
+    });
+
+    it.each(cases)('keeps the row of S, listed after or before P, on %s for a %s', (list, kind) => {
+      setSpeedUp(true);
+      const l = list as keyof typeof LISTS;
+      const k = kind as keyof typeof KINDS;
+      const pFirst = merge(l, k, ['b', 'x', 's'], [original, speedUp]);
+      const sFirst = merge(l, k, ['s', 'x', 'b'], [original, speedUp]);
+      expect(pFirst).toEqual(sFirst);
+      expect(pFirst).toHaveLength(2);
+      expect(pFirst[0]).toMatchObject(keptRow(l, k, 's'));
+      expect(pFirst[1]).toMatchObject({ txid: LISTS[l]('x'), pending: false });
+    });
+
+    it.each(cases)('keeps the row of T of P, S and T listed together, on %s for a %s', (list, kind) => {
+      setSpeedUp(true);
+      const l = list as keyof typeof LISTS;
+      const k = kind as keyof typeof KINDS;
+      const outbox = [{ ...original, currentTxid: 't' }, speedUp, viaT];
+      // Each order with the place of the kept row: the place of the first row of the payment.
+      for (const [order, place] of [
+        [['b', 'x', 's', 't'], 0],
+        [['t', 's', 'x', 'b'], 0],
+        [['x', 's', 't', 'b'], 1],
+      ] as const) {
+        const merged = merge(l, k, [...order], outbox);
+        expect(merged).toHaveLength(2);
+        expect(merged[place]).toMatchObject(keptRow(l, k, 't'));
+        expect(merged[1 - place]).toMatchObject({ txid: LISTS[l]('x'), pending: false });
+      }
+    });
+
+    it.each(cases)(
+      'keeps the first row when the live version is not listed, or only P is, on %s for a %s',
+      (list, kind) => {
+        setSpeedUp(true);
+        const l = list as keyof typeof LISTS;
+        const k = kind as keyof typeof KINDS;
+        // Only P listed: its row with the payment's state, as before.
+        const onlyP = merge(l, k, ['b', 'x'], [original, speedUp]);
+        expect(onlyP).toHaveLength(2);
+        expect(onlyP[0]).toMatchObject(keptRow(l, k, 'b'));
+        // P and S listed while T is the live version: the first of them.
+        const outbox = [{ ...original, currentTxid: 't' }, speedUp, viaT];
+        expect(merge(l, k, ['b', 'x', 's'], outbox)[0]).toMatchObject(keptRow(l, k, 'b'));
+        expect(merge(l, k, ['s', 'x', 'b'], outbox)[0]).toMatchObject(keptRow(l, k, 's'));
+      },
+    );
   });
 
   // A second speed-up of the same payment: P (`b`) was sped up to S (`s`), then S to T (`t`). wallet-api's outbox names

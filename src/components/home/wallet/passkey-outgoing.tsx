@@ -107,6 +107,12 @@ function paymentTxids(row: WalletBitcoinOutgoing, versions: readonly WalletBitco
   return txids;
 }
 
+// The live version of a payment, the version its figures come from: wallet-api's `currentTxid` while a faster version of
+// it is on its way (as the transaction page reads it), else the payment itself (as `paymentTxids` names it).
+function liveTxid(row: WalletBitcoinOutgoing): string {
+  return speedingUp(row) ? (row.currentTxid as string) : row.txid;
+}
+
 // The payment a row of the history names, or undefined: by its page id (`pageId` of the payment, for a row of the
 // Bitcoin history, a row of a payment the history does not hold yet, or an entry of the merged history with
 // wallet-api's opaque id), or by one of the chain transactions of an entry of the merged history. A tap on that row
@@ -206,10 +212,12 @@ export interface HistoryRowRef {
 // answer names: its live version and its faster versions among `versions`, every outbox row of the account answer) names
 // the payment's state instead of its own; every other payment is a row of its own on top of the list, in the order
 // wallet-api answers them. A row that has ended keeps its own state (a version in a block shows the fee it really paid),
-// and a payment one of whose versions is such a row is no second entry. A further pending row that names another
-// version of a payment already named on a row is the same payment and no row of its own: wallet-api syncs each address
-// on its own (`saveAddressSync`), so until the address of the replaced version is synced again, one answer can list
-// that version and its replacement as unconfirmed together.
+// and a payment one of whose versions is such a row is no second entry. Several pending rows that name versions of one
+// payment are the same payment and one row: wallet-api syncs each address on its own (`saveAddressSync`), so until the
+// address of the replaced version is synced again, one answer can list that version and its replacement as unconfirmed
+// together. The one row is the row of the payment's live version (`liveTxid`), the version every other figure of the
+// payment comes from, at the place of the first of them, so the list keeps its order; without a row of the live version
+// the first of them stays.
 export function historyWithPayments(
   items: PasskeyTx[],
   refs: HistoryRowRef[],
@@ -220,23 +228,30 @@ export function historyWithPayments(
 ): PasskeyTx[] {
   if (payments.length === 0) return items;
   const merged = [...items];
+  // What each row of `merged` names: a row of the live version moved to the place of the first row of its payment names
+  // what that row named.
+  const rowRefs = [...refs];
   const own: PasskeyTx[] = [];
-  // The pending rows that are another version of a payment named on an earlier row.
+  // The pending rows that are another version of a payment kept on another row.
   const absorbed = new Set<number>();
   for (const payment of payments) {
     const id = pageId(payment);
     const txids = paymentTxids(payment, versions);
     const names = (ref: HistoryRowRef) =>
       (id !== undefined && ref.id === id) || ref.txids.some((txid) => txids.includes(txid));
-    const pendingNames = (ref: HistoryRowRef, i: number) =>
-      !absorbed.has(i) && merged[i]?.pending === true && names(ref);
-    const index = refs.findIndex(pendingNames);
-    if (index >= 0) {
-      merged[index] = { ...merged[index], ...saleShape(merged[index], payment, translate), ...paymentState(payment) };
-      refs.forEach((ref, i) => {
-        if (i !== index && pendingNames(ref, i)) absorbed.add(i);
+    const named = rowRefs.flatMap((ref, i) =>
+      !absorbed.has(i) && merged[i]?.pending === true && names(ref) ? [i] : [],
+    );
+    if (named.length > 0) {
+      const [first] = named;
+      const live = liveTxid(payment);
+      const kept = named.find((i) => rowRefs[i].txids.includes(live)) ?? first;
+      merged[first] = { ...merged[kept], ...saleShape(merged[kept], payment, translate), ...paymentState(payment) };
+      rowRefs[first] = rowRefs[kept];
+      named.forEach((i) => {
+        if (i !== first) absorbed.add(i);
       });
-    } else if (!refs.some(names)) {
+    } else if (!rowRefs.some(names)) {
       own.push(paymentRow(payment, id, translate));
     }
   }
