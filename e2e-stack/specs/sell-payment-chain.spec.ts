@@ -77,10 +77,9 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
       `/sell?asset-in=BTC&blockchain=BitcoinRegtest&asset-out=CHF&amount-in=${SELL_AMOUNT_BTC}&lang=en`,
       customer.jwt,
     );
-    const completeButton = page.getByRole('button', { name: /Click here once you have issued the transaction/i });
-    await expect(
-      page.getByRole('heading', { name: 'Payment Information', exact: true }).or(completeButton).first(),
-    ).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole('heading', { name: 'Payment Information', exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
     const quote = await waitForState(
       async () => quotes.get(),
       (q) => q !== undefined,
@@ -99,10 +98,13 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
     const depositAddress = required(quote.depositAddress, 'deposit address of the sell');
     expect(depositAddress).toMatch(/^bcrt1/);
     await expect(page.getByText(depositAddress).first()).toBeVisible();
-    if (await completeButton.isVisible()) {
-      await completeButton.click();
-      await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15_000 });
-    }
+    // The page is opened with a session link only: no wallet type and no redirect, so the screen has no wallet that
+    // pays (useTxHelper canSendTransaction: no active wallet and no way to close) and always offers the manual
+    // transfer's button next to the payment information (src/screens/sell.screen.tsx); a click marks the order as
+    // issued and shows the completion (sell-completion.tsx). The click waits until the button is enabled, which it is
+    // once the quote is final.
+    await page.getByRole('button', { name: /Click here once you have issued the transaction/i }).click();
+    await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15_000 });
 
     const sellRoute = required(
       await paymentsRow<{ id: number }>(

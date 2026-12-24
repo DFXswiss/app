@@ -195,9 +195,11 @@ processes of the API image it is not in `public-log-services.txt`.
 
 `specs/buy-payment-chain.spec.ts` runs one complete buy and `specs/sell-payment-chain.spec.ts` one complete sell in
 which the API's own jobs move the transaction from the external payment to the payout. They are two files so that
-`--shard` gives each to a shard of its own; their shared helpers and time limits (17.5 minutes for the buy, 21.5 for
+`--shard` gives each to a shard of its own; their shared helpers and time limits (20.5 minutes for the buy, 24.5 for
 the sell, each the sum of the waits of its steps, among them up to 150 seconds until the stand-in's routes admit the
-Admin session: the API's staff KYC clearance arrives asynchronously, within a minute's job and a 30-second reload) are in `specs/fixtures/payment-chain.ts`. Every other API process of this harness shares the database `db`,
+Admin session: the API's staff KYC clearance arrives asynchronously, within a minute's job and a 30-second reload; and
+up to 3 minutes until `BlockchainFeeUpdate` refreshes a stored network fee whose grid tick fell into the restart of
+`api-payments`) are in `specs/fixtures/payment-chain.ts`. Every other API process of this harness shares the database `db`,
 runs with every job off (`DISABLED_PROCESSES=*,…` without a job) and the other specs insert transaction states there
 with SQL: a job running on `db` would pick those rows up, and the rows of a running job would meet the SQL of the other
 specs. So the payment cases have an API of their own:
@@ -211,8 +213,8 @@ specs. So the payment cases have an API of their own:
   Bitcoin Core gives an estimate once it has seen enough payments confirm, which the wallet specs can cause on the
   shared `bitcoind`. On this node `scripts/up.sh` funds the wallets with coinbase outputs only, so the estimator sees
   just the few payments of the payment cases and has no estimate; `scripts/up.sh` and the cases check that
-  (`expectNoNodeFeeEstimate` in `specs/fixtures/payment-chain.ts`: before the quote, after the sell's deposit block and
-  at the end of each case), and a node with an estimate fails there with the rate the API would send with. It runs with
+  (`expectNoNodeFeeEstimate` in `specs/fixtures/payment-chain.ts`: before the quote, after the buy's payout, after the
+  sell's deposit block and at the end of each case), and a node with an estimate fails there with the rate the API would send with. It runs with
   `-txindex=1`: the API's pay-in job reads a deposit's sender addresses with `getrawtransaction <txid> 2`
   (`compose.yml` says why; `scripts/up.sh` waits until the index is synced).
 - `api-payments`: the same image and loc environment (`env/api.env`) with the overrides of `env/api-payments.env`: its
@@ -236,7 +238,8 @@ rule at its seed price, checked by the script; the
 stored network fee of BitcoinRegtest BTC, a fresh `blockchain_fee` row of asset 424 at 0.168 CHF, the fee at the
 fallback rate of 1.5 sat/vB of a node without estimate, which the quote reads while the jobs compute the same fee live,
 and which `BlockchainFeeUpdate` keeps fresh; each case checks before its quote that the node has no estimate and that
-the row holds that fee and stays valid for the whole case) and restarts `api-payments` while the further API processes boot. Then the read-only login of front-api, then
+the row holds that fee and stays valid for the whole case, waiting up to 3 minutes for the job's next run when it is
+too old for that) and restarts `api-payments` while the further API processes boot. Then the read-only login of front-api, then
 `front-api-payments`. The `tests` container
 waits for both to be healthy (`compose.tests.yml`) and gets `E2E_PAYMENTS_API_URL`, `E2E_PAYMENTS_FRONT_API_URL`,
 `E2E_PAYMENTS_PG_HOST` and `E2E_PAYMENTS_BITCOIND_RPC_URL`.

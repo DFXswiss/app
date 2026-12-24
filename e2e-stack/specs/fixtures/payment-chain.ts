@@ -13,7 +13,7 @@ import {
   paymentsMempoolTxids,
   paymentsMineBlocks,
   paymentsNodeFeeEstimate,
-  paymentsRow,
+  waitForPaymentsRow,
 } from './payments';
 
 /**
@@ -57,13 +57,26 @@ export const SELL_AFTER_FEE_CHECK_MS =
   PAYMENT_CHAIN_LIMITS.restMs;
 
 /**
- * The case limit of the buy: the sum of its waits, the wait for the Admin session's clearance in the starting state
- * (PAYMENTS_ADMIN_CLEARANCE_MS, before the network-fee check) included: 17.5 minutes.
+ * How long expectFreshNetworkFee waits for BlockchainFeeUpdate to refresh the stored network fee. The job runs on the
+ * 10-minute wall-clock grid (backend fee.service.ts). scripts/up.sh writes the row with updated = now() and then
+ * restarts api-payments; a grid tick that falls into that boot is missed, so the row can be up to 10 minutes plus the
+ * boot old before the next tick refreshes it. Past the first tick after the boot the row is never older than 10 minutes
+ * plus the job's own run, inside the bound of both cases (at least 11 minutes, NETWORK_FEE_VALIDITY_MS minus the
+ * longer SELL_AFTER_FEE_CHECK_MS). So the wait lasts at most about the restart's boot (the schema and the seed are
+ * already in place then) plus the job's run: 3 minutes. A row still too old after that fails the wait with its age,
+ * which names a boot that took longer or a job that did not run.
  */
-export const BUY_CASE_TIMEOUT_MS = PAYMENTS_ADMIN_CLEARANCE_MS + BUY_AFTER_FEE_CHECK_MS;
+export const NETWORK_FEE_REFRESH_MS = 3 * 60_000;
 
-/** The case limit of the sell, likewise: 21.5 minutes. */
-export const SELL_CASE_TIMEOUT_MS = PAYMENTS_ADMIN_CLEARANCE_MS + SELL_AFTER_FEE_CHECK_MS;
+/**
+ * The case limit of the buy: the sum of its waits, the wait for the Admin session's clearance in the starting state
+ * (PAYMENTS_ADMIN_CLEARANCE_MS) and the wait for a fresh network fee (NETWORK_FEE_REFRESH_MS), both before the
+ * network-fee check, included: 20.5 minutes.
+ */
+export const BUY_CASE_TIMEOUT_MS = PAYMENTS_ADMIN_CLEARANCE_MS + NETWORK_FEE_REFRESH_MS + BUY_AFTER_FEE_CHECK_MS;
+
+/** The case limit of the sell, likewise: 24.5 minutes. */
+export const SELL_CASE_TIMEOUT_MS = PAYMENTS_ADMIN_CLEARANCE_MS + NETWORK_FEE_REFRESH_MS + SELL_AFTER_FEE_CHECK_MS;
 
 export interface PaymentQuote {
   id?: number;
@@ -180,25 +193,30 @@ export async function expectNoNodeFeeEstimate(when: string): Promise<void> {
  * recomputes it every 10 minutes with the jobs' calculation. The node has no estimate (expectNoNodeFeeEstimate), the
  * row holds the fee of the fallback rate (NETWORK_FEE_WITHOUT_ESTIMATE_CHF), and it stays valid for the rest of the
  * case (`remainingCaseMs`, the sum of the case's waits after this check: BUY_AFTER_FEE_CHECK_MS,
- * SELL_AFTER_FEE_CHECK_MS), so a quote at any later point of the case prices it.
+ * SELL_AFTER_FEE_CHECK_MS), so a quote at any later point of the case prices it. A row that is too old for that is
+ * waited for, within NETWORK_FEE_REFRESH_MS, until the job's next run refreshes it.
  */
 export async function expectFreshNetworkFee(remainingCaseMs: number): Promise<number> {
   await expectNoNodeFeeEstimate('before the quote');
-  const row = await paymentsRow<{ amount: number; ageMs: number }>(
+  const maxAgeMs = NETWORK_FEE_VALIDITY_MS - remainingCaseMs;
+  const row = await waitForPaymentsRow<{ amount: number; ageMs: number }>(
     `SELECT amount, EXTRACT(EPOCH FROM (now() - updated)) * 1000 AS "ageMs"
      FROM blockchain_fee WHERE "assetId" = $1`,
     [REGTEST_BTC_ASSET_ID],
+    (r) => Number(r.ageMs) <= maxAgeMs,
+    {
+      what:
+        `the stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424 on db-payments) is at most ` +
+        `${maxAgeMs} ms old, so it stays valid (30 minutes) for the whole case: refreshed by BlockchainFeeUpdate`,
+      timeoutMs: NETWORK_FEE_REFRESH_MS,
+      intervalMs: 5000,
+    },
   );
-  if (!row) throw new Error('no stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424) on db-payments');
   expect(
     Number(row.amount),
     `the stored network fee of BitcoinRegtest/BTC (CHF) is the one of the node's fallback rate ` +
       `(${apiSendRateSatPerVb(undefined)} sat/vB)`,
   ).toBeCloseTo(NETWORK_FEE_WITHOUT_ESTIMATE_CHF, 9);
-  expect(
-    Number(row.ageMs),
-    'the stored network fee stays valid (30 minutes) for the whole case: refreshed by BlockchainFeeUpdate',
-  ).toBeLessThanOrEqual(NETWORK_FEE_VALIDITY_MS - remainingCaseMs);
   return Number(row.amount);
 }
 

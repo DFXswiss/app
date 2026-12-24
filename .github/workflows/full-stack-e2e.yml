@@ -86,13 +86,14 @@ env:
   # three shards get no test; they only bring the stack up and pass. The last job needs every shard, so the release
   # gate waits for all of them.
   # The payment chain adds two long cases, one per spec file (e2e-stack/specs/buy-payment-chain.spec.ts, time limit
-  # 17.5 minutes, and sell-payment-chain.spec.ts, 21.5 minutes, each with up to 2.5 minutes for the staff clearance of
-  # its Admin session in the starting state; e2e-stack/specs/fixtures/payment-chain.ts). The two names
+  # 20.5 minutes, and sell-payment-chain.spec.ts, 24.5 minutes, each with up to 2.5 minutes for the staff clearance of
+  # its Admin session and up to 3 minutes for a fresh stored network fee in the starting state;
+  # e2e-stack/specs/fixtures/payment-chain.ts). The two names
   # lie far apart in the file order and are no dense passkey files, so each lands in a shard of its own among ordinary
   # tests (an estimate like the cut above, not proven). Its API (api-payments) boots in parallel with the api service and the further API processes
   # (e2e-stack/scripts/up.sh), and its own regtest node (bitcoind-payments: a fresh regtest chain, 102 mined blocks)
   # takes seconds, so it adds no setup time. With the stack start of about 15 minutes measured in run 51482715129, such
-  # a shard's worst case is setup 15 + its ordinary tests (at most about 16) + the sell's 21.5 = about 52.5 minutes,
+  # a shard's worst case is setup 15 + its ordinary tests (at most about 16) + the sell's 24.5 = about 55.5 minutes,
   # inside the shard job's limit of 60; a normal run of the payment cases takes far less than their limits.
   SHARDS: 24
 

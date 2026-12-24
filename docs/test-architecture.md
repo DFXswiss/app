@@ -3910,14 +3910,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   once it has seen enough payments confirm, which the wallet specs can cause on the shared `bitcoind`. On the fresh
   node, funded with coinbase outputs only, the estimator sees just the few payments of the two cases and has none, so
   the rate is 1.5 sat/vB (the fallback times the regtest fee multiplier 1.5). `scripts/up.sh` checks that the fresh node
-  has no estimate, and each case checks it before its quote, after the sell's deposit block (the sell's fee step runs
-  only after that block, and the estimator changes only when a block is connected) and at its end
+  has no estimate, and each case checks it before its quote, after the buy's payout and after the sell's deposit block
+  (the fee steps ran or run only then, and the estimator changes only when a block is connected) and at its end
   (`expectNoNodeFeeEstimate`); a node with an estimate fails there with the rate the API would send with. The network
   fee of BitcoinRegtest BTC is a stored `blockchain_fee` row of asset 424 (0.168 CHF: 140 vB at 1.5 sat/vB, 210 sats at
   80000 CHF per BTC; SQL in `scripts/up.sh`), because the quote reads that row and takes 0 when it is missing or older
   than 30 minutes, while the jobs compute the fee live; `BlockchainFeeUpdate` refreshes it with the jobs' own
-  computation every 10 minutes, and each case checks before the quote that the row holds exactly that fee and stays
-  valid for the whole case (`expectFreshNetworkFee`). The amounts and fees are checked against
+  computation on the 10-minute grid, and each case checks before the quote that the row holds exactly that fee and stays
+  valid for the whole case (`expectFreshNetworkFee`); a row too old for that, because a grid tick fell into the restart
+  of `api-payments` in `scripts/up.sh`, is waited for until the job's next run, within 3 minutes. The amounts and fees are checked against
   the final quote, the answer of the page's exact-price request, not the preliminary one: the stored network fee and
   total fee equal the quote's fees, and the stored output equals the quote's estimate, each within the quote's own
   rounding (5 significant digits of an asset amount or fee, cents of a fiat amount, a CHF fee up to the next cent); the
@@ -3927,8 +3928,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   environment funds its payout wallet, or that those rows exist elsewhere.
   After the feed-in the cases only read `db-payments`, the chain and the bank stand-in, and mine regtest blocks whenever
   a transaction waits in the mempool, so the confirmation times of a real chain are not proven. Each wait of the chain
-  has a time limit sized to the job runs of its step (`e2e-stack/specs/fixtures/payment-chain.ts`: 17.5 minutes for the
-  buy, 21.5 for the sell, each with the 2.5 minutes of the Admin session's clearance), so a slower chain is not proven either. The cases need an API
+  has a time limit sized to the job runs of its step (`e2e-stack/specs/fixtures/payment-chain.ts`: 20.5 minutes for the
+  buy, 24.5 for the sell, each with the 2.5 minutes of the Admin session's clearance and the 3 minutes of the wait for
+  a fresh network fee), so a slower chain is not proven either. The cases need an API
   image with the stand-in and the three loc switches of DFXswiss/backend#7168: until both are merged, the Full-stack
   E2E workflow runs with the input `backend=e2e/buy-sell-chain-combined`.
 - **The customer KYC gate cases write the KYC level and remove the mail by SQL.**
