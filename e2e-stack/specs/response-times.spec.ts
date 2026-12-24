@@ -6,7 +6,8 @@
  * The time is that of an in-app navigation (docs/100-ms-rule.md, section 2), signed in or, for a page before the
  * sign-in, signed out: from the change of the address to the first frame in which the page shows the text of its entry,
  * shows no spinner and waits for no answer any more, and stays so. The page is opened once before, so its code is
- * loaded.
+ * loaded. For an entry with `loads` the time also holds the full load of the app at the page it leads to, whose code was
+ * not loaded before.
  *
  * A case passes whatever the time is: a slow page is written down as slow. It fails, and writes nothing, when the page
  * does not show its content, leads elsewhere or gets a refused or failed answer, unless its entry names that.
@@ -223,7 +224,7 @@ test.describe('Response times', () => {
 
       if (found) await page.evaluate(([key, value]) => sessionStorage.setItem(key, value), [fill(found), values.found]);
       if (before) await visit(page, fill(before), text, keeps);
-      await visit(page, first?.path ?? path, first?.text ?? text, keeps);
+      await visit(page, first ? fill(first.path) : path, first?.text ?? text, keeps);
       await visit(page, origin, originText, originKeeps);
       await expect(content).toHaveCount(0);
 
