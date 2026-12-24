@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
 const root = new URL('../../', import.meta.url);
@@ -36,8 +37,11 @@ export const KIND_NAMES = {
   'release-review': 'release review',
   'cloudflare-security-review': 'Cloudflare security review',
 };
-const itemContext = (key) => `${CONTEXT} / ${SUITE_NAMES[key] ?? KIND_NAMES[key]}`;
-export const ITEM_CONTEXTS = [...Object.keys(SUITE_NAMES), ...Object.keys(KIND_NAMES)].map(itemContext);
+// The load times of the pages, judged by scripts/response-times/check.js.
+const RESPONSE_TIMES = 'response-times';
+const itemContext = (key) =>
+  `${CONTEXT} / ${key === RESPONSE_TIMES ? 'response times' : (SUITE_NAMES[key] ?? KIND_NAMES[key])}`;
+export const ITEM_CONTEXTS = [...Object.keys(SUITE_NAMES), ...Object.keys(KIND_NAMES), RESPONSE_TIMES].map(itemContext);
 // The status the gate set before `release gate`; no rule may require it any more, so only a judged head that carries it
 // as success gets it once as error with this text.
 export const OLD_CONTEXT = 'Release gate (main)';
@@ -89,6 +93,19 @@ const keyOf = (target) => target.replace(/[^A-Za-z0-9]/g, '_');
 // `sleep` only records that it was called: no run of the gate may wait, so a recorded sleep fails every case.
 const STUB_SLEEP = `#!/usr/bin/env bash
 printf 'SLEEP\\t%s\\t\\n' "$1" >> "$GH_LOG"
+`;
+// `npm ci --prefix <directory> --ignore-scripts ...` links the compiler of this repository instead of loading it, and
+// `node` is the real one; both refuse to run with the token.
+const STUB_NPM = `#!/usr/bin/env bash
+[ -z "\${GH_TOKEN:-}" ] || { echo 'stub npm: it got the token' >&2; exit 9; }
+[ "$1" = ci ] && [ "$2" = --prefix ] && [ "$4" = --ignore-scripts ] || { echo "stub npm: $*" >&2; exit 9; }
+jq -e '.lockfileVersion == 3 and (.packages["node_modules/typescript"].integrity | startswith("sha512-"))' "$3/package-lock.json" > /dev/null || exit 9
+[ "$(jq -r .dependencies.typescript "$3/package.json")" = "$(jq -r '.packages[""].dependencies.typescript' "$3/package-lock.json")" ] || exit 9
+mkdir -p "$3/node_modules" && ln -s '${fileURLToPath(new URL('node_modules/typescript', root))}' "$3/node_modules/typescript"
+`;
+const STUB_NODE = `#!/usr/bin/env bash
+[ -z "\${GH_TOKEN:-}" ] || { echo 'stub node: it got the token' >&2; exit 9; }
+exec '${process.execPath}' "$@"
 `;
 
 export const record = (kind, result = 'pass', head = HEAD) =>
@@ -204,6 +221,27 @@ const contentsOf = (text) => ({
   content: `${Buffer.from(text).toString('base64').replace(/.{60}/g, '$&\n')}\n`,
 });
 
+// The response times: the script and the lock file as the default branch has them (this checkout), and a router of two
+// pages with their rows at the head, measured an hour ago, one of them over 100 ms.
+const DEFAULT_BRANCH_FILES = [
+  'scripts/response-times/check.js',
+  'scripts/response-times/update.js',
+  'scripts/response-times/routes.js',
+  'e2e-stack/package-lock.json',
+];
+const HOUR_MS = 60 * 60 * 1000;
+const START = Date.now();
+const hoursAgo = (hours) => new Date(START - hours * HOUR_MS).toISOString();
+const ROUTER = `export const Routes = [
+  { path: '/', element: <Home /> },
+  { path: '/tx/:id', element: <Transaction /> },
+];
+`;
+const TABLE_TARGET = `repos/${REPO}/contents/docs/response-times.csv?ref=${HEAD}`;
+const table = (...rows) => `${['endpoint,duration_ms,measured_at', ...rows].join('\n')}\n`;
+const MEASURED_ROWS = [`/,12.3,${hoursAgo(1)}`, `/tx/{id},140.2,${hoursAgo(2)}`];
+const MEASURED_TEXT = `All 2 pages measured within 72 h, 1 over 100 ms; valid until ${hoursAgo(2 - 72)}`;
+
 // A world in which the gate passes; each case changes one part.
 export function passingWorld() {
   return {
@@ -241,6 +279,11 @@ export function passingWorld() {
     recorders: '["alice", "bob", "carol", "erin"]',
     // The answer of the contents API for full-stack-e2e.yml at the head.
     stack: contentsOf(STACK_YML),
+    // docs/response-times.csv (null: no such file) and src/App.tsx at the head, and files of the default branch that
+    // differ from this checkout.
+    table: table(...MEASURED_ROWS),
+    router: ROUTER,
+    defaultBranch: {},
     fail: [],
   };
 }
@@ -254,6 +297,8 @@ function prepareRun(world, env) {
   fs.mkdirSync(fixtures);
   fs.writeFileSync(path.join(bin, 'gh'), STUB_GH, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'sleep'), STUB_SLEEP, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'npm'), STUB_NPM, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'node'), STUB_NODE, { mode: 0o755 });
   const put = (target, value) => fs.writeFileSync(path.join(fixtures, keyOf(target)), JSON.stringify(value));
   put(LIST, world.list);
   put(`repos/${REPO}/pulls/${PR}`, world.pull);
@@ -266,6 +311,12 @@ function prepareRun(world, env) {
     });
   }
   put(`repos/${REPO}/contents/.github/workflows/full-stack-e2e.yml?ref=${head}`, world.stack);
+  for (const file of DEFAULT_BRANCH_FILES) {
+    const text = world.defaultBranch[file] ?? fs.readFileSync(new URL(file, root), 'utf8');
+    put(`repos/${REPO}/contents/${file}`, contentsOf(text));
+  }
+  put(`repos/${REPO}/contents/src/App.tsx?ref=${head}`, contentsOf(world.router));
+  if (world.table !== null) put(`repos/${REPO}/contents/docs/response-times.csv?ref=${head}`, contentsOf(world.table));
   for (const [id, jobs] of Object.entries(world.jobs)) {
     put(`repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100`, { total_count: jobs.length, jobs });
   }
@@ -291,6 +342,10 @@ function prepareRun(world, env) {
   const vars = {
     PATH: `${bin}:${process.env.PATH}`,
     HOME: dir,
+    TMPDIR: dir,
+    GH_TOKEN: 'stub-token',
+    // The compiler is loaded once per run of the gate; its compiled code is kept between the runs.
+    NODE_COMPILE_CACHE: path.join(os.tmpdir(), 'release-gate-compile-cache'),
     GH_LOG: log,
     GH_FIXTURES: fixtures,
     GITHUB_OUTPUT: output,
@@ -377,7 +432,7 @@ const passRecords = [comment('alice', record('release-review')), comment('bob', 
 const EDITED_TEXT = 'edited record - post a new record comment';
 const MALFORMED_TEXT = 'malformed record - post a new record comment';
 const REVIEW_TEXT = 'record in a review comment - post a new record comment';
-const SUCCESS_TEXT = 'Every heavy suite, the release review and the Cloudflare security review passed on this head';
+const SUCCESS_TEXT = 'Every heavy suite, both reviews and the response times passed on this head';
 const ERROR_TEXT = 'The release gate could not judge this head; see the run';
 // What the overall text adds while full-stack-e2e.yml at the head has no input switch_set.
 const PRD_NOTE = '; prd set not required yet: no switch_set input';
@@ -403,6 +458,7 @@ const startText = (suite) =>
 const passingStatuses = () => [
   ...SUITES.map((suite, index) => status('success', PASSED_TEXT, itemContext(suite), runUrl(100 + index))),
   ...Object.keys(KIND_NAMES).map((kind) => status('success', RECORDED_TEXT, itemContext(kind))),
+  status('success', MEASURED_TEXT, itemContext(RESPONSE_TIMES)),
   status('success', SUCCESS_TEXT),
 ];
 
@@ -777,6 +833,56 @@ export const CASES = [
     final: 'error',
     // The exit status of jq's error().
     exit: 5,
+  },
+  // The response times: scripts/response-times/check.test.js holds the rules; here what the gate makes of them.
+  ...[
+    ['no file', null, 'No file docs/response-times.csv: 2 pages not measured'],
+    ['a page without a row', table(MEASURED_ROWS[0]), '2 pages: 1 without a row; 0 over 100 ms'],
+    ['a page without a measurement', table(MEASURED_ROWS[0], '/tx/{id},0,0'), '2 pages: 1 not measured; 0 over 100 ms'],
+    [
+      'a measurement older than 72 hours',
+      table(MEASURED_ROWS[0], `/tx/{id},140.2,${hoursAgo(75)}`),
+      '2 pages: 1 older than 72 h; 1 over 100 ms',
+    ],
+    [
+      'a measurement in the future',
+      table(MEASURED_ROWS[0], `/tx/{id},20.0,${hoursAgo(-24)}`),
+      '2 pages: 1 in the future; 0 over 100 ms',
+    ],
+    ['an unreadable row', table(MEASURED_ROWS[0], '/tx/{id},fast,yesterday'), '2 pages: 1 unreadable; 0 over 100 ms'],
+  ].map(([what, text, description]) => ({
+    name: `the response times with ${what} fail`,
+    world: change((w) => (w.table = text)),
+    final: 'failure',
+    description: 'failed: response times',
+    items: [status('failure', description, itemContext(RESPONSE_TIMES))],
+  })),
+  {
+    name: 'a page the router of the head adds fails until it is measured',
+    world: change((w) => (w.router = ROUTER.replace('];', "  { path: '/new', element: <New /> },\n];"))),
+    final: 'failure',
+    items: [status('failure', '3 pages: 1 without a row; 1 over 100 ms', itemContext(RESPONSE_TIMES))],
+  },
+  {
+    name: 'an error reading the response times sets the status error and fails, never no file',
+    world: change((w) => w.fail.push(TABLE_TARGET)),
+    final: 'error',
+    exit: 1,
+    notPosted: [itemContext(RESPONSE_TIMES)],
+  },
+  {
+    name: 'a router the script cannot read sets the status error and fails',
+    world: change((w) => (w.router = 'export const Routes = readRoutes();\n')),
+    final: 'error',
+    exit: 1,
+    notPosted: [itemContext(RESPONSE_TIMES)],
+  },
+  {
+    name: 'a script that ends without a verdict of plain text sets the status error and fails',
+    world: change((w) => (w.defaultBranch['scripts/response-times/check.js'] = "console.log('<b>passed</b>');\n")),
+    final: 'error',
+    exit: 1,
+    notPosted: [itemContext(RESPONSE_TIMES)],
   },
   // Review 1 (wallet-api): only the newest counted run at the head decides, and a counted run that has not completed
   // keeps the suite pending; no older success hides a failed, cancelled, queued or running newer run.
@@ -2338,6 +2444,27 @@ export const MUTATIONS = [
     `if [ "$EVENT" = 'pull_request' ]; then\n    echo "::error::#\${NUMBER}: a pull request into main`,
     'if false; then\n    echo "::error::#${NUMBER}: a pull request into main',
   ],
+  // The response times.
+  ['a red table fails its item', '"$name" failure "$verdict"', '"$name" success "$verdict"'],
+  ['a green table passes its item', 'if [ "$code" = 0 ]; then', 'if false; then'],
+  [
+    'the exit code of the response times script',
+    '{ [ "$code" != 0 ] && [ "$code" != 1 ]; } || ! [[ "$verdict"',
+    '! [[ "$verdict"',
+  ],
+  ['the plain text of the verdict', ' || ! [[ "$verdict" =~ $verdict_re ]]; then', '; then'],
+  ['a read error of the response times stops the run', '|| [ "$?" = 44 ]', '|| true'],
+  ['only HTTP 404 is no file', `if [[ "$(< "$error")" == *'(HTTP 404)'* ]]; then`, 'if true; then'],
+  ['the head of the response times', 'fetch docs/response-times.csv "$head"', "fetch docs/response-times.csv ''"],
+  ['the head of the router', 'fetch src/App.tsx "$head"', "fetch src/App.tsx ''"],
+  [
+    'the script of the default branch',
+    `fetch "scripts/response-times/\${script}" ''`,
+    'fetch "scripts/response-times/${script}" "$head"',
+  ],
+  ['the token is not given to the package manager', 'env -u GH_TOKEN npm', 'npm'],
+  ['the token is not given to the script', 'env -u GH_TOKEN node', 'node'],
+  ['no install scripts', ' --ignore-scripts', ''],
   ['the status context', "context='release gate'", "context='Release gate'"],
   ['the stop on errors', 'set -euo pipefail\n', 'set -uo pipefail\n'],
 ];
@@ -2482,6 +2609,20 @@ export const CAUGHT_BY = {
   'only the pull_request run fails': 'a failing gate on issue_comment only posts statuses: exit 0',
   'the failed job of a case variant of the release pull request':
     'a same-repository branch Staging into main fails its pull_request run without a status',
+  // The response times.
+  'a red table fails its item': 'the response times with no file fail',
+  'a green table passes its item': 'everything recorded on the head passes',
+  'the exit code of the response times script': 'a router the script cannot read sets the status error and fails',
+  'the plain text of the verdict': 'a script that ends without a verdict of plain text sets the status error and fails',
+  'a read error of the response times stops the run':
+    'an error reading the response times sets the status error and fails, never no file',
+  'only HTTP 404 is no file': 'an error reading the response times sets the status error and fails, never no file',
+  'the head of the response times': 'everything recorded on the head passes',
+  'the head of the router': 'everything recorded on the head passes',
+  'the script of the default branch': 'everything recorded on the head passes',
+  'the token is not given to the package manager': 'everything recorded on the head passes',
+  'the token is not given to the script': 'everything recorded on the head passes',
+  'no install scripts': 'everything recorded on the head passes',
   'the status context': 'everything recorded on the head passes',
   'the stop on errors': 'an error while reading a heavy run sets the status error and fails',
 };

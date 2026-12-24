@@ -73,6 +73,7 @@
   "pwa-shell.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "pwa-update.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "realunit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "response-times.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "route-coverage.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "screen-sync.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "sell-swap.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
