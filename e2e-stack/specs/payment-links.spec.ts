@@ -1,8 +1,9 @@
 /**
  * Payment Links / payment-routes / invoice E2E.
  *
- * Owns the seven App.tsx routes:
- *   /routes, /pl, /pl/assign, /pl/pos, /pl/result, /payment-link, /invoice
+ * Owns six App.tsx routes:
+ *   /routes, /pl, /pl/assign, /pl/pos, /pl/result, /invoice
+ * (/payment-link belongs to shared/payment-link-pages.spec.ts, which holds its only case.)
  *
  * Browser drives the real frontend; Postgres proves writes where the UI mutates data.
  * Payment-link creation via the UI is intentionally blocked for EVM wallets (no Lightning
@@ -1777,7 +1778,8 @@ test.describe('Payment links / routes / invoice', () => {
   // /payment-link
   // =========================================================================
 
-  // /payment-link and its loader redirect to /pl: shared/payment-link-pages.spec.ts.
+  // /payment-link and its loader redirect to /pl: shared/payment-link-pages.spec.ts, which now owns the route
+  // (registry/payment-links.ts).
 
   // =========================================================================
   // /invoice

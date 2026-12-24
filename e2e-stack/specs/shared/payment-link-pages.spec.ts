@@ -15,8 +15,8 @@
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.
  *
- * Owns no route: /routes, /pl, /pl/assign, /pl/result and /payment-link are claimed by payment-links.spec.ts
- * (registry/), whose other cases open them.
+ * Owns /payment-link (registry/payment-links.ts): its only case is the one here, which ci runs as before. /routes, /pl,
+ * /pl/assign and /pl/result stay claimed by payment-links.spec.ts, whose other cases open them.
  *
  * What the test plants: nothing. No login, no database, no test data.
  */
