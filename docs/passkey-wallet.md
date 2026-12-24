@@ -434,6 +434,10 @@ beschleunigen, für eine Passkey-Wallet, eine Passwort-Wallet und eine Wallet mi
   sie liegen in seinen Grenzen). Solange die Prüfung vorbereitet, und wenn wallet-api schon die erste Rate ablehnt,
   steht er nicht; ebenso nicht, wenn wallet-api die Prüfung beendet, etwa weil es die unbestätigten Vorgänger nicht
   kennt oder sie über seinen Grenzen liegen: Einen solchen Betrag sendet auch das gewöhnliche Senden noch nicht weiter.
+  Der Hinweis steht zudem nur, solange die neueste Antwort von wallet-api, die die Seite liest (auch bei einem
+  Live-Ereignis während der Prüfung), die Beschleunigung noch anbietet: Hat der Absender die Zahlung ersetzt, ist ihr
+  Betrag schon verwendet oder ist sie bestätigt, verschwindet er; steht die Zahlung gar nicht mehr in der Antwort, sagt
+  die Seite, dass die Transaktion nicht gefunden wird, und die Prüfung schliesst sich wie mit **Keep as it is**.
 
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
 **Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt
@@ -442,9 +446,9 @@ oder die Zahlung selbst ist unterwegs), zum Beispiel **This transaction cannot b
 spends part of this transaction, so it cannot be sped up now.** für eine Zahlung, deren Betrag eine andere Zahlung schon
 weitersendet (auch eine Zahlung des Empfängers), oder **The amount of this transaction is already used by another payment, so it cannot be
 sped up now.** Weiss wallet-api über eine eingehende Transaktion oder die unbestätigten Transaktionen, von denen sie
-abhängt, noch nicht genug (wallet-api#204), steht **Not everything about this transaction or the unconfirmed
-transactions it depends on is known yet, so it cannot be sped up now. Please try again later.**; hängt sie von zu vielen
-unbestätigten Transaktionen ab (wallet-api#204), steht
+abhängt, noch nicht genug (wallet-api develop seit wallet-api#204), steht **Not everything about this transaction or
+the unconfirmed transactions it depends on is known yet, so it cannot be sped up now. Please try again later.**; hängt
+sie von zu vielen unbestätigten Transaktionen ab (ebenso seit wallet-api#204), steht
 **This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.**; einen Grund, den die App
 nicht kennt, nennt sie mit **This transaction cannot be sped up.**, nie mit nichts. Andere Gründe nennt wallet-api erst,
 wenn die Prüfung die Beschleunigung vorbereitet, zum Beispiel für
@@ -456,20 +460,20 @@ kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon blei
 **Speed up this payment?** (oder **Speed up this incoming payment?**) zeigt zuerst **Preparing the speed-up…**, dann
 **Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate; liegt sie oder eine Rate, die du eingibst,
 unter dem, was ein Ersatz mindestens zahlen muss, steht die nächste Rate, die wallet-api nennt (`min` von
-`FeeRateTooLow`: auf develop die eine Untergrenze, mit wallet-api#204 die erste mögliche Rate von der gewählten an
-aufwärts; eine tiefere kann dort auch gehen), im Feld der Rate, mit **At 2 sat/vB this speed-up is not possible. The
+`FeeRateTooLow`: auf wallet-api develop seit wallet-api#204 die erste mögliche Rate von der gewählten an aufwärts, eine
+tiefere kann auch gehen; vor wallet-api#204 die eine Untergrenze), im Feld der Rate, mit **At 2 sat/vB this speed-up is not possible. The
 next fee rate to try is 2.1 sat/vB.**; die Prüfung bereitet sie nicht von selbst vor, erst **Apply** fragt wallet-api
 bei dieser Rate (CONTRIBUTING.md, «Where the logic lives»). Liegt diese Rate über der höchsten, die
 das Feld annimmt, endet die Prüfung mit **At 10 sat/vB this speed-up is not possible, and the next fee rate to try,
 150 sat/vB, is above 100 sat/vB, the highest fee rate offered here.** **New fee rate** zeigt die Rate der vorbereiteten Gebühr, die
 wallet-api auf ganze Satoshis aufrundet; sie kann deshalb einen Schritt über der gewählten Rate liegen. Zahlt die
 Zahlung für unbestätigte Vorgänger mit, ist **Current fee rate** die Rate, zu der ein Miner die laufende Version mit
-ihnen nimmt, und **New fee rate** dieselbe Rate der Beschleunigung (`packageFeeRate` von wallet-api#204), nicht die viel
+ihnen nimmt, und **New fee rate** dieselbe Rate der Beschleunigung (`packageFeeRate`, seit wallet-api#204), nicht die viel
 höhere eigene Rate der Beschleunigung, die das Gerät prüft; sendet wallet-api das Feld auch für eine eingehende
 Zahlung, steht es dort ebenso; ohne dieses Feld steht wie bisher die Rate, die wallet-api sendet. Lehnt wallet-api die
-Rate einer eingehenden Zahlung mit `ParentFeeSufficient` ab (auf develop: die Zahlung zahlt mit ihren unbestätigten
-Vorgängern die Rate schon; mit wallet-api#204: die Rate liegt nicht über ihrer aktuellen Rate, auf 0,1 sat/vB
-aufgerundet, die Zahlung kann also etwas weniger zahlen), bleibt die Prüfung mit dem Feld der Rate offen: **At 3
+Rate einer eingehenden Zahlung mit `ParentFeeSufficient` ab (auf wallet-api develop seit wallet-api#204: die Rate liegt
+nicht über ihrer aktuellen Rate, auf 0,1 sat/vB aufgerundet, die Zahlung kann also etwas weniger zahlen; vor
+wallet-api#204: die Zahlung zahlte mit ihren unbestätigten Vorgängern die Rate schon), bleibt die Prüfung mit dem Feld der Rate offen: **At 3
 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.**, und erst eine höhere Rate bereitet
 etwas vor; gilt das sogar für die höchste Rate des Felds, endet die Prüfung mit **No fee rate up to 100 sat/vB can
 speed up this transaction.** (mit der höchsten Rate, nach der entschieden wurde). Die Grenzen des Felds sind auch für
@@ -501,10 +505,15 @@ Einreichen ohne Antwort reicht dieselbe signierte Beschleunigung mit derselben B
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The speed-up may have been sent. Try again
 submits this same speed-up again.** mit **Try again**, das dieselbe signierte Beschleunigung noch einmal einreicht,
 und **Keep as it is**. Lehnt wallet-api die Beschleunigung bei der gewählten Rate ab und kann eine andere Rate helfen
-(zu wenig bestätigte Coins, zu viele Coins für eine Transaktion, ein zu kleiner eingehender Betrag, eine Rate unter dem
-Minimum oder ausserhalb der Grenzen, eine Rate, die schon bezahlt ist), bleibt die Prüfung mit dem Feld der Rate offen und
+(zu wenig bestätigte Coins, zu viele Coins für eine Transaktion, bei einer ausgehenden Zahlung zu viele unbestätigte
+Vorgänger, ein zu kleiner eingehender Betrag, eine Rate unter dem Minimum oder ausserhalb der Grenzen, eine Rate, die
+schon bezahlt ist), bleibt die Prüfung mit dem Feld der Rate offen und
 nennt die Ablehnung für diese Rate, zum Beispiel **At 3 sat/vB the higher network fee cannot be paid from the confirmed
-coins of this wallet. A lower fee rate, still above the current one, may be payable.** Bei der Rate, die
+coins of this wallet. A lower fee rate, still above the current one, may be payable.** Zu viele unbestätigte Vorgänger
+hängen bei einer ausgehenden Zahlung von der Rate ab, weil wallet-api die Grenzen der Vorgänger für jeden weiteren
+Coin prüft, den die Gebühr bei dieser Rate braucht: **At 10 sat/vB the speed-up would depend on too many unconfirmed
+transactions. A lower fee rate may fit.** Bei einer eingehenden Zahlung hängt die Grösse des Weitersendens nicht von der
+Rate ab; dort beendet diese Ablehnung die Prüfung. Bei der Rate, die
 wallet-api genannt hat, rät kein Satz zu einer tieferen: **At 2.1 sat/vB the higher network fee cannot be paid from the
 confirmed coins of this wallet.** Jede andere Ablehnung beendet die
 Prüfung, und die Seite zeigt den Satz an ihrer Stelle; einen Button «Close» unten gibt es nicht, der Weg zurück ist oben
@@ -525,8 +534,11 @@ Offline fragt die Prüfung nichts: **Apply**, **Speed up** und **Try again** sin
 offline. Sending, receiving and changes need a connection.**; **Keep as it is** bleibt. Liest die App die Konfiguration
 von wallet-api neu und ist `bitcoinSpeedUp` danach aus (oder schlägt das Lesen fehl), endet eine offene Prüfung, in der
 noch nichts signiert ist, mit **Speeding up is not available right now. Nothing was sent.**, und ihre Vorbereitung wird
-freigegeben; eine Bestätigung, die gerade läuft, lehnt das Gerät vor dem Signieren ab. Eine schon signierte und
-eingereichte Beschleunigung behält **Try again**.
+freigegeben; eine Bestätigung, die gerade vorbereitet wird, lehnt das Gerät vor der Passkey- oder Passwortabfrage ab.
+Während der Abfrage liest das Gerät den Schalter nicht mehr, bevor es signiert (das Wallet-Paket signiert direkt nach
+der Abfrage); wallet-api lehnt das Einreichen dann ab, solange `bitcoinSpeedUp` aus ist (`WalletFeatureDisabled`), und
+es steht **The speed-up was not sent. Nothing changed for this transaction.** Eine schon signierte und eingereichte
+Beschleunigung behält **Try again**.
 
 ![Transaktionsseite mit Speed up neben Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer-chromium-linux.png)
 
@@ -558,8 +570,8 @@ solange wallet-api es erlaubt. Sobald eine Version einer Zahlung in einem Block 
 auch wenn wallet-api sie noch sendet. Nach einer Beschleunigung bietet die Seite **Cancel payment** weiter an, solange
 wallet-api es erlaubt: bei eingeschaltetem Schalter storniert der Klick die laufende Version (`currentTxid`); nennt
 wallet-api beim Stornieren eine neuere Version (`replacedBy`), storniert der nächste Klick diese. Ist der Schalter danach
-aus (so gelesen, nicht nur ungelesen), nennen die Zeilen keine laufende Version, und erst ein wallet-api, das `replacedBy`
-weitergibt (wallet-api#204), nennt sie; vorher steht
+aus (so gelesen, nicht nur ungelesen), nennen die Zeilen keine laufende Version, und nur ein wallet-api, das `replacedBy`
+weitergibt (wallet-api develop seit wallet-api#204), nennt sie; ein älteres nicht, dann steht
 **A faster version of this transaction takes its place. This payment cannot be cancelled here now.**;
 nach einer Stornierung keine Beschleunigung. Der Verlauf zeigt die Zahlung einmal: solange die schnellere Transaktion
 wartet, als **Speeding up…**, danach mit der wirklich bezahlten Gebühr; eine Transaktion, die eine eingehende Zahlung beschleunigt, steht als eine Überweisung an

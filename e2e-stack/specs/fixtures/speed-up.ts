@@ -660,10 +660,11 @@ export async function reviewBounds(review: Locator): Promise<{ min: number; max:
  * is `rate` or a step above it, or until the field refuses the typed rate (its `role="alert"` below the field, a rate
  * outside the shown bounds). A refusal of wallet-api at that rate (a `role="status"` note above the field, without
  * figures) is not waited for: the wait then fails after 30 s. «New fee rate» is the rate wallet-api reports for the
- * prepared fee, which is a whole number of satoshis that reaches the requested rate: on `develop` that fee's rate
- * rounded up to 0.1 (`feeRateOf(fee, vsize)`; for a child the rate of the child, the parent and its unconfirmed
- * ancestors together), with DFXswiss/wallet-api#204 the package rate rounded down to 0.1 (`packageFeeRate` of a
- * payment, `feeRate` of a child), which the requested rate on the 0.1 grid bounds from below. So under both it is never
+ * prepared fee, which is a whole number of satoshis that reaches the requested rate: on wallet-api develop (since
+ * DFXswiss/wallet-api#204) the package rate rounded down to 0.1 (`packageFeeRate` of a payment, `feeRate` of a child),
+ * which the requested rate on the 0.1 grid bounds from below; before #204 that fee's rate rounded up to 0.1
+ * (`feeRateOf(fee, vsize)`; for a child the rate of the child, the parent and its unconfirmed ancestors together). So
+ * under both it is never
  * below the requested rate but may be above it.
  */
 export async function expectPreparedAt(review: Locator, rate: number): Promise<void> {

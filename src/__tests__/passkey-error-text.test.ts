@@ -226,7 +226,8 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
     expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
   });
 
-  // The two sentences hold for every cause of their code on develop and on DFXswiss/wallet-api#204: ParentReplaced also
+  // The two sentences hold for every cause of their code on wallet-api develop (since DFXswiss/wallet-api#204) and on a
+  // wallet-api before #204: ParentReplaced also
   // while the newer version of the transaction is only queued (so it may still wait in the mempool), AncestryUnknown also
   // while only the transaction's own fee is not stored. Written out in every language.
   it.each([

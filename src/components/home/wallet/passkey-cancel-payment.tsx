@@ -71,8 +71,9 @@ const CANCEL_CODES = [
 // attaches): the page's data is out of date, so the page reads wallet-api again and offers Cancel payment for the live
 // version (its row's `currentTxid`, else this txid). With wallet-api's switch bitcoinSpeedUp on, the rows name the live
 // version (`currentTxid`), so the next click requests it. With the switch off they do not, and only a wallet-api whose
-// error filter passes `replacedBy` through names it (the contract of DFXswiss/wallet-api#204; develop's `codedBody`
-// drops it): before that every click requests the payment's own txid and is refused again, so the page says
+// error filter passes `replacedBy` through names it (wallet-api develop does, since DFXswiss/wallet-api#204,
+// wallet-exception.filter.ts; a wallet-api before #204 dropped it in `codedBody`): without it every click requests the
+// payment's own txid and is refused again, so the page says
 // that it cannot be cancelled here now (CANCEL_SPED_UP_HERE), only while the last config read said the switch is off.
 // After a failed config read the switch may be on: the page says only what takes its place, and the reload the refusal
 // starts names the live version when wallet-api's switch is on.

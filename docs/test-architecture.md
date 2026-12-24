@@ -1887,8 +1887,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   position of the switch on STG's profile and the pages its build opens, later corrections of the specs, the row
   reasons, the `ParentFeeSufficient` case and its fixture, the sentence locators derived from the texts, the ancestry
   case and the chain case that hold under both wallet-api contracts, the `ParentReplaced` sentence the sender case
-  asserts, what `clickSpeedUp` waits for when the review opens (the rate field alone), the removal of unused fixture code, and any case against
-  DFXswiss/wallet-api#204. A reload that keeps the wallet (switch
+  asserts, what `clickSpeedUp` waits for when the review opens (the rate field alone), the removal of unused fixture code,
+  the sender case's second outcome (a live read that no longer lists the parent closes the review), and any case against
+  wallet-api develop since DFXswiss/wallet-api#204 (merged on 2026-12-23). A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV. Each reload case of a PRF wallet
   there follows the app switch `walletReload` and wallet-api's feature `sessionReloadSecret` as that wallet-api's

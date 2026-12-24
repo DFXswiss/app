@@ -1,7 +1,7 @@
 // The guard of the mocked prepare answers (src/__fixtures__/wallet-api-planners.ts). Its transcriptions answer as the
 // planners of DFXswiss/wallet-api do: every row of REAL holds the answers that wallet-api's own code gave for the state at
-// the rate, develop at b1b46a302036eb412998e438fd4561fa9b2e6dc7 and #204 at 8d4d984aebe7a98f54c6eb295d57e3540afeef4d
-// (planSpeedUp and planChildPaysForParent of src/bitcoin/bitcoin-speed-up.ts with the figures of the prepare answers of
+// the rate, develop before DFXswiss/wallet-api#204 at b1b46a302036eb412998e438fd4561fa9b2e6dc7 (historical) and #204 at
+// 8d4d984aebe7a98f54c6eb295d57e3540afeef4d (merged into develop on 2026-12-23: the current contract) (planSpeedUp and planChildPaysForParent of src/bitcoin/bitcoin-speed-up.ts with the figures of the prepare answers of
 // src/bitcoin/bitcoin-send.service.ts; each row also as #204 answered at 2e3c959695974fa58d52930b611d8409750bc5fb, and
 // at 8b89bda5920da39b0e55456217a95d36ab027d2c, which differs only where no step from the asked rate up passes and a lower
 // one does). And it fails every answer no
@@ -132,7 +132,7 @@ const BEHIND: Ancestor[] = [
 ];
 
 type Answer = Figures | Refused;
-// [name, kind, rate, state, develop's answer, #204's answer]
+// [name, kind, rate, state, the answer of develop before #204, #204's answer (develop's now)]
 const REAL: Array<
   [string, 'replacement', number, Live, Answer, Answer] | [string, 'child', number, Parent, Answer, Answer]
 > = [
@@ -2419,7 +2419,7 @@ describe("the rate check of both routes (wallet-api's speedUpRate before either 
       originalTransactionHex: '00',
       parentTxid: id(4),
     });
-    // develop counts the ancestors by the sum of their fees: the parent with them pays the rate already.
+    // develop before #204 counted the ancestors by the sum of their fees: the parent with them pays the rate already.
     expect(expectedOf(child('develop', 19.1, parent))).toEqual({ refused: 'ParentFeeSufficient' });
   });
 
@@ -2871,7 +2871,7 @@ describe("#204's refusal that names the accepted range below the asked rate", ()
     ]);
     // With a wide maximum a higher step passes: FeeRateTooLow names it.
     expect(replacement204(LOWER_ONLY, 13, 1_000)).toEqual({ refused: 'FeeRateTooLow', min: 17.7 });
-    // develop names its own floor, the live version's own rate plus 0.1.
+    // develop before #204 named its own floor, the live version's own rate plus 0.1.
     expect(developReplacement(LOWER_ONLY, 12.3)).toEqual({ refused: 'FeeRateTooLow', min: 856.1 });
   });
 

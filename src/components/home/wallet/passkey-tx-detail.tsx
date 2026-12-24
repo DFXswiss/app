@@ -958,6 +958,11 @@ export default function PasskeyTxDetail({
           // The review and every request of it follow the last config read: a read that says off or fails ends it.
           switchOn={speedUpOn}
           sale={sale !== undefined}
+          // The newest answer of this page (a live event or a refresh reads it while the review is open) still offers
+          // this speed-up (the incoming hint holds only then), and still lists the transaction: only an answer that no
+          // longer lists it (the page says it is not found) closes the review; a failed read proves nothing.
+          offered={speedUpOffer?.direction === speedUpTarget.direction && speedUpOffer.txid === speedUpTarget.txid}
+          listed={view.status !== 'missing'}
           onRefused={refreshView}
           onClose={() => {
             setSpeedUpTarget(undefined);

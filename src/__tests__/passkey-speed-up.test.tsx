@@ -166,6 +166,8 @@ import PasskeySpeedUp, {
   SPEED_UP_INCOMING_HINT,
   SPEED_UP_KEEP,
   SPEED_UP_RATE_ABOVE_MAX,
+  SPEED_UP_RATE_ANCESTORS,
+  SPEED_UP_RATE_ANCESTORS_AT_MIN,
   SPEED_UP_RATE_EVERYTHING,
   SPEED_UP_RATE_FUNDS,
   SPEED_UP_RATE_FUNDS_AT_MIN,
@@ -214,6 +216,7 @@ import PasskeyTxDetail, {
   entryStatus,
   outgoingRow,
   TX_LOAD_ERROR,
+  TX_NOT_FOUND,
   TX_REFRESH_MS,
 } from '../components/home/wallet/passkey-tx-detail';
 import {
@@ -261,7 +264,7 @@ const PARENT = 'c'.repeat(64);
 const CHILD = 'd'.repeat(64);
 const DEST = 'bcrt1qdestination';
 // Every refusal wallet-api marks `retryable: true` in its error catalog, all 13 (src/common/wallet-error-catalog.ts of
-// DFXswiss/wallet-api develop and of DFXswiss/wallet-api#204, the same list); the codes it does not list
+// DFXswiss/wallet-api develop, since DFXswiss/wallet-api#204, and before it, the same list); the codes it does not list
 // there carry no `retryable`.
 const WALLET_API_RETRYABLE = new Set([
   'AccountRateLimited',
@@ -397,8 +400,11 @@ function account(history: unknown[], outgoing: WalletBitcoinOutgoing[]) {
   return { history, historyComplete: true, outgoing, addresses: [{ address: OWN }, { address: 'bcrt1qother' }] };
 }
 
-// The answers of the two prepare routes, as wallet-api computes them (src/__fixtures__/wallet-api-planners.ts: develop's
-// planners and those of DFXswiss/wallet-api#204, after its rate check). Every mocked answer of a prepare, and every
+// The answers of the two prepare routes, as wallet-api computes them (src/__fixtures__/wallet-api-planners.ts, after its
+// rate check): the planners of DFXswiss/wallet-api#204 (`api: '204'`), the contract of wallet-api develop since #204
+// was merged on 2026-12-23, and the earlier planners of wallet-api before #204 (`api: 'develop'`, named after the
+// develop commit they were transcribed from; historical, kept because the app still reads such an answer and most
+// cases were written against it). Every mocked answer of a prepare, and every
 // mocked refusal of a code the rate check or the planners answer, is built from the rate asked, the modelled state of
 // the wallet (the live version and the further coins of a payment, the unconfirmed ancestors of an incoming payment)
 // and the stored fee estimates (the bounds of the rate), and the prepare of the mocked wallet client checks it against
@@ -462,6 +468,20 @@ const LIVE_SENT_ALL: Live = { inputs: [40_282], amount: 40_000, fee: 282, vsize:
 // LIVE_CHANGE_ONLY with a further coin whose previous transaction alone fills the PSBT bound: at 10 sat/vB the fee
 // needs it and it does not fit (PsbtTooLarge); at 5 the change pays.
 const LIVE_FAR_COIN: Live = { ...LIVE_CHANGE_ONLY, coins: [{ value: 5_000, previousBytes: 600_000 }] };
+// LIVE_CHANGE_ONLY with a further coin of 5,000 sat, its inputs depending on two unconfirmed transactions of another
+// sender (a chain, 100,859 vB in all, each paying 20 sat/vB, so a miner takes them alone at the rates asked here and
+// they lack nothing): the smallest replacement (141 vB) reaches the ancestor limit of 101,000 vB exactly. At 10 sat/vB
+// the change does not pay the fee (1,410 sat), the coin is added (209 vB) and the limit is exceeded
+// (TooManyUnconfirmedAncestors, wallet-api's planCoins checks the limits for each further coin); at 5 the change pays
+// (705 sat, 295 sat of change) and it fits.
+const LIVE_ANCESTOR_LIMIT: Live = {
+  ...LIVE_CHANGE_ONLY,
+  coins: [5_000],
+  ancestors: [
+    unconfirmed('6'.repeat(64), 50_000, 1_000_000),
+    unconfirmed('7'.repeat(64), 50_859, 1_017_180, ['6'.repeat(64)]),
+  ],
+};
 // PARENT paying the wallet only 1,500 sat: at 10 sat/vB the child's fee (2,369 sat) uses it up (OutputBelowCost); at 5
 // (1,114 sat) 386 sat stay.
 const PARENT_SMALL: Parent = { ...PARENT_ALONE, outputs: [1_500] };
@@ -483,7 +503,7 @@ const ancestorChain = (count: number): Ancestor[] =>
   );
 
 // A replace-by-fee speed-up checked on the device, as BitcoinSend.prepareSpeedUp of DFXswiss/packages#350 answers it:
-// wallet-api's answer (`api`, develop unless named) at `rate` (10 sat/vB, the suggested fast rate, unless named) for the
+// wallet-api's answer (`api`: the planners before DFXswiss/wallet-api#204, `develop`, unless named) at `rate` (10 sat/vB, the suggested fast rate, unless named) for the
 // live version `live` (P unless named); `destination` and `amount` are what the device proved from the replaced version
 // it signed (`proven` changes them). `extra` adds fields that are no figure of the answer (`fiat`, `currentTxid`,
 // `feeRateLimits`, ...), or, named in `hypothetical`, fields that wallet-api does not send.
@@ -1437,6 +1457,9 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     ['outgoing', 'InsufficientFunds', 422, 'rate', SPEED_UP_RATE_FUNDS.replace('{{rate}}', '10')],
     ['outgoing', 'SpeedUpSendsEverything', 422, 'rate', SPEED_UP_RATE_EVERYTHING.replace('{{rate}}', '10')],
     ['outgoing', 'PsbtTooLarge', 422, 'rate', SPEED_UP_RATE_TOO_LARGE.replace('{{rate}}', '10')],
+    // wallet-api checks the ancestor limits with the smallest replacement and again for each further coin the fee at the
+    // rate needs (planCoins), so a lower rate may fit.
+    ['outgoing', 'TooManyUnconfirmedAncestors', 422, 'rate', SPEED_UP_RATE_ANCESTORS.replace('{{rate}}', '10')],
     ['incoming', 'FeeRateOutOfRange', 422, 'rate', PASSKEY_ERROR_FEE_RATE],
     ['incoming', 'OutputBelowCost', 422, 'rate', SPEED_UP_RATE_TOO_SMALL.replace('{{rate}}', '10')],
     ['incoming', 'ParentFeeSufficient', 422, 'rate', SPEED_UP_RATE_PAID.replace('{{rate}}', '10')],
@@ -1449,8 +1472,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     ['outgoing', 'CancelPending', 409, 'end', 'A cancellation of this payment is already being sent.'],
     ['outgoing', 'PaymentSpentOnward', 409, 'end', PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD],
     ['outgoing', 'PaymentNotReplaceable', 409, 'end', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
-    ['outgoing', 'TooManyUnconfirmedAncestors', 422, 'end', PASSKEY_ERROR_SPEED_UP_CHAIN],
-    // DFXswiss/wallet-api#204: an unconfirmed ancestor of the payment's inputs whose fee or chain is not stored yet.
+    // An unconfirmed ancestor of the payment's inputs whose fee or chain is not stored yet (wallet-api develop since
+    // DFXswiss/wallet-api#204).
     ['outgoing', 'AncestryUnknown', 422, 'end', PASSKEY_ERROR_SPEED_UP_ANCESTRY],
     ['incoming', 'ParentNotFound', 404, 'end', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
     ['incoming', 'ParentConfirmed', 409, 'end', PASSKEY_ERROR_SPEED_UP_CONFIRMED],
@@ -1557,7 +1580,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       then: { rate: 20, answer: () => preparedChild({ rate: 20, parent: parentPaying(1_410) }, 'cp-2') },
     },
     'outgoing TooManyUnconfirmedAncestors': {
-      first: () => refusedAt({ live: { ...LIVE_P, ancestors: ancestorChain(25) } }),
+      first: () => refusedAt({ api: '204', live: LIVE_ANCESTOR_LIMIT }),
+      then: { rate: 5, answer: () => prepared({ rate: 5, api: '204', live: LIVE_ANCESTOR_LIMIT }, 'su-2') },
     },
     'outgoing AncestryUnknown': {
       first: () => refusedAt({ api: '204', live: { ...LIVE_P, ancestors: [unconfirmed(ANCESTOR, 141, null)] } }),
@@ -1640,6 +1664,10 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(at('FeeRateTooLow', 'outgoing', { min: 8 })).toEqual({ text: SPEED_UP_RATE_MIN });
     expect(at('PsbtTooLarge')).toEqual({ text: SPEED_UP_RATE_TOO_LARGE, values: { rate: '7' } });
     expect(at('PsbtTooLarge', 'incoming')).toBeUndefined();
+    // A payment's replacement is checked against the ancestor limits for each further coin (planCoins); a child's size
+    // does not depend on the rate (planChildPaysForParent).
+    expect(at('TooManyUnconfirmedAncestors')).toEqual({ text: SPEED_UP_RATE_ANCESTORS, values: { rate: '7' } });
+    expect(at('TooManyUnconfirmedAncestors', 'incoming')).toBeUndefined();
     expect(at('AncestryUnknown', 'incoming')).toBeUndefined();
     expect(rateRefusal(undefined, 'outgoing', '7')).toBeUndefined();
     // At the lowest rate wallet-api named no sentence advises a lower rate.
@@ -1649,11 +1677,16 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(atMin('PsbtTooLarge')).toEqual({ text: SPEED_UP_RATE_TOO_LARGE_AT_MIN, values: { rate: '7' } });
     expect(atMin('SpeedUpSendsEverything')).toEqual({ text: SPEED_UP_RATE_EVERYTHING, values: { rate: '7' } });
     expect(atMin('PsbtTooLarge', 'incoming')).toBeUndefined();
+    expect(atMin('TooManyUnconfirmedAncestors')).toEqual({
+      text: SPEED_UP_RATE_ANCESTORS_AT_MIN,
+      values: { rate: '7' },
+    });
+    expect(atMin('TooManyUnconfirmedAncestors', 'incoming')).toBeUndefined();
     expect(at('InsufficientFunds')).toEqual({ text: SPEED_UP_RATE_FUNDS, values: { rate: '7' } });
   });
 
-  // Every code the two prepare routes document (DFXswiss/wallet-api develop and the branch of DFXswiss/wallet-api#204,
-  // src/bitcoin/bitcoin-speed-up.controller.ts: each route's own codes and COMMON_ERRORS), copied literally: each has
+  // Every code the two prepare routes document (DFXswiss/wallet-api develop, checked at e2f8b71 after
+  // DFXswiss/wallet-api#204 was merged, src/bitcoin/bitcoin-speed-up.controller.ts: each route's own codes and COMMON_ERRORS), copied literally: each has
   // its row in PREPARE_REFUSALS above (its sentence), or is one of the four that only ask to wait (their own test). The
   // list is a copy: a code wallet-api adds later is not in it, and the copy must be brought up to date by hand.
   it('has a sentence for every code wallet-api documents for the two prepare routes', () => {
@@ -1689,7 +1722,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
         'SpeedUpSendsEverything',
         'InsufficientFunds',
         'PsbtTooLarge',
-        // DFXswiss/wallet-api#204.
+        // Since DFXswiss/wallet-api#204.
         'AncestryUnknown',
         ...common,
       ],
@@ -1746,7 +1779,13 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       undefined,
     ],
     ['FeeRateOutOfRange', 'rate', PASSKEY_ERROR_FEE_RATE, {}, { fast: 2, normal: 2, slow: 1 }],
-    ['TooManyUnconfirmedAncestors', 'end', PASSKEY_ERROR_SPEED_UP_CHAIN, { ancestors: ancestorChain(25) }, undefined],
+    [
+      'TooManyUnconfirmedAncestors',
+      'rate',
+      SPEED_UP_RATE_ANCESTORS_AT_MIN.replace('{{rate}}', '12.3'),
+      { ancestors: ancestorChain(25) },
+      undefined,
+    ],
   ] as const)(
     'shows %s of the prepare at the lowest rate wallet-api named for that rate, once it is applied',
     async (code, kind, text, change, fees) => {
@@ -1849,7 +1888,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     ).not.toBeInTheDocument();
   });
 
-  // develop names the replacement's floor whatever the bounds: P's live version pays 149.9 sat/vB (21,135 sat), or
+  // A wallet-api before DFXswiss/wallet-api#204 named the replacement's floor whatever the bounds (wallet-api develop
+  // names `min` only up to its maximum, below): P's live version pays 149.9 sat/vB (21,135 sat), or
   // 29.9 (4,215 sat) and then, sped up from another device before the prepare at 30, 50 (7,050 sat).
   it.each([
     ['the first prepare', () => [refusedAt({ live: liveAt(21_135) })], 1, '10', '150'],
@@ -1949,7 +1989,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
   });
 
-  // DFXswiss/wallet-api#204: `currentFeeRate` is the live version's package rate, `feeRate` the replacement's own rate
+  // wallet-api develop (since DFXswiss/wallet-api#204): `currentFeeRate` is the live version's package rate, `feeRate`
+  // the replacement's own rate
   // (which the device checks) and `packageFeeRate` the replacement's package rate: «New fee rate» shows the rate of the
   // same kind as «Current fee rate». Example of the pull request: 1.5, 69.4 and 2.0 at a requested rate of 2.
   // P's coin comes from an unconfirmed transaction A of 17,000 vB paying 26,397 sat, which spends one of G, 1,000 vB
@@ -1968,7 +2009,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   const FEES_2 = { fast: 2, normal: 2, slow: 1 };
 
   it('shows the package rate as the new fee rate when wallet-api sends it, and the own rate without it', async () => {
-    // Both contracts: develop sends no package rate, DFXswiss/wallet-api#204 does.
+    // Both contracts: wallet-api develop (since DFXswiss/wallet-api#204) sends the package rate, a wallet-api before #204
+    // sent none.
     guard.bothContracts();
     mockFees.mockResolvedValue(feesOf(FEES_2));
     mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ api: '204', rate: 2, live: LIVE_ANCESTOR, fees: FEES_2 }));
@@ -1977,7 +2019,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     let review = screen.getByTestId('passkey-speed-up');
     expect(within(review).getByText(SPEED_UP_CURRENT_RATE).nextSibling?.textContent).toBe('1.5 sat/vB');
     expect(within(review).getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('2 sat/vB');
-    // A wallet-api without the field (develop) shows the rate it sends, as before (the ancestors are in a block meanwhile).
+    // A wallet-api without the field (before #204) shows the rate it sends (the ancestors are in a block meanwhile).
     mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ rate: 8, fees: FEES_2 }, 'su-2'));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
@@ -1994,8 +2036,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     for (const packageFeeRate of [0, -2, NaN, Infinity, '2', null, undefined, {}]) {
       expect(newFeeRate(prepared({ ...ancestor204, packageFeeRate }) as never)).toBe(69.4);
     }
-    // The incoming answer is read the same way (a fallback rule: DFXswiss/wallet-api#204 sends the field only on the
-    // outgoing answer, so its number here is any one), else its `feeRate`.
+    // The incoming answer is read the same way (a fallback rule: wallet-api develop sends the field only on the outgoing
+    // answer, so its number here is any one), else its `feeRate`.
     expect(newFeeRate(preparedChild({ rate: 6.1, packageFeeRate: 2 }) as never)).toBe(2);
     expect(newFeeRate(preparedChild({ rate: 6.1 }) as never)).toBe(6.2);
     for (const packageFeeRate of [0, -2, NaN, Infinity, '2', null]) {
@@ -2023,7 +2065,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     );
     // #204's child of a parent of 141 vB that pays 211 sat (its package rate 1.5): 2,299 sat at 10 sat/vB, the package
     // rate 10 (rounded down). `packageFeeRate` as a later wallet-api might send it on this answer (the fallback rule;
-    // #204 sends it only on the outgoing answer): any number, here one the other figures do not show.
+    // wallet-api develop sends it only on the outgoing answer): any number, here one the other figures do not show.
     const parent = parentPaying(211);
     const child = (packageFeeRate: number, id = 'cp-1') =>
       preparedChild({ api: '204', rate: 10, parent, packageFeeRate, hypothetical: ['packageFeeRate'] }, id);
@@ -2691,14 +2733,15 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     page.unmount();
   });
 
-  // DFXswiss/wallet-api#204 answers AncestryUnknown on an incoming history row (retryable) while the fee of the
-  // transaction or the fee or chain of an unconfirmed ancestor is not stored yet; a reason this app does not know shows
+  // wallet-api develop (since DFXswiss/wallet-api#204) answers AncestryUnknown on an incoming history row (retryable)
+  // while the fee of the transaction or the fee or chain of an unconfirmed ancestor is not stored yet; a reason this app
+  // does not know shows
   // the general sentence. Never neither button nor sentence.
   it.each([
     ['AncestryUnknown', PASSKEY_ERROR_SPEED_UP_ANCESTRY],
     ['ParentReplaced', PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED],
     ['OutputAlreadySpent', PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT],
-    // DFXswiss/wallet-api#204: the unconfirmed ancestors exceed the limits even for the smallest child.
+    // Since DFXswiss/wallet-api#204: the unconfirmed ancestors exceed the limits even for the smallest child.
     ['TooManyUnconfirmedAncestors', PASSKEY_ERROR_SPEED_UP_CHAIN],
     ['AReasonOfALaterWalletApi', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
   ])('names the reason %s of an incoming row instead of the button', async (reason, text) => {
@@ -3716,8 +3759,8 @@ describe('the review: guards of its steps, its focus and its prepares', () => {
       expect.anything(),
       expect.objectContaining({ feeRateSatPerVb: 10 }),
     );
-    // The sentence names the rate asked and the next one to try, never a lowest rate (DFXswiss/wallet-api#204's `min`
-    // is the next accepted rate from the one asked upward).
+    // The sentence names the rate asked and the next one to try, never a lowest rate (wallet-api develop's `min`, since
+    // DFXswiss/wallet-api#204, is the next accepted rate from the one asked upward).
     expect(
       screen.getByText('At 10 sat/vB this speed-up is not possible. The next fee rate to try is 12 sat/vB.'),
     ).toBeInTheDocument();
@@ -4284,9 +4327,9 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
   });
 
-  // DFXswiss/wallet-api#204 refuses every rate up to `currentFeeRate`, the parent's package rate rounded UP to 0.1: a
-  // parent of 300 sat / 141 vB pays 2.13 sat/vB, `currentFeeRate` is 2.2, and 2.2 is refused. wallet-api develop refuses
-  // a rate the parent and its ancestors already pay. The sentence holds for both: it never says that the transaction
+  // wallet-api develop (since DFXswiss/wallet-api#204) refuses every rate up to `currentFeeRate`, the parent's package
+  // rate rounded UP to 0.1: a parent of 300 sat / 141 vB pays 2.13 sat/vB, `currentFeeRate` is 2.2, and 2.2 is refused.
+  // A wallet-api before #204 refused a rate the parent and its ancestors already paid. The sentence holds for both: it never says that the transaction
   // already pays the rate asked, nor how its current rate is figured.
   const incomingRow = {
     txid: PARENT,
@@ -4435,8 +4478,8 @@ describe('the states of a speed-up on the transaction page', () => {
     );
   });
 
-  // DFXswiss/wallet-api#204 answers FeeRateOutOfRange also for a replacement whose rate guards refuse every rate from the
-  // asked one up to the bounds' maximum while a lower step passes: `min` and `max` are the lowest and the highest step
+  // wallet-api develop (since DFXswiss/wallet-api#204) answers FeeRateOutOfRange also for a replacement whose rate guards
+  // refuse every rate from the asked one up to the bounds' maximum while a lower step passes: `min` and `max` are the lowest and the highest step
   // below the asked rate that pass. P here pays 120,692 sat for 141 vB over an ancestor of 10,000 vB paying 1,000 sat,
   // with 3,000 sat of change and a further coin of 200,000 sat (as #204's own test): the change pays 12.1 and 12.2; from
   // 12.3 the coin is needed and the larger replacement's own rate is not above P's up to 17.6, beyond the bounds of fast
@@ -4514,7 +4557,8 @@ describe('the states of a speed-up on the transaction page', () => {
   });
 
   // A newer prepare's limits replace the bounds a FeeRateOutOfRange named (whichever came last wins); a prepare without
-  // limits (no answer of develop or DFXswiss/wallet-api#204, which both send them: the defensive handling) keeps them.
+  // limits (no answer of wallet-api develop or of a wallet-api before DFXswiss/wallet-api#204, which both send them: the
+  // defensive handling) keeps them.
   it('takes the newest of a prepare’s limits and a refusal’s bounds, and keeps them over a prepare without limits', async () => {
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ fees: AT_80 }));
@@ -4596,16 +4640,17 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
 
-  // wallet-api develop: a child's `currentFeeRate` is the sum of the fees of the parent and its unconfirmed ancestors over
-  // their sizes, and ParentFeeSufficient comes only when they already pay the rate, so a child well below
-  // `currentFeeRate` is accepted (develop's planner on a grandparent of 5,000 sat / 100 vB and a parent of
-  // 200 sat / 100 vB plans 2.1, 10, 15, 22.9 and 23, each with `currentFeeRate` 26). The field keeps wallet-api's bounds.
+  // A wallet-api before DFXswiss/wallet-api#204 (historical; the app still reads such an answer): a child's
+  // `currentFeeRate` was the sum of the fees of the parent and its unconfirmed ancestors over their sizes, and
+  // ParentFeeSufficient came only when they already paid the rate, so a child well below `currentFeeRate` was accepted
+  // (that planner on a grandparent of 5,000 sat / 100 vB and a parent of 200 sat / 100 vB plans 2.1, 10, 15, 22.9 and 23,
+  // each with `currentFeeRate` 26). The field keeps wallet-api's bounds and derives no lower one.
   const GRANDPARENT_AND_PARENT: Parent = {
     txid: PARENT,
     ancestors: [unconfirmed('3'.repeat(64), 100, 5_000), unconfirmed(PARENT, 100, 200, ['3'.repeat(64)])],
     outputs: [60_000],
   };
-  it('sends a child rate below currentFeeRate to wallet-api as develop answers it, the field refusing nothing', async () => {
+  it('sends a child rate below currentFeeRate to wallet-api as a wallet-api before #204 answered it, the field refusing nothing', async () => {
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ rate: 10, parent: GRANDPARENT_AND_PARENT }));
     await renderPage(PARENT);
@@ -4626,9 +4671,10 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(within(review).queryByText(/cannot be sped up/)).not.toBeInTheDocument();
   });
 
-  // DFXswiss/wallet-api#204: every rate up to `currentFeeRate` (2.2 here) answers ParentFeeSufficient. The field sends
-  // it all the same; wallet-api's refusal shows its sentence for that rate and the field stays.
-  it('sends a child rate at its current rate to wallet-api as #204 answers it and shows the refusal sentence', async () => {
+  // wallet-api develop (since DFXswiss/wallet-api#204): every rate up to `currentFeeRate` (2.2 here) answers
+  // ParentFeeSufficient. The field sends it all the same; wallet-api's refusal shows its sentence for that rate and the
+  // field stays.
+  it('sends a child rate at its current rate to wallet-api as wallet-api develop answers it and shows the refusal sentence', async () => {
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     // #204's child of a parent of 141 vB that pays 310 sat (2.2, rounded up) at the suggested 10 sat/vB.
     mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ api: '204', rate: 10, parent: parentPaying(310) }));
@@ -5070,6 +5116,116 @@ describe('the incoming review shows the hint while it is true, and a refusal tha
     expect(screen.getByRole('button', { name: SPEED_UP_RETRY })).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent(sentence);
     noHintShown();
+  });
+
+  // The hint follows the newest account answer, not only the prepared child that proved it once: a live event reads that
+  // answer while the review is open (passkey-tx-detail.tsx), and wallet-api's history row of the parent decides
+  // (historyWithSpeedUp: ParentReplaced, then OutputAlreadySpent; ParentConfirmed once it is in a block). Each step in
+  // order: the live read asks the config, then the account (the newest answer); the review renders again without the
+  // hint, and nothing is asked of wallet-api by itself. The review stays with its figures: its confirmation asks wallet-api,
+  // which refuses it with the reason (the refusal tests above).
+  it.each([
+    [
+      'says its sender replaced it',
+      { ...incomingRow, speedUp: { possible: false, reason: 'ParentReplaced' } },
+      PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
+    ],
+    [
+      'says its output is spent',
+      { ...incomingRow, speedUp: { possible: false, reason: 'OutputAlreadySpent' } },
+      PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
+    ],
+    [
+      'says it is confirmed',
+      {
+        ...incomingRow,
+        confirmed: true,
+        height: 120,
+        time: 1_765_756_800,
+        speedUp: { possible: false, reason: 'ParentConfirmed' },
+      },
+      undefined,
+    ],
+  ] as const)('takes the hint away when the newest answer %s', async (_case, newestRow, reason) => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild());
+    await renderPage(PARENT);
+    await openReview();
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    mockReceiveAccount.mockResolvedValue(account([newestRow], []));
+    await act(async () => publishLiveVersion());
+    await settle();
+    noHintShown();
+    // The review stays with its figures; the page names wallet-api's reason where it has one.
+    expect(screen.getByTestId('passkey-speed-up')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
+    if (reason !== undefined) expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(reason);
+    expect(mockRelease).not.toHaveBeenCalled();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    // An answer that offers the speed-up again shows the hint again: the child of this review proved it.
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+  });
+
+  // A parent that left the answer (its sender replaced it and it left the mempool): the page says the transaction is not
+  // found, and the review closes as on Keep, its preview released. In order: the live read (config, account), the review
+  // releases cp-1 and closes, the page's reload after the close (config, account) says not found again.
+  it('closes the review when the newest answer no longer lists the incoming transaction', async () => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild());
+    await renderPage(PARENT);
+    await openReview();
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    expect(mockRelease).not.toHaveBeenCalled();
+    mockReceiveAccount.mockResolvedValue(account([], []));
+    await act(async () => publishLiveVersion());
+    await settle();
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    noHintShown();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith('cp-1');
+    // Closed, not ended: no sentence of the review stands in its place, and nothing is offered.
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TX_NOT_FOUND);
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(mockSign).not.toHaveBeenCalled();
+  });
+
+  it('keeps the hint and the review while the newest answer still offers the speed-up', async () => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild());
+    await renderPage(PARENT);
+    await openReview();
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up')).toBeInTheDocument();
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    expect(mockRelease).not.toHaveBeenCalled();
+  });
+
+  // While the speed-up is being sent the review stays, also when the newest answer no longer lists the transaction: the
+  // outcome of the submit decides what follows.
+  it('keeps a review that is sending when the newest answer no longer lists the transaction', async () => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild());
+    await renderPage(PARENT);
+    await openReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({}, 'cp-2'));
+    mockSign.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    mockReceiveAccount.mockResolvedValue(account([], []));
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up')).toBeInTheDocument();
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    expect(mockRelease).not.toHaveBeenCalled();
   });
 
   // A refusal that ends the review ends the hint with it, before any prepared child and, for a parent that can change
@@ -5583,8 +5739,8 @@ describe('the helpers of the review', () => {
   it('bounds the rate by wallet-api’s limits, the fees, or the package limits, with no floor of its own', () => {
     // wallet-api's newest word on the limits (a prepare's `feeRateLimits` or a FeeRateOutOfRange's bounds) as it is: a
     // replacement's floor (current rate + 0.1) is wallet-api's word (FeeRateTooLow), and a child's lowest rate too
-    // (ParentFeeSufficient), never derived from `currentFeeRate`, which on wallet-api develop may lie far above a rate it
-    // accepts (the function takes no prepare at all).
+    // (ParentFeeSufficient), never derived from `currentFeeRate`, which on a wallet-api before DFXswiss/wallet-api#204
+    // could lie far above a rate it accepted (the function takes no prepare at all).
     expect(speedUpRateBounds({ min: 1, max: 100 }, undefined)).toEqual({ min: 1, max: 100 });
     // Both present and different: wallet-api's newest word wins over GET fees, read when the review opened.
     expect(speedUpRateBounds({ min: 2, max: 80 }, { custom: { min: 3, max: 50 } })).toEqual({ min: 2, max: 80 });
@@ -8223,7 +8379,9 @@ describe('the review follows the switch and the connection after every await', (
     expect(screen.queryByRole('button', { name: SPEED_UP_CONFIRM })).not.toBeInTheDocument();
   });
 
-  it('declines the confirmation before its signature when the switch reads off meanwhile, and ends with the sentence', async () => {
+  // The last switch check of this device is the confirmation callback, before the passkey ceremony (the gate): a switch
+  // read off while the confirmation's prepare runs declines it there.
+  it('declines the confirmation before its passkey ceremony when the switch reads off while its prepare runs, and ends with the sentence', async () => {
     const { update, onEnded, onSent } = await renderReview();
     let answer: (value: unknown) => void = () => undefined;
     mockPrepareSpeedUp.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
@@ -8240,6 +8398,43 @@ describe('the review follows the switch and the connection after every await', (
     expect(mockRelease).toHaveBeenCalledWith('su-2');
     expect(onEnded).toHaveBeenCalledWith(SPEED_UP_SWITCHED_OFF);
     expect(onSent).not.toHaveBeenCalled();
+    expect(mockHoldRelease).toHaveBeenCalledTimes(1);
+  });
+
+  // During the passkey ceremony (the gate of wallet-client.ts) the device reads the switch no more: @dfx.swiss/wallet's
+  // confirmSignSubmit signs right after its gate, with no step for the app. wallet-api refuses the submit of a speed-up
+  // with 403 WalletFeatureDisabled while its switch is off (bitcoin-send.service.ts), and the review ends with the
+  // sentence of a refused submit; nothing is sent.
+  it('ends with the refused submit when the switch reads off during the passkey ceremony and wallet-api refuses it', async () => {
+    const { update, onEnded, onSent, onRefused } = await renderReview();
+    let pass: (value: unknown) => void = () => undefined;
+    mockGate.mockReturnValueOnce(new Promise((resolve) => (pass = resolve)));
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(mockGate).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    // The ceremony runs: the switch reads off, and the review neither ends nor releases anything by itself.
+    await update({ switchOn: false });
+    expect(onEnded).not.toHaveBeenCalled();
+    expect(mockRelease).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+    mockSign.mockRejectedValueOnce(
+      submitError('submit-refused', prepared({}, 'su-2'), {
+        code: 'WalletFeatureDisabled',
+        userMessage: 'x',
+        retryable: false,
+        statusCode: 403,
+      }),
+    );
+    await act(async () => pass(undefined));
+    await settle();
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(onEnded).toHaveBeenCalledWith(SPEED_UP_NOT_SENT);
+    expect(onSent).not.toHaveBeenCalled();
+    expect(onRefused).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
     expect(mockHoldRelease).toHaveBeenCalledTimes(1);
   });
 
@@ -8421,8 +8616,8 @@ describe("a sped-up payment's cancellation on both pages", () => {
 });
 
 // Every combination of the outbox statuses of a payment P, one faster version S and its cancellation X that wallet-api
-// answers (develop and DFXswiss/wallet-api#204 alike: the outbox, `followChain` and the refusals of `speedUpRefusal` and
-// `cancelRefusal` are the same), with no chain row in a block or one of P, S or X, for a payment, a child and a sale.
+// answers (wallet-api develop, since DFXswiss/wallet-api#204, and before it alike: the outbox, `followChain` and the
+// refusals of `speedUpRefusal` and `cancelRefusal` are the same), with no chain row in a block or one of P, S or X, for a payment, a child and a sale.
 // Two chain views:
 // - `every`: every transaction of the outbox listed (in a block where `block` says so), the page of each rendered; on
 //   each page every card shows one state per transaction;

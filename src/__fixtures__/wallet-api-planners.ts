@@ -1,15 +1,22 @@
 // The prepare answers of wallet-api's two speed-up routes, as its planners compute them, for the mocked answers of the
 // app's tests, and the guard that checks every mocked answer against them.
 //
+// Two contracts, each a model of its own (`api`): `204`, the planners of DFXswiss/wallet-api#204, which was merged into
+// wallet-api develop on 2026-12-23 (2b29dc0), so it is the current contract (develop at e2f8b71 implements it); and
+// `develop`, the planners of wallet-api develop before #204 (named after the develop commit they were transcribed
+// from), historical, kept because the app still reads such an answer and most of the app's cases were written against
+// it. The model names and the guard's messages keep these two names.
+//
 // Transcribed from DFXswiss/wallet-api, file by file:
-// - develop at b1b46a302036eb412998e438fd4561fa9b2e6dc7: src/bitcoin/bitcoin-speed-up.ts (minimumSpeedUpRate,
-//   planSpeedUp, childInputs, planChildPaysForParent), src/bitcoin/package-fee.ts (packageFeeDeficit, the ancestor
-//   limits), src/bitcoin/fee-estimates.ts (feeForVsize, feeRateOf, feeRateSteps, isValidFeeRate,
-//   customFeeRateLimits), src/bitcoin/coin-selection.ts (estimateVsize,
+// - develop before #204, at b1b46a302036eb412998e438fd4561fa9b2e6dc7: src/bitcoin/bitcoin-speed-up.ts
+//   (minimumSpeedUpRate, planSpeedUp, childInputs, planChildPaysForParent), src/bitcoin/package-fee.ts
+//   (packageFeeDeficit, the ancestor limits), src/bitcoin/fee-estimates.ts (feeForVsize, feeRateOf, feeRateSteps,
+//   isValidFeeRate, customFeeRateLimits), src/bitcoin/coin-selection.ts (estimateVsize,
 //   MAX_INPUTS), src/bitcoin/bitcoin-limits.ts (MAX_PREVIOUS_TRANSACTIONS_BYTES) and the answers of prepareSpeedUp and
 //   prepareChildPaysForParent in src/bitcoin/bitcoin-send.service.ts (speedUpRate before either plan; the child's route
 //   refuses `unknownParents` with AncestryUnknown before it plans);
-// - DFXswiss/wallet-api#204 at 8d4d984aebe7a98f54c6eb295d57e3540afeef4d: src/bitcoin/bitcoin-speed-up.ts
+// - DFXswiss/wallet-api#204, its branch at 8d4d984aebe7a98f54c6eb295d57e3540afeef4d (merged since; the transcription
+//   was not compared again line by line with develop after the merge): src/bitcoin/bitcoin-speed-up.ts
 //   (assertAncestorLimits, assertAncestryKnown, AncestorPackage with its order by ancestor score and txid, leastFee and
 //   takenWith from its take-points, planSpeedUp
 //   with lowestAcceptedRate and highestAcceptedBelow, planCoins, ownRateAbove, planChildPaysForParent),
@@ -187,7 +194,7 @@ function ancestorSet(txid: string, ancestors: Map<string, Ancestor>, left?: Set<
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// develop
+// develop before DFXswiss/wallet-api#204 (historical)
 
 /** packageFeeDeficit of develop: the ancestor sets a miner takes alone at the rate leave; the rest lacks the deficit. */
 function packageFeeDeficit(ancestors: Map<string, Ancestor>, childVsize: number, rate: number) {
@@ -387,7 +394,7 @@ export const developChild = (parent: Parent, rate: number): Figures | Refused =>
   figuresOnly(plannedDevelopChild(parent, rate));
 
 // ---------------------------------------------------------------------------------------------------------------------
-// DFXswiss/wallet-api#204
+// DFXswiss/wallet-api#204 (merged: the contract of wallet-api develop)
 
 type Rate = { fee: number; vsize: number };
 const above = (a: Rate, b: Rate): boolean => a.fee * b.vsize > b.fee * a.vsize;
@@ -612,7 +619,8 @@ export const child204 = (parent: Parent, rate: number): Figures | Refused => fig
 // The guard of the mocked answers
 
 /**
- * How a mocked answer or refusal came about: the answer of wallet-api `api` (develop or #204) at `rate` for the state of
+ * How a mocked answer or refusal came about: the answer of wallet-api `api` (`develop`: before #204; `204`: the current
+ * contract of wallet-api develop) at `rate` for the state of
  * a replacement (`live`) or a child (`parent`) and the stored fee estimates (`fees`, {@link ESTIMATES} unless named),
  * with `hypothetical` naming fields a later wallet-api might send and that api does not (left out of the check); a
  * refusal of the route's own guards and states, which the planners do not decide (`state`: the payment, the parent, the

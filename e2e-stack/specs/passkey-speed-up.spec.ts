@@ -93,8 +93,9 @@ const BOUNDS = { min: 0.1, max: 1000 };
 
 /**
  * Types `rate` into the review, below the replacement's floor: wallet-api answers `FeeRateTooLow` with a rate to try
- * (`develop`: `minimumSpeedUpRate`, the rate paid now, rounded up to 0.1, plus 0.1; DFXswiss/wallet-api#204: the first
- * rate on the 0.1 grid from the requested one upward that its rules accept), always above the requested one. The review
+ * (wallet-api develop, since DFXswiss/wallet-api#204: the first rate on the 0.1 grid from the requested one upward that
+ * its rules accept; before #204: `minimumSpeedUpRate`, the rate paid now, rounded up to 0.1, plus 0.1), always above the
+ * requested one. The review
  * asks nothing again by itself: it shows that rate in the field with the sentence that names both rates, without an
  * alert and without figures, and the visitor applies it. «New fee rate» is the rate wallet-api reports for the prepared
  * fee: that rate or a step above it (fees are whole satoshis; with 141 vB at 1.1 sat/vB the fee of 156 sat reports 1.2).

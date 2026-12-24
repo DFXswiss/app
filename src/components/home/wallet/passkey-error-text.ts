@@ -107,8 +107,8 @@ export const PASSKEY_ERROR_CANCEL_MISMATCH =
   'The cancellation could not be verified on this device. Nothing was signed.';
 // Speed up (wallet-api's switch bitcoinSpeedUp, DFXswiss/wallet-api#172): wallet-api's refusals
 // of a speed-up and the device's own check (DFXswiss/packages#350). Each text is true in every case wallet-api answers
-// its code (wallet-api src/bitcoin/bitcoin-speed-up.ts, bitcoin-send.service.ts, bitcoin-limits.ts), on develop and with
-// DFXswiss/wallet-api#204.
+// its code (wallet-api src/bitcoin/bitcoin-speed-up.ts, bitcoin-send.service.ts, bitcoin-limits.ts), on wallet-api
+// develop (whose contract DFXswiss/wallet-api#204 set, merged) and on a wallet-api before #204.
 // SpeedUpNotPossible (a replacement, a payment that is not broadcast, rejected or failed, more than 25 versions, versions
 // that cannot be read), PaymentNotReplaceable, ParentNotFound, OutputNotSpendable.
 export const PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE = 'This transaction cannot be sped up.';
@@ -124,8 +124,8 @@ export const PASSKEY_ERROR_SPEED_UP_NO_FUNDS =
 // more inputs than one transaction may have.
 export const PASSKEY_ERROR_SPEED_UP_FUNDS =
   'The higher network fee cannot be paid from the confirmed coins of this wallet.';
-// ParentReplaced: on develop the transaction left the mempool, replaced or dropped; with DFXswiss/wallet-api#204 also
-// while it is an out-of-date version of a payment its sender in wallet-api sped up or cancelled, also while that newer
+// ParentReplaced: the transaction left the mempool, replaced or dropped; on wallet-api develop (since
+// DFXswiss/wallet-api#204; a wallet-api before it answered only the first cause) also while it is an out-of-date version of a payment its sender in wallet-api sped up or cancelled, also while that newer
 // version is only queued and the transaction still waits in the mempool. So the sentence says «was replaced, or is
 // being replaced» and never that it no longer waits. It names no one: the replacement may be the sender's, also this
 // account's own (a transfer older than the 7 days of the account answer).
@@ -144,8 +144,9 @@ export const PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD =
 // payment this app sent behind 50 newer ones. The sentence claims no origin.
 export const PASSKEY_ERROR_SPEED_UP_NOT_FOUND =
   'This transaction cannot be sped up here: it is not among the recent payments this wallet sent.';
-// AncestryUnknown (retryable): wallet-api cannot price the package yet. On develop the incoming route answers it while
-// an unconfirmed ancestor of the transaction has parents it does not store; with DFXswiss/wallet-api#204 also while the
+// AncestryUnknown (retryable): wallet-api cannot price the package yet. The incoming route answers it while an
+// unconfirmed ancestor of the transaction has parents it does not store (the only cause before DFXswiss/wallet-api#204);
+// on wallet-api develop (since #204) also while the
 // fee of the transaction itself or of an unconfirmed ancestor is not stored yet, on a payment's route for an unconfirmed
 // ancestor of its inputs, and on the history row; also when only the fee of the transaction itself is not stored and it
 // has no unconfirmed ancestor, which «Not everything about this transaction … is known yet» names as well. A later sync
@@ -175,9 +176,9 @@ export const PASSKEY_ERROR_SPEED_UP_TOO_LARGE =
 export const PASSKEY_ERROR_SPEED_UP_CHAIN =
   'This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.';
 export const PASSKEY_ERROR_SPEED_UP_TOO_SMALL = 'This incoming amount is too small to pay for a faster confirmation.';
-// ParentFeeSufficient: on wallet-api develop the parent and its unconfirmed ancestors already pay the rate asked;
-// DFXswiss/wallet-api#204 refuses every rate up to the transaction's current rate rounded up to 0.1 sat/vB, so there it
-// may pay slightly less than the rate asked. Under both rules every lower rate is refused too: the sentence says only
+// ParentFeeSufficient: wallet-api develop (since DFXswiss/wallet-api#204) refuses every rate up to the transaction's
+// current rate rounded up to 0.1 sat/vB, so it may pay slightly less than the rate asked; a wallet-api before #204
+// refused it when the parent and its unconfirmed ancestors already paid the rate asked. Under both rules every lower rate is refused too: the sentence says only
 // that, true for both (SPEED_UP_RATE_PAID).
 export const PASSKEY_ERROR_SPEED_UP_RATE_PAID =
   'This transaction cannot be sped up at this fee rate. Only a higher fee rate can speed it up.';

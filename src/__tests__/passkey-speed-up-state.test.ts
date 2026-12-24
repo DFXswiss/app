@@ -180,7 +180,7 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
     // A payment that is not broadcast or has more than 25 versions, and one this app did not send.
     expect(text('SpeedUpNotPossible')).toBe(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
     expect(text('PaymentNotFound')).toBe(PASSKEY_ERROR_SPEED_UP_NOT_FOUND);
-    // DFXswiss/wallet-api#204: a fee or ancestry not stored yet.
+    // wallet-api develop, since DFXswiss/wallet-api#204: a fee or ancestry not stored yet.
     expect(text('AncestryUnknown')).toBe(PASSKEY_ERROR_SPEED_UP_ANCESTRY);
     // Nothing where the page says why itself (confirmed, cancelled, a cancellation or the payment on its way).
     for (const reason of [
@@ -212,8 +212,8 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
 
   // Every reason wallet-api answers on a row, copied literally: on an outgoing row speedUpRefusal and the version limit
   // of outgoingView (src/bitcoin/bitcoin-speed-up.ts, bitcoin-send.service.ts), on a history row historyWithSpeedUp
-  // (src/bitcoin/bitcoin-speed-up.ts) - DFXswiss/wallet-api develop and the branch of DFXswiss/wallet-api#204, which adds
-  // ParentReplaced and AncestryUnknown to the history row. Each has its own sentence or is one the page shows itself. The
+  // (src/bitcoin/bitcoin-speed-up.ts) - DFXswiss/wallet-api develop, where DFXswiss/wallet-api#204 (merged) added
+  // ParentReplaced, TooManyUnconfirmedAncestors and AncestryUnknown to the history row. Each has its own sentence or is one the page shows itself. The
   // list is a copy: a reason wallet-api adds later is not in it, and the copy must be brought up to date by hand.
   it('knows every reason wallet-api answers on a row', () => {
     setSpeedUp(true);
@@ -232,7 +232,7 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
       'OutputAlreadySpent',
       'ParentReplaced',
       'AncestryUnknown',
-      // DFXswiss/wallet-api#204: an incoming or self row whose unconfirmed ancestors exceed the limits even for the
+      // Since DFXswiss/wallet-api#204: an incoming or self row whose unconfirmed ancestors exceed the limits even for the
       // smallest child, after OutputAlreadySpent and before AncestryUnknown.
       'TooManyUnconfirmedAncestors',
     ];

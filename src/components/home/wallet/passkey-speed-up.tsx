@@ -45,7 +45,9 @@ export const SPEED_UP_BODY_INCOMING =
 // limits, and a child leaves at least the dust limit after its fee, while the send at the relay minimum (0.1 sat/vB,
 // which every unconfirmed ancestor already pays) costs no more. Before that (preparing, a first ParentFeeSufficient,
 // which comes before wallet-api looks at the amount, a refusal of the rate, which comes before it reads the payment)
-// nothing proves it, and a refusal that ends the review ends the hint with it.
+// nothing proves it, and a refusal that ends the review ends the hint with it. The proof holds only while the newest
+// account answer still offers the speed-up (the review's `offered`): once the parent leaves it, its sender replaced it,
+// it is confirmed, or wallet-api counts its output as spent or reserved, the hint is gone.
 export const SPEED_UP_INCOMING_HINT =
   'You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming amounts can be sent directly.';
 export const SPEED_UP_PREPARING = 'Preparing the speed-up…';
@@ -56,19 +58,21 @@ export const SPEED_UP_MAY_BE_SENT = 'The speed-up may have been sent. Try again 
 export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. Nothing changed for this transaction.';
 export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent. Speed up prepares a new one.';
 export const SPEED_UP_CHANGED = 'The figures of the speed-up changed. Check them and confirm again.';
-// What FeeRateTooLow's `min` means under both contracts of wallet-api: on develop the one floor of a replacement (every
-// lower rate is refused); with DFXswiss/wallet-api#204 the first 0.1 step from the rate asked upward that its rate guards
-// do not refuse (a lower rate that needs fewer coins may also be accepted: the accepted rates need not be one range). So
-// the sentences name the rate asked as not possible and `min` as the next rate from it upward, never as the lowest one.
+// What FeeRateTooLow's `min` means: on wallet-api develop (the contract of DFXswiss/wallet-api#204, merged) the first
+// 0.1 step from the rate asked upward that its rate guards do not refuse (lowestAcceptedRate; a lower rate that needs
+// fewer coins may also be accepted: the accepted rates need not be one range); from a wallet-api before #204, which the
+// app still reads, the one floor of a replacement (every lower rate refused). So the sentences name the rate asked as
+// not possible and `min` as the next rate from it upward, never as the lowest one.
 // The review never prepares at `min` by itself (CONTRIBUTING.md, "Where the logic lives": no request the customer did not
 // ask for): it puts `min` into the rate field with SPEED_UP_RATE_MIN, and the customer applies it. The row «New fee rate»
 // of a prepare at `min` shows the rate wallet-api reports for the prepared fee (newFeeRate), which it rounds up to whole
 // satoshis and the rate to 0.1 again, so it may be a step above `min`: both are true.
 // ParentFeeSufficient of a child: the review stays open with the rate field and prepares nothing until a higher rate is
-// applied. The sentence says only what holds under both rules of wallet-api: on develop it is answered when the parent
-// and its unconfirmed ancestors already pay the rate asked (`packageFeeDeficit` 0); DFXswiss/wallet-api#204 answers it
-// for every rate up to `currentFeeRate`, the parent's package rate ROUNDED UP to 0.1 sat/vB, so there the transaction
-// may pay slightly less than the rate asked (300 sat / 141 vB is 2.13, refused at 2.2). It never says that the
+// applied. The sentence says only what holds under both rules of wallet-api: wallet-api develop (since
+// DFXswiss/wallet-api#204, merged) answers it for every rate up to `currentFeeRate`, the parent's package rate ROUNDED UP
+// to 0.1 sat/vB, so the transaction may pay slightly less than the rate asked (300 sat / 141 vB is 2.13, refused at
+// 2.2); a wallet-api before #204 answered it when the parent and its unconfirmed ancestors already paid the rate asked
+// (`packageFeeDeficit` 0). It never says that the
 // transaction already pays the rate, nor how its current rate is figured. Under both rules every lower rate is refused
 // as well, so only a higher one can help; whether one within the bounds does is wallet-api's word.
 export const SPEED_UP_RATE_PAID =
@@ -108,10 +112,21 @@ export const SPEED_UP_RATE_TOO_LARGE =
 // The same at the rate wallet-api named: no lower rate is advised (as SPEED_UP_RATE_FUNDS_AT_MIN).
 export const SPEED_UP_RATE_TOO_LARGE_AT_MIN =
   'At {{rate}} sat/vB the speed-up would need more coins than fit into one transaction of this wallet.';
+// TooManyUnconfirmedAncestors of a payment's speed-up (planSpeedUp): wallet-api checks the ancestor limits with the
+// smallest replacement and again for each further coin the fee at this rate needs (planCoins, AncestorPackage.deficit),
+// so a lower rate, which may need fewer coins, may fit. The code does not tell the two apart, so the sentence says only
+// what holds for both: at this rate the limits are exceeded, and a lower rate may fit. For an incoming transaction the
+// child's size does not depend on the rate (planChildPaysForParent), so the refusal ends the review there.
+export const SPEED_UP_RATE_ANCESTORS =
+  'At {{rate}} sat/vB the speed-up would depend on too many unconfirmed transactions. A lower fee rate may fit.';
+// The same at the rate wallet-api named: no lower rate is advised (as SPEED_UP_RATE_FUNDS_AT_MIN).
+export const SPEED_UP_RATE_ANCESTORS_AT_MIN =
+  'At {{rate}} sat/vB the speed-up would depend on too many unconfirmed transactions.';
 // FeeRateTooLow whose `min` is above the highest rate the field accepts (`max`, fieldBounds): no rate from the one asked
 // up to that maximum is possible, so the review ends with this sentence instead of offering a rate it would refuse. It
-// names the rates, so it stays true when wallet-api's maximum has risen since its last answer (DFXswiss/wallet-api#204
-// names `min` only up to its own current maximum and answers 409 SpeedUpNotPossible beyond it), and claims nothing of
+// names the rates, so it stays true when wallet-api's maximum has risen since its last answer (wallet-api develop, since
+// DFXswiss/wallet-api#204, names `min` only up to its own current maximum and answers 409 SpeedUpNotPossible beyond
+// it), and claims nothing of
 // rates below the one asked.
 export const SPEED_UP_RATE_ABOVE_MAX =
   'At {{requested}} sat/vB this speed-up is not possible, and the next fee rate to try, {{rate}} sat/vB, is above {{max}} sat/vB, the highest fee rate offered here.';
@@ -204,9 +219,10 @@ export function lowestReplacementRate(error: unknown): number | undefined {
 }
 
 // The bounds wallet-api names in its refusal FeeRateOutOfRange (`min` and `max`), or undefined when it names no usable
-// pair: for a rate outside the bounds of a custom fee rate, `custom` of GET fees as of that request (wallet-api develop
-// and DFXswiss/wallet-api#204 alike); with #204 also, for a replacement whose rate guards refuse every rate from the one
-// asked up to that maximum, the lowest and the highest step below the asked rate they let through. Either way they are
+// pair: for a rate outside the bounds of a custom fee rate, `custom` of GET fees as of that request (also from a
+// wallet-api before DFXswiss/wallet-api#204); on wallet-api develop (since #204, merged) also, for a replacement whose
+// rate guards refuse every rate from the one asked up to that maximum, the lowest and the highest step below the asked
+// rate they let through. Either way they are
 // the newest word on the field's bounds. FeeRateTooLow's `min` is no bound of the field (it is the next rate to try for
 // this one speed-up, which the field then holds), and no other refusal names bounds.
 export function refusedRateBounds(error: unknown): { min: number; max: number } | undefined {
@@ -275,10 +291,10 @@ export function shownFigures(
   return rows;
 }
 
-// The rate «New fee rate» shows next to «Current fee rate». For a payment that pays for unconfirmed ancestors
-// (DFXswiss/wallet-api#204) `currentFeeRate` is the live version's package rate and `feeRate` the replacement's own rate
-// (rounded up; the device checks it against the PSBT, BitcoinSend), so the rate of the same kind is `packageFeeRate`,
-// the replacement's package rate, rounded down to a rate the transaction reaches. DFXswiss/wallet-api#204 sends
+// The rate «New fee rate» shows next to «Current fee rate». For a payment that pays for unconfirmed ancestors (wallet-api
+// develop, since DFXswiss/wallet-api#204) `currentFeeRate` is the live version's package rate and `feeRate` the
+// replacement's own rate (rounded up; the device checks it against the PSBT, BitcoinSend), so the rate of the same kind
+// is `packageFeeRate`, the replacement's package rate, rounded down to a rate the transaction reaches. wallet-api sends
 // `packageFeeRate` only on the outgoing answer; an incoming answer's `feeRate` is already the child's package rate
 // (rounded down). The app reads the field in both directions all the same, a fallback rule should a later wallet-api
 // send it on the incoming answer too. A wallet-api without the field and a value that is no positive finite number
@@ -325,9 +341,10 @@ export function sameSpeedUp(
 // a replacement may pay is wallet-api's word alone: it answers a lower one with FeeRateTooLow and names it (`min`), and
 // the review puts that rate into the field for the customer to apply (no arithmetic of the app). A child's lowest rate is wallet-api's word as well: a
 // rate it does not take is answered with ParentFeeSufficient and its sentence (SPEED_UP_RATE_PAID). The app derives no
-// lower bound of a child from `currentFeeRate`: on wallet-api develop that figure is the sum of fees over sizes and a
-// child well below it is accepted (a grandparent of 5,000 sat / 100 vB and a parent of 200 sat / 100 vB: 2.1 plans with
-// `currentFeeRate` 26). Without either word of wallet-api the app has no bounds and invents none (CONTRIBUTING.md, "The
+// lower bound of a child from `currentFeeRate`: from a wallet-api before DFXswiss/wallet-api#204 that figure was the sum
+// of fees over sizes and a child well below it was accepted (a grandparent of 5,000 sat / 100 vB and a parent of 200 sat /
+// 100 vB: 2.1 planned with `currentFeeRate` 26); on wallet-api develop (since #204, merged) it is the parent's package
+// rate, and wallet-api's own ParentFeeSufficient is the bound either way. Without either word of wallet-api the app has no bounds and invents none (CONTRIBUTING.md, "The
 // app holds no authority": it fails closed): the review then shows no rate field and no sentence that names a minimum
 // or a maximum, prepares only at wallet-api's fast rate, and ends with wallet-api's own sentence on any refusal.
 export type RateBounds = { min: number; max: number };
@@ -365,8 +382,9 @@ type Step =
 
 // The refusal of a prepare at `rate` that another rate may avoid, as the sentence the rate step shows above the field
 // (every code of the two prepare routes is classified in the pull request text); undefined for a refusal that does not
-// depend on the rate, which ends the review. PsbtTooLarge depends on the rate only for a payment (more coins for a
-// higher fee); for an incoming transaction it is the size of that transaction (childInputs).
+// depend on the rate, which ends the review. PsbtTooLarge and TooManyUnconfirmedAncestors depend on the rate only for a
+// payment (more coins for a higher fee, each checked against the size and the ancestor limits); for an incoming
+// transaction they follow from the size of that transaction and its ancestors (childInputs, planChildPaysForParent).
 export function rateRefusal(
   error: unknown,
   direction: BitcoinSpeedUpTarget['direction'],
@@ -388,7 +406,10 @@ export function rateRefusal(
     SpeedUpSendsEverything: sale ? SALE_SPEED_UP_RATE_EVERYTHING : SPEED_UP_RATE_EVERYTHING,
     OutputBelowCost: SPEED_UP_RATE_TOO_SMALL,
     ...(direction === 'outgoing'
-      ? { PsbtTooLarge: atMin ? SPEED_UP_RATE_TOO_LARGE_AT_MIN : SPEED_UP_RATE_TOO_LARGE }
+      ? {
+          PsbtTooLarge: atMin ? SPEED_UP_RATE_TOO_LARGE_AT_MIN : SPEED_UP_RATE_TOO_LARGE,
+          TooManyUnconfirmedAncestors: atMin ? SPEED_UP_RATE_ANCESTORS_AT_MIN : SPEED_UP_RATE_ANCESTORS,
+        }
       : {}),
   };
   return code !== undefined && Object.prototype.hasOwnProperty.call(texts, code)
@@ -432,6 +453,8 @@ export default function PasskeySpeedUp({
   onRefused,
   onEnded,
   sale = false,
+  offered = true,
+  listed = true,
 }: {
   target: BitcoinSpeedUpTarget;
   // The send of a passkey or of an e-mail session (wallet-client.ts WalletBitcoinSend), as for Cancel payment.
@@ -450,14 +473,28 @@ export default function PasskeySpeedUp({
   onEnded: (message: string, values?: Record<string, string>) => void;
   // The payment pays a DFX sale (passkey-sale.ts): the review names no recipient.
   sale?: boolean;
+  // Whether the newest account answer the page read still offers this speed-up (passkey-tx-detail.tsx, speedUpOffer):
+  // the transaction is in it, no version of it is in a block, nothing cancels it, and wallet-api says `speedUp.possible`.
+  // A live event or a refresh reads that answer again while the review is open. The incoming hint holds only while it
+  // does (an incoming parent replaced by its sender or its output spent ends it); the review itself stays, and its
+  // confirmation asks wallet-api, which refuses it with the reason (as for a change between two reads).
+  offered?: boolean;
+  // Whether the newest account answer still lists the transaction (the page shows it, passkey-tx-detail.tsx). Once it
+  // does not (a parent that left the mempool and the answer, a payment no longer listed), the page says the transaction
+  // is not found, and the review closes as on Keep, unless a speed-up is being sent or was signed (Try again).
+  listed?: boolean;
 }): JSX.Element {
   const [step, setStep] = useState<Step>({ status: 'preparing' });
   const [entry, setEntry] = useState('');
   const [entryError, setEntryError] = useState(false);
   const [highFeeChecked, setHighFeeChecked] = useState(false);
   const [note, setNote] = useState<Note>();
-  // An incoming payment's hint (SPEED_UP_INCOMING_HINT): shown from the first prepared child of this review on.
+  // An incoming payment's hint (SPEED_UP_INCOMING_HINT): a prepared child of this review proves it once, and it is shown
+  // from then on only while the newest account answer still offers the speed-up (`offered`): the parent is still in it
+  // and wallet-api still counts an output of it as unspent and not reserved by another payment (historyWithSpeedUp).
   const [hintProven, setHintProven] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const heading = useRef<HTMLHeadingElement>(null);
   const highFeeId = useId();
   const separator = decimalSeparator(locale);
@@ -663,15 +700,28 @@ export default function PasskeySpeedUp({
     heading.current?.focus();
   }, [step.status]);
 
-  // The last config read turned the switch off (or failed) while nothing of this review is signed: the review ends with a
-  // true sentence, and the shown preview is released (a prepare on its way is released when it answers, prepare). A
-  // speed-up being confirmed is declined before its signature (confirm), which then ends the review the same way; a
-  // signed one (Try again of a submit without an outcome) is not affected.
+  // The last config read turned the switch off (or failed) while nothing of this review is being sent: the review ends
+  // with a true sentence, and the shown preview is released (a prepare on its way is released when it answers, prepare).
+  // A speed-up being confirmed reads the switch once more in its confirmation callback, before the passkey ceremony or
+  // the password prompt (confirm), and is declined there unsigned. A switch read off during that ceremony is not read
+  // again before the signature: @dfx.swiss/wallet's confirmSignSubmit signs right after its gate, without a step for the
+  // app; wallet-api then refuses the submit with WalletFeatureDisabled while its switch is off, and the review ends with
+  // that refusal's sentence (failed). A signed one (Try again of a submit without an outcome) is not affected.
   useEffect(() => {
     if (switchOn || step.status === 'sending' || step.status === 'submit-failed') return;
     void releasePreview();
     onEndedRef.current(SPEED_UP_SWITCHED_OFF);
   }, [switchOn, step.status]);
+
+  // The newest account answer no longer lists the transaction (`listed`) while nothing of it is being sent: the review
+  // closes as on Keep, releasing the shown preview (a prepare on its way is released when it answers, as the review is
+  // gone), and the page says that the transaction is not found. A switch read off ends the review with its own sentence
+  // first (the effect above).
+  useEffect(() => {
+    if (listed || !switchOn || step.status === 'sending' || step.status === 'submit-failed') return;
+    void releasePreview();
+    onCloseRef.current();
+  }, [listed, switchOn, step.status]);
 
   function keep(): void {
     void releasePreview();
@@ -708,7 +758,8 @@ export default function PasskeySpeedUp({
         target,
         (next) => {
           if (!alive.current) return false;
-          // The switch read off since the click: declined before the signature, so nothing is signed or submitted.
+          // The switch read off since the click: declined here, before the passkey ceremony or the password prompt, so
+          // nothing is signed or submitted. This is the last switch check on this device (see the effect above).
           if (!switchRef.current) {
             declinedOff.current = true;
             return false;
@@ -794,7 +845,7 @@ export default function PasskeySpeedUp({
       {/* The owner's hint stands in the steps of the incoming review from its first prepared child on, while it is true:
           not while a speed-up is being sent and not after a submit that failed or whose outcome is unknown, when a
           child of this wallet may already spend those outputs. With the figures it stands below their text. */}
-      {!outgoing && !shown && hintProven && step.status !== 'submit-failed' && <IncomingHint t={t} spaced />}
+      {!outgoing && !shown && hintProven && offered && step.status !== 'submit-failed' && <IncomingHint t={t} spaced />}
       {step.status === 'preparing' && (
         <p role="status" className="py-3 text-dfxGray-700">
           {t(SPEED_UP_PREPARING)}
@@ -856,6 +907,7 @@ export default function PasskeySpeedUp({
           sale={sale}
           rate={shown.rate}
           sending={step.status === 'sending'}
+          offered={offered}
           online={online}
           entry={entry}
           entryError={entryError}
@@ -886,6 +938,7 @@ function SpeedUpFigures({
   sale,
   rate,
   sending,
+  offered,
   online,
   entry,
   entryError,
@@ -907,6 +960,8 @@ function SpeedUpFigures({
   sale: boolean;
   rate: number;
   sending: boolean;
+  // Whether the newest account answer still offers the speed-up (the review's `offered`): the hint holds only then.
+  offered: boolean;
   online: boolean;
   entry: string;
   entryError: boolean;
@@ -956,8 +1011,9 @@ function SpeedUpFigures({
       <p className="py-3 text-dfxGray-800">
         {t(!outgoing ? SPEED_UP_BODY_INCOMING : sale ? SALE_SPEED_UP_REVIEW_BODY : SPEED_UP_BODY_OUTGOING)}
       </p>
-      {/* Not while the speed-up is being sent: from then on a child of this wallet may spend those outputs. */}
-      {!outgoing && !sending && <IncomingHint t={t} />}
+      {/* Not while the speed-up is being sent: from then on a child of this wallet may spend those outputs. Nor once the
+          newest account answer no longer offers the speed-up (`offered`). */}
+      {!outgoing && !sending && offered && <IncomingHint t={t} />}
       <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
         {rows.map((row) => {
           // An address breaks anywhere next to its label.

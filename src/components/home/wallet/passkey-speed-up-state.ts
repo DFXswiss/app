@@ -195,24 +195,24 @@ export function childOwnText(outcome: Exclude<ChildOutcome, ChildCancelOutcome>,
 // Why wallet-api says a transaction cannot be sped up (`speedUp.reason` of an outgoing or a history row), as the
 // sentence the page shows instead of the button. The page asks for it only on an unconfirmed row that is no
 // cancellation and no child of this wallet (passkey-tx-detail.tsx). Every reason wallet-api answers on such a row
-// (speedUpRefusal, the version limit of outgoingView and historyWithSpeedUp, on develop and with DFXswiss/wallet-api#204)
-// has a sentence here or is one the page already shows (SPEED_UP_REASONS_SHOWN); any other reason shows the general
+// (speedUpRefusal, the version limit of outgoingView and historyWithSpeedUp of wallet-api develop, whose contract
+// DFXswiss/wallet-api#204 set, and of a wallet-api before it) has a sentence here or is one the page already shows (SPEED_UP_REASONS_SHOWN); any other reason shows the general
 // sentence (speedUpReasonText), never nothing.
 export const SPEED_UP_REASON_TEXTS: Readonly<Record<string, string>> = {
   // A payment that is not broadcast (rejected or failed), or one with more than 25 versions.
   SpeedUpNotPossible: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   // An unconfirmed outgoing transaction that was not sent through wallet-api for this account.
   PaymentNotFound: PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
-  // Also on an incoming or self row with DFXswiss/wallet-api#204: its unconfirmed ancestors exceed the limits even for
-  // the smallest child.
+  // Also on an incoming or self row (wallet-api develop, since DFXswiss/wallet-api#204): its unconfirmed ancestors
+  // exceed the limits even for the smallest child.
   TooManyUnconfirmedAncestors: PASSKEY_ERROR_SPEED_UP_CHAIN,
   PaymentNotReplaceable: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PaymentSpentOnward: PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
   ParentReplaced: PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
   // An incoming row whose unconfirmed outputs are all spent or reserved by live prepared payments (wallet-api#172).
   OutputAlreadySpent: PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
-  // DFXswiss/wallet-api#204: an incoming row whose fee, or the fee or chain of an unconfirmed ancestor, is not stored
-  // yet (retryable).
+  // wallet-api develop, since DFXswiss/wallet-api#204: an incoming row whose fee, or the fee or chain of an unconfirmed
+  // ancestor, is not stored yet (retryable).
   AncestryUnknown: PASSKEY_ERROR_SPEED_UP_ANCESTRY,
 };
 

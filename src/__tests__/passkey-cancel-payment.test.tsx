@@ -501,8 +501,9 @@ describe('Cancel payment on the transaction page', () => {
     });
 
     // wallet-api's switch off after a speed-up: the rows carry no `currentTxid`, and the cancel route answers the
-    // payment's own txid with PaymentSpedUp. A wallet-api that passes `replacedBy` through (the contract of
-    // DFXswiss/wallet-api#204) names the live version, and the next click cancels it; develop's drops it (below).
+    // payment's own txid with PaymentSpedUp. A wallet-api that passes `replacedBy` through (wallet-api develop, since
+    // DFXswiss/wallet-api#204) names the live version, and the next click cancels it; a wallet-api before #204 dropped
+    // it (below).
     const spedUpRefusal = (replacedBy?: string) =>
       Object.assign(
         new ApiException(409, 'PaymentSpedUp', 'PaymentSpedUp', undefined, false, undefined, 'x'),

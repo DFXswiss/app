@@ -351,10 +351,10 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // addresses) and knows the chain: mempoolAncestors finds the incoming transaction and its 24 ancestors, and
       // packageFeeDeficit refuses 25 + 1 > MAX_ANCESTOR_COUNT (25) with TooManyUnconfirmedAncestors (the first link spends
       // a confirmed coin: Electrum's height 0, unconfirmed_parents false, so no ancestry is unknown). The node itself
-      // would take the child (see mempool.ts). wallet-api develop offers Speed up on the row (historyWithSpeedUp knows
-      // nothing of the ancestors) and refuses the click; DFXswiss/wallet-api#204 puts the reason
-      // TooManyUnconfirmedAncestors on the row itself, so no button shows. The case holds under both: the chain sentence
-      // as the row's reason, or as the refusal of the click, and nothing prepared.
+      // would take the child (see mempool.ts). wallet-api develop (since DFXswiss/wallet-api#204) puts the reason
+      // TooManyUnconfirmedAncestors on the row itself, so no button shows; a wallet-api before #204 offered Speed up on
+      // the row (historyWithSpeedUp knew nothing of the ancestors) and refused the click. The case holds under both: the
+      // chain sentence as the row's reason, or as the refusal of the click, and nothing prepared.
       await buildUnconfirmedChain({
         length: 25,
         feeRate: 1,
@@ -377,10 +377,11 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       const address = await receiveAddress(page);
       // Two unconfirmed transactions of the sender; only the second pays the wallet. wallet-api stores only that one
       // (its chain sync stores transactions of watched addresses), and Electrum's height -1 says it spends an unconfirmed
-      // output: mempoolAncestors cannot read the first (unknownParents). wallet-api develop offers Speed up on the row
-      // (historyWithSpeedUp knows nothing of the ancestry) and its route answers 422 AncestryUnknown before any plan;
-      // DFXswiss/wallet-api#204 puts the reason AncestryUnknown on the history row, so no button shows. The case holds
-      // under both: the ancestry sentence as the row's reason, or as the refusal of the click, and nothing prepared.
+      // output: mempoolAncestors cannot read the first (unknownParents). wallet-api develop (since
+      // DFXswiss/wallet-api#204) puts the reason AncestryUnknown on the history row, so no button shows; a wallet-api
+      // before #204 offered Speed up on the row (historyWithSpeedUp knew nothing of the ancestry) and its route answered
+      // 422 AncestryUnknown before any plan. The case holds under both: the ancestry sentence as the row's reason, or as
+      // the refusal of the click, and nothing prepared.
       await buildUnconfirmedChain({ length: 2, feeRate: 1, to: { address, sats: INCOMING } });
       await waitForAccountSynced(accountId, 90_000, ENV);
       await openIncoming(page);
@@ -400,14 +401,25 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       expect(await inMempool(parent)).toBe(false);
       // wallet-api stored the parent when it paid the wallet (the account was synced above) and never deletes it: its
       // chain sync marks it dropped once it left the mempool, and the route answers 409 ParentReplaced
-      // (`parentStateRefusal`). DFXswiss/wallet-api#204 answers ParentReplaced as well for a parent that is an
-      // out-of-date version of a payment its sender sped up or cancelled in wallet-api, and puts the same reason on the
-      // history row; the app names both with the one sentence below.
+      // (`parentStateRefusal`). wallet-api develop (since DFXswiss/wallet-api#204) answers ParentReplaced as well for a
+      // parent that is an out-of-date version of a payment its sender sped up or cancelled in wallet-api, and puts the
+      // same reason on the history row; the app names both with the one sentence below.
       await waitForStored(parent, ['dropped']);
-      // The confirmation prepares again (wallet-api's prepare window, fixtures/speed-up.ts).
+      // While the review is open a live event (or the focus) may read the account again: once its answer no longer lists
+      // the parent, the page says the transaction is not found and the review closes (passkey-speed-up.tsx, `listed`);
+      // a row that says ParentReplaced shows that reason below the review, which stays. Otherwise the confirmation
+      // prepares again (wallet-api's prepare window, fixtures/speed-up.ts) and the route refuses it with the same
+      // sentence. Either way nothing is prepared or sent.
       await paceForPrepares(page);
-      await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
-      await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(TEXT.senderReplaced, { timeout: 60_000 });
+      const confirm = review.getByRole('button', { name: TEXT.speedUp, exact: true });
+      // The review may close between the check and the click: a click that finds no button is no failure here.
+      if (await confirm.isVisible()) await confirm.click({ timeout: 5_000 }).catch(() => undefined);
+      // The end of the review and the reason of the re-read row may both show (the same sentence): the first one counts.
+      const notFound = page.getByRole('heading', { level: 1, name: 'Transaction not found' });
+      const sentence = page.getByTestId('passkey-speed-up-end').or(page.getByTestId('passkey-speed-up-reason'));
+      await expect(sentence.or(notFound).first()).toBeVisible({ timeout: 60_000 });
+      if (await notFound.isHidden()) await expect(sentence.first()).toHaveText(TEXT.senderReplaced);
+      await expect(page.getByTestId('passkey-speed-up')).toBeHidden({ timeout: 60_000 });
       expect(await outbox(accountId)).toEqual([]);
       expect(await inMempool(replaced.txid)).toBe(true);
     });
