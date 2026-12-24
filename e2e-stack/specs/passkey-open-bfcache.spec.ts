@@ -9,6 +9,7 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  */
 
+import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
@@ -31,6 +32,47 @@ test.use({
   launchOptions: { args: [...HOSTED_RESOLVER_ARGS], ignoreDefaultArgs: ['--disable-back-forward-cache'] },
 });
 
+/**
+ * Waits until no request of `page` is out and none started or ended for a second (at most 30 s): a request still out
+ * when the visitor leaves keeps the page out of the back/forward cache.
+ */
+async function quietNetwork(page: Page): Promise<void> {
+  const out = new Set<Request>();
+  let changed = Date.now();
+  const start = (request: Request): void => {
+    out.add(request);
+    changed = Date.now();
+  };
+  const end = (request: Request): void => {
+    out.delete(request);
+    changed = Date.now();
+  };
+  page.on('request', start);
+  page.on('requestfinished', end);
+  page.on('requestfailed', end);
+  try {
+    await expect
+      .poll(() => out.size === 0 && Date.now() - changed >= 1_000, { timeout: 30_000, intervals: [250] })
+      .toBe(true);
+  } finally {
+    page.off('request', start);
+    page.off('requestfinished', end);
+    page.off('requestfailed', end);
+  }
+}
+
+/** Why the browser did not restore the page from the back/forward cache, as its navigation entry names it. */
+async function notRestored(page: Page): Promise<string> {
+  return page
+    .evaluate(() => {
+      const [entry] = performance.getEntriesByType('navigation') as (PerformanceEntry & {
+        notRestoredReasons?: unknown;
+      })[];
+      return JSON.stringify(entry?.notRestoredReasons ?? null);
+    })
+    .catch((error: unknown) => `unknown (${String(error)})`);
+}
+
 // The case checks that the page really came back from the cache (pageshow with `persisted`): the page locked the
 // wallet when it went into the cache, so it shows the sign-in.
 for (const kind of [PRF, PASSWORD_KEPT]) {
@@ -50,13 +92,21 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       });
       const { accountId } = await openNewWallet(page, kind, 'E2E open bfcache');
       await page.evaluate(() => ((window as unknown as { __e2eDocument?: string }).__e2eDocument = 'before Back'));
+      // Chromium keeps no page whose request is still out when it is left (the desk's loads after the opening, the
+      // Spark session's first reads): the visitor leaves once the open wallet is quiet.
+      await quietNetwork(page);
       const signIns = countPasskeySignIns(page);
       await page.goto('https://example.org/');
       await page.goBack({ waitUntil: 'commit' });
-      // The same document, restored from the cache.
+      // The same document, restored from the cache; else the browser's reasons why not (notRestoredReasons).
       await expect
         .poll(() => page.evaluate(() => (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache))
-        .toBe(true);
+        .toBe(true)
+        .catch(async (error: unknown) => {
+          throw new Error(
+            `the page did not come back from the back/forward cache: ${await notRestored(page)}\n${String(error)}`,
+          );
+        });
       expect(await page.evaluate(() => (window as unknown as { __e2eDocument?: string }).__e2eDocument)).toBe(
         'before Back',
       );

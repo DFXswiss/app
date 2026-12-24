@@ -1043,6 +1043,8 @@ test('refund form with invalid ZIP names the reason on submit and leaves buy_cry
   await page.locator('input[name="zip"]').fill('123456789'); // 9 chars > max 8
   await page.locator('input[name="city"]').fill('Zurich');
   await page.locator('input[name="country"]').fill('Switzerland');
+  // The country's search list stays open over the submit button until the visitor clicks elsewhere.
+  await page.getByText('Transaction refund', { exact: true }).click();
 
   const nameInput = page.locator('input[placeholder="John Doe"]');
   if ((await nameInput.count()) === 1) {
