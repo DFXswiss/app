@@ -565,18 +565,21 @@ describe('Cancel payment on the transaction page', () => {
     ['prepare-expired', CANCEL_EXPIRED],
     ['prepare-changed', CANCEL_CHANGED],
     ['sign-check-refused', CANCEL_NOT_SENT],
-  ])('answers the refusal %s of the device before the signature in the words of the cancellation', async (code, text) => {
-    mockSend.mockRejectedValueOnce(Object.assign(new Error(`internal detail of ${code}`), { code }));
-    await renderPage();
-    await openReview();
-    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
-    await settle();
-    expect(screen.getByRole('alert')).toHaveTextContent(text);
-    expect(screen.getByRole('alert')).not.toHaveTextContent(PASSKEY_ERROR_FALLBACK);
-    expect(screen.getByRole('alert')).not.toHaveTextContent('Please start it again');
-    expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
-    expect(mockSubmit).not.toHaveBeenCalled();
-  });
+  ])(
+    'answers the refusal %s of the device before the signature in the words of the cancellation',
+    async (code, text) => {
+      mockSend.mockRejectedValueOnce(Object.assign(new Error(`internal detail of ${code}`), { code }));
+      await renderPage();
+      await openReview();
+      fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+      await settle();
+      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      expect(screen.getByRole('alert')).not.toHaveTextContent(PASSKEY_ERROR_FALLBACK);
+      expect(screen.getByRole('alert')).not.toHaveTextContent('Please start it again');
+      expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+      expect(mockSubmit).not.toHaveBeenCalled();
+    },
+  );
 
   it('says of a cancellation that changed after its review that nothing was sent and how to start again', () => {
     expect(CANCEL_CHANGED).toBe(

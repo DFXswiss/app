@@ -112,5 +112,9 @@ export function saleRequest(quote: {
     return undefined;
   }
   const payoutAccount = maskedPayoutAccount(quote.iban);
-  return { currency, amount, payoutAccount: payoutAccount && PAYOUT_ACCOUNT.test(payoutAccount) ? payoutAccount : null };
+  return {
+    currency,
+    amount,
+    payoutAccount: payoutAccount && PAYOUT_ACCOUNT.test(payoutAccount) ? payoutAccount : null,
+  };
 }

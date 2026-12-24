@@ -96,7 +96,10 @@ import { setOpenPasskey, updateOpenPasskey, type OpenPasskey } from '../componen
 import { createWalletClient } from '../components/home/wallet/wallet-client';
 
 type Check = (prepared: unknown) => unknown;
-type Send = { options: { beforeSign?: Check }; send: (params: unknown, confirm: () => Promise<boolean>) => Promise<unknown> };
+type Send = {
+  options: { beforeSign?: Check };
+  send: (params: unknown, confirm: () => Promise<boolean>) => Promise<unknown>;
+};
 
 const PREPARED = { blockchain: 'BitcoinRegtest', prepare: { prepareId: 'prep-1' } };
 const REFUSED = 'This payment can no longer be signed. Nothing was sent. Please start it again.';
