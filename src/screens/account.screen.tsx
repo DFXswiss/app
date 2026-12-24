@@ -42,9 +42,9 @@ import { Modal } from 'src/components/modal';
 import { addressLabel } from 'src/config/labels';
 import { Urls } from 'src/config/urls';
 import { useLayoutContext } from 'src/contexts/layout.context';
-import { useSessionUser } from 'src/contexts/session-user.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAnchor } from 'src/hooks/anchor.hook';
+import { useCustomerUser } from 'src/hooks/customer-user.hook';
 import { useUserGuard } from 'src/hooks/guard.hook';
 import { useKycHelper } from 'src/hooks/kyc-helper.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -113,10 +113,10 @@ export default function AccountScreen(): JSX.Element {
   const recommendationsRef = useRef<HTMLHeadingElement>(null);
   useAnchor('recommendation', recommendationsRef, !isUserLoading && !isDataLoading);
 
-  // the API decides whether the account may recommend (capability canRecommend of /v2/user), read only from the user the
-  // current session loaded (SessionUserProvider), never from a user the SDK still holds from another session
-  const { user: sessionUser } = useSessionUser();
-  const canRecommend = customerKycCapabilities(sessionUser).canRecommend;
+  // the API decides whether the account may recommend (capability canRecommend of /v2/user), read only from the user of
+  // the current session's account (useCustomerUser), never from a user the SDK still holds from another account
+  const { user: customer } = useCustomerUser();
+  const canRecommend = customerKycCapabilities(customer).canRecommend;
 
   useUserGuard('/login');
 

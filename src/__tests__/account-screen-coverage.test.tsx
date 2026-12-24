@@ -25,8 +25,11 @@ let mockUserState: { user?: any; isUserLoading: boolean; userAddresses: any[] } 
   isUserLoading: false,
   userAddresses: [],
 };
-// The user the current session loaded (SessionUserProvider, which has its own tests). By default it is the user the SDK
-// holds; a test that signs another account in on top names that account's own answer here.
+// The account of the signed-in session (useAuthContext); makeUser's users belong to it unless a test names another one.
+let mockSessionAccount = 1;
+// The answer SessionUserProvider loaded for the current session itself (it has its own tests): loaded once per session,
+// it does not follow the SDK's updates; undefined while it is not in. The screen reads it only while the SDK holds no
+// user of the session's account.
 let mockSessionUser: { user?: any } | undefined;
 let mockLastLayoutOptions: { title: string; backButton: boolean; onBack?: () => void } | undefined;
 const mockRootRef = { current: null };
@@ -36,7 +39,7 @@ jest.mock('@dfx.swiss/react', () => ({
   KycStepName: { PHONE_CHANGE: 'PhoneChange', ADDRESS_CHANGE: 'AddressChange', NAME_CHANGE: 'NameChange' },
   Utils: { formatAmount: (value?: number) => `${value ?? ''}` },
   useUserContext: () => ({ ...mockUserState, changeAddress: mockChangeAddress }),
-  useAuthContext: () => ({ getAuthToken: () => undefined }),
+  useAuthContext: () => ({ getAuthToken: () => undefined, session: { account: mockSessionAccount } }),
   useSessionContext: () => mockSession,
   useApi: () => ({ call: mockCall }),
   useUser: () => ({ getRef: mockGetRef, getProfile: mockGetProfile }),
@@ -47,13 +50,7 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => {
-    const user = mockSessionUser ? mockSessionUser.user : mockUserState.user;
-    return {
-      user,
-      isSettled: mockSession.isLoggedIn && (mockSessionUser !== undefined || !mockUserState.isUserLoading),
-    };
-  },
+  useSessionUser: () => ({ user: mockSessionUser?.user, isSettled: mockSessionUser !== undefined }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => {
@@ -299,6 +296,7 @@ beforeEach(() => {
   mockWallet = { isInitialized: true };
   mockSession = { isLoggedIn: true };
   mockUserState = { user: makeUser(), isUserLoading: false, userAddresses: [] };
+  mockSessionAccount = 1;
   mockSessionUser = undefined;
   mockLastLayoutOptions = undefined;
   mockGetRef.mockResolvedValue(undefined);
@@ -516,6 +514,7 @@ describe('layout states', () => {
   // A signed-in session that replaced another one keeps the previous account's user in the SDK's user context, and the
   // SDK loads no new one; the section follows the answer the new session loaded itself, in both directions.
   it('follows the answer of the session, not a user the SDK still holds from another account', async () => {
+    mockSessionAccount = 2;
     mockUserState = {
       user: makeUser({ accountId: 1, kyc: { level: 50 }, capabilities: { canRecommend: true } }),
       isUserLoading: false,
@@ -535,6 +534,35 @@ describe('layout states', () => {
     view.rerender(<AccountScreen />);
 
     expect(screen.getByText('Recommendations')).toBeInTheDocument();
+  });
+
+  // A reload of the SDK user within the same session (a KYC step) reaches the section in both directions, while the
+  // session's own answer, loaded once, still holds the state from before.
+  it('follows a reload of the user within the session', async () => {
+    mockSessionUser = { user: makeUser({ kyc: { level: 0 }, capabilities: { canRecommend: false } }) };
+    mockUserState = { user: mockSessionUser.user, isUserLoading: false, userAddresses: [] };
+    const view = await renderLoaded();
+
+    expect(screen.queryByText('Recommendations')).toBeNull();
+
+    mockUserState = {
+      user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend: true } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
+    view.rerender(<AccountScreen />);
+
+    expect(screen.getByText('Recommendations')).toBeInTheDocument();
+
+    mockSessionUser = { user: mockUserState.user };
+    mockUserState = {
+      user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend: false } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
+    view.rerender(<AccountScreen />);
+
+    expect(screen.queryByText('Recommendations')).toBeNull();
   });
 
   it('renders recommendations whenever the API allows them', async () => {

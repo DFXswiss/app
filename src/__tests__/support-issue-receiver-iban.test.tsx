@@ -65,10 +65,10 @@ const mockUseSessionContext = jest.fn(() => ({
 }));
 
 // The answer SessionUserProvider hands out (src/contexts/session-user.context.tsx, which has its own tests): the user
-// the current session loaded itself, settled also when that load failed or found no user. Unless a test names the
-// session's own answer (setMockSessionAnswer), it follows the mocked SDK user context as the provider does while the SDK
-// holds the session's user: that user while it belongs to the session's account and is not loading again; no answer
-// yet while the SDK still holds another account's user or the session has no account yet.
+// the current session loaded itself, once per session, settled also when that load failed or found no user. Like the
+// real provider it does not follow the SDK's updates within a session; it is not in until a test names it
+// (setMockSessionAnswer). The screen reads it only while the SDK holds no user of the session's account
+// (useCustomerUser).
 let mockSessionAnswer: { user?: object } | undefined;
 const mockSessionAnswerListeners = new Set<() => void>();
 function setMockSessionAnswer(answer: { user?: object } | undefined) {
@@ -84,11 +84,7 @@ function mockUseSessionUser(): { user?: object; isSettled: boolean } {
     },
     () => mockSessionAnswer,
   );
-  const { user, isUserLoading } = mockWithAccount(mockUseUserContext());
-  const { isLoggedIn } = mockUseSessionContext();
-  if (named) return { user: named.user, isSettled: isLoggedIn };
-  const own = mockSessionAccount !== undefined && (user === undefined || user.accountId === mockSessionAccount);
-  return { user: isLoggedIn && own ? user : undefined, isSettled: isLoggedIn && own && !isUserLoading };
+  return { user: named?.user, isSettled: named !== undefined && mockUseSessionContext().isLoggedIn };
 }
 
 jest.mock('src/contexts/session-user.context', () => ({
@@ -1942,6 +1938,25 @@ describe('SupportIssueScreen limit increase gate', () => {
     expect(screen.getByText('A support ticket cannot be created for this account.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Select\.\.\./i })).not.toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  // verifyMail updates the SDK user within the session; the way back from /account/mail opens the form without another
+  // redirect, while the session's own answer, loaded once, still holds the state from before the mail.
+  it('opens the form on the way back after the mail was verified within the session', async () => {
+    const withoutMail = { mail: undefined, kyc: { level: 0 }, capabilities: WITHOUT_MAIL };
+    const changeUser = liveUserContext({ user: withoutMail, isUserLoading: false });
+    setMockSessionAnswer({ user: { accountId: MOCK_USER_ACCOUNT, ...withoutMail } });
+    renderScreen('');
+    expect(mockNavigate).toHaveBeenCalledWith('/account/mail', { setRedirect: true });
+
+    cleanup();
+    mockNavigate.mockClear();
+    changeUser({ user: { mail: 'a@b.c', kyc: { level: 0 }, capabilities: WITH_MAIL }, isUserLoading: false });
+    renderScreen('');
+    await settle();
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Select\.\.\./i })).toBeInTheDocument();
   });
 
   it('discards the draft and file of a submission refused for an account switch', async () => {

@@ -36,11 +36,11 @@ import { AddBankAccount } from 'src/components/payment/add-bank-account';
 import { LimitRequestFields } from 'src/components/support-issue/limit-request-fields';
 import { DefaultFileTypes } from 'src/config/file-types';
 import { useLayoutContext } from 'src/contexts/layout.context';
-import { useSessionUser } from 'src/contexts/session-user.context';
 import useDebounce from 'src/hooks/debounce.hook';
 import { ErrorHint } from '../components/error-hint';
 import { IssueReasonLabels, IssueTypeLabels } from '../config/labels';
 import { useSettingsContext } from '../contexts/settings.context';
+import { useCustomerUser } from '../hooks/customer-user.hook';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
@@ -132,9 +132,10 @@ export default function SupportIssueScreen(): JSX.Element {
   const { navigate, clearParams } = useNavigation();
   const { rootRef } = useLayoutContext();
   const { translate, translateError, allowedCountries } = useSettingsContext();
-  // the user the current session loaded (SessionUserProvider): never a user the SDK still holds from another session,
-  // and settled also when that load failed or found no user, so the screen never waits for an answer nobody fetches
-  const { user, isSettled: isUserSettled } = useSessionUser();
+  // the user of the current session's account (useCustomerUser): never a user the SDK still holds from another account,
+  // kept up to date within the session, and settled also when the session's own load found no user, so the screen never
+  // waits for an answer nobody fetches
+  const { user, isSettled: isUserSettled } = useCustomerUser();
   const { session, getAuthToken } = useAuthContext();
   // the token of the session this render shows; the SDK sends with a new token at once and changes `session` only with
   // the next render, so a form shown with this token is sent only while the SDK still sends with it
