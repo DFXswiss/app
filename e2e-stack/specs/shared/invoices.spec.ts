@@ -74,6 +74,11 @@ async function waitForNetworkQuiet(page: Page): Promise<void> {
   }
 }
 
+// A test ends only when its page is quiet: the page it ends on may still load what it arrived at (reads, script chunks
+// and images). In a run on dev, stg or prd a request the browser announced but the guard had not taken yet when the
+// context closed counts as sent without the guard and fails the run (logUncheckedRequests, fixtures/environment.ts).
+test.afterEach(({ page }) => waitForNetworkQuiet(page));
+
 /** Wait until the app has left a loading spinner (best-effort) and pathname is stable. */
 async function waitForPublicPath(page: Page, expectedPath: string, timeout = 20000): Promise<void> {
   await waitForNetworkQuiet(page);

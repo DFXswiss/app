@@ -1,6 +1,5 @@
 name: PR Review Bot
-# The run name says which pull request and base the run reviewed: the release gate into main (release-gate-main.yml)
-# counts only a run named `PR Review Bot #<release pull request> into main`.
+# The run name says which pull request and base the run reviewed.
 run-name: 'PR Review Bot #${{ inputs.pr_number }} into ${{ inputs.base_ref }}'
 
 # A heavy suite under the CI start rule (CONTRIBUTING.md, "CI start rule"): it starts only by hand,
@@ -42,6 +41,10 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
       BASE_REF: ${{ github.base_ref || inputs.base_ref }}
     steps:
+      # scripts/test-runs/start.js reads this line for the row of the run in docs/test-results.csv.
+      - name: Name the cores of the machine
+        run: 'echo "cpu cores: $(nproc)"'
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

@@ -93,11 +93,7 @@ test.afterAll(async () => {
 // Access control (representative for all /tx* routes)
 // ---------------------------------------------------------------------------
 
-test('unauthenticated visit to /tx redirects to /login', async ({ page }) => {
-  await page.goto('/tx');
-  await expect(page).toHaveURL(/\/login/);
-  expect(new URL(page.url()).pathname).toBe('/login');
-});
+// /tx without a session: shared/account-signed-out.spec.ts.
 
 // ---------------------------------------------------------------------------
 // /tx — list view

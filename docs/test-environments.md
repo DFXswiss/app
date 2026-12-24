@@ -114,6 +114,9 @@ pass.
 They do not prove a successful login, a complete payment, KYC, or behaviour that differs in Safari (the runs use
 Chromium).
 
+The other shared files of `e2e-stack/specs/shared/` followed them, area by area. Which of them a run on dev, stg or prd
+takes is only its line of `e2e-stack/test-environments.json`; this list names the first three, not all that run.
+
 The price quote may not be switched on for dev, stg or prd without an owner decision: the quote request can start a
 background price refresh on the API that stores the price and, rarely, sends a monitoring mail. That fails criterion 3,
 and the lists of dev, stg and prd take reads only. Until then it stays outside `shared/`.

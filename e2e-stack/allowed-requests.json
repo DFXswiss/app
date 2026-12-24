@@ -69,6 +69,18 @@
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
+      "path": "/v1/paymentLink/walletApp",
+      "why": "the public list of wallet apps the payment link page reads on mount; a cached read of the wallet apps, no write"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/balance/pdf/blockchains",
+      "why": "the blockchains of the balance PDF the account page reads on mount, also without a session; a constant list, no database, no write (only this path, not /v1/balance/pdf)"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
       "path": "/v1/auth/invite/config",
       "why": "whether invitations are switched on; the app reads it at start"
     },

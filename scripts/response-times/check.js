@@ -1,0 +1,167 @@
+'use strict';
+
+/*
+ * Judges docs/response-times.csv for the release (CONTRIBUTING.md, "Heavy tests and response times") from the file and
+ * the routes in the code; it measures nothing.
+ *
+ *   node scripts/response-times/check.js [--root <directory with docs/response-times.csv and src/App.tsx>]
+ *
+ * Red are the pages of REASONS, no file and any other line that cannot be read. A value over BOUND_MS and a row whose
+ * page left the code are only named.
+ *
+ * The first line of the output is the verdict in one sentence made of counts only (the release gate posts it as its
+ * status text), the rest is the report. Exit code: 0 passed, 1 not passed, 2 not judged (the routes cannot be read).
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { listEndpoints } = require('./routes');
+const { BOUND_MS, HEADER, ROOT, ROW, byPath } = require('./update');
+
+const MAX_AGE_HOURS = 72;
+const HOUR_MS = 60 * 60 * 1000;
+
+// What the report calls each reason, in the order of the verdict.
+const REASONS = {
+  missing: 'without a row',
+  unmeasured: 'not measured',
+  unreadable: 'unreadable',
+  future: 'in the future',
+  old: `older than ${MAX_AGE_HOURS} h`,
+};
+
+// A name comes from a file of the judged commit, so the report shows only the characters an endpoint can have.
+const printable = (name) => name.replace(/[^\w/{}.* -]/g, '?');
+
+// The reason why the row does not count, '' when it does.
+function reasonOf(row, now) {
+  if (!row) return 'missing';
+  if (row.isDouble || !row.match) return 'unreadable';
+  const [, , , time] = row.match;
+  if (!time) return 'unmeasured';
+  const date = new Date(time);
+  if (Number.isNaN(date.getTime()) || date.toISOString() !== time) return 'unreadable';
+  if (date.getTime() > now) return 'future';
+  return now - date.getTime() > MAX_AGE_HOURS * HOUR_MS ? 'old' : '';
+}
+
+// The rows of the file by endpoint, and the numbers of the lines that are the row of no page. `text` is null when there
+// is no file.
+function readRows(text, pages) {
+  const rows = new Map();
+  const strayLines = [];
+  if (text === null) return { rows, strayLines };
+
+  const [header, ...lines] = text.split('\n');
+  if (header !== HEADER) strayLines.push(1);
+  const cutLine = lines.pop();
+  lines.forEach((line, index) => {
+    const endpoint = line.split(',')[0];
+    const match = ROW.exec(line);
+    if (!match && !pages.has(endpoint)) strayLines.push(index + 2);
+    else rows.set(endpoint, { match, isDouble: rows.has(endpoint) });
+  });
+  // Without its line break the last row may be cut off.
+  if (cutLine) strayLines.push(lines.length + 2);
+  return { rows, strayLines };
+}
+
+function judge(text, endpoints, now = Date.now()) {
+  const pages = new Set([...endpoints].sort(byPath));
+  const { rows, strayLines } = readRows(text, pages);
+
+  const due = new Map();
+  for (const page of pages) {
+    const reason = reasonOf(rows.get(page), now);
+    if (reason) due.set(page, reason);
+  }
+  const over = [...rows]
+    .filter(([, { match }]) => match && Number(match[2]) > BOUND_MS)
+    .map(([endpoint, { match }]) => ({ endpoint, duration: match[2], measuredAt: match[3] }));
+  const gone = [...rows.keys()].filter((endpoint) => !pages.has(endpoint));
+  const isPassed = text !== null && !due.size && !strayLines.length;
+  const times = isPassed ? [...pages].map((page) => Date.parse(rows.get(page).match[3])) : [];
+
+  return {
+    due,
+    gone,
+    isPassed,
+    over,
+    pages: [...pages],
+    strayLines,
+    hasFile: text !== null,
+    validUntil: isPassed ? new Date(Math.min(...times) + MAX_AGE_HOURS * HOUR_MS).toISOString() : '',
+  };
+}
+
+function verdictOf({ due, hasFile, isPassed, over, pages, strayLines, validUntil }) {
+  const slow = `${over.length} over ${BOUND_MS} ms`;
+  if (isPassed)
+    return `All ${pages.length} pages measured within ${MAX_AGE_HOURS} h, ${slow}; valid until ${validUntil}`;
+  if (!hasFile) return `No file docs/response-times.csv: ${pages.length} pages not measured`;
+
+  const counts = Object.entries(REASONS)
+    .map(([reason, label]) => [[...due.values()].filter((r) => r === reason).length, label])
+    .filter(([count]) => count)
+    .map(([count, label]) => `${count} ${label}`);
+  if (strayLines.length) counts.push(`${strayLines.length} unreadable lines`);
+  return `${pages.length} pages: ${counts.join(', ')}; ${slow}`;
+}
+
+function reportOf(result) {
+  const { due, gone, isPassed, over, strayLines } = result;
+  const section = (title, items) => (items.length ? ['', `## ${title}`, '', ...items.map((item) => `- ${item}`)] : []);
+
+  return [
+    verdictOf(result),
+    ...Object.entries(REASONS).flatMap(([reason, label]) =>
+      section(
+        `Pages ${label}`,
+        [...due].filter(([, r]) => r === reason).map(([page]) => printable(page)),
+      ),
+    ),
+    ...section(
+      'Unreadable lines',
+      strayLines.map((line) => `line ${line}`),
+    ),
+    ...section(
+      `Over ${BOUND_MS} ms (not red here)`,
+      over.map(({ endpoint, duration, measuredAt }) => `${printable(endpoint)}: ${duration} ms, ${measuredAt}`),
+    ),
+    ...section('Rows without a page in the code (not red, update.js removes them)', gone.map(printable)),
+    ...(isPassed
+      ? []
+      : ['', 'Measure what is due and commit the file: node scripts/response-times/measure.js (CONTRIBUTING.md).']),
+  ];
+}
+
+function readFile(root) {
+  const file = path.join(root, 'docs', 'response-times.csv');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+}
+
+function main(args, { log = console.log, now = Date.now() } = {}) {
+  const [option, root = ROOT, ...rest] = args;
+  if ((option !== undefined && option !== '--root') || rest.length || (option && args.length !== 2)) {
+    log('usage: check.js [--root <directory>]');
+    return 2;
+  }
+
+  let endpoints;
+  try {
+    endpoints = listEndpoints(root);
+    if (!endpoints.length) throw new Error('src/App.tsx holds no page');
+  } catch (error) {
+    log('Not judged: the routes in src/App.tsx cannot be read');
+    log(`- ${printable(error.message)}`);
+    return 2;
+  }
+
+  const result = judge(readFile(root), endpoints, now);
+  reportOf(result).forEach((line) => log(line));
+  return result.isPassed ? 0 : 1;
+}
+
+module.exports = { MAX_AGE_HOURS, REASONS, judge, main, verdictOf };
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
