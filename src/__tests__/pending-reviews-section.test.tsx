@@ -162,7 +162,9 @@ describe('PendingReviewsSection', () => {
     fireEvent.click(await screen.findByText('7'));
 
     expect(mockGetPendingReviewItems).toHaveBeenCalledWith('KycStep', 'ManualReview', 'TaxResidence');
-    expect(mockNavigate.mock.calls).toEqual([['compliance/user/7/kyc?tab=taxResidence&step=31']]);
+    expect(mockNavigate.mock.calls).toEqual([
+      [{ pathname: '/compliance/user/7/kyc', search: '?tab=taxResidence&step=31' }],
+    ]);
   });
 
   // The API lists every step in review, and one account can have several self-certifications in review at once.
@@ -180,8 +182,8 @@ describe('PendingReviewsSection', () => {
     fireEvent.click(items[1]);
 
     expect(mockNavigate.mock.calls).toEqual([
-      ['compliance/user/7/kyc?tab=taxResidence&step=22'],
-      ['compliance/user/7/kyc?tab=taxResidence&step=21'],
+      [{ pathname: '/compliance/user/7/kyc', search: '?tab=taxResidence&step=22' }],
+      [{ pathname: '/compliance/user/7/kyc', search: '?tab=taxResidence&step=21' }],
     ]);
   });
 

@@ -1,5 +1,6 @@
 import { PendingReviewItem, PendingReviewStatus, PendingReviewSummaryEntry, PendingReviewType } from '@dfx.swiss/react';
 import { Fragment, useState, type JSX } from 'react';
+import type { To } from 'react-router-dom';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useCompliance } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
@@ -160,7 +161,7 @@ function ReviewItemsTable({
   // an item of such a row is one step of its account, and the account can have several in review: the link names the
   // step, so each item opens its own
   stepFromUrl?: boolean;
-  navigate: (to: string) => void;
+  navigate: (to: To) => void;
   translate: (namespace: string, key: string) => string;
 }): JSX.Element {
   return (
@@ -190,7 +191,13 @@ function ReviewItemsTable({
             key={item.id}
             className="border-b border-dfxGray-300 transition-colors hover:bg-dfxGray-300 cursor-pointer"
             onClick={() =>
-              navigate(`compliance/user/${item.userDataId}/kyc?tab=${tabKey}${stepFromUrl ? `&step=${item.id}` : ''}`)
+              stepFromUrl
+                ? // as an object, the tab and the step named here win over a tab or step of the overview's own address
+                  navigate({
+                    pathname: `/compliance/user/${item.userDataId}/kyc`,
+                    search: `?tab=${tabKey}&step=${item.id}`,
+                  })
+                : navigate(`compliance/user/${item.userDataId}/kyc?tab=${tabKey}`)
             }
           >
             <td className="px-3 py-2 text-left text-xs text-dfxBlue-800">{item.userDataId}</td>
