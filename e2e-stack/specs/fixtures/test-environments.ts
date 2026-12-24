@@ -708,13 +708,14 @@ const REMOVED_IN_URL = encodeURIComponent(REMOVED);
  * A pair whose name holds a sensitive word, anywhere in a text: the name (also inside a longer word, `apiKey`), a
  * closing quote of a quoted key, `=` or `:` with any spaces, and the value: a quoted text, a Bearer or Basic token, or
  * everything up to the next separator. The scan looks only for sensitive names, so no other pair before one (`Error:
- * otp=…`) can hide it. A value never starts with another sensitive pair (`Auth: otp = 123456`): that pair is matched on
- * its own and loses its value. A quoted value ends at its closing quote, not at an escaped one (`"foo\"secret"`).
+ * otp=…`) can hide it. The value takes every word with a separator in front of it too (`Auth: otp = 123456`,
+ * `session=abcPin=`): a sensitive name never keeps its value, at the cost of removing a little more. A quoted value ends
+ * at its closing quote, not at an escaped one (`"foo\"secret"`).
  */
 const SENSITIVE_PAIR = new RegExp(
   `(^|[^A-Za-z0-9_-])([A-Za-z0-9_-]*(?:${SENSITIVE_WORDS})[A-Za-z0-9_-]*)(["']?\\s*[=:]\\s*)` +
-    `(?![A-Za-z0-9_-]*(?:${SENSITIVE_WORDS})[A-Za-z0-9_-]*["']?\\s*[=:])` +
-    `("(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*'|(?:Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+|[^&\\s"'<>#,;)}\\]\\[]+)`,
+    `((?:[A-Za-z0-9_-]+["']?\\s*[=:]\\s*)*` +
+    `(?:"(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*'|(?:Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+|[^&\\s"'<>#,;)}\\]\\[]+)?)`,
   'gi',
 );
 
@@ -751,7 +752,7 @@ export function redactText(text: string): string {
     .replace(
       SENSITIVE_PAIR,
       (match, before: string, name: string, between: string, value: string, offset: number, whole: string) => {
-        if (value === REMOVED || value === REMOVED_IN_URL) return match;
+        if (value === '' || value === REMOVED || value === REMOVED_IN_URL) return match;
         if (isStatusCode(name, value, whole.slice(0, offset + before.length))) return match;
         const quote = value[0] === '"' || value[0] === "'" ? value[0] : '';
         return `${before}${name}${between}${quote}${REMOVED}${quote}`;

@@ -602,10 +602,14 @@ test.describe('the run and its log', () => {
         'Error: see https://example.test/a?otp=1&lang=en',
         'Error: see https://example.test/a?otp=%5Bremoved%5D&lang=en',
       ],
-      // A sensitive pair after a sensitive prefix, and an escaped quote inside a quoted value.
-      ['Auth: otp = 123456', 'Auth: otp = [removed]'],
-      ['Authentication: token="private value"', 'Authentication: token="[removed]"'],
+      // A sensitive pair after a sensitive prefix (the value takes the inner name too), and an escaped quote inside a
+      // quoted value.
+      ['Auth: otp = 123456', 'Auth: [removed]'],
+      ['Authentication: token="private value"', 'Authentication: [removed]'],
       [JSON.stringify({ password: 'foo"secret' }), '{"password":"[removed]"}'],
+      // A secret that looks like a pair itself (base64 padding) goes as a whole.
+      ['Error: session=AbcPinXyz0123456789qwerty= expired', 'Error: session=[removed]'],
+      ['/login?token=abcKEYdef=&lang=en', '/login?token=[removed]&lang=en'],
     ]) {
       expect(redactText(text), text).toBe(redacted);
     }
