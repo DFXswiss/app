@@ -8,22 +8,26 @@
  *   node scripts/test-runs/list.js --commands   print every run with the command that starts it alone
  *
  * runs.json beside this file is the one definition: the name of a run, and either its spec files, which its group (the
- * name up to the `/`) starts with the command of that group, or a command of its own. A run of a workflow names it. A
- * run of `jest` names the beginnings of its test files' names (`tests`); a file belongs to the longest one that fits.
+ * name up to the `/`) starts with the command of that group, or a command of its own. A run of a workflow names it; its
+ * command starts the same work here, or the workflow when only GitHub can do it. A run of `jest` names the beginnings of
+ * its test files' names (`tests`); a file belongs to the longest one that fits.
  *
  * Heavy is what the heavy workflows and the full run of PR CI run. What is started by hand against live services or real
  * wallets is no part of the list: the project `local` of e2e/, e2e/synpress, e2e/wallet-login, a run of the harness on
  * dev, stg or prd, and the Waystone acceptance. What is heavy is read from the code, so nothing heavy is without a run
  * and no run is about something that is gone:
  * - `e2e`: the spec files of the full-stack harness with "ci": true in e2e-stack/test-environments.json. The unit
- *   tests of its fixtures and the ownership half of route-coverage.spec.ts run in the light checks. The navigation
- *   half of route-coverage.spec.ts judges the navigations of all spec files together, so no single run can hold it.
+ *   tests of its fixtures and the ownership half of route-coverage.spec.ts run in the light checks; its navigation half
+ *   follows every run, for the routes the spec files of that run claim (e2e-stack/scripts/run.sh).
  *   response-times.spec.ts measures for docs/response-times.csv alone (scripts/response-times/measure.js) and skips
  *   every case in any other run;
  * - `visual`: the specs of the visual gate (scripts/visual/gate.cjs);
  * - `jest`: every Jest test file, so no run is the whole suite;
- * - the workflows of the heavy suites (the concurrency group `heavy:<suite>`) but those of these groups;
- * - what PR CI runs in the full run alone (.github/workflows/pr.yml), each command a run.
+ * - the workflows of the heavy suites (the concurrency group `heavy:<suite>`) but those of these groups and
+ *   visual-update.yml, which renders new baselines and tests nothing;
+ * - what PR CI runs in the full run alone (.github/workflows/pr.yml), each command a run;
+ * - the light checks of PR CI together (light-checks.js): a pull request runs them before its merge, a release has only
+ *   this run of them.
  *
  * A row without a real run holds 0 as time, duration and cores and no result: it counts as due.
  */
@@ -46,6 +50,8 @@ const GROUPS = {
   e2e: { directory: 'e2e-stack/specs/', argument: 'specs/', workflow: '.github/workflows/full-stack-e2e.yml' },
   visual: { directory: 'e2e/', argument: 'e2e/', workflow: '.github/workflows/visual.yml' },
 };
+const LIGHT_CHECKS = 'node scripts/test-runs/light-checks.js';
+const NO_TEST = '.github/workflows/visual-update.yml';
 const NO_HEAVY_SPEC = /(^|\/)(route-coverage|response-times)\.spec\.ts$|\.unit\.spec\.ts$/;
 
 const read = (root, file) => fs.readFileSync(path.join(root, file), 'utf8');
@@ -92,12 +98,12 @@ function heavyParts(root) {
     liveBackendSpecs(path.join(root, 'e2e/visual/live-backend-specs.json')),
   );
 
-  const ofGroups = Object.values(GROUPS).map(({ workflow }) => workflow);
+  const leftOut = [...Object.values(GROUPS).map(({ workflow }) => workflow), NO_TEST];
   const workflows = fs
     .readdirSync(path.join(root, '.github/workflows'))
     .filter((file) => !file.startsWith('heavy-cancel-'))
     .map((file) => `.github/workflows/${file}`)
-    .filter((file) => /^ {2}group: heavy:/m.test(read(root, file)) && !ofGroups.includes(file));
+    .filter((file) => /^ {2}group: heavy:/m.test(read(root, file)) && !leftOut.includes(file));
 
   const prCi = read(root, '.github/workflows/pr.yml');
   const fullRunSteps = prCi.matchAll(
@@ -109,6 +115,7 @@ function heavyParts(root) {
     ...gate.map((spec) => GROUPS.visual.directory + spec),
     ...workflows,
     ...[...fullRunSteps].map((step) => step[1]),
+    LIGHT_CHECKS,
     ...jestTests(root).map((file) => GROUPS.jest.directory + file),
   ];
 }
@@ -183,9 +190,11 @@ function main(args, { root = ROOT, log = console.log } = {}) {
 }
 
 module.exports = {
+  DEFINITION,
   HEADER,
   LIST,
   ROOT,
+  ROW,
   commandOf,
   formatList,
   groupOf,

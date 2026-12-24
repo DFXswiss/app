@@ -209,6 +209,8 @@ test('every app route is claimed by exactly one registry entry @coverage-gate', 
   // A typo or deleted suite file would leave a claim that never runs tests for that route.
   // Resolve claim.spec relative to this specs/ directory (bare filename, no specs/ prefix).
   const missingSpecs: string[] = [];
+  // A file outside the ci runs would never open its routes there, and no run of docs/test-results.csv would hold it.
+  const ciSpecs = selectedSpecs(loadRunTestEnvironments().entries, 'ci');
   for (const claim of claims) {
     const registryFile = byPath.get(claim.path) ?? '(unknown)';
     const specPath = path.join(__dirname, claim.spec);
@@ -217,6 +219,10 @@ test('every app route is claimed by exactly one registry entry @coverage-gate', 
     if (!isSpecFile) {
       missingSpecs.push(
         `Claim for path "${claim.path}" (registry file ${registryFile}) references spec "${claim.spec}", but ${specPath} is not an existing .spec.ts file`,
+      );
+    } else if (!ciSpecs.includes(specClaimName(specPath))) {
+      missingSpecs.push(
+        `Claim for path "${claim.path}" (registry file ${registryFile}) references spec "${claim.spec}", which test-environments.json leaves out of ci`,
       );
     }
   }
@@ -242,24 +248,30 @@ test('every app route is claimed by exactly one registry entry @coverage-gate', 
   // The browser fixture records every navigation with the driving spec file, and on a full run this
   // requires each claimed route to have been opened by the suite that claims it.
   //
-  // Only on a full run: a filtered run (a single spec file while working on it) legitimately visits
-  // a fraction of the routes, and failing there would train people to ignore this gate. run.sh and
-  // the last job of full-stack-e2e.yml (over all shards) set the flag; a partial run says so rather than
-  // checking nothing quietly.
-  if (process.env.E2E_FULL_RUN === '1') {
-    const visited = readVisitedRoutes();
-    if (visited.length === 0) {
-      messages.push(
-        `No navigations were recorded (${visitedRoutesPath()} is empty or missing), so route coverage ` +
-          `could not be checked at all on a run that declared itself complete.`,
-      );
-    } else {
-      // Collisions already fail loadRegistryClaims, so path → claim is unique here.
-      const claimByPath = new Map<string, RouteClaim>();
-      for (const claim of claims) {
+  // On a full run for every route, after a run of whole spec files (E2E_ROUTES_OF, their names) for the routes
+  // these files claim: any other run legitimately visits a fraction of the routes, and failing there would
+  // train people to ignore this gate. run.sh sets both, the last job of full-stack-e2e.yml (over all shards)
+  // the first one; a partial run says so rather than checking nothing quietly.
+  const ranSpecs = (process.env.E2E_ROUTES_OF ?? '').split(' ').filter(Boolean);
+  const isFullRun = process.env.E2E_FULL_RUN === '1';
+  if (isFullRun || ranSpecs.length > 0) {
+    // Collisions already fail loadRegistryClaims, so path → claim is unique here.
+    const claimByPath = new Map<string, RouteClaim>();
+    for (const claim of claims) {
+      if (isFullRun || ranSpecs.includes(specClaimName(path.join(__dirname, claim.spec)))) {
         claimByPath.set(claim.path, claim);
       }
+    }
 
+    const visited = readVisitedRoutes();
+    if (claimByPath.size === 0) {
+      console.log(`route-coverage: ${ranSpecs.join(', ')} claim no route.`);
+    } else if (visited.length === 0) {
+      messages.push(
+        `No navigations were recorded (${visitedRoutesPath()} is empty or missing), so route coverage ` +
+          `could not be checked at all on a run that declared its spec files complete.`,
+      );
+    } else {
       const { neverOpened, wrongSuite } = evaluateClaimedRouteVisits(real, claimByPath, visited, __dirname);
 
       if (neverOpened.length > 0) {
@@ -278,7 +290,7 @@ test('every app route is claimed by exactly one registry entry @coverage-gate', 
     }
   } else {
     console.log(
-      'route-coverage: E2E_FULL_RUN is not set, so only route ownership was checked, not whether ' +
+      'route-coverage: no complete spec files declared, so only route ownership was checked, not whether ' +
         'each route was actually opened. run.sh and CI set it.',
     );
   }

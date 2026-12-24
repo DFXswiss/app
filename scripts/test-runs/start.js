@@ -12,37 +12,36 @@
  * output, and the copy is removed at the end, so no run sees a file of another one. What two runs of one machine
  * cannot both have is named under `shared` in runs.json; the start command waits there for the other run to end.
  *
- * A result comes only from a run that ended here: its output must show that tests ran, else the row stays as it is. It
- * is printed as one line, which --record reads again:
+ * What only GitHub can run is not started here: its command is named, and the same call enters the newest run a person
+ * started on the branch checked out here, once it ended (read with `gh`).
+ *
+ * A result comes only from a run that ended: its output must show that tests ran or could not be read, else the row
+ * stays as it is. It is printed as one line, which --record reads again:
  *
  *   test-run <start of the run> <seconds> <cores of the machine> <pass or fail> <name>
  */
 
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { REASONS, reasonOf } = require('./check');
 const { LIST, ROOT, commandOf, formatList, groupOf, loadDefinition, parseList } = require('./list');
 
-const MAX_AGE_HOURS = 72;
 const RECORD = /^test-run (\S+) (\d+\.\d{3}) ([1-9]\d*) (pass|fail) (.+)$/gm;
-// The line that shows that tests ran, for the groups whose command also prepares something.
-const PLAYWRIGHT_RAN = /^\s+[1-9]\d* (passed|failed)\b/m;
-const RAN = { e2e: PLAYWRIGHT_RAN, visual: PLAYWRIGHT_RAN, jest: /^Tests: .*\b[1-9]\d* (passed|failed)\b/m };
+// The line that shows that tests ran, or that a test file could not be read, for the groups whose command also prepares
+// something.
+const PLAYWRIGHT_RAN = /^\s+[1-9]\d* (passed|failed|flaky)\b|\berrors? (was|were) not a part of any test\b/m;
+const JEST_RAN = /^(Tests|Test Suites): .*\b[1-9]\d* (passed|failed)\b/m;
+const RAN = { e2e: PLAYWRIGHT_RAN, visual: PLAYWRIGHT_RAN, jest: JEST_RAN };
 // The message of e2e-stack/scripts/run.sh while another run holds the stack: the time of the run starts after it.
 const WAITING = 'Another run holds the stack';
 const NOT_COPIED =
-  /(^|\/)(node_modules|test-results|playwright-report|\.env|\.env\.(backup|generated))$|^(\.git|build|widget)$/;
+  /(^|\/)(node_modules|test-results|playwright-report|\.env|\.env\.(backup|generated|local))$|^(\.git|\.cache-synpress|build|coverage|dist|widget)$/;
+// What the workflows that run only on GitHub print about their machine.
+const CORES = /\bcpu cores: ([1-9]\d*)$/m;
 
 const toSeconds = (date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
-
-// Why a row is due, or null.
-function dueReason(row, now) {
-  const [lastRun, , , result] = row.split(',');
-  if (lastRun === '0') return 'never run';
-  if (result !== 'pass') return 'red';
-  return now - Date.parse(lastRun) > MAX_AGE_HOURS * 3600 * 1000 ? `older than ${MAX_AGE_HOURS} hours` : null;
-}
 
 // Enters the results of an output: of each run the newest one, never an older one than the row holds.
 function enterRecords(output, { root, now, log }) {
@@ -109,6 +108,9 @@ function environmentOf(root) {
   return env;
 }
 
+const lineOf = ({ name }, start, seconds, cores, isPassed) =>
+  `test-run ${toSeconds(start)} ${seconds.toFixed(3)} ${cores} ${isPassed ? 'pass' : 'fail'} ${name}`;
+
 // Starts one run in a copy of its own and gives its line, or null when no test ran.
 async function startRun(run, { commands, prepare, shared }, { root, log }) {
   const group = groupOf(run);
@@ -121,10 +123,47 @@ async function startRun(run, { commands, prepare, shared }, { root, log }) {
     if (!['e2e', 'visual'].includes(group) && (await execute(prepare, copy, env)).code !== 0) return null;
     const { code, output, start, seconds } = await execute(commandOf(run, commands, copy), copy, env);
     if (RAN[group] && !RAN[group].test(output)) return null;
-    const result = code === 0 ? 'pass' : 'fail';
-    return `test-run ${toSeconds(start)} ${seconds.toFixed(3)} ${os.cpus().length} ${result} ${run.name}`;
+    return lineOf(run, start, seconds, os.cpus().length, code === 0);
   } finally {
-    fs.rmSync(copy, { recursive: true, force: true });
+    // A container may leave files of another user, which only that user can remove: that is no reason to lose a result.
+    try {
+      fs.rmSync(copy, { recursive: true, force: true });
+    } catch (error) {
+      log(`${run.name}: remove ${copy} by hand (${error.code})`);
+    }
+  }
+}
+
+// The line of the newest run a person started on GitHub for the branch checked out here, or null when none has ended.
+// Without a branch (a detached head) there is none either: `gh` would take an empty name for every branch.
+function readRun(run, root) {
+  const read = (program, ...args) => execFileSync(program, args, { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 28 });
+  const branch = read('git', 'branch', '--show-current').trim();
+  if (!branch) return null;
+
+  const filter = ['--workflow', path.basename(run.workflow), '--branch', branch, '--event', 'workflow_dispatch'];
+  const [newest] = JSON.parse(read('gh', 'run', 'list', ...filter, '--limit', '1', '--json', 'databaseId,status'));
+  if (newest?.status !== 'completed') return null;
+
+  const id = String(newest.databaseId);
+  const { jobs } = JSON.parse(read('gh', 'run', 'view', id, '--json', 'jobs'));
+  // A cancelled or skipped job says nothing about the code.
+  if (!jobs.length || !jobs.every(({ conclusion }) => ['success', 'failure'].includes(conclusion))) return null;
+  const cores = CORES.exec(read('gh', 'run', 'view', id, '--log'));
+  if (!cores) return null;
+  const start = Math.min(...jobs.map((job) => Date.parse(job.startedAt)));
+  const end = Math.max(...jobs.map((job) => Date.parse(job.completedAt)));
+  const isPassed = jobs.every(({ conclusion }) => conclusion === 'success');
+  return lineOf(run, new Date(start), (end - start) / 1000, cores[1], isPassed);
+}
+
+// The same where git or gh is missing, not signed in or without an answer: a reason to go on, not to stop.
+function tryReadRun(run, root, log) {
+  try {
+    return readRun(run, root);
+  } catch (error) {
+    log(`${run.name}: GitHub cannot be read here (${error.message.split('\n')[0]})`);
+    return null;
   }
 }
 
@@ -144,7 +183,7 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
 
   const rows = parseList(fs.readFileSync(path.join(root, LIST), 'utf8'));
   const due = runs
-    .map((run) => ({ run, reason: dueReason(rows.get(run.name) ?? '0,0,0,', now()) }))
+    .map((run) => ({ run, reason: REASONS[reasonOf(rows.get(run.name), now())] }))
     .filter(({ reason }) => reason);
   if (option === '--list') {
     for (const { run, reason } of due) log(`${run.name}: ${reason}`);
@@ -152,27 +191,26 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
     return 0;
   }
 
-  let code = 0;
+  let isRed = false;
+  let isMissing = false;
   for (const run of args.length ? runs.filter(({ name }) => args.includes(name)) : due.map((entry) => entry.run)) {
-    if (run.workflow) {
-      log(`${run.name}: runs only on GitHub (${run.command}); not started`);
-      code = 2;
+    const isOnGithub = run.command?.startsWith('gh workflow run ');
+    const line = isOnGithub ? tryReadRun(run, root, log) : await startRun(run, definition, { root, log });
+    if (line) log(line);
+    // A run on GitHub whose result the row already holds is no new one.
+    if (line && (enterRecords(line, { root, now: now(), log }) || !isOnGithub)) {
+      isRed ||= line.includes(' fail ');
       continue;
     }
-    const line = await startRun(run, definition, { root, log });
-    if (!line) {
-      log(`${run.name}: no test ran, its row stays as it is`);
-      code = 2;
-      continue;
-    }
-    log(line);
-    enterRecords(line, { root, now: now(), log });
-    if (line.includes(' fail ')) code ||= 1;
+    isMissing = true;
+    if (isOnGithub) log(`${run.name}: runs only on GitHub; no new result there, start it: ${run.command}`);
+    else log(`${run.name}: no test ran, its row stays as it is`);
   }
-  return code;
+  if (isRed) return 1;
+  return isMissing ? 2 : 0;
 }
 
-module.exports = { MAX_AGE_HOURS, dueReason, main };
+module.exports = { main };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => {
