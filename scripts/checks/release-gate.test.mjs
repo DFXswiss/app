@@ -341,9 +341,6 @@ export const CASES = [
     final: 'success',
     items: passingStatuses().slice(0, -1),
   },
-  // The full-stack E2E of the switch set prd is a suite of its own: a run of the set test never stands in for it, and
-  // it never stands in for a run of the set test.
-  // The set prd is required only once full-stack-e2e.yml at the head declares the workflow_dispatch input switch_set.
   {
     name: 'without a record the overall status names both reviews',
     world: withComments(),
@@ -450,8 +447,6 @@ export const CASES = [
     exit: 1,
     notPosted: [itemContext(RESPONSE_TIMES)],
   },
-  // Review 1 (wallet-api): only the newest counted run at the head decides, and a counted run that has not completed
-  // keeps the suite pending; no older success hides a failed, cancelled, queued or running newer run.
   {
     name: 'on a pull_request event a head that moved since the event fails the job without a status',
     world: passingWorld(),
@@ -630,7 +625,6 @@ export const CASES = [
     final: 'failure',
     missing: `release-review: ${EDITED_TEXT}`,
   },
-  // Review 2: only runs started by hand in this repository count.
   // Review 2: a permission answer of HTTP 404 is no write access; any other error stops the run.
   {
     name: 'a recorder GitHub answers with HTTP 404 has no write access',

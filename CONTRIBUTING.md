@@ -1330,7 +1330,7 @@ The runs that are no pull-request runs go on:
 
 - on a push to `develop` or `staging`: the deploy of that branch (`dev.yml`, `stg.yml`: one job `Lint and build`
   with a 9-minute limit, then a deploy with a 3-minute limit) and `auto-release-pr.yaml` (under 30 seconds); on a push
-  to `main`: PR CI for that commit, which tests and builds nothing again and passes only with the evidence of a full run
+  to `main`: PR CI for that commit, which tests and builds nothing again and passes only with evidence
   ([Default CI budget](#default-ci-budget)); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
   handbook deploy of `develop`, are disabled on GitHub and start on no push (see [Production rollout](#production-rollout));
 - the sweep of the release gate every 15 minutes (`4,19,34,49 * * * *`; seconds, it judges only the open release pull
@@ -2982,9 +2982,10 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   follow by the other triggers above (comments, the sweep every 15 minutes, and by hand).
 - **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
   scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
-  them as a comment. A green run of either shows that it ran on the head, not that the head is clean, and the gate
-  cannot tell more. The release review therefore reads their output (the code scanning alerts of the head, the bot's
-  comment on the release pull request) and names it in the release-review record comment; this repository does not
+  them as a comment. A green row of either shows that it ran within the age the list allows, on a commit that may be
+  older than the head, not that the head is clean, and the gate cannot tell more. The release review therefore reads the
+  output of the run behind the row (the code scanning alerts of its commit, the bot's comment on the pull request it
+  reviewed), covers itself what changed since that commit, and names both in the release-review record comment; this repository does not
   change what those suites fail on. Changes to workflow files need a person's review (see [The gate](#the-gate)).
 
 ### Test architecture
@@ -3044,7 +3045,8 @@ and `functions/`. A PR with no such files and no full-run trigger records
 the full run (a `workflow_dispatch` without `base`, `PR CI full`), unsafe path
 characters, test/build infrastructure, and deleting or renaming files under
 `src/` or `functions/`; no label changes the scope. A push of `main` runs no Jest
-and no build: it passes only with the evidence of a full run. Lint and Markdown formatting
+and no build: it passes only with evidence
+([Default CI budget](#default-ci-budget)). Lint and Markdown formatting
 (`format:md:check`) always run in full when the job runs; `build:dev` and `widget:dev` run in the full run, and the
 light checks run the type check (`scripts/checks/type-check.sh`) instead. A standard PR into `develop` must finish CI in under 10 minutes
 wall-clock. In fact every run that a pull request or a pull-request comment

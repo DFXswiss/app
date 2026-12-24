@@ -53,8 +53,8 @@ builds nothing.
 
 A push to `develop` or `staging` runs no Jest. Its deploy workflow lints and builds, then deploys.
 
-A push to `main` runs no Jest and no build. Its `Build and test` passes only with the evidence of a full run on its
-tree and otherwise fails with the command that starts one by hand.
+A push to `main` runs no Jest and no build. Its `Build and test` passes only when the release gate passed on its tree
+or a full run did, and otherwise fails with the command that starts one by hand.
 
 The full run `PR CI full` is PR CI started by hand without `base`. It runs every light check, the whole Jest suite, both
 builds, the release gate tests and the PRD deploy test. Nothing starts it automatically, so it counts against no

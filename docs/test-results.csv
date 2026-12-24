@@ -42,7 +42,7 @@ e2e/transactions,0,0,0,
 e2e/wallet connections,0,0,0,
 e2e/wallet entry points,0,0,0,
 e2e/widget,0,0,0,
-handbook image,2026-12-24T17:21:06Z,11.674,4,pass
+handbook image,2026-12-24T17:39:38Z,11.739,4,pass
 jest/account,0,0,0,
 jest/account settings,0,0,0,
 jest/app shell,0,0,0,
@@ -78,9 +78,9 @@ jest/transactions,0,0,0,
 jest/wallet client,0,0,0,
 jest/wallet connections,0,0,0,
 pr review bot,0,0,0,
-tooling/light checks,2026-12-24T17:28:18Z,83.513,4,pass
+tooling/light checks,2026-12-24T17:41:37Z,84.776,4,pass
 tooling/prd deploy by hand,0,0,0,
-tooling/release gate,2026-12-24T17:24:53Z,28.072,4,pass
+tooling/release gate,2026-12-24T17:38:47Z,27.647,4,pass
 visual/account,0,0,0,
 visual/buy and sell,0,0,0,
 visual/compliance,0,0,0,

@@ -83,8 +83,7 @@ env:
   # 133 of the about 837 tests at the end. The simulated cut puts at most 39 dense ones into a shard: about 16 to 18
   # minutes of tests plus 7 to 10 minutes of setup with a normal stack start. passkey-transaction-confirmation.spec.ts
   # (about 20 of them, time limits of 6 to 10 minutes, real chain work) may run slower than that average. In that cut
-  # three shards get no test; they only bring the stack up and pass. The last job needs every shard, so the release
-  # gate waits for all of them.
+  # three shards get no test; they only bring the stack up and pass. The last job needs every shard.
   SHARDS: 24
 
 jobs:

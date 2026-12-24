@@ -135,9 +135,12 @@ async function startRun(run, { commands, prepare, shared }, { root, log }) {
 }
 
 // The line of the newest run a person started on GitHub for the branch checked out here, or null when none has ended.
+// Without a branch (a detached head) there is none either: `gh` would take an empty name for every branch.
 function readRun(run, root) {
   const read = (program, ...args) => execFileSync(program, args, { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 28 });
   const branch = read('git', 'branch', '--show-current').trim();
+  if (!branch) return null;
+
   const filter = ['--workflow', path.basename(run.workflow), '--branch', branch, '--event', 'workflow_dispatch'];
   const [newest] = JSON.parse(read('gh', 'run', 'list', ...filter, '--limit', '1', '--json', 'databaseId,status'));
   if (newest?.status !== 'completed') return null;
@@ -152,6 +155,16 @@ function readRun(run, root) {
   const end = Math.max(...jobs.map((job) => Date.parse(job.completedAt)));
   const isPassed = jobs.every(({ conclusion }) => conclusion === 'success');
   return lineOf(run, new Date(start), (end - start) / 1000, cores[1], isPassed);
+}
+
+// The same where git or gh is missing, not signed in or without an answer: a reason to go on, not to stop.
+function tryReadRun(run, root, log) {
+  try {
+    return readRun(run, root);
+  } catch (error) {
+    log(`${run.name}: GitHub cannot be read here (${error.message.split('\n')[0]})`);
+    return null;
+  }
 }
 
 async function main(args, { root = ROOT, log = console.log, now = Date.now } = {}) {
@@ -182,7 +195,7 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
   let isMissing = false;
   for (const run of args.length ? runs.filter(({ name }) => args.includes(name)) : due.map((entry) => entry.run)) {
     const isOnGithub = run.command?.startsWith('gh workflow run ');
-    const line = isOnGithub ? readRun(run, root) : await startRun(run, definition, { root, log });
+    const line = isOnGithub ? tryReadRun(run, root, log) : await startRun(run, definition, { root, log });
     if (line) log(line);
     // A run on GitHub whose result the row already holds is no new one.
     if (line && (enterRecords(line, { root, now: now(), log }) || !isOnGithub)) {

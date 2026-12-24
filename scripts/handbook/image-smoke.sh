@@ -32,12 +32,14 @@ if [ -z "$image" ]; then
 fi
 
 # Fail loud: the container must not start an unauthenticated handbook.
-if timeout 60 docker run --rm --name "$name" "$image"; then
-  echo 'expected container to exit non-zero without HANDBOOK_USER/PASSWORD' >&2
-  exit 1
-elif [ "$?" = 124 ]; then
-  fail 'the container started without HANDBOOK_USER/PASSWORD'
-fi
+code=0
+timeout 60 docker run --rm --name "$name" "$image" || code=$?
+case "$code" in
+  0) fail 'expected container to exit non-zero without HANDBOOK_USER/PASSWORD' ;;
+  124) fail 'the container started without HANDBOOK_USER/PASSWORD' ;;
+  # Of timeout or Docker itself, so the entrypoint did not answer.
+  125 | 126 | 127) fail "the container could not be started (exit code ${code})" ;;
+esac
 echo 'entrypoint correctly refused start without credentials'
 
 docker run -d --name "$name" -p 127.0.0.1::8080 -e HANDBOOK_USER=ci -e HANDBOOK_PASSWORD=ci "$image" > /dev/null

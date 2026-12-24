@@ -168,6 +168,34 @@ case "$*" in 'run list'*) cat list ;; *'--log') cat log ;; *) cat jobs ;; esac`;
   assert.deepEqual(list(), ['codeql,2026-12-24T08:10:00Z,60.000,2,fail']);
 });
 
+test('a run on GitHub that cannot be read stops no other run', async (t) => {
+  const github = { name: 'codeql', command: 'gh workflow run codeql.yml', workflow: '.github/workflows/codeql.yml' };
+  const { root, start, lines, list } = repository(t, [github, { name: 'z', command: 'true' }]);
+  fs.mkdirSync(path.join(root, 'bin'));
+  const answer = (name, script) =>
+    fs.writeFileSync(path.join(root, 'bin', name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  const { PATH } = process.env;
+  process.env.PATH = `${path.join(root, 'bin')}:${PATH}`;
+  t.after(() => (process.env.PATH = PATH));
+
+  // No repository, then no sign-in of gh.
+  answer('git', 'exit 128');
+  assert.equal(await start(), 2);
+  assert.match(lines[0], /^codeql: GitHub cannot be read here \(Command failed: git /);
+  assert.match(lines[1], /^codeql: runs only on GitHub; no new result there/);
+  assert.match(list()[1], /^z,.*,pass$/);
+  answer('git', 'echo topic');
+  answer('gh', 'exit 4');
+  assert.equal(await start('codeql', 'z'), 2);
+  assert.match(lines.at(-3), /^codeql: GitHub cannot be read here \(Command failed: gh /);
+
+  // A detached head has no branch, so no run belongs to it.
+  answer('git', 'true');
+  answer('gh', `touch ${root}/asked`);
+  assert.equal(await start('codeql'), 2);
+  assert.ok(!fs.existsSync(path.join(root, 'asked')));
+});
+
 test('the wait for the run before is no part of the time', async (t) => {
   const { root, start, list } = repository(t, [{ name: 'e2e/a', files: ['a.spec.ts'] }]);
   const script = 'echo "Another run holds the stack on this machine"; sleep 1.5; echo up; sleep 0.1; echo "  1 passed"';
