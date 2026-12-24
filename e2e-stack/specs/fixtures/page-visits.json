@@ -1,62 +1,592 @@
 {
-  "/account": { "as": "customer", "text": "Annual trading volume" },
-  "/buy": { "as": "customer", "text": "You spend" },
-  "/compliance": { "as": "Compliance", "text": "Quick links" },
+  "/": {
+    "as": "customer",
+    "lands": "/account",
+    "text": "Annual trading volume"
+  },
+  "/2fa": {
+    "as": "customer",
+    "text": "We have emailed you a 6-digit code. Please enter it here."
+  },
+  "/account": {
+    "as": "customer",
+    "text": "Annual trading volume"
+  },
+  "/account-merge": {
+    "as": "customer",
+    "data": "accountMerge",
+    "path": "/account-merge?otp={code}",
+    "text": "Account merge request"
+  },
+  "/account/mail": {
+    "as": "customer",
+    "data": "secondFactor",
+    "text": "Email address"
+  },
+  "/admin/hardware-keys": {
+    "as": "Admin",
+    "text": "Waiting for approval"
+  },
+  "/blockchain/tx": {
+    "as": "Admin",
+    "text": "Transaction signing"
+  },
+  "/buy": {
+    "as": "customer",
+    "text": "You spend"
+  },
+  "/buy/failure": {
+    "as": "customer",
+    "text": "Failed!"
+  },
+  "/buy/info": {
+    "as": "customer",
+    "path": "/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum",
+    "text": "Payment Information"
+  },
+  "/buy/success": {
+    "as": "customer",
+    "text": "Done!"
+  },
+  "/buyCrypto/update": {
+    "as": "Admin",
+    "text": "Update Buy Route"
+  },
+  "/compliance": {
+    "as": "Compliance",
+    "text": "Quick links"
+  },
   "/compliance/*": {
     "as": "Compliance",
     "path": "/compliance/does-not-exist",
     "text": "/compliance/does-not-exist"
   },
-  "/compliance/call-queues": { "as": "Compliance", "text": "Queue" },
-  "/compliance/custody-orders": { "as": "Admin", "text": "Type" },
-  "/compliance/kyc-files": { "as": "Compliance", "text": "AccountId" },
-  "/compliance/kyc-files/details": { "as": "Compliance", "text": "Domizil Vertragspartei" },
-  "/compliance/kyc-stats": { "as": "Compliance", "text": "As of 31.12.:" },
-  "/compliance/mros": { "as": "Compliance", "text": "UserData ID" },
-  "/compliance/mros/create": { "as": "Compliance", "text": "User Data ID" },
-  "/compliance/pending-chargebacks": { "as": "Compliance", "text": "Requested" },
-  "/compliance/recalls": { "as": "Compliance", "text": "Transaction" },
-  "/compliance/transactions": { "as": "Compliance", "text": "Created von" },
-  "/dashboard": { "as": "Admin", "text": "Financial" },
-  "/dashboard/financial": { "as": "Admin", "text": "Log Validity" },
-  "/dashboard/financial/history": { "as": "Admin", "text": "Net Total (cumulative)" },
-  "/dashboard/financial/history/expenses": { "as": "Admin", "text": "Referral Expenses (cumulative)" },
-  "/dashboard/financial/liquidity": { "as": "Admin", "text": "Total Balance" },
-  "/dashboard/financial/live": { "as": "Admin", "text": "Total Balance" },
-  "/dashboard/financial/log-validity": { "as": "Admin", "text": "By log ID" },
-  "/dashboard/financial/overview": { "as": "Admin", "text": "Total Balance" },
-  "/kyc": { "as": "customer", "text": "KYC level" },
-  "/realunit": { "as": "Compliance", "text": "Top Holders" },
-  "/realunit/insights": { "as": "Compliance", "text": "Price History" },
-  "/realunit/promo": { "as": "Compliance", "text": "Redeemed promo codes" },
-  "/realunit/quotes": { "as": "Compliance", "text": "Pending Transactions" },
-  "/realunit/support": { "as": "Compliance", "text": "Open Issues" },
-  "/realunit/transactions": { "as": "Compliance", "text": "Received Transactions" },
-  "/realunit/treasury": { "as": "Compliance", "text": "Max tokens per buy" },
-  "/routes": { "as": "customer", "text": "You have no payment routes yet" },
-  "/sell": { "as": "customer", "text": "You spend" },
-  "/sepa": { "as": "Admin", "text": "SEPA XML" },
-  "/sepa/manual": { "as": "Admin", "text": "Manual bank transaction" },
-  "/settings": { "as": "customer", "text": "Your Bank Accounts" },
-  "/sitemap": { "as": "Admin", "text": "Auth & Account" },
-  "/support/issue": { "as": "customer", "text": "Issue type" },
-  "/swap": { "as": "customer", "text": "You spend" },
-  "/tx": { "as": "customer", "text": "Your Transactions" },
-  "/wallet": { "as": "wallet", "text": "Your assets", "keeps": "Updated " },
-  "/wallet/buy": { "as": "wallet", "text": "Payment Information" },
+  "/compliance/bank-tx/unassigned": {
+    "as": "Compliance",
+    "text": "No unassigned bank transactions"
+  },
+  "/compliance/bank-tx/{id}": {
+    "as": "Compliance",
+    "data": "bankTx",
+    "found": "dfx.bankTx.{id}",
+    "text": "Account Service Ref:"
+  },
+  "/compliance/bank-tx/{id}/recall": {
+    "as": "Compliance",
+    "data": "bankTx",
+    "text": "Create recall"
+  },
+  "/compliance/bank-tx/{id}/return": {
+    "as": "Compliance",
+    "data": "bankTxToReturn",
+    "text": "Chargeback IBAN"
+  },
+  "/compliance/call-queues": {
+    "as": "Compliance",
+    "text": "Queue"
+  },
+  "/compliance/call-queues/{queue}": {
+    "as": "Compliance",
+    "data": "callQueue",
+    "text": "Unavailable"
+  },
+  "/compliance/call-queues/{queue}/{userDataId}": {
+    "as": "Compliance",
+    "data": "callQueue",
+    "text": "Save Outcome"
+  },
+  "/compliance/custody-orders": {
+    "as": "Admin",
+    "text": "Type"
+  },
+  "/compliance/kyc-files": {
+    "as": "Compliance",
+    "text": "AccountId"
+  },
+  "/compliance/kyc-files/details": {
+    "as": "Compliance",
+    "text": "Domizil Vertragspartei"
+  },
+  "/compliance/kyc-stats": {
+    "as": "Compliance",
+    "text": "As of 31.12.:"
+  },
+  "/compliance/mros": {
+    "as": "Compliance",
+    "text": "UserData ID"
+  },
+  "/compliance/mros/create": {
+    "as": "Compliance",
+    "text": "User Data ID"
+  },
+  "/compliance/mros/{id}": {
+    "as": "Compliance",
+    "data": "mrosCase",
+    "text": "Reason (Sachverhalt)"
+  },
+  "/compliance/pending-chargebacks": {
+    "as": "Compliance",
+    "text": "Requested"
+  },
+  "/compliance/pending-merges": {
+    "as": "Compliance",
+    "text": "No pending merges found"
+  },
+  "/compliance/recalls": {
+    "as": "Compliance",
+    "text": "Transaction"
+  },
+  "/compliance/recommendations/{id}": {
+    "as": "Compliance",
+    "data": "account",
+    "text": "Current user"
+  },
+  "/compliance/scorechain/user/{id}": {
+    "as": "Compliance",
+    "data": "account",
+    "text": "No screenings found"
+  },
+  "/compliance/transactions": {
+    "as": "Compliance",
+    "text": "Created von"
+  },
+  "/compliance/user/{id}": {
+    "as": "Compliance",
+    "data": "account",
+    "text": "Personal Data"
+  },
+  "/compliance/user/{id}/kyc": {
+    "as": "Compliance",
+    "data": "account",
+    "text": "Aufenthaltsbewilligung"
+  },
+  "/compliance/user/{id}/kyc-step/{stepId}": {
+    "as": "Compliance",
+    "data": "accountKycStep",
+    "text": "Sequence"
+  },
+  "/compliance/user/{id}/support-issue/{issueId}": {
+    "as": "Compliance",
+    "data": "accountSupportIssue",
+    "text": "Issue Details"
+  },
+  "/connect": {
+    "as": "customer",
+    "text": "Choose a wallet to continue"
+  },
+  "/contact": {
+    "as": "customer",
+    "data": "withoutContactData",
+    "text": "Email address"
+  },
+  "/dashboard": {
+    "as": "Admin",
+    "text": "Financial"
+  },
+  "/dashboard/financial": {
+    "as": "Admin",
+    "text": "Log Validity"
+  },
+  "/dashboard/financial/history": {
+    "as": "Admin",
+    "text": "Net Total (cumulative)"
+  },
+  "/dashboard/financial/history/expenses": {
+    "as": "Admin",
+    "text": "Referral Expenses (cumulative)"
+  },
+  "/dashboard/financial/kundengelder": {
+    "as": "Admin",
+    "text": "Export CSV"
+  },
+  "/dashboard/financial/kundengelder/lines": {
+    "as": "Admin",
+    "path": "/dashboard/financial/kundengelder/lines?year=2026&sheet=CheckoutLtdCHF&account=CheckoutLtdCHF&line=buy&label=E2E",
+    "text": "Keine Buchungen"
+  },
+  "/dashboard/financial/liquidity": {
+    "as": "Admin",
+    "data": "financialLog",
+    "text": "Total Balance"
+  },
+  "/dashboard/financial/live": {
+    "as": "Admin",
+    "data": "financialLog",
+    "text": "Total Balance"
+  },
+  "/dashboard/financial/log-validity": {
+    "as": "Admin",
+    "text": "By log ID"
+  },
+  "/dashboard/financial/overview": {
+    "as": "Admin",
+    "data": "financialLog",
+    "text": "Total Balance"
+  },
+  "/file/download": {
+    "as": "Compliance",
+    "text": "UserData IDs"
+  },
+  "/file/{id}": {
+    "as": "customer",
+    "data": "kycFile",
+    "text": "View file"
+  },
+  "/hardware-key": {
+    "as": "Admin",
+    "lands": "/sitemap",
+    "text": "Sitemap"
+  },
+  "/hardware-key/add": {
+    "as": "Admin",
+    "refused": "net::ERR_CONNECTION_REFUSED",
+    "text": "Add a further YubiKey"
+  },
+  "/invoice": {
+    "as": "guest",
+    "text": "Create Invoice"
+  },
+  "/kyc": {
+    "as": "customer",
+    "text": "KYC level"
+  },
+  "/kyc/log": {
+    "as": "Compliance",
+    "text": "Data upload"
+  },
+  "/kyc/redirect": {
+    "as": "customer",
+    "path": "/kyc/redirect?status=success",
+    "lands": "/kyc",
+    "text": "KYC level"
+  },
+  "/link": {
+    "as": "customer",
+    "data": "withoutContactData",
+    "text": "Email address"
+  },
+  "/login": {
+    "as": "guest",
+    "text": "Choose how to continue"
+  },
+  "/login/mail": {
+    "as": "guest",
+    "text": "Email address"
+  },
+  "/login/wallet": {
+    "as": "guest",
+    "text": "Choose a wallet to continue"
+  },
+  "/mail-login": {
+    "as": "guest",
+    "lands": "/login",
+    "text": "Choose how to continue"
+  },
+  "/notes": {
+    "as": "Support",
+    "text": "+ Neue Notiz"
+  },
+  "/partner/onboarding-fee": {
+    "as": "Admin",
+    "text": "You have no customers yet."
+  },
+  "/pl": {
+    "as": "guest",
+    "data": "paymentLink",
+    "path": "/pl?lightning={lightning}",
+    "text": "Payment details"
+  },
+  "/pl/assign": {
+    "as": "guest",
+    "data": "unassignedPaymentLink",
+    "path": "/pl?lightning={lightning}",
+    "lands": "/pl/assign",
+    "refused": 400,
+    "text": "Public name"
+  },
+  "/pl/pos": {
+    "as": "guest",
+    "data": "paymentLink",
+    "path": "/pl/pos?lightning={lightning}",
+    "text": "Authenticate"
+  },
+  "/pl/result": {
+    "as": "guest",
+    "path": "/pl/result?status=Completed&lightning=dummy",
+    "text": "COMPLETED"
+  },
+  "/profile": {
+    "as": "customer",
+    "data": "withoutPersonalData",
+    "text": "Account Type"
+  },
+  "/realunit": {
+    "as": "Compliance",
+    "text": "Top Holders"
+  },
+  "/realunit/compliance": {
+    "as": "Compliance",
+    "text": "Load all customers"
+  },
+  "/realunit/compliance/user/{id}": {
+    "as": "Compliance",
+    "data": "realUnitCustomer",
+    "text": "RealUnit Customer"
+  },
+  "/realunit/holders": {
+    "as": "Compliance",
+    "text": "Percentage"
+  },
+  "/realunit/insights": {
+    "as": "Compliance",
+    "text": "Price History"
+  },
+  "/realunit/promo": {
+    "as": "Compliance",
+    "text": "Redeemed promo codes"
+  },
+  "/realunit/promo/{id}": {
+    "as": "Compliance",
+    "data": "realUnitPromo",
+    "text": "Credited"
+  },
+  "/realunit/quotes": {
+    "as": "Compliance",
+    "text": "Pending Transactions"
+  },
+  "/realunit/quotes/{id}": {
+    "as": "Compliance",
+    "data": "realUnitQuote",
+    "text": "Deactivate Quote"
+  },
+  "/realunit/referral": {
+    "as": "Compliance",
+    "text": "Redemptions: 0"
+  },
+  "/realunit/referral/{id}": {
+    "as": "Compliance",
+    "data": "realUnitReferral",
+    "text": "Credited"
+  },
+  "/realunit/support": {
+    "as": "Compliance",
+    "text": "Open Issues"
+  },
+  "/realunit/support/issue/{id}": {
+    "as": "Compliance",
+    "data": "supportIssueOfStaff",
+    "text": "Issue Details"
+  },
+  "/realunit/transactions": {
+    "as": "Compliance",
+    "text": "Received Transactions"
+  },
+  "/realunit/transactions/{id}": {
+    "as": "Compliance",
+    "data": "realUnitTransaction",
+    "text": "Transaction Detail"
+  },
+  "/realunit/treasury": {
+    "as": "Compliance",
+    "text": "Max tokens per buy"
+  },
+  "/realunit/user/{address}": {
+    "as": "Compliance",
+    "data": "realUnitHolder",
+    "text": "Account Details"
+  },
+  "/routes": {
+    "as": "customer",
+    "text": "You have no payment routes yet"
+  },
+  "/safe": {
+    "as": "customer",
+    "data": "safe",
+    "text": "My DFX Safe"
+  },
+  "/sell": {
+    "as": "customer",
+    "text": "You spend"
+  },
+  "/sell/info": {
+    "as": "customer",
+    "data": "bankAccount",
+    "path": "/sell/info?asset-in=ETH&asset-out=CHF&amount-in=0.1&bank-account={iban}",
+    "text": "Payment Information"
+  },
+  "/sepa": {
+    "as": "Admin",
+    "text": "SEPA XML"
+  },
+  "/sepa/manual": {
+    "as": "Admin",
+    "text": "Manual bank transaction"
+  },
+  "/settings": {
+    "as": "customer",
+    "text": "Your Bank Accounts"
+  },
+  "/sitemap": {
+    "as": "Admin",
+    "text": "Auth & Account"
+  },
+  "/staff-kyc-required": {
+    "as": "customer",
+    "text": "Identification required"
+  },
+  "/stickers": {
+    "as": "guest",
+    "text": "Bitcoin Focus stickers"
+  },
+  "/support": {
+    "as": "customer",
+    "text": "View tickets"
+  },
+  "/support/chat": {
+    "as": "customer",
+    "data": "supportIssue",
+    "before": "/support/chat/{id}",
+    "text": "Where is my payment?"
+  },
+  "/support/chat/{id}": {
+    "as": "customer",
+    "data": "supportIssue",
+    "lands": "/support/chat",
+    "text": "Where is my payment?"
+  },
+  "/support/dashboard": {
+    "as": "Support",
+    "text": "Your support overview"
+  },
+  "/support/dashboard/all": {
+    "as": "Support",
+    "text": "All Tickets"
+  },
+  "/support/dashboard/create": {
+    "as": "Support",
+    "text": "Create Support Issue"
+  },
+  "/support/dashboard/issue/{id}": {
+    "as": "Support",
+    "data": "supportIssueOfStaff",
+    "text": "Issue Details"
+  },
+  "/support/debug": {
+    "as": "Debug",
+    "text": "Query (JSON)"
+  },
+  "/support/issue": {
+    "as": "customer",
+    "text": "Issue type"
+  },
+  "/support/tickets": {
+    "as": "customer",
+    "data": "supportIssue",
+    "text": "Created on"
+  },
+  "/support/user/{id}": {
+    "as": "Support",
+    "data": "account",
+    "text": "Personal Data"
+  },
+  "/swap": {
+    "as": "customer",
+    "path": "/swap?asset-in=ETH&asset-out=USDT&blockchain=Ethereum&amount-in=0.1",
+    "text": "You spend"
+  },
+  "/templates": {
+    "as": "Support",
+    "text": "+ Neue Vorlage"
+  },
+  "/tx": {
+    "as": "customer",
+    "text": "Your Transactions"
+  },
+  "/tx/{id}": {
+    "as": "customer",
+    "data": "pendingBuy",
+    "text": "Transaction status"
+  },
+  "/tx/{id}/assign": {
+    "as": "customer",
+    "data": "unassignedPayment",
+    "text": "Unassigned"
+  },
+  "/tx/{id}/refund": {
+    "as": "customer",
+    "data": "pendingBuy",
+    "text": "Transaction refund"
+  },
+  "/tx/{id}/{secret}": {
+    "as": "guest",
+    "data": "pendingBuy",
+    "text": "Transaction status"
+  },
+  "/tx/{id}/{secret}/assign": {
+    "as": "guest",
+    "data": "unassignedPayment",
+    "path": "/tx/{uid}/{secret}/assign",
+    "text": "Assign transaction"
+  },
+  "/tx/{id}/{secret}/refund": {
+    "as": "guest",
+    "data": "pendingBuy",
+    "text": "Transaction refund"
+  },
+  "/wallet": {
+    "as": "wallet",
+    "text": "Your assets",
+    "keeps": "Updated "
+  },
+  "/wallet/buy": {
+    "as": "wallet",
+    "text": "Payment Information"
+  },
   "/wallet/fiat-balance": {
     "as": "customer",
     "path": "/wallet/fiat-balance?action=deposit&currency=EUR",
     "text": "Recipient"
   },
-  "/wallet/hardware": { "as": "wallet", "text": "Choose your hardware wallet" },
-  "/wallet/new": { "as": "wallet", "text": "Create a new wallet" },
-  "/wallet/receive": { "as": "wallet", "text": "Bank purchase" },
-  "/wallet/receive/address": { "as": "wallet", "text": "Bank purchase" },
-  "/wallet/referral": { "as": "wallet", "text": "Your referral stats" },
-  "/wallet/sell": { "as": "wallet", "text": "Complete transaction in your wallet" },
-  "/wallet/send": { "as": "wallet", "text": "To bank", "keeps": "No camera was found." },
-  "/wallet/send/address": { "as": "wallet", "text": "To bank", "keeps": "No camera was found." },
-  "/wallet/tx/{txid}": { "as": "wallet", "text": "Chain transactions" },
-  "/wallet/ultra": { "as": "wallet", "text": "Choose your setup" }
+  "/wallet/hardware": {
+    "as": "wallet",
+    "text": "Choose your hardware wallet"
+  },
+  "/wallet/new": {
+    "as": "wallet",
+    "text": "Create a new wallet"
+  },
+  "/wallet/receive": {
+    "as": "wallet",
+    "text": "Bank purchase"
+  },
+  "/wallet/receive/address": {
+    "as": "wallet",
+    "text": "Bank purchase"
+  },
+  "/wallet/referral": {
+    "as": "wallet",
+    "text": "Your referral stats"
+  },
+  "/wallet/sell": {
+    "as": "wallet",
+    "text": "Complete transaction in your wallet"
+  },
+  "/wallet/send": {
+    "as": "wallet",
+    "text": "To bank",
+    "keeps": "No camera was found."
+  },
+  "/wallet/send/address": {
+    "as": "wallet",
+    "text": "To bank",
+    "keeps": "No camera was found."
+  },
+  "/wallet/tx/{txid}": {
+    "as": "wallet",
+    "text": "Chain transactions"
+  },
+  "/wallet/ultra": {
+    "as": "wallet",
+    "text": "Choose your setup"
+  }
 }
