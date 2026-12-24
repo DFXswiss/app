@@ -253,9 +253,9 @@ The bank is the loc stand-in of the bank's API inside `api-payments` (DFXswiss/b
 points the API's bank client at the bank's test address, which the loc environment answers in-process, so no request
 leaves the stack; its signing key is a throwaway RSA key `scripts/up.sh` generates per run (`E2E_PAYMENTS_FRICK_PRIVATE_KEY`
 in the generated env file, never committed). The buy's external payment is the customer's credit booked at the stand-in
-(`POST /v1/bankFrick/loc/bookedTransactions`, an Admin session of a test account on `db-payments`); the API's BankTx job
+(`POST /v1/bank/frick/loc/bookedTransactions`, an Admin session of a test account on `db-payments`); the API's BankTx job
 imports it. The sell's payout is the payment order the API's fiat-output jobs send and approve; the stand-in executes it
-itself, and the case only reads it (`GET /v1/bankFrick/loc/paymentOrders`) until it is `BOOKED`, then waits for the
+itself, and the case only reads it (`GET /v1/bank/frick/loc/paymentOrders`) until it is `BOOKED`, then waits for the
 API to import the debit and complete the sale.
 
 Until DFXswiss/backend#7162 is merged, the API image must be built from that pull request: start the Full-stack E2E

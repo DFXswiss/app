@@ -3857,13 +3857,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   orders of the fiat-output jobs and executes an approved order itself. A green run therefore proves the API's side of
   the bank interface against that stand-in, not the real bank's answers, signatures, cut-off times or rejections. The
   buy's external payment is the customer's credit booked at the stand-in through its loc route
-  `POST /v1/bankFrick/loc/bookedTransactions`, and the sell's payout is read through `GET /v1/bankFrick/loc/paymentOrders`;
+  `POST /v1/bank/frick/loc/bookedTransactions`, and the sell's payout is read through `GET /v1/bank/frick/loc/paymentOrders`;
   both need an Admin session, which a test account on `db-payments` gets as starting state (role Admin and a verified
   name with SQL, and, while the API asks staff for the hardware-key proof, a planted deterministic key proven through the
   API's own challenge; `paymentsAdminJwt` in `specs/fixtures/payments.ts`). Those routes are elevated: the API admits
   the account only once its staff KYC clearance, derived from role and verified name by a job every minute and
   reloaded by the serving process every 30 seconds, has arrived, so the starting state waits until
-  `GET /v1/bankFrick/loc/paymentOrders` answers 200 with the final session (up to 150 seconds) before the buy's single
+  `GET /v1/bank/frick/loc/paymentOrders` answers 200 with the final session (up to 150 seconds) before the buy's single
   booking. It is used for the bank's side only and never changes a row or a transaction of the API.
   The rest of the starting state that the API holds in memory is either written before the restart of `api-payments`
   (prices, deposit minimums, the bank's asset, country CH; read at boot or through caches emptied by the restart) or

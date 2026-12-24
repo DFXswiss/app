@@ -280,7 +280,7 @@ export async function createPaymentsBankAccount(jwt: string, iban: string): Prom
 let adminSession: Promise<string> | undefined;
 
 /**
- * An Admin session at api-payments: the bank stand-in's routes (POST/GET /v1/bankFrick/loc/...) require one. Used for
+ * An Admin session at api-payments: the bank stand-in's routes (POST/GET /v1/bank/frick/loc/...) require one. Used for
  * the bank's side of the cases only (booking the customer's credit at the bank, reading the payment orders the bank
  * received), never to change a transaction of the API. The account is new per worker: signed up with a random EVM key,
  * its role and verified name set with SQL on db-payments as starting state (as loginAs does on db), and, while the
@@ -329,7 +329,7 @@ async function evmLogin(wallet: ethers.Wallet): Promise<string> {
 export const PAYMENTS_ADMIN_CLEARANCE_MS = 150_000;
 
 /**
- * Waits until the bank stand-in admits the finished Admin session: GET /v1/bankFrick/loc/paymentOrders, a read with
+ * Waits until the bank stand-in admits the finished Admin session: GET /v1/bank/frick/loc/paymentOrders, a read with
  * the same guards as the booking route (AuthGuard with the hardware-key proof, RoleGuard(Admin) with the staff KYC
  * clearance, UserActiveGuard; backend frick-loc.controller.ts), answers 200. Only this read is repeated; the booking
  * POST of the buy is sent once, after this wait, in the starting state of the case.
@@ -337,7 +337,7 @@ export const PAYMENTS_ADMIN_CLEARANCE_MS = 150_000;
 async function waitForAdminAccess(jwt: string): Promise<void> {
   await waitForState(
     async () => {
-      const res = await fetch(`${PAYMENTS_API_URL}/v1/bankFrick/loc/paymentOrders`, {
+      const res = await fetch(`${PAYMENTS_API_URL}/v1/bank/frick/loc/paymentOrders`, {
         headers: { Authorization: `Bearer ${jwt}` },
       });
       return { status: res.status, body: res.ok ? '' : (await res.text()).slice(0, 300) };
@@ -345,7 +345,7 @@ async function waitForAdminAccess(jwt: string): Promise<void> {
     (answer) => answer.status === 200,
     {
       what:
-        'the bank stand-in admits the Admin session of api-payments (GET /v1/bankFrick/loc/paymentOrders 200; a 403 ' +
+        'the bank stand-in admits the Admin session of api-payments (GET /v1/bank/frick/loc/paymentOrders 200; a 403 ' +
         'STAFF_KYC_REQUIRED means the staff KYC clearance of the account did not arrive)',
       timeoutMs: PAYMENTS_ADMIN_CLEARANCE_MS,
       intervalMs: 3000,
@@ -558,7 +558,7 @@ export interface IncomingBankCredit {
 }
 
 /**
- * Books the customer's incoming credit at the stand-in bank (POST /v1/bankFrick/loc/bookedTransactions, loc only, an
+ * Books the customer's incoming credit at the stand-in bank (POST /v1/bank/frick/loc/bookedTransactions, loc only, an
  * Admin session): the act of the customer's bank, not of DFX. It writes no row of the API: the API's own BankTx job
  * reads the booking from the stand-in's transaction list as it reads the real bank's, and the buy jobs take it from
  * there. Returns the stand-in's transaction number of the booking.
@@ -566,7 +566,7 @@ export interface IncomingBankCredit {
 export async function feedIncomingBankCredit(credit: IncomingBankCredit): Promise<string> {
   const booked = await paymentsApi<{ transactionNr?: string | number }>(
     'POST',
-    'bankFrick/loc/bookedTransactions',
+    'bank/frick/loc/bookedTransactions',
     await preparedAdminJwt(),
     {
       accountIban: credit.accountIban,
@@ -608,7 +608,7 @@ interface StandInPaymentOrder {
 }
 
 /**
- * The outgoing payment order of a fiat output as the stand-in bank received it (GET /v1/bankFrick/loc/paymentOrders,
+ * The outgoing payment order of a fiat output as the stand-in bank received it (GET /v1/bank/frick/loc/paymentOrders,
  * an Admin read): recipient, currency, amount and state come from the bank's side, not from the API's rows. The
  * order is found by the ids the API gave it (fiat_output.frickCustomId and frickReference, read from db-payments).
  * Undefined while the API has not transmitted the order. Reads only: the stand-in executes an approved order itself.
@@ -621,7 +621,7 @@ export async function readBankPaymentOrder(fiatOutputId: number): Promise<BankPa
   if (!output?.customId && !output?.reference) return undefined;
 
   const orders = standInList<StandInPaymentOrder>(
-    await paymentsApi<unknown>('GET', 'bankFrick/loc/paymentOrders', await preparedAdminJwt()),
+    await paymentsApi<unknown>('GET', 'bank/frick/loc/paymentOrders', await preparedAdminJwt()),
   );
   const order = orders.find(
     (o) =>
