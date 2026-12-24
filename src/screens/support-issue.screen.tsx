@@ -146,7 +146,6 @@ export default function SupportIssueScreen(): JSX.Element {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [selectTransaction, setSelectTransaction] = useState(false);
-  const [isKycComplete, setIsKycComplete] = useState<boolean>();
   const [selectedTxState, setSelectedTxState] = useState<TransactionState>();
   const [receiverIbanResult, setReceiverIbanResult] = useState<ReceiverIbanResult>();
   const [isCheckingReceiverIban, setIsCheckingReceiverIban] = useState(false);
@@ -222,6 +221,9 @@ export default function SupportIssueScreen(): JSX.Element {
     capabilities !== undefined && isMissing(capabilities.createSupportTicket, MissingPrerequisite.EMAIL);
   const ticketUnavailable =
     capabilities !== undefined && !capabilities.createSupportTicket.available && !ticketNeedsMail;
+  // Read from the current API answer on every render, so a refused or withdrawn limit request never shows its fields,
+  // not even for the render before the effect below leaves or resets the form.
+  const limitRequestAvailable = capabilities?.requestLimitIncrease.available === true;
 
   useEffect(() => {
     const limitIncrease = capabilities?.requestLimitIncrease;
@@ -235,8 +237,6 @@ export default function SupportIssueScreen(): JSX.Element {
       // no prerequisite named: the limit request is not offered, so a link that selected it opens the empty form
       reset(formDefaultValues);
     }
-
-    setIsKycComplete(limitIncrease?.available);
   }, [user, selectedType]);
 
   // Only the account's own ticket waits for the mail the API asks for; a ticket about a quote or a transaction goes
@@ -449,7 +449,7 @@ export default function SupportIssueScreen(): JSX.Element {
 
   return (
     <>
-      {(selectedType === SupportIssueType.LIMIT_REQUEST && isKycComplete === undefined) ||
+      {(selectedType === SupportIssueType.LIMIT_REQUEST && !limitRequestAvailable) ||
       isIssueLoading ||
       (!isQuotePath && (!isLoggedIn || isUserLoading || !user || ticketNeedsMail)) ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
@@ -486,7 +486,7 @@ export default function SupportIssueScreen(): JSX.Element {
             <StyledDropdown<SupportIssueType>
               rootRef={rootRef}
               label={translate('screens/support', 'Issue type')}
-              items={issues.filter((t) => t !== SupportIssueType.LIMIT_REQUEST || isKycComplete)}
+              items={issues.filter((t) => t !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable)}
               labelFunc={(item) => item && translate('screens/support', IssueTypeLabels[item])}
               name="type"
               placeholder={translate('general/actions', 'Select') + '...'}

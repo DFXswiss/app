@@ -384,9 +384,13 @@ jest.mock('src/screens/transaction.screen', () => ({
   },
 }));
 
+// Called on every render of the limit fields, so a test sees whether they were shown at all, also for a single render.
+const mockLimitFieldsRendered = jest.fn();
+
 // The limit fields of the real component, reduced to one button per field that sets a value.
 jest.mock('src/components/support-issue/limit-request-fields', () => ({
   LimitRequestFields: ({ control, rules }: any) => {
+    mockLimitFieldsRendered();
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const React = require('react');
     // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -426,6 +430,7 @@ jest.mock('src/components/error-hint', () => {
 
 import { ReceiveIbanStatus, SupportIssueReason, SupportIssueType } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useSyncExternalStore } from 'react';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import SupportIssueScreen from 'src/screens/support-issue.screen';
 
@@ -1132,7 +1137,7 @@ describe('SupportIssueScreen mail gate', () => {
     jest.clearAllMocks();
     mockTranslate.mockImplementation((_ns: string, key: string) => key);
     mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: undefined });
+    mockUseUserContext.mockReturnValue({ user: undefined, isUserLoading: false });
     mockCheckReceiveIban.mockReset();
     mockCreateSupportIssue.mockReset();
     mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
@@ -1205,7 +1210,7 @@ describe('SupportIssueScreen mail gate', () => {
   });
 
   it.each([
-    ['logged out', { user: undefined }],
+    ['logged out', { user: undefined, isUserLoading: false }],
     ['still initializing', { user: undefined, isUserLoading: true }],
     [
       'logged out with a user still held from the last session',
@@ -1482,11 +1487,14 @@ describe('SupportIssueScreen limit increase gate', () => {
     expect(issueTypeOptions()).not.toContain('Limit increase request');
   });
 
+  // The limit fields are never rendered for a refused request, not even for the render before the screen leaves for
+  // /kyc or resets the form.
   it('sends a limit increase link to the KYC flow when the API names the missing KYC', () => {
     withLimitIncrease({ available: false, missingPrerequisite: 'Kyc' }, 50);
     renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
 
     expect(mockNavigate).toHaveBeenCalledWith('/kyc');
+    expect(mockLimitFieldsRendered).not.toHaveBeenCalled();
   });
 
   // Only the prerequisite the API names leads anywhere: without one the link opens the form without the limit request.
@@ -1500,6 +1508,7 @@ describe('SupportIssueScreen limit increase gate', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith('/kyc');
     expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Set limit' })).not.toBeInTheDocument();
+    expect(mockLimitFieldsRendered).not.toHaveBeenCalled();
     expect(issueTypeOptions()).not.toContain('Limit increase request');
   });
 
@@ -1512,6 +1521,52 @@ describe('SupportIssueScreen limit increase gate', () => {
     expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Limit increase request' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Set limit' })).toBeInTheDocument();
+    expect(mockLimitFieldsRendered).toHaveBeenCalled();
+  });
+
+  // A user context the test changes while the screen stays mounted, as a reload of the user changes the API's answer.
+  function liveUserContext(initial: ReturnType<typeof mockUseUserContext>) {
+    let current = initial;
+    const listeners = new Set<() => void>();
+    mockUseUserContext.mockImplementation(() =>
+      useSyncExternalStore(
+        (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        () => current,
+      ),
+    );
+    return (next: ReturnType<typeof mockUseUserContext>) =>
+      act(() => {
+        current = next;
+        listeners.forEach((listener) => listener());
+      });
+  }
+
+  const limitUser = (requestLimitIncrease: object) => ({
+    user: {
+      mail: 'a@b.c',
+      kyc: { level: 50 },
+      capabilities: { createSupportTicket: { available: true }, requestLimitIncrease },
+    },
+    isUserLoading: false,
+  });
+
+  it.each([
+    ['for the missing KYC', { available: false, missingPrerequisite: 'Kyc' }, true],
+    ['without a prerequisite', { available: false }, false],
+  ])('stops showing the limit fields at once when the API withdraws the limit request %s', (_, withdrawn, toKyc) => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+    expect(screen.getByRole('button', { name: 'Set limit' })).toBeInTheDocument();
+
+    mockLimitFieldsRendered.mockClear();
+    changeUser(limitUser(withdrawn));
+
+    expect(mockLimitFieldsRendered).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Set limit' })).not.toBeInTheDocument();
+    expect(mockNavigate.mock.calls.some(([to]) => to === '/kyc')).toBe(toKyc);
   });
 });
 
@@ -1520,7 +1575,7 @@ describe('SupportIssueScreen tx query param', () => {
     mockUseUserGuard.mockReset();
     mockClearParams.mockReset();
     mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: undefined });
+    mockUseUserContext.mockReturnValue({ user: undefined, isUserLoading: false });
   });
 
   afterEach(async () => {
