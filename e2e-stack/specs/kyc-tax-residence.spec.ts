@@ -4,10 +4,13 @@
  * and stores the self-certification, and staff see it in the review tab Steuerlicher Wohnsitz. A quote of a customer without
  * the self-certification is refused with TaxResidenceRequired, and its hint leads into the step. Staff decide a step in
  * ManualReview on that tab: an acceptance completes it, a rejection with a reason fails it with the reason's code, and
- * the screen writes the clerk's checks into a KYC log entry.
+ * the screen reads the step back and writes the stored status and the clerk's checks into a KYC log entry; an accepted
+ * entity declaration whose organization is missing stays in ManualReview, and the entry and the tab say so.
  *
- * Needs an API with the step (DFXswiss/backend#6927) and its switch `kycTaxResidence` on, which its `loc`
- * configuration, the harness's, has. The app has no switch of its own for the feature: it shows the step, the quote
+ * Needs an API with the step (DFXswiss/backend#6927) and with `kycTaxResidence` enabled; the API reads that switch
+ * from the configuration file of its environment (DFXswiss/backend, src/config/environments/). Before its cases the spec
+ * names a database without the TIN columns of that API as the missing prerequisite. The app has no switch of its own
+ * for the feature: it shows the step, the quote
  * hint and the review tab whenever the API hands out the step or sends the error. Starting states written by SQL
  * (docs/test-architecture.md): the open step, the account type and date of birth of the account, the organization row
  * of an organization account, the setting `taxResidenceCutOffDate` of the gate, and for the staff decisions the review
@@ -24,8 +27,11 @@
  * that cause when the settings are missing.
  *
  * Every control is found by its role and accessible name, and one case completes the form with the keyboard alone.
- * The quote gate is checked on /buy, /buy/info, /sell, /sell/info and /swap; the order forms of the Safe have no case
- * here, because no API mounts the custody routes (see the fixme at the end).
+ * The quote gate is checked on /buy, /buy/info, /sell, /sell/info and /swap, on the passkey wallet's own pages
+ * /wallet/buy and /wallet/sell (a wallet the case registers with a virtual passkey, as passkey-wallet.spec.ts does; they
+ * follow the app switch walletTradePages), and in the order forms of the Safe (deposit, withdrawal, swap). The Safe
+ * cases need an API that mounts the custody routes (DFXswiss/backend, the switch `custody` of the same configuration
+ * file): each asks GET /v1/custody/account first and is skipped, with that reason, when the API answers 404.
  */
 
 import type { Locator, Page } from '@playwright/test';
@@ -50,6 +56,26 @@ import {
   waitForRow,
   withDb,
 } from './fixtures';
+import { expectBuyOpen } from './fixtures/business-history';
+import { ensurePersonalDataComplete } from './fixtures/factories';
+import {
+  backToDesk,
+  installPrfAuthenticator,
+  openReceiveAddress,
+  openWallet,
+  registerWallet,
+  walletPage,
+  type VirtualPasskeyDevice,
+} from './fixtures/passkey-wallet';
+import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
+import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
+import { testEmail } from './fixtures/test-data';
+import {
+  setWalletApiReachable,
+  waitForAccountSynced,
+  waitForChainTip,
+  walletAccountOfCredential,
+} from './fixtures/wallet-api';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -308,10 +334,14 @@ async function decide(page: Page, decision: 'Akzeptiert' | 'Abgelehnt', reasonLa
   await save.click();
 }
 
-/** The KYC log entry the screen writes after the step update, with the clerk's checks (decrypted). */
-async function reviewLog(userDataId: number, status: string, comment: string): Promise<string> {
+/**
+ * The KYC log entry the screen writes after it read the step back, with the clerk's checks (decrypted): `status` is the
+ * stored status, and `requested` the status the decision asked for where the API stored another one.
+ */
+async function reviewLog(userDataId: number, status: string, comment: string, requested?: string): Promise<string> {
+  const result = `kycStep-status-${status}${requested ? `, kycStep-requestedStatus-${requested}` : ''}`;
   const pattern = new RegExp(
-    `^Services - TaxResidence; Editor: .+; result: kycStep-status-${status}; comment: ` +
+    `^Services - TaxResidence; Editor: .+; result: ${result}; comment: ` +
       comment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
       '$',
   );
@@ -380,7 +410,25 @@ async function fillControllingPerson(page: Page, person: number, entry: PersonEn
   ).toBeVisible();
 }
 
+// the columns of the table country an API with the step has (DFXswiss/backend#6927); scripts/up.sh writes them
+const TIN_COLUMNS = ['taxTinEntity', 'taxTinFormat', 'taxTinFormatDescription', 'taxTinIndividual'];
+
 test.describe('KYC step TaxResidence', () => {
+  // The prerequisite of every case: the schema of an API with the step. Against another API scripts/up.sh skips the TIN
+  // settings, and the cases fail here with the cause instead of on a missing field.
+  test.beforeAll(async () => {
+    const columns = await queryRows<{ name: string }>(
+      `SELECT column_name AS name FROM information_schema.columns
+       WHERE table_schema = current_schema() AND table_name = 'country' AND column_name = ANY($1::text[])`,
+      [TIN_COLUMNS],
+    );
+    expect(
+      columns.map((column) => column.name).sort(),
+      'the table country of the harness database has no TIN columns: the API image has no tax self-certification. ' +
+        'Run the suite with an API that has DFXswiss/backend#6927 (workflow input backend) and `kycTaxResidence` enabled',
+    ).toEqual(TIN_COLUMNS);
+  });
+
   test.afterAll(async () => {
     await cleanupCreatedData();
   });
@@ -441,7 +489,8 @@ test.describe('KYC step TaxResidence', () => {
   test('staff see no tab Steuerlicher Wohnsitz for an account without the step, also when the URL names it', async ({
     page,
   }) => {
-    // the app follows the API: an account the API handed no TaxResidence step has no tab, as with the API switch off
+    // the staff tab shows when the account's data hold a TaxResidence step, whatever the position of the customer
+    // switch: an account without the step has no tab
     const user = await createUser({ country: 'CH', tag: 'tax-residence-none' });
     await setPersonalAccount(user.userDataId, null);
 
@@ -886,6 +935,195 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toHaveCount(0);
   });
 
+  // The checks of the tab follow the account type the self-certification was made for, also when the account has
+  // another type by now; the tab names both types, and the review record starts with them. The account type is changed
+  // by SQL after the submission (customers change it through the KYC contact-data step, which these cases are not
+  // about).
+  const PERSONAL_CHECKS = [
+    'Das bei der Identifikation verifizierte Land ist als steuerlicher Wohnsitz angegeben',
+    'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein',
+  ];
+  const ENTITY_CHECKS = [
+    'Die Klassifikation (und das Kriterium) der Organisation ist plausibel',
+    'Eine passive Organisation nennt alle beherrschenden Personen mit Rollen und steuerlichen Wohnsitzen',
+  ];
+
+  /** The tab names the declared and the current account type and offers the checks of the declared one alone. */
+  async function expectChecksOf(
+    page: Page,
+    declared: 'Personal' | 'Organization',
+    current: 'Personal' | 'Organization',
+  ): Promise<void> {
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(
+      page.getByText(`${current} (weicht vom Kontotyp bei Abgabe ab; die Checks folgen dem Kontotyp bei Abgabe)`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    const [shown, hidden] =
+      declared === 'Personal' ? [PERSONAL_CHECKS, ENTITY_CHECKS] : [ENTITY_CHECKS, PERSONAL_CHECKS];
+    for (const label of shown) await expect(page.getByRole('combobox', { name: label, exact: true })).toBeVisible();
+    for (const label of hidden) await expect(page.getByRole('combobox', { name: label, exact: true })).toHaveCount(0);
+  }
+
+  test('staff reject a self-certification made as an individual on an account that is an organization now: the checks are those of an individual, and the KYC log names both account types', async ({
+    page,
+  }) => {
+    const user = await createUser({ country: 'CH', tag: 'tax-residence-type-personal' });
+    await setPersonalAccount(user.userDataId, '1980-01-31');
+    const kycStepId = await submitForManualReview(
+      user.userDataId,
+      { taxResidences: [{ country: { id: await countryId('AT') }, tin: AUSTRIAN_TIN }] },
+      'TaxResidenceCountryMismatch',
+    );
+    // the account becomes an organization account after the submission
+    const organizationId = await withDb(async (client) => {
+      const { rows } = await client.query<{ id: number }>(
+        `INSERT INTO organization (name, street, "houseNumber", zip, location, "countryId")
+         SELECT 'E2E Tax Type AG', 'Org Street', '2', '3000', 'Bern', id FROM country WHERE symbol = 'CH'
+         RETURNING id`,
+      );
+      await client.query(`UPDATE user_data SET "accountType" = 'Organization', "organizationId" = $2 WHERE id = $1`, [
+        user.userDataId,
+        rows[0].id,
+      ]);
+      return rows[0].id;
+    });
+    trackRow('organization', organizationId);
+
+    const staff = await staffSession();
+    await gotoWithSession(page, `/compliance/user/${user.userDataId}/kyc?tab=taxResidence`, staff.jwt);
+    await expectChecksOf(page, 'Personal', 'Organization');
+    const checks = await answerChecks(page, [
+      ['Das Land der Wohnsitzadresse (bei Organisationen: des Sitzes) ist als steuerlicher Wohnsitz angegeben', 'Nein'],
+      ['Das bei der Identifikation verifizierte Land ist als steuerlicher Wohnsitz angegeben', 'Nein'],
+      ['Das angegebene Geburtsdatum stimmt mit dem verifizierten überein', 'Ja'],
+      ['Die angegebenen TINs sind plausibel', 'Ja'],
+    ]);
+    const reason = 'Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein';
+    await decide(page, 'Abgelehnt', reason);
+
+    const step = await waitForRow<{ status: string; comment: string | null }>(
+      `SELECT status, comment FROM kyc_step WHERE id = $1 AND status = 'Failed'`,
+      [kycStepId],
+      20000,
+    );
+    expect(decryptPii(step.comment)).toBe('TaxResidenceCountryMismatch;TaxResidenceAddressMismatch');
+    await reviewLog(
+      user.userDataId,
+      'Failed',
+      'Kontotyp weicht ab (Kontotyp bei Abgabe: Personal, Aktueller Kontotyp: Organization) | ' +
+        `${checks} | Die Selbstauskunft wird: Abgelehnt | Ablehnungsgrund: ${reason} (TaxResidenceAddressMismatch)`,
+    );
+    await expect(page.getByText('Steps im Status Manual Review können akzeptiert oder abgelehnt werden.')).toBeVisible({
+      timeout: 15000,
+    });
+  });
+
+  test('staff accept a self-certification made as an organization on an account that is personal now: the checks are those of an organization, and the KYC log names both account types', async ({
+    page,
+  }) => {
+    const customer = await createOrganizationCustomer('tax-residence-type-entity');
+    const kycStepId = await submitForManualReview(
+      customer.userDataId,
+      {
+        taxResidences: [{ country: { id: await countryId('CH') } }],
+        entityType: 'ActiveEntity',
+        entityCriterion: 'StartUp',
+      },
+      'EntitySelfCertification',
+    );
+    // the account becomes a personal account after the submission and keeps its organization row
+    await queryRows(`UPDATE user_data SET "accountType" = 'Personal' WHERE id = $1`, [customer.userDataId]);
+
+    const staff = await staffSession();
+    await gotoWithSession(page, `/compliance/user/${customer.userDataId}/kyc?tab=taxResidence`, staff.jwt);
+    await expectChecksOf(page, 'Organization', 'Personal');
+    const checks = await answerChecks(page, [
+      ['Das Land der Wohnsitzadresse (bei Organisationen: des Sitzes) ist als steuerlicher Wohnsitz angegeben', 'Ja'],
+      ['Die angegebenen TINs sind plausibel', 'Ja'],
+      ['Die Klassifikation (und das Kriterium) der Organisation ist plausibel', 'Ja'],
+      ['Eine passive Organisation nennt alle beherrschenden Personen mit Rollen und steuerlichen Wohnsitzen', 'Ja'],
+    ]);
+    await decide(page, 'Akzeptiert');
+
+    // the API completes the step: the declaration's organization row is still the account's
+    await waitForRow<{ status: string }>(
+      `SELECT status FROM kyc_step WHERE id = $1 AND status = 'Completed'`,
+      [kycStepId],
+      20000,
+    );
+    await reviewLog(
+      customer.userDataId,
+      'Completed',
+      'Kontotyp weicht ab (Kontotyp bei Abgabe: Organization, Aktueller Kontotyp: Personal) | ' +
+        `${checks} | Die Selbstauskunft wird: Akzeptiert`,
+    );
+    await expect(page.getByText('Steps im Status Manual Review können akzeptiert oder abgelehnt werden.')).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toHaveCount(0);
+  });
+
+  // The step update answers without a body, and the API keeps an accepted entity declaration in ManualReview with
+  // OrganizationMissing when the account has no organization row at the acceptance: the screen reads the step back, and
+  // the KYC log entry and the tab carry the stored status, with the acceptance as the decision asked for. The link to
+  // the organization row is removed by SQL after the submission.
+  test('staff accept an entity’s self-certification whose organization is missing: the step stays in ManualReview with OrganizationMissing, and the KYC log and the tab say so', async ({
+    page,
+  }) => {
+    const customer = await createOrganizationCustomer('tax-residence-no-organization');
+    const kycStepId = await submitForManualReview(
+      customer.userDataId,
+      {
+        taxResidences: [{ country: { id: await countryId('CH') } }],
+        entityType: 'ActiveEntity',
+        entityCriterion: 'StartUp',
+      },
+      'EntitySelfCertification',
+    );
+    await queryRows(`UPDATE user_data SET "organizationId" = NULL WHERE id = $1`, [customer.userDataId]);
+
+    const checks = await openReview(page, customer.userDataId, [
+      ['Das Land der Wohnsitzadresse (bei Organisationen: des Sitzes) ist als steuerlicher Wohnsitz angegeben', 'Ja'],
+      ['Die angegebenen TINs sind plausibel', 'Ja'],
+      ['Die Klassifikation (und das Kriterium) der Organisation ist plausibel', 'Ja'],
+      ['Eine passive Organisation nennt alle beherrschenden Personen mit Rollen und steuerlichen Wohnsitzen', 'Ja'],
+    ]);
+    const update = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === `/v1/kyc/admin/step/${kycStepId}`,
+      { timeout: 20000 },
+    );
+    await decide(page, 'Akzeptiert');
+    // the API takes the update and answers it like a completion
+    expect((await update).ok()).toBe(true);
+
+    const step = await waitForMatchingRow<{ status: string; comment: string | null }>(
+      `SELECT status, comment FROM kyc_step WHERE id = $1`,
+      [kycStepId],
+      (row) => decryptPii(row.comment) === 'OrganizationMissing',
+      20000,
+    );
+    expect(step.status).toBe('ManualReview');
+    await reviewLog(
+      customer.userDataId,
+      'ManualReview',
+      `${checks} | Die Selbstauskunft wird: Akzeptiert (angefragt; gespeicherter Status: ManualReview)`,
+      'Completed',
+    );
+
+    // the tab shows the stored step: its reason, the message of the save, and the decision still open
+    await expect(
+      page.getByText('The decision Completed was sent, but the API stored the step as ManualReview', { exact: true }),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Gründe der manuellen Prüfung', { exact: true })).toBeVisible();
+    await expect(page.getByText('OrganizationMissing', { exact: true })).toBeVisible();
+    await expect(page.getByText(/The decision was saved/)).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: 'Die Selbstauskunft wird:', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeVisible();
+  });
+
   test.describe('an optional TIN', () => {
     let previousLevel: string | null = null;
 
@@ -1135,16 +1373,259 @@ test.describe('KYC step TaxResidence', () => {
       });
     }
 
-    // The order forms of the Safe (deposit, withdrawal, swap) show the same hint from the same answer (useOrder). No
-    // API can give that answer today: the product switch `custody` is off in every environment file of DFXswiss/backend
-    // (src/config/environments/loc.ts, dev.ts, stg.ts and prd.ts), so the API mounts no custody route, the Safe shows
-    // its error hint instead of its order forms (account.spec.ts, "/safe shows the error hint while the custody routes
-    // are not mounted") and no order of the Safe reaches a quote. The switch is compiled into the API image and is no
-    // setting scripts/up.sh could change. Until an API with custody on exists, the Safe's hint is covered by
-    // src/__tests__/order.hook.test.ts and the cases 25 to 27 of e2e/kyc-tax-residence.spec.ts, which answer the order
-    // with a synthetic TaxResidenceRequired.
-    test.fixme('an order of the Safe without the self-certification shows the hint, and Declare tax residence opens the step', async () => {
-      // needs the custody routes of the API (product switch `custody` of DFXswiss/backend), see above
+    /** Records the code of every answer the API gives the page's requests of `method` to a path `matches`. */
+    function recordAnswers(page: Page, method: string, matches: (pathname: string) => boolean): string[] {
+      const answers: string[] = [];
+      page.on('response', (response) => {
+        if (response.request().method() !== method || !matches(new URL(response.url()).pathname)) return;
+        void response
+          .text()
+          .then((body) => answers.push(body.includes(TAX_RESIDENCE_REQUIRED) ? TAX_RESIDENCE_REQUIRED : body))
+          .catch(() => answers.push(`HTTP ${response.status()} without a body`));
+      });
+      return answers;
+    }
+
+    /** The page shows the hint of the refusal, and "Declare tax residence" starts the step of the account. */
+    async function expectHintOpensStep(page: Page, userDataId: number): Promise<void> {
+      await expect(
+        page.getByText(
+          'To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).',
+        ),
+      ).toBeVisible({ timeout: 20000 });
+      await page.getByRole('button', { name: 'Declare tax residence' }).click();
+
+      await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+      await expect(countryField(page, 1)).toBeVisible();
+      const step = await waitForMatchingRow<{ status: string }>(
+        `SELECT status FROM kyc_step WHERE "userDataId" = $1 AND name = 'TaxResidence' ORDER BY id DESC LIMIT 1`,
+        [userDataId],
+        (row) => row.status === 'InProgress',
+        30000,
+      );
+      expect(step.status).toBe('InProgress');
+    }
+
+    // The passkey wallet's own pages /wallet/buy and /wallet/sell hold the same buy and sell forms (wallet-trade.tsx).
+    // The wallet is registered with a virtual passkey and signs in to the DFX API with its own address, as in
+    // passkey-wallet.spec.ts; its DFX account is then made ready for trading by SQL, without a TaxResidence step.
+
+    /** Reloads the open passkey wallet and opens it again where the reload asks for the passkey. */
+    async function reloadWallet(page: Page): Promise<void> {
+      const kept = switchOn('walletReload') && (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL));
+      await page.reload();
+      if (kept) {
+        await expect(page.getByRole('region', { name: 'Receive', exact: true })).toBeVisible({ timeout: 60_000 });
+        return;
+      }
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Log in' }).click();
+    }
+
+    /**
+     * A new passkey wallet whose DFX account may trade in every respect but the self-certification. Leaves the wallet on
+     * its Receive page and returns the wallet's address, its DFX account and the virtual device. Returns undefined while
+     * the app switch walletTradePages is off: the tile then hands off to /buy, whose case is above.
+     */
+    async function tradeReadyWallet(
+      page: Page,
+      name: string,
+    ): Promise<{ address: string; userDataId: number; device: VirtualPasskeyDevice } | undefined> {
+      await setWalletApiReachable(true);
+      const ownPages = switchOn('walletTradePages');
+      const device = await installPrfAuthenticator(page);
+      await openWallet(page);
+      await registerWallet(page, name);
+      const address = await openReceiveAddress(page);
+      // the tile signs in to the DFX API with the wallet's address, which creates the DFX account
+      await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+      await expectBuyOpen(page, ownPages);
+      if (!ownPages) return undefined;
+      await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
+      await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+
+      const user = await waitForRow<{ userDataId: number }>(
+        `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+        [address],
+        30000,
+      );
+      trackRow('user_data', user.userDataId);
+      await queryRows(
+        `UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000, "tradeApprovalDate" = NOW(), mail = $2
+         WHERE id = $1`,
+        [user.userDataId, testEmail(name.replace(/\s+/g, '-').toLowerCase())],
+      );
+      await ensurePersonalDataComplete(user.userDataId, {});
+      const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+      expect(jwt, 'the DFX session of the wallet').toBeTruthy();
+      await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet trade BA' });
+      const steps = await queryOne<{ n: string }>(
+        `SELECT COUNT(*) AS n FROM kyc_step WHERE "userDataId" = $1 AND name = 'TaxResidence'`,
+        [user.userDataId],
+      );
+      expect(Number(steps?.n)).toBe(0);
+      // the DFX session reads the account and its IBANs when it starts: the reload starts it again
+      await reloadWallet(page);
+      await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+      return { address, userDataId: user.userDataId, device };
+    }
+
+    test('/wallet/buy without the self-certification shows the hint, and Declare tax residence opens the step', async ({
+      page,
+    }) => {
+      test.setTimeout(420_000);
+      const wallet = await tradeReadyWallet(page, 'E2E tax buy wallet');
+      if (!wallet) return;
+
+      const answers = recordAnswers(page, 'PUT', (pathname) => pathname === '/v1/buy/paymentInfos');
+      await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+      await expect
+        .poll(() => answers, {
+          timeout: 60_000,
+          message: `PUT /v1/buy/paymentInfos of /wallet/buy must be answered with ${TAX_RESIDENCE_REQUIRED}`,
+        })
+        .toContain(TAX_RESIDENCE_REQUIRED);
+      await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
+      await expectHintOpensStep(page, wallet.userDataId);
     });
+
+    test('/wallet/sell without the self-certification shows the hint, and Declare tax residence opens the step', async ({
+      page,
+    }) => {
+      test.setTimeout(420_000);
+      const wallet = await tradeReadyWallet(page, 'E2E tax sell wallet');
+      if (!wallet) return;
+
+      // the sale lies within the wallet's balance and has a deposit address to quote
+      await payTo(wallet.address, 300_000);
+      await mineBlocks(1);
+      await waitForChainTip(await blockCount());
+      const account = required(
+        await walletAccountOfCredential(await wallet.device.onlyCredentialId()),
+        'the wallet account of the passkey',
+      );
+      await waitForAccountSynced(account.wallet_account_id);
+      await queryRows(
+        `DELETE FROM deposit d WHERE d.blockchains = 'BitcoinRegtest'
+         AND NOT EXISTS (SELECT 1 FROM deposit_route r WHERE r."depositId" = d.id)`,
+      );
+      const [deposit] = await queryRows<{ id: number }>(
+        `INSERT INTO deposit (address, blockchains, created, updated)
+         VALUES ($1, 'BitcoinRegtest', NOW(), NOW()) RETURNING id`,
+        [await receiverAddress()],
+      );
+      trackRow('deposit', deposit.id);
+
+      const answers = recordAnswers(page, 'PUT', (pathname) => pathname === '/v1/sell/paymentInfos');
+      await backToDesk(page, 'Receive');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+      await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+      await expect
+        .poll(() => answers, {
+          timeout: 60_000,
+          message: `PUT /v1/sell/paymentInfos of /wallet/sell must be answered with ${TAX_RESIDENCE_REQUIRED}`,
+        })
+        .toContain(TAX_RESIDENCE_REQUIRED);
+      await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toHaveCount(0);
+      await expectHintOpensStep(page, wallet.userDataId);
+    });
+
+    // The order forms of the Safe (deposit, withdrawal, swap) show the same hint from the answer of the custody order
+    // (useOrder). They need an API that mounts the custody routes (the switch `custody` of the API's configuration file,
+    // DFXswiss/backend, src/config/environments/): each case asks GET /v1/custody/account first and is skipped, with that
+    // reason, when the API answers 404 (account.spec.ts checks what /safe shows then). The Safe creates its custody user
+    // itself when the page opens; a withdrawal and a swap need a balance, which is written by SQL for that user.
+    const SAFE_ORDERS = [
+      { name: 'deposit', button: 'Deposit', amount: '100', balance: false },
+      { name: 'withdrawal', button: 'Withdraw', amount: '50', balance: true },
+      { name: 'swap', button: 'Swap', amount: '50', balance: true },
+    ] as const;
+
+    for (const order of SAFE_ORDERS) {
+      test(`a ${order.name} of the Safe without the self-certification shows the hint, and Declare tax residence opens the step`, async ({
+        page,
+      }) => {
+        test.setTimeout(180000);
+        const user = await createUser({
+          tag: `tax-residence-gate-safe-${order.name}`,
+          country: 'CH',
+          kycLevel: 50,
+          completePersonalData: true,
+          language: 'EN',
+        });
+        const custodyRoutes = await fetch(`${process.env.E2E_API_URL ?? 'http://api:3000'}/v1/custody/account`, {
+          headers: { Authorization: `Bearer ${user.jwt}` },
+        });
+        test.skip(
+          custodyRoutes.status === 404,
+          'the API mounts no custody routes (GET /v1/custody/account answers 404): the Safe has no order forms',
+        );
+        await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]);
+        await createBankAccount(user.jwt, { iban: TEST_IBAN });
+
+        const answers = recordAnswers(page, 'POST', (pathname) =>
+          /^\/v1\/custody\/(account\/\d+\/)?order$/.test(pathname),
+        );
+        await gotoWithSession(page, '/safe', user.jwt);
+        await expect(page.getByText('Total portfolio value', { exact: true })).toBeVisible({ timeout: 30000 });
+
+        // the swap's target: another asset of the Safe's chain that can be bought
+        const target = required(
+          await queryOne<{ name: string }>(
+            `SELECT name FROM asset WHERE blockchain = 'Ethereum' AND buyable AND NOT "comingSoon" AND name <> 'ZCHF'
+             ORDER BY id LIMIT 1`,
+          ),
+          'an asset of Ethereum to swap to',
+        ).name;
+        if (order.balance) {
+          // the custody user the page created for the account
+          const custodyUser = await waitForRow<{ id: number }>(
+            `SELECT id FROM "user" WHERE "userDataId" = $1 AND role = 'Custody'`,
+            [user.userDataId],
+            30000,
+          );
+          const zchf = required(
+            await queryOne<{ id: number }>(
+              `SELECT id FROM asset WHERE name = 'ZCHF' AND blockchain = 'Ethereum' AND sellable`,
+            ),
+            'the asset ZCHF on Ethereum, sellable',
+          );
+          const [balance] = await queryRows<{ id: number }>(
+            `INSERT INTO custody_balance (balance, "userId", "assetId", created, updated)
+             VALUES (500, $1, $2, NOW(), NOW()) RETURNING id`,
+            [custodyUser.id, zchf.id],
+          );
+          trackRow('custody_balance', balance.id);
+          await page.reload();
+          await expect(page.getByText('Total portfolio value', { exact: true })).toBeVisible({ timeout: 30000 });
+        }
+
+        await page.getByRole('button', { name: order.button, exact: true }).click();
+        if (order.balance) {
+          // the source asset is the one with the balance
+          await expect(page.getByRole('button', { name: 'MAX', exact: true })).toBeVisible({ timeout: 20000 });
+        } else {
+          await expect(page.getByText('Standard bank transaction')).toBeVisible({ timeout: 20000 });
+        }
+        if (order.name === 'swap') {
+          await page.getByText('Select...', { exact: true }).click();
+          await page
+            .getByRole('button', { name: new RegExp(`^${target}`) })
+            .first()
+            .click();
+        }
+        await page.getByPlaceholder('0.00').first().fill(order.amount);
+
+        await expect
+          .poll(() => answers, {
+            timeout: 45000,
+            message: `the custody order of the ${order.name} must be answered with ${TAX_RESIDENCE_REQUIRED}`,
+          })
+          .toContain(TAX_RESIDENCE_REQUIRED);
+        await expectHintOpensStep(page, user.userDataId);
+      });
+    }
   });
 });

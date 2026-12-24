@@ -366,6 +366,23 @@ SQL
 # restart below, so the API's country cache never holds the defaults. The heredoc is quoted, so the shell passes the
 # backslashes of the formats through as they are, and PostgreSQL's standard strings keep them. A missing country row
 # fails the start; a second run writes the same values.
+# The columns exist only in the schema of an API with DFXswiss/backend#6927. The schema is read first: with all four
+# columns the settings are written, and a missing country row fails the start; without any of them the API has no tax
+# self-certification, the seed is skipped and the harness starts for every other spec (the tax residence spec then
+# names the missing columns as its prerequisite); a schema with only some of them fails the start.
+tax_tin_columns="$(
+  compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx -At <<'SQL' | tr -d '[:space:]'
+SELECT count(*) FROM information_schema.columns
+WHERE table_schema = current_schema() AND table_name = 'country'
+  AND column_name IN ('taxTinIndividual', 'taxTinEntity', 'taxTinFormat', 'taxTinFormatDescription');
+SQL
+)"
+if [ "$tax_tin_columns" = "0" ]; then
+  log_warn "The table country has no TIN columns (an API without DFXswiss/backend#6927): skipping the TIN settings; e2e-stack/specs/kyc-tax-residence.spec.ts cannot pass against this API."
+elif [ "$tax_tin_columns" != "4" ]; then
+  log_error "The table country has $tax_tin_columns of the 4 TIN columns (taxTinIndividual, taxTinEntity, taxTinFormat, taxTinFormatDescription): the TIN settings cannot be written."
+  exit 1
+else
 log_info "Writing the TIN settings of the countries the tax residence spec uses..."
 compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
 CREATE TEMP TABLE e2e_country_tax ("symbol", "taxTinIndividual", "taxTinEntity", "taxTinFormat", "taxTinFormatDescription") AS
@@ -394,6 +411,7 @@ SET "taxTinIndividual" = t."taxTinIndividual",
 FROM e2e_country_tax t
 WHERE c."symbol" = t."symbol";
 SQL
+fi
 compose restart api
 if ! wait_for_healthy api 540; then
   log_error "API failed to become healthy after the seed restart. Recent API logs:"
