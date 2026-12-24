@@ -77,7 +77,8 @@ changes: the task that measures it records it with its figures in
 [docs/100-ms-inventory.md](100-ms-inventory.md) (in the pull request of its own job when that pull request is in this
 repository and its scope allows a document change, otherwise, as for a switch pull request, in its answer) and reports it. Its repair starts only when a person or the orchestrator orders it
 as a job of its own. The ordered repair is a pull request of its own, with the figures before and after, measured as
-above. It is never repaired behind a feature switch, and once ordered the repair never waits for another feature. A
+above; a figure only a held heavy run can deliver may be missing as the provisional paragraph below allows, and every
+figure a permitted run can deliver is supplied. It is never repaired behind a feature switch, and once ordered the repair never waits for another feature. A
 violation is never hidden, never excused, never explained with the noise of a test machine and never answered with a
 higher bound: the calls are made fast enough to stay far under 100 ms on the machines the CI runs on.
 
