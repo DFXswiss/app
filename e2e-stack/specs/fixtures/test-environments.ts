@@ -9,6 +9,11 @@
  * e2e-stack/allowed-requests.json names, per environment, the only requests (method, host, path) a run there may
  * send; fixtures/environment.ts blocks every other one before it leaves.
  *
+ * A spec file holds either only shared tests (they only read, need no login, database or test data, trigger nothing
+ * on the server, and the running environment shows the same) or only ci-only tests. The shared files live in
+ * e2e-stack/specs/shared/ (SHARED_DIR): only a file there may be true for dev, stg or prd, and every file there passes
+ * the check of a real environment (checkEnvironmentSpecs) even while all its values are false.
+ *
  * The checks here need no stack, no browser and no network. A run (playwright.config.ts, playwright.environments.config.ts)
  * takes a spec file without its line as ci only, with a notice on stderr (loadRunTestEnvironments), and stops on every
  * other error of the file. The light checks (step `Check route ownership`) also fail on a missing line:
@@ -42,6 +47,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isRealEnvironment(name: string): name is RealEnvironment {
   return (REAL_ENVIRONMENTS as readonly string[]).includes(name);
+}
+
+/** The folder below e2e-stack/specs of the spec files that may run in ci and on dev, stg and prd. */
+export const SHARED_DIR = 'shared';
+
+/** True for a spec file of e2e-stack/specs/shared/ (a name as test-environments.json writes it). */
+export function isSharedSpec(spec: string): boolean {
+  return spec.startsWith(`${SHARED_DIR}/`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -168,7 +181,18 @@ export function checkTestEnvironments(text: string, specFiles: readonly string[]
         complete = false;
       }
     }
-    if (complete) entries.set(name, { ci: value.ci, dev: value.dev, stg: value.stg, prd: value.prd } as SpecPlaces);
+    if (!complete) continue;
+    const places = { ci: value.ci, dev: value.dev, stg: value.stg, prd: value.prd } as SpecPlaces;
+    entries.set(name, places);
+    // Only a shared file may run on a running system; the folder shows at a glance which lines can be switched on.
+    const switchedOn = REAL_ENVIRONMENTS.filter((environment) => places[environment]);
+    if (switchedOn.length > 0 && !isSharedSpec(name)) {
+      errors.push(
+        `${ENVIRONMENTS_LABEL}: "${name}" sets ${switchedOn.join(', ')} to true, but only a spec file in` +
+          ` e2e-stack/specs/${SHARED_DIR}/ may run on dev, stg or prd. Keep dev, stg and prd false, or move the file` +
+          ` to e2e-stack/specs/${SHARED_DIR}/ when every test in it is a shared test (docs/test-environments.md).`,
+      );
+    }
   }
 
   const files = new Set(specFiles);
@@ -257,6 +281,16 @@ export function environmentSpecs(entries: Map<string, SpecPlaces>): string[] {
     .filter(([, places]) => REAL_ENVIRONMENTS.some((environment) => places[environment]))
     .map(([spec]) => spec)
     .sort();
+}
+
+/**
+ * The spec files the check of a real environment (checkEnvironmentSpecs) takes: every file of specs/shared/, also
+ * while all its values are false, so a shared file is ready to be switched on by its one line; and every file switched
+ * on for dev, stg or prd (which checkTestEnvironments allows only in specs/shared/).
+ */
+export function environmentCheckedSpecs(entries: Map<string, SpecPlaces>): string[] {
+  const shared = [...entries.keys()].filter(isSharedSpec);
+  return [...new Set([...shared, ...environmentSpecs(entries)])].sort();
 }
 
 function escapeRegExp(text: string): string {
@@ -637,17 +671,21 @@ export function checkEnvironmentSpecs(
       resolveRelative(specPath, use.specifier) === path.join(specsDir, 'fixtures', 'environment.ts');
     const uses = moduleUses(specSource);
     const guarded = uses.some((use) => isGuard(use) && use.values.includes('test'));
-    if (!guarded) problems.push(`${spec}: does not take test from ./fixtures/environment (the request guard)`);
+    // The guard as this spec imports it: ./fixtures/environment, or ../fixtures/environment in specs/shared/.
+    const guardRelative = path
+      .relative(path.dirname(specPath), path.join(specsDir, 'fixtures', 'environment'))
+      .split(path.sep)
+      .join('/');
+    const guardSpecifier = guardRelative.startsWith('.') ? guardRelative : `./${guardRelative}`;
+    if (!guarded) problems.push(`${spec}: does not take test from ${guardSpecifier} (the request guard)`);
     // The guard loads before anything else of the spec, so no module of it runs before fetch and WebSocket are guarded.
     const first = uses.find((use) => !use.typeOnly);
     if (guarded && first && !isGuard(first)) {
-      problems.push(
-        `${spec}: its first import is ${first.specifier}, not ./fixtures/environment (the guard loads first)`,
-      );
+      problems.push(`${spec}: its first import is ${first.specifier}, not ${guardSpecifier} (the guard loads first)`);
     }
     visit(specPath, []);
     for (const problem of problems) {
-      errors.push(`${spec} is switched on for a real environment, but ${problem}`);
+      errors.push(`${spec} may run on a real environment (specs/${SHARED_DIR}/ or switched on), but ${problem}`);
     }
   }
   return errors;
@@ -989,7 +1027,8 @@ export function environmentAddresses(buildScript: string): Record<RealEnvironmen
   return result;
 }
 
-function buildScriptFile(): string {
+/** scripts/build.sh of the app: in the tests container's copy of the source, or in this checkout. */
+export function buildScriptFile(): string {
   const candidates = ['/work/app-source/build.sh', path.join(HARNESS_DIR, '..', 'scripts', 'build.sh')];
   const found = candidates.find((candidate) => fs.existsSync(candidate));
   if (!found) throw new Error(`scripts/build.sh not found (looked in ${candidates.join(', ')})`);
@@ -1015,6 +1054,12 @@ export interface EnvironmentRun {
    * configuration sets it, to prove the `unfinished` line without waiting the full time.
    */
   settleLimitMs?: number;
+  /**
+   * Reads the guard answers itself with an empty 200 and never sends (fixtures/environment.ts). Only a test-only
+   * configuration names any: the run of a shared spec file in the test stack (shared-run-mode.spec.ts), whose network
+   * has no route to the hosts outside it, as fixtures/external-hosts.ts answers them in `ci`. Empty for dev, stg, prd.
+   */
+  answered: AllowedRequest[];
 }
 
 export const MISSING_ENVIRONMENT =
@@ -1030,6 +1075,7 @@ interface TestOnlyConfiguration {
   allowedRequests: unknown;
   outputDir: string;
   settleLimitMs?: unknown;
+  answeredByGuard?: unknown;
 }
 
 function isLoopbackUrl(raw: unknown): raw is string {
@@ -1080,6 +1126,9 @@ function loadTestOnlyConfiguration(file: string, name: string): EnvironmentRun {
     if (!['127.0.0.1', 'localhost'].includes(entry.host.replace(/:\d+$/, '')))
       errors.push(`allowedRequests may name loopback hosts only (${entry.host})`);
   }
+  // Reads only: the guard answers them itself, so nothing leaves; a write is never answered in place of a server.
+  const answered = checkAllowedList(config.answeredByGuard ?? [], 'answeredByGuard', true);
+  errors.push(...answered.errors);
   if (errors.length > 0)
     throw new Error(`The test-only configuration ${file} is not correct:\n- ${errors.join('\n- ')}`);
   const specs = Object.entries(config.specs as Record<string, boolean>)
@@ -1098,6 +1147,7 @@ function loadTestOnlyConfiguration(file: string, name: string): EnvironmentRun {
     requireHttps: false,
     outputDir: config.outputDir as string,
     ...(settle === undefined ? {} : { settleLimitMs: settle as number }),
+    answered: answered.list,
   };
 }
 
@@ -1124,6 +1174,8 @@ export function resolveEnvironmentRun(env: NodeJS.ProcessEnv): EnvironmentRun {
       allowed: loadAllowedRequests()[name],
       requireHttps: true,
       outputDir: path.join(HARNESS_DIR, 'environment-results', name),
+      // A running system: every request is sent and answered by that system, nothing by the guard.
+      answered: [],
     };
   }
   if (name === 'ci') {
