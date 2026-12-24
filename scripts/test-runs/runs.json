@@ -4,6 +4,10 @@
     "e2e": "npm run e2e:stack -- {files}",
     "visual": "docker run --rm --ipc=host --platform linux/arm64 -e CI=true -v \"$PWD\":/work -v /work/node_modules -w /work {image} bash -c 'npm ci --ignore-scripts --no-audit --no-fund && npx playwright test --project=chromium --update-snapshots=none {files}'"
   },
+  "prepare": "npm ci --no-audit --no-fund",
+  "shared": {
+    "e2e": "the stack: its Compose project, image tags and the ports 3000 and 3001; e2e-stack/scripts/run.sh waits"
+  },
   "runs": [
     { "name": "build/app", "command": "npm run build:dev" },
     { "name": "build/widget", "command": "npm run widget:dev" },
@@ -89,7 +93,8 @@
         "fiat-balance",
         "payment-info-buy",
         "personal-iban",
-        "promo-",
+        "promo-code",
+        "promo-landing",
         "receiving-address",
         "sitemap-personal-iban",
         "test-network",
@@ -104,23 +109,21 @@
         "assign-transaction",
         "bank-data-panel",
         "bank-tx",
-        "buy-limit-panel",
         "call-queue",
         "chargeback",
         "compliance",
         "name-check",
-        "payouts-panel",
         "pending-reviews",
-        "prize-wallet",
         "quick-links",
         "recall",
         "recommendation",
         "ref-user-kyc",
-        "referral-relations",
         "risk-status",
         "sanction",
         "scorechain",
-        "staff-",
+        "staff-action",
+        "staff-identity",
+        "staff-verified",
         "used-ref",
         "user-data",
         "vip-partner"
@@ -137,7 +140,6 @@
         "clipboard",
         "confirm-dialog",
         "confirmation-overlay",
-        "copyable-address",
         "countdown",
         "debounce",
         "file-preview-panel",
@@ -308,7 +310,18 @@
       "name": "jest/quotes and orders",
       "tests": ["missing-asset", "order-", "quote-", "token-picker", "unknown-recipient"]
     },
-    { "name": "jest/realunit", "tests": ["realunit"] },
+    {
+      "name": "jest/realunit",
+      "tests": [
+        "buy-limit-panel",
+        "copyable-address",
+        "payouts-panel",
+        "prize-wallet",
+        "promo-",
+        "realunit",
+        "referral-relations"
+      ]
+    },
     {
       "name": "jest/sell and swap",
       "tests": ["eip5792", "payment-info-sell", "refund", "route-deposit", "sell-", "sepa-manual", "swap-", "tx-helper"]
