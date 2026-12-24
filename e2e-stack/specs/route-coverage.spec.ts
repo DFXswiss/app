@@ -31,6 +31,7 @@ import {
   specClaimName,
   visitedRoutesPath,
 } from './fixtures/routes';
+import { loadRunTestEnvironments, selectedSpecs } from './fixtures/test-environments';
 
 async function loadRegistryClaims(registryDir: string): Promise<{ claims: RouteClaim[]; byPath: Map<string, string> }> {
   const files = fs
@@ -132,13 +133,19 @@ test('every spec file of the harness loads and lists its tests', () => {
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}${result.error ? `\n${result.error.message}` : ''}`;
   expect(result.status, `playwright test --list did not end with exit code 0:\n${output}`).toBe(0);
 
-  // A file whose tests are all missing from the list loaded nothing that runs.
+  // A file whose tests are all missing from the list loaded nothing that runs. A file test-environments.json sets
+  // `"ci": false` is in no project of this config and is not listed, on purpose.
   const specFiles = fs
     .readdirSync(__dirname)
     .filter((file) => file.endsWith('.spec.ts'))
     .sort();
+  // The selection playwright.config.ts makes (a file without its line is ci only); the missing line itself fails
+  // test-environments.unit.spec.ts.
+  const ciSpecs = selectedSpecs(loadRunTestEnvironments().entries, 'ci');
   const unlisted = specFiles.filter((file) => !output.includes(` › ${file}:`));
-  expect(unlisted, `spec files without a listed test:\n${output}`).toEqual([]);
+  expect(unlisted, `spec files without a listed test:\n${output}`).toEqual(
+    specFiles.filter((file) => !ciSpecs.includes(file)),
+  );
 
   // The listing left the reports of the run alone (see above).
   expect(reportDirs.map(filesWithStamps), 'playwright test --list changed a report directory').toEqual(before);
