@@ -331,8 +331,10 @@ export default function SupportIssueScreen(): JSX.Element {
     if ((orderParam || txParam) && isLoggedIn) logout();
   }, [orderParam, txParam, isLoggedIn]);
 
+  // the chat of the order's existing ticket, once the support context finished loading it: while it loads, it may still
+  // hold the ticket it had before
   useEffect(() => {
-    if (orderParam && !isLoading && existingIssue) {
+    if (orderParam && !isIssueLoading && existingIssue) {
       startChat(existingIssue.uid);
     }
   }, [isIssueLoading, existingIssue]);
