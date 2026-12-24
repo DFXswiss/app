@@ -3,8 +3,10 @@
  * /pl/result shows a status only from its query, and the old address /payment-link hands its query to /pl. Moved
  * unchanged from payment-links.spec.ts.
  *
- * None of these pages asks the API for anything here or shows an error: /routes leaves through its address guard, /pl
- * without a link and /pl/assign without a pending payment request navigate away, /pl/result reads only its query. The
+ * None of these pages writes or shows an error here: /routes leaves through its address guard; /pl without a link,
+ * /pl/assign without a pending payment request and /payment-link (through its redirect to /pl) read only the public
+ * list of payment standards (GET /v1/paymentLink/standard, PaymentLinkProvider on mount) and navigate away; /pl/result
+ * reads only its query. The
  * switch rootLoginRedirect is read from the switch set of the environment the run tests (fixtures/environment.ts,
  * featureSwitch): test.json in `ci`, as payment-links.spec.ts read it. (A link to a foreign host stays in
  * payment-links.spec.ts, ci only: the page shows "Invalid payment link" with ErrorHint, which reports it to the API, a
