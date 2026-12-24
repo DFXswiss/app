@@ -27,6 +27,11 @@ test.describe.configure({ mode: 'parallel' });
 const QUOTE_TIMEOUT_MS = 30_000;
 // How far past the deadline the clock jumps.
 const DEADLINE_MARGIN_MS = 1_000;
+// How far ahead of the page's time read by the test the clock is paused (pauseAt refuses a time in the past). The two
+// round trips to the browser between that read and the pause take far less on any machine, and the page's limits of
+// 10 s (the personal IBAN rows, the session's user) start at the earliest with their requests: the open state shows
+// within the 5 s of the check before the pause, so this jump stays well below the rest of either limit.
+const PAUSE_LEAD_MS = 500;
 
 // The sizes that never scroll (one state excepted on three of them: PAUSED_UNKNOWN_MAY_SCROLL_SIZES, 2026-12-23).
 const SIZES: { width: number; height: number }[] = [
@@ -454,7 +459,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await page.clock.install();
     await openForm(page, 'provider-pending');
     await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0', { timeout: 5_000 });
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1);
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + PAUSE_LEAD_MS);
     const open = async (): Promise<void> => {
       await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');
       await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 86 420.50 CHF');
