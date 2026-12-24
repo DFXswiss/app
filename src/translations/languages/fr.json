@@ -1838,6 +1838,7 @@
     "I have confirmed": "J’ai confirmé",
     "There is already a DFX account for this address. We have just sent you an e-mail. Click the link in it and then come back here.": "Il existe déjà un compte DFX pour cette adresse. Nous venons de vous envoyer un e-mail. Cliquez sur le lien qu’il contient, puis revenez ici.",
     "For a ticket we need your e-mail address. We will write to you there as soon as we have answered.": "Pour un ticket, nous avons besoin de votre adresse e-mail. Nous vous y écrirons dès que nous aurons répondu.",
+    "This account cannot get an e-mail address, so no ticket can be sent from here.": "Ce compte ne peut pas recevoir d’adresse e-mail, aucun ticket ne peut donc être envoyé d’ici.",
     "name@example.com": "nom@exemple.ch",
     "The ticket could not be loaded.": "Le ticket n’a pas pu être chargé.",
     "Loading the ticket": "Chargement du ticket",

@@ -22,6 +22,28 @@ import {
 
 type MailStep = 'mail' | 'check' | 'merge';
 
+// What the DFX API lets the account do on the page of a new ticket, from the capabilities of its GET /v2/user answer
+// (CONTRIBUTING.md, "The single authority"; the SDK's user type has none): the form; the e-mail steps first (the
+// address is missing and the account may set it); a note that it cannot (the address is missing and the account may
+// not set it); anything else is not known, and the page fails closed.
+export type TicketAccess = { kind: 'form'; mail: string } | { kind: 'mail' } | { kind: 'locked' } | { kind: 'unknown' };
+
+export function ticketAccess(account: object | undefined): TicketAccess {
+  const { mail, capabilities } = (account ?? {}) as {
+    mail?: string;
+    capabilities?: {
+      canEditMail?: boolean;
+      createSupportTicket?: { available?: boolean; missingPrerequisite?: string };
+    };
+  };
+  const ticket = capabilities?.createSupportTicket;
+  if (ticket?.available === true) return mail ? { kind: 'form', mail } : { kind: 'unknown' };
+  if (ticket?.available === false && ticket.missingPrerequisite === 'Email') {
+    return capabilities?.canEditMail === true ? { kind: 'mail' } : { kind: 'locked' };
+  }
+  return { kind: 'unknown' };
+}
+
 // The first e-mail address of the wallet's DFX account, on the page of a new ticket: the DFX API takes a ticket only
 // from an account with an address, and answers it there. The steps: the address, its check, and when another DFX
 // account has it, the confirmation through the mail the DFX API sent. Back at the top left returns to the step before;
@@ -115,7 +137,7 @@ export default function SupportMail({
       // so and Change leads to another address.
       if (outcome === 'taken') return setFailure('taken');
       if (outcome === 'exists') {
-        // The account has an address already: the page reads it again, and the form follows.
+        // The account has an address already: the page reads it again and follows the DFX API's answer.
         return onDone();
       }
       // `merged`: the DFX API refused the session of the account (it was merged into another one). The SDK drops that
@@ -131,7 +153,7 @@ export default function SupportMail({
   }
 
   // After the merge mail: the account the wallet signs in to may be another one now, so the wallet signs in again with
-  // its login address, then reads the account. With an address the form follows. The new sign-in mounts the wallet's
+  // its login address, then reads the account. Once the DFX API takes a ticket from it the form follows. The new sign-in mounts the wallet's
   // page afresh: the check is kept in the page memory, and the page that shows then settles it.
   async function confirmed(): Promise<void> {
     setBusy(true);
@@ -144,8 +166,11 @@ export default function SupportMail({
   async function checkMail(): Promise<MailCheckResult> {
     try {
       await actions.renewSignIn();
-      const account = await getUser();
-      return account?.mail ? { mail: account.mail } : 'unconfirmed';
+      // Done only once the DFX API takes a ticket from the account; while it still asks for the address, the mail is not
+      // confirmed yet.
+      const access = ticketAccess(await getUser());
+      if (access.kind === 'form') return { mail: access.mail };
+      return access.kind === 'mail' ? 'unconfirmed' : 'failed';
     } catch {
       return 'failed';
     }

@@ -1452,7 +1452,8 @@ Ticket der Chat zeigt, hält nur der Speicher der Seite. Lädt der Code der Supp
 unterbrochenen Verbindung), steht in der Seite der Wallet, deren Titel und **Back** bleiben, **The support could not be
 loaded.** mit **Try again**, das den Code erneut lädt. Für diesen Zustand gibt es kein Bild (eine erklärte Abweichung),
 ebenso nicht (erklärte Abweichungen) für den Ladekreis, solange der Code der Support-Seiten lädt; die Seite eines neuen
-Tickets, solange sie das Konto liest; **That did not work. Please try again.** in den Schritten der E-Mail-Adresse und
+Tickets, solange sie das Konto liest; ihr Hinweis **This account cannot get an e-mail address, so no ticket can be sent
+from here.**; **That did not work. Please try again.** in den Schritten der E-Mail-Adresse und
 diese Schritte, solange die Adresse gespeichert oder die Zusammenführungs-Mail geprüft wird; und im Chat eine gewählte
 Datei in der Eingabezeile, eine abgelehnte Datei, einen Anhang beim Laden, nach **Download failed** und geladen, eine
 Nachricht auf dem Weg, die Eingabezeile, solange die Datei einer Nachricht gelesen wird, sowie **That did not work. Your
@@ -1473,8 +1474,12 @@ die nichts hält, macht der Offline-Ansicht Platz.
   öffnet die Einstellungen wieder, wenn die Liste aus ihnen geöffnet wurde, sonst führt es zur Wallet.
 - **Neues Ticket (`/wallet/support/new`):** Die Seite liest beim Öffnen das Konto und seine Tickets nebeneinander.
   Lädt das Konto nicht, steht **Your account could not be loaded.** mit **Try again** (Bild
-  `passkey-support-account-error`). Hat das Konto noch keine E-Mail-Adresse, fragt die Seite zuerst danach, denn die
-  Antwort des Supports kommt per Mail: das Feld **E-mail address** (Bild `passkey-support-mail`), eine ungültige Adresse
+  `passkey-support-account-error`). Was folgt, entscheidet die DFX API in derselben Antwort des Kontos
+  (`capabilities.createSupportTicket` und `capabilities.canEditMail`), nicht die Seite: nimmt sie ein Ticket an, steht
+  das Formular; fehlt ihr dafür die E-Mail-Adresse, fragt die Seite zuerst danach, denn die Antwort des Supports kommt
+  per Mail; darf das Konto keine Adresse setzen, steht statt der Schritte **This account cannot get an e-mail address,
+  so no ticket can be sent from here.**; jede andere Antwort gilt als nicht geladenes Konto. Der Schritt der Adresse: das
+  Feld **E-mail address** (Bild `passkey-support-mail`), eine ungültige Adresse
   (Bild `passkey-support-mail-invalid`), die Prüfung **Is this email address correct?** mit **Change** und **Confirm**
   (Bild `passkey-support-mail-check`); gehört die Adresse einem anderen DFX-Konto, der Schritt **Confirm e-mail** mit der
   Zusammenführungs-Mail und **I have confirmed** (Bild `passkey-support-mail-merge`), vor der Bestätigung **Your e-mail

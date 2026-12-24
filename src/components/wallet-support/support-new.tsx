@@ -12,7 +12,7 @@ import {
 import type { WalletSupportActions } from '../home/wallet/passkey-desk';
 import { useSendPageStep } from '../home/wallet/passkey-wallet-page';
 import { chooseTicket } from './support-memory';
-import SupportMail from './support-mail';
+import SupportMail, { ticketAccess, type TicketAccess } from './support-mail';
 import type { SupportReads } from './support-reads';
 import {
   SUPPORT_BUTTON,
@@ -44,8 +44,8 @@ export const WALLET_TICKET_TYPES: { type: SupportIssueType; icon: string; hint: 
   { type: SupportIssueType.KYC_ISSUE, icon: SUPPORT_ICONS.id, hint: 'Identity and verification' },
 ];
 
-// /wallet/support/new: the first e-mail address of the account when it has none (on this page, SupportMail), then the
-// form. The ticket's name is the kind of request, as the RealUnit app sends it: the form asks for no name.
+// /wallet/support/new: the first e-mail address of the account when the DFX API asks for it (on this page, SupportMail),
+// then the form. The ticket's name is the kind of request, as the RealUnit app sends it: the form asks for no name.
 export default function SupportNew({
   actions,
   reads,
@@ -58,7 +58,7 @@ export default function SupportNew({
   // The page reads the account itself on arrival: the user context of the SDK keeps no error when its own read fails
   // (reloadUser catches nothing), so the page could not tell a failed read from one that is still running.
   const { getUser } = useUser();
-  const [account, setAccount] = useState<{ mail?: string } | 'loading' | 'failed'>('loading');
+  const [account, setAccount] = useState<TicketAccess | 'loading' | 'failed'>('loading');
   // The tickets of the account, which the note of the form needs (a message that joins a ticket). They are read on
   // arrival beside the account, not after it: the requests a page waits for run side by side (docs/100-ms-rule.md).
   // Both first reads are the ones the slot started (SupportReads).
@@ -66,10 +66,10 @@ export default function SupportNew({
   const [ticketsRead, setTicketsRead] = useState<'loading' | 'failed' | 'loaded'>('loading');
 
   // Try again shows only after an answer, so no two reads overlap; an answer after the page was left changes nothing.
-  function read(request: Promise<{ mail?: string } | undefined> = getUser()): void {
+  function read(request: Promise<object | undefined> = getUser()): void {
     setAccount('loading');
     request.then(
-      (user) => setAccount(user ?? {}),
+      (user) => setAccount(ticketAccess(user)),
       () => setAccount('failed'),
     );
   }
@@ -101,7 +101,8 @@ export default function SupportNew({
       </SupportFrame>
     );
   }
-  if (account === 'failed') {
+  // An answer without a capability the page knows fails closed, as a failed read does.
+  if (account === 'failed' || account.kind === 'unknown') {
     return (
       <SupportFrame>
         <div role="alert" className={SUPPORT_DANGER}>
@@ -113,11 +114,21 @@ export default function SupportNew({
       </SupportFrame>
     );
   }
-  // The form only with a known address: the chat names it when the ticket was sent. The mail step names the address the
-  // DFX API answered after the merge mail; without one (a save, or the account had another address already) the page
-  // reads the account and names the address it answers.
-  if (!account.mail) {
-    return <SupportMail onDone={(mail) => (mail ? setAccount({ ...account, mail }) : read())} actions={actions} />;
+  // The DFX API decides (ticketAccess): the form only when it takes a ticket from the account, with the account's
+  // address, which the chat names when the ticket was sent. The mail step names the address the DFX API answered after
+  // the merge mail, once it takes a ticket; without one (a save, or the account had another address already) the page
+  // reads the account again and decides anew.
+  if (account.kind === 'locked') {
+    return (
+      <SupportFrame>
+        <div role="alert" className={SUPPORT_DANGER}>
+          {t('This account cannot get an e-mail address, so no ticket can be sent from here.')}
+        </div>
+      </SupportFrame>
+    );
+  }
+  if (account.kind === 'mail') {
+    return <SupportMail onDone={(mail) => (mail ? setAccount({ kind: 'form', mail }) : read())} actions={actions} />;
   }
   return <SupportForm actions={actions} mail={account.mail} tickets={ticketsRead === 'loaded' ? tickets : undefined} />;
 }

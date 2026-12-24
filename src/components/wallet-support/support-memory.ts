@@ -34,8 +34,8 @@ export function forgetChosenTicket(): void {
 // The check after the merge mail ("I have confirmed"): the wallet signs in to DFX again, and that sign-in mounts the
 // wallet's page afresh, so the page that started the check is gone when it answers. The check, with the address it is
 // for, stays here (memory of the page only, like the chosen ticket) until the step of the merge mail of the same wallet
-// account settles it, or a newer check replaces it. When the remounted page goes straight to the form (the account has
-// an address now), the finished check stays behind unread: the e-mail steps do not show again for that account.
+// account settles it, or a newer check replaces it. When the remounted page goes straight to the form (the DFX API
+// takes a ticket now), the finished check stays behind unread: the e-mail steps do not show again for that account.
 // Confirmed, the result names the address the DFX API answered for the account.
 export type MailCheckResult = { mail: string } | 'unconfirmed' | 'failed';
 

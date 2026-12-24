@@ -130,6 +130,15 @@ function deferred<T = void>() {
   return { promise, resolve, reject };
 }
 
+// The DFX API's GET /v2/user answer with the capabilities the page of a new ticket goes by: with an address it takes a
+// ticket; without one it asks for the address first (missingPrerequisite Email), which the account may set unless
+// `canEditMail` is false (a KYC-terminated account).
+function dfxAccount(mail?: string, canEditMail = true): { mail?: string; capabilities: unknown } {
+  return mail
+    ? { mail, capabilities: { canEditMail, createSupportTicket: { available: true } } }
+    : { capabilities: { canEditMail, createSupportTicket: { available: false, missingPrerequisite: 'Email' } } };
+}
+
 // The SDK double's support state: the messages of the ticket it holds, changed as the SDK changes them.
 type Message = { id: number; status?: string; author?: string; [field: string]: unknown };
 function changeMessages(change: (messages: Message[]) => Message[]): void {
@@ -291,7 +300,7 @@ beforeEach(() => {
     setSync: jest.fn(),
   });
   Object.assign(mockUserContext, {
-    user: { mail: 'name@example.com' },
+    user: dfxAccount('name@example.com'),
     // As the SDK's updateMail: the PUT, then its own read of the account (dist/contexts/user.context.js).
     updateMail: jest.fn((mail: string) => mockUser.updateMail(mail).then(() => mockGetUser())),
     isUserUpdating: false,
@@ -435,7 +444,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     await click('Try again');
     expect(mockGetUser).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('status', { name: 'Loading your account' })).toBeInTheDocument();
-    await act(async () => second.resolve({ mail: 'name@example.com' }));
+    await act(async () => second.resolve(dfxAccount('name@example.com')));
     expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
     // The tickets were read once, on arrival; Try again of the account does not read them again.
     expect(mockChat.loadTickets).toHaveBeenCalledTimes(1);
@@ -455,7 +464,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(mockChat.loadTickets).toHaveBeenCalledTimes(1);
     await act(async () => load.resolve());
     expect(screen.getByRole('status', { name: 'Loading your account' })).toBeInTheDocument();
-    await act(async () => account.resolve({ mail: 'name@example.com' }));
+    await act(async () => account.resolve(dfxAccount('name@example.com')));
     // The form shows the note at once: the tickets were there before the account.
     expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
     expect(screen.getByText('You already have a ticket about this. Your message will be added to it.')).toBeVisible();
@@ -463,7 +472,7 @@ describe('a new ticket (/wallet/support/new)', () => {
   });
 
   it('reads the tickets again with Try again when both reads of the arrival failed', async () => {
-    mockGetUser.mockReset().mockRejectedValueOnce(new Error('500')).mockResolvedValue({ mail: 'name@example.com' });
+    mockGetUser.mockReset().mockRejectedValueOnce(new Error('500')).mockResolvedValue(dfxAccount('name@example.com'));
     mockChat.loadTickets = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
     mockChat.tickets = [ticket({ uid: 'g', type: 'GenericIssue' })];
     await show('support-new');
@@ -473,10 +482,42 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(screen.getByText('You already have a ticket about this. Your message will be added to it.')).toBeVisible();
   });
 
-  it('asks for the first e-mail address when the account answers without one', async () => {
-    mockGetUser.mockReset().mockResolvedValueOnce(undefined);
+  // The DFX API decides what the page offers, by the capabilities of its GET /v2/user answer, not by the address
+  // (CONTRIBUTING.md, "The single authority").
+  it('shows the form when the DFX API takes a ticket from the account', async () => {
+    mockGetUser.mockReset().mockResolvedValue(dfxAccount('name@example.com'));
+    await show('support-new');
+    expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'E-mail address' })).not.toBeInTheDocument();
+  });
+
+  it('asks for the first e-mail address when the DFX API asks for it, also beside an address it answers', async () => {
+    mockGetUser.mockReset().mockResolvedValue({ ...dfxAccount(), mail: 'old@example.com' });
     await show('support-new');
     expect(screen.getByRole('textbox', { name: 'E-mail address' })).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Issue type' })).not.toBeInTheDocument();
+  });
+
+  it('says so instead of the e-mail steps when the account may not set an address', async () => {
+    mockGetUser.mockReset().mockResolvedValue(dfxAccount(undefined, false));
+    await show('support-new');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This account cannot get an e-mail address, so no ticket can be sent from here.',
+    );
+    expect(screen.queryByRole('textbox', { name: 'E-mail address' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Issue type' })).not.toBeInTheDocument();
+  });
+
+  it('fails closed when the answer carries no capability the page knows, and Try again reads it anew', async () => {
+    mockGetUser
+      .mockReset()
+      .mockResolvedValueOnce({ mail: 'name@example.com' })
+      .mockResolvedValue(dfxAccount('name@example.com'));
+    await show('support-new');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your account could not be loaded.');
+    expect(screen.queryByRole('radiogroup', { name: 'Issue type' })).not.toBeInTheDocument();
+    await click('Try again');
+    expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
   });
 
   it('offers the three kinds as one radio group, moved with the arrow keys', async () => {
@@ -605,7 +646,7 @@ describe('a new ticket (/wallet/support/new)', () => {
   // when its own read failed.
   it('hands the address of the account it read to the chat, also when the user context holds no user', async () => {
     mockUserContext.user = undefined;
-    mockGetUser.mockReset().mockResolvedValue({ mail: 'read@example.com' });
+    mockGetUser.mockReset().mockResolvedValue(dfxAccount('read@example.com'));
     mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-read');
     await show('support-new');
     fireEvent.change(textarea(), { target: { value: 'Hello' } });
@@ -741,7 +782,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     const backButton = () => screen.getByRole('button', { name: 'Back' });
 
     beforeEach(() => {
-      mockUserContext.user = {};
+      mockUserContext.user = dfxAccount();
     });
 
     it('asks for the address first, checks it, and names the step in the bar', async () => {
@@ -796,7 +837,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     }
 
     it('saves the address, reads the account again and goes on to the form', async () => {
-      mockGetUser.mockReset().mockResolvedValueOnce({}).mockResolvedValueOnce({ mail: 'name@example.com' });
+      mockGetUser.mockReset().mockResolvedValueOnce(dfxAccount()).mockResolvedValueOnce(dfxAccount('name@example.com'));
       await show('support-new');
       await toCheck();
       await click('Confirm');
@@ -818,7 +859,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     // The step held the way back while it saved; once it gave way to the account's read, the way back is free again,
     // also when that read fails.
     it('frees the way back once the saved address gave way to the read of the account', async () => {
-      mockGetUser.mockReset().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('500'));
+      mockGetUser.mockReset().mockResolvedValueOnce(dfxAccount()).mockRejectedValueOnce(new Error('500'));
       await show('support-new');
       await toCheck();
       await click('Confirm');
@@ -829,7 +870,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     // The DFX API takes the address with 202 when the account has another one already (another client set it meanwhile,
     // with 2FA): it only sends a code to the new address, and the account keeps its address. The page names that one.
     it('names the address the account has after a save that only sent a code', async () => {
-      mockGetUser.mockReset().mockResolvedValueOnce({}).mockResolvedValueOnce({ mail: 'old@example.com' });
+      mockGetUser.mockReset().mockResolvedValueOnce(dfxAccount()).mockResolvedValueOnce(dfxAccount('old@example.com'));
       await show('support-new');
       await toCheck();
       await click('Confirm');
@@ -935,7 +976,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     // The account has another address already: the page reads it, and the chat names that one.
     it('reads the account again and goes on with its address when it has one already', async () => {
       mockUser.updateMail = jest.fn().mockRejectedValue({ statusCode: 403, code: 'TFA_REQUIRED' });
-      mockGetUser.mockReset().mockResolvedValueOnce({}).mockResolvedValueOnce({ mail: 'old@example.com' });
+      mockGetUser.mockReset().mockResolvedValueOnce(dfxAccount()).mockResolvedValueOnce(dfxAccount('old@example.com'));
       await show('support-new');
       await toCheck();
       await click('Confirm');
@@ -1021,7 +1062,7 @@ describe('a new ticket (/wallet/support/new)', () => {
       it('signs in again, reads the account and goes on to the form once the mail is confirmed', async () => {
         const given = await show('support-new');
         await toMerge();
-        mockGetUser.mockResolvedValueOnce({}).mockResolvedValueOnce({ mail: 'name@example.com' });
+        mockGetUser.mockResolvedValueOnce(dfxAccount()).mockResolvedValueOnce(dfxAccount('name@example.com'));
         await click('I have confirmed');
         expect(given.renewSignIn).toHaveBeenCalledTimes(1);
         expect(screen.getByRole('alert')).toHaveTextContent(
@@ -1047,7 +1088,7 @@ describe('a new ticket (/wallet/support/new)', () => {
       it('names the address the DFX API answers after the merge mail, not the one typed', async () => {
         await show('support-new');
         await toMerge();
-        mockGetUser.mockResolvedValueOnce({ mail: 'merged@example.com' });
+        mockGetUser.mockResolvedValueOnce(dfxAccount('merged@example.com'));
         await click('I have confirmed');
         expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
         mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-merged');
@@ -1067,7 +1108,7 @@ describe('a new ticket (/wallet/support/new)', () => {
         expect(backButton()).toBeEnabled();
         await click('I have confirmed');
         expect(backButton()).toBeDisabled();
-        mockGetUser.mockResolvedValueOnce({});
+        mockGetUser.mockResolvedValueOnce(dfxAccount());
         await act(async () => signedIn.resolve());
         expect(screen.getByRole('alert')).toHaveTextContent(
           'Your e-mail address is not confirmed yet. Please click the link in our e-mail.',
@@ -1079,7 +1120,7 @@ describe('a new ticket (/wallet/support/new)', () => {
         await click('I have confirmed');
         expect(backButton()).toBeDisabled();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-        mockGetUser.mockResolvedValueOnce({});
+        mockGetUser.mockResolvedValueOnce(dfxAccount());
         await act(async () => again.resolve());
         expect(screen.getByRole('alert')).toHaveTextContent('Your e-mail address is not confirmed yet.');
       });
@@ -1106,7 +1147,7 @@ describe('a new ticket (/wallet/support/new)', () => {
         const given = await show('support-new');
         await toMerge();
         given.renewSignIn.mockImplementation(() => renewed.promise);
-        mockGetUser.mockResolvedValue({ mail: 'name@example.com' });
+        mockGetUser.mockResolvedValue(dfxAccount('name@example.com'));
         await click('I have confirmed');
         view.unmount();
         await act(async () => (how === 'resolve' ? renewed.resolve() : renewed.reject(new Error('late'))));
@@ -1129,7 +1170,7 @@ describe('a new ticket (/wallet/support/new)', () => {
         }
 
         it('keeps the step of the merge mail and says that the mail is not confirmed yet', async () => {
-          mockGetUser.mockResolvedValue({});
+          mockGetUser.mockResolvedValue(dfxAccount());
           const renewed = await remountDuringCheck();
           expect(heading()).toHaveTextContent('Confirm e-mail');
           expect(screen.getByText('name@example.com')).toBeInTheDocument();
@@ -1146,7 +1187,7 @@ describe('a new ticket (/wallet/support/new)', () => {
         // form follows at once.
         it('goes on to the form once the mail is confirmed', async () => {
           const renewed = await remountDuringCheck(undefined, () =>
-            mockGetUser.mockResolvedValue({ mail: 'name@example.com' }),
+            mockGetUser.mockResolvedValue(dfxAccount('name@example.com')),
           );
           expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
           await act(async () => renewed.resolve());
@@ -1169,7 +1210,7 @@ describe('a new ticket (/wallet/support/new)', () => {
         // The check answers after the page that started it was gone and before the new one mounted: the page that shows
         // then still finds it in the page memory and shows its result on the step of the merge mail.
         it('shows the result of a check that answered between the two pages', async () => {
-          mockGetUser.mockResolvedValue({});
+          mockGetUser.mockResolvedValue(dfxAccount());
           const renewed = deferred();
           const given = await show('support-new');
           await toMerge();

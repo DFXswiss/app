@@ -430,7 +430,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   or account endpoints return real data.
 - **The wallet support visual spec answers the DFX sign-in and the support routes itself.**
   `e2e/passkey-wallet-support.spec.ts` (switch `walletSupport`) fulfils `GET /v1/auth/signMessage`, `POST /v1/auth`
-  (an unsigned token), `GET /v2/user` with a synthetic user, `PUT /v2/user/mail` (saved; 409 with the code
+  (an unsigned token), `GET /v2/user` with a synthetic user and the capabilities the DFX API answers with it, `PUT /v2/user/mail` (saved; 409 with the code
   `ACCOUNT_MERGE_REQUESTED`, the merge request sent; or 409 with the code `ACCOUNT_EXISTS`, another account that cannot
   be merged), `GET` and `POST /v1/support/issue`, `GET /v1/support/issue/:uid` and a refused `POST …/message` with
   fixtures, some held open or answered 500/404 for the loading and failure states (`GET /v2/user` too, for the account
@@ -441,6 +441,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   on its own country-hint tests, so no render of it can be committed; the spec still drives it and checks its text and
   Try again. Declared visual variants without a baseline as well, which the spec does not shoot: the spinner of the slot
   while the code of the support pages loads (decided by the owner); `/wallet/support/new` while it reads the account;
+  its note **This account cannot get an e-mail address, so no ticket can be sent from here.** (no ticket, no e-mail step);
   **That did not work. Please try again.** on the e-mail steps, and those steps while the address is saved or the merge
   mail is checked; in the chat a file chosen in the input line, a refused file, an attachment while it loads, after
   **Download failed** and once loaded, a message of the customer on its way, the input line while the file of a send is

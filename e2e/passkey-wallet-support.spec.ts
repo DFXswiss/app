@@ -94,6 +94,11 @@ function dfxUser(address: string, mail?: string): Record<string, unknown> {
     activeAddress: active,
     addresses: [active],
     ...(mail ? { mail } : {}),
+    // As the DFX API answers them: a ticket with an address, otherwise the address first (the page goes by these).
+    capabilities: {
+      canEditMail: true,
+      createSupportTicket: mail ? { available: true } : { available: false, missingPrerequisite: 'Email' },
+    },
     currency: CHF,
     language: { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
     kyc: { level: 0, status: 'NA', hash: '' },
