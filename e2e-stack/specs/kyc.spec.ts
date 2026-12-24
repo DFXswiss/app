@@ -321,17 +321,12 @@ test.describe('KYC area e2e', () => {
 
   // A visitor without a session gets the country and language lists of the app from front-api's database routes
   // (compose.yml, front-api: FRONT_API_DB_ROUTES), read with its read-only login: the browser's requests are answered
-  // with `x-front-api: db` (below: expectedSource), and each body is the API's own answer for the same rows. A
-  // signed-in visitor's requests carry a token in their Authorization header, which front-api always forwards to the
-  // API, so this case runs without a session (the header is then empty).
-  // Until DFXswiss/backend#6927 is merged, /v1/country is out of FRONT_API_DB_ROUTES (compose.yml, front-api) and
-  // answered from front-api's cache (`x-front-api: hit`), because front-api's country read selects four TIN columns
-  // only that pull request adds to the API's schema; /v1/language stays a database route (`db`).
-  // fixme until then, the condition front-api's offered-routes.json names for this case: once DFXswiss/backend#6927 is
-  // merged and /v1/country is back in the list, its expected header below goes back to `db` and test.fixme back to
-  // test. The case keeps its name, since front-api's offered-routes.json points at it.
-  const expectedSource: Record<'/v1/country' | '/v1/language', string> = { '/v1/country': 'hit', '/v1/language': 'db' };
-  test.fixme('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
+  // with `x-front-api: db`, and each body is the API's own answer for the same rows, for a country with the four TIN
+  // keys of the tax self-certification (tinIndividual, tinEntity, tinFormat, tinFormatDescription; the API has their
+  // columns since DFXswiss/backend#6927). A signed-in visitor's requests carry a token in their Authorization header,
+  // which front-api always forwards to the API, so this case runs without a session (the header is then empty).
+  // The case keeps its name, since front-api's offered-routes.json points at it.
+  test('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
     const answerOf = (path: string) =>
       page.waitForResponse(
         (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === path,
@@ -350,7 +345,7 @@ test.describe('KYC area e2e', () => {
       // The SDK sends an empty Authorization header while no one is signed in.
       expect(response.request().headers()['authorization'] ?? '', path).toBe('');
       expect(response.status(), path).toBe(200);
-      expect(response.headers()['x-front-api'], path).toBe(expectedSource[path]);
+      expect(response.headers()['x-front-api'], path).toBe('db');
       const upstream = await fetch(`${apiBase()}${path}`);
       expect(upstream.status, path).toBe(200);
       expect(await response.json(), path).toEqual(await upstream.json());
@@ -1041,6 +1036,9 @@ test.describe('KYC area e2e', () => {
       language: 'EN',
       completePersonalData: true,
     });
+    // An address is changed only on an account whose personal data the KYC took (the API's assertStepStartable:
+    // AddressChange needs hasPersonalData, level 20 or a done PersonalData step), as the address shown here came from.
+    await createKycStep(user.userDataId, { name: 'PersonalData', status: 'Completed' });
     const before = await lastKycStepId(user.userDataId, 'AddressChange');
 
     await openScreen(page, '/account', user.jwt);

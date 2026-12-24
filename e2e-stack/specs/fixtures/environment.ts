@@ -1,0 +1,1408 @@
+/**
+ * The `test` of a spec file that may run in `ci` and on dev, stg or prd: in `ci` (playwright.config.ts) it is the
+ * harness's page as today; on dev, stg and prd (playwright.environments.config.ts) it is the request guard and the
+ * log of the run. A spec that test-environments.json switches on for dev, stg or prd takes `test` from here, as its
+ * first import (checked by checkEnvironmentSpecs in test-environments.ts), and never from ./index, which carries the
+ * database helpers.
+ *
+ * On dev, stg and prd (and on a test-only stand-in, see test-environments.ts):
+ * - Every request of a browser context, and of `request`, `page.request`, `context.request` and Node's `fetch`, is
+ *   checked against the environment's list of e2e-stack/allowed-requests.json before it leaves. A request that is
+ *   not on it is aborted (browser) or refused (the others), logged as blocked, and fails the test when the test ends,
+ *   also when the test caught the error.
+ * - Every other way out of the worker process is closed below that, by node-guard.cjs, which the run loads into each
+ *   worker before any spec module: TCP and TLS connections (so also a fetch or WebSocket a spec saved before this
+ *   file loaded, and a network module it loaded without an import), UDP, child processes, worker threads and native
+ *   bindings. Only this file's own HTTP client (through the access it claims once, when it loads) and Playwright's own
+ *   code pass. A refused attempt is logged as blocked and fails the test, also when it was made at module level.
+ * - The browser's allowed requests go out through the guard's own HTTP client (passOn), not through the browser. The
+ *   guard follows a redirect itself: it checks each hop against the list before it sends it, blocks the request when a
+ *   hop is not on it, and gives the browser the final answer, so no redirect reaches the browser. Each hop is logged
+ *   with the times the guard measured (`timing: "guard"`); `fetch` goes through the same client. The request fixtures
+ *   give only the total time (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
+ * - A spec reaches only the listed members of the objects it gets here (SURFACE below): `playwright`, `browser`,
+ *   `context`, `page`, `request` and every object of a class named in SURFACE that their listed members return
+ *   (pages, frames, locators, responses, `page.request`, ...) are handed out behind a shield; an object of another
+ *   class (the element and JS handles of `waitForSelector` or `waitForFunction`) is handed out as it is. Any other member - Playwright's internals such as
+ *   `_innerFetch` or `_channel`, and public members not on the list (routing, HAR, CDP, `exposeBinding`,
+ *   `storageState`, `browserType`, ...) - throws and is logged as blocked; the shield has no own keys and no prototype
+ *   for a spec. Playwright's own code, recognised by the Node guard's snapshot of its files, gets the real object. The
+ *   static check (test-environments.ts) refuses every name starting with `_` and the reflection that would find one.
+ * - Behind the shield: a new context of the worker's browser gets the guard too, and its serviceWorkers (must stay
+ *   `block`) and storageState (must stay empty) are checked; a new request context gets the guard; WebSockets are
+ *   closed and logged as blocked. A spec that takes `test` from elsewhere writes no log, and the reporter
+ *   (environment-reporter.ts) fails the run for the missing log. What a spec does is limited by these checks, by the
+ *   static check and by review; code that the static check does not refuse and that misuses a listed member is the
+ *   reviewers' to find.
+ * - Each context starts empty (Playwright's new context per test: no cookies, cache or storage) and with service
+ *   workers blocked.
+ */
+
+import * as http from 'http';
+import * as https from 'https';
+import * as zlib from 'zlib';
+import {
+  test as base,
+  expect,
+  type APIRequestContext,
+  type APIResponse,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Request,
+  type Route,
+  type TestInfo,
+} from '@playwright/test';
+import { isolateFromExternalHosts } from './external-hosts';
+import { switchSet } from './feature-switches';
+import { recordVisitedRoute } from './routes';
+import {
+  allowedEntry,
+  ENVIRONMENT_LOG,
+  redactText,
+  redactUrl,
+  REFUSED_AFTER_TESTS,
+  requestRecord,
+  resolveEnvironmentRun,
+  type AllowedRequest,
+  type EnvironmentRun,
+  type LogRecord,
+  type RequestFields,
+} from './test-environments';
+
+export { expect };
+
+/** The address of the API the app's bundle calls in the test stack (the tests container forwards it to front-api). */
+const CI_API_URL = 'http://localhost:3000';
+const REQUEST_TIMEOUT_MS = 30_000;
+
+export interface RunEnvironment {
+  /** ci, dev, stg, prd, or the name of a test-only stand-in. */
+  name: string;
+  /** True in the test stack (playwright.config.ts). */
+  ci: boolean;
+  appUrl: string;
+  apiUrl: string;
+  /** The switch set of src/config/features the app of this environment is built with. */
+  switchSet: string;
+}
+
+function currentEnvironment(): { info: RunEnvironment; run?: EnvironmentRun } {
+  const name = process.env.E2E_RUN_ENVIRONMENT;
+  if (name === undefined || name === '') {
+    return {
+      info: {
+        name: 'ci',
+        ci: true,
+        appUrl: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
+        apiUrl: CI_API_URL,
+        switchSet: 'test',
+      },
+    };
+  }
+  if (process.env.E2E_ENVIRONMENT_CONFIG !== '1') {
+    throw new Error('E2E_RUN_ENVIRONMENT is set, but the run does not use playwright.environments.config.ts.');
+  }
+  const run = resolveEnvironmentRun(process.env);
+  return {
+    info: { name: run.name, ci: false, appUrl: run.appUrl, apiUrl: run.apiUrl, switchSet: run.switchSet },
+    run,
+  };
+}
+
+const CURRENT = currentEnvironment();
+
+interface NodeGuard {
+  allow<T>(work: () => T): T;
+  drain(): Array<{ what: string; target: string | null; time: string }>;
+  playwrightCalls(skip: string): boolean;
+}
+
+/**
+ * The guard's own access to the network, claimed once when this file loads (node-guard.cjs refuses a second claim). The
+ * run installs node-guard.cjs in its runner and in every worker before any spec module (playwright.environments.config.ts,
+ * NODE_OPTIONS); a process without it stops here instead of installing it late.
+ */
+function claimNodeGuard(run: EnvironmentRun): NodeGuard {
+  const guard = (globalThis as Record<symbol, { claim(): NodeGuard } | undefined>)[Symbol.for('dfx.e2e.node-guard')];
+  if (!guard || !(process.env.NODE_OPTIONS ?? '').includes('node-guard.cjs')) {
+    throw new Error(
+      `The run on ${run.name} has no Node guard in this process: start it with playwright.environments.config.ts.`,
+    );
+  }
+  return guard.claim();
+}
+
+// A worker claims it here. The runner also evaluates this file while it collects the tests, but runs none there: its
+// guard belongs to the reporter (environment-reporter.ts), so here nothing in the runner passes the guard.
+const NODE_GUARD = CURRENT.run && process.env.TEST_WORKER_INDEX !== undefined ? claimNodeGuard(CURRENT.run) : undefined;
+
+/** The log of the test that runs now in this worker; undefined between tests. */
+let currentLog: TestLog | undefined;
+/**
+ * Requests refused while no test ran (at module level, in a hook outside a test, or through a fixture of a test whose
+ * log is already written): the next test takes them into its log and fails; those after the last test (a final
+ * afterAll) the end of the worker reports (refusedAfterTests).
+ */
+const refusedOutsideTests: Array<{ text?: string; record?: LogRecord }> = [];
+
+function refuseOutsideTest(text: string, record?: LogRecord): void {
+  if (currentLog) currentLog.violation(text);
+  else refusedOutsideTests.push({ text: redactText(text), record });
+}
+
+/** Where this run runs: the test stack (`ci`) or a real environment. */
+export function runEnvironment(): RunEnvironment {
+  return CURRENT.info;
+}
+
+/** One feature switch of the app this run tests: test.json in the test stack, the environment's own file on dev, stg and prd. */
+export function featureSwitch(name: string): boolean {
+  const value = switchSet(CURRENT.info.switchSet)[name];
+  if (value === undefined) throw new Error(`The switch set ${CURRENT.info.switchSet} holds no switch ${name}`);
+  return value;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The log of one test
+// ---------------------------------------------------------------------------------------------------------------------
+
+class TestLog {
+  readonly records: LogRecord[] = [];
+  readonly violations: string[] = [];
+  /** Requests that started and have not written their line yet, with what they are (source, method, address). */
+  private readonly pending = new Map<
+    Promise<unknown>,
+    { source: RequestFields['source']; method: string; url: string }
+  >();
+
+  /**
+   * Set when the log of its test is written. A guard that captured this log (a request fixture, a page, a context
+   * used in a later hook) then writes its lines and refusals to the pending refusals instead.
+   */
+  closed = false;
+
+  add(record: LogRecord): void {
+    if (this.closed) refusedOutsideTests.push({ record });
+    else this.records.push(record);
+  }
+
+  violation(text: string): void {
+    if (this.closed) refusedOutsideTests.push({ text: redactText(text) });
+    else this.violations.push(redactText(text));
+  }
+
+  /** Registers a request from its start until its line is written; returns the work unchanged. */
+  track<T>(source: RequestFields['source'], method: string, url: string, work: Promise<T>): Promise<T> {
+    const settled = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.pending.set(settled, { source, method, url });
+    void settled.finally(() => this.pending.delete(settled));
+    return work;
+  }
+
+  /**
+   * Waits, at most `limitMs`, until every request that started has written its line, so a request still running when
+   * the test ended is logged with its outcome. One that is still running then gets a line `unfinished` and fails the
+   * test: the log never passes with a request missing.
+   */
+  async settle(limitMs: number): Promise<void> {
+    const end = Date.now() + limitMs;
+    while (this.pending.size > 0 && Date.now() < end) {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        Promise.allSettled([...this.pending.keys()]),
+        new Promise<void>((resolve) => (timer = setTimeout(resolve, end - Date.now()))),
+      ]);
+      clearTimeout(timer);
+    }
+    for (const [work, { source, method, url }] of this.pending) {
+      this.pending.delete(work);
+      const reason = `still running ${limitMs} ms after the test ended`;
+      this.add(requestRecord({ source, method, url, timing: 'none', outcome: 'unfinished', reason }));
+      this.violation(`unfinished ${method} ${redactUrl(url)}: ${reason}`);
+    }
+  }
+}
+
+/** How long the end of a test waits for its requests still running: longer than the guard's own request timeout. */
+const SETTLE_LIMIT_MS = REQUEST_TIMEOUT_MS + 5_000;
+
+function blockedReason(run: EnvironmentRun): string {
+  return `not in the allowed requests of ${run.name} (e2e-stack/allowed-requests.json)`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The guard's HTTP client for the browser's allowed requests
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface Passed {
+  status: number;
+  headers: Record<string, string>;
+  body: Buffer;
+  size: number;
+  start: number;
+  connect: number | null;
+  wait: number | null;
+  download: number | null;
+  total: number;
+}
+
+class GuardTimeout extends Error {}
+
+const HOP_HEADERS = ['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'content-encoding', 'host'];
+
+function decode(body: Buffer, encoding: string | undefined): Buffer {
+  switch ((encoding ?? '').trim().toLowerCase()) {
+    case 'gzip':
+    case 'x-gzip':
+      return zlib.gunzipSync(body);
+    case 'deflate':
+      return zlib.inflateSync(body);
+    case 'br':
+      return zlib.brotliDecompressSync(body);
+    default:
+      return body;
+  }
+}
+
+/**
+ * Sends one request on a new connection and measures it: connection (name lookup, TCP and TLS), waiting time from
+ * the sent request to the first byte of the answer, download, total. Never follows a redirect.
+ */
+function passOn(method: string, url: string, headers: Record<string, string>, body: Buffer | null): Promise<Passed> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const client = target.protocol === 'https:' ? https : http;
+    const start = Date.now();
+    const t0 = performance.now();
+    let connected: number | null = null;
+    let sent: number | null = null;
+    if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
+    // The connection opens inside this call (a new agent per request), so the Node guard lets exactly it pass.
+    const outgoing = NODE_GUARD.allow(() =>
+      client.request(target, { method, headers, agent: false, timeout: REQUEST_TIMEOUT_MS }, (response) => {
+        const first = performance.now();
+        const chunks: Buffer[] = [];
+        let size = 0;
+        response.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
+          size += chunk.length;
+        });
+        response.on('error', reject);
+        response.on('end', () => {
+          const end = performance.now();
+          const raw = Buffer.concat(chunks);
+          const answerHeaders: Record<string, string> = {};
+          for (const [name, value] of Object.entries(response.headers)) {
+            if (value === undefined || HOP_HEADERS.includes(name)) continue;
+            answerHeaders[name] = Array.isArray(value) ? value.join(name === 'set-cookie' ? '\n' : ', ') : value;
+          }
+          try {
+            resolve({
+              status: response.statusCode ?? 0,
+              headers: answerHeaders,
+              body: decode(raw, response.headers['content-encoding']),
+              size,
+              start,
+              connect: connected === null ? null : connected - t0,
+              wait: sent === null ? null : first - sent,
+              download: end - first,
+              total: end - t0,
+            });
+          } catch (error) {
+            reject(error);
+          }
+        });
+      }),
+    );
+    outgoing.on('socket', (socket) => {
+      socket.once(target.protocol === 'https:' ? 'secureConnect' : 'connect', () => {
+        connected = performance.now();
+      });
+    });
+    outgoing.on('finish', () => {
+      sent = performance.now();
+    });
+    outgoing.on('timeout', () => outgoing.destroy(new GuardTimeout(`no answer within ${REQUEST_TIMEOUT_MS} ms`)));
+    outgoing.on('error', reject);
+    if (body && body.length > 0) outgoing.end(body);
+    else outgoing.end();
+  });
+}
+
+async function outgoingHeaders(request: Request): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(await request.allHeaders())) {
+    if (name.startsWith(':') || HOP_HEADERS.includes(name) || name === 'accept-encoding') continue;
+    headers[name] = value;
+  }
+  headers['accept-encoding'] = 'gzip, deflate, br';
+  return headers;
+}
+
+const NOT_ALLOWED_IN_A_RUN = (what: string, run: EnvironmentRun): Error =>
+  new Error(`${what} is not allowed in a run on ${run.name}: the request guard of fixtures/environment.ts stays on.`);
+
+function lock(target: object, names: string[], run: EnvironmentRun, owner: string): void {
+  for (const name of names) {
+    Object.defineProperty(target, name, {
+      configurable: false,
+      writable: false,
+      value: () => {
+        throw NOT_ALLOWED_IN_A_RUN(`${owner}.${name}()`, run);
+      },
+    });
+  }
+}
+
+const ROUTING = ['route', 'unroute', 'unrouteAll', 'routeFromHAR', 'routeWebSocket'];
+
+const MAX_REDIRECTS = 10;
+
+/** The method of the next hop: 303, and 301 or 302 after a POST, turn into GET without a body (as browsers do). */
+function nextMethod(status: number, method: string): string {
+  if (status === 303 && method !== 'HEAD') return 'GET';
+  if ((status === 301 || status === 302) && method === 'POST') return 'GET';
+  return method;
+}
+
+/** Headers for the next hop: no cookie and no authorization to another origin, no body headers after a change to GET. */
+function nextHeaders(
+  headers: Record<string, string>,
+  from: string,
+  to: string,
+  keepBody: boolean,
+): Record<string, string> {
+  const next: Record<string, string> = {};
+  const sameOrigin = new URL(from).origin === new URL(to).origin;
+  for (const [name, value] of Object.entries(headers)) {
+    if (!sameOrigin && (name === 'cookie' || name === 'authorization')) continue;
+    if (!keepBody && (name === 'content-type' || name === 'content-length')) continue;
+    next[name] = value;
+  }
+  return next;
+}
+
+/** The guard's request record of one hop it sent. */
+function hopRecord(
+  method: string,
+  url: string,
+  passed: Passed,
+  outcome: RequestFields['outcome'],
+  reason: string | null,
+): LogRecord {
+  return requestRecord({
+    source: 'browser',
+    method,
+    url,
+    status: passed.status,
+    size: passed.size,
+    start: passed.start,
+    connect: passed.connect,
+    wait: passed.wait,
+    download: passed.download,
+    total: passed.total,
+    timing: 'guard',
+    outcome,
+    reason,
+  });
+}
+
+/** Contexts this test guarded, with the function that lists the requests they sent without the guard's route. */
+const guardedContexts = new WeakMap<BrowserContext, () => Request[]>();
+let contextsOfThisTest: BrowserContext[] = [];
+
+async function guardContext(context: BrowserContext, run: EnvironmentRun, log: TestLog): Promise<void> {
+  if (guardedContexts.has(context)) return;
+  const routed = new WeakSet<Request>();
+  const seen: Request[] = [];
+  guardedContexts.set(context, () => seen.filter((request) => !routed.has(request)));
+  contextsOfThisTest.push(context);
+
+  const handle = async (route: Route): Promise<void> => {
+    const request = route.request();
+    routed.add(request);
+    const firstMethod = request.method();
+    const firstUrl = request.url();
+    let method = firstMethod;
+    let url = firstUrl;
+    if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
+      log.add(
+        requestRecord({
+          source: 'browser',
+          method,
+          url,
+          timing: 'none',
+          outcome: 'blocked',
+          reason: blockedReason(run),
+        }),
+      );
+      log.violation(`blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
+      await route.abort('blockedbyclient').catch(() => undefined);
+      return;
+    }
+
+    // The guard sends the request and follows every redirect itself, each hop checked before it is sent; the browser
+    // gets only the final answer.
+    let headers = await outgoingHeaders(request);
+    let body: Buffer | null = request.postDataBuffer();
+    let passed: Passed;
+    for (let hop = 0; ; hop += 1) {
+      try {
+        passed = await passOn(method, url, headers, body);
+      } catch (error) {
+        const timedOut = error instanceof GuardTimeout;
+        log.add(
+          requestRecord({
+            source: 'browser',
+            method,
+            url,
+            timing: 'none',
+            outcome: timedOut ? 'timed_out' : 'failed',
+            reason: (error as Error).message,
+          }),
+        );
+        await route.abort(timedOut ? 'timedout' : 'failed').catch(() => undefined);
+        return;
+      }
+      const location = passed.headers.location;
+      if (passed.status < 300 || passed.status >= 400 || location === undefined) break;
+
+      const next = new URL(location, url).toString();
+      const method2 = nextMethod(passed.status, method);
+      const stop =
+        hop + 1 > MAX_REDIRECTS
+          ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}: more than ${MAX_REDIRECTS} redirects; the guard did not send it`
+          : !allowedEntry(run.allowed, method2, next, run.requireHttps)
+            ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}, from ${redactUrl(url)} to ${method2} ${redactUrl(next)}, which is ${blockedReason(run)}; the guard did not send it`
+            : null;
+      if (stop) {
+        log.add(hopRecord(method, url, passed, 'blocked', stop));
+        log.violation(`blocked ${firstMethod} ${redactUrl(firstUrl)}: ${stop}`);
+        await route.abort('blockedbyclient').catch(() => undefined);
+        return;
+      }
+      log.add(hopRecord(method, url, passed, 'finished', `redirect to ${redactUrl(next)}, followed by the guard`));
+      const keepBody = method2 === method;
+      headers = nextHeaders(headers, url, next, keepBody);
+      body = keepBody ? body : null;
+      method = method2;
+      url = next;
+    }
+
+    let outcome: RequestFields['outcome'] = 'finished';
+    let reason: string | null = null;
+    try {
+      await route.fulfill({ status: passed.status, headers: passed.headers, body: passed.body });
+    } catch (error) {
+      outcome = 'aborted';
+      reason = `the browser no longer waited for the answer: ${(error as Error).message}`;
+    }
+    log.add(hopRecord(method, url, passed, outcome, reason));
+  };
+  // Each request is tracked from its start, so the end of the test waits for its line (TestLog.settle).
+  await context.route('**/*', (route) =>
+    log.track('browser', route.request().method(), route.request().url(), handle(route)),
+  );
+
+  // No WebSocket is on any list: each one is closed before it connects.
+  await context.routeWebSocket(/.*/, (socket) => {
+    log.add(
+      requestRecord({
+        source: 'browser',
+        method: 'GET',
+        url: socket.url(),
+        timing: 'none',
+        outcome: 'blocked',
+        reason: `WebSocket, ${blockedReason(run)}`,
+      }),
+    );
+    log.violation(`blocked WebSocket ${redactUrl(socket.url())}: ${blockedReason(run)}`);
+    void socket.close({ code: 1008, reason: 'blocked by the request guard' }).catch(() => undefined);
+  });
+
+  // Every request the browser sent: one that never reached the route above left without a check (outcome `unchecked`).
+  context.on('request', (request) => seen.push(request));
+
+  // Console errors and warnings, and uncaught page errors, of every page of the context.
+  const watch = (page: Page): void => {
+    lock(page, ROUTING, run, 'page');
+    Object.defineProperty(page, 'request', {
+      value: guardApi(page.request, run, log, 'request', contextBaseURL(context)),
+      writable: false,
+    });
+    page.on('console', (message) => {
+      const level = message.type();
+      if (level !== 'error' && level !== 'warning') return;
+      const location = message.location();
+      log.add({
+        type: 'console',
+        level,
+        text: redactText(message.text()),
+        source: location.url ? redactUrl(location.url) : null,
+        time: new Date().toISOString(),
+      });
+    });
+    page.on('pageerror', (error) => {
+      log.add({
+        type: 'console',
+        level: 'error',
+        text: redactText(`${error.name}: ${error.message}`),
+        source: null,
+        time: new Date().toISOString(),
+      });
+    });
+  };
+  for (const page of context.pages()) watch(page);
+  context.on('page', watch);
+
+  Object.defineProperty(context, 'request', {
+    value: guardApi(context.request, run, log, 'request', contextBaseURL(context)),
+    writable: false,
+  });
+  lock(context, [...ROUTING, 'newCDPSession'], run, 'context');
+}
+
+/** Logs the requests the contexts of this test sent without the guard's route; one outside the list fails the test. */
+function logUncheckedRequests(run: EnvironmentRun, log: TestLog): void {
+  for (const context of contextsOfThisTest) {
+    for (const request of guardedContexts.get(context)?.() ?? []) {
+      const allowed = allowedEntry(run.allowed, request.method(), request.url(), run.requireHttps) !== undefined;
+      log.add(
+        requestRecord({
+          source: 'browser',
+          method: request.method(),
+          url: request.url(),
+          timing: 'none',
+          outcome: 'unchecked',
+          reason: `the browser sent it without the guard's route${allowed ? '' : `, to an address ${blockedReason(run)}`}`,
+        }),
+      );
+      if (!allowed) log.violation(`unchecked ${request.method()} ${redactUrl(request.url())}`);
+    }
+  }
+  contextsOfThisTest = [];
+}
+
+/**
+ * A browser of the run: a new context gets the guard of the test that runs now (none outside a test), with service
+ * workers blocked and no stored session; a page or CDP session of its own is refused.
+ */
+function guardBrowser(browser: Browser, run: EnvironmentRun): Browser {
+  const newContext = browser.newContext.bind(browser);
+  Object.defineProperty(browser, 'newContext', {
+    configurable: false,
+    writable: false,
+    value: async (options: Parameters<Browser['newContext']>[0] = {}) => {
+      const log = currentLog;
+      if (!log) throw NOT_ALLOWED_IN_A_RUN('A browser context outside a test', run);
+      if ((options.serviceWorkers ?? 'block') !== 'block')
+        throw NOT_ALLOWED_IN_A_RUN(`serviceWorkers: ${String(options.serviceWorkers)}`, run);
+      if (options.storageState !== undefined) throw NOT_ALLOWED_IN_A_RUN('A stored session (storageState)', run);
+      const context = await newContext({ ...options, serviceWorkers: 'block' });
+      await guardContext(context, run, log);
+      return context;
+    },
+  });
+  lock(browser, ['newPage', 'newBrowserCDPSession'], run, 'browser');
+  return browser;
+}
+
+/**
+ * The worker's Playwright object, once per worker: a browser it launches is guarded (guardBrowser), every other way to
+ * a browser (persistent context, server, connect, CDP, devices) throws, and a new request context gets the guard of
+ * the test that runs now.
+ */
+function guardPlaywright(playwright: unknown, run: EnvironmentRun): void {
+  const types = playwright as Record<string, unknown>;
+  for (const name of ['chromium', 'firefox', 'webkit', '_android', '_electron', '_bidiChromium', '_bidiFirefox']) {
+    const type = types[name] as Record<string, unknown> | undefined;
+    if (!type || typeof type !== 'object') continue;
+    const launch = type.launch;
+    lock(type, ['launchPersistentContext', 'launchServer', 'connect', 'connectOverCDP', 'devices'], run, name);
+    if (typeof launch === 'function') {
+      Object.defineProperty(type, 'launch', {
+        configurable: false,
+        writable: false,
+        value: async (...args: unknown[]) =>
+          guardBrowser((await (launch as (...a: unknown[]) => Promise<Browser>).apply(type, args)) as Browser, run),
+      });
+    }
+  }
+  const request = types.request as { newContext?: (options?: unknown) => Promise<APIRequestContext> } | undefined;
+  if (request?.newContext) {
+    const newRequestContext = request.newContext.bind(request);
+    Object.defineProperty(request, 'newContext', {
+      configurable: false,
+      writable: false,
+      value: async (options?: unknown) => {
+        const log = currentLog;
+        if (!log) throw NOT_ALLOWED_IN_A_RUN('A request context outside a test', run);
+        // Playwright merges the options over the test's `use` options (APIRequest.newContext): the same baseURL here.
+        const defaults = (playwright as { _defaultContextOptions?: object })._defaultContextOptions;
+        const { baseURL } = { ...defaults, ...(options as object | undefined) } as { baseURL?: string };
+        return guardApi(await newRequestContext(options), run, log, 'request', baseURL);
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The request fixtures and Node's fetch
+// ---------------------------------------------------------------------------------------------------------------------
+
+const API_METHODS = ['fetch', 'get', 'post', 'put', 'patch', 'delete', 'head'];
+const guardedApis = new WeakSet<APIRequestContext>();
+
+/**
+ * The address Playwright sends a request to: a relative URL resolved against the baseURL of that request context
+ * (constructURLBasedOnBaseURL in playwright-core), the URL unchanged where that fails. The guard checks and logs this
+ * address, never one resolved against another base.
+ */
+function resolveLikePlaywright(url: string, baseURL: string | undefined): string {
+  try {
+    return new URL(url, baseURL).toString();
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The address with the request's `params` as Playwright adds them (APIRequestContext.fetch in playwright-core): a
+ * string or URLSearchParams replaces the query, an object appends each defined value as text. The guard checks and
+ * logs this address.
+ */
+function withParamsLikePlaywright(url: string, params: unknown): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (typeof params === 'string' || params instanceof URLSearchParams) {
+    const encoded = params.toString();
+    if (encoded) parsed.search = encoded;
+  } else if (params !== null && typeof params === 'object') {
+    for (const [name, value] of Object.entries(params as Record<string, unknown>)) {
+      if (value !== undefined) parsed.searchParams.append(name, String(value));
+    }
+  }
+  return parsed.toString();
+}
+
+/** The baseURL of a browser context, which its `request` and every page's `request` use (`_options` of the client). */
+function contextBaseURL(context: BrowserContext): string | undefined {
+  return (context as unknown as { _options?: { baseURL?: string } })._options?.baseURL;
+}
+
+function guardApi(
+  api: APIRequestContext,
+  run: EnvironmentRun,
+  log: TestLog,
+  source: 'request',
+  baseURL: string | undefined,
+): APIRequestContext {
+  if (guardedApis.has(api)) return api;
+  const guarded = new Proxy(api, {
+    get(target, property, receiver) {
+      const value = Reflect.get(target, property, receiver) as unknown;
+      if (typeof property !== 'string' || !API_METHODS.includes(property) || typeof value !== 'function') {
+        return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      }
+      return (urlOrRequest: string | Request, options: Record<string, unknown> = {}): Promise<APIResponse> => {
+        const rawUrl = typeof urlOrRequest === 'string' ? urlOrRequest : urlOrRequest.url();
+        const url = withParamsLikePlaywright(resolveLikePlaywright(rawUrl, baseURL), options.params);
+        const method =
+          property === 'fetch'
+            ? String(options.method || (typeof urlOrRequest === 'string' ? 'GET' : urlOrRequest.method())).toUpperCase()
+            : property.toUpperCase();
+        return log.track(source, method, url, send(urlOrRequest, options, method, url));
+      };
+
+      async function send(
+        urlOrRequest: string | Request,
+        options: Record<string, unknown>,
+        method: string,
+        url: string,
+      ): Promise<APIResponse> {
+        // Playwright repeats a request with maxRetries on a reset connection; the log would show one request for two.
+        const retries = options.maxRetries;
+        const reason =
+          retries !== undefined && retries !== 0
+            ? `maxRetries ${String(retries)} is not allowed in a run on ${run.name}: each attempt would be a request the log does not show`
+            : !allowedEntry(run.allowed, method, url, run.requireHttps)
+              ? blockedReason(run)
+              : null;
+        if (reason) {
+          log.add(requestRecord({ source, method, url, timing: 'none', outcome: 'blocked', reason }));
+          log.violation(`blocked ${method} ${redactUrl(url)}: ${reason}`);
+          throw new Error(`Blocked ${method} ${redactUrl(url)}: ${reason}`);
+        }
+        const start = Date.now();
+        const t0 = performance.now();
+        try {
+          // A redirect is never followed here: its target is a request of its own, checked when the test sends it.
+          const response = await (value as (...args: unknown[]) => Promise<APIResponse>).call(target, urlOrRequest, {
+            ...options,
+            maxRedirects: 0,
+          });
+          const body = await response.body().catch(() => null);
+          log.add(
+            requestRecord({
+              source,
+              method,
+              url,
+              status: response.status(),
+              size: body ? body.length : null,
+              start,
+              total: performance.now() - t0,
+              timing: 'total-only',
+              outcome: 'finished',
+            }),
+          );
+          return response;
+        } catch (error) {
+          const message = (error as Error).message;
+          log.add(
+            requestRecord({
+              source,
+              method,
+              url,
+              start,
+              total: null,
+              timing: 'none',
+              outcome: /timeout/i.test(message) ? 'timed_out' : 'failed',
+              reason: message,
+            }),
+          );
+          throw error;
+        }
+      }
+    },
+  });
+  guardedApis.add(guarded);
+  return guarded;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What a spec reaches: the public members of an explicit list, nothing else
+// ---------------------------------------------------------------------------------------------------------------------
+
+const LOCATING = [
+  'locator',
+  'getByRole',
+  'getByText',
+  'getByLabel',
+  'getByPlaceholder',
+  'getByAltText',
+  'getByTitle',
+  'getByTestId',
+  'frameLocator',
+];
+const ACTING = [
+  'click',
+  'dblclick',
+  'fill',
+  'press',
+  'type',
+  'check',
+  'uncheck',
+  'setChecked',
+  'hover',
+  'focus',
+  'tap',
+  'selectOption',
+  'dragAndDrop',
+];
+const READING = [
+  'isVisible',
+  'isHidden',
+  'isEnabled',
+  'isDisabled',
+  'isChecked',
+  'isEditable',
+  'textContent',
+  'innerText',
+  'innerHTML',
+  'getAttribute',
+  'inputValue',
+];
+const WAITING = ['waitForLoadState', 'waitForURL', 'waitForSelector', 'waitForFunction', 'waitForTimeout'];
+const EVENTS = ['on', 'once', 'off', 'addListener', 'removeListener'];
+
+/**
+ * The members a spec may use, per class of Playwright's client. A member that is not named here (also every `_`
+ * internal, `route`, `newCDPSession`, `exposeBinding`, `browserType`, `selectors`, `storageState`, `screenshot`, ...)
+ * throws and is logged as blocked; an object of a class not named here (an ElementHandle or JSHandle) is handed out
+ * as it is, without a shield.
+ */
+const SURFACE: Record<string, readonly string[]> = {
+  Playwright: ['request'],
+  APIRequest: ['newContext'],
+  APIRequestContext: ['fetch', 'get', 'head', 'post', 'put', 'patch', 'delete', 'dispose'],
+  APIResponse: ['body', 'json', 'text', 'ok', 'status', 'statusText', 'headers', 'headersArray', 'url', 'dispose'],
+  Browser: ['newContext', 'contexts', 'version', 'isConnected'],
+  BrowserContext: [
+    'newPage',
+    'pages',
+    'request',
+    'cookies',
+    'serviceWorkers',
+    'close',
+    'setDefaultTimeout',
+    'setDefaultNavigationTimeout',
+    ...EVENTS,
+  ],
+  Page: [
+    'goto',
+    'reload',
+    'goBack',
+    'goForward',
+    'url',
+    'title',
+    'content',
+    'isClosed',
+    'close',
+    'mainFrame',
+    'frames',
+    'frame',
+    'context',
+    'request',
+    'keyboard',
+    'mouse',
+    'touchscreen',
+    'viewportSize',
+    'setViewportSize',
+    'bringToFront',
+    'evaluate',
+    'waitForResponse',
+    'waitForRequest',
+    'setDefaultTimeout',
+    'setDefaultNavigationTimeout',
+    ...LOCATING,
+    ...ACTING,
+    ...READING,
+    ...WAITING,
+    ...EVENTS,
+  ],
+  Frame: [
+    'goto',
+    'url',
+    'name',
+    'title',
+    'content',
+    'page',
+    'parentFrame',
+    'childFrames',
+    'isDetached',
+    'evaluate',
+    ...LOCATING,
+    ...ACTING,
+    ...READING,
+    ...WAITING,
+  ],
+  Locator: [
+    ...LOCATING,
+    ...ACTING,
+    ...READING,
+    'pressSequentially',
+    'blur',
+    'clear',
+    'selectText',
+    'scrollIntoViewIfNeeded',
+    'allTextContents',
+    'allInnerTexts',
+    'count',
+    'all',
+    'first',
+    'last',
+    'nth',
+    'filter',
+    'and',
+    'or',
+    'waitFor',
+    'boundingBox',
+    'evaluate',
+    'evaluateAll',
+    'page',
+    'contentFrame',
+    'ariaSnapshot',
+  ],
+  FrameLocator: [...LOCATING, 'first', 'last', 'nth', 'owner'],
+  Request: [
+    'url',
+    'method',
+    'headers',
+    'allHeaders',
+    'headersArray',
+    'headerValue',
+    'postData',
+    'postDataJSON',
+    'resourceType',
+    'isNavigationRequest',
+    'frame',
+    'response',
+    'redirectedFrom',
+    'redirectedTo',
+    'failure',
+    'timing',
+    'sizes',
+  ],
+  Response: [
+    'url',
+    'status',
+    'statusText',
+    'ok',
+    'headers',
+    'allHeaders',
+    'headersArray',
+    'headerValue',
+    'headerValues',
+    'body',
+    'json',
+    'text',
+    'request',
+    'frame',
+    'finished',
+  ],
+  ConsoleMessage: ['type', 'text', 'location', 'page'],
+  Dialog: ['type', 'message', 'defaultValue', 'accept', 'dismiss', 'page'],
+  Keyboard: ['down', 'up', 'press', 'type', 'insertText'],
+  Mouse: ['click', 'dblclick', 'down', 'up', 'move', 'wheel'],
+  Touchscreen: ['tap'],
+  Worker: ['url'],
+  WebSocket: ['url', 'isClosed'],
+};
+
+/** Methods whose function argument runs in the browser: Playwright sends its text, so it is passed on as it is. */
+const IN_BROWSER = ['evaluate', 'evaluateAll', 'waitForFunction'];
+
+/** The file of this module, as V8 names it in a call site: the membrane asks who calls into it. */
+const THIS_FILE = __filename;
+
+const shieldTargets = new WeakMap<object, object>();
+const shields = new WeakMap<object, object>();
+const callbacks = new WeakMap<(...args: unknown[]) => unknown, (...args: unknown[]) => unknown>();
+
+/** The class of a Playwright client object, when it is one with a surface; read without touching the object. */
+function surfaceOf(value: object): string | undefined {
+  const name = (Object.getPrototypeOf(value) as { constructor?: { name?: unknown } } | null)?.constructor?.name;
+  return typeof name === 'string' && Object.prototype.hasOwnProperty.call(SURFACE, name) ? name : undefined;
+}
+
+function unshield(value: unknown): unknown {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
+  const target = shieldTargets.get(value as object);
+  if (target) return target;
+  if (Array.isArray(value)) return value.map(unshield);
+  if (Object.getPrototypeOf(value) === Object.prototype) {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.some(([, item]) => item !== null && typeof item === 'object' && shieldTargets.has(item))) {
+      return Object.fromEntries(entries.map(([key, item]) => [key, unshield(item)]));
+    }
+  }
+  return value;
+}
+
+function shieldCallback(
+  callback: (...args: unknown[]) => unknown,
+  run: EnvironmentRun,
+): (...args: unknown[]) => unknown {
+  let wrapped = callbacks.get(callback);
+  if (!wrapped) {
+    wrapped = (...args: unknown[]) => unshield(callback(...args.map((arg) => shield(arg, run))));
+    callbacks.set(callback, wrapped);
+  }
+  return wrapped;
+}
+
+/**
+ * What a spec gets in place of a Playwright object: a stand-in that hands out only the members of SURFACE, each
+ * returning a shielded result, and whose function arguments get shielded arguments. Playwright's own code (a file of
+ * the Node guard's snapshot calling it) gets the real members, so Playwright's fixtures and matchers keep working with
+ * the objects a spec passes them. The stand-in has no own keys and no prototype of Playwright's, so neither
+ * Object.keys nor a prototype walk reaches the object behind it.
+ */
+function shield<T>(value: T, run: EnvironmentRun): T {
+  if (value === null || value === undefined) return value;
+  if (value instanceof Promise) return value.then((result: unknown) => shield(result, run)) as T;
+  if (Array.isArray(value)) return value.map((item: unknown) => shield(item, run)) as T;
+  if (typeof value !== 'object') return value;
+  const target = value as object;
+  if (shieldTargets.has(target)) return value;
+  const kind = surfaceOf(target);
+  if (!kind) return value;
+  const known = shields.get(target);
+  if (known) return known as T;
+  const allowed = SURFACE[kind];
+  const refuse = (what: string): Error => {
+    const text = `${kind}.${what} is not allowed in a run on ${run.name}: a spec reaches only the listed members of the objects of fixtures/environment.ts`;
+    currentLog?.violation(`blocked ${text}`);
+    return new Error(text);
+  };
+  const playwrightCalls = (): boolean => NODE_GUARD?.playwrightCalls(THIS_FILE) === true;
+  const proxy = new Proxy(Object.create(null) as object, {
+    get(_stand, property) {
+      if (typeof property === 'symbol' || property === 'then' || property === 'toJSON') {
+        return playwrightCalls() ? Reflect.get(target, property, target) : undefined;
+      }
+      if (playwrightCalls()) {
+        const real = Reflect.get(target, property, target) as unknown;
+        // Methods run on the object behind the stand-in; the class itself stays as it is (matchers read its name).
+        return typeof real === 'function' && property !== 'constructor'
+          ? (real as (...args: unknown[]) => unknown).bind(target)
+          : real;
+      }
+      if (!allowed.includes(property)) throw refuse(property);
+      const member = Reflect.get(target, property, target) as unknown;
+      if (typeof member !== 'function') return shield(member, run);
+      return (...args: unknown[]) => {
+        const passed = args.map((arg) =>
+          typeof arg === 'function' && !IN_BROWSER.includes(property)
+            ? shieldCallback(arg as (...a: unknown[]) => unknown, run)
+            : unshield(arg),
+        );
+        const result = (member as (...a: unknown[]) => unknown).apply(target, passed);
+        // on/once/... return the object itself: hand out the stand-in, not the object behind it.
+        return result === target ? proxy : shield(result, run);
+      };
+    },
+    has(_stand, property) {
+      if (playwrightCalls()) return Reflect.has(target, property);
+      return typeof property === 'string' && allowed.includes(property);
+    },
+    ownKeys() {
+      return [];
+    },
+    getOwnPropertyDescriptor() {
+      return undefined;
+    },
+    getPrototypeOf() {
+      return playwrightCalls() ? Reflect.getPrototypeOf(target) : null;
+    },
+    set(_stand, property, value) {
+      if (playwrightCalls()) return Reflect.set(target, property, value, target);
+      throw refuse(`${String(property)} =`);
+    },
+    defineProperty(_stand, property) {
+      throw refuse(`${String(property)} (defined)`);
+    },
+    deleteProperty(_stand, property) {
+      if (playwrightCalls()) return Reflect.deleteProperty(target, property);
+      throw refuse(`${String(property)} (deleted)`);
+    },
+    setPrototypeOf() {
+      throw refuse('prototype (set)');
+    },
+  });
+  shields.set(target, proxy);
+  shieldTargets.set(proxy, target);
+  return proxy as T;
+}
+
+async function fetchBody(
+  input: Parameters<typeof fetch>[0],
+  init?: Parameters<typeof fetch>[1],
+): Promise<Buffer | null> {
+  const body = init?.body ?? (input instanceof Request ? await input.clone().arrayBuffer() : null);
+  if (body === null || body === undefined) return null;
+  if (typeof body === 'string') return Buffer.from(body);
+  if (body instanceof ArrayBuffer) return Buffer.from(body);
+  if (ArrayBuffer.isView(body)) return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  if (body instanceof URLSearchParams) return Buffer.from(body.toString());
+  throw new Error('fetch in a run on a real environment takes a body of text or bytes only');
+}
+
+function fetchHeaders(input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Record<string, string> {
+  const headers: Record<string, string> = {};
+  new Headers(input instanceof Request ? input.headers : undefined).forEach((value, name) => (headers[name] = value));
+  new Headers(init?.headers).forEach((value, name) => (headers[name] = value));
+  for (const name of HOP_HEADERS) delete headers[name];
+  headers['accept-encoding'] = 'gzip, deflate, br';
+  return headers;
+}
+
+/**
+ * Node's fetch in a run: every call goes through the guard's own client (passOn), checked against the list first and
+ * logged with the guard's times. A redirect is not followed (as `redirect: "manual"`): its target is a request of its
+ * own, checked when the test sends it. Installed when this file loads, before any spec code runs.
+ */
+function guardFetch(run: EnvironmentRun): typeof fetch {
+  return (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
+    let url: string;
+    let method: string;
+    try {
+      url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url).toString();
+      method = String(
+        init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET'),
+      ).toUpperCase();
+    } catch (error) {
+      return Promise.reject(error as Error);
+    }
+    const log = currentLog;
+    if (!log) {
+      refuseOutsideTest(
+        `blocked ${method} ${redactUrl(url)}: fetch outside a test`,
+        requestRecord({
+          source: 'fetch',
+          method,
+          url,
+          timing: 'none',
+          outcome: 'blocked',
+          reason: 'fetch outside a test',
+        }),
+      );
+      return Promise.reject(new Error(`Blocked ${method} ${redactUrl(url)}: fetch outside a test`));
+    }
+    // Tracked from its start, so the end of the test waits for its line (TestLog.settle).
+    return log.track('fetch', method, url, send(input, init, log, method, url));
+  };
+
+  async function send(
+    input: Parameters<typeof fetch>[0],
+    init: Parameters<typeof fetch>[1],
+    log: TestLog,
+    method: string,
+    url: string,
+  ): Promise<Response> {
+    if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
+      log.add(
+        requestRecord({ source: 'fetch', method, url, timing: 'none', outcome: 'blocked', reason: blockedReason(run) }),
+      );
+      log.violation(`blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
+      throw new Error(`Blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
+    }
+    let passed: Passed;
+    try {
+      passed = await passOn(method, url, fetchHeaders(input, init), await fetchBody(input, init));
+    } catch (error) {
+      const message = (error as Error).message;
+      log.add(
+        requestRecord({
+          source: 'fetch',
+          method,
+          url,
+          timing: 'none',
+          outcome: error instanceof GuardTimeout ? 'timed_out' : 'failed',
+          reason: message,
+        }),
+      );
+      throw new TypeError(`fetch failed: ${message}`);
+    }
+    log.add(
+      requestRecord({
+        source: 'fetch',
+        method,
+        url,
+        status: passed.status,
+        size: passed.size,
+        start: passed.start,
+        connect: passed.connect,
+        wait: passed.wait,
+        download: passed.download,
+        total: passed.total,
+        timing: 'guard',
+        outcome: 'finished',
+      }),
+    );
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(passed.headers)) {
+      for (const part of name === 'set-cookie' ? value.split('\n') : [value]) {
+        try {
+          headers.append(name, part);
+        } catch {
+          // A header value fetch cannot hold is left out of the answer.
+        }
+      }
+    }
+    const empty = [101, 204, 205, 304].includes(passed.status) || method === 'HEAD';
+    return new Response(empty ? null : new Uint8Array(passed.body), { status: passed.status, headers });
+  }
+}
+
+/** Node's WebSocket in a run: on no list, so every one is refused and logged. */
+function guardWebSocket(run: EnvironmentRun): unknown {
+  return class BlockedWebSocket {
+    constructor(url: string | URL) {
+      const text = `blocked WebSocket ${redactUrl(String(url))}: Node's WebSocket, ${blockedReason(run)}`;
+      const record = requestRecord({
+        source: 'fetch',
+        method: 'GET',
+        url: String(url),
+        timing: 'none',
+        outcome: 'blocked',
+        reason: `Node's WebSocket, ${blockedReason(run)}`,
+      });
+      if (currentLog) currentLog.add(record);
+      refuseOutsideTest(text, record);
+      throw new Error(text.replace(/^blocked/, 'Blocked'));
+    }
+  };
+}
+
+if (CURRENT.run) {
+  for (const [name, value] of [
+    ['fetch', guardFetch(CURRENT.run)],
+    ['WebSocket', guardWebSocket(CURRENT.run)],
+  ] as const) {
+    Object.defineProperty(globalThis, name, { value, writable: false, configurable: false, enumerable: false });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The fixtures
+// ---------------------------------------------------------------------------------------------------------------------
+
+async function writeLog(testInfo: TestInfo, run: EnvironmentRun, log: TestLog): Promise<void> {
+  const lines = [
+    JSON.stringify({ type: 'guard', environment: run.name, allowed: run.allowed.length }),
+    ...log.records.map((record) => JSON.stringify(record)),
+    JSON.stringify({ type: 'complete', records: log.records.length }),
+  ];
+  await testInfo.attach(ENVIRONMENT_LOG, { body: `${lines.join('\n')}\n`, contentType: 'application/x-ndjson' });
+}
+
+/** What the Node guard refused (node-guard.cjs), into the log of the test: one blocked line each. */
+function takeNodeRefusals(log: TestLog): void {
+  for (const refused of refusedOutsideTests.splice(0, refusedOutsideTests.length)) {
+    if (refused.record) log.add(refused.record);
+    if (refused.text !== undefined) log.violation(refused.text);
+  }
+  for (const refused of NODE_GUARD?.drain() ?? []) {
+    log.add(
+      requestRecord({
+        source: 'node',
+        method: null,
+        url: refused.target,
+        timing: 'none',
+        outcome: 'blocked',
+        reason: `${refused.what}, opened by the test code itself (only the request guard sends requests)`,
+      }),
+    );
+    log.violation(`blocked ${refused.what}: opened by the test code itself, not through the request guard`);
+  }
+}
+
+type EnvironmentFixtures = { environmentLog: TestLog | undefined };
+type EnvironmentWorkerFixtures = { refusedAfterTests: void };
+
+export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>({
+  // What was refused after the last test of this worker (a final afterAll runs after the log of every test is
+  // written): one stdout line with its request lines for the reporter, which logs them and fails the run, and an error
+  // of the worker's end, which fails the run as well.
+  refusedAfterTests: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use) => {
+      await use();
+      const run = CURRENT.run;
+      if (!run) return;
+      const log = new TestLog();
+      takeNodeRefusals(log);
+      if (log.violations.length === 0 && log.records.length === 0) return;
+      process.stdout.write(
+        `${REFUSED_AFTER_TESTS}${JSON.stringify({ records: log.records, violations: log.violations })}\n`,
+      );
+      if (log.violations.length === 0) return;
+      throw new Error(
+        `The request guard of ${run.name} stopped requests after the last test:\n- ${log.violations.join('\n- ')}`,
+      );
+    },
+    { scope: 'worker', auto: true },
+  ],
+
+  // The worker's Playwright: a browser it launches gets the guard (guardBrowser), a request context too, and nothing
+  // else launches or connects a browser. The worker's own browser and request fixtures come from it.
+  playwright: [
+    async ({ playwright }, use) => {
+      if (!CURRENT.run) {
+        await use(playwright);
+        return;
+      }
+      guardPlaywright(playwright, CURRENT.run);
+      // The spec gets the listed members only (shield); Playwright's own fixtures, which use it too, get all of it.
+      await use(shield(playwright, CURRENT.run));
+    },
+    { scope: 'worker' },
+  ],
+
+  browser: [
+    async ({ browser }, use) => {
+      await use(CURRENT.run ? shield(browser, CURRENT.run) : browser);
+    },
+    { scope: 'worker' },
+  ],
+
+  environmentLog: [
+    async ({ serviceWorkers, storageState }, use, testInfo) => {
+      const run = CURRENT.run;
+      if (!run) {
+        await use(undefined);
+        return;
+      }
+      if (serviceWorkers !== 'block') throw NOT_ALLOWED_IN_A_RUN(`serviceWorkers: ${String(serviceWorkers)}`, run);
+      if (storageState !== undefined) throw NOT_ALLOWED_IN_A_RUN('A stored session (storageState)', run);
+      const log = new TestLog();
+      currentLog = log;
+      contextsOfThisTest = [];
+      takeNodeRefusals(log);
+      try {
+        await use(log);
+        await log.settle(run.settleLimitMs ?? SETTLE_LIMIT_MS);
+      } finally {
+        currentLog = undefined;
+      }
+      logUncheckedRequests(run, log);
+      takeNodeRefusals(log);
+      log.closed = true;
+      await writeLog(testInfo, run, log);
+      if (log.violations.length > 0) {
+        throw new Error(`The request guard of ${run.name} stopped requests:\n- ${log.violations.join('\n- ')}`);
+      }
+    },
+    { auto: true },
+  ],
+
+  context: async ({ context, environmentLog }, use) => {
+    const run = CURRENT.run;
+    // The worker's browser guards every new context (guardWorker); this covers a context made before it was guarded.
+    if (run && environmentLog) await guardContext(context, run, environmentLog);
+    await use(run ? shield(context, run) : context);
+  },
+
+  page: async ({ page, environmentLog }, use, testInfo) => {
+    if (CURRENT.run) {
+      await use(shield(page, CURRENT.run));
+      // A blocked request fails the test only when it ends, after Playwright's screenshot of a failure: the screenshot
+      // of the page as the guard left it, kept with the trace.
+      if (environmentLog && environmentLog.violations.length > 0 && !page.isClosed()) {
+        await page.screenshot({ path: testInfo.outputPath('blocked-requests.png') }).catch(() => undefined);
+      }
+      return;
+    }
+    // The test stack, as fixtures/index.ts does it: only the stack's hosts, and every navigation recorded for the
+    // route-coverage gate.
+    await isolateFromExternalHosts(page);
+    page.on('framenavigated', (frame) => {
+      if (frame !== page.mainFrame()) return;
+      try {
+        recordVisitedRoute(new URL(frame.url()).pathname, testInfo.file);
+      } catch {
+        // about:blank and similar non-URL navigations carry no path to record.
+      }
+    });
+    await use(page);
+  },
+
+  request: async ({ request, environmentLog, baseURL }, use) => {
+    const run = CURRENT.run;
+    // Playwright's request fixture takes the test's `use` options, so its baseURL is the option baseURL.
+    await use(
+      run && environmentLog ? shield(guardApi(request, run, environmentLog, 'request', baseURL), run) : request,
+    );
+  },
+});
+
+export type { AllowedRequest };
