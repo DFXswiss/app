@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -187,6 +188,20 @@ describe('the stack', () => {
     assert.ok(fs.existsSync(directory));
     remove();
     assert.ok(!fs.existsSync(directory));
+  });
+
+  test('is removed when a signal stops the build or a run', async (t) => {
+    for (const phase of ['prepare', 'run']) {
+      const { stack, calls } = standIn(t, {});
+      fs.appendFileSync(stack, `[ $1 = ${phase} ] && kill -TERM $PPID && sleep 60\nexit 0\n`);
+      const script = `require(${JSON.stringify(require.resolve('./measure'))}).prepareStack(${JSON.stringify(stack)})
+        .then(async ({ run, remove }) => { try { await run('/a'); } finally { remove(); } })
+        .catch((error) => { console.error(error.message); process.exitCode = 1; });`;
+      const { status, stderr } = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 30_000 });
+
+      assert.deepEqual([status, stderr.trim()], [1, 'stopped by SIGTERM'], phase);
+      assert.ok(!fs.existsSync(calls()[0].split(' ')[2]), phase);
+    }
   });
 
   test('that cannot be built measures nothing and leaves nothing', async (t) => {

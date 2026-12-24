@@ -656,9 +656,11 @@ entry cannot be measured; the command names it.
 
 `measure.js` does not use the Docker stack but `scripts/page-stack.sh`: Postgres, the DFX API, front-api, the app and
 Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start. Then each page gets a
-stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not meet.
-The script needs Linux, root, Node.js 24, PostgreSQL 16, the packages of this repository and a checkout of the DFX
-API and of front-api, beside this repository or named by `E2E_API_REPO` and `E2E_FRONT_API_REPO`:
+stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not meet
+(only the browser stays, in Playwright's cache). The Docker stack is one per machine: a second `scripts/run.sh` waits
+for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh` needs Linux, root, Node.js 24, PostgreSQL 16, the packages of
+this repository and a checkout of the DFX API and of front-api, beside this repository or named by `E2E_API_REPO` and
+`E2E_FRONT_API_REPO`:
 
 ```bash
 npm ci --ignore-scripts

@@ -6,9 +6,10 @@
 #   page-stack.sh prepare <directory>              build the app and the two backends into an empty directory
 #   page-stack.sh run <directory> <arguments>...   one stack of its own, `playwright test <arguments>`, then nothing left
 #
-# Every run has its own network without a way out, its own processes, its own database and its own files, so it needs
-# no other run, leaves nothing behind and does not meet a second one on the same machine. It needs Linux, root, Node.js
-# 24, PostgreSQL 16 and the checkouts up.sh takes (E2E_API_REPO, E2E_FRONT_API_REPO).
+# Every run has its own network without a way out, its own processes, shared memory, database and files, so it needs no
+# other run, leaves nothing behind (also when it is stopped) and does not meet a second one on the same machine. Only
+# the browser `prepare` installs stays, in Playwright's cache. It needs Linux, root, Node.js 24, PostgreSQL 16 and the
+# checkouts up.sh takes (E2E_API_REPO, E2E_FRONT_API_REPO).
 set -euo pipefail
 
 STACK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -92,8 +93,10 @@ start_api() {
   (
     cd "$DIR/api"
     # NODE_PATH: the API imports by `src/...`, which page-stack-api-build.js leaves as it is.
+    # MALLOC_ARENA_MAX and the heap: without them the API takes so much that a test VM may end it.
     exec env "${api_env[@]}" PORT=3100 UV_THREADPOOL_SIZE=64 PAYMENT_WEBHOOK_PRIVATE_KEY="$webhook_key" \
-      NODE_PATH="$DIR/api/dist" node --max-old-space-size=640 dist/src/main > "$RUN_DIR/api.log" 2>&1
+      NODE_PATH="$DIR/api/dist" MALLOC_ARENA_MAX=2 \
+      node --max-old-space-size=480 --max-semi-space-size=8 dist/src/main > "$RUN_DIR/api.log" 2>&1
   ) &
   API_PID=$!
   wait_for api http://127.0.0.1:3100/version "$API_PID"
@@ -107,6 +110,7 @@ run_sealed() {
   ip link set lo up
   printf '127.0.0.1 localhost sql-dfx-api-loc frontend.e2e.test\n' > "$RUN_DIR/hosts"
   mount --bind "$RUN_DIR/hosts" /etc/hosts
+  mount -t tmpfs tmpfs /dev/shm
 
   echo "page-stack: starting the stack"
   install -d -o postgres "$RUN_DIR/pg"
@@ -142,7 +146,7 @@ run_sealed() {
   local ibans
   ibans="$(sed -n "/<<'NODE'/,/^NODE\$/p" "$STACK_DIR/images/playwright/entrypoint.sh" | sed '1d;$d' | node -)"
   env "${test_env[@]}" TEST_IBAN="${ibans% *}" TEST_COUNTERPARTY_IBAN="${ibans#* }" E2E_API_URL=http://127.0.0.1:3100 E2E_FRONTEND_URL=http://frontend.e2e.test \
-    npx playwright test --reporter=list --output="$RUN_DIR/results" "$@"
+    node node_modules/@playwright/test/cli.js test --reporter=list --output="$RUN_DIR/results" "$@"
 }
 
 case "${1:-} $#" in
@@ -155,10 +159,14 @@ case "${1:-} $#" in
     dir="$(realpath "$2")"
     shift 2
     run_dir="$(mktemp -d "${TMPDIR:-/tmp}/page-stack-XXXXXX")"
-    trap 'rm -rf "$run_dir"' EXIT
     chmod 755 "$run_dir"
-    unshare --net --mount --pid --fork --kill-child --mount-proc \
-      bash "${BASH_SOURCE[0]}" sealed "$dir" "$run_dir" "$@"
+    # In the background, so a signal is handled at once: the stack ends with `unshare`, then its files go.
+    unshare --net --mount --ipc --pid --fork --kill-child --mount-proc \
+      bash "${BASH_SOURCE[0]}" sealed "$dir" "$run_dir" "$@" &
+    sealed=$!
+    trap 'kill -KILL "$sealed" 2> /dev/null || true; rm -rf "$run_dir" || { sleep 1; rm -rf "$run_dir"; }' EXIT
+    trap 'exit 1' INT TERM
+    wait "$sealed"
     ;;
   'sealed '*) run_sealed "$@" ;;
   *) fail 'usage: page-stack.sh prepare <directory> | run <directory> <arguments of playwright test>' ;;

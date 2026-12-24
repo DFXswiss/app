@@ -32,19 +32,22 @@ const { FILE, ROOT, main: update, parseCsv, parseRecords } = require('./update')
 const VISITS = path.join(ROOT, 'e2e-stack', 'specs', 'fixtures', 'page-visits.json');
 const STACK = path.join(ROOT, 'e2e-stack', 'scripts', 'page-stack.sh');
 const SPEC = 'response-times.spec.ts';
+const SIGNALS = ['SIGINT', 'SIGTERM'];
 
 // The arguments of Playwright for the test of this page and no other: the title of a test ends with the page.
 function runArguments(page) {
   return [SPEC, '--project=chromium', '--grep', `response time of ${page.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`];
 }
 
-// Runs a command, shows its output and gives it back with the exit code.
-function execute(command, args) {
+// Runs a command as a process group of its own, shows its output and gives it back with the exit code.
+function execute(command, args, onStart) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
+      detached: true,
       env: { ...process.env, E2E_MEASURE_PAGES: '1' },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
+    onStart(child);
     const chunks = [];
     child.stdout.on('data', (chunk) => {
       chunks.push(chunk);
@@ -55,16 +58,34 @@ function execute(command, args) {
   });
 }
 
-// Builds the stack once and gives what runs the test of a page on a fresh one, and what removes the build.
+// Builds the stack once and gives what runs the test of a page on a fresh one, and what removes the build. A signal ends
+// what runs; the caller then removes the build as after any other failure.
 async function prepareStack(stack = STACK) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'page-stack-build-'));
-  const remove = () => fs.rmSync(directory, { recursive: true, force: true });
-  const { code } = await execute('bash', [stack, 'prepare', directory]);
-  if (code) {
+  let child;
+  let stopped;
+  const stop = (signal) => {
+    stopped = signal;
+    if (child?.exitCode === null) process.kill(-child.pid, 'SIGTERM');
+  };
+  SIGNALS.forEach((signal) => process.on(signal, stop));
+  const remove = () => {
+    SIGNALS.forEach((signal) => process.off(signal, stop));
+    fs.rmSync(directory, { recursive: true, force: true });
+  };
+  const start = async (...args) => {
+    const result = await execute('bash', [stack, ...args], (started) => (child = started));
+    if (stopped) throw new Error(`stopped by ${stopped}`);
+    return result;
+  };
+  try {
+    const { code } = await start('prepare', directory);
+    if (code) throw new Error(`the stack was not built (exit code ${code}), nothing is measured`);
+  } catch (error) {
     remove();
-    throw new Error(`the stack was not built (exit code ${code}), nothing is measured`);
+    throw error;
   }
-  return { run: (page) => execute('bash', [stack, 'run', directory, ...runArguments(page)]), remove };
+  return { run: (page) => start('run', directory, ...runArguments(page)), remove };
 }
 
 // Hands the records of the page out of its own run to update.js, the only writer of the file, and gives them back. A run
