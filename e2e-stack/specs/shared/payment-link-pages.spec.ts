@@ -5,8 +5,9 @@
  *
  * None of these pages writes or shows an error here: /routes leaves through its address guard; /pl without a link,
  * /pl/assign without a pending payment request and /payment-link (through its redirect to /pl) read only the public
- * list of payment standards (GET /v1/paymentLink/standard, PaymentLinkProvider on mount) and navigate away; /pl/result
- * reads only its query. The
+ * list of payment standards (GET /v1/paymentLink/standard, PaymentLinkProvider on mount) and, on /pl, the public list
+ * of wallet apps (GET /v1/paymentLink/walletApp, usePaymentLinkWallets on mount), and navigate away; /pl/result reads
+ * only its query. The
  * switch rootLoginRedirect is read from the switch set of the environment the run tests (fixtures/environment.ts,
  * featureSwitch): test.json in `ci`, as payment-links.spec.ts read it. (A link to a foreign host stays in
  * payment-links.spec.ts, ci only: the page shows "Invalid payment link" with ErrorHint, which reports it to the API, a
@@ -78,6 +79,12 @@ async function waitForNetworkQuiet(page: Page): Promise<void> {
     await page.waitForTimeout(100);
   }
 }
+
+// A test ends only when its page is quiet: the page it ends on may still load what it arrived at (the reads, script
+// chunks and images of /login after a redirect). In a run on dev, stg or prd a request the browser announced but the
+// guard had not taken yet when the context closed counts as sent without the guard and fails the run
+// (logUncheckedRequests, fixtures/environment.ts).
+test.afterEach(({ page }) => waitForNetworkQuiet(page));
 
 /** Wait until the app has left a loading spinner (best-effort) and pathname is stable. */
 async function waitForPublicPath(page: Page, expectedPath: string, timeout = 20000): Promise<void> {
