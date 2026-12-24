@@ -66,7 +66,16 @@ type Done = { buy: Buy; result: 'confirmed' | 'earlier'; amount: number };
 // The quote a transfer shows, with the amount it was asked with (`amount`: the requested amount the DFX API's QR code
 // carries; the answer's own `amount` is rounded down and may lie a cent below, see WalletBuyQuoteState).
 // `provider`: the personal IBAN provider the quote was asked for (none: the IBAN the API offers without one).
-export type HeldTransfer = { buy: Buy; key: string; amount: number; provider?: PersonalIbanProvider };
+// `collection`: the transfer shows the collection account the API offers next to the personal IBAN instead of it. The
+// choice belongs to the held transfer: it stays over Back and Continue to transfer (the customer may have paid to that
+// account), and ends only with another held quote or a switch of the provider.
+export type HeldTransfer = {
+  buy: Buy;
+  key: string;
+  amount: number;
+  provider?: PersonalIbanProvider;
+  collection?: boolean;
+};
 
 // What the confirmations proved, by quote id (WalletBuyFlow).
 type Outcomes = { settled: Record<number, 'confirmed' | 'earlier' | 'dead'>; unknown: number[] };
@@ -185,7 +194,14 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
   function openTransfer(): void {
     if (!resumable) {
       const target = payable as NonNullable<typeof payable>;
-      setHeld({ buy: target.buy, key: target.key, amount: target.requested, provider: target.provider });
+      setHeld({
+        buy: target.buy,
+        key: target.key,
+        amount: target.requested,
+        provider: target.provider,
+        // The same quote opened again keeps the account it showed; another quote starts on its personal IBAN.
+        collection: held?.buy.id === target.buy.id ? held.collection : undefined,
+      });
     }
     setSwitching(false);
     setStep('pay');
@@ -266,6 +282,8 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
         // personal IBAN chosen (a fallback, or Bank Frick without the capability; never a held Bank Frick transfer) whose
         // answer is explicitly no personal IBAN.
         fallbackHint={quote.personalIbanFallbackHint && held.provider === undefined && held.buy.isPersonalIban !== true}
+        showCollection={held.collection === true}
+        onShowCollection={(shown) => setHeld({ ...held, collection: shown })}
         onSwitchProvider={(provider) => {
           setSwitchFallbacks(quote.personalIbanFallbacks);
           setSwitching(true);
@@ -689,6 +707,8 @@ function BuyTransfer({
   dead,
   unknown,
   fallbackHint,
+  showCollection,
+  onShowCollection,
   onSwitchProvider,
   onTransferred,
   onNewOffer,
@@ -706,15 +726,16 @@ function BuyTransfer({
   // The note that the quote was asked without the personal IBAN chosen (refused, or Bank Frick without the API's
   // capability): it belongs to the quote that delivered the shown IBAN.
   fallbackHint: boolean;
+  // The collection account the API offers next to the personal IBAN is shown instead of it (display only: the same
+  // quote, the same remittance info, the same confirmation). The choice is the held transfer's (HeldTransfer).
+  showCollection: boolean;
+  onShowCollection: (shown: boolean) => void;
   onSwitchProvider: (provider: PersonalIbanProvider) => void;
   onTransferred: (buy: Buy) => void;
   onNewOffer: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const [tab, setTab] = useState<'text' | 'qr'>('text');
-  // The collection account the API offers next to the personal IBAN is shown instead of it (display only: the same
-  // quote, the same remittance info, the same confirmation).
-  const [showCollection, setShowCollection] = useState(false);
   const [copied, setCopied] = useState<{ key: string; value: string; ok: boolean }>();
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The number of the latest copy: only its result shows, and only it may fall back to the copy by selection (as
@@ -773,15 +794,20 @@ function BuyTransfer({
   // One switch at the IBAN, in the order of the app's buy page: the personal IBAN, the collection account, the other
   // provider (nextIbanSwitchTarget); a second click on the collection account leads back. The other provider's quote
   // starts on its personal IBAN, where the order begins again.
+  // The other provider is held while a confirmation runs, while the result of this quote is unknown, and once the API
+  // called the quote no longer valid: after a possible payment no other quote's details may show. With a collection
+  // account the switch then leads only between the personal IBAN and that account of the same quote, so either stays in
+  // reach; without one the switch to the other provider shows, held.
+  const providerHeld = confirming || unknown || dead;
   const ibanSwitch = nextIbanSwitchTarget(
     collectionAccount,
     showCollection,
-    switchTarget === undefined
+    switchTarget === undefined || (providerHeld && collectionAccount !== undefined)
       ? undefined
       : {
           target: switchTarget,
           onSwitch: (provider) => {
-            setShowCollection(false);
+            onShowCollection(false);
             onSwitchProvider(provider);
           },
         },
@@ -855,11 +881,9 @@ function BuyTransfer({
             className="wtk-copy"
             aria-label={ibanSwitchLabel}
             title={ibanSwitchLabel}
-            // The other provider is held while a confirmation runs, while the result of this quote is unknown, and once
-            // the API called the quote no longer valid: after a possible payment no other quote's details may show. The
-            // collection account belongs to the same quote and stays open.
-            disabled={ibanSwitch.kind === 'provider' && (confirming || unknown || dead)}
-            onClick={() => applyIbanSwitchTarget(ibanSwitch, setShowCollection)}
+            // The other provider is held (providerHeld); the collection account belongs to the same quote and stays open.
+            disabled={ibanSwitch.kind === 'provider' && providerHeld}
+            onClick={() => applyIbanSwitchTarget(ibanSwitch, onShowCollection)}
           >
             <SwapIcon />
           </button>

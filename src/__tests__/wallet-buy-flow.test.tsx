@@ -1006,8 +1006,9 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeInTheDocument();
   });
 
-  // After a possible payment the other provider is held, the collection account of the same quote is not.
-  it('keeps the collection account open while the result is unknown and holds the other provider', async () => {
+  // After a possible payment the other provider is held; with a collection account the switch then leads only between
+  // the personal IBAN and that account of the same quote, so the customer reaches the personal IBAN again.
+  it('leads from the collection account back to the personal IBAN while the result is unknown and the other provider is held', async () => {
     const value = quote(
       withCollection({ providerSwitchTarget: 'Yapeal', confirm: jest.fn().mockResolvedValue('unknown') }),
     );
@@ -1019,7 +1020,71 @@ describe('WalletBuyFlow', () => {
     expect(toCollection).toBeEnabled();
     fireEvent.click(toCollection);
     expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000 0000 0000 0000 9');
-    expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Show legacy Yapeal IBAN' })).not.toBeInTheDocument();
+    const toPersonal = screen.getByRole('button', { name: 'Show personal IBAN' });
+    expect(toPersonal).toBeEnabled();
+    fireEvent.click(toPersonal);
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
+    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeEnabled();
+    expect(value.switchProvider).not.toHaveBeenCalled();
+  });
+
+  // The choice of the collection account belongs to the held transfer: after an unknown result, Back and Continue open
+  // the transfer again on that account, its IBAN and its QR code (the customer may have paid to it).
+  it('keeps the collection account over Back and Continue of a transfer whose result is unknown', async () => {
+    const value = quote(withCollection({ confirm: jest.fn().mockResolvedValue('unknown') }));
+    show(value);
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+
+    act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
+    expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000 0000 0000 0000 9');
+    expect(screen.getByTestId('wallet-buy-bic')).toHaveTextContent('XXXXCHZZ');
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Collection Bank');
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(screen.getByTestId('qr-code')).toHaveAttribute('data-value', 'COLLECTION-PAYLOAD');
+  });
+
+  // Back from a transfer never confirmed, then Continue: the same quote opens on the account it showed, another quote on
+  // its personal IBAN.
+  it('keeps the collection account for the same quote after Back, and starts another quote on its personal IBAN', () => {
+    const value = quote(withCollection());
+    const { update } = show(value);
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    const back = () => act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
+    back();
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000 0000 0000 0000 9');
+
+    back();
+    const state = value.state as { buy: Record<string, unknown> };
+    update(quote({ ...value, state: { ...state, buy: { ...state.buy, id: 4712 }, key: 'k2' } }));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', '4712');
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
+    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeInTheDocument();
+  });
+
+  // A switch of the provider ends the choice of the collection account, also when the switch leads back to the amount
+  // and the same quote opens again.
+  it('ends the choice of the collection account with a switch of the provider', () => {
+    const value = quote(withCollection({ providerSwitchTarget: 'Yapeal' }));
+    const { update } = show(value);
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(value.switchProvider).toHaveBeenCalledWith('Yapeal');
+    update(quote({ ...value, state: { kind: 'error', message: 'Asset not found', unreachable: false } }));
+    expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+    update(value);
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', '4711');
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
   });
 
   // A copy still running when the collection account replaces the personal IBAN is no longer the latest.
