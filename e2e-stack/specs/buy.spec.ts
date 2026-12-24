@@ -1249,7 +1249,19 @@ test.describe('Buy flow', () => {
   // /buy/info
   // =========================================================================
 
-  // /buy/info without a session: shared/buy-signed-out.spec.ts.
+  // Ci only: the screen sets "Missing required information" on mount and shows it with ErrorHint, which reports every
+  // error it shows to the API (POST /v1/log/clientError), a write. Only the guard's navigation, batched with that state
+  // update, keeps the report from being sent; a shared test must not stay read-only by timing.
+  test('/buy/info: a logged-out user is sent through the root according to rootLoginRedirect', async ({ page }) => {
+    await page.goto('/buy/info');
+    await page.waitForLoadState('networkidle');
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), {
+        message: 'logged-out /buy/info must go through the root (useAddressGuard default /)',
+        timeout: 15000,
+      })
+      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
+  });
 
   test('/buy/info: missing required params shows exact error string', async ({ page }) => {
     const user = await createUser({ tag: 'buy-info-miss', kycLevel: 30, completePersonalData: true });
@@ -1510,7 +1522,19 @@ test.describe('Buy flow', () => {
   // /buy/personal-iban
   // =========================================================================
 
-  // /buy/personal-iban without a session: shared/buy-signed-out.spec.ts.
+  // Ci only: without `currency` the screen sets its missing-currency message on mount and shows it with ErrorHint, which
+  // reports every error it shows to the API (POST /v1/log/clientError), a write. Only the guard's navigation keeps the
+  // report from being sent; a shared test must not stay read-only by timing.
+  test('/buy/personal-iban: logged-out user is redirected to /login', async ({ page }) => {
+    await page.goto('/buy/personal-iban');
+    await page.waitForLoadState('networkidle');
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), {
+        message: 'logged-out /buy/personal-iban must redirect to /login',
+        timeout: 15000,
+      })
+      .toBe('/login');
+  });
 
   test('/buy/personal-iban: without currency shows missing-currency error', async ({ page }) => {
     const user = await createUser({ tag: 'piban-nocur', kycLevel: 30, completePersonalData: true });
