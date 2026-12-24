@@ -1036,6 +1036,9 @@ test.describe('KYC area e2e', () => {
       language: 'EN',
       completePersonalData: true,
     });
+    // An address is changed only on an account whose personal data the KYC took (the API's assertStepStartable:
+    // AddressChange needs hasPersonalData, level 20 or a done PersonalData step), as the address shown here came from.
+    await createKycStep(user.userDataId, { name: 'PersonalData', status: 'Completed' });
     const before = await lastKycStepId(user.userDataId, 'AddressChange');
 
     await openScreen(page, '/account', user.jwt);
