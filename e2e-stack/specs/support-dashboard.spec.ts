@@ -745,6 +745,8 @@ test.describe('Support dashboard (staff)', () => {
       kycLevel: 30,
       completePersonalData: true,
     });
+    // Both transactions go through the customer's one buy route: the API refuses a second route for the same asset
+    // (POST /v1/buy answers 409 "Buy route already exists"), so the second one reuses the route of the first.
     const transactions: Awaited<ReturnType<typeof createTransaction>>[] = [];
     for (const amount of [111, 222]) {
       transactions.push(
@@ -756,6 +758,7 @@ test.describe('Support dashboard (staff)', () => {
           jwt: customer.jwt,
           amount,
           inputAsset: 'CHF',
+          buyId: transactions[0]?.buyId,
         }),
       );
     }
@@ -1089,7 +1092,11 @@ test.describe('Support dashboard (staff)', () => {
       const searchField = page.getByPlaceholder(/Search by ID, email, phone/);
       await searchField.fill(customerMail);
       await searchField.press('Enter');
-      const customerRow = page.getByRole('row').filter({ hasText: customerMail });
+      // The search list shows the mail masked as `local@***` (the API's PII read limit); the row is the account's ID.
+      const customerRow = page
+        .getByRole('row')
+        .filter({ has: page.getByRole('cell', { name: String(customer.userDataId), exact: true }) })
+        .filter({ hasText: `${customerMail.split('@')[0]}@***` });
       await expect(customerRow).toBeVisible({ timeout: 15000 });
       await customerRow.getByRole('button', { name: 'Template', exact: true }).click();
 

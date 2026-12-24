@@ -78,7 +78,7 @@ export E2E_FRONT_API_FEATURE_ENV
 log_info "front-api runs with FEATURE_ENV=${E2E_FRONT_API_FEATURE_ENV} (its config/features/${E2E_FRONT_API_FEATURE_ENV}.json)."
 
 # The commit front-api's image was built from, read from its label (prebuilt or built above):
-# specs/front-api-version.spec.ts checks that /version names exactly it. Empty for an image without the label.
+# specs/shared/front-api-version.spec.ts checks that /version names exactly it. Empty for an image without the label.
 E2E_FRONT_API_COMMIT="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$E2E_FRONT_API_IMAGE" 2>/dev/null || true)"
 [[ "$E2E_FRONT_API_COMMIT" == "<no value>" ]] && E2E_FRONT_API_COMMIT=""
 export E2E_FRONT_API_COMMIT
@@ -340,6 +340,9 @@ fi
 # for buy, ETH in for sell): TransactionHelper fills its cache in onModuleInit and refreshes it only
 # every five minutes, so a row written afterwards stays invisible for the length of a whole test run.
 # The ETH minimum is small because the sell and swap tests quote 0.1 ETH and must stay above it.
+# AED (priced by the seed's price rules) is offered on the buy screen as well, so that GET /v1/fiat lists a payable
+# currency without a personal IBAN (personalIbanAvailable false) for specs/buy.spec.ts; the API and front-api cache
+# the fiat list, so the row has to change before this restart as well.
 log_info "Seeding boot-cached master data and restarting the API so it reads it..."
 compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
 INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
@@ -352,6 +355,7 @@ SELECT 'Ethereum', 'ETH', 'In', 0.05, 0
 WHERE NOT EXISTS (
   SELECT 1 FROM transaction_specification WHERE system = 'Ethereum' AND asset = 'ETH' AND direction = 'In'
 );
+UPDATE fiat SET sellable = true WHERE name = 'AED';
 SQL
 compose restart api
 if ! wait_for_healthy api 540; then
