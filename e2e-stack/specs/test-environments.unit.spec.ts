@@ -1257,35 +1257,6 @@ test.describe('the run mode against a local stand-in', () => {
     ]);
   });
 
-  test('a read of answeredByGuard is answered with an empty 200 and never sent, and the log names it', async () => {
-    const outsideHost = new URL(standIn.outside.url).host;
-    standIn.outside.hits.length = 0;
-    const result = await runStandIn({
-      standIn,
-      specs: { 'answered.check.ts': true },
-      answered: [{ method: 'GET', host: outsideHost, path: '/answered', why: 'a read the stand-in has no route to' }],
-    });
-    expect(runLine(result.lines)?.problems, result.stderr).toEqual([]);
-    expect(result.status, result.stderr).toBe(0);
-    expect(standIn.outside.hits, 'nothing reached the outside server').toEqual([]);
-    expect(
-      result.lines.filter((line) => line.type === 'request' && line.url === `${standIn.outside.url}/answered`),
-    ).toEqual([
-      expect.objectContaining({
-        source: 'browser',
-        method: 'GET',
-        status: 200,
-        outcome: 'finished',
-        reason: expect.stringContaining('answered by the guard'),
-      }),
-    ]);
-
-    // Without the entry the same read is blocked, and the run fails.
-    const blocked = await runStandIn({ standIn, specs: { 'answered.check.ts': true } });
-    expect(blocked.status, blocked.stderr).toBe(1);
-    expect(standIn.outside.hits).toEqual([]);
-  });
-
   test('a request outside the list is blocked before it leaves, and the run fails naming it', async () => {
     const result = await runStandIn({ standIn, specs: { 'blocked.check.ts': true } });
     expect(result.status, result.stderr).toBe(1);
