@@ -41,8 +41,8 @@ interface PageVisit {
   /** The same for a page that leads on by loading the app again: the time counts until that one shows `text`. */
   loads?: string;
   /**
-   * The status of the one refusal the page is there for, such as that of a payment link nobody took yet, or the error of
-   * the one request that fails, such as that to the program for the hardware key on the desk.
+   * The status of the one request that is always refused there, such as that of a payment link nobody took yet, or the
+   * error of the one that always fails, such as that to the program for the hardware key on the desk.
    */
   refused?: number | string;
   /** The exact text of an element that shows once the content of this page is there, and not on the page before. */
@@ -233,7 +233,8 @@ test.describe('Response times', () => {
       expect(normPath(new URL(page.url()).pathname)).toBe(normPath(new URL(lands ?? path, page.url()).pathname));
       const unexpected = expected ? refused.filter((answer) => !answer.startsWith(`${expected} `)) : refused;
       expect(unexpected, 'a page with a refused or failed answer did not do its work').toEqual([]);
-      if (expected) expect(refused, `${name} is there for one refusal`).toHaveLength(1);
+      // The page may send the same request again.
+      if (expected) expect(new Set(refused).size, `${name} is there for one refusal`).toBe(1);
       // The form of a record scripts/response-times/update.js reads, at the start of a line.
       console.log(`response-time ${new Date().toISOString()} ${elapsed.toFixed(3)}ms 200 ${name}`);
     });

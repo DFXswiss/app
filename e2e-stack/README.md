@@ -664,7 +664,7 @@ without one cannot be measured, and the command names it:
   other visits open the page twice, so its code is loaded);
 - `lands`: the path at the end, for a page that always leads on to another one;
 - `loads`: the same for a page that leads on by loading the app again; the time counts until that page shows `text`;
-- `refused`: the status of the one refusal a page is there for, or the error of the one request that fails there. Any
+- `refused`: the status of the one request the API always refuses there, or the error of the one that always fails. Any
   other refused or failed answer ends the measurement;
 - `keeps`: how a status message begins that the loaded page keeps showing.
 

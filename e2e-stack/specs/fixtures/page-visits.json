@@ -295,6 +295,7 @@
       "text": "Choose how to continue"
     },
     "loads": "/account",
+    "refused": 403,
     "text": "Annual trading volume"
   },
   "/notes": {
