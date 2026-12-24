@@ -36,7 +36,7 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 import { loginTarget } from '../util/login-redirect';
-import { loginReturnPath, pendingLoginReturn } from '../util/login-return';
+import { isLoginReturnAnchor, loginReturnPath, pendingLoginReturn } from '../util/login-return';
 import { Stack } from '../util/stack';
 
 export default function HomeScreen(): JSX.Element {
@@ -342,6 +342,9 @@ function HomeScreenContent(): JSX.Element {
         return;
       }
     }
+    // A section of LOGIN_RETURN_ANCHORS is opened once: its target is consumed, so no later reader of the target (a mail
+    // change, goBack) opens the section and scrolls to it again.
+    if (isLoginReturnAnchor(target)) setRedirectPath(undefined);
 
     switch (specialMode) {
       case SpecialMode.LOGIN:
