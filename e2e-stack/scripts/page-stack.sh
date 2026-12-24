@@ -161,12 +161,14 @@ run_sealed() {
   "$PG_BIN/createdb" -h 127.0.0.1 -U sa dfx
 
   node "$STACK_DIR/scripts/page-stack-indexer.js" 3998 > "$RUN_DIR/indexer.log" 2>&1 &
+  wait_for indexer http://127.0.0.1:3998/ $!
   # One key of this run signs on both sides: the calls of the API and the answers of the bank.
   BANK_PRIVATE_KEY="$(node -p "
     require('crypto').generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' })")"
   BANK_PUBLIC_KEY="$(BANK_PRIVATE_KEY="$BANK_PRIVATE_KEY" node -p "
     require('crypto').createPublicKey(process.env.BANK_PRIVATE_KEY).export({ type: 'spki', format: 'pem' })")"
   BANK_PRIVATE_KEY="$BANK_PRIVATE_KEY" node "$STACK_DIR/scripts/page-stack-bank.js" 3997 > "$RUN_DIR/bank.log" 2>&1 &
+  wait_for bank http://127.0.0.1:3997/ $!
 
   # The API makes the schema at its first start and reads the rows of up.sh into memory only at the next one.
   start_api
