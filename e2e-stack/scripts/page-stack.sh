@@ -109,7 +109,8 @@ start_api() {
 }
 
 # wallet-api with the roles of images/wallet-db and a database of its own. As in DEV every feature of the wallet pages is
-# on (WALLET_LOC_PROFILE). Without its sync service, a chain and a price source: a new wallet holds nothing they would add.
+# on (WALLET_LOC_PROFILE). Its sync service, a chain and a price source are left out: specs/fixtures/page-visit-wallet.ts
+# writes the rows they would bring.
 start_wallet_api() {
   local dfx_link_key
   "$PG_BIN/psql" -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U sa -d dfx -c 'CREATE ROLE wallet LOGIN SUPERUSER' \
