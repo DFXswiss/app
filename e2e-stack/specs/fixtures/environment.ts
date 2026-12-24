@@ -429,6 +429,19 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
     const firstUrl = request.url();
     let method = firstMethod;
     let url = firstUrl;
+    // A read a test-only configuration names (run.answered, never on dev, stg or prd): answered here, never sent.
+    if (allowedEntry(run.answered, method, url, false)) {
+      let outcome: RequestFields['outcome'] = 'finished';
+      let reason = 'answered by the guard with an empty 200 (test-only configuration); never sent';
+      try {
+        await route.fulfill({ status: 200, contentType: 'text/plain', body: '' });
+      } catch (error) {
+        outcome = 'aborted';
+        reason = `the browser no longer waited for the answer: ${(error as Error).message}`;
+      }
+      log.add(requestRecord({ source: 'browser', method, url, status: 200, size: 0, timing: 'none', outcome, reason }));
+      return;
+    }
     if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
       log.add(
         requestRecord({

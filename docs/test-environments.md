@@ -19,7 +19,7 @@ Every test exists once. `e2e-stack/test-environments.json` has one line per spec
 `false` for each place, like the feature switches:
 
 ```
-"app-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+"shared/app-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
 ```
 
 `ci` is the test stack in Docker, run by the Full-stack E2E workflow; `dev`, `stg` and `prd` are the running
@@ -41,6 +41,19 @@ Only when every answer is yes:
 4. It is fast and stable.
 
 One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack.
+
+## Shared and ci-only spec files
+
+A test with four yeses is a **shared** test: the same test runs in `ci` and, once switched on, on a running system. It
+asserts only what holds everywhere, never a synthetic value of the test stack; a difference between environments
+comes from `featureSwitch()` and `runEnvironment()`, not from a branch in the test. Every other test is **ci only**.
+
+- A spec file holds either only shared tests or only ci-only tests, one small file per topic.
+- Shared files live in `e2e-stack/specs/shared/`. Only a file there may be `true` for dev, stg or prd, and every file
+  there passes the check of a real environment (no database, test data or seeding) even while all its values are
+  `false`, so switching it on stays one line. The run that validates `test-environments.json` enforces both.
+- **A new test that only reads and needs no test data is written as a shared test, in `e2e-stack/specs/shared/`,
+  from the start.**
 
 ## Protection
 
@@ -66,10 +79,11 @@ pass.
 
 ## The first three tests
 
-- `app-start.spec.ts`: the app starts for a visitor without a session; `/` leads to the login page with its wallet
-  and mail choices, or to the home screen, as the environment's feature switch says.
-- `front-api-version.spec.ts`: the API answers its version page in the browser, with its commit and start time.
-- `price-quote.spec.ts`: a public quote for 100 CHF in BTC is valid and plausible (a price within a wide fixed band,
+- `shared/app-start.spec.ts`: the app starts for a visitor without a session; `/` leads to the login page with its
+  wallet and mail choices, or to the home screen, as the environment's feature switch says.
+- `shared/front-api-version.spec.ts`: the API answers its version page in the browser, with its commit and start
+  time.
+- `price-quote.spec.ts` (outside `shared/`): a public quote for 100 CHF in BTC is valid and plausible (a price within a wide fixed band,
   fees that fit the rate), without an outside price source.
 
 They do not prove a successful login, a complete payment, KYC, or behaviour that differs in Safari (the runs use
@@ -77,12 +91,12 @@ Chromium).
 
 The price quote stays `ci` only: the quote request can start a background price refresh on the API that stores the
 price and, rarely, sends a monitoring mail. That fails criterion 3, so it needs an owner decision first; until then it
-is in no list of dev, stg or prd.
+is in no list of dev, stg or prd, and stays outside `shared/`.
 
 ## How to switch a test on
 
 1. Check the four criteria. One "no" ends here.
-2. Write the test in its own spec file, without login, database or test data, taking `test`, `expect`,
+2. The test is a shared test in a file of `e2e-stack/specs/shared/` (above), taking `test`, `expect`,
    `runEnvironment()` and `featureSwitch()` from `e2e-stack/specs/fixtures/environment.ts`.
 3. Name every request it sends in the environment's list of `e2e-stack/allowed-requests.json`.
 4. Set the environment to `true` in the file's line of `e2e-stack/test-environments.json`, in a change of its own,

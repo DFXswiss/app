@@ -2,7 +2,7 @@ import * as path from 'path';
 import { defineConfig, devices, type Project } from '@playwright/test';
 import {
   checkEnvironmentSpecs,
-  environmentSpecs,
+  environmentCheckedSpecs,
   fileMatchers,
   loadAllowedRequests,
   loadTestEnvironments,
@@ -13,9 +13,10 @@ import { waystoneDevOutputDir } from './specs/fixtures/waystone-dev-run';
 /**
  * Which spec files this run (`ci`, the Docker test stack) takes: exactly those test-environments.json sets
  * `"ci": true`; a file with `"ci": false` is in no project. Loading this config checks that file against the spec
- * files, the list of allowed requests, and every spec file switched on for dev, stg or prd (no database, factories or
- * seeding, the request guard of fixtures/environment.ts), so the light checks (step `Check route ownership`, which
- * loads it) fail on any of them with the file and the entry named. A run on dev, stg or prd uses
+ * files (only a file of specs/shared/ may be true for dev, stg or prd), the list of allowed requests, and every spec
+ * file of specs/shared/ or switched on for dev, stg or prd (no database, factories or seeding, the request guard of
+ * fixtures/environment.ts), so the light checks (step `Check route ownership`, which loads it) fail on any of them
+ * with the file and the entry named. A run on dev, stg or prd uses
  * playwright.environments.config.ts; this config refuses to run with E2E_RUN_ENVIRONMENT set.
  */
 if (process.env.E2E_RUN_ENVIRONMENT) {
@@ -26,10 +27,10 @@ if (process.env.E2E_RUN_ENVIRONMENT) {
 const SPECS_DIR = path.join(__dirname, 'specs');
 const testEnvironments = loadTestEnvironments();
 loadAllowedRequests();
-const environmentErrors = checkEnvironmentSpecs(environmentSpecs(testEnvironments));
+const environmentErrors = checkEnvironmentSpecs(environmentCheckedSpecs(testEnvironments));
 if (environmentErrors.length > 0) {
   throw new Error(
-    `A spec file switched on for a real environment is not allowed to run there:\n- ${environmentErrors.join('\n- ')}`,
+    `A spec file of specs/shared/ or switched on for a real environment is not allowed to run there:\n- ${environmentErrors.join('\n- ')}`,
   );
 }
 const CI_SPECS = selectedSpecs(testEnvironments, 'ci');

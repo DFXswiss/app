@@ -18,6 +18,9 @@
  * An image from before DFXswiss/front-api#82 still names the fixed text `front-api`; the test is skipped for it with
  * that reason, so this spec can land before that pull request.
  *
+ * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
+ * e2e-stack/test-environments.json.
+ *
  * wallet-api is not covered here: it has no public read-only version or health address.
  *
  * Owns no route: the page belongs to front-api, not to the app (src/App.tsx).
@@ -25,7 +28,7 @@
  * What the test plants: nothing.
  */
 
-import { expect, runEnvironment, test } from './fixtures/environment';
+import { expect, runEnvironment, test } from '../fixtures/environment';
 
 const COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 

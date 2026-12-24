@@ -3,7 +3,7 @@ import * as path from 'path';
 import { defineConfig, devices } from '@playwright/test';
 import {
   checkEnvironmentSpecs,
-  environmentSpecs,
+  environmentCheckedSpecs,
   fileMatchers,
   loadAllowedRequests,
   loadTestEnvironments,
@@ -48,10 +48,10 @@ require(NODE_GUARD);
 // The versioned files are checked on every run, also on a stand-in.
 const entries = loadTestEnvironments();
 loadAllowedRequests();
-const importErrors = checkEnvironmentSpecs(environmentSpecs(entries));
+const importErrors = checkEnvironmentSpecs(environmentCheckedSpecs(entries));
 if (importErrors.length > 0) {
   throw new Error(
-    `A spec file switched on for a real environment is not allowed to run there:\n- ${importErrors.join('\n- ')}`,
+    `A spec file of specs/shared/ or switched on for a real environment is not allowed to run there:\n- ${importErrors.join('\n- ')}`,
   );
 }
 

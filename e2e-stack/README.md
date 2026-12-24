@@ -657,7 +657,7 @@ Every spec file exists once. `test-environments.json` says for each `*.spec.ts` 
 with four places, each `true` or `false`:
 
 ```
-"app-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+"shared/app-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
 ```
 
 - `ci` is this test stack with its synthetic data (`playwright.config.ts`, the Full-stack E2E workflow): it runs
@@ -667,8 +667,16 @@ with four places, each `true` or `false`:
   feature switches of its own file (`src/config/features/dev.json`, `stg.json`, `prd.json`).
 
 A new spec file needs its line, else loading the config fails and names the line to add (`"ci": true`, the others
-`false`). Switching a file on for an environment is one reviewed line. Loading the config also refuses a file that is
-`true` for dev, stg or prd (`checkEnvironmentSpecs` in `specs/fixtures/test-environments.ts`) when:
+`false`). Switching a file on for an environment is one reviewed line.
+
+Shared and ci-only files (the rule and why: [docs/test-environments.md](../docs/test-environments.md#shared-and-ci-only-spec-files)):
+the shared files are `specs/shared/*.spec.ts` (`SHARED_DIR`). Loading either config refuses a file outside
+`specs/shared/` that is `true` for dev, stg or prd (`checkTestEnvironments`), and runs the check below on every file of
+`specs/shared/`, also while all its values are `false` (`environmentCheckedSpecs`). A shared file imports its fixtures
+as `../fixtures/...`; route coverage names it `shared/<file>` in `specs/registry/`.
+
+Loading the config refuses a file of `specs/shared/` or one that is `true` for dev, stg or prd
+(`checkEnvironmentSpecs` in `specs/fixtures/test-environments.ts`) when:
 
 - it, or anything it imports, imports a local module outside a fixed list of modules that only read
   (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
@@ -686,7 +694,8 @@ A new spec file needs its line, else loading the config fails and names the line
 - the spec uses a name starting with `_` in any form (`x._innerFetch`, `x['_channel']`, `const { _connection } = x`,
   `'_channel' in x`, a fixture named `_contextFactory`; only `__dirname` and `__filename` pass), or the reflection that
   lists or describes members (`Object.getOwnPropertyNames`/`Symbols`/`Descriptor(s)`, `Object.defineProperty`/`ies`);
-- its first import is not `./fixtures/environment`.
+- its first import is not `fixtures/environment` (`./fixtures/environment`, or `../fixtures/environment` in
+  `specs/shared/`).
 
 The check reads the code; it does not prove a spec harmless. The guard below stops at run time what the check misses,
 and the rest is the review: switching a spec on is one reviewed line, and the spec, its line and the lists go through
@@ -695,8 +704,8 @@ a pull request with the owners `.github/CODEOWNERS` names. Its unit tests are `s
 
 To add a test to an environment:
 
-1. Write it in its own spec file without login, database or test data. Take `test`, `expect`, `runEnvironment()`
-   (the addresses) and `featureSwitch()` from `./fixtures/environment`.
+1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data. Take `test`,
+   `expect`, `runEnvironment()` (the addresses) and `featureSwitch()` from `../fixtures/environment`.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
    reads). The lists of dev, stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method.
 3. Set the environment to `true` in its line of `test-environments.json`.
@@ -704,6 +713,14 @@ To add a test to an environment:
 `price-quote.spec.ts` stays `ci` only until the owner decides: `PUT /v1/buy/quote` is public, but it can start a
 background price refresh on the API that stores the price and, rarely, sends a monitoring mail, so it is in no list of
 dev, stg or prd. Its run-mode path is proven against the local stand-in only.
+
+`specs/shared-run-mode.spec.ts` (ci only, needs the stack) runs every file of `specs/shared/` a second time in the run
+mode, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback
+address that passes on reads only (`startAppStandIn`), the stack's front-api at `http://localhost:3000`, and the dev
+list of `allowed-requests.json` carried onto both (`standInListOf`). Reads of other hosts on that list (the pictures on
+`dfx.swiss`) are answered by the guard with an empty 200 and never sent (`answeredByGuard`, test-only configurations
+only, reads only), as `fixtures/external-hosts.ts` answers them in `ci`. A pass shows that the file runs under the
+guard and sends nothing the dev list lacks; whether dev itself passes shows only a run there.
 
 Run it, from `e2e-stack/`, with the environment named (there is no default; a missing or unknown name stops the run):
 

@@ -420,7 +420,7 @@ test.describe('Auth area e2e', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // / — bare top-level root follows rootLoginRedirect (its case without a session is app-start.spec.ts, which
+  // / — bare top-level root follows rootLoginRedirect (its case without a session is shared/app-start.spec.ts, which
   // test-environments.json may switch on for dev, stg and prd as well); a query keeps the HomeScreen root
   // ---------------------------------------------------------------------------
 
