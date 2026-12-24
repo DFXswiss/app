@@ -30,7 +30,10 @@ test.describe('Partner sell wallet lists', () => {
       test.setTimeout(90000);
 
       await page.goto('/?mode=bitcoinonly&lang=en');
-      await page.waitForLoadState('networkidle');
+      // Ready when the sell tile shows and the app has read the address (it takes `lang` out after its start,
+      // src/contexts/app-handling.context.tsx), so the partner mode is applied before the tile is tapped.
+      await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible({ timeout: 15000 });
+      await expect.poll(() => new URL(page.url()).searchParams.has('lang'), { timeout: 15000 }).toBe(false);
       await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
       // bitcoinonly-sell has a single Bitcoin tile, so the app descends into its wallet list, which offers the DFX
@@ -67,7 +70,9 @@ test.describe('Partner sell wallet lists', () => {
       test.setTimeout(90000);
 
       await page.goto('/?mode=kevinsoell&lang=en');
-      await page.waitForLoadState('networkidle');
+      // Ready as in the case above: the sell tile shows and the app has read the address.
+      await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible({ timeout: 15000 });
+      await expect.poll(() => new URL(page.url()).searchParams.has('lang'), { timeout: 15000 }).toBe(false);
       await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
       // kevinsoell-sell also offers an ERC20 tile, so Bitcoin has to be selected explicitly.

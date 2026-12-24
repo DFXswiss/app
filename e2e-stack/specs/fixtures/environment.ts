@@ -171,10 +171,13 @@ export function featureSwitch(name: string): boolean {
 class TestLog {
   readonly records: LogRecord[] = [];
   readonly violations: string[] = [];
-  /** Requests that started and have not written their line yet, with what they are (source, method, address). */
+  /**
+   * Requests that started and have not written their line yet, with what they are (source, method, address) and when
+   * they started (epoch ms and a monotonic clock, for the waiting time of an unfinished line).
+   */
   private readonly pending = new Map<
     Promise<unknown>,
-    { source: RequestFields['source']; method: string; url: string }
+    { source: RequestFields['source']; method: string; url: string; start: number; t0: number }
   >();
 
   /**
@@ -199,15 +202,16 @@ class TestLog {
       () => undefined,
       () => undefined,
     );
-    this.pending.set(settled, { source, method, url });
+    this.pending.set(settled, { source, method, url, start: Date.now(), t0: performance.now() });
     void settled.finally(() => this.pending.delete(settled));
     return work;
   }
 
   /**
    * Waits, at most `limitMs`, until every request that started has written its line, so a request still running when
-   * the test ended is logged with its outcome. One that is still running then gets a line `unfinished` and fails the
-   * test: the log never passes with a request missing.
+   * the test ended is logged with its outcome. One that is still running then gets a line `unfinished`, with its start
+   * and the time it has waited for an answer so far (`wait_ms`; no first byte came), and fails the test: the log never
+   * passes with a request missing.
    */
   async settle(limitMs: number): Promise<void> {
     const end = Date.now() + limitMs;
@@ -219,11 +223,14 @@ class TestLog {
       ]);
       clearTimeout(timer);
     }
-    for (const [work, { source, method, url }] of this.pending) {
+    for (const [work, { source, method, url, start, t0 }] of this.pending) {
       this.pending.delete(work);
+      const waited = performance.now() - t0;
       const reason = `still running ${limitMs} ms after the test ended`;
-      this.add(requestRecord({ source, method, url, timing: 'none', outcome: 'unfinished', reason }));
-      this.violation(`unfinished ${method} ${redactUrl(url)}: ${reason}`);
+      this.add(
+        requestRecord({ source, method, url, start, wait: waited, timing: 'none', outcome: 'unfinished', reason }),
+      );
+      this.violation(`unfinished ${method} ${redactUrl(url)}: ${reason}, no answer after ${Math.round(waited)} ms`);
     }
   }
 }
@@ -252,6 +259,24 @@ interface Passed {
 }
 
 class GuardTimeout extends Error {}
+
+/** How long the guard waits for the browser to hand it the headers of a request it routes. */
+const HEADERS_TIMEOUT_MS = 10_000;
+
+/** The work's result, or a GuardTimeout with `message` after `limitMs`. */
+async function withLimit<T>(work: Promise<T>, limitMs: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new GuardTimeout(message)), limitMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const HOP_HEADERS = ['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'content-encoding', 'host'];
 
@@ -327,6 +352,15 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
     outgoing.on('finish', () => {
       sent = performance.now();
     });
+    // `timeout` above is the socket's idle time only: an answer that keeps trickling, or a name lookup that hangs, would
+    // keep the request (and the browser's request behind it) open without end. The whole request has the same limit.
+    // It rejects itself too: once the answer has started, destroying the request need not reach this promise.
+    const deadline = setTimeout(() => {
+      const error = new GuardTimeout(`no complete answer within ${REQUEST_TIMEOUT_MS} ms`);
+      reject(error);
+      outgoing.destroy(error);
+    }, REQUEST_TIMEOUT_MS);
+    outgoing.on('close', () => clearTimeout(deadline));
     outgoing.on('timeout', () => outgoing.destroy(new GuardTimeout(`no answer within ${REQUEST_TIMEOUT_MS} ms`)));
     outgoing.on('error', reject);
     if (body && body.length > 0) outgoing.end(body);
@@ -458,7 +492,29 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
 
     // The guard sends the request and follows every redirect itself, each hop checked before it is sent; the browser
     // gets only the final answer.
-    let headers = await outgoingHeaders(request);
+    // The headers come from the browser (request.allHeaders); they too get a limit, so a request whose headers never
+    // come is logged and ended instead of keeping the browser's request open until the test times out.
+    let headers: Record<string, string>;
+    try {
+      headers = await withLimit(
+        outgoingHeaders(request),
+        HEADERS_TIMEOUT_MS,
+        `the browser gave no headers of the request within ${HEADERS_TIMEOUT_MS} ms`,
+      );
+    } catch (error) {
+      log.add(
+        requestRecord({
+          source: 'browser',
+          method,
+          url,
+          timing: 'none',
+          outcome: error instanceof GuardTimeout ? 'timed_out' : 'failed',
+          reason: (error as Error).message,
+        }),
+      );
+      await route.abort(error instanceof GuardTimeout ? 'timedout' : 'failed').catch(() => undefined);
+      return;
+    }
     let body: Buffer | null = request.postDataBuffer();
     let passed: Passed;
     for (let hop = 0; ; hop += 1) {
@@ -579,11 +635,17 @@ function logUncheckedRequests(run: EnvironmentRun, log: TestLog): void {
   for (const context of contextsOfThisTest) {
     for (const request of guardedContexts.get(context)?.() ?? []) {
       const allowed = allowedEntry(run.allowed, request.method(), request.url(), run.requireHttps) !== undefined;
+      // When the browser announced it (Playwright's start time, epoch ms) and how long it has waited since; the guard
+      // never answered it, so no first byte came from the guard.
+      const announced = request.timing().startTime;
+      const start = announced > 0 ? announced : null;
       log.add(
         requestRecord({
           source: 'browser',
           method: request.method(),
           url: request.url(),
+          start,
+          wait: start === null ? null : Date.now() - start,
           timing: 'none',
           outcome: 'unchecked',
           reason: `the browser sent it without the guard's route${allowed ? '' : `, to an address ${blockedReason(run)}`}`,

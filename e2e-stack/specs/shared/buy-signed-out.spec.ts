@@ -28,7 +28,7 @@ test.describe('Buy pages without a session', () => {
     },
     async ({ page }) => {
       await page.goto('/buy');
-      await page.waitForLoadState('networkidle');
+      // The poll waits for the redirect itself.
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
           message: 'logged-out /buy must redirect to /login (useAddressGuard)',

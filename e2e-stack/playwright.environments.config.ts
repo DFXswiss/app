@@ -84,6 +84,11 @@ export default defineConfig({
   use: {
     ...devices['Desktop Chrome'],
     baseURL: run.appUrl,
+    // No step waits without a limit of its own: a click, fill or other action, and a navigation or waitForLoadState,
+    // fail with Playwright's message naming the step and its locator, not only with the test timeout of 60 s (an
+    // expect has its own 15 s above). Playwright's default for both is no limit.
+    actionTimeout: 15000,
+    navigationTimeout: 30000,
     // A new context per test starts without cookies, cache or storage; service workers stay blocked, so no worker
     // answers a request from its own state and every request passes the guard.
     serviceWorkers: 'block',

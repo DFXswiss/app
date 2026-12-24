@@ -28,7 +28,7 @@ test.describe('Swap page without a session', () => {
     },
     async ({ page }) => {
       await page.goto('/swap');
-      await page.waitForLoadState('networkidle');
+      // The poll waits for the redirect itself.
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
           message: 'useAddressGuard(/login) must redirect unauthenticated /swap to /login',

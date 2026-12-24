@@ -29,7 +29,7 @@ test.describe('Sell pages without a session', () => {
     },
     async ({ page }) => {
       await page.goto('/sell');
-      await page.waitForLoadState('networkidle');
+      // The poll waits for the redirect itself.
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
           message: 'useAddressGuard(/login) must redirect unauthenticated /sell to /login',

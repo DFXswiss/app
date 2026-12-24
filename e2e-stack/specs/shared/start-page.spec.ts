@@ -25,10 +25,10 @@ test.describe('Start page', () => {
     },
     async ({ page }) => {
       await page.goto('/?lang=en');
-      await page.waitForLoadState('networkidle');
 
-      expect(normPath(new URL(page.url()).pathname)).toBe('/');
+      // Ready when the home screen's copy shows; the path is checked on that page.
       await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
+      expect(normPath(new URL(page.url()).pathname)).toBe('/');
       await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
       await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
       await expect(page.locator('img[src*="swap"]')).toBeVisible();

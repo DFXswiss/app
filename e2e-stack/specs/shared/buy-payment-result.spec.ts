@@ -30,7 +30,7 @@ test.describe('Buy payment result', () => {
     },
     async ({ page }) => {
       await page.goto('/buy/success');
-      await page.waitForLoadState('networkidle');
+      // The poll waits for the redirect itself.
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
           message: 'logged-out /buy/success must go through the root (useAddressGuard when cko-payment-id is absent)',
@@ -51,10 +51,9 @@ test.describe('Buy payment result', () => {
     async ({ page }) => {
       // No guard — accessible without login.
       await page.goto('/buy/failure');
-      await page.waitForLoadState('networkidle');
-      await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/buy/failure');
-
+      // Ready when the page shows its result; the path is checked on that page.
       await expect(page.getByText('Failed!', { exact: true }).first()).toBeVisible();
+      await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/buy/failure');
       await expect(page.getByText('Your payment has failed. Please try again.')).toBeVisible();
 
       await page.getByRole('button', { name: 'Retry' }).click();

@@ -29,8 +29,8 @@ test.describe('Email links', () => {
     },
     async ({ page }) => {
       await page.goto('/mail-login');
-      await page.waitForLoadState('networkidle');
 
+      // The poll waits for the redirect itself.
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
           message: 'missing otp should redirect to /login',
