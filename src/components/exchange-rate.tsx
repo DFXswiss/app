@@ -49,7 +49,7 @@ export function walletFeeRows(fees: Fees, feeCurrency: Fiat | Asset, type: Trans
   const standaloneBankFee =
     type === TransactionType.SWAP || (fees.bank == null && fees.bankFixed == null && fees.bankVariable == null)
       ? undefined
-      : fees.bank ?? new BigNumber(fees.bankFixed ?? 0).plus(fees.bankVariable ?? 0).toFixed();
+      : (fees.bank ?? new BigNumber(fees.bankFixed ?? 0).plus(fees.bankVariable ?? 0).toFixed());
   const standaloneNetworkFee = new BigNumber(fees.network).plus(fees.networkStart ?? 0).toFixed();
 
   return [
