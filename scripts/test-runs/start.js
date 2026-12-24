@@ -31,7 +31,7 @@ const { LIST, ROOT, commandOf, formatList, groupOf, loadDefinition, parseList } 
 const RECORD = /^test-run (\S+) (\d+\.\d{3}) ([1-9]\d*) (pass|fail) (.+)$/gm;
 // The line that shows that tests ran, or that a test file could not be read, for the groups whose command also prepares
 // something. Playwright names the place of a file it cannot load, and counts such errors only beside tests that ran.
-const PLAYWRIGHT_RAN = /^\s+[1-9]\d* (passed|failed|flaky)\b|^ {3}at \S+\.tsx?:\d+$/m;
+const PLAYWRIGHT_RAN = /^\s+[1-9]\d* (passed|failed|flaky)\b|^ {3}at \S+\.[cm]?[jt]sx?:\d+$/m;
 const JEST_RAN = /^(Tests|Test Suites): .*\b[1-9]\d* (passed|failed)\b/m;
 const RAN = { e2e: PLAYWRIGHT_RAN, visual: PLAYWRIGHT_RAN, jest: JEST_RAN };
 // The message of e2e-stack/scripts/run.sh while another run holds the stack: the time of the run starts after it.

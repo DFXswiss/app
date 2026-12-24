@@ -97,21 +97,18 @@ test('a run in which no test ran keeps its row', async (t) => {
 test('a run whose test files cannot be read is red', async (t) => {
   const { root, start, list } = repository(t, [
     { name: 'e2e/a', files: ['a.spec.ts'] },
+    { name: 'e2e/helper', files: ['b.spec.ts'] },
     { name: 'jest/buy', tests: ['buy'] },
   ]);
-  // The output of Playwright 1.56 for a spec file with a broken import.
-  const output = [
-    "Error: Cannot find module './gone'",
-    'Require stack:',
-    '- /work/e2e-stack/specs/a.spec.ts',
-    '   at a.spec.ts:1',
-  ];
-  fs.writeFileSync(path.join(root, 'e2e.sh'), `cat <<'END'\n${output.join('\n')}\nEND\nexit 1`);
+  // The output of Playwright 1.56 for a spec file with a broken import, and the place when a helper cannot be loaded.
+  const output = ["Error: Cannot find module './gone'", 'Require stack:', '- /work/e2e-stack/specs/a.spec.ts'];
+  const place = "case $1 in *a.spec.ts) echo '   at a.spec.ts:1' ;; *) echo '   at helper.cjs:1' ;; esac";
+  fs.writeFileSync(path.join(root, 'e2e.sh'), `cat <<'END'\n${output.join('\n')}\nEND\n${place}\nexit 1`);
   const definition = path.join(root, 'scripts/test-runs/runs.json');
   const jest = 'echo \\"Test Suites: 1 failed, 1 total\\"; echo \\"Tests:       0 total\\"; exit 1 #';
   const text = fs.readFileSync(definition, 'utf8');
   fs.writeFileSync(definition, text.replace('echo \\"Tests:       1 passed, 1 total\\" #', jest));
-  assert.equal(await start('e2e/a', 'jest/buy'), 1);
+  assert.equal(await start('e2e/a', 'e2e/helper', 'jest/buy'), 1);
   for (const row of list()) assert.match(row, /,fail$/);
 });
 

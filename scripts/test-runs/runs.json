@@ -9,16 +9,23 @@
     "e2e": "the stack: its Compose project, image tags and the ports 3000 and 3001; e2e-stack/scripts/run.sh waits"
   },
   "topics": {
-    "account": ["account.", "customer-user", "edit-mail", "mail.edit", "name.edit", "src/components/safe/", "sumsub"],
+    "account": ["account.", "customer-user", "edit-mail", "mail.edit", "name.edit", "sumsub"],
+    "account merge and second factor": ["account-merge.", "tfa."],
     "account settings": ["settings."],
     "app build": ["scripts/build.sh"],
     "buy": ["asset-input", "buy.", "payment-info", "provisional-approval"],
-    "compliance": ["collapsible", "detail-tabs", "mros", "notes.", "src/components/compliance/"],
+    "compliance": ["collapsible", "detail-tabs", "mros", "src/components/compliance/"],
+    "download": ["download."],
+    "fiat balance": ["fiat-balance"],
     "financial dashboard": ["src/components/dashboard/"],
     "handbook image": ["Dockerfile.handbook", "handbook.nginx.conf", "scripts/handbook/"],
-    "kyc": ["kyc."],
+    "home": ["home."],
+    "invoice": ["invoice."],
+    "kyc": ["kyc.", "staff-kyc"],
     "kyc capability": ["customer-kyc"],
-    "navigation and layout": ["error.screen", "home.", "sitemap."],
+    "link": ["link.screen"],
+    "navigation and layout": ["error.screen"],
+    "notes": ["notes."],
     "partner": ["src/components/partner/"],
     "passkey cancel": ["passkey-cancel"],
     "passkey email": ["passkey-email"],
@@ -36,19 +43,12 @@
     "quotes and orders": ["order."],
     "realunit": ["src/components/realunit/"],
     "release gate": [".github/workflows/release-gate-main.yml", "scripts/checks/release-gate"],
-    "sell and swap": [
-      "edit-bank-overlay",
-      "order.dto",
-      "safe-completion",
-      "safe.dto",
-      "safe.screen",
-      "sell.",
-      "sepa.",
-      "swap.",
-      "trade-"
-    ],
+    "safe": ["safe-completion", "safe.", "src/components/safe/"],
+    "sell and swap": ["edit-bank-overlay", "order.dto", "sell.", "swap.", "trade-"],
+    "sepa": ["sepa-manual", "sepa."],
+    "sitemap": ["sitemap."],
     "support": ["chat.", "debug-query", "issue-table", "src/components/support-templates/", "src/components/support/"],
-    "transactions": ["blockchain-tx", "download.", "invoice.", "transaction."],
+    "transactions": ["blockchain-tx", "transaction."],
     "wallet client": ["referral-"],
     "wallet connections": [
       "agent-environment",
@@ -100,6 +100,7 @@
 
     {
       "name": "jest/account",
+      "topics": ["account merge and second factor"],
       "tests": [
         "account-",
         "add-bank-account",
@@ -148,6 +149,7 @@
     },
     {
       "name": "jest/buy",
+      "topics": ["fiat balance", "sitemap"],
       "tests": [
         "buy-",
         "cointracking",
@@ -194,6 +196,7 @@
     },
     {
       "name": "jest/components",
+      "topics": ["safe"],
       "tests": [
         "actionable-list",
         "anchor.hook",
@@ -244,7 +247,7 @@
     { "name": "jest/kyc", "topics": ["kyc capability"], "tests": ["customer-kyc", "kyc-"] },
     {
       "name": "jest/navigation and layout",
-      "topics": ["widget"],
+      "topics": ["widget", "home", "link"],
       "tests": [
         "app-widget",
         "back-navigation",
@@ -361,6 +364,7 @@
     },
     {
       "name": "jest/payment links",
+      "topics": ["invoice"],
       "tests": [
         "lightning-address-link",
         "link-preview",
@@ -376,6 +380,7 @@
     },
     {
       "name": "jest/quotes and orders",
+      "topics": ["invoice"],
       "tests": ["missing-asset", "order-", "quote-", "token-picker", "unknown-recipient"]
     },
     {
@@ -392,6 +397,7 @@
     },
     {
       "name": "jest/sell and swap",
+      "topics": ["sepa"],
       "tests": ["eip5792", "payment-info-sell", "refund", "route-deposit", "sell-", "sepa-manual", "swap-", "tx-helper"]
     },
     {
@@ -476,7 +482,7 @@
 
     {
       "name": "e2e/account",
-      "topics": ["account", "account settings", "kyc capability"],
+      "topics": ["account", "account settings", "kyc capability", "safe"],
       "files": [
         "account.spec.ts",
         "customer-kyc-capabilities.spec.ts",
@@ -500,19 +506,16 @@
         "shared/buy-signed-out.spec.ts"
       ]
     },
-    { "name": "e2e/compliance", "topics": ["compliance"], "files": ["compliance.spec.ts"] },
+    { "name": "e2e/compliance", "topics": ["compliance", "sitemap"], "files": ["compliance.spec.ts"] },
     { "name": "e2e/compliance cases", "topics": ["compliance"], "files": ["compliance-cases.spec.ts"] },
     { "name": "e2e/financial dashboard", "topics": ["financial dashboard"], "files": ["dashboard-financial.spec.ts"] },
-    {
-      "name": "e2e/harness",
-      "files": ["environment-run.spec.ts", "factories.spec.ts", "shared-run-mode.spec.ts"]
-    },
+    { "name": "e2e/harness", "files": ["environment-run.spec.ts", "factories.spec.ts", "shared-run-mode.spec.ts"] },
     {
       "name": "e2e/invoices and sepa",
-      "topics": ["transactions"],
+      "topics": ["transactions", "invoice", "sepa"],
       "files": ["sepa-misc.spec.ts", "shared/invoices.spec.ts"]
     },
-    { "name": "e2e/kyc", "topics": ["kyc"], "files": ["kyc-continue-race.spec.ts", "kyc.spec.ts"] },
+    { "name": "e2e/kyc", "topics": ["kyc", "download", "link"], "files": ["kyc-continue-race.spec.ts", "kyc.spec.ts"] },
     {
       "name": "e2e/lightning",
       "topics": ["passkey lightning"],
@@ -520,7 +523,7 @@
     },
     {
       "name": "e2e/navigation",
-      "topics": ["navigation and layout"],
+      "topics": ["navigation and layout", "home"],
       "files": [
         "cross-cutting.spec.ts",
         "screen-sync.spec.ts",
@@ -533,7 +536,7 @@
     { "name": "e2e/partner", "topics": ["partner"], "files": ["partner.spec.ts"] },
     {
       "name": "e2e/payment links",
-      "topics": ["payment links"],
+      "topics": ["payment links", "invoice"],
       "files": [
         "payment-links.spec.ts",
         "shared/payment-link-pages.spec.ts",
@@ -553,7 +556,11 @@
         "shared/swap-signed-out.spec.ts"
       ]
     },
-    { "name": "e2e/sign-in", "topics": ["sign-in"], "files": ["auth.spec.ts"] },
+    {
+      "name": "e2e/sign-in",
+      "topics": ["sign-in", "account merge and second factor", "home"],
+      "files": ["auth.spec.ts"]
+    },
     {
       "name": "e2e/sign-in with a wallet",
       "topics": ["wallet connections"],
@@ -567,12 +574,12 @@
     { "name": "e2e/staff hardware key", "topics": ["staff hardware key"], "files": ["hardware-key.spec.ts"] },
     {
       "name": "e2e/support",
-      "topics": ["support"],
+      "topics": ["support", "notes"],
       "files": ["support-dashboard.spec.ts", "support-debug.spec.ts", "support.spec.ts"]
     },
     {
       "name": "e2e/transactions",
-      "topics": ["transactions"],
+      "topics": ["transactions", "fiat balance"],
       "files": ["fiat-balance.spec.ts", "transactions.spec.ts"]
     },
     {
@@ -703,7 +710,7 @@
 
     {
       "name": "visual/account",
-      "topics": ["account", "account settings"],
+      "topics": ["account", "account settings", "account merge and second factor", "link"],
       "files": [
         "account-merge.spec.ts",
         "connect-address-switch.spec.ts",
@@ -719,7 +726,7 @@
     },
     {
       "name": "visual/buy and sell",
-      "topics": ["buy", "sell and swap"],
+      "topics": ["buy", "sell and swap", "fiat balance"],
       "files": [
         "fiat-balance.spec.ts",
         "guest-tx-action-secret.spec.ts",
@@ -754,7 +761,7 @@
     },
     {
       "name": "visual/layout",
-      "topics": ["navigation and layout"],
+      "topics": ["navigation and layout", "home", "sitemap"],
       "files": [
         "embedded-title.spec.ts",
         "info-banner-layout.spec.ts",
@@ -817,7 +824,7 @@
     },
     {
       "name": "visual/sign-in",
-      "topics": ["sign-in", "wallet connections"],
+      "topics": ["sign-in", "wallet connections", "home"],
       "files": [
         "cli-signature-format.spec.ts",
         "home-wallet-tile.spec.ts",
