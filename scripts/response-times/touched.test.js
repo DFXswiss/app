@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { main } = require('./touched');
+const { ROOT } = require('./update');
 
 const APP = `
 import type { Kind } from './components/panel';
@@ -143,6 +144,34 @@ test('a route that shows another existing file is touched, the same file by anot
   assert.equal(run(t, { 'src/App.tsx': same }).code, 0);
 });
 
+test('a route that changes between two screens of one file is touched, another local name is not', (t) => {
+  const lazy = (name) =>
+    `lazyScreen(() => import('./screens/b.screen').then((module) => ({ default: module.${name} })))`;
+  const app = (screen) => APP.replace("lazyScreen(() => import('./screens/b.screen'))", screen);
+
+  const lines = run(t, { 'src/App.tsx': app(lazy('Lines')) });
+  assert.deepEqual(lines.due, ['- /b (now shows Lines of src/screens/b.screen.tsx)']);
+  const back = run(t, { 'src/App.tsx': APP }, { 'src/App.tsx': app(lazy('Lines')) });
+  assert.deepEqual(back.due, ['- /b (now shows src/screens/b.screen.tsx)']);
+
+  const named = APP.replace(/const B = .*/, "import { Lines as B } from './screens/b.screen';");
+  assert.equal(run(t, { 'src/App.tsx': named }, { 'src/App.tsx': app(lazy('Lines')) }).code, 0);
+});
+
+test('the packages, the build and the files directly below src/ are central, also when a page imports one', (t) => {
+  const central = ['config-overrides.js', 'package-lock.json', 'package.json', 'src/index.css', 'src/version.ts'];
+  const { code, lines } = run(t, Object.fromEntries(central.map((file) => [file, '//'])), {
+    'src/screens/b.screen.tsx': `import { version } from '../version';`,
+    'src/version.ts': '',
+  });
+
+  assert.equal(code, 0);
+  assert.deepEqual(
+    lines.slice(2),
+    central.map((file) => `- ${file} (${file === 'src/version.ts' ? 1 : 0} pages import it)`),
+  );
+});
+
 test('a new page is touched, another change of the router touches nothing', (t) => {
   const route = `{ path: '/new', element: <B /> },\n];`;
 
@@ -207,4 +236,40 @@ test('judges another head and ends with its exit code as a command', (t) => {
 
   assert.equal(main(['--base-ref', base, '--head-ref', base], { root, log }), 0);
   assert.equal(spawnSync(process.execPath, [require.resolve('./touched')], { encoding: 'utf8' }).status, 2);
+});
+
+// The step of the light checks, run by bash as GitHub runs it, in a branch that took develop in.
+test('the step of the light checks judges only what the branch changed, also after it merged develop', (t) => {
+  const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/pr.yml'), 'utf8');
+  const [, step] = /- name: Check the load times of the touched pages\n([\s\S]*?)\n\n/.exec(workflow);
+  assert.match(step, /if: inputs\.base == 'develop'\n/);
+  const script = /run: \|\n([\s\S]*)$/.exec(step)[1].replace(/^ {10}/gm, '');
+
+  const { base, root } = run(t, { 'src/screens/a.screen.tsx': '//' });
+  const git = (...args) =>
+    execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
+  git('checkout', '-q', '-b', 'topic');
+  git('checkout', '-q', '-b', 'develop', base);
+  commit(root, { 'src/screens/b.screen.tsx': '//' });
+  git('update-ref', 'refs/remotes/origin/develop', 'develop');
+  git('checkout', '-q', 'topic');
+  git('-c', 'commit.gpgsign=false', 'merge', '-q', '--no-edit', 'develop');
+  fs.cpSync(__dirname, path.join(root, 'scripts/response-times'), { recursive: true });
+
+  const judge = (BASE) =>
+    spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, BASE, NODE_PATH: path.join(ROOT, 'node_modules') },
+    });
+  const { status, stdout } = judge('develop');
+  assert.equal(status, 1);
+  assert.deepEqual(
+    stdout.split('\n').filter((line) => line.startsWith('- ')),
+    ['- /a (src/screens/a.screen.tsx)'],
+  );
+
+  const unknown = judge('gone');
+  assert.equal(unknown.status, 128);
+  assert.equal(unknown.stdout, '');
 });

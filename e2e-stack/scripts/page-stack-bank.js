@@ -1,7 +1,8 @@
 'use strict';
 
 // The stand-in for the bank that issues personal IBANs. It answers the three calls the DFX API sends for a new one,
-// signed as the API expects it, and keeps nothing. Its IBANs have the bank code 00000, which no bank has.
+// signed as the API expects it, and keeps the issued IBANs in memory only. They have the bank code 00000, which no bank
+// has. It serves the measurement of a load time and replaces no test against the answers of the bank.
 //   BANK_PRIVATE_KEY=<PEM> node page-stack-bank.js <port>
 
 const { createSign } = require('node:crypto');
@@ -21,6 +22,8 @@ function ibanOf(number) {
 function createServer(privateKey) {
   const issued = new Map();
   const answers = {
+    // For page-stack.sh, which waits until the stand-in is up.
+    'GET /': () => ({}),
     'POST /authorize': () => ({ token: `${encode({ alg: 'none' })}.${encode({})}.${encode('page-stack')}` }),
     'POST /virtual-ibans': ({ referenceAccountIban, description }) => {
       const account = {
@@ -40,9 +43,16 @@ function createServer(privateKey) {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = Buffer.concat(chunks).toString('utf8');
-    const result = answers[`${request.method} ${request.url}`]?.(JSON.parse(body || '{}'));
+    let status = 400;
+    let result;
+    try {
+      result = answers[`${request.method} ${request.url}`]?.(JSON.parse(body || '{}'));
+      status = result ? 200 : 404;
+    } catch {
+      // A body that is no JSON.
+    }
     const text = JSON.stringify(result ?? { errors: ['no answer to this call'] });
-    response.writeHead(result ? 200 : 404, {
+    response.writeHead(status, {
       'content-type': 'application/json',
       algorithm: 'rsa-sha512',
       signature: createSign('sha512').update(text).sign(privateKey, 'base64'),
