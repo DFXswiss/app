@@ -138,7 +138,7 @@ export default function SupportIssueScreen(): JSX.Element {
   const { rootRef } = useLayoutContext();
   const { translate, translateError, allowedCountries } = useSettingsContext();
   const { user: heldUser, isUserLoading } = useUserContext();
-  const { session } = useAuthContext();
+  const { session, getAuthToken } = useAuthContext();
   // the user of the current session's account only (sessionCustomer); a user held from another account counts as none
   const user = sessionCustomer(heldUser, session?.account);
   const { isLoggedIn, logout } = useSessionContext();
@@ -238,10 +238,15 @@ export default function SupportIssueScreen(): JSX.Element {
   // The one answer to "may this form be submitted now" for a ticket of the given type, taken from everything that
   // decides whether the form is shown: a signed-in session with a loaded user of its own account, the ticket offered
   // by the API, the mail it asks for, and for a limit request the limit request offered by the API. A submission also
-  // names the account it was made in (`account`): the account's ticket goes out only while that is still the session's
-  // account, so it never reaches another account that signed in meanwhile. A ticket about a quote or a transaction goes
-  // its own path and needs no account. The screen adds no rule of its own; the API stays the authority.
-  const formSubmittable = (type: SupportIssueType | undefined, account: unknown = session?.account): boolean =>
+  // names the account and the token it was made with (`madeIn`): the account's ticket goes out only while both are
+  // still the session's, so it never reaches another account that signed in meanwhile. The token is read when asked
+  // (getAuthToken), because the SDK sends with a new token at once and changes `session` only with the next render, as
+  // passkey-dfx-account.ts guards its writes. A ticket about a quote or a transaction goes its own path and needs no
+  // account. The screen adds no rule of its own; the API stays the authority.
+  const formSubmittable = (
+    type: SupportIssueType | undefined,
+    madeIn: { account: unknown; token: unknown } = { account: session?.account, token: getAuthToken() },
+  ): boolean =>
     !isIssueLoading &&
     (isQuotePath ||
       (isLoggedIn &&
@@ -249,7 +254,8 @@ export default function SupportIssueScreen(): JSX.Element {
         capabilities !== undefined &&
         !ticketNeedsMail &&
         capabilities.createSupportTicket.available &&
-        account === session?.account)) &&
+        madeIn.account === session?.account &&
+        madeIn.token === getAuthToken())) &&
     (type !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable);
   const formOpen = formSubmittable(selectedType);
 
@@ -372,8 +378,8 @@ export default function SupportIssueScreen(): JSX.Element {
 
   async function onSubmit(data: FormData) {
     setIsLoading(true);
-    // the account this submission is made in, as buy.screen.tsx keeps the customer of a pending request
-    const submittingAccount = session?.account;
+    // the account and the token this submission is made with, as buy.screen.tsx keeps the customer of a pending request
+    const madeIn = { account: session?.account, token: getAuthToken() };
 
     try {
       // the only await before the request is sent; the answer of formSubmittable is read again after it, below
@@ -417,7 +423,7 @@ export default function SupportIssueScreen(): JSX.Element {
       }
 
       // read again after the await above and directly before sending: the form may no longer be submitted meanwhile
-      if (!formSubmittableRef.current(data.type, submittingAccount)) return;
+      if (!formSubmittableRef.current(data.type, madeIn)) return;
 
       await createSupportIssue(request, data.file)
         .then((response) => startChat(response))

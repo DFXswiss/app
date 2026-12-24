@@ -31,6 +31,10 @@ const mockUseUserContext = jest.fn(() => ({
 // another account in sets mockSessionAccount.
 const MOCK_USER_ACCOUNT = 1;
 let mockSessionAccount = MOCK_USER_ACCOUNT;
+// The token the SDK sends with (useAuthContext().getAuthToken, read when called). The SDK changes it at once when
+// another account signs in and the session only with the next render.
+const MOCK_USER_TOKEN = 'token-of-account-1';
+let mockAuthToken = MOCK_USER_TOKEN;
 const mockUsersWithAccount = new WeakMap<object, object>();
 function mockWithAccount<T extends { user?: object }>(context: T): T {
   const { user } = context;
@@ -147,7 +151,7 @@ jest.mock('@dfx.swiss/react', () => {
     UserRole: {},
     Utils,
     Validations,
-    useAuthContext: () => ({ session: { account: mockSessionAccount } }),
+    useAuthContext: () => ({ session: { account: mockSessionAccount }, getAuthToken: () => mockAuthToken }),
     useBank: () => ({ checkReceiveIban: mockCheckReceiveIban }),
     useBankAccountContext: () => ({ bankAccounts: mockBankAccounts }),
     useSessionContext: () => mockUseSessionContext(),
@@ -465,6 +469,7 @@ import SupportIssueScreen from 'src/screens/support-issue.screen';
 
 beforeEach(() => {
   mockSessionAccount = MOCK_USER_ACCOUNT;
+  mockAuthToken = MOCK_USER_TOKEN;
 });
 
 const ReceiverIbanCheckDelay = 500;
@@ -1717,6 +1722,14 @@ describe('SupportIssueScreen limit increase gate', () => {
         mockSessionAccount = 2;
         const next = limitUser({ available: true });
         changeUser({ ...next, user: { ...next.user, accountId: 2 } });
+      },
+    },
+    {
+      // the SDK already sends with the new account's token, and the screen has not rendered since
+      condition: 'another account signs in and the screen has not rendered since',
+      limitOnly: false,
+      withdraw: () => {
+        mockAuthToken = 'token-of-account-2';
       },
     },
     {
