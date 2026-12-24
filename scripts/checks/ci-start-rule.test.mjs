@@ -126,10 +126,15 @@ export const HEAVY = {
 };
 // The job-level concurrency of every job that takes a runner in a heavy workflow, (n): one group per branch, shared by
 // all of them, in which the jobs wait in order (`queue: max`; the default keeps one waiting job and cancels the others).
-export const heavyRunner = (name) => ({
-  group: `heavy-runner-\${{ ${name === 'full-stack-e2e.yml' ? 'inputs.app || inputs.branch' : 'github.head_ref || github.ref_name'} }}`,
-  queue: 'max',
-});
+// The jobs of the full-stack E2E after `heads` take the branch `heads` found for a pull request number or a SHA; without
+// it (`heads` failed) they fall back to the inputs, never to one group for all branches.
+export const heavyRunner = (name, id) => {
+  let branch = 'github.head_ref || github.ref_name';
+  if (name === 'full-stack-e2e.yml') {
+    branch = `${id === 'heads' ? '' : 'needs.heads.outputs.app_branch || '}inputs.app || inputs.branch`;
+  }
+  return { group: `heavy-runner-\${{ ${branch} }}`, queue: 'max' };
+};
 
 // The cancellers: on a push of a branch and when a pull request is closed, each enters the concurrency group of its
 // target workflow for that branch and cancels the older run; its only job is skipped by CANCEL_IF, false on both of its
@@ -1560,8 +1565,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     for (const [id, job] of jobs) {
       if (typeof job.uses === 'string') {
         if (job.concurrency !== undefined) fail('n', `job ${id} calls a workflow and must have no concurrency group`);
-      } else if (sortedJson(job.concurrency) !== sortedJson(heavyRunner(name))) {
-        fail('n', `job ${id} must have exactly the concurrency ${sortedJson(heavyRunner(name))}`);
+      } else if (sortedJson(job.concurrency) !== sortedJson(heavyRunner(name, id))) {
+        fail('n', `job ${id} must have exactly the concurrency ${sortedJson(heavyRunner(name, id))}`);
       }
       if (job.strategy?.matrix !== undefined && job.strategy['max-parallel'] !== 1) {
         fail('n', `the matrix of job ${id} must have max-parallel: 1`);
@@ -2778,6 +2783,20 @@ export const MUTATIONS = [
     'heavy-runner-${{ github.head_ref || github.ref_name }}',
     ['n'],
   ],
+  [
+    'H23 a later full-stack E2E job without the branch heads found',
+    'full-stack-e2e.yml',
+    'heavy-runner-${{ needs.heads.outputs.app_branch || ',
+    'heavy-runner-${{ ',
+    ['n'],
+  ],
+  [
+    'H24 a later full-stack E2E job in one group for all branches when heads failed',
+    'full-stack-e2e.yml',
+    'needs.heads.outputs.app_branch || inputs.app || inputs.branch',
+    'needs.heads.outputs.app_branch',
+    ['n'],
+  ],
   // Bypasses of the fail-closed first step.
   [
     'B01 stale step with continue-on-error',
@@ -3679,6 +3698,7 @@ test('(n) the jobs of every heavy workflow share one runner group per branch; a 
         interpolate(job.concurrency.group, {
           ...dispatchContext(SHA, file === 'full-stack-e2e.yml' ? 'develop' : branch),
           inputs: { app: branch, branch: 'develop' },
+          needs: { heads: { outputs: { app_branch: branch } } },
         }),
       ),
     );
@@ -3693,6 +3713,35 @@ test('(n) the jobs of every heavy workflow share one runner group per branch; a 
     caller(`    concurrency:\n      group: ${group}\n      queue: ${queue}\n`).join('\n'),
     /\(n\) job call calls a workflow and must have no concurrency group/,
   );
+});
+
+test('(n) the full-stack E2E of a pull request number or a SHA waits in the group of its branch', () => {
+  const { heads, ...later } = parse(readWorkflow('full-stack-e2e.yml')).jobs;
+  const { id, run } = heads.steps.find((step) => step.name === 'Resolve the four commits');
+  assert.equal(heads.outputs.app_branch, `\${{ steps.${id}.outputs.app_branch }}`);
+  assert.ok(run.includes('echo "app_branch=$app_branch"'));
+
+  // The lines of the step that find the branch, with an answer of GitHub and of git in place of both programs.
+  const [from, to] = [run.indexOf('app_branch="${APP'), run.indexOf('shards="$(seq')];
+  assert.ok(from > 0 && to > from);
+  const script = `set -euo pipefail
+gh() { [ "$*" = 'api repos/DFXswiss/app/pulls/1816 --jq .head.ref' ] && echo feature/x; }
+git() { printf '%s\\trefs/heads/%s\\n' ${OTHER_SHA} other ${SHA} feature/x ${SHA} feature/y; }
+${run.slice(from, to)}
+echo "$app_branch"`;
+  const groupsFor = (app) => {
+    const step = spawnSync('bash', ['-c', script], { env: { PATH: process.env.PATH, APP: app }, encoding: 'utf8' });
+    assert.equal(step.status, 0, step.stderr);
+    const needs = { heads: { outputs: { app_branch: step.stdout.trim() } } };
+    const context = { inputs: { app, branch: 'develop' }, needs };
+    return [...new Set(Object.values(later).map((job) => interpolate(job.concurrency.group, context)))];
+  };
+  for (const app of ['1816', '#1816', SHA, 'feature/x', 'refs/heads/feature/x']) {
+    assert.deepEqual(groupsFor(app), ['heavy-runner-feature/x'], app);
+  }
+  assert.deepEqual(groupsFor(''), ['heavy-runner-develop']);
+  // The tip of no branch, for example of a tag: a group of its own, not one for all.
+  assert.deepEqual(groupsFor('c'.repeat(40)), [`heavy-runner-${'c'.repeat(40)}`]);
 });
 
 test('(b) a light job with services, a container or Docker fails', () => {

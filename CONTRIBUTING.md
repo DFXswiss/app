@@ -1297,9 +1297,10 @@ SHA is not cancelled by a push).
 Every job of a heavy workflow is also in the job-level group `heavy-runner-<branch>` with `queue: max`, which all heavy
 workflows share, and every matrix there has `max-parallel: 1`; the
 [rule in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/images/harness/RULES.md#what-a-pull-request-tests-and-measures)
-says why. The branch is `github.head_ref || github.ref_name`, for the full-stack E2E `inputs.app || inputs.branch`: start
-it with the branch name as `app` for this reason too, because a run for a pull request number, a tag or a SHA waits in a
-group of its own. A job that calls another workflow has no such group: it would hold the group its called jobs wait for.
+says why. The branch is `github.head_ref || github.ref_name`, for the full-stack E2E the input `app`, else `branch`; for a
+pull request number or the SHA of a branch's tip, `Resolve heads` finds the branch for the jobs after it and waits itself
+in a group of the input. A run for a tag or another SHA has a group of its own. A job that calls another workflow has no
+such group: it would hold the group its called jobs wait for.
 
 A canceller (`light-cancel-pr-ci.yml` for the light checks, `heavy-cancel-<suite>.yml` for each heavy suite) runs on a
 push of every branch but `develop`, `staging` and `main` (light: their push runs share the group; heavy: a run of those
