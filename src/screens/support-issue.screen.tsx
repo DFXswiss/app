@@ -449,6 +449,8 @@ export default function SupportIssueScreen(): JSX.Element {
       await createTicket(request)
         .then((response) => startChat(response))
         .catch((e: ApiError) => setError(e.message ?? 'Unknown error'));
+    } catch (e) {
+      setError((e as ApiError).message ?? 'Unknown error');
     } finally {
       setIsLoading(false);
     }

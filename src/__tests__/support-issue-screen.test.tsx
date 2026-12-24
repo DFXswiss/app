@@ -11,8 +11,21 @@ const mockNavigate = jest.fn();
 const mockLogout = jest.fn();
 const mockLayoutOptions = jest.fn();
 let mockChatState: { isLoading: boolean; supportIssue?: { uid: string } } = { isLoading: false };
-let mockUser: { user?: { mail?: string; kyc: { level: number } }; isUserLoading: boolean } = {
-  user: { mail: 'name@example.com', kyc: { level: 50 } },
+// The /v2/user capabilities of the two gates of this screen, as the API sends them for a verified account and for one
+// whose limit request waits for its KYC (as in support-issue-receiver-iban.test.tsx).
+const VERIFIED = { createSupportTicket: { available: true }, requestLimitIncrease: { available: true } };
+const NOT_VERIFIED = {
+  createSupportTicket: { available: true },
+  requestLimitIncrease: { available: false, missingPrerequisite: 'Kyc' },
+};
+// The users of these tests belong to the account of the signed-in session (useAuthContext), so the screen reads them
+// (useCustomerUser).
+const MOCK_ACCOUNT = 1;
+let mockUser: {
+  user?: { accountId: number; mail?: string; kyc: { level: number }; capabilities: object };
+  isUserLoading: boolean;
+} = {
+  user: { accountId: MOCK_ACCOUNT, mail: 'name@example.com', kyc: { level: 50 }, capabilities: VERIFIED },
   isUserLoading: false,
 };
 let mockLoggedIn = true;
@@ -73,6 +86,7 @@ jest.mock('@dfx.swiss/react', () => ({
     Custom: (validator: (value: unknown) => true | string) => ({ validate: validator }),
     Iban: () => ({ validate: (value?: string) => !value || /^[A-Z]{2}\d{2}/.test(value) || 'iban' }),
   },
+  useAuthContext: () => ({ session: { account: 1 }, getAuthToken: () => 'token-of-account-1' }),
   useBank: () => ({ checkReceiveIban: jest.fn() }),
   useBankAccountContext: () => ({ bankAccounts: mockBankAccounts }),
   useSessionContext: () => ({ isLoggedIn: mockLoggedIn, logout: mockLogout }),
@@ -304,7 +318,10 @@ function sentRequest(): Record<string, unknown> {
 beforeEach(() => {
   jest.clearAllMocks();
   mockChatState = { isLoading: false };
-  mockUser = { user: { mail: 'name@example.com', kyc: { level: 50 } }, isUserLoading: false };
+  mockUser = {
+    user: { accountId: MOCK_ACCOUNT, mail: 'name@example.com', kyc: { level: 50 }, capabilities: VERIFIED },
+    isUserLoading: false,
+  };
   mockLoggedIn = true;
   mockBankAccounts = undefined;
   mockCreateSupportIssue.mockResolvedValue('uid-1');
@@ -525,7 +542,10 @@ describe('SupportIssueScreen', () => {
   });
 
   it('sends an account that is not verified to the KYC for a limit request', async () => {
-    mockUser = { user: { mail: 'name@example.com', kyc: { level: 10 } }, isUserLoading: false };
+    mockUser = {
+      user: { accountId: MOCK_ACCOUNT, mail: 'name@example.com', kyc: { level: 10 }, capabilities: NOT_VERIFIED },
+      isUserLoading: false,
+    };
     await renderScreen('?issue-type=LimitRequest');
     expect(mockNavigate).toHaveBeenCalledWith('/kyc');
   });
