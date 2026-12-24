@@ -257,7 +257,9 @@ describe('the measuring tests', () => {
       assert.ok(visit.text, `${name} has no text`);
       assert.ok(visit.as, `${name} is opened as nobody`);
       if (name.includes('*')) assert.ok(visit.path, `${name} has no path`);
-      if (/{/.test(visit.path ?? name)) assert.ok(visit.data, `${name} has no data for its placeholders`);
+      // The wallet fills in the payment it received itself.
+      if (/{/.test(visit.path ?? name) && visit.as !== 'wallet')
+        assert.ok(visit.data, `${name} has no data for its placeholders`);
     }
     assert.ok(fs.existsSync(path.join(ROOT, 'e2e-stack', 'specs', SPEC)));
   });
