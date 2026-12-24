@@ -132,6 +132,8 @@ test.describe('Response times', () => {
       let [origin, originText] = ['/settings', 'Your Bank Accounts'];
       if (name === '/settings') [origin, originText] = ['/account', 'Annual trading volume'];
       if (as === 'guest') [origin, originText] = ['/support', 'View tickets'];
+      // This role may not read bank accounts.
+      if (as === 'Debug') originText = 'Danger Zone';
       const content = page.getByText(text, { exact: true }).filter({ visible: true });
       const refused: string[] = [];
       // Only the requests of the measured visit count, not a late answer to one of the visits before.

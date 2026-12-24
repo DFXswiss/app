@@ -91,7 +91,8 @@ start_api() {
     const { privateKey } = require('crypto').generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
     process.stdout.write(privateKey.export({ type: 'pkcs8', format: 'pem' }).trim().replace(/\n/g, '<br>'));")"
   # env/api.env as Docker reads it: the value is everything behind the first `=`, without a shell in between.
-  mapfile -t api_env < <(grep -E '^[A-Z_0-9]+=' "$STACK_DIR/env/api.env")
+  # A swap gets a quote here: its process is on beside those the file names.
+  mapfile -t api_env < <(grep -E '^[A-Z_0-9]+=' "$STACK_DIR/env/api.env" | sed '/^DISABLED_PROCESSES=/s/$/,!Swap/')
   (
     cd "$DIR/api"
     # NODE_PATH: the API imports by `src/...`, which page-stack-api-build.js leaves as it is.

@@ -491,6 +491,7 @@
   },
   "/swap": {
     "as": "customer",
+    "path": "/swap?asset-in=ETH&asset-out=USDT&blockchain=Ethereum&amount-in=0.1",
     "text": "You spend"
   },
   "/templates": {
