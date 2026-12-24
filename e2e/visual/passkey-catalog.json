@@ -4083,6 +4083,12 @@
       "description": "/wallet/send on Mainnet: the one destination field (the Bitcoin send panel), without a network choice"
     },
     {
+      "id": "expert-desk-send-mainnet-no-bitcoin",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-mainnet-no-bitcoin",
+      "description": "/wallet/send on Mainnet where wallet-api does not offer Bitcoin Onchain: only the note that it is not available for this wallet right now (the gate names it Bitcoin Regtest), no destination field, no Paste and no network choice"
+    },
+    {
       "id": "expert-desk-receive-mutinynet-loading",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet-loading",
@@ -4249,6 +4255,12 @@
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-mainnet",
       "description": "/wallet/send on Mainnet: the one destination field (the Bitcoin send panel), without a network choice (phone)"
+    },
+    {
+      "id": "expert-phone-send-mainnet-no-bitcoin",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-mainnet-no-bitcoin",
+      "description": "/wallet/send on Mainnet where wallet-api does not offer Bitcoin Onchain: only the note that it is not available for this wallet right now (the gate names it Bitcoin Regtest), no destination field, no Paste and no network choice (phone)"
     },
     {
       "id": "expert-phone-receive-mutinynet-loading",
