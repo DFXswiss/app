@@ -114,15 +114,10 @@ async function noDisplayCopy(page: Page): Promise<number | undefined> {
 }
 
 /**
- * The open wallet keeps its last state in memory: while the browser is offline it shows read-only with the time of
- * its sync, Send opens nothing, and no request goes to wallet-api; back online the desk loads again. `whileOffline` runs
- * once the offline view shows, before the browser is back online.
- */
-/**
  * Records in every document of `page` the moment the browser's latest offline event arrived (`__e2eOfflineAt`, wall
  * clock). The listener is registered before the app's code loads, so it runs before the app's own offline listeners on
- * window and the effects they start: listeners on the event's target run in the order they were registered, capture or
- * not.
+ * window and the effects they start: for an event dispatched on window itself, Chromium runs the listeners in the order
+ * they were registered, capture or not.
  */
 async function recordOfflineAt(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -135,6 +130,11 @@ async function recordOfflineAt(page: Page): Promise<void> {
   });
 }
 
+/**
+ * The open wallet keeps its last state in memory: while the browser is offline it shows read-only with the time of
+ * its sync, Send opens nothing, and no request goes to wallet-api; back online the desk loads again. `whileOffline` runs
+ * once the offline view shows, before the browser is back online.
+ */
 async function expectOfflineFromMemory(
   page: Page,
   context: BrowserContext,
