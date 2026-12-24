@@ -1309,7 +1309,7 @@ Stellung je Umgebung steht in `src/config/features/`.
 
 Mit `walletBuyFlow` an ist /wallet/buy nicht das Formular der App, sondern ein eigener Ablauf in zwei Schritten und
 einer Bestätigung (`src/components/home/wallet-buy/`). Er öffnet keine Seite der App: kein KYC, kein Profil, kein
-Support (Entscheid vom 17.12.2026). Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
+Support. Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
 
 - **Schritt 1, der Betrag:** der Betrag in einer der Währungen, die die DFX API für den Kauf anbietet (Auswahl unter
   dem Betrag, zum Beispiel CHF, EUR und GBP), darunter die geschätzte Menge
@@ -1328,8 +1328,8 @@ Support (Entscheid vom 17.12.2026). Der einzige Weg zurück ist der Pfeil oben l
   dann fehlt diese Zeile, und der Hinweis sagt, dass für diese IBAN kein Verwendungszweck nötig ist (**This IBAN is
   unique to this asset, no remittance info is required.**). Ohne Verwendungszweck zahlbar ist ein Angebot nur, wenn die
   API es ausdrücklich als persönliche IBAN kennzeichnet. Hat das Konto die Berechtigung der API für Bank Frick, fragt
-  der Kauf Bank Frick in jeder Währung an; die Wallet prüft die Währung nicht selbst, die API entscheidet. Lehnt die API
-  das ab, fragt der Kauf einmal ohne persönliche IBAN; der Hinweis **Your personal IBAN cannot be used for this purchase
+  der Kauf Bank Frick nur in den Währungen an, für die `GET /v1/fiat` `personalIbanAvailable` meldet, wie die Kaufseite
+  der App (`personalIbanCurrencies`). Lehnt die API das trotzdem ab, fragt der Kauf einmal ohne persönliche IBAN; der Hinweis **Your personal IBAN cannot be used for this purchase
   right now** steht nur, wenn diese Antwort keine persönliche IBAN ist. Statt
   der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR und jede andere Währung) mit dem Betrag, so wie die DFX API
   ihn zum Angebot liefert. **I have

@@ -496,24 +496,24 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   whose details open in place, then the bank transfer as details or as the payment QR code, then "Purchase confirmed".
   The page fills the screen without scrolling (`FitScreen` of `src/components/home/wallet-trade-kit/`, checked by
   `e2e/wallet-buy-flow.spec.ts` on ten sizes from 320×568 upright to 1440×900, among them 667×375 and 844×390 held
-  across). One exception (owner decision of 2026-12-21): where even the compact density step does not fit, at any
+  across). One exception: where even the compact density step does not fit, at any
   window size and orientation, the content area scrolls instead of cutting anything off; the limit is measured, not a
   fixed height. The document never scrolls, and the title bar and the primary action stay in sight. The one exception
-  on the ten sizes (owner decision of 2026-12-23): on step 2, when the unknown result of an earlier attempt stands next
+  on the ten sizes: on step 2, when the unknown result of an earlier attempt stands next
   to the message of a paused buy, the content area may scroll on 320×568, 667×375 and 844×390, under the same rules.
   The spec checks this emergency scroll for every state on 568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360,
   480×360, 568×321 and 640×360. Verification, a limit, missing data and the restrictions of the account show a notice
-  without a button (owner decision of 2026-12-17); the notices of the personal IBAN keep their choice on the page
+  without a button; the notices of the personal IBAN keep their choice on the page
   ("Continue without personal IBAN"), and none of them opens a page of the app. The wallet buy takes the Bank Frick
   choice and the notice of the name screening from the capabilities of `GET /v2/user` (`canRequestPersonalIban`,
   `screeningNoticeRequired`) and reads a refused quote and a confirmation by their status and code, never their text (a
   missing value: no Bank Frick choice, no notice); both wait for that user under one deadline of the running session,
-  after which neither counts for it. It checks no currency for Bank Frick itself: with the capability it asks Bank
-  Frick in any currency and the API decides. When the API refuses a quote that asked for a personal IBAN, it asks
-  once again without one and shows a general hint while that answer is no personal IBAN (owner decision of
-  2026-12-23). The estimate of `buyPriceEstimate` is asked together with the quote and shows only for the verification
+  after which neither counts for it. It asks Bank Frick only for the currencies where `GET /v1/fiat` reports
+  `personalIbanAvailable`, as on the buy page (`personalIbanCurrencies`). When the API still refuses a quote that asked
+  for a personal IBAN, it asks once again without one and shows a general hint while that answer is no personal IBAN.
+  The estimate of `buyPriceEstimate` is asked together with the quote and shows only for the verification
   error that asks for it. The transfer offers only the payment
-  targets the API answers, no collection IBAN of its own (owner decision of 2026-12-23). The code of the page loads as
+  targets the API answers, no collection IBAN of its own. The code of the page loads as
   soon as `/wallet/buy` is the page, alongside the desk's requests (`WalletBuyPreload` of
   `src/components/home/wallet-trade.tsx`). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
   position has a route or a backend request of its own: both ask the DFX API's buy quote (`PUT /v1/buy/paymentInfos`
@@ -2454,30 +2454,29 @@ owner's decision whether the wallet gets entries of its own): the KYC steps and 
 session (`/login`), the personal IBAN of a buy (`/buy/personal-iban`), missing personal data of a sell (`/profile`),
 and the support issue and `/connect` of adding a bank account (`src/components/payment/add-bank-account.tsx`).
 With the switch `walletBuyFlow` on, `/wallet/buy` shows the wallet's own bank purchase instead
-(`src/components/home/wallet-buy/`, also outside the wallet folder). It keeps none of these exceptions (owner decision
-of 2026-12-17): verification, a limit, missing data and the restrictions of the account are explained in a notice of
+(`src/components/home/wallet-buy/`, also outside the wallet folder). It keeps none of these exceptions:
+verification, a limit, missing data and the restrictions of the account are explained in a notice of
 its own without a button, and the main button stays off; the notices of the personal IBAN keep their choice on the page
 ("Continue without personal IBAN"). None of them opens a page of the app: the page opens neither
 the KYC steps, `/profile` nor a support issue; a refused DFX login locks the wallet, which signs in again, instead of `/login`.
 It decides no KYC level itself: the Bank Frick choice and the notice of the name screening come from the capabilities
 of `GET /v2/user` (`canRequestPersonalIban`, `screeningNoticeRequired`; a missing value means no Bank Frick choice and
 no notice; both under one deadline bound to the running session, after which neither counts for it, also when the
-user answers later). It checks no currency for Bank Frick either: with the capability it asks Bank Frick in any
-currency, and the API decides (REVIEW.md, "The app holds no authority"). A refused quote and a confirmation are read by their status and the typed code of the API
+user answers later). It asks Bank Frick only for the currencies where `GET /v1/fiat` reports `personalIbanAvailable`,
+as on the buy page (`personalIbanCurrencies`; REVIEW.md, "The app holds no authority"). A refused quote and a confirmation are read by their status and the typed code of the API
 (`KycRequired`, `EmailRequired`, `RecommendationRequired`, `PaymentMethodNotAllowed`;
 `TRANSACTION_REQUEST_ALREADY_CONFIRMED`, `TRANSACTIONS_PAUSED`), never by their text; any other refusal shows the API's
 message as it came, except where DFX could not be reached (no answer, status 0, or a server fault of 500 and above): the
 page then says so in its own words ("DFX could not be reached", "Your wallet is fine. Try again in a moment.").
 When the API refuses a quote that asked for a personal IBAN (400 to 499 except 401, with any code
 or none), the wallet buy asks once again without a personal IBAN and shows a general hint that the payment details show
-the IBAN DFX offers instead (owner decision of 2026-12-23), as long as that answer is no personal IBAN (`isPersonalIban`
+the IBAN DFX offers instead, as long as that answer is no personal IBAN (`isPersonalIban`
 not `true`); a refusal of that second request reads as above, so it falls back only once. Only `isPersonalIban: true`
 makes a quote without remittance info payable. The transfer shows only the payment targets the API answers (the IBAN of the quote, and the other
-provider's quote); it offers no collection IBAN of its own (REVIEW.md, "The app holds no authority"; owner decision of
-2026-12-23).
+provider's quote); it offers no collection IBAN of its own (REVIEW.md, "The app holds no authority").
 A buy at DFX is not binding: a buy that gets no transfer drops out after the API's waiting days (7,
 `txRequestWaitingExpiryDays`). So no text of the wallet buy calls a step or the confirmation binding or "not binding
-yet" (owner decision of 2026-12-17): no sentence under "Continue to transfer", "I have transferred" or "Check again".
+yet": no sentence under "Continue to transfer", "I have transferred" or "Check again".
 The same decision keeps the fees out of the line under the exchange rate (only the opened details list them, with their
 total) and shows the recipient of the transfer in five lines that are copied one by one (recipient, address, postal
 code, city, country; a line without a value is left out).

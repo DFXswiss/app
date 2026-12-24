@@ -2850,7 +2850,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   minimum (details closed and open), above the maximum, an amount the buy does not take, verification first, trading not
   allowed for a complete account (`TradingNotAllowed`: the app's verification sentence without a button), DFX not
   reachable, the catalogue that does not come, incomplete bank details, the two notices of the personal IBAN (the Bank
-  Frick answer not verified, the link's provider not recognized; the wallet checks no currency of Bank Frick itself);
+  Frick answer not verified, the link's provider not recognized; a link's selector for a currency outside the API's list
+  of `GET /v1/fiat`, `personalIbanAvailable`, is checked by `src/__tests__/wallet-buy-flow.test.tsx`, Bank Frick is asked
+  only for the currencies of that list, as on the buy page);
   step 2
   as details, as the CHF QR bill and as the EUR GiroCode, of a provisionally approved and unverified account, with the
   personal IBAN and with the legacy Yapeal IBAN (no collection IBAN of the wallet's own), after a refused personal IBAN (asked again
@@ -2864,13 +2866,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the deadline of the estimate has no visual case at all: after it the verification notice stays without a price and
   never says DFX could not be reached, which `src/__tests__/wallet-buy-quote.hook.test.tsx` checks. A green run proves
   that each of these states fits the ten sizes of `SIZES`
-  without scrolling (320×568 to 1440×900), with one exception (owner decision of 2026-12-23): step 2 with the unknown
+  without scrolling (320×568 to 1440×900), with one exception: step 2 with the unknown
   result of an earlier attempt next to the message of a paused buy may scroll its content area on 320×568, 667×375 and
   844×390 (`PAUSED_UNKNOWN_MAY_SCROLL_SIZES`), so for that state a green run on those three sizes proves the emergency
   scroll below, not the fit; that on the sizes of
   `MAY_SCROLL_SIZES` (568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360, 480×360, 568×321 and
   640×360) everything either fits or only the content area scrolls, where even the compact step does
-  not fit (owner decision of 2026-12-21: the limit is measured, not a fixed height), the document does not, nothing is
+  not fit (the limit is measured, not a fixed height), the document does not, nothing is
   cut off, every element can be reached and the title bar and the main button stay in sight, that in the QR view the
   amount and its currency show on every size, that nothing sticks out of the window, no amount is cut off, and how the screens look. It
   does not prove a quote, a fee, a QR bill or bank details of the real API, nor that the confirmation sets the order to

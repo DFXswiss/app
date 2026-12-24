@@ -922,7 +922,8 @@ test.describe('wallet buy flow: waiting and refused states', () => {
 
   // The acknowledgement of the personal IBAN (wallet-buy-personal-iban): the automatic Bank Frick request is answered by
   // an account the wallet cannot verify as Bank Frick. It keeps "Continue to transfer" off until the customer goes on
-  // without. The wallet checks no currency of Bank Frick itself (the API decides), so there is no notice of a currency.
+  // without. Bank Frick is asked only for the currencies GET /v1/fiat marks personalIbanAvailable (CHF and EUR in these
+  // fixtures), as on the buy page.
   test('step 1 when the answer to the personal IBAN cannot be verified', async ({ page }) => {
     await openForm(page, 'unverified');
     const notice = page.getByTestId('wallet-buy-personal-iban');
