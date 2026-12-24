@@ -356,7 +356,9 @@ jobs:
     name: Shard ${{ matrix.shard }}
     needs: [heads, api-image, images]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    # Bringing the stack up takes about 15 minutes of this. Shard 19 of run 51482715129 was still running its tests
+    # when 45 minutes ran out, so the time limit was the reason it was cancelled.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

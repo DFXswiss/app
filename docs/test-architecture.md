@@ -12,7 +12,7 @@ built yet; nothing here may describe a capability as existing when it does not.
 
 | Layer              | Location                                          | What it proves                                                                                                  | What it cannot prove                                                                                                                                                                                                                                                          | Runs in CI                                                                                                                                                                    |
 | ------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit               | `src/`                                            | the logic of a component, hook or utility, with its surroundings replaced                                       | that any two parts fit together                                                                                                                                                                                                                                               | `pr.yml` after the Review 1 comment of a pull request's head (a draft also with the label `ci`), and on pushes; suite full / related / none                                   |
+| Unit               | `src/`                                            | the logic of a component, hook or utility, with its surroundings replaced                                       | that any two parts fit together                                                                                                                                                                                                                                               | `pr.yml` after the Review 1 record of a pull request's head, and on pushes; suite full / related / none                                                                       |
 | Handbook deep-link | `scripts/handbook/deep-link.js`                   | `?shot=` / `?group=` / hash isolate one handbook card in a fake document                                        | the browser after Basic Auth, or that nginx serves the query                                                                                                                                                                                                                  | `pr.yml` lint job (light checks); also in `handbook-check.yaml` before the image build, on demand only (workflow_dispatch)                                                    |
 | Handbook metadata  | `scripts/handbook/metadata-check.js`, `groups.js` | every screenshot group and screenshot spec has a `metadata.json` entry, and every entry has committed baselines | that a changed screen got a new baseline, or that its entry describes it                                                                                                                                                                                                      | `pr.yml` lint job with the light checks (after Review 1, and pushes): `node --test` with 100 % lines/branches/functions, then the check                                       |
 | Translations       | `scripts/checks/translation-catalogs.mjs`         | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                                                             | `pr.yml` lint job with the light checks (after Review 1, and pushes): `node --test` with 100 % lines/branches/functions, then the check                                       |
@@ -109,8 +109,12 @@ there.
 The ownership half of the gate needs neither the stack nor a browser. The lint job of the PR workflow
 runs it with the light checks (CI start rule in `CONTRIBUTING.md`) (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
 without `E2E_FULL_RUN`), so a route without a claim, a second claim or a claim naming a missing suite
-fails before the stack is up. The same run loads every spec file of the harness (`playwright test --list` over every
-project, with the two synthetic IBANs the fixtures need), so a file Playwright refuses to load fails there too. Whether each claimed route was opened is checked in `Full-stack E2E`.
+fails before the stack is up. The same run loads every spec file of the harness that `e2e-stack/test-environments.json`
+sets `"ci": true` (`playwright test --list` over every project, with the two synthetic IBANs the fixtures need), so a
+file Playwright refuses to load fails there too, and the same run checks that file itself (a line for every spec file,
+the four places `ci`, `dev`, `stg` and `prd` each `true` or `false`; a run outside the light check takes a file
+without its line as `ci` only, with a notice; `e2e-stack/README.md`, "Where a test runs").
+Whether each claimed route was opened is checked in `Full-stack E2E`.
 
 That gate is the pattern the reality declaration follows: **measure the run, do not trust the
 declaration.** Anything its parser cannot resolve is a hard failure rather than a silent omission.
@@ -584,11 +588,23 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   panel renders those fixtures with and without the source-of-funds row. It does not prove that the API
   stores, decrypts or returns `fundOriginText`; the test in
   `e2e-stack/specs/support-dashboard.spec.ts` proves that.
-- **The support-issue receiver-IBAN spec pins KYC level and account mail on GET /v2/user.**
-  `e2e/support-issue-receiver-iban.spec.ts` rewrites that response so `kyc.level` is high enough for
-  the screen guard and `mail` is present if the cached wallet session has none. A green visual run
-  therefore does not prove the mail-first redirect, nor that the account actually has mail or a
-  completed KYC level.
+- **The support-issue receiver-IBAN spec pins the two support capabilities on GET /v2/user.**
+  `e2e/support-issue-receiver-iban.spec.ts` rewrites that response so `capabilities.createSupportTicket`
+  is available and `capabilities.requestLimitIncrease` is unavailable with the missing prerequisite
+  `Kyc`; `kyc.level` and `mail` stay as the API answers them. A green visual run therefore does not
+  prove that the API offers this account a ticket, the mail-first redirect, the closed form of an
+  account the API offers no ticket, nor which limit request the API offers the account.
+- **The closed support ticket form visual spec answers GET /v2/user itself.**
+  `e2e/support-issue-ticket-closed.spec.ts` fulfils `/v2/user` with a synthetic user with a mail whose
+  `capabilities.createSupportTicket` and `capabilities.requestLimitIncrease` are unavailable without a
+  prerequisite, and fulfils the bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset`,
+  `/v1/bankAccount`, `/v1/country`, `/v1/setting/infoBanner`). Unmatched `/v1/**` and `/v2/**` calls
+  get `501`. The session is a synthetic unsigned JWT, so a green run does not prove login or token
+  verification. A green run proves only that `/support/issue` shows the hint instead of the form for
+  such an answer. It does not prove that the API refuses a real account a ticket without a
+  prerequisite; the unit cases of `src/__tests__/support-issue-receiver-iban.test.tsx` test the closed
+  form, and the full-stack cases of `e2e-stack/specs/customer-kyc-capabilities.spec.ts` the open form
+  and the mail-first redirect against the real API.
 - **The stubbed list Open-invoice and Open-receipt tests fulfill the document routes.**
   In `e2e-stack/specs/transactions.spec.ts`, the two cases that set
   `page.route('**/v1/transaction/*/invoice')` — the delayed-tab case and the error-message case —
@@ -709,10 +725,13 @@ country …`), sets a field's value without
 - **No stored organization country in the full-stack harness.** The organization address of `/kyc` personal data
   takes its country from the countries the API opens for organizations (`kycOrganizationAllowed`, the column
   `dfxOrganizationEnable`). The stack's seed (`migration/seed/country.csv` of DFXswiss/backend) opens none, and a
-  test cannot open one: the API keeps country rows in a five-minute cache (`CachedRepository`) and front-api answers
-  `GET /v1/country` from its own five-minute cache, so a row a test writes reaches neither the form nor the API's
-  check in `updatePersonalData` within the test. With an empty list the organization country field is disabled, so
-  no visitor or browser autofill can fill it. `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data names the reason
+  test cannot open one: the API keeps country rows in a five-minute cache (`CachedRepository`), and that cache alone
+  keeps a row a test writes out of the API's check in `updatePersonalData` within the test. front-api does not
+  answer `GET /v1/country` from its cache here: it keeps a cache entry of the path, fetched from the API every
+  minute, but never serves it while the database route is switched on. It answers the browser's `GET /v1/country`
+  from its database route, re-read every 30 seconds (`FRONT_API_DB_ROUTES` in `e2e-stack/compose.yml`), when the
+  request carries no token, and forwards it to the API, whose cache then answers, when the request carries a token.
+  With an empty list the organization country field is disabled, so no visitor or browser autofill can fill it. `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data names the reason
 for an organization country outside the list …`) therefore covers the refusal only: the field is disabled, Next
   names the reason, and `user_data.organizationCountryId` and `organizationId` stay empty.
   A green run does **not** prove that a localized organization country is stored in
@@ -3832,6 +3851,14 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   proves what the app's screens, router, session handling and metrics do with those answers, not that the DFX API
   issues them, verifies a signature or stores a session, nor that another wallet or version injects the same shapes;
   the opt-in project `extensions` checks the shapes against the pinned real extensions only.
+- **The customer KYC gate cases write the KYC level and remove the mail by SQL.**
+  `e2e-stack/specs/customer-kyc-capabilities.spec.ts` sets `user_data.kycLevel` to 0, 10, 20, 30 or 50 through
+  `createUser`, which also sets a mail and, from level 30 or with `completePersonalData`, the personal data, and for
+  the level-50 accounts writes `user_data.depositLimit` (1,000,000,000, the factory's default for level 50), and its
+  `clearMail` sets `user_data.mail` to `NULL` for the accounts without a mail on `/contact` and `/support/issue`. A
+  green run proves that each screen shows what the real API answers for an account in that state, not that the KYC
+  flow itself raises the level, that a level-50 account gets its deposit limit through a limit request, or that an
+  account can lose its mail through the product.
 
 ## Known gaps
 

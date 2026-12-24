@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { JSX } from 'react';
 import { Location, MemoryRouter, MemoryRouterProps, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import KycScreen from '../screens/kyc.screen';
 import { AccountErrorCode } from '../util/account-error-code';
@@ -1065,7 +1066,7 @@ describe('KycScreen results of a code that is no longer shown', () => {
     await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledWith('TWO'), { timeout: 10000 });
 
     await act(async () => {
-      previous.resolve(session(undefined, { kycLevel: 30 }));
+      previous.resolve(session(undefined, { kycLevel: 20, personalDataComplete: true }));
     });
     await settle();
     expect(mockReloadUser).not.toHaveBeenCalled();
@@ -1097,9 +1098,11 @@ describe('KycScreen results of a code that is no longer shown', () => {
       const reload = deferred();
       mockReloadUser.mockReturnValueOnce(reload.promise);
       mockGetKycInfo.mockResolvedValue(info({ kycLevel: 0 }));
-      mockStartStep.mockResolvedValue(session(undefined, { kycLevel: 30 }));
+      mockStartStep.mockResolvedValue(session(undefined, { kycLevel: 20, personalDataComplete: true }));
       mockContinueKyc.mockImplementation((code: string) =>
-        code === 'ONE' ? Promise.resolve(session(undefined, { kycLevel: 30 })) : deferred().promise,
+        code === 'ONE'
+          ? Promise.resolve(session(undefined, { kycLevel: 20, personalDataComplete: true }))
+          : deferred().promise,
       );
       renderPath(`/profile/kyc${search}`);
       await waitFor(() => expect(mockReloadUser).toHaveBeenCalledTimes(1), { timeout: 10000 });
@@ -1365,26 +1368,48 @@ describe('KycScreen startup and route modes', () => {
     await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledWith('CODE'), { timeout: 10000 });
   });
 
+  // The completion of each mode is a fact of the API's KYC answer: contact data for /contact, personal data for
+  // /profile (KycLevel.Sell, level 20). The app compares no KYC level.
+  const CONTACT_COMPLETE = { kycLevel: 10, contactDataComplete: true, personalDataComplete: false };
+  const PERSONAL_COMPLETE = { kycLevel: 20, contactDataComplete: true, personalDataComplete: true };
+
   it.each([
-    ['/profile/kyc', 30],
-    ['/contact/kyc', 10],
-  ])('goes back from %s when its required level exists', async (path, level) => {
-    mockGetKycInfo.mockResolvedValueOnce(info({ kycLevel: level }));
+    ['/profile/kyc', PERSONAL_COMPLETE],
+    ['/contact/kyc', CONTACT_COMPLETE],
+  ])('goes back from %s when the API reports its data as complete', async (path, facts) => {
+    mockGetKycInfo.mockResolvedValueOnce(info(facts));
     renderPath(`${path}?code=CODE`);
     await waitFor(() => expect(mockGoBack).toHaveBeenCalled(), { timeout: 10000 });
     expect(mockContinueKyc).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['/profile/kyc', 30],
-    ['/contact/kyc', 10],
-  ])('continues %s, reloads the user, delays, and goes back', async (path, level) => {
+    ['/profile/kyc', PERSONAL_COMPLETE],
+    ['/contact/kyc', CONTACT_COMPLETE],
+  ])('continues %s, reloads the user, delays, and goes back', async (path, facts) => {
     mockGetKycInfo.mockResolvedValueOnce(info({ kycLevel: 0 }));
-    mockContinueKyc.mockResolvedValueOnce(session(undefined, { kycLevel: level }));
+    mockContinueKyc.mockResolvedValueOnce(session(undefined, facts));
     renderPath(`${path}?code=CODE`);
     await waitFor(() => expect(mockReloadUser).toHaveBeenCalled(), { timeout: 10000 });
     expect(mockDelay).toHaveBeenCalledWith(0.01);
     expect(mockGoBack).toHaveBeenCalled();
+  });
+
+  it('keeps profile mode open while only the contact data is complete', async () => {
+    mockGetKycInfo.mockResolvedValueOnce(info(CONTACT_COMPLETE));
+    mockContinueKyc.mockResolvedValueOnce(session(step('ContactData'), CONTACT_COMPLETE));
+    renderPath('/profile/kyc?code=CODE');
+    await waitFor(() => expect(mockContinueKyc).toHaveBeenCalled(), { timeout: 10000 });
+    expect(mockGoBack).not.toHaveBeenCalled();
+    expect(mockReloadUser).not.toHaveBeenCalled();
+  });
+
+  it('does not end a mode on a KYC level without the facts (older API)', async () => {
+    mockGetKycInfo.mockResolvedValueOnce(info({ kycLevel: 50 }));
+    mockContinueKyc.mockResolvedValueOnce(session(step('ContactData'), { kycLevel: 50 }));
+    renderPath('/contact/kyc?code=CODE');
+    await waitFor(() => expect(mockContinueKyc).toHaveBeenCalled(), { timeout: 10000 });
+    expect(mockGoBack).not.toHaveBeenCalled();
   });
 
   it('keeps contact mode open below its required level', async () => {
