@@ -24,8 +24,8 @@ function property(route, name) {
 
 const pathOf = (segments) => `/${segments.join('/')}`.replace(/:(\w+)/g, '{$1}');
 
-// Collects the path of every page with its element, in `layouts` that of every route with a path of its own which wraps its children in
-// an element, and in `redirects` that of every route which only sends its visitor on.
+// Collects the path of every page with its element, in `layouts` that of every route with a path of its own which wraps
+// its children in an element, and in `redirects` that of every route which only sends its visitor on.
 function pagesOf(list, parent, layouts, redirects) {
   if (!ts.isArrayLiteralExpression(list)) throw new Error(`not a list of routes: ${list.getText()}`);
 

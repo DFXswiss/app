@@ -6,9 +6,10 @@
  *
  *   node scripts/response-times/touched.js --base-ref <commit the branch forked from> [--head-ref <commit, HEAD>]
  *
- * Touched is a page that is new, whose own file (the component of its route in src/App.tsx) changed or whose own file
- * directly imports a changed file. A central file (CENTRAL, or one more than MAX_SCREENS screens import) touches no
- * page; it is only named. Renewed is a row whose time is newer than that of the base.
+ * Touched is a page that is new, whose route in src/App.tsx shows another file than before, whose own file (the
+ * component of its route) changed or whose own file directly imports a changed file. A central file (CENTRAL, one more
+ * than MAX_SCREENS screens import, or a frame src/App.tsx imports) touches no page; every changed one is only named.
+ * Renewed is a row whose time is newer than that of the base and not in the future.
  *
  * Exit code: 0 every touched page is renewed (or none is touched), 1 at least one is not, 2 not judged.
  */
@@ -21,6 +22,7 @@ const { ROOT, ROW, byPath } = require('./update');
 const APP = 'src/App.tsx';
 const LIST = 'docs/response-times.csv';
 const CENTRAL = /^src\/(App\.tsx$|(config|contexts|dto|hooks|static|translations|types|util)\/)/;
+const TEST = /(^|\/)__tests__\/|\.test\.tsx?$/;
 const MAX_SCREENS = 3;
 const ENDINGS = ['', '.tsx', '.ts', '.js', '/index.tsx', '/index.ts'];
 
@@ -40,39 +42,49 @@ function fileOf(files, from, module) {
   return ENDINGS.map((ending) => base + ending).find((file) => files.has(file));
 }
 
-// Every page with its own files and what these directly import.
-function readPages({ files, read }) {
-  const used = new Map();
+// Every page with its own files.
+function pagesWithFiles({ files, read }) {
   const pages = new Map();
   for (const [page, modules] of screensOfSource(read(APP))) {
     const own = modules.map((module) => fileOf(files, APP, module)).filter(Boolean);
     if (!own.length) throw new Error(`the file of ${page} is not in the repository`);
-    for (const file of own.filter((name) => !used.has(name))) {
-      const imports = importsOfSource(read(file)).map(({ module }) => fileOf(files, file, module));
-      used.set(file, new Set(imports.filter(Boolean)));
-    }
     pages.set(page, own);
   }
-  return { pages, used };
+  return pages;
+}
+
+// The files of the repository a file directly imports.
+function importsOf({ files, read }, file) {
+  const imports = importsOfSource(read(file)).map(({ module }) => fileOf(files, file, module));
+  return new Set(imports.filter(Boolean));
 }
 
 // The touched pages with the reason of each, and the changed central files with the number of pages that import them.
 function touchedPages(base, head, changed) {
-  const before = new Set(screensOfSource(base.read(APP)).keys());
-  const { pages, used } = readPages(head);
+  const before = pagesWithFiles(base);
+  const pages = pagesWithFiles(head);
+  const used = new Map([...new Set([...pages.values()].flat())].map((file) => [file, importsOf(head, file)]));
   const screensWith = (file) => [...used.values()].filter((imports) => imports.has(file)).length;
   const isCentral = (file) => CENTRAL.test(file) || screensWith(file) > MAX_SCREENS;
 
   const touched = new Map();
-  const central = new Map();
   for (const [page, own] of pages) {
-    const imported = own.flatMap((file) => [...used.get(file)]).filter((file) => changed.has(file));
-    for (const file of imported.filter(isCentral)) central.set(file, (central.get(file) ?? 0) + 1);
-    const reason = own.find((file) => changed.has(file)) ?? imported.find((file) => !isCentral(file));
+    const imported = own.flatMap((file) => [...used.get(file)]);
+    const shown = before.get(page);
+    const other = shown && own.find((file) => !shown.includes(file));
+    const reason =
+      (!shown && 'new page') ||
+      own.find((file) => changed.has(file)) ||
+      (other && `now shows ${other}`) ||
+      imported.find((file) => changed.has(file) && !isCentral(file));
     if (reason) touched.set(page, reason);
-    else if (!before.has(page)) touched.set(page, 'new page');
   }
-  return { central, touched };
+
+  const frames = importsOf(head, APP);
+  const isFrame = (file) => frames.has(file) && !used.has(file) && !screensWith(file);
+  const named = [...changed].filter((file) => !TEST.test(file) && (isCentral(file) || isFrame(file)));
+  const pagesWith = (file) => [...pages.values()].filter((own) => own.some((name) => used.get(name).has(file))).length;
+  return { central: new Map(named.map((file) => [file, pagesWith(file)])), touched };
 }
 
 // The time of each measured row; a line that is no row counts as no measurement.
@@ -90,7 +102,8 @@ function judge(root, baseRef, headRef) {
   const names = git(root, 'diff', '-z', '--no-renames', '--name-only', base.commit, head.commit);
   const { central, touched } = touchedPages(base, head, new Set(names.split('\0')));
   const [old, now] = [timesOf(base), timesOf(head)];
-  const isRenewed = (page) => (now.get(page) ?? '') > (old.get(page) ?? '');
+  const today = new Date().toISOString();
+  const isRenewed = (page) => (now.get(page) ?? '') > (old.get(page) ?? '') && now.get(page) <= today;
   const due = [...touched.keys()].filter((page) => !isRenewed(page)).sort(byPath);
   return { central, due, touched };
 }
@@ -115,7 +128,7 @@ function main(args, { root = ROOT, log = console.log } = {}) {
   log(`${touched.size} pages touched, ${due.length} of them without a newer time in ${LIST}`);
   for (const page of due) log(`- ${page} (${touched.get(page)})`);
   if (central.size) log('Central files, which touch no page (only named):');
-  for (const [file, count] of central) log(`- ${file} (${count} pages)`);
+  for (const [file, count] of central) log(`- ${file} (${count} pages import it)`);
   if (!due.length) return 0;
   log(`Measure them and commit the file: node scripts/response-times/measure.js ${due.map((p) => `'${p}'`).join(' ')}`);
   return 1;

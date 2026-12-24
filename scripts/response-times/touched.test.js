@@ -94,10 +94,9 @@ test('a file the page imports or re-exports touches it, one level deep', (t) => 
   assert.equal(run(t, { 'src/components/deep.tsx': '//' }).code, 0);
 });
 
-test('types, a frame around the page and a file nobody imports touch nothing', (t) => {
+test('types and a file nobody imports touch nothing', (t) => {
   const { code, lines } = run(t, {
     'README.md': 'x',
-    'src/components/frame.tsx': '//',
     'src/components/types-only.ts': '//',
   });
 
@@ -110,9 +109,38 @@ test('a central file is only named, by its folder or by the number of page files
 
   assert.equal(code, 0);
   assert.match(text, /only named/);
-  assert.match(text, /- src\/components\/shared\.tsx \(5 pages\)/);
-  assert.match(text, /- src\/util\/text\.ts \(2 pages\)/);
+  assert.match(text, /- src\/components\/shared\.tsx \(5 pages import it\)/);
+  assert.match(text, /- src\/util\/text\.ts \(2 pages import it\)/);
   assert.deepEqual(due, []);
+});
+
+test('a central file no page imports is named too: a frame, a translation, a deleted one, but no test of one', (t) => {
+  const { code, lines } = run(
+    t,
+    {
+      'src/components/frame.tsx': '//',
+      'src/translations/de.json': '{}',
+      'src/util/__tests__/text.test.ts': '//',
+      'src/util/unused.ts': null,
+    },
+    { 'src/util/unused.ts': '' },
+  );
+
+  assert.equal(code, 0);
+  assert.deepEqual(lines.slice(2), [
+    '- src/components/frame.tsx (0 pages import it)',
+    '- src/translations/de.json (0 pages import it)',
+    '- src/util/unused.ts (0 pages import it)',
+  ]);
+});
+
+test('a route that shows another existing file is touched, the same file by another way is not', (t) => {
+  const other = run(t, { 'src/App.tsx': APP.replace('<Sell />', '<B />') });
+  assert.deepEqual(other.due, ['- /sell/{id} (now shows src/screens/b.screen.tsx)']);
+  assert.match(other.text, /- src\/App\.tsx \(0 pages import it\)/);
+
+  const same = APP.replace("import('./screens/b.screen')", "import('src/screens/b.screen')");
+  assert.equal(run(t, { 'src/App.tsx': same }).code, 0);
 });
 
 test('a new page is touched, another change of the router touches nothing', (t) => {
@@ -135,6 +163,7 @@ test('only a time newer than that of the base renews a row', (t) => {
     '/buy,40.0,2025-12-31T00:00:00.000Z',
     '/buy,0,0',
     '/buy,40,2026-01-02T00:00:00.000Z',
+    '/buy,40.0,2999-01-01T00:00:00.000Z',
   ]) {
     assert.equal(run(t, change(row)).code, 1, row);
   }
