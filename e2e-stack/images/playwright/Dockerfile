@@ -23,8 +23,9 @@ RUN npm ci
 
 COPY e2e-stack/tsconfig.json e2e-stack/playwright.config.ts e2e-stack/playwright.environments.config.ts ./
 # Where each spec file runs and what a run on a real environment may send (playwright.config.ts selects the `ci`
-# spec files from it; specs/fixtures/test-environments.ts).
-COPY e2e-stack/test-environments.json e2e-stack/allowed-requests.json ./
+# spec files from it; specs/fixtures/test-environments.ts), and the dashboard topics of the shared tests, which the
+# environment reporter reads (specs/fixtures/live-topics.ts).
+COPY e2e-stack/test-environments.json e2e-stack/allowed-requests.json e2e-stack/live-topics.json ./
 COPY e2e-stack/specs ./specs
 # The link's script, which specs/wallet-link.unit.spec.ts starts (../images/wallet-link from specs, as in the checkout).
 COPY e2e-stack/images/wallet-link/wallet-link.mjs ./images/wallet-link/wallet-link.mjs

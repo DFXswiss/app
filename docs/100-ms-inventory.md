@@ -17,10 +17,11 @@ node scripts/response-times/update.js requests.log
 ```
 
 The script reads lines with a record `response-time <time> <duration>ms <status> <page>`, replaces a row only with a
-newer record, keeps the other rows and gives a page the code adds a row; `--check` says whether the file is current.
-Only a page the code has reaches the file, with its parameters as `{name}`, so it holds no identifier. Failed and
-aborted loads are left out and counted in the output, those over 100 ms on a line of their own. No run writes such a
-record of a page load yet, so every row is still empty.
+newer record (of two of the same millisecond the slower one counts), keeps the other rows, gives a page the code adds a
+row and drops the row of a page the code no longer has; `--check` says whether the file is current. Only a page the code
+has reaches the file, with its parameters as `{name}`, so it holds no identifier. Failed and aborted loads and records
+with a time that does not exist or is still to come are left out and counted in the output, those over 100 ms on a line
+of their own. No run writes such a record of a page load yet, so every row is still empty.
 
 ## Known violations and calls at the bound
 

@@ -55,6 +55,17 @@ test('fails on a layout whose own path no route gives', () => {
   assert.deepEqual(pagesOfSource(`const Routes = [{ path: 'a', element: <A /> }, ${layout}];`), ['/a', '/a/b']);
 });
 
+test('takes a layout without a path of its own, or whose own path is a redirect, for no page', () => {
+  const page = `{ path: 'b', element: <B /> }`;
+  const redirect = `{ index: true, loader: () => redirect('/a/b') }`;
+
+  assert.deepEqual(pagesOfSource(`const Routes = [{ element: <Layout />, children: [${page}] }];`), ['/b']);
+  assert.deepEqual(
+    pagesOfSource(`const Routes = [{ path: 'a', element: <Layout />, children: [${redirect}, ${page}] }];`),
+    ['/a/b'],
+  );
+});
+
 test('finds the pages of the app', () => {
   const pages = listEndpoints(ROOT);
 

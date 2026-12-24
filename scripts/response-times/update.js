@@ -14,14 +14,14 @@
  * The record of a page names no method (`200 /example/{id}`), but like that of an endpoint the pattern of the route,
  * never the path that was opened.
  *
- * A newer record replaces the row, a row without a newer one stays, an endpoint the code adds gets a row, and a row
- * whose endpoint left the code goes. An endpoint without a record keeps its two values empty. Only endpoints the code
- * registers (routes.js) reach the file, so no path a client sent can. Not taken, but counted in the output: a refused
- * or failed request (status 400 and above), which did not do the work of its endpoint, one that ended `aborted` or was
- * an open `stream`, a name without a row (a HEAD request, `<method> unmatched`, a removed endpoint) and a time that
- * does not exist or is still to come (the clock of the server ahead of this one). How many of them took longer than the
- * bound is a line of its own, so the file never hides them silently; an open stream is not among those, its time is no
- * answer time.
+ * A newer record replaces the row (of two of the same millisecond the slower one counts), a row without a newer one
+ * stays, an endpoint the code adds gets a row, and a row whose endpoint left the code goes. An endpoint without a
+ * record keeps its two values empty. Only endpoints the code registers (routes.js) reach the file, so no path a client
+ * sent can. Not taken, but counted in the output: a refused or failed request (a status below 200 or from 400), which
+ * did not do the work of its endpoint, one that ended `aborted` or was an open `stream`, a name without a row (a HEAD
+ * request, `<method> unmatched`, a removed endpoint) and a time that does not exist or is still to come (the clock of
+ * the server ahead of this one). How many of them took longer than the bound is a line of its own, so the file never
+ * hides them silently; an open stream is not among those, its time is no answer time.
  */
 
 const fs = require('node:fs');
@@ -34,7 +34,7 @@ const HEADER = 'endpoint,duration_ms,measured_at';
 const BOUND_MS = 100;
 
 const TIME = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`;
-const ENDPOINT = String.raw`(?:[A-Z]+ )?/[\w/{}.*-]*`;
+const ENDPOINT = String.raw`(?:[A-Z-]+ )?/[\w/{}.*-]*`;
 // What the server writes in front of a record: nothing, the prefix of Nest's logger or morgan's access line. A record
 // anywhere else in a line is text a client may have sent (a user agent, a body in a trace), so it does not count. What
 // no reader can tell is a line break a client sent and a server wrote raw into a plain-text log; in a JSON line it can.
@@ -42,7 +42,7 @@ const BEFORE = String.raw`(?:\[Nest\] \d+\s+- [\d/.,:\s]+(?:[AP]M\s+)?LOG \[Requ
 // The name ends at a space or at the end of the line, so a path with another character is no record instead of a
 // shorter path.
 const RECORD = new RegExp(
-  `^${BEFORE}response-time (${TIME}) (\\d{1,12}(?:\\.\\d+)?)ms ([1-5]\\d{2}) (${ENDPOINT}|[A-Z-]+ unmatched)(?: (aborted|stream))?(?=\\s|$)`,
+  `^${BEFORE}response-time (${TIME}) (\\d{1,12}(?:\\.\\d+)?)ms ([1-9]\\d{2}) (${ENDPOINT}|[A-Z-]+ unmatched)(?: (aborted|stream))?(?=\\s|$)`,
 );
 // eslint-disable-next-line no-control-regex -- the colour codes of a terminal
 const COLOUR = /\x1b\[[0-9;]*m/g;
@@ -143,7 +143,7 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : `${HEADER}\n`;
   const isCheck = args.includes('--check');
   const sources = args.filter((arg) => arg !== '--check');
-  const option = sources.find((source) => source.startsWith('--'));
+  const option = sources.find((source) => source.startsWith('-') && source !== '-');
   if (option) throw new Error(`unknown option ${option}: update.js [file ...] or update.js --check`);
   if (isCheck && sources.length) throw new Error('--check takes no file');
 
