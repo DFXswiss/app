@@ -78,7 +78,7 @@ export E2E_FRONT_API_FEATURE_ENV
 log_info "front-api runs with FEATURE_ENV=${E2E_FRONT_API_FEATURE_ENV} (its config/features/${E2E_FRONT_API_FEATURE_ENV}.json)."
 
 # The commit front-api's image was built from, read from its label (prebuilt or built above):
-# specs/front-api-version.spec.ts checks that /version names exactly it. Empty for an image without the label.
+# specs/shared/front-api-version.spec.ts checks that /version names exactly it. Empty for an image without the label.
 E2E_FRONT_API_COMMIT="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$E2E_FRONT_API_IMAGE" 2>/dev/null || true)"
 [[ "$E2E_FRONT_API_COMMIT" == "<no value>" ]] && E2E_FRONT_API_COMMIT=""
 export E2E_FRONT_API_COMMIT

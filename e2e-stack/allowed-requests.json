@@ -44,6 +44,12 @@
     },
     {
       "method": "GET",
+      "host": "explorer-api.walletconnect.com",
+      "path": "/v3/wallets",
+      "why": "the public WalletConnect wallet list the sell and swap screens read on mount (useWalletConnect)"
+    },
+    {
+      "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/setting/infoBanner",
       "why": "the info banner the app loads at start"
@@ -51,8 +57,26 @@
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
+      "path": "/v1/paymentLink/recipient",
+      "why": "the public lookup of an invoice recipient by name; an unknown name answers an error and changes nothing"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/paymentLink/standard",
+      "why": "the public list of payment standards the payment link pages read on mount"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
       "path": "/v1/auth/invite/config",
       "why": "whether invitations are switched on; the app reads it at start"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/auth/merge",
+      "why": "the read-only preview of an account merge link; an unknown code answers 404 and changes nothing"
     }
   ],
   "stg": [
@@ -100,6 +124,12 @@
     },
     {
       "method": "GET",
+      "host": "explorer-api.walletconnect.com",
+      "path": "/v3/wallets",
+      "why": "the public WalletConnect wallet list the sell and swap screens read on mount (useWalletConnect)"
+    },
+    {
+      "method": "GET",
       "host": "stg.api.dfx.swiss",
       "path": "/v1/setting/infoBanner",
       "why": "the info banner the app loads at start"
@@ -107,8 +137,26 @@
     {
       "method": "GET",
       "host": "stg.api.dfx.swiss",
+      "path": "/v1/paymentLink/recipient",
+      "why": "the public lookup of an invoice recipient by name; an unknown name answers an error and changes nothing"
+    },
+    {
+      "method": "GET",
+      "host": "stg.api.dfx.swiss",
+      "path": "/v1/paymentLink/standard",
+      "why": "the public list of payment standards the payment link pages read on mount"
+    },
+    {
+      "method": "GET",
+      "host": "stg.api.dfx.swiss",
       "path": "/v1/auth/invite/config",
       "why": "whether invitations are switched on; the app reads it at start"
+    },
+    {
+      "method": "GET",
+      "host": "stg.api.dfx.swiss",
+      "path": "/v1/auth/merge",
+      "why": "the read-only preview of an account merge link; an unknown code answers 404 and changes nothing"
     }
   ],
   "prd": [
@@ -156,6 +204,12 @@
     },
     {
       "method": "GET",
+      "host": "explorer-api.walletconnect.com",
+      "path": "/v3/wallets",
+      "why": "the public WalletConnect wallet list the sell and swap screens read on mount (useWalletConnect)"
+    },
+    {
+      "method": "GET",
       "host": "api.dfx.swiss",
       "path": "/v1/setting/infoBanner",
       "why": "the info banner the app loads at start"
@@ -163,8 +217,26 @@
     {
       "method": "GET",
       "host": "api.dfx.swiss",
+      "path": "/v1/paymentLink/recipient",
+      "why": "the public lookup of an invoice recipient by name; an unknown name answers an error and changes nothing"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/paymentLink/standard",
+      "why": "the public list of payment standards the payment link pages read on mount"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
       "path": "/v1/auth/invite/config",
       "why": "whether invitations are switched on; the app reads it at start"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/auth/merge",
+      "why": "the read-only preview of an account merge link; an unknown code answers 404 and changes nothing"
     }
   ]
 }
