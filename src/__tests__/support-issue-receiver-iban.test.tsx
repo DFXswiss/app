@@ -2166,12 +2166,25 @@ describe('SupportIssueScreen submission', () => {
     expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
   });
 
-  it('opens the chat of the existing issue of a quote', () => {
+  it('opens the chat of the existing issue of a quote once its load ended', async () => {
     mockSupportIssue = { uid: 'ISSUE-1' };
     renderScreen('?order=O1');
 
     expect(mockLoadSupportIssue).toHaveBeenCalledWith('O1');
+    await flush();
     expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/chat/ISSUE-1' });
+  });
+
+  // The support context is app-wide and keeps the issue an earlier chat loaded: until the screen's own load of the
+  // order ended, that issue is not the order's.
+  it('opens no chat of an issue the support context held before the load of the order ended', async () => {
+    mockLoadSupportIssue.mockImplementationOnce(() => new Promise(() => undefined));
+    mockSupportIssue = { uid: 'OLD-ISSUE' };
+    renderScreen('?order=O1');
+    await flush();
+
+    expect(mockLoadSupportIssue).toHaveBeenCalledWith('O1');
+    expect(mockNavigate).not.toHaveBeenCalledWith({ pathname: expect.stringMatching(/^\/support\/chat\//) });
   });
 
   // The support context keeps the issue it holds while it loads another one (its ticket list, for example): the chat
