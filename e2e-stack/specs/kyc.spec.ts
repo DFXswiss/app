@@ -354,11 +354,7 @@ test.describe('KYC area e2e', () => {
     expect(countries.map((country) => country.symbol)).toContain('CH');
   });
 
-  test('/kyc without session redirects to login (useUserGuard)', async ({ page }) => {
-    await page.goto('/kyc');
-    await page.waitForURL((url) => url.pathname.includes('/login'), { timeout: 15000 });
-    expect(new URL(page.url()).pathname).toMatch(/login/);
-  });
+  // /kyc without a session: shared/account-signed-out.spec.ts.
 
   // ---------------------------------------------------------------------------
   // /kyc links with a code or a step

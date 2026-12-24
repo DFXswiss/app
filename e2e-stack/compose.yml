@@ -788,6 +788,11 @@ services:
       # DFX history credentials are sealed to. Its private key is SYNC_DFX_CREDENTIAL_KEY of wallet-sync-dev. A test key
       # pair that scripts/up.sh makes per run and never commits (.env.generated).
       WALLET_DFX_CREDENTIAL_PUBLIC_KEY: ${E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY:-}
+      # The DFX API host whose payment links DEV resolves (wallet-api src/config/lnurl-hosts.ts, `dev`), which `loc` does
+      # not list by itself: a link of https://dev.api.dfx.swiss is looked up at front-api-dev, as the deployed DEV asks
+      # its own API. wallet-api accepts it, wallet-sync-dev resolves it, so both carry the same pair
+      # (specs/spark-lightning.spec.ts, case 8).
+      LNURL_LOCAL_ORIGINS: https://dev.api.dfx.swiss=http://front-api-dev:3000
     depends_on:
       wallet-db-dev:
         condition: service_healthy
@@ -923,6 +928,8 @@ services:
       # opens the sealed credentials with the private key of the test key pair of this run (scripts/up.sh).
       SYNC_DFX_API_URL: http://front-api-dev:3000
       SYNC_DFX_CREDENTIAL_KEY: ${E2E_SYNC_DFX_CREDENTIAL_KEY:-}
+      # As wallet-api-dev: the DFX API of DEV, whose payment links this service looks up.
+      LNURL_LOCAL_ORIGINS: https://dev.api.dfx.swiss=http://front-api-dev:3000
       # Spark and the Lightning address are on in DEV (wallet-api src/config/environments/dev.ts), so the sync service
       # needs its Spark backend. Every deployed DFX server (DEV, STG and PRD) runs Spark on mainnet with the Breez SDK
       # wherever its environment switches Spark on;

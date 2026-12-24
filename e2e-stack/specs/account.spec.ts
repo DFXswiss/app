@@ -145,18 +145,7 @@ test.describe('Account area e2e', () => {
     await expect(page.getByText('Annual trading volume', { exact: true })).toBeVisible();
   });
 
-  test('/account without session redirects away (useUserGuard → /login)', async ({ page }) => {
-    await page.goto('/account');
-    await page.waitForLoadState('networkidle');
-
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'unauthenticated /account should leave /account',
-        timeout: 15000,
-      })
-      .not.toBe('/account');
-    expect(normPath(new URL(page.url()).pathname)).toMatch(/login/);
-  });
+  // /account without a session: shared/account-signed-out.spec.ts.
 
   // ---------------------------------------------------------------------------
   // /account/mail — gated by check2fa(BASIC); change mail + merge conflict
@@ -416,18 +405,7 @@ test.describe('Account area e2e', () => {
     );
   });
 
-  test('/settings without session redirects away (useUserGuard → /login)', async ({ page }) => {
-    await page.goto('/settings');
-    await page.waitForLoadState('networkidle');
-
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'unauthenticated /settings should leave /settings',
-        timeout: 15000,
-      })
-      .not.toBe('/settings');
-    expect(normPath(new URL(page.url()).pathname)).toMatch(/login/);
-  });
+  // /settings without a session: shared/account-signed-out.spec.ts.
 
   test('/settings add bank account on a mail-only account shows the wallet hint and links to /connect', async ({
     page,
@@ -657,18 +635,7 @@ test.describe('Account area e2e', () => {
     expect(custodyAccount404, 'GET /v1/custody/account answered 404').toBeGreaterThan(0);
   });
 
-  test('/safe without session redirects away (useUserGuard → /login)', async ({ page }) => {
-    await page.goto('/safe');
-    await page.waitForLoadState('networkidle');
-
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'unauthenticated /safe should leave /safe',
-        timeout: 15000,
-      })
-      .not.toBe('/safe');
-    expect(normPath(new URL(page.url()).pathname)).toMatch(/login/);
-  });
+  // /safe without a session: shared/account-signed-out.spec.ts.
 
   // ---------------------------------------------------------------------------
   // /recommendation — pure loader → /account (+ guard chain when logged out)
@@ -687,15 +654,5 @@ test.describe('Account area e2e', () => {
       .toBe('/account');
   });
 
-  test('/recommendation without session ends on /login (account guard)', async ({ page }) => {
-    await page.goto('/recommendation');
-    await page.waitForLoadState('networkidle');
-
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'logged-out /recommendation → /account → /login',
-        timeout: 15000,
-      })
-      .toBe('/login');
-  });
+  // /recommendation without a session: shared/account-signed-out.spec.ts.
 });

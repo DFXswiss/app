@@ -23,6 +23,7 @@ src/__tests__/passkey-spark-device-store.test.ts
 src/__tests__/passkey-spark-open.test.tsx
 src/__tests__/passkey-wallet-api-only.test.ts
 src/__tests__/personal-iban.test.ts
+src/__tests__/response-times.test.ts
 src/__tests__/security-headers.test.ts
 src/__tests__/security-txt.test.ts
 src/__tests__/wallet-html.test.ts

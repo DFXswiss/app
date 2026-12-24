@@ -166,7 +166,9 @@ async function expectOfflineFromMemory(
   const sent = requests.filter((request) => request.at >= offlineAt).map((request) => request.name);
   expect(sent, `requests to wallet-api since the page went offline: ${sent.join(', ')}`).toEqual([]);
   if (whileOffline) await whileOffline();
-  await cdp.detach();
+  // Never detached: once a second CDP session of the page is detached, Chromium's virtual authenticator no longer offers
+  // its stored passkeys, and the next passkey login fails with NotSupportedError.
+  await cdp.send('Network.disable');
   await context.setOffline(false);
   await expect(notice).toHaveCount(0, { timeout: 30_000 });
   await expectDesk(page);
