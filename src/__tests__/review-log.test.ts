@@ -49,6 +49,24 @@ describe('formatReviewLogRecord', () => {
     );
   });
 
+  // the checks of the tax self-certification follow the account type it was made for
+  it.each([
+    ['Organization', 'Personal'],
+    ['Personal', 'Organization'],
+    ['Organization', '-'],
+  ])('names first that the declaration was made as %s for an account that is %s now', (declared, current) => {
+    expect(
+      formatReviewLogRecord({
+        checks,
+        decisionLabel: 'Die Selbstauskunft wird:',
+        decision: 'Akzeptiert',
+        accountTypeMismatch: { declared, current },
+      }),
+    ).toBe(
+      `Kontotyp weicht ab (Kontotyp bei Abgabe: ${declared}, Aktueller Kontotyp: ${current}) | Die angegebenen TINs sind plausibel: Ja | Das angegebene Geburtsdatum stimmt mit dem verifizierten überein: — | Die Selbstauskunft wird: Akzeptiert`,
+    );
+  });
+
   it('names a reason sent as its own text once', () => {
     expect(
       formatReviewLogRecord({

@@ -54,7 +54,7 @@ describe('TaxResidenceResult', () => {
 
     expect(screen.getByText('Selbstauskunft')).toBeInTheDocument();
     expect(rowValue('Gründe der manuellen Prüfung')).toHaveTextContent('TaxResidenceVerifiedCountryMismatch');
-    expect(rowValue('Kontotyp')).toHaveTextContent('Personal');
+    expect(rowValue('Kontotyp bei Abgabe')).toHaveTextContent('Personal');
     expect(rowValue('Land der Wohnsitzadresse')).toHaveTextContent('CH');
     expect(rowValue('Geburtsdatum')).toHaveTextContent('1980-01-31');
     expect(rowValue('Bestätigt')).toHaveTextContent('Ja (2026-12-15T10:00:00.000Z)');
@@ -160,8 +160,35 @@ describe('TaxResidenceResult', () => {
   it('shows an unconfirmed record without states', () => {
     render(<TaxResidenceResult step={step({ confirmed: false })} />);
 
-    expect(rowValue('Kontotyp')).toHaveTextContent('-');
+    expect(rowValue('Kontotyp bei Abgabe')).toHaveTextContent('-');
     expect(rowValue('Steuerliche Wohnsitze')).toHaveTextContent('-');
     expect(rowValue('Bestätigt')).toHaveTextContent('Nein');
+  });
+
+  describe('the account type of the account now', () => {
+    it.each([
+      ['Organization', 'Personal'],
+      ['Personal', 'Organization'],
+    ])('names both types when the declaration was made as %s and the account is %s now', (declared, current) => {
+      render(
+        <TaxResidenceResult step={step({ accountType: declared, confirmed: true })} currentAccountType={current} />,
+      );
+
+      expect(rowValue('Kontotyp bei Abgabe')).toHaveTextContent(new RegExp(`^${declared}$`));
+      expect(rowValue('Aktueller Kontotyp')).toHaveTextContent(
+        `${current} (weicht vom Kontotyp bei Abgabe ab; die Checks folgen dem Kontotyp bei Abgabe)`,
+      );
+    });
+
+    it.each([
+      ['the same type', { accountType: 'Personal', confirmed: true }, 'Personal'],
+      ['an account without a type', { accountType: 'Personal', confirmed: true }, undefined],
+      ['a declaration that names no type', { confirmed: true }, 'Personal'],
+    ])('shows the declared type alone for %s', (_case, result, current) => {
+      render(<TaxResidenceResult step={step(result)} currentAccountType={current} />);
+
+      expect(rowValue('Kontotyp bei Abgabe')).toBeInTheDocument();
+      expect(screen.queryByText('Aktueller Kontotyp')).not.toBeInTheDocument();
+    });
   });
 });

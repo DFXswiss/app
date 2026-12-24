@@ -22,6 +22,9 @@ interface ComplianceReviewPanelProps {
   rejectionReasons: RejectionReason[];
   // a rejection needs a chosen reason before it can be saved (ReviewTabConfig.reasonRequired)
   reasonRequired?: boolean;
+  // the account type the declaration of the step was made for (ReviewTabConfig.declaredAccountType): the checks follow
+  // it, the labels can name it, and a type other than the account's current one goes into the review record
+  declaredAccountType?: string;
   userData: UserDataDetail;
   kycSteps: KycStepInfo[];
   onOpenFile: (file: KycFile) => void;
@@ -53,9 +56,10 @@ function answeredChecks(
   userData: UserDataDetail,
   checks: Record<string, string>,
   labelSource: object,
+  declaredAccountType?: string,
 ): ReviewLogCheck[] {
   return items.flatMap((item) => {
-    if (item.visibleCondition && !item.visibleCondition(userData)) return [];
+    if (item.visibleCondition && !item.visibleCondition(userData, declaredAccountType)) return [];
     if (item.type === 'conditional' && item.condition && !item.condition(checks)) return [];
     if (item.type === 'info' || item.type === 'fileLink' || (item.type === 'link' && item.href)) return [];
     const label =
@@ -168,6 +172,7 @@ export function ComplianceReviewPanel({
   decisionLabel,
   rejectionReasons,
   reasonRequired,
+  declaredAccountType,
   userData,
   kycSteps,
   onOpenFile,
@@ -186,8 +191,8 @@ export function ComplianceReviewPanel({
   // Labels can reference fields that live outside UserData (e.g. {legalEntity}
   // is stored on the LegalEntity step result). Merge them into the resolver source.
   const labelSource = useMemo(
-    () => ({ ...userData, legalEntity: extractLegalEntity(kycSteps, userData.accountType) }),
-    [userData, kycSteps],
+    () => ({ ...userData, legalEntity: extractLegalEntity(kycSteps, userData.accountType), declaredAccountType }),
+    [userData, kycSteps, declaredAccountType],
   );
 
   // Only steps in ManualReview can be accepted/rejected by compliance.
@@ -254,7 +259,12 @@ export function ComplianceReviewPanel({
     // with the reason as the tab shows it and the value sent
     if (readOnlyResult) {
       onSave(step.id, status, clerk, step.name, comment, undefined, {
-        checks: answeredChecks(checkItems, userData, checks, labelSource),
+        checks: answeredChecks(checkItems, userData, checks, labelSource, declaredAccountType),
+        // the checks answered are those of the declared account type; the record says when the account has another now
+        accountTypeMismatch:
+          declaredAccountType && declaredAccountType !== userData.accountType
+            ? { declared: declaredAccountType, current: userData.accountType ?? '-' }
+            : undefined,
         decisionLabel,
         decision,
         rejectionReason: comment && (reasonOptions.find((option) => option.value === comment)?.label ?? comment),
@@ -330,7 +340,7 @@ export function ComplianceReviewPanel({
           <h3 className="text-dfxGray-700 mb-2 font-semibold text-sm">Checks</h3>
           <div className="bg-white rounded-lg shadow-sm">
             {checkItems.map((item) => {
-              if (item.visibleCondition && !item.visibleCondition(userData)) return null;
+              if (item.visibleCondition && !item.visibleCondition(userData, declaredAccountType)) return null;
               if (item.type === 'conditional' && item.condition && !item.condition(checks)) return null;
 
               if (item.type === 'info') {
@@ -395,6 +405,7 @@ export function ComplianceReviewPanel({
                   >
                     <span className="text-sm text-dfxBlue-800">{resolveLabel(item.label, labelSource)}</span>
                     <select
+                      aria-label={resolveLabel(item.label, labelSource)}
                       className="ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
                       value={checks[item.id] ?? ''}
                       onChange={(e) => setChecks((prev) => ({ ...prev, [item.id]: e.target.value }))}
@@ -419,6 +430,7 @@ export function ComplianceReviewPanel({
                 >
                   <span className="text-sm text-dfxBlue-800">{displayLabel}</span>
                   <select
+                    aria-label={displayLabel}
                     className="ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
                     value={checks[item.id] ?? ''}
                     onChange={(e) => setChecks((prev) => ({ ...prev, [item.id]: e.target.value }))}
@@ -441,6 +453,7 @@ export function ComplianceReviewPanel({
             <div className="flex items-center justify-between">
               <span className="text-sm text-dfxBlue-800 font-medium">{decisionLabel}</span>
               <select
+                aria-label={decisionLabel}
                 className={`ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded ${decision === 'Akzeptiert' ? 'bg-dfxGreen-100/20 text-dfxGreen-100' : decision === 'Abgelehnt' ? 'bg-dfxRed-100/20 text-dfxRed-100' : 'bg-white text-dfxBlue-800'}`}
                 value={decision}
                 onChange={(e) => setDecision(e.target.value as DecisionValue)}
@@ -457,6 +470,7 @@ export function ComplianceReviewPanel({
             <div>
               <h3 className="text-dfxGray-700 mb-2 font-semibold text-sm">Kommentar:</h3>
               <select
+                aria-label="Kommentar"
                 className="w-full px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
                 value={rejectionComment}
                 onChange={(e) => setRejectionComment(e.target.value)}

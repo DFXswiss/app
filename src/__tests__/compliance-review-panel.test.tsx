@@ -70,9 +70,9 @@ function renderPanel(overrides: Partial<PanelProps> = {}): { onSave: jest.Mock; 
   return { onSave, onOpenFile };
 }
 
-// the select of a row is the select next to its label
+// the select of a row, by its accessible name: the label of the row
 function selectOf(label: string): HTMLSelectElement {
-  return screen.getByText(label).parentElement?.querySelector('select') as HTMLSelectElement;
+  return screen.getByRole('combobox', { name: label });
 }
 
 function decide(label: string, value: string): void {
@@ -80,7 +80,7 @@ function decide(label: string, value: string): void {
 }
 
 function rejectionSelect(): HTMLSelectElement {
-  return screen.getByText('Kommentar:').parentElement?.querySelector('select') as HTMLSelectElement;
+  return screen.getByRole('combobox', { name: 'Kommentar' });
 }
 
 const TAX_TAB = reviewTabs.find((tab) => tab.key === 'taxResidence');
@@ -88,6 +88,13 @@ const TAX_RESULT = JSON.stringify({
   accountType: 'Personal',
   residenceCountry: { id: 1, symbol: 'CH' },
   taxResidences: [{ country: { id: 1, symbol: 'CH' } }],
+  confirmed: true,
+});
+const ORGANIZATION_RESULT = JSON.stringify({
+  accountType: 'Organization',
+  residenceCountry: { id: 1, symbol: 'CH' },
+  taxResidences: [{ country: { id: 1, symbol: 'CH' } }],
+  entityType: 'PassiveEntity',
   confirmed: true,
 });
 
@@ -99,8 +106,11 @@ beforeEach(() => {
 describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a comment only)', () => {
   function renderTaxTab(overrides: Partial<PanelProps> = {}): { onSave: jest.Mock } {
     if (!TAX_TAB) throw new Error('the tab taxResidence is missing');
+    const shown = overrides.step ?? step({ result: TAX_RESULT, comment: 'TaxResidenceCountryMismatch' });
     return renderPanel({
-      step: step({ result: TAX_RESULT, comment: 'TaxResidenceCountryMismatch' }),
+      step: shown,
+      // as the screen hands it over: the account type the step's declaration was made for
+      declaredAccountType: TAX_TAB.declaredAccountType?.(shown),
       checkItems: TAX_TAB.checkItems,
       readOnlyResult: TAX_TAB.readOnlyResult,
       decisionLabel: TAX_TAB.decisionLabel,
@@ -155,7 +165,10 @@ describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a 
   });
 
   it('rejects with the status Failed and the reason code as the comment, and hands the checks of an organization to the log', () => {
-    const { onSave } = renderTaxTab({ userData: { ...USER_DATA, accountType: 'Organization' } as UserDataDetail });
+    const { onSave } = renderTaxTab({
+      userData: { ...USER_DATA, accountType: 'Organization' } as UserDataDetail,
+      step: step({ result: ORGANIZATION_RESULT, comment: 'EntitySelfCertification' }),
+    });
     decide(CLASSIFICATION, 'No');
     decide('Die Selbstauskunft wird:', 'Abgelehnt');
     fireEvent.change(rejectionSelect(), { target: { value: 'EntityClassificationNotPlausible' } });
@@ -181,6 +194,123 @@ describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a 
         rejectionCode: 'EntityClassificationNotPlausible',
       },
     ]);
+  });
+
+  // The API evaluates a self-certification by the account type it was made for and sends it to staff when the account
+  // has another type now (TaxResidenceAccountTypeMismatch). The tab asks the checks of the declared type, shows both
+  // types and hands the difference to the log.
+  describe('an account type changed after the self-certification', () => {
+    const infoValue = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+    const checksAsked = () =>
+      screen
+        .getAllByRole('combobox')
+        .map((select) => select.getAttribute('aria-label'))
+        .filter((name) => name !== 'Die Selbstauskunft wird:');
+
+    it('asks the checks of an organization for its declaration when the account is Personal now', () => {
+      const { onSave } = renderTaxTab({
+        userData: { ...USER_DATA, accountType: 'Personal' } as UserDataDetail,
+        step: step({ result: ORGANIZATION_RESULT, comment: 'TaxResidenceAccountTypeMismatch' }),
+      });
+
+      expect(infoValue('Kontotyp bei Abgabe')).toBe('Organization');
+      expect(infoValue('Aktueller Kontotyp')).toBe('Personal');
+      expect(checksAsked()).toEqual([RESIDENCE, TIN, CLASSIFICATION, PERSONS]);
+
+      decide(PERSONS, 'Yes');
+      decide('Die Selbstauskunft wird:', 'Akzeptiert');
+      fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+      expect(onSave.mock.calls[0][6]).toEqual({
+        accountTypeMismatch: { declared: 'Organization', current: 'Personal' },
+        checks: [
+          { label: RESIDENCE, answer: '—' },
+          { label: TIN, answer: '—' },
+          { label: CLASSIFICATION, answer: '—' },
+          { label: PERSONS, answer: 'Ja' },
+        ],
+        decisionLabel: 'Die Selbstauskunft wird:',
+        decision: 'Akzeptiert',
+        rejectionReason: undefined,
+        rejectionCode: undefined,
+      });
+    });
+
+    it('asks the checks of an individual for its declaration when the account is an organization now', () => {
+      const { onSave } = renderTaxTab({
+        userData: { ...USER_DATA, accountType: 'Organization' } as UserDataDetail,
+        step: step({ result: TAX_RESULT, comment: 'TaxResidenceAccountTypeMismatch' }),
+      });
+
+      expect(infoValue('Kontotyp bei Abgabe')).toBe('Personal');
+      expect(infoValue('Aktueller Kontotyp')).toBe('Organization');
+      expect(checksAsked()).toEqual([RESIDENCE, VERIFIED, BIRTHDAY, TIN]);
+
+      decide(BIRTHDAY, 'No');
+      decide('Die Selbstauskunft wird:', 'Abgelehnt');
+      fireEvent.change(rejectionSelect(), { target: { value: 'TaxResidenceIncomplete' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+      expect(onSave.mock.calls[0][6]).toEqual({
+        accountTypeMismatch: { declared: 'Personal', current: 'Organization' },
+        checks: [
+          { label: RESIDENCE, answer: '—' },
+          { label: VERIFIED, answer: '—' },
+          { label: BIRTHDAY, answer: 'Nein' },
+          { label: TIN, answer: '—' },
+        ],
+        decisionLabel: 'Die Selbstauskunft wird:',
+        decision: 'Abgelehnt',
+        rejectionReason: 'Angaben unvollständig',
+        rejectionCode: 'TaxResidenceIncomplete',
+      });
+    });
+
+    it('names an account without an account type as the current one', () => {
+      const { onSave } = renderTaxTab({
+        userData: { ...USER_DATA, accountType: undefined } as UserDataDetail,
+        step: step({ result: ORGANIZATION_RESULT }),
+      });
+      expect(infoValue('Aktueller Kontotyp')).toBe('-');
+      expect(checksAsked()).toEqual([RESIDENCE, TIN, CLASSIFICATION, PERSONS]);
+
+      decide('Die Selbstauskunft wird:', 'Akzeptiert');
+      fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+      expect(onSave.mock.calls[0][6].accountTypeMismatch).toEqual({ declared: 'Organization', current: '-' });
+    });
+
+    it.each([
+      ['Personal', TAX_RESULT, [RESIDENCE, VERIFIED, BIRTHDAY, TIN]],
+      ['Organization', ORGANIZATION_RESULT, [RESIDENCE, TIN, CLASSIFICATION, PERSONS]],
+    ])('records no difference for an unchanged %s account', (accountType, result, asked) => {
+      const { onSave } = renderTaxTab({
+        userData: { ...USER_DATA, accountType } as UserDataDetail,
+        step: step({ result }),
+      });
+      expect(infoValue('Kontotyp bei Abgabe')).toBe(accountType);
+      expect(infoValue('Aktueller Kontotyp')).toBe(accountType);
+      expect(checksAsked()).toEqual(asked);
+
+      decide('Die Selbstauskunft wird:', 'Akzeptiert');
+      fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+      expect(onSave.mock.calls[0][6].accountTypeMismatch).toBeUndefined();
+    });
+
+    it.each([
+      ['Personal', [RESIDENCE, VERIFIED, BIRTHDAY, TIN]],
+      ['Organization', [RESIDENCE, TIN, CLASSIFICATION, PERSONS]],
+    ])('follows the %s account where the stored self-certification names no account type', (accountType, asked) => {
+      const { onSave } = renderTaxTab({
+        userData: { ...USER_DATA, accountType } as UserDataDetail,
+        step: step({ result: JSON.stringify({ taxResidences: [], confirmed: true }) }),
+      });
+      expect(infoValue('Kontotyp bei Abgabe')).toBe('-');
+      expect(checksAsked()).toEqual(asked);
+
+      decide('Die Selbstauskunft wird:', 'Akzeptiert');
+      fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+      expect(onSave.mock.calls[0][6].accountTypeMismatch).toBeUndefined();
+    });
   });
 
   it.each([

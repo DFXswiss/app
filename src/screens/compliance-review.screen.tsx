@@ -69,7 +69,11 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // row still shows on the new route and can reload the old account over the new one.
   const [shownId, setShownId] = useState(userDataId);
   const [activeTab, setActiveTab] = useState<ReviewCheckTab | undefined>(initialTabParam ?? undefined);
-  const [isSaving, setIsSaving] = useState(false);
+  // The actions in flight, counted: an action that started on an account the clerk has left can end while an action of
+  // the account now open is still in flight, and its end must not offer that one's buttons again.
+  const [actionsInFlight, setActionsInFlight] = useState(0);
+  const isSaving = actionsInFlight > 0;
+  const setIsSaving = (saving: boolean): void => setActionsInFlight((count) => count + (saving ? 1 : -1));
   const [preview, setPreview] = useState<FilePreviewSource & { name: string; uid?: string }>();
   // Only the clerk's latest file request (view or download) may apply its answer. An account change
   // invalidates every request still in flight.
@@ -200,7 +204,24 @@ export default function ComplianceReviewScreen(): JSX.Element {
     return undefined;
   }
 
+  // Where an action was started. Its answer may arrive after the clerk opened another account: a reload belongs only to
+  // the account the action was made on while that account is open (isOnAccount, also after A → B → A), so it never
+  // reloads another account, which would reset a review in progress there; a message of the action shows only when no
+  // switch happened since (isSameAccount).
+  function actionScope(): { isOnAccount: () => boolean; isSameAccount: () => boolean } {
+    const attempt = accountSwitchRef.current;
+    const startedOn = routeIdRef.current;
+    return {
+      isOnAccount: () => routeIdRef.current === startedOn,
+      isSameAccount: () => accountSwitchRef.current === attempt,
+    };
+  }
+
+  // The reload a clear row of the AML tab asks for once its waiver is written: only while its account is open.
+  const reloadOpenAccount = (): Promise<void> => (routeIdRef.current === userDataId ? loadData() : Promise.resolve());
+
   async function handleFreigabeSave(params: ComplianceReviewFreigabeSaveParams): Promise<void> {
+    const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     setError(undefined);
     try {
@@ -243,10 +264,10 @@ export default function ComplianceReviewScreen(): JSX.Element {
         }
       }
 
-      // 5. Reload data (now includes the new PDF)
-      await loadData();
+      // 5. Reload data (now includes the new PDF), only of the account the step was saved on
+      if (isOnAccount()) await loadData();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error saving');
+      if (isSameAccount()) setError(e instanceof Error ? e.message : 'Error saving');
     } finally {
       setIsSaving(false);
     }
@@ -392,7 +413,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
   // The reload after a failed action goes through loadData like every other load: it shows only the account open when
   // it answers and never replaces newer data, so the data of an account the clerk has left never appears under another
-  // account's route. Returns the reload's own failure; a load another load or a switch overtook throws nothing.
+  // account's route. The handlers call it only while the account of the action is open. Returns the reload's own
+  // failure; a load another load or a switch overtook throws nothing.
   async function reloadAfterFailure(): Promise<string | undefined> {
     try {
       await loadData({ throwOnError: true });
@@ -412,15 +434,16 @@ export default function ComplianceReviewScreen(): JSX.Element {
     const currentKycStatus = account.userData.kycStatus;
     if (!userDataId || !currentKycStatus || currentKycStatus === KycStatus.CHECK) return;
 
-    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch
-    const attempt = accountSwitchRef.current;
-    const isSameAccount = (): boolean => accountSwitchRef.current === attempt;
+    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch, and
+    // its reload, after a failure or a success, starts only while that account is open
+    const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     setError(undefined);
     try {
       try {
         await setKycStatusCheck(+userDataId, currentKycStatus as KycStatus);
       } catch (e: unknown) {
+        if (!isOnAccount()) return;
         const message = e instanceof Error ? e.message : typeof e === 'string' ? e : 'Unknown error';
         const failure = `KYC status could not be changed to Check: ${message}`;
         const reloadFailure = await reloadAfterFailure();
@@ -428,6 +451,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
         return;
       }
 
+      if (!isOnAccount()) return;
       try {
         await loadData({ throwOnError: true });
       } catch (e: unknown) {
@@ -440,6 +464,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
   }
 
   async function handleAmlUpdate(tx: TransactionInfo, update: AmlCheckUpdate, clerk: string): Promise<void> {
+    const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     setError(undefined);
     try {
@@ -455,18 +480,19 @@ export default function ComplianceReviewScreen(): JSX.Element {
           results.push({ table, column: 'priceDefinitionAllowedDate', value: update.priceDefinitionAllowedDate });
         await createKycLog(+userDataId, buildKycLogMessage({ description: 'AmlCheck', clerk, results }));
       }
-      await loadData();
+      // only the account the update was made on is reloaded
+      if (isOnAccount()) await loadData();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error saving');
+      if (isSameAccount()) setError(e instanceof Error ? e.message : 'Error saving');
     } finally {
       setIsSaving(false);
     }
   }
 
   async function handleAmlReset(tx: TransactionInfo, clerk: string): Promise<void> {
-    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch
-    const attempt = accountSwitchRef.current;
-    const isSameAccount = (): boolean => accountSwitchRef.current === attempt;
+    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch, and
+    // its reload, after a failure or a success, starts only while that account is open
+    const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     setError(undefined);
     const isBc = tx.buyCryptoId != null;
@@ -481,6 +507,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
           });
         } else if (tx.buyFiatId != null) await resetBuyFiatAml(tx.buyFiatId);
       } catch (e: unknown) {
+        if (!isOnAccount()) return;
         const message = e instanceof Error ? e.message : 'Error resetting';
         const reloadFailure = await reloadAfterFailure();
         if (isSameAccount()) setError(reloadFailure ? `${message}. Reload failed: ${reloadFailure}` : message);
@@ -504,6 +531,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
         }
       }
 
+      // the log of the reset is written for its account either way; the reload belongs to that account alone
+      if (!isOnAccount()) return;
       try {
         await loadData({ throwOnError: true });
         // a reload a switch overtook ends without an error, and the warning belongs to the account left
@@ -522,9 +551,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
   async function handleAmlReviewReset(tx: TransactionInfo): Promise<void> {
     if (tx.buyCryptoId == null || !tx.amlCheck) return;
 
-    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch
-    const attempt = accountSwitchRef.current;
-    const isSameAccount = (): boolean => accountSwitchRef.current === attempt;
+    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch, and
+    // its reload, after a failure or a success, starts only while that account is open
+    const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     setError(undefined);
     try {
@@ -534,12 +563,14 @@ export default function ComplianceReviewScreen(): JSX.Element {
           expectedAmlReason: (tx.amlReason as AmlReason | undefined) ?? null,
         });
       } catch (e: unknown) {
+        if (!isOnAccount()) return;
         const message = e instanceof Error ? e.message : 'Error resetting';
         const reloadFailure = await reloadAfterFailure();
         if (isSameAccount()) setError(reloadFailure ? `${message}. Reload failed: ${reloadFailure}` : message);
         return;
       }
 
+      if (!isOnAccount()) return;
       try {
         await loadData({ throwOnError: true });
       } catch (e: unknown) {
@@ -716,13 +747,16 @@ export default function ComplianceReviewScreen(): JSX.Element {
               onUpdate={handleAmlUpdate}
               onReset={handleAmlReset}
               onReviewReset={handleAmlReviewReset}
-              onRefUserKycCleared={loadData}
-              onScorechainCleared={loadData}
+              onRefUserKycCleared={reloadOpenAccount}
+              onScorechainCleared={reloadOpenAccount}
             />
           ) : (
             <div className="flex flex-col gap-4">
               {effectiveTab === 'taxResidence' && (
-                <TaxResidenceResult step={findLatestStep(data.kycSteps, activeConfig.stepName)} />
+                <TaxResidenceResult
+                  step={findLatestStep(data.kycSteps, activeConfig.stepName)}
+                  currentAccountType={data.userData.accountType}
+                />
               )}
               <ComplianceReviewPanel
                 step={findLatestStep(data.kycSteps, activeConfig.stepName)}
@@ -734,6 +768,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
                 decisionLabel={activeConfig.decisionLabel}
                 rejectionReasons={activeConfig.rejectionReasons}
                 reasonRequired={activeConfig.reasonRequired}
+                declaredAccountType={activeConfig.declaredAccountType?.(
+                  findLatestStep(data.kycSteps, activeConfig.stepName),
+                )}
                 userData={data.userData}
                 kycSteps={data.kycSteps}
                 onOpenFile={openFile}

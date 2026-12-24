@@ -10,6 +10,9 @@ export interface ReviewLogCheck {
 }
 
 export interface ReviewLogRecord {
+  // set when the account has another account type now than the one the declaration was made for: the checks are those
+  // of the declared type
+  accountTypeMismatch?: { declared: string; current: string };
   checks: ReviewLogCheck[];
   // the decision row of the tab, e.g. "Die Selbstauskunft wird:"
   decisionLabel: string;
@@ -28,12 +31,16 @@ export function reviewLogAnswer(value: string | undefined): string {
   return CHECK_ANSWERS[value] ?? value;
 }
 
-// One line for the comment of the KYC log entry: every check with its answer, the decision and the rejection reason,
-// separated by " | " so the "; " sections of the log message stay apart. A reason sent as a code other than its text
+// One line for the comment of the KYC log entry: a changed account type, every check with its answer, the decision and
+// the rejection reason, separated by " | " so the "; " sections of the log message stay apart. A reason sent as a code other than its text
 // names the code after the text, so the entry matches the stored step comment, e.g.
 // "Ablehnungsgrund: TIN nicht plausibel (TinNotPlausible)".
 export function formatReviewLogRecord(record: ReviewLogRecord): string {
   const parts = record.checks.map((check) => `${check.label}: ${check.answer}`);
+  if (record.accountTypeMismatch) {
+    const { declared, current } = record.accountTypeMismatch;
+    parts.unshift(`Kontotyp weicht ab (Kontotyp bei Abgabe: ${declared}, Aktueller Kontotyp: ${current})`);
+  }
   parts.push(`${record.decisionLabel} ${record.decision}`);
   if (record.rejectionReason) {
     const code =

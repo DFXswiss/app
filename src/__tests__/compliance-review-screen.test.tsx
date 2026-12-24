@@ -42,6 +42,7 @@ interface ReviewProps {
   readOnlyResult?: boolean;
   rejectionReasons: RejectionReason[];
   reasonRequired?: boolean;
+  declaredAccountType?: string;
   isSaving: boolean;
   onOpenFile: (file: KycFile) => Promise<void>;
   onSave: SaveHandler;
@@ -847,10 +848,13 @@ describe('file preview across an account change', () => {
     const view = await renderLoaded();
     const pdf = deferred<{ pdfData: string; fileName: string }>();
     mockGenerateOnboardingPdf.mockReturnValueOnce(pdf.promise);
-    const saving = mockFreigabeProps?.onSave({
-      stepId: 8,
-      status: 'Completed',
-      pdfData: { finalDecision: 'Pass', processedBy: 'Clerk' },
+    let saving: Promise<void> | undefined;
+    act(() => {
+      saving = mockFreigabeProps?.onSave({
+        stepId: 8,
+        status: 'Completed',
+        pdfData: { finalDecision: 'Pass', processedBy: 'Clerk' },
+      });
     });
     await waitFor(() => expect(mockGenerateOnboardingPdf).toHaveBeenCalled());
 
@@ -1590,6 +1594,41 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
     expect(mockReviewProps?.step).toEqual(expect.objectContaining({ name: 'TaxResidence' }));
   });
 
+  it.each([
+    ['Organization', 'Personal'],
+    ['Personal', 'Organization'],
+  ])(
+    'reviews a self-certification made as %s by that account type and names that the account is %s now',
+    async (declared, current) => {
+      mockTabParam = 'taxResidence';
+      const declaration = JSON.stringify({ accountType: declared, confirmed: true });
+      await renderLoaded(
+        mockData({ accountType: current, kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, declaration)] }),
+      );
+
+      expect(mockReviewProps?.declaredAccountType).toBe(declared);
+      const row = (label: string) => (screen.getByText(label).closest('tr') as HTMLElement).textContent;
+      expect(row('Kontotyp bei Abgabe')).toBe(`Kontotyp bei Abgabe${declared}`);
+      expect(row('Aktueller Kontotyp')).toContain(`${current} (weicht vom Kontotyp bei Abgabe ab`);
+    },
+  );
+
+  it('names no other account type while the account has the type of its self-certification', async () => {
+    mockTabParam = 'taxResidence';
+    await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
+
+    expect(mockReviewProps?.declaredAccountType).toBe('Personal');
+    expect(screen.queryByText('Aktueller Kontotyp')).not.toBeInTheDocument();
+  });
+
+  it('hands no declared account type to the review of another step', async () => {
+    mockTabParam = 'residencePermit';
+    await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
+
+    expect(mockReviewProps).toBeDefined();
+    expect(mockReviewProps?.declaredAccountType).toBeUndefined();
+  });
+
   it('shows the self-certification only on its own tab', async () => {
     mockTabParam = 'residencePermit';
     await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
@@ -2106,7 +2145,7 @@ describe('AML review reset', () => {
 // A failed action reloads the account it was made on. When the clerk opens another account before that reload answers,
 // the other account keeps its own data (no data of the first account under its route, so Save and every action act on
 // the open account) and shows no error of the first account.
-describe('failed actions across an account change', () => {
+describe('actions across an account change', () => {
   function deferred<T>() {
     let resolve!: (value: T) => void;
     let reject!: (reason: unknown) => void;
@@ -2194,40 +2233,205 @@ describe('failed actions across an account change', () => {
     expect(errorShown()).toBe(false);
   });
 
-  // The action succeeds only after the switch: its reload then loads the account now open. When that load fails, the
-  // open account shows its own load error, never the first account's "…, but the data refresh failed" message.
-  it.each([
+  // An action whose write is answered only after the clerk opened another account. Its reload belongs to the account it
+  // was made on: the open account is not asked again, so the review the clerk has begun there (the panel resets its
+  // answers whenever it gets a new step object) and an error of that account's own request stay as they are.
+  // [name, the tab the action is on, holds the write, starts the action, whether a failed write reloads its account]
+  const lateActions: [string, string, (pending: Promise<void>) => void, () => Promise<void>, boolean][] = [
     [
       'the KYC status action',
-      (pending: Promise<void>) => mockSetKycStatusCheck.mockReturnValueOnce(pending),
+      'amlPending',
+      (pending) => mockSetKycStatusCheck.mockReturnValueOnce(pending),
       () => mockHeaderProps?.onSetKycStatusCheck() ?? Promise.resolve(),
+      true,
     ],
     [
       'the AML reset',
-      (pending: Promise<void>) => mockResetBuyCryptoReviewAml.mockReturnValueOnce(pending),
+      'amlPending',
+      (pending) => mockResetBuyCryptoReviewAml.mockReturnValueOnce(pending),
       () => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve(),
+      true,
     ],
     [
       'the AML review reset',
-      (pending: Promise<void>) => mockResetBuyCryptoReviewAml.mockReturnValueOnce(pending),
+      'amlPending',
+      (pending) => mockResetBuyCryptoReviewAml.mockReturnValueOnce(pending),
       () => mockAmlProps?.onReviewReset(mockTransaction()) ?? Promise.resolve(),
+      true,
     ],
-  ])(
-    '%s succeeds after the clerk opened another account and the reload of that account fails',
-    async (_name, hold, start) => {
-      mockTabParam = 'amlPending';
-      const view = await renderLoaded();
-      const action = deferred<void>();
-      hold(action.promise);
-      let acting!: Promise<void>;
-      act(() => {
-        acting = start();
+    [
+      'the AML update',
+      'amlPending',
+      (pending) => mockUpdateBuyCrypto.mockReturnValueOnce(pending),
+      () => mockAmlProps?.onUpdate(mockTransaction(), { amlCheck: 'Pass' }, 'Clerk') ?? Promise.resolve(),
+      false,
+    ],
+    [
+      'the Freigabe save',
+      'freigabe',
+      (pending) => mockUpdateKycStep.mockReturnValueOnce(pending),
+      () => mockFreigabeProps?.onSave({ stepId: 8, status: 'Completed' }) ?? Promise.resolve(),
+      false,
+    ],
+  ];
+
+  // starts the action on account 42 with its write pending
+  async function startHeld(
+    tabKey: string,
+    hold: (pending: Promise<void>) => void,
+    start: () => Promise<void>,
+  ): Promise<{ view: RenderResult; action: ReturnType<typeof deferred<void>>; acting: Promise<void> }> {
+    mockTabParam = tabKey;
+    const view = await renderLoaded();
+    const action = deferred<void>();
+    hold(action.promise);
+    let acting!: Promise<void>;
+    act(() => {
+      acting = start();
+    });
+    return { view, action, acting };
+  }
+
+  // The clerk opens account 43, which has a tax self-certification in review, opens that tab and gets an error of a
+  // request of this account. Returns what the account shows then.
+  async function openOtherAccountInReview(view: RenderResult): Promise<{ step?: KycStepInfo; loads: number }> {
+    mockRouteId = '43';
+    mockGetUserData.mockResolvedValueOnce({ ...account43(), kycSteps: [mockStep('TaxResidence', 'ManualReview')] });
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-43')).toBeInTheDocument();
+    fireEvent.click(tab('Steuerlicher Wohnsitz'));
+
+    mockGetKycFile.mockRejectedValueOnce(new Error('file failed'));
+    await invoke(() => mockReviewProps?.onOpenFile(mockFile()) ?? Promise.resolve());
+    expectError('file failed');
+    expect(mockReviewProps?.step?.name).toBe('TaxResidence');
+    return { step: mockReviewProps?.step, loads: mockGetUserData.mock.calls.length };
+  }
+
+  it.each(
+    lateActions.flatMap(([name, tabKey, hold, start]) => [
+      [name, 'succeeds', tabKey, hold, start] as const,
+      [name, 'fails', tabKey, hold, start] as const,
+    ]),
+  )(
+    '%s %s after the clerk opened another account and began its review: that account is not reloaded',
+    async (_name, outcome, tabKey, hold, start) => {
+      const { view, action, acting } = await startHeld(tabKey, hold, start);
+      const before = await openOtherAccountInReview(view);
+
+      // a reload would fail and replace the error shown
+      mockGetUserData.mockRejectedValue(new Error('load failed'));
+      await act(async () => {
+        if (outcome === 'succeeds') action.resolve();
+        else action.reject(new Error('action failed'));
+        await acting;
       });
+
+      // no request for the open account, the same step object in its panel, its own error unchanged
+      expect(mockGetUserData).toHaveBeenCalledTimes(before.loads);
+      expect(mockReviewProps?.step).toBe(before.step);
+      expect(screen.getByText('account-43')).toBeInTheDocument();
+      expectError('file failed');
+      expect(screen.getAllByText(/^error:/)).toHaveLength(1);
+    },
+  );
+
+  it('writes the KYC log of an AML reset answered after the clerk opened another account, without a reload', async () => {
+    const [, tabKey, hold, start] = lateActions[1];
+    const { view, action, acting } = await startHeld(tabKey, hold, start);
+    const before = await openOtherAccountInReview(view);
+
+    await act(async () => {
+      action.resolve();
+      await acting;
+    });
+
+    expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.stringContaining('Reset'));
+    expect(mockGetUserData).toHaveBeenCalledTimes(before.loads);
+  });
+
+  // The end of an action of an account the clerk has left must not offer Save again while a save of the open account
+  // is in flight: a second click would send a second decision.
+  it.each(['succeeds', 'fails'])(
+    'keeps a save of the open account in flight when an action of the account left %s meanwhile',
+    async (outcome) => {
+      const [, tabKey, hold, start] = lateActions[0];
+      const { view, action, acting } = await startHeld(tabKey, hold, start);
+      await openOtherAccountInReview(view);
+
+      const save = deferred<void>();
+      mockUpdateKycStep.mockReturnValueOnce(save.promise);
+      mockGetUserData.mockResolvedValue({ ...account43(), kycSteps: [mockStep('TaxResidence', 'Completed')] });
+      let saving!: Promise<void>;
+      act(() => {
+        saving = mockReviewProps?.onSave(7, 'Completed', 'Clerk', 'TaxResidence') ?? Promise.resolve();
+      });
+      expect(mockReviewProps?.isSaving).toBe(true);
+
+      await act(async () => {
+        if (outcome === 'succeeds') action.resolve();
+        else action.reject(new Error('action failed'));
+        await acting;
+      });
+      expect(mockReviewProps?.isSaving).toBe(true);
+      expect(mockUpdateKycStep).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        save.resolve();
+        await saving;
+      });
+      expect(mockReviewProps?.isSaving).toBe(false);
+      expect(mockCreateKycLog).toHaveBeenCalledWith(43, expect.any(String));
+    },
+  );
+
+  it.each(
+    lateActions.flatMap(([name, tabKey, hold, start, reloadsAfterFailure]) => [
+      [name, 'succeeds', tabKey, hold, start, true] as const,
+      [name, 'fails', tabKey, hold, start, reloadsAfterFailure] as const,
+    ]),
+  )(
+    '%s %s after the clerk opened another account and came back: only its own account is reloaded, without a message',
+    async (_name, outcome, tabKey, hold, start, reloads) => {
+      const { view, action, acting } = await startHeld(tabKey, hold, start);
 
       mockRouteId = '43';
       mockGetUserData.mockResolvedValueOnce(account43());
       view.rerender(<ComplianceReviewScreen />);
       expect(await screen.findByText('account-43')).toBeInTheDocument();
+      mockRouteId = '42';
+      mockGetUserData.mockResolvedValueOnce(mockData());
+      view.rerender(<ComplianceReviewScreen />);
+      expect(await screen.findByText('account-42')).toBeInTheDocument();
+      const loads = mockGetUserData.mock.calls.length;
+
+      mockGetUserData.mockResolvedValue(mockData());
+      await act(async () => {
+        if (outcome === 'succeeds') action.resolve();
+        else action.reject(new Error('action failed'));
+        await acting;
+      });
+
+      expect(mockGetUserData).toHaveBeenCalledTimes(loads + (reloads ? 1 : 0));
+      expect(mockGetUserData).toHaveBeenLastCalledWith(42);
+      expect(screen.getByText('account-42')).toBeInTheDocument();
+      expect(errorShown()).toBe(false);
+    },
+  );
+
+  it.each(lateActions.slice(0, 3))(
+    "%s succeeds after the clerk opened another account and came back, and its reload fails: the load's own error only",
+    async (_name, tabKey, hold, start) => {
+      const { view, action, acting } = await startHeld(tabKey, hold, start);
+
+      mockRouteId = '43';
+      mockGetUserData.mockResolvedValueOnce(account43());
+      view.rerender(<ComplianceReviewScreen />);
+      expect(await screen.findByText('account-43')).toBeInTheDocument();
+      mockRouteId = '42';
+      mockGetUserData.mockResolvedValueOnce(mockData());
+      view.rerender(<ComplianceReviewScreen />);
+      expect(await screen.findByText('account-42')).toBeInTheDocument();
 
       mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
       await act(async () => {
@@ -2235,11 +2439,30 @@ describe('failed actions across an account change', () => {
         await acting;
       });
 
-      expect(mockGetUserData).toHaveBeenLastCalledWith(43);
-      expect(screen.getByText('error:load failed')).toBeInTheDocument();
+      expect(mockGetUserData).toHaveBeenLastCalledWith(42);
+      expectError('load failed');
       expect(screen.queryByText(/but the data refresh failed|Data refresh failed/)).not.toBeInTheDocument();
     },
   );
+
+  it('reloads nothing when a clear row of an account the clerk has left reports its waiver', async () => {
+    mockTabParam = 'amlPending';
+    const view = await renderLoaded();
+    const reloadOfLeftAccount = mockAmlProps?.onRefUserKycCleared;
+    const before = await openOtherAccountInReview(view);
+
+    await invoke(() => reloadOfLeftAccount?.() ?? Promise.resolve());
+    expect(mockGetUserData).toHaveBeenCalledTimes(before.loads);
+    expect(mockReviewProps?.step).toBe(before.step);
+    expectError('file failed');
+
+    // a clear row of the open account reloads that account
+    fireEvent.click(tab('AML Pending'));
+    mockGetUserData.mockResolvedValueOnce(account43());
+    await invoke(() => mockAmlProps?.onScorechainCleared?.() ?? Promise.resolve());
+    expect(mockGetUserData).toHaveBeenCalledTimes(before.loads + 1);
+    expect(mockGetUserData).toHaveBeenLastCalledWith(43);
+  });
 
   it('shows no KYC log warning of an AML reset on the account opened before its reload answers', async () => {
     mockTabParam = 'amlPending';

@@ -103,4 +103,52 @@ describe('the tax residence tab', () => {
       'controllingPersonsComplete',
     ]);
   });
+
+  // the API evaluates a declaration by the account type it was made for, also after the account type changed
+  it('asks the checks of the account type the declaration was made for, whatever the account is now', () => {
+    const visibleFor = (accountType: string | undefined, declared: string | undefined) =>
+      items('taxResidence')
+        .filter(
+          (i) => i.type !== 'info' && (!i.visibleCondition || i.visibleCondition(user({ accountType }), declared)),
+        )
+        .map((i) => i.id);
+    const individual = ['residenceCountryDeclared', 'verifiedCountryDeclared', 'birthdayMatches', 'tinPlausible'];
+    const entity = [
+      'residenceCountryDeclared',
+      'tinPlausible',
+      'classificationPlausible',
+      'controllingPersonsComplete',
+    ];
+
+    expect(visibleFor('Personal', 'Organization')).toEqual(entity);
+    expect(visibleFor(undefined, 'Organization')).toEqual(entity);
+    expect(visibleFor('Organization', 'Personal')).toEqual(individual);
+    expect(visibleFor('Organization', 'SoleProprietorship')).toEqual(individual);
+    // a declaration that names no type falls back to the account
+    expect(visibleFor('Organization', undefined)).toEqual(entity);
+  });
+
+  it('reads the declared account type from the result of the step and shows both types', () => {
+    const step = (result?: string) => ({
+      id: 1,
+      name: 'TaxResidence',
+      status: 'ManualReview',
+      sequenceNumber: 0,
+      result,
+      created: '2026-12-15',
+    });
+
+    expect(tab?.declaredAccountType?.(step('{"accountType":"Organization"}'))).toBe('Organization');
+    expect(tab?.declaredAccountType?.(step())).toBeUndefined();
+    expect(tab?.declaredAccountType?.(undefined)).toBeUndefined();
+    expect(reviewTabs.filter((t) => t.declaredAccountType).map((t) => t.key)).toEqual(['taxResidence']);
+    expect(
+      items('taxResidence')
+        .filter((i) => i.type === 'info' && /Kontotyp/.test(i.label))
+        .map((i) => [i.label, i.value]),
+    ).toEqual([
+      ['Kontotyp bei Abgabe', '{declaredAccountType}'],
+      ['Aktueller Kontotyp', '{accountType}'],
+    ]);
+  });
 });

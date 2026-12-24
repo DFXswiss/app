@@ -93,7 +93,14 @@ function ResidenceTable({ residences }: { residences: ResultResidence[] | undefi
   );
 }
 
-export function TaxResidenceResult({ step }: { step: KycStepInfo | undefined }): JSX.Element | null {
+export function TaxResidenceResult({
+  step,
+  currentAccountType,
+}: {
+  step: KycStepInfo | undefined;
+  // the account type of the account now; the self-certification names the one it was made for
+  currentAccountType?: string;
+}): JSX.Element | null {
   const result = parseResult(step?.result);
   if (!step || !result) return null;
 
@@ -109,7 +116,14 @@ export function TaxResidenceResult({ step }: { step: KycStepInfo | undefined }):
           <tbody>
             {reviewReasons.length > 0 && <Row label="Gründe der manuellen Prüfung">{reviewReasons.join(';')}</Row>}
             {rejectionLabels.length > 0 && <Row label="Ablehnungsgründe">{rejectionLabels.join('; ')}</Row>}
-            <Row label="Kontotyp">{result.accountType ?? '-'}</Row>
+            <Row label="Kontotyp bei Abgabe">{result.accountType ?? '-'}</Row>
+            {result.accountType && currentAccountType && result.accountType !== currentAccountType && (
+              <Row label="Aktueller Kontotyp">
+                <span className="text-dfxRed-100 font-semibold">
+                  {currentAccountType} (weicht vom Kontotyp bei Abgabe ab; die Checks folgen dem Kontotyp bei Abgabe)
+                </span>
+              </Row>
+            )}
             <Row label="Land der Wohnsitzadresse">{countryText(result.residenceCountry)}</Row>
             <Row label="Steuerliche Wohnsitze">
               <ResidenceTable residences={result.taxResidences} />

@@ -1,4 +1,5 @@
-import { UserDataDetail } from 'src/hooks/compliance.hook';
+import { KycStepInfo, UserDataDetail } from 'src/hooks/compliance.hook';
+import { declaredAccountType } from 'src/util/tax-residence-declaration';
 import { TaxResidenceRejectReason, TaxResidenceRejectReasonLabels } from 'src/util/tax-residence-reject-reason';
 
 export type ReviewCheckTab =
@@ -39,7 +40,9 @@ export interface CheckItemConfig {
   fileType?: string;
   href?: string;
   condition?: (checks: Record<string, string>) => boolean;
-  visibleCondition?: (userData: UserDataDetail) => boolean;
+  // declaredAccountType: the account type the step's declaration was made for, on a tab that names one
+  // (ReviewTabConfig.declaredAccountType)
+  visibleCondition?: (userData: UserDataDetail, declaredAccountType?: string) => boolean;
 }
 
 // A reason of a rejection: a text the tab shows and sends as the comment, or a code the API takes (value) with the text
@@ -66,10 +69,15 @@ export interface ReviewTabConfig {
   // a step whose result the API never lets staff write (it refuses a `result` in the staff update with 400): Save sends
   // only the status and the comment, so the check items of the tab are not stored with the step
   readOnlyResult?: boolean;
+  // a step whose declaration was made for an account type, which the API stores with it: the checks of the tab follow
+  // that type instead of the account's current one, and the labels of the tab can name it as {declaredAccountType}
+  declaredAccountType?: (step: KycStepInfo | undefined) => string | undefined;
 }
 
-function isOrganizationAccount(userData: UserDataDetail): boolean {
-  return userData.accountType === 'Organization';
+// Whether a tax self-certification is that of an entity: by the account type it was made for, which the API evaluates
+// it by, also when the account type has changed since; a step result that names none falls back to the account's.
+function isEntityDeclaration(userData: UserDataDetail, declared?: string): boolean {
+  return (declared ?? userData.accountType) === 'Organization';
 }
 
 export const reviewTabs: ReviewTabConfig[] = [
@@ -399,6 +407,7 @@ export const reviewTabs: ReviewTabConfig[] = [
       label: TaxResidenceRejectReasonLabels[value],
     })),
     reasonRequired: true,
+    declaredAccountType: (step) => declaredAccountType(step?.result),
     checkItems: [
       { id: 'infoUserDataId', label: 'UserDataId', value: '{id}', type: 'info' },
       { id: 'infoName', label: 'Name', value: '{firstname} {surname}', type: 'info' },
@@ -408,7 +417,8 @@ export const reviewTabs: ReviewTabConfig[] = [
         value: '{street} {houseNumber}, {zip} {location}, {country}',
         type: 'info',
       },
-      { id: 'infoAccountType', label: 'Kontotyp', value: '{accountType}', type: 'info' },
+      { id: 'infoDeclaredAccountType', label: 'Kontotyp bei Abgabe', value: '{declaredAccountType}', type: 'info' },
+      { id: 'infoAccountType', label: 'Aktueller Kontotyp', value: '{accountType}', type: 'info' },
       { id: 'infoVerifiedCountry', label: 'Verifiziertes Land', value: '{verifiedCountry}', type: 'info' },
       { id: 'infoBirthday', label: 'Geburtsdatum', value: '{birthday}', type: 'info' },
       {
@@ -418,23 +428,23 @@ export const reviewTabs: ReviewTabConfig[] = [
       {
         id: 'verifiedCountryDeclared',
         label: 'Das bei der Identifikation verifizierte Land ist als steuerlicher Wohnsitz angegeben',
-        visibleCondition: (userData) => !isOrganizationAccount(userData),
+        visibleCondition: (userData, declared) => !isEntityDeclaration(userData, declared),
       },
       {
         id: 'birthdayMatches',
         label: 'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein',
-        visibleCondition: (userData) => !isOrganizationAccount(userData),
+        visibleCondition: (userData, declared) => !isEntityDeclaration(userData, declared),
       },
       { id: 'tinPlausible', label: 'Die angegebenen TINs sind plausibel' },
       {
         id: 'classificationPlausible',
         label: 'Die Klassifikation (und das Kriterium) der Organisation ist plausibel',
-        visibleCondition: isOrganizationAccount,
+        visibleCondition: isEntityDeclaration,
       },
       {
         id: 'controllingPersonsComplete',
         label: 'Eine passive Organisation nennt alle beherrschenden Personen mit Rollen und steuerlichen Wohnsitzen',
-        visibleCondition: isOrganizationAccount,
+        visibleCondition: isEntityDeclaration,
       },
     ],
   },
