@@ -266,6 +266,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     test.setTimeout(900_000);
     await followDestinationCheck();
     const page = a.page;
+    const aStart = await sparkBalance(page);
+    const rStart = await sparkBalance(r.page);
     await receiveFromFaucet(page, 20_000);
     const sendsBefore = (await sparkSends(a.accountId)).length;
 
@@ -287,18 +289,22 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await leaveReceive(r.page);
     await backToDesk(page);
 
-    // The Spark address of R: R's balance grows by exactly the amount, A's falls by the total of the offer.
+    // The Spark address of R: R's balance grows by exactly the amount, A's falls by the total of the offer. A desk reads
+    // its balance only every few seconds, so both first show the two payments above, and only the desk shows it: A leaves
+    // the send page before its balance is read.
     const sparkAddress = await openSparkAddress(r.page);
     expect(sparkAddress).toMatch(/^spark1/);
     await leaveReceive(r.page);
-    const rBefore = await sparkBalance(r.page);
-    const aBefore = await sparkBalance(page);
+    const rBefore = rStart + 1_000 + 1_300;
+    const aBefore = aStart + 20_000 - b.offer.total - bip.offer.total;
+    await expectSparkBalance(r.page, rBefore);
+    await expectSparkBalance(page, aBefore);
     const sp = await payScanned(a, sparkAddress, 1_500);
     expect(sp.offer.amount).toBe(1_500);
     expect(sp.end.outcome).toBe('published');
+    await backToDesk(page);
     await expectSparkBalance(r.page, rBefore + 1_500);
     await expectSparkBalance(page, aBefore - sp.offer.total);
-    await backToDesk(page);
 
     const sends = await sparkSendsSince(a.accountId, sendsBefore);
     expect(sends.map((send) => send.status)).toEqual(Array(3).fill('published'));
