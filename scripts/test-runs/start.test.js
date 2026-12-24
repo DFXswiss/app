@@ -83,6 +83,10 @@ test('a run in which no test ran keeps its row', async (t) => {
     'e2e/none: no test ran, its row stays as it is',
   ]);
   assert.equal(list()[0], 'e2e/none,0,0,0,');
+  // Playwright without a test, and a stack trace of the stack itself.
+  fs.writeFileSync(path.join(root, 'e2e.sh'), 'echo "Error: No tests found."; echo "    at start (up.ts:3:1)"; exit 1');
+  assert.equal(await start('e2e/none'), 2);
+  assert.equal(list()[0], 'e2e/none,0,0,0,');
   assert.match(list()[1], /^jest\/buy,2.*,pass$/);
 
   const failing = repository(t, [{ name: 'a', command: 'true' }], { prepare: 'false' });
@@ -93,15 +97,18 @@ test('a run in which no test ran keeps its row', async (t) => {
 test('a run whose test files cannot be read is red', async (t) => {
   const { root, start, list } = repository(t, [
     { name: 'e2e/a', files: ['a.spec.ts'] },
+    { name: 'e2e/helper', files: ['b.spec.ts'] },
     { name: 'jest/buy', tests: ['buy'] },
   ]);
-  const script = 'echo "  1 error was not a part of any test, see above for details"; exit 1';
-  fs.writeFileSync(path.join(root, 'e2e.sh'), script);
+  // The output of Playwright 1.56 for a spec file with a broken import, and the place when a helper cannot be loaded.
+  const output = ["Error: Cannot find module './gone'", 'Require stack:', '- /work/e2e-stack/specs/a.spec.ts'];
+  const place = "case $1 in *a.spec.ts) echo '   at a.spec.ts:1' ;; *) echo '   at helper.cjs:1' ;; esac";
+  fs.writeFileSync(path.join(root, 'e2e.sh'), `cat <<'END'\n${output.join('\n')}\nEND\n${place}\nexit 1`);
   const definition = path.join(root, 'scripts/test-runs/runs.json');
   const jest = 'echo \\"Test Suites: 1 failed, 1 total\\"; echo \\"Tests:       0 total\\"; exit 1 #';
   const text = fs.readFileSync(definition, 'utf8');
   fs.writeFileSync(definition, text.replace('echo \\"Tests:       1 passed, 1 total\\" #', jest));
-  assert.equal(await start('e2e/a', 'jest/buy'), 1);
+  assert.equal(await start('e2e/a', 'e2e/helper', 'jest/buy'), 1);
   for (const row of list()) assert.match(row, /,fail$/);
 });
 

@@ -1,0 +1,169 @@
+'use strict';
+
+// Run by e2e-stack/specs/test-runs.unit.spec.ts, so by the light checks of every pull request.
+
+const assert = require('node:assert/strict');
+const { execFileSync, spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { HEADER } = require('./list');
+const { finderOf, main } = require('./touched');
+
+const NOW = Date.parse('2026-12-24T12:00:00Z');
+const RUNS = [
+  { name: 'codeql', workflow: '.github/workflows/codeql.yml', command: 'gh workflow run codeql.yml' },
+  { name: 'e2e/buy', topics: ['buy', 'image'], files: ['buy.spec.ts'] },
+  { name: 'jest/buy', tests: ['buy'] },
+  { name: 'jest/buy info', topics: ['forms'], tests: ['buy-info', 'zip'] },
+  { name: 'visual/buy', topics: ['buy'], files: ['buy.spec.ts', 'buy-late.spec.ts'] },
+];
+const TOPICS = { buy: ['asset-input'], forms: ['src/forms/', 'zip'], image: ['Dockerfile', 'scripts/image/'] };
+const DEFINITION = { topics: TOPICS, runs: RUNS };
+
+test('a changed file touches the runs of its test file, its workflow or its topic', () => {
+  const before = [
+    { name: 'jest/buy', tests: ['buy'] },
+    { name: 'visual/buy', files: ['gone.spec.ts'] },
+    { name: 'e2e/old', files: ['old.spec.ts'] },
+  ];
+  const runsOf = finderOf(DEFINITION, before);
+  const buy = ['e2e/buy', 'jest/buy', 'visual/buy'];
+  for (const [file, names] of [
+    ['.github/workflows/codeql.yml', ['codeql']],
+    ['e2e-stack/specs/buy.spec.ts', ['e2e/buy']],
+    ['e2e/buy.spec.ts', ['visual/buy']],
+    ['e2e/screenshots/baseline/buy-late.spec.ts-open-chromium-linux.png', ['visual/buy']],
+    ['e2e/screenshots/baseline/live.spec.ts-open-chromium-darwin.png', []],
+    // Deleted: in a run of the base, whose run may be gone too.
+    ['e2e/gone.spec.ts', ['visual/buy']],
+    ['e2e-stack/specs/old.spec.ts', []],
+    // A Jest file touches its own run alone.
+    ['src/__tests__/buy.test.ts', ['jest/buy']],
+    ['src/__tests__/buy-info.test.tsx', ['jest/buy info']],
+    ['src/__tests__/other.test.ts', []],
+    // Code: by the beginnings of the test files, by a name, by a path; the longest one, and a named topic first.
+    ['src/screens/buy.screen.tsx', buy],
+    ['src/screens/buy-info.screen.tsx', ['jest/buy info']],
+    ['src/components/asset-input.css', buy],
+    ['src/forms/buy.ts', ['jest/buy info']],
+    ['src/util/zip.ts', ['jest/buy info']],
+    ['Dockerfile.image', ['e2e/buy']],
+    ['scripts/image/smoke.sh', ['e2e/buy']],
+    ['src/App.tsx', []],
+    ['src/buy.json', []],
+    ['scripts/buy.ts', []],
+  ]) {
+    assert.deepEqual(runsOf(file), names, file);
+  }
+});
+
+// A repository whose branch `topic` forked from `develop`, which has moved since.
+function repository(t, { rows, hasList = true } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-touched-'));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  const git = (...args) =>
+    execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@example.com', ...args], { cwd: root, stdio: 'pipe' });
+  const commit = () => git('add', '-A') && git('commit', '-q', '--no-gpg-sign', '-m', 'x');
+  const writeRows = (values) => {
+    const lines = Object.entries(values).map(([name, row]) => `${name},${row}\n`);
+    write('docs/test-results.csv', `${HEADER}\n${lines.join('')}`);
+  };
+  const writeList = (values) => {
+    write('scripts/test-runs/runs.json', JSON.stringify(DEFINITION));
+    writeRows(values);
+  };
+
+  git('init', '-q', '-b', 'develop');
+  write('src/buy.ts', '1');
+  write('src/__tests__/zip.test.ts', '1');
+  if (hasList) writeList(rows);
+  commit();
+  git('checkout', '-q', '-b', 'topic');
+  git('checkout', '-q', 'develop');
+  write('src/__tests__/zip.test.ts', '2');
+  commit();
+  git('checkout', '-q', 'topic');
+
+  const run = () => {
+    const lines = [];
+    return { code: main(['develop'], { root, now: NOW, log: (line) => lines.push(line) }), lines };
+  };
+  return { root, write, writeList, writeRows, commit, git, run };
+}
+
+const OLD = '2026-12-01T08:00:00Z,1.000,4,pass';
+const NEW = '2026-12-10T08:00:00Z,1.000,4,pass';
+
+test('it is red until each touched run has a newer green row, before and after the commit', (t) => {
+  const rows = { codeql: OLD, 'e2e/buy': '0,0,0,', 'jest/buy': OLD, 'jest/buy info': OLD, 'visual/buy': OLD };
+  const { write, writeRows, commit, run } = repository(t, { rows });
+  assert.deepEqual(run(), { code: 0, lines: ['0 test runs touched, 0 without a newer green result'] });
+
+  write('src/buy.ts', '2');
+  write('src/__tests__/buy.test.ts', '1');
+  commit();
+  assert.deepEqual(run(), {
+    code: 1,
+    lines: [
+      '3 test runs touched, 3 without a newer green result',
+      '- jest/buy: no newer result than on the base (touched by src/__tests__/buy.test.ts and 1 more)',
+      '- e2e/buy: never run (touched by src/buy.ts)',
+      '- visual/buy: no newer result than on the base (touched by src/buy.ts)',
+      'Start them in a test VM and commit docs/test-results.csv: ' +
+        'node scripts/test-runs/start.js "jest/buy" "e2e/buy" "visual/buy"',
+    ],
+  });
+
+  // Red, in the future and without a row; the age of a new row is no matter here.
+  const late = '2026-12-24T12:00:01Z,1.000,4,pass';
+  writeRows({ codeql: OLD, 'e2e/buy': NEW.replace('pass', 'fail'), 'jest/buy': late, 'jest/buy info': OLD });
+  const { code, lines } = run();
+  assert.equal(code, 1);
+  assert.deepEqual(
+    lines.slice(1, 4).map((line) => line.replace(/ \(.*/, '')),
+    ['- jest/buy: in the future', '- e2e/buy: red', '- visual/buy: without a row'],
+  );
+
+  writeRows({ ...rows, 'e2e/buy': NEW, 'jest/buy': NEW, 'visual/buy': NEW });
+  assert.deepEqual(run(), { code: 0, lines: ['3 test runs touched, 0 without a newer green result'] });
+  commit();
+  assert.equal(run().code, 0);
+});
+
+test('central files are named and never red, documents not even named', (t) => {
+  const { write, git, run } = repository(t, { rows: {} });
+  for (const file of ['package.json', 'README.md', 'docs/a.csv', 'src/App.tsx']) write(file, '1');
+  git('add', '-A');
+  assert.deepEqual(run(), {
+    code: 0,
+    lines: [
+      '0 test runs touched, 0 without a newer green result',
+      'Hint, never red: 2 changed files belong to no topic and touch no run:',
+      '- package.json',
+      '- src/App.tsx',
+    ],
+  });
+});
+
+test('a base from before the list has no rows', (t) => {
+  const { write, writeList, commit, run } = repository(t, { hasList: false });
+  write('src/buy.ts', '2');
+  writeList({ 'e2e/buy': OLD, 'jest/buy': OLD, 'visual/buy': '0,0,0,' });
+  commit();
+  assert.deepEqual(run().lines.slice(0, 2), [
+    '3 test runs touched, 1 without a newer green result',
+    '- visual/buy: never run (touched by src/buy.ts)',
+  ]);
+});
+
+test('refuses a call without one base', () => {
+  const { status, stdout } = spawnSync(process.execPath, [path.join(__dirname, 'touched.js')], { encoding: 'utf8' });
+  assert.deepEqual([status, stdout], [2, 'usage: touched.js <base branch or commit>\n']);
+  assert.equal(main(['--list'], { log: () => {} }), 2);
+});
