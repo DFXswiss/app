@@ -939,7 +939,9 @@ test.describe('Auth area e2e', () => {
       expect(body.address.toLowerCase()).toBe(address.toLowerCase());
       expect(JSON.stringify(body).includes(password)).toBe(false);
       expect(Object.keys(body).some((key) => /private|password|cipher|keystore/i.test(key))).toBe(false);
-      await expect.poll(() => normPath(new URL(tab.url()).pathname), { timeout: 20000 }).toBe('/account');
+      // A sign-in on /login without a target continues to /buy (loginTarget, src/util/login-redirect.ts), as the
+      // command-line wallet login on /login does: the agent login is that login with a key file.
+      await expect.poll(() => normPath(new URL(tab.url()).pathname), { timeout: 20000 }).toBe('/buy');
     }
 
     await signIn(page);
