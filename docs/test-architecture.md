@@ -588,11 +588,23 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   panel renders those fixtures with and without the source-of-funds row. It does not prove that the API
   stores, decrypts or returns `fundOriginText`; the test in
   `e2e-stack/specs/support-dashboard.spec.ts` proves that.
-- **The support-issue receiver-IBAN spec pins KYC level and account mail on GET /v2/user.**
-  `e2e/support-issue-receiver-iban.spec.ts` rewrites that response so `kyc.level` is high enough for
-  the screen guard and `mail` is present if the cached wallet session has none. A green visual run
-  therefore does not prove the mail-first redirect, nor that the account actually has mail or a
-  completed KYC level.
+- **The support-issue receiver-IBAN spec pins the two support capabilities on GET /v2/user.**
+  `e2e/support-issue-receiver-iban.spec.ts` rewrites that response so `capabilities.createSupportTicket`
+  is available and `capabilities.requestLimitIncrease` is unavailable with the missing prerequisite
+  `Kyc`; `kyc.level` and `mail` stay as the API answers them. A green visual run therefore does not
+  prove that the API offers this account a ticket, the mail-first redirect, the closed form of an
+  account the API offers no ticket, nor which limit request the API offers the account.
+- **The closed support ticket form visual spec answers GET /v2/user itself.**
+  `e2e/support-issue-ticket-closed.spec.ts` fulfils `/v2/user` with a synthetic user with a mail whose
+  `capabilities.createSupportTicket` and `capabilities.requestLimitIncrease` are unavailable without a
+  prerequisite, and fulfils the bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset`,
+  `/v1/bankAccount`, `/v1/country`, `/v1/setting/infoBanner`). Unmatched `/v1/**` and `/v2/**` calls
+  get `501`. The session is a synthetic unsigned JWT, so a green run does not prove login or token
+  verification. A green run proves only that `/support/issue` shows the hint instead of the form for
+  such an answer. It does not prove that the API refuses a real account a ticket without a
+  prerequisite; the unit cases of `src/__tests__/support-issue-receiver-iban.test.tsx` test the closed
+  form, and the full-stack cases of `e2e-stack/specs/customer-kyc-capabilities.spec.ts` the open form
+  and the mail-first redirect against the real API.
 - **The stubbed list Open-invoice and Open-receipt tests fulfill the document routes.**
   In `e2e-stack/specs/transactions.spec.ts`, the two cases that set
   `page.route('**/v1/transaction/*/invoice')` — the delayed-tab case and the error-message case —
@@ -1854,7 +1866,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   frames with its own decoder as Safari, Firefox and Chrome on Windows and Linux do. A green run does not prove how a
   real camera or lens reads a code, nor the native `BarcodeDetector` of Chromium on Android, ChromeOS and macOS.
   `e2e-stack/specs/passkey-wallets.spec.ts` runs the further wallets (switch `walletManagement`) the same way, but on
-  the DEV build against wallet-api in its `dev` environment, like `passkey-portfolio.spec.ts` below, because
+  the isolated loc build of DEV's profile (`frontend-locdev`) against wallet-api in its `dev` environment, because
   wallet-api's `loc` environment keeps `walletManagement` off and has no switch to turn it on; its first case checks
   that the switch is on. The keys and addresses the visitor brings are made in the test. The QR scan of Add wallet runs
   in `e2e-stack/specs/passkey-wallets-scan.spec.ts`, a file of its own because only a whole file can start its browser
@@ -1962,15 +1974,16 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   and the fee on «Check the payment», as the real wallet-api sends them, pass the device's bound to the verified sats
   and show. It does not prove the refusal of values that disagree with the sats or are not in wallet-api's form (the
   real wallet-api never sends them; the unit tests of `src/__tests__/passkey-fiat-value.test.tsx` cover it).
-  `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
-  (API and public URL of `scripts/build.sh dev`, the test switch set) on `http://localhost:3003` against wallet-api in its `dev` environment
-  (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because it
-  checks the desk against wallet-api with the switch set Develop runs (its `dev` environment). wallet-api's `loc`
-  environment has `portfolioHistory` and `assetList` on as well since DFXswiss/wallet-api#141; what the loc desk shows
-  of the portfolio for a received payment is the receive case of `passkey-wallet.spec.ts`. Its first case checks that
-  both switches are on in `dev`. A green run therefore proves the desk of the DEV build, not of the loc app, and it
-  proves wallet-api with the switches of its `dev` environment (every feature switch on except `fiatBalances`; Spark and
-  the Lightning address on; EVM, LNURL and ENS off), not with the `loc` set. Its outage case (wallet-link-dev cut, front-api's 503) proves the read-only offline
+  `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way. Since DFXswiss/wallet-api#218 a ready Spark wallet is
+  a real holding of the portfolio, and the total never adds a test coin to real money, so the total is the regtest
+  coin's test value only on an account without a Spark holding. Its cases of the total, the chart and the asset list
+  need such an account and run on the loc pair, the loc app against the wallet-api of the loc build. They follow the
+  switches of that wallet-api, `portfolioHistory` and `assetList` on and the spark family (`walletFamilies.spark` of
+  DFXswiss/wallet-api) off, and skip with the reason otherwise; their stored holdings prove that the account has none. One case is about the Spark holding and runs on DEV's profile, the isolated
+  loc build (`frontend-locdev`) against `wallet-api-locdev`. It follows the spark family, `portfolioHistory` and
+  `assetList` there and skips with the reason while one is off. While they are on, it proves that a ready, empty Spark
+  wallet makes the total 0.00 CHF while the regtest coin's row keeps its value. A green run proves the loc desk for the
+  total, and the total with a Spark holding only for an empty Spark wallet. Its outage case (wallet-link cut, front-api's 503) proves the read-only offline
   view of the switch `walletOfflineView` with the last synced state and Try again; its refusal case uses up the
   account's budget of portfolio requests so that wallet-api answers 429 `PortfolioRateLimited`, and proves that the
   desk then says "Chart not available" and "Assets not available" and draws the values again after a reload a
@@ -1980,8 +1993,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   balance chart of a wallet-api with its feature portfolioHistory off" of `e2e/passkey-wallet-states.spec.ts` check it,
   against fixtures, so a green run proves nothing of it against the real wallet-api. It does not show the
   syncing state of a new account (it lasts until the next run of the `portfolio` job, so a screen check would race
-  the job), a stale answer (it needs the job or the chain tip to stop for two minutes), or Ethereum and Spark assets
-  (the EVM family is off in wallet-api's `dev` environment, and no case funds a Spark wallet); a green run proves none of them, and its values come
+  the job), a stale answer (it needs the job or the chain tip to stop for two minutes), Ethereum assets (no
+  case holds one), or a Spark wallet with a balance (no case funds one); a green run proves none of them, and its values come
   from the price mock.
   The EUR and CHF balances of a linked DFX account (assets `fiat:EUR` and `fiat:CHF` of the source `fiat`,
   wallet-api#119) have no real case either: one needs wallet-api's switches `fiatBalances` and `dfxHistory` on (they
@@ -2078,9 +2091,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `dev.api.dfx.swiss`) resolve only in the browser of the tests container, to `e2e-stack/images/tls-edge`, whose
   certificate comes from a certificate authority made for the run and trusted by that browser only; front-api runs once per
   environment (`front-api-stg`, `front-api-dev`, the same image as `front-api`), front-api-dev reaches wallet-api in
-  DEV through `e2e-stack/images/wallet-link` (`wallet-link-dev`, which the outage case of
-  `passkey-portfolio.spec.ts` and the cases of `passkey-cancel.spec.ts` and `passkey-transaction-confirmation.spec.ts`
-  with a submit that got no answer switch off), and non-wallet paths go to the harness's DFX API in `loc`: front-api-stg
+  DEV through `e2e-stack/images/wallet-link` (`wallet-link-dev`, which the cases of `passkey-cancel.spec.ts` and
+  `passkey-transaction-confirmation.spec.ts` with a submit that got no answer switch off), and non-wallet paths go to the harness's DFX API in `loc`: front-api-stg
   to `api`, front-api-dev to `api-dev-login`, the same API on the same database with the `dev` login text
   (`LOC_LOGIN_MESSAGE_ENVIRONMENT=dev`, DFXswiss/backend#6964), so the DEV build's wallet can sign its DFX login
   (DFXswiss/app#2091). A green run
@@ -3612,12 +3624,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   worker, or the Pages rewrite of `/wallet`; `pwa-update.spec.ts` and `pwa-main-app.spec.ts` run on `frontend-pages`,
   which applies them (below).
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build.** The spec opens only the `loc` build (`frontend`, built with
-  the run's switch set). The harness also builds the app for STG (`frontend-stg`) and DEV (`frontend-dev`) for `passkey-wallet-hosted.spec.ts`, `passkey-portfolio.spec.ts`,
+  the run's switch set). The harness also builds the app for STG (`frontend-stg`) and DEV (`frontend-dev`) for `passkey-wallet-hosted.spec.ts`,
   `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`,
   `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`,
   `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`,
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
-  `passkey-spark-identity-proof.spec.ts` (also the STG build), `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
+  `passkey-spark-identity-proof.spec.ts` (also the STG build), `passkey-password-wallet.spec.ts`, `passkey-reload-pages.spec.ts`,
   `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`,
   `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts`, `offline-start.spec.ts`,
   `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts` and
@@ -3910,8 +3922,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   a transaction waits in the mempool, so the confirmation times of a real chain are not proven. Each wait of the chain
   has a time limit sized to the job runs of its step (`e2e-stack/specs/fixtures/payment-chain.ts`: 17.5 minutes for the
   buy, 21.5 for the sell, each with the 2.5 minutes of the Admin session's clearance), so a slower chain is not proven either. The cases need an API
-  image with the stand-in: until DFXswiss/backend#7162 is merged, the Full-stack E2E workflow runs with the input
-  `backend=7162`.
+  image with the stand-in and the three loc switches of DFXswiss/backend#7168: until both are merged, the Full-stack
+  E2E workflow runs with the input `backend=e2e/buy-sell-chain-combined`.
+- **The customer KYC gate cases write the KYC level and remove the mail by SQL.**
+  `e2e-stack/specs/customer-kyc-capabilities.spec.ts` sets `user_data.kycLevel` to 0, 10, 20, 30 or 50 through
+  `createUser`, which also sets a mail and, from level 30 or with `completePersonalData`, the personal data, and for
+  the level-50 accounts writes `user_data.depositLimit` (1,000,000,000, the factory's default for level 50), and its
+  `clearMail` sets `user_data.mail` to `NULL` for the accounts without a mail on `/contact` and `/support/issue`. A
+  green run proves that each screen shows what the real API answers for an account in that state, not that the KYC
+  flow itself raises the level, that a level-50 account gets its deposit limit through a limit request, or that an
+  account can lose its mail through the product.
 
 ## Known gaps
 

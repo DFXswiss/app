@@ -258,9 +258,10 @@ imports it. The sell's payout is the payment order the API's fiat-output jobs se
 itself, and the case only reads it (`GET /v1/bank/frick/loc/paymentOrders`) until it is `BOOKED`, then waits for the
 API to import the debit and complete the sale.
 
-Until DFXswiss/backend#7162 is merged, the API image must be built from that pull request: start the Full-stack E2E
-workflow with the input `backend=7162` (locally: build `E2E_API_IMAGE` from that branch). With an API image without the
-stand-in, both cases fail at the bank step.
+Until DFXswiss/backend#7162 (the stand-in) and DFXswiss/backend#7168 (its three loc switches) are merged, the API image
+must be built from the test-only branch that carries both: start the Full-stack E2E workflow with the input
+`backend=e2e/buy-sell-chain-combined` (locally: build `E2E_API_IMAGE` from that branch). With an API image without the
+stand-in or the switches, both cases fail at the bank step.
 
 ## wallet-api
 
@@ -321,14 +322,15 @@ so:
 - the cases that ran on the DEV build only for wallet-api's switches in DEV, most of them funding or paying on the
   regtest chain, run with the same assertions on the **isolated loc build** of DEV's profile (`frontend-locdev`, the
   app built for the local API `http://localhost:3015`, so BitcoinRegtest, on `http://localhost:3005`, against
-  `wallet-api-locdev` on DEV's database and sync service): `specs/passkey-portfolio.spec.ts`,
-  `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-open-bfcache.spec.ts`,
+  `wallet-api-locdev` on DEV's database and sync service): `specs/passkey-portfolio.spec.ts` (its Spark case; its
+  cases of the total need an account without a Spark holding and run on the loc pair), `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-open-bfcache.spec.ts`,
   `specs/passkey-wallets.spec.ts`, `specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`,
   `specs/passkey-password-once.spec.ts`, `specs/passkey-password-manager.spec.ts`,
   `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`, `specs/passkey-custom-fee-entry.spec.ts`,
   `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`, `specs/passkey-cancel.spec.ts`,
   `specs/passkey-cancel-fee-limit.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
-  `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
+  `specs/passkey-password-functions.spec.ts` (except its receive case, which runs on the loc pair),
+  `specs/passkey-reload-pages.spec.ts`,
   `specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-business-history.spec.ts`,
   `specs/passkey-business-history-cases.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
   `specs/passkey-offline-password.spec.ts`, the link case of `specs/passkey-fiat-balances.spec.ts`,
@@ -348,10 +350,10 @@ so:
 | `wallet-sync-stg`, `wallet-sync-dev`     | their sync services, on the same regtest chain and price mock as `wallet-sync`                                                                                                     |
 | `wallet-db-stg`, `wallet-db-dev`         | their databases (`images/wallet-db`)                                                                                                                                               |
 | `front-api-stg`, `front-api-dev`         | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                                                |
-| `wallet-link-dev`                        | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)                             |
+| `wallet-link-dev`                        | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off                                                                                |
 | `frontend-stg`, `frontend-dev`           | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json`                            |
 | `wallet-api-locdev`, `wallet-api-locstg` | wallet-api with `ENVIRONMENT=loc` and the profile `dev` / `stg` on DEV's / STG's database, `localhost` on `http://localhost:3005` / `:3006`                                        |
-| `wallet-link-locdev`                     | passes front-api-locdev's wallet requests to `wallet-api-locdev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)                       |
+| `wallet-link-locdev`                     | passes front-api-locdev's wallet requests to `wallet-api-locdev`; its control port switches that link off                                                                          |
 | `front-api-locdev`, `front-api-locstg`   | front-api of the isolated loc builds: the harness's `api` (the `loc` login text) and their wallet-api                                                                              |
 | `frontend-locdev`, `frontend-locstg`     | the app built for the local API `http://localhost:3015` / `:3016` (BitcoinRegtest), served on `http://localhost:3005` / `:3006`; test switch set                                   |
 | `tls-edge`                               | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                                                  |
