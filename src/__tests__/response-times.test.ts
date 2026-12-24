@@ -5,7 +5,8 @@ import { join } from 'path';
 // The script that renews the file of the last load times has its tests beside it (scripts/response-times/*.test.js,
 // node:test): what it reads, what it keeps and the pages it finds in the router. The case on the form of the committed
 // file is left out here: a change of that file alone runs no Jest test, so a broken file would fail the next change
-// instead of its own. `node scripts/response-times/update.js --check` covers it.
+// instead of its own. `node scripts/response-times/update.js --check` covers it, for every change, in
+// e2e-stack/specs/route-coverage.spec.ts.
 const SCRIPTS = join(__dirname, '..', '..', 'scripts', 'response-times');
 const COMMITTED_FILE = '--test-skip-pattern=has the form the script writes';
 

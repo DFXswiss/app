@@ -16,7 +16,8 @@
  *
  * A newer record replaces the row (of two of the same millisecond the slower one counts), a row without a newer one
  * stays, an endpoint the code adds gets a row, and a row whose endpoint left the code goes. An endpoint without a
- * record keeps its two values empty. Only endpoints the code registers (routes.js) reach the file, so no path a client
+ * record has 0 in both values: never measured, so its measurement is due. It is no time of 0 ms; a measured one has a
+ * decimal and its time (`0.0`), and only such a row counts as measured. Only endpoints the code registers (routes.js) reach the file, so no path a client
  * sent can. Not taken, but counted in the output: a refused or failed request (a status below 200 or from 400), which
  * did not do the work of its endpoint, one that ended `aborted` or was an open `stream`, a name without a row (a HEAD
  * request, `<method> unmatched`, a removed endpoint) and a time that does not exist or is still to come (the clock of
@@ -46,7 +47,8 @@ const RECORD = new RegExp(
 );
 // eslint-disable-next-line no-control-regex -- the colour codes of a terminal
 const COLOUR = /\x1b\[[0-9;]*m/g;
-const ROW = new RegExp(`^(${ENDPOINT}),(?:(\\d+\\.\\d),(${TIME})|,)$`);
+// A measurement, or `0,0` for an endpoint that was never measured.
+const ROW = new RegExp(`^(${ENDPOINT}),(?:(\\d+\\.\\d),(${TIME})|0,0)$`);
 
 const pathOf = (endpoint) => endpoint.slice(endpoint.indexOf('/'));
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -74,7 +76,7 @@ function parseCsv(text) {
 }
 
 function formatCsv(rows) {
-  const lines = [...rows].map(([endpoint, row]) => `${endpoint},${row.duration},${row.measuredAt}`);
+  const lines = [...rows].map(([endpoint, row]) => `${endpoint},${row.duration || 0},${row.measuredAt || 0}`);
   return `${[HEADER, ...lines].join('\n')}\n`;
 }
 
