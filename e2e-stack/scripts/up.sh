@@ -368,8 +368,9 @@ SQL
 # fails the start; a second run writes the same values.
 # The columns exist only in the schema of an API with DFXswiss/backend#6927. The schema is read first: with all four
 # columns the settings are written, and a missing country row fails the start; without any of them the API has no tax
-# self-certification, the seed is skipped and the harness starts for every other spec (the tax residence spec then
-# names the missing columns as its prerequisite); a schema with only some of them fails the start.
+# self-certification, the seed is skipped and the harness starts (the tax residence spec then names the missing columns
+# as its prerequisite, and front-api's database route /v1/country answers 503 against such a schema, compose.yml, so a
+# spec that needs the country list without a session fails as well); a schema with only some of them fails the start.
 tax_tin_columns="$(
   compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx -At <<'SQL' | tr -d '[:space:]'
 SELECT count(*) FROM information_schema.columns

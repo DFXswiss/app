@@ -910,8 +910,8 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the setting, the teardown leaves the setting and the probe alone, so a value of the shared harness is never removed.
   Its case of an optional
   TIN sets the TIN level of individuals of Germany (`country."taxTinIndividual"`) to `Optional` by SQL, waits until
-  the API's cached country list serves it and front-api's cache of that answer, the browser's source of that list
-  (`/v1/country` is out of `FRONT_API_DB_ROUTES`), serves it too, and writes the value it read back afterwards, only
+  the API's cached country list serves it and front-api's database route, the browser's source of that list
+  (`FRONT_API_DB_ROUTES` lists `/v1/country`), serves it too, and writes the value it read back afterwards, only
   when the setup has read it. Its
   staff decision cases (accept an organization's step, reject an individual's step with a reason, the same two
   decisions on an account whose type was changed by SQL after the submission, and the acceptance of an organization's
@@ -953,8 +953,8 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   uses: Switzerland NotIssued for individuals and entities; Austria Optional and Required with the format
   `\d{2}-?\d{3}/?\d{4}` and the description `9 digits (99-999/9999)`; Germany Required and Optional without a format;
   the Netherlands Required and Required with `\d{9}` and `9 digits`. Every case of that spec that declares a country
-  depends on them. The browser reads them through front-api's cache of the API's own `/v1/country` answer, which names
-  the TIN settings only from DFXswiss/backend#6927 on: the cases that depend on the levels check the browser's own
+  depends on them. The browser reads them through front-api's database route `/v1/country`, which reads the TIN columns
+  the API's schema has only from DFXswiss/backend#6927 on: the cases that depend on the levels check the browser's own
   `/v1/country` answer and fail with that cause on an API without them. A green run does **not** prove that the migration writes these values, nor the settings of any other
   country; they are copied from the migration by hand and change only with this block.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
