@@ -1626,6 +1626,21 @@ describe('useWalletBuyQuote', () => {
     expect(withoutProvider(mockReceiveFor.mock.calls)).toBe(true);
   });
 
+  // A link's selector does not wait for GET /v1/fiat: the quote goes without a provider, and its answer asks to
+  // acknowledge the link while the list is still unknown (the page then shows the sentence without the API's list).
+  it('asks to acknowledge the link while the list of GET /v1/fiat has not loaded', async () => {
+    only(LISTED);
+    mockFiatCurrencies = null;
+    frickLink(true);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    await settle();
+    expect(withoutProvider(mockReceiveFor.mock.calls)).toBe(true);
+    expect(result.current.personalIbanCurrencies).toBeUndefined();
+    expect(result.current.needsPersonalIbanAcknowledgement).toBe(true);
+    expect(result.current.personalIbanVerificationFailed).toBe(false);
+  });
+
   it.each([
     [
       'the account default',

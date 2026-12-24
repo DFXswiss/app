@@ -546,6 +546,8 @@ describe('WalletBuyFlow', () => {
     [['EUR', 'CHF'], 'only available for EUR and CHF bank transfers'],
     [['CHF', 'EUR', 'SEK'], 'only available for CHF, EUR, SEK bank transfers'],
     [[], 'is currently not available'],
+    // The list of GET /v1/fiat has not loaded yet (a link's selector does not wait for it): the original sentence.
+    [undefined, 'only available for EUR and CHF bank transfers'],
   ])('asks to acknowledge a selector for a currency outside the API list %p', (currencies, sentence) => {
     const value = quote({ needsPersonalIbanAcknowledgement: true, personalIbanCurrencies: currencies });
     show(value);
