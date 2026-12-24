@@ -43,7 +43,12 @@ import {
   type PasskeySale,
 } from './passkey-sale';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
-import PasskeySpeedUp, { SPEED_UP_NOT_OFFERED_NOW, SPEED_UP_SENT } from './passkey-speed-up';
+import PasskeySpeedUp, {
+  SPEED_UP_NOT_OFFERED_NOW,
+  SPEED_UP_READ_FAILED,
+  SPEED_UP_SENT,
+  SPEED_UP_SWITCHED_OFF,
+} from './passkey-speed-up';
 import {
   CHILD_TEXTS,
   childOf,
@@ -387,9 +392,16 @@ export default function PasskeyTxDetail({
   const [speedUpTarget, setSpeedUpTarget] = useState<BitcoinSpeedUpTarget>();
   const reviewing = reviewTxid !== undefined || speedUpTarget !== undefined;
   const [cancelNote, setCancelNote] = useState<string>();
-  // The refusal that ended the review of Speed up (its onEnded): shown on the page in the review's place, until the
-  // next click on Speed up or Cancel payment.
-  const [speedUpEnd, setSpeedUpEnd] = useState<{ text: string; values?: Record<string, string> }>();
+  // The sentence that ended the review of Speed up (its onEnded or onWithdrawn), shown on the page in the review's place.
+  // One rule keeps every end sentence true: a sentence that reports what happened (wallet-api's refusal of the click,
+  // a failed read that stopped the review, nothing sent) stays until the next click on Speed up or Cancel payment; a
+  // sentence the page derives from a state of now (`untilOffered`: SPEED_UP_SWITCHED_OFF from the config,
+  // SPEED_UP_NOT_OFFERED_NOW from the newest answer) is shown only until the page offers Speed up again.
+  const [speedUpEnd, setSpeedUpEnd] = useState<{
+    text: string;
+    values?: Record<string, string>;
+    untilOffered?: boolean;
+  }>();
   const heading = useRef<HTMLHeadingElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const speedUpButton = useRef<HTMLButtonElement>(null);
@@ -659,6 +671,13 @@ export default function PasskeyTxDetail({
     row && !settled && !speedUpOffer && !cancelling && !child && !(payment && isCancellationRow(payment))
       ? speedUpReasonText(payment ? payment.speedUp : row.speedUp)
       : undefined;
+  // The page offers Speed up now: an answer read after the last close offers it (the button besides needs no open
+  // review and a connection). An end sentence of now (`untilOffered`) is false from this moment on: it is not shown in
+  // the same render, and it is cleared, so it does not come back with a later answer that withdraws the offer again.
+  const offeredNow = speedUpOffer !== undefined && readAfterClose;
+  useEffect(() => {
+    if (offeredNow) setSpeedUpEnd((end) => (end?.untilOffered ? undefined : end));
+  }, [offeredNow]);
   // Payment amount, fee and total, the recipients, and both transactions of a cancelled payment (passkey-tx-breakdown).
   // With a faster version on its way or in a block, the fee is the one of that version: the fee really paid.
   const paid = payment && liveVersion ? { ...payment, fee: liveVersion.fee } : payment;
@@ -864,7 +883,7 @@ export default function PasskeyTxDetail({
           {t(cancelNote)}
         </p>
       )}
-      {speedUpEnd && (
+      {speedUpEnd && !(speedUpEnd.untilOffered && offeredNow) && (
         <p role="alert" className="mt-4 text-dfxRed-150" data-testid="passkey-speed-up-end">
           {t(speedUpEnd.text, speedUpEnd.values)}
         </p>
@@ -984,15 +1003,19 @@ export default function PasskeyTxDetail({
           onEnded={(message, values) => {
             setSpeedUpTarget(undefined);
             setRefocus(true);
-            setSpeedUpEnd({ text: message, values });
+            // The switch read off speaks of now; every refusal reports wallet-api's answer to the click.
+            setSpeedUpEnd({ text: message, values, untilOffered: message === SPEED_UP_SWITCHED_OFF });
             setAttempt((n) => n + 1);
           }}
-          // The newest answer no longer offers the speed-up: where the page shows the row's own reason (speedUpReason)
-          // that sentence says why, else the general one; the page reads wallet-api's answer again, as after any end.
+          // The speed-up is no longer offered. A failed read of this attempt: the capability is unknown, and the
+          // sentence says what happened. Else the newest answer was read: where the page shows the row's own reason
+          // (speedUpReason, which follows the newest answer itself) that sentence says why, else the general one. The
+          // page reads wallet-api's answer again, as after any end.
           onWithdrawn={() => {
             setSpeedUpTarget(undefined);
             setRefocus(true);
-            setSpeedUpEnd(speedUpReason ? undefined : { text: SPEED_UP_NOT_OFFERED_NOW });
+            if (loaded.attempt === attempt && !loaded.read) setSpeedUpEnd({ text: SPEED_UP_READ_FAILED });
+            else setSpeedUpEnd(speedUpReason ? undefined : { text: SPEED_UP_NOT_OFFERED_NOW, untilOffered: true });
             setAttempt((n) => n + 1);
           }}
         />

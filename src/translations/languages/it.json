@@ -683,6 +683,7 @@
     "The speed-up was not sent. Nothing changed for this transaction.": "L’accelerazione non è stata inviata. Per questa transazione non è cambiato nulla.",
     "Speeding up is not available right now. Nothing was sent.": "L’accelerazione non è disponibile al momento. Non è stato inviato nulla.",
     "This transaction cannot be sped up right now. Nothing was sent.": "Questa transazione non può essere accelerata al momento. Non è stato inviato nulla.",
+    "The latest state of this transaction could not be loaded, so the speed-up was stopped. Nothing was sent.": "Non è stato possibile caricare lo stato attuale di questa transazione, quindi l’accelerazione è stata interrotta. Non è stato inviato nulla.",
     "This speed-up has expired. Nothing was sent. Speed up prepares a new one.": "Questa accelerazione è scaduta. Non è stato inviato nulla. «Accelera» ne prepara una nuova.",
     "The figures of the speed-up changed. Check them and confirm again.": "I dati dell’accelerazione sono cambiati. Controllali e conferma di nuovo.",
     "Keep as it is": "Lascia così",

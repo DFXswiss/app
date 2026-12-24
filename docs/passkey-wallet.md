@@ -444,11 +444,19 @@ Die Prüfung gilt nur, solange die neueste Antwort von wallet-api, die die Seite
 während der Prüfung), die Beschleunigung anbietet. Bietet sie sie nicht mehr an (der Absender hat die Zahlung ersetzt,
 ihr Betrag ist schon verwendet, eine Version ist bestätigt, `speedUp.possible` ist falsch) oder schlug das Lesen fehl,
 so dass unbekannt ist, ob sie noch angeboten wird, endet eine Prüfung, in der nichts signiert ist: Sie gibt die
-vorbereitete Beschleunigung frei, bereitet nichts mehr vor und bestätigt nichts mehr, und die Seite nennt den Grund der
-Zeile, wo sie einen zeigt, sonst **This transaction cannot be sped up right now. Nothing was sent.** Eine signierte
-Beschleunigung (sie wird gesendet, oder **Try again** nach einem Einreichen) bleibt. Steht die Zahlung gar nicht mehr in
-der Antwort, sagt die Seite, dass die Transaktion nicht gefunden wird, und die Prüfung schliesst sich wie mit **Keep as
-it is**.
+vorbereitete Beschleunigung frei, bereitet nichts mehr vor und bestätigt nichts mehr. Nach einem fehlgeschlagenen Lesen
+steht **The latest state of this transaction could not be loaded, so the speed-up was stopped. Nothing was sent.**;
+sonst nennt die Seite den Grund der Zeile, wo sie einen zeigt, und sonst **This transaction cannot be sped up right
+now. Nothing was sent.** Eine signierte Beschleunigung (sie wird gesendet, oder **Try again** nach einem Einreichen)
+bleibt. Steht die Zahlung gar nicht mehr in der Antwort, sagt die Seite, dass die Transaktion nicht gefunden wird, und
+die Prüfung schliesst sich wie mit **Keep as it is**.
+
+Für jeden Satz, mit dem eine Prüfung endet, gilt dieselbe Regel, damit keiner je falsch dasteht: Ein Satz, der berichtet,
+was geschah (die Ablehnung von wallet-api auf den Klick, das fehlgeschlagene Lesen, nichts gesendet), bleibt bis zum
+nächsten Klick auf **Speed up** oder **Cancel payment**, auch neben einem Knopf **Speed up**, den ein späteres Lesen
+wieder anbietet. Ein Satz, der von jetzt spricht (**This transaction cannot be sped up right now. Nothing was sent.**
+und **Speeding up is not available right now. Nothing was sent.**), steht nur, bis die Seite **Speed up** wieder
+anbietet, und verschwindet dann; der Grund der Zeile folgt ohnehin der neuesten Antwort.
 
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
 **Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt
@@ -536,7 +544,7 @@ behält, **The data is being updated. Please try again in a minute.** (Adressen,
 payment of this wallet is being prepared. Please try again in a moment.** (eine andere Vorbereitung der Wallet,
 `SpendLockBusy`), mit **Keep as it is**; **Apply** fragt erneut, ohne die Prüfung neu zu öffnen. Die Prüfung fragt nie
 von selbst noch einmal: jeder Klick ist eine Anfrage (CONTRIBUTING.md, «Where the logic lives»). Bei einer eingehenden
-Zahlung steht der Hinweis, dass der Betrag nicht warten muss, erst, wenn wallet-api ein Weitersenden vorbereitet hat
+Zahlung steht der Hinweis, dass der Betrag nicht beschleunigt werden muss, um verwendet zu werden, erst, wenn wallet-api ein Weitersenden vorbereitet hat
 (siehe oben), und nur, solange er wahr ist: nicht mehr, während die Beschleunigung gesendet wird, und nicht nach einem
 Einreichen ohne Antwort oder einem, das sich wiederholen lässt; zahlt die Zahlung die vorgeschlagene Rate schon und
 erscheint nur das Feld der Rate, steht er noch nicht.
@@ -544,8 +552,8 @@ erscheint nur das Feld der Rate, steht er noch nicht.
 Offline fragt die Prüfung nichts: **Apply**, **Speed up** und **Try again** sind gesperrt, und darunter steht **You are
 offline. Sending, receiving and changes need a connection.**; **Keep as it is** bleibt. Liest die App die Konfiguration
 von wallet-api neu und ist `bitcoinSpeedUp` danach aus (oder schlägt das Lesen fehl), endet eine offene Prüfung, in der
-noch nichts signiert ist, mit **Speeding up is not available right now. Nothing was sent.**, und ihre Vorbereitung wird
-freigegeben; eine Bestätigung, die gerade vorbereitet wird, lehnt das Gerät vor der Passkey- oder Passwortabfrage ab.
+noch nichts signiert ist, mit **Speeding up is not available right now. Nothing was sent.** (bis die Seite **Speed up**
+wieder anbietet, siehe die Regel oben), und ihre Vorbereitung wird freigegeben; eine Bestätigung, die gerade vorbereitet wird, lehnt das Gerät vor der Passkey- oder Passwortabfrage ab.
 Während der Abfrage liest das Gerät den Schalter nicht mehr, bevor es signiert (das Wallet-Paket signiert direkt nach
 der Abfrage); wallet-api lehnt das Einreichen dann ab, solange `bitcoinSpeedUp` aus ist (`WalletFeatureDisabled`), und
 es steht **The speed-up was not sent. Nothing changed for this transaction.** Eine schon signierte und eingereichte

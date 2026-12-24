@@ -183,6 +183,7 @@ import PasskeySpeedUp, {
   SPEED_UP_NOT_SENT,
   SPEED_UP_OFFLINE,
   SPEED_UP_PREPARING,
+  SPEED_UP_READ_FAILED,
   SPEED_UP_RECIPIENT,
   SPEED_UP_REMAINING,
   SPEED_UP_RETRY,
@@ -5045,7 +5046,7 @@ describe('the incoming review shows the hint while it is true, and a refusal tha
     await renderPage(PARENT);
     await openReview();
     const noHint = () => expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
-    // Preparing: nothing proves yet that the amount can be sent on.
+    // Preparing: wallet-api has not prepared a child of the payment yet.
     expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
     noHint();
     // The rate-only step: the parent pays 10 sat/vB already (1,410 sat) and pays the wallet 10,000 sat, so wallet-api
@@ -5187,13 +5188,53 @@ describe('the incoming review shows the hint while it is true, and a refusal tha
     expect(mockRelease).toHaveBeenCalledWith('cp-1');
     expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
     expect(mockSign).not.toHaveBeenCalled();
-    // An answer that offers the speed-up again offers Speed up again; nothing is prepared without the click.
+    // An answer that offers the speed-up again offers Speed up again; nothing is prepared without the click. No sentence
+    // that says it cannot be sped up stays next to the button: the row's reason follows the newest answer, and the
+    // general sentence speaks of now (`untilOffered`), so it goes as the button comes back.
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     await act(async () => publishLiveVersion());
     await settle();
     expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
     noHintShown();
     expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+  });
+
+  // The general sentence of now is cleared when the page offers Speed up again, not only hidden: a later answer that
+  // withdraws the offer once more shows the row's state of then, not the old sentence. In order: the live read ends the
+  // review (the parent reads confirmed: SPEED_UP_NOT_OFFERED_NOW), the read after the end says the same; a live read
+  // offers it again (the sentence goes with the button's return); a live read says confirmed again: no review is open,
+  // so nothing ends and no sentence of the earlier end comes back.
+  it('clears the sentence of a withdrawn speed-up once it is offered again, so a later withdrawal does not bring it back', async () => {
+    const confirmedRow = {
+      ...incomingRow,
+      confirmed: true,
+      height: 120,
+      time: 1_765_756_800,
+      speedUp: { possible: false, reason: 'ParentConfirmed' },
+    };
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild());
+    await renderPage(PARENT);
+    await openReview();
+    mockReceiveAccount.mockResolvedValue(account([confirmedRow], []));
+    await act(async () => publishLiveVersion());
+    await settle();
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_NOT_OFFERED_NOW);
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+    mockReceiveAccount.mockResolvedValue(account([confirmedRow], []));
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(mockSign).not.toHaveBeenCalled();
   });
 
   // The same for a payment of the account (a replacement): wallet-api's newest answer says `speedUp.possible` false for
@@ -5236,10 +5277,12 @@ describe('the incoming review shows the hint while it is true, and a refusal tha
 
   // A failed background read leaves the capability unknown: the page then hides Speed up and Cancel payment while the
   // switch reads on («the buttons after a closed review»), and an unknown capability is not offered (REVIEW.md, "The app
-  // holds no authority"), so a review that has signed nothing ends the same way, with the general sentence (the page
-  // still shows the older answer, which names no reason). In order: the live read (config, then the account read fails),
-  // the review releases su-1 and ends, the page reads again after the end (config, account), which succeeds.
-  it('ends a review that has signed nothing when a background read of the account fails', async () => {
+  // holds no authority"), so a review that has signed nothing ends the same way. Its sentence says what happened (the
+  // latest state could not be loaded, the speed-up was stopped, nothing was sent), never that the transaction cannot be
+  // sped up, which the failed read does not say. In order: the live read (config, then the account read fails), the
+  // review releases su-1 and ends with SPEED_UP_READ_FAILED, the page reads again after the end (config, account), which
+  // succeeds and offers Speed up again: the sentence stays true next to the button until the next click.
+  it('ends a review that has signed nothing when a background read of the account fails, with a sentence true next to the button that comes back', async () => {
     await renderPage();
     await openReview();
     expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
@@ -5248,13 +5291,41 @@ describe('the incoming review shows the hint while it is true, and a refusal tha
     await settle();
     await settle();
     expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
-    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_NOT_OFFERED_NOW);
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_READ_FAILED);
+    expect(screen.queryByText(SPEED_UP_NOT_OFFERED_NOW)).not.toBeInTheDocument();
     expect(speedUpEnabled()).toBe(true);
     expect(mockRelease).toHaveBeenCalledWith('su-1');
     expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
     expect(mockSign).not.toHaveBeenCalled();
     // The read after the end succeeded: wallet-api offers it again, and only the click prepares.
     expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_READ_FAILED);
+    // The click opens a new review: the sentence goes, and wallet-api prepares again.
+    await openReview();
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+  });
+
+  // The read after the end fails as well: nothing is offered (the capability is still unknown) and the sentence stays
+  // true; a later read that succeeds offers Speed up again, next to the same true sentence. In order: the live read
+  // fails (the review ends), the read after the end fails (no button, the page's load error with Try again, as after a
+  // failed read on develop), a live read succeeds (Speed up again).
+  it('keeps the sentence of a failed read true while the next read fails too and once a later read offers Speed up again', async () => {
+    await renderPage();
+    await openReview();
+    mockReceiveAccount.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+    await act(async () => publishLiveVersion());
+    await settle();
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_READ_FAILED);
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_READ_FAILED);
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(mockSign).not.toHaveBeenCalled();
   });
 
   // A speed-up being sent, or signed and offered Try again, stays when the newest answer no longer offers it: the
@@ -5704,6 +5775,9 @@ describe('the helpers of the review', () => {
       'At {{rate}} sat/vB the speed-up would depend on too many unconfirmed transactions.',
     );
     pin(SPEED_UP_NOT_OFFERED_NOW).toBe('This transaction cannot be sped up right now. Nothing was sent.');
+    pin(SPEED_UP_READ_FAILED).toBe(
+      'The latest state of this transaction could not be loaded, so the speed-up was stopped. Nothing was sent.',
+    );
     pin(speedUpTexts.SPEED_UP_RATE_MIN).toBe(
       'At {{requested}} sat/vB this speed-up is not possible. The next fee rate to try is {{rate}} sat/vB.',
     );
@@ -8464,7 +8538,9 @@ describe('the review follows the switch and the connection after every await', (
     },
   );
 
-  it('offers Speed up again once the next read says on, with the sentence until the next click, and asks nothing by itself', async () => {
+  // SPEED_UP_SWITCHED_OFF says that speeding up is not available now: true while the switch reads off, false once the
+  // page offers Speed up again, so it goes as the button comes back (the rule of the page's end sentences).
+  it('offers Speed up again once the next read says on, without the sentence of the switch-off, and asks nothing by itself', async () => {
     await renderPage();
     await openReview();
     mockGetConfig.mockResolvedValue(speedUpConfig({ bitcoinSpeedUp: false }));
@@ -8472,19 +8548,33 @@ describe('the review follows the switch and the connection after every await', (
     await settle();
     expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_SWITCHED_OFF);
     expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
-    // wallet-api switches it on again: the next read offers the button; the ended sentence stays until a click.
+    // wallet-api switches it on again: the next read offers the button, and the sentence of the switch-off goes.
     mockGetConfig.mockResolvedValue(speedUpConfig({ bitcoinSpeedUp: true }));
     await act(async () => publishLiveVersion());
     await settle();
     expect(speedUpEnabled()).toBe(true);
     expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
-    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_SWITCHED_OFF);
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
     expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
     expect(mockSpeedUp).not.toHaveBeenCalled();
-    // The click opens a new review: the sentence goes, and wallet-api prepares again.
+    // The click opens a new review, and wallet-api prepares again.
     await openReview();
     expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
     expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+  });
+
+  // A refusal of the click reports wallet-api's answer to it, a past event: it stays until the next click, also next to
+  // a Speed up button that the read after the end offers again (the same rule). In order: the prepare is refused with
+  // SpeedUpNotPossible (the review ends with its sentence), the read after the end still offers the speed-up.
+  it('keeps the sentence of a refusal of the click next to the button the next read offers, until the next click', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('SpeedUpNotPossible'));
+    await renderPage();
+    await openReview();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
+    await openReview();
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
 
   it('ends the rate step of a wait with the sentence when the switch reads off, and Apply asks nothing', async () => {

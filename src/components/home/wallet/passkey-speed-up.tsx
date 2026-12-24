@@ -150,13 +150,19 @@ export const SPEED_UP_REMAINING = 'Stays in your wallet';
 export const SPEED_UP_OFFLINE = 'You are offline. Sending, receiving and changes need a connection.';
 // The last config read turned wallet-api's switch bitcoinSpeedUp off, or failed, while the review was open and nothing was
 // signed yet: the review ends with this sentence, and nothing it prepared stays reserved (passkey-speed-up-state.ts: what
-// is offered, the review and its requests included, follows the last config read).
+// is offered, the review and its requests included, follows the last config read). It speaks of now, so the page shows it
+// only until it offers Speed up again (passkey-tx-detail.tsx, the rule of its end sentences).
 export const SPEED_UP_SWITCHED_OFF = 'Speeding up is not available right now. Nothing was sent.';
-// The newest account answer no longer offers this speed-up (`offered`: a version in a block, a cancellation, wallet-api's
-// `speedUp.possible` false, or a failed read that leaves the capability unknown) while nothing of the review is signed:
-// the review ends, and the page shows this sentence where it shows no reason of the row's own (passkey-tx-detail.tsx).
-// It is true in each of those cases: it says only that the transaction cannot be sped up now and that nothing was sent.
+// The newest account answer was read and no longer offers this speed-up (`offered`: a version in a block, a
+// cancellation, wallet-api's `speedUp.possible` false) while nothing of the review is signed: the review ends, and the
+// page shows this sentence where it shows no reason of the row's own (passkey-tx-detail.tsx). It speaks of now, so the
+// page shows it only until it offers Speed up again.
 export const SPEED_UP_NOT_OFFERED_NOW = 'This transaction cannot be sped up right now. Nothing was sent.';
+// A background read of the account failed while the review was open and nothing of it was signed: the capability is
+// unknown, so the review ends (REVIEW.md: an action is not shown while its capability is unknown). The sentence reports
+// what happened and stays true when a later read offers Speed up again, so it stays until the next click.
+export const SPEED_UP_READ_FAILED =
+  'The latest state of this transaction could not be loaded, so the speed-up was stopped. Nothing was sent.';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -484,7 +490,8 @@ export default function PasskeySpeedUp({
   // (CONTRIBUTING.md, "Navigation: the way back": no Close at the bottom).
   onEnded: (message: string, values?: Record<string, string>) => void;
   // The newest account answer no longer offers this speed-up (`offered`) while nothing of it is signed: the review ended
-  // and released its preview; the page says why (the row's own reason, or SPEED_UP_NOT_OFFERED_NOW).
+  // and released its preview; the page says why (SPEED_UP_READ_FAILED after a failed read, else the row's own reason, or
+  // SPEED_UP_NOT_OFFERED_NOW).
   onWithdrawn: () => void;
   // The payment pays a DFX sale (passkey-sale.ts): the review names no recipient.
   sale?: boolean;
@@ -1167,7 +1174,8 @@ function SpeedUpFigures({
   );
 }
 
-// The owner's hint on the incoming review: an unconfirmed incoming amount can already be sent on.
+// The hint on the incoming review (SPEED_UP_INCOMING_HINT): the amount does not have to be sped up to be used; the wallet
+// can usually send it on while it is unconfirmed, and Send shows whether that is possible right now.
 // `spaced`: away from the heading in the steps without figures; below the figures' text as it always stood.
 function IncomingHint({ t, spaced = false }: { t: Translate; spaced?: boolean }): JSX.Element {
   return (
