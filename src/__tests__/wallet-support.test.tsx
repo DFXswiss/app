@@ -2,7 +2,7 @@
 // address of the account, and the chat, through their slot (components/home/wallet-support.tsx) inside the wallet's real
 // page frame (PasskeyWalletPage). @dfx.swiss/react is mocked (its ESM build does not load under this repo's test
 // command): the support context answers as the SDK does, held in the test. Its submitMessage and retryMessage behave as
-// those of @dfx.swiss/react 2.0.0-beta.3 (dist/contexts/support.context.js, dist/support-messages.js): see sdkSubmit
+// those of @dfx.swiss/react 2.0.0-beta.9 (dist/contexts/support.context.js, dist/support-messages.js): see sdkSubmit
 // below. The real test of the function runs against the real API in e2e-stack/specs/wallet-support.spec.ts.
 
 // Renders the pages again after the SDK double changed its state, as a state change of the SDK's provider does.

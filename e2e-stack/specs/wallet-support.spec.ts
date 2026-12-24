@@ -36,11 +36,12 @@
  * connection (page.route; for the code of the support pages, every script chunk the page requests while it is lost);
  * no answer of the API is replaced (docs/test-architecture.md, reality declaration).
  *
- * Planted starting state: the other account of the merge cases (createUser with its address, the way auth.spec.ts sets
+ * Planted starting state, five of them: the other account of the merge cases (createUser with its address, the way auth.spec.ts sets
  * up a merge), the account that cannot be merged (createUser with its address and KYC level -10), the second tab of the
  * merge case (a mail sign-in through the real API, requestMailLogin and completeMailLogin, whose session a second page of
  * the same browser opens on the wallet's origin with gotoWithSession, so its token is the one stored on the device),
- * and in the password
+ * the other account's DFX session of the replace case (a mail sign-in through the real API, whose session the wallet's
+ * page opens with gotoWithSession before the wallet exists), and in the password
  * case the address the account gets from another client (PUT /v2/user/mail with the wallet's own DFX session) while the
  * page checks a first one; everything else comes from the visitor's own actions. The staff session is the harness's
  * Support login (loginAs). The mails the DFX API sends (the support's answer, the merge mail) are not read: the merge

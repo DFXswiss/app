@@ -464,20 +464,28 @@ require(path);`,
   });
 
   // The wallet requests the code of the support pages on their arrival, beside its DFX sign-in (docs/100-ms-rule.md).
-  it('hands the request of the support code to the passkey connector, which never reports a failed request', async () => {
+  // An unhandled chunk error would reach installChunkErrorHandling (src/util/client-error.ts), which reports it and
+  // reloads the page; the slot requests the code again instead.
+  it('hands the request of the support code to the passkey connector, which handles a failed chunk request so no unhandled rejection fires', async () => {
     renderConnect(WalletType.PASSKEY);
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
     expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ supportCode: walletSupportCode }));
-    let failed: () => void = () => undefined;
-    const request = new Promise<void>((_resolve, reject) => {
-      failed = () => reject(new Error('offline'));
-    });
-    mockPreloadWalletSupport.mockReturnValueOnce(request);
-    expect(walletSupportCode()).toBeUndefined();
-    expect(mockPreloadWalletSupport).toHaveBeenCalledTimes(1);
-    // The failure is caught here (an unhandled rejection would fail the test run); the slot requests the code again.
-    failed();
-    await expect(request.catch(() => 'caught')).resolves.toBe('caught');
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      let failed: () => void = () => undefined;
+      const request = new Promise<void>((_resolve, reject) => {
+        failed = () => reject(Object.assign(new Error('Loading chunk 42 failed.'), { name: 'ChunkLoadError' }));
+      });
+      mockPreloadWalletSupport.mockReturnValueOnce(request);
+      expect(walletSupportCode()).toBeUndefined();
+      expect(mockPreloadWalletSupport).toHaveBeenCalledTimes(1);
+      failed();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+    expect(unhandled).not.toHaveBeenCalled();
   });
 
   it('hands the referral page to the passkey connector for the wallet page /wallet/referral', async () => {

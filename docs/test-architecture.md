@@ -466,7 +466,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   proves how the wallet's support pages render those answers, not that the DFX API gives them;
   `e2e-stack/specs/wallet-support.spec.ts` runs them against the real API.
 - **The wallet support full-stack spec answers as staff through the harness's Support login.**
-  `e2e-stack/specs/wallet-support.spec.ts` writes four starting states: for the merge paths of the first e-mail
+  `e2e-stack/specs/wallet-support.spec.ts` writes five starting states: for the merge paths of the first e-mail
   address, the other account with that address (`createUser`, as `auth.spec.ts` sets up a merge); for the address of
   an account the DFX API cannot merge, another account with that address and KYC level -10 (`createUser` with
   `kycLevel`, written in SQL; a terminated account is blocked, so the DFX API refuses the merge and answers
@@ -474,7 +474,10 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   a third account (a mail sign-in through the real API, `requestMailLogin` and `completeMailLogin`, whose session a
   second page opens on the wallet's origin with `gotoWithSession` and then closes, so its token is the session stored on
   the device that the wallet's tab does not see; the case checks the question before the wallet's new sign-in, that
-  Cancel keeps that token stored, and that Continue replaces it); and in the password case the address the account gets from another client while the page checks
+  Cancel keeps that token stored, and that Continue replaces it); for another account's DFX session, a mail sign-in of
+  another account through the real API (`requestMailLogin` and `completeMailLogin`) whose session the wallet's tab opens
+  with `gotoWithSession` before the wallet exists, so it is the session stored on the device when the support page asks
+  (the case checks that Cancel keeps it and that Continue replaces it); and in the password case the address the account gets from another client while the page checks
   a first one (`PUT /v2/user/mail` with the wallet's own DFX session; the DFX API then refuses a second address without
   2FA). The staff answer comes from the real `/support/dashboard/issue/:id` screen with the `loginAs('Support')`
   session, and the merge is confirmed on the real `/account-merge` page with the code of its `account_merge` row, not
