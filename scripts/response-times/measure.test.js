@@ -261,7 +261,14 @@ describe('the measuring tests', () => {
       'wallet',
       ...Array.from(roles.matchAll(/^ {2}['"]?([\w ]+?)['"]?:/gm), (it) => it[1]),
     ];
+    const known = ['as', 'before', 'data', 'first', 'found', 'keeps', 'lands', 'loads', 'path', 'refused', 'text'];
     for (const [name, visit] of Object.entries(JSON.parse(fs.readFileSync(VISITS, 'utf8')))) {
+      assert.deepEqual(
+        Object.keys(visit).filter((key) => !known.includes(key)),
+        [],
+        `${name} has a field nobody reads`,
+      );
+      if (visit.first) assert.deepEqual(Object.keys(visit.first).sort(), ['path', 'text'], `first of ${name}`);
       assert.ok(pages.includes(name), `${name} is no page of the router`);
       assert.ok(visit.text, `${name} has no text`);
       assert.ok(people.includes(visit.as), `${name} is opened as ${visit.as}`);
@@ -269,7 +276,7 @@ describe('the measuring tests', () => {
         assert.match(states, new RegExp(`^ {2}(async )?${visit.data}\\b`, 'm'), `${name} has unknown data`);
       if (name.includes('*')) assert.ok(visit.path, `${name} has no path`);
       // The wallet fills in the payment it received itself.
-      if (/{/.test(visit.path ?? name) && visit.as !== 'wallet')
+      if (/{/.test((visit.path ?? name) + (visit.first?.path ?? '')) && visit.as !== 'wallet')
         assert.ok(visit.data, `${name} has no data for its placeholders`);
     }
     assert.ok(fs.existsSync(path.join(ROOT, 'e2e-stack', 'specs', SPEC)));
