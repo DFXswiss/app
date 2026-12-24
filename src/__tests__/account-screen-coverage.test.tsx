@@ -512,57 +512,47 @@ describe('layout states', () => {
   });
 
   // A signed-in session that replaced another one keeps the previous account's user in the SDK's user context, and the
-  // SDK loads no new one; the section follows the answer the new session loaded itself, in both directions.
-  it('follows the answer of the session, not a user the SDK still holds from another account', async () => {
-    mockSessionAccount = 2;
-    mockUserState = {
-      user: makeUser({ accountId: 1, kyc: { level: 50 }, capabilities: { canRecommend: true } }),
-      isUserLoading: false,
-      userAddresses: [],
-    };
-    mockSessionUser = { user: makeUser({ accountId: 2, kyc: { level: 0 }, capabilities: { canRecommend: false } }) };
-    const view = await renderLoaded();
+  // SDK loads no new one; the section follows the answer the new session loaded itself. Each case starts with one fixed
+  // answer of the new session and the opposite answer in the SDK's stale user.
+  it.each([
+    ['renders', true],
+    ['does not render', false],
+  ])(
+    '%s recommendations from the answer of the session, not from a user the SDK still holds from another account',
+    async (_, canRecommend) => {
+      mockSessionAccount = 2;
+      mockUserState = {
+        user: makeUser({ accountId: 1, kyc: { level: 50 }, capabilities: { canRecommend: !canRecommend } }),
+        isUserLoading: false,
+        userAddresses: [],
+      };
+      mockSessionUser = { user: makeUser({ accountId: 2, kyc: { level: 50 }, capabilities: { canRecommend } }) };
+      await renderLoaded();
 
-    expect(screen.queryByText('Recommendations')).toBeNull();
+      expect(screen.queryByText('Recommendations') !== null).toBe(canRecommend);
+    },
+  );
 
-    mockUserState = {
-      user: makeUser({ accountId: 1, kyc: { level: 0 }, capabilities: { canRecommend: false } }),
-      isUserLoading: false,
-      userAddresses: [],
-    };
-    mockSessionUser = { user: makeUser({ accountId: 2, kyc: { level: 50 }, capabilities: { canRecommend: true } }) };
-    view.rerender(<AccountScreen />);
-
-    expect(screen.getByText('Recommendations')).toBeInTheDocument();
-  });
-
-  // A reload of the SDK user within the same session (a KYC step) reaches the section in both directions, while the
-  // session's own answer, loaded once, still holds the state from before.
-  it('follows a reload of the user within the session', async () => {
-    mockSessionUser = { user: makeUser({ kyc: { level: 0 }, capabilities: { canRecommend: false } }) };
+  // A reload of the SDK user within the same session (a KYC step) reaches the section, while the session's own answer,
+  // loaded once, stays fixed at the state from before; each case changes only the SDK user.
+  it.each([
+    ['renders', true],
+    ['hides', false],
+  ])('%s recommendations after a reload of the user within the session', async (_, canRecommend) => {
+    mockSessionUser = { user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend: !canRecommend } }) };
     mockUserState = { user: mockSessionUser.user, isUserLoading: false, userAddresses: [] };
     const view = await renderLoaded();
 
-    expect(screen.queryByText('Recommendations')).toBeNull();
+    expect(screen.queryByText('Recommendations') !== null).toBe(!canRecommend);
 
     mockUserState = {
-      user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend: true } }),
+      user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend } }),
       isUserLoading: false,
       userAddresses: [],
     };
     view.rerender(<AccountScreen />);
 
-    expect(screen.getByText('Recommendations')).toBeInTheDocument();
-
-    mockSessionUser = { user: mockUserState.user };
-    mockUserState = {
-      user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend: false } }),
-      isUserLoading: false,
-      userAddresses: [],
-    };
-    view.rerender(<AccountScreen />);
-
-    expect(screen.queryByText('Recommendations')).toBeNull();
+    expect(screen.queryByText('Recommendations') !== null).toBe(canRecommend);
   });
 
   it('renders recommendations whenever the API allows them', async () => {

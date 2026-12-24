@@ -62,42 +62,40 @@ describe('SanctionHint', () => {
     expect(screen.queryByTestId('sanction-hint')).toBeNull();
   });
 
-  // the SDK keeps the user of the previous session when another account signs in on top, and loads no new one
-  it('follows the answer of the session, not a user the SDK still holds from another account', () => {
-    mockSessionAccount = 2;
-    mockSdkUser = sdkUser(1, NOT_REQUIRED);
-    mockSessionAnswer = { user: sdkUser(2, REQUIRED) };
+  // The SDK keeps the user of the previous session when another account signs in on top, and loads no new one; each
+  // case starts with one fixed answer of the new session and the opposite answer in the SDK's stale user.
+  it.each([
+    ['shows the notice', REQUIRED, NOT_REQUIRED, true],
+    ['shows nothing', NOT_REQUIRED, REQUIRED, false],
+  ])(
+    '%s from the answer of the session, not from a user the SDK still holds from another account',
+    (_, sessionAnswer, staleAnswer, shown) => {
+      mockSessionAccount = 2;
+      mockSdkUser = sdkUser(1, staleAnswer);
+      mockSessionAnswer = { user: sdkUser(2, sessionAnswer) };
+
+      render(<SanctionHint />);
+
+      expect(screen.queryByTestId('sanction-hint') !== null).toBe(shown);
+    },
+  );
+
+  // A reload of the SDK user within the same session (a KYC step) reaches the notice, while the session's own answer,
+  // loaded once, stays fixed at the state from before; each case changes only the SDK user.
+  it.each([
+    ['hides the notice', REQUIRED, NOT_REQUIRED, false],
+    ['shows the notice', NOT_REQUIRED, REQUIRED, true],
+  ])('%s after a reload of the user within the session', (_, before, after, shown) => {
+    mockSdkUser = sdkUser(1, before);
+    mockSessionAnswer = { user: sdkUser(1, before) };
 
     const { rerender } = render(<SanctionHint />);
 
-    expect(screen.getByTestId('sanction-hint')).toBeInTheDocument();
+    expect(screen.queryByTestId('sanction-hint') !== null).toBe(!shown);
 
-    mockSdkUser = sdkUser(1, REQUIRED);
-    mockSessionAnswer = { user: sdkUser(2, NOT_REQUIRED) };
+    mockSdkUser = sdkUser(1, after);
     rerender(<SanctionHint />);
 
-    expect(screen.queryByTestId('sanction-hint')).toBeNull();
-  });
-
-  // a reload of the SDK user within the same session (a KYC step) reaches the notice, while the session's own answer,
-  // loaded once, still holds the state from before
-  it('follows a reload of the user within the session', () => {
-    mockSdkUser = sdkUser(1, REQUIRED);
-    mockSessionAnswer = { user: sdkUser(1, REQUIRED) };
-
-    const { rerender } = render(<SanctionHint />);
-
-    expect(screen.getByTestId('sanction-hint')).toBeInTheDocument();
-
-    mockSdkUser = sdkUser(1, NOT_REQUIRED);
-    rerender(<SanctionHint />);
-
-    expect(screen.queryByTestId('sanction-hint')).toBeNull();
-
-    mockSessionAnswer = { user: sdkUser(1, NOT_REQUIRED) };
-    mockSdkUser = sdkUser(1, REQUIRED);
-    rerender(<SanctionHint />);
-
-    expect(screen.getByTestId('sanction-hint')).toBeInTheDocument();
+    expect(screen.queryByTestId('sanction-hint') !== null).toBe(shown);
   });
 });
