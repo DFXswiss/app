@@ -138,7 +138,11 @@ test.describe('/pl with the Lightning address of a passkey wallet', () => {
           }),
         [target, ADDRESS] as const,
       );
-      if (visit > 0) visits.push(elapsed);
+      if (visit > 0) {
+        visits.push(elapsed);
+        // read by scripts/response-times/update.js
+        console.log(`response-time ${new Date().toISOString()} ${elapsed.toFixed(3)}ms 200 /pl`);
+      }
       await page.evaluate(() => {
         window.history.pushState({}, '', '/sitemap');
         window.dispatchEvent(new PopStateEvent('popstate'));

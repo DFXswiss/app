@@ -1,0 +1,221 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { describe, test } = require('node:test');
+const { listEndpoints } = require('./routes');
+const {
+  FILE,
+  ROOT,
+  byPath,
+  formatCsv,
+  formatDuration,
+  main,
+  parseCsv,
+  parseRecords,
+  renew,
+  summarize,
+} = require('./update');
+
+const HEADER = 'endpoint,duration_ms,measured_at';
+const ENDPOINTS = ['POST /v1/b', 'GET /v1/b', 'GET /v1/a/{id}'];
+const T1 = '2026-01-01T00:00:00.001Z';
+const T2 = '2026-01-01T00:00:00.002Z';
+
+// Runs the script on a file of its own and gives its content, output and exit code.
+function run({ before, input, args, endpoints = ENDPOINTS }) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-'));
+  try {
+    const file = path.join(directory, 'response-times.csv');
+    const log = path.join(directory, 'requests.log');
+    if (before !== undefined) fs.writeFileSync(file, before);
+    if (input !== undefined) fs.writeFileSync(log, input);
+    const output = [];
+    const code = main(args ?? (input === undefined ? [] : [log]), {
+      file,
+      endpoints,
+      log: (line) => output.push(line),
+    });
+    return { code, output, text: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined };
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+const csv = (...rows) => `${[HEADER, ...rows].join('\n')}\n`;
+
+describe('docs/response-times.csv', () => {
+  test('has the form the script writes: one row per endpoint, in order', () => {
+    const text = fs.readFileSync(FILE, 'utf8');
+    const rows = parseCsv(text);
+    const names = [...rows.keys()];
+
+    assert.equal(formatCsv(rows), text);
+    assert.deepEqual(names, [...names].sort(byPath));
+    assert.ok(listEndpoints(ROOT).length > 0);
+    assert.match(summarize(rows), /^\d+ endpoints, \d+ measured, \d+ over 100 ms$/);
+  });
+});
+
+describe('renewing the file', () => {
+  test('gives every endpoint of the code a row, sorted by path and then by method, empty without a record', () => {
+    const { text, code } = run({});
+
+    assert.equal(code, 0);
+    assert.equal(text, csv('GET /v1/a/{id},,', 'GET /v1/b,,', 'POST /v1/b,,'));
+  });
+
+  test('replaces a row only with a newer record, whatever the order of the lines', () => {
+    const before = csv(
+      'GET /v1/a/{id},5.0,2026-01-01T00:00:00.001Z',
+      'GET /v1/b,7.0,2026-01-01T00:00:00.002Z',
+      'POST /v1/b,,',
+    );
+    const { text } = run({
+      before,
+      input: [
+        `response-time ${T2} 9.000ms 200 GET /v1/a/{id}`,
+        `response-time ${T1} 8.000ms 200 GET /v1/a/{id}`,
+        `response-time ${T1} 1.000ms 200 GET /v1/b`,
+      ].join('\n'),
+    });
+
+    assert.equal(text, csv(`GET /v1/a/{id},9.0,${T2}`, `GET /v1/b,7.0,${T2}`, 'POST /v1/b,,'));
+  });
+
+  test('keeps a row without a new record, adds a new endpoint and drops one the code no longer has', () => {
+    const { text } = run({ before: csv(`GET /v1/b,7.0,${T1}`, `GET /v1/gone,3.0,${T1}`) });
+
+    assert.equal(text, csv('GET /v1/a/{id},,', `GET /v1/b,7.0,${T1}`, 'POST /v1/b,,'));
+  });
+
+  test('never writes a path that is no endpoint of the code, and says how many records it left out', () => {
+    const { text, output } = run({
+      input: [
+        `response-time ${T1} 1.0ms 200 GET /v1/a/12345`,
+        `response-time ${T1} 1.0ms 401 GET /v1/b`,
+        `response-time ${T1} 1.0ms 200 GET /v1/b aborted`,
+        `response-time ${T1} 1.0ms 200 GET /v1/b stream`,
+        `response-time ${T1} 1.0ms 304 POST /v1/b`,
+      ].join('\n'),
+    });
+
+    assert.equal(text, csv('GET /v1/a/{id},,', 'GET /v1/b,,', `POST /v1/b,1.0,${T1}`));
+    assert.deepEqual(output, [
+      '3 endpoints, 1 measured, 0 over 100 ms',
+      '5 records read, not taken: 3 refused, failed, aborted or streamed, 1 of no endpoint of the code',
+    ]);
+  });
+
+  test('changes nothing when it runs again', () => {
+    const input = `response-time ${T1} 100.04ms 200 GET /v1/b\n`;
+    const first = run({ input });
+
+    assert.equal(run({ before: first.text, input }).text, first.text);
+    assert.equal(first.output[0], '3 endpoints, 1 measured, 1 over 100 ms');
+  });
+});
+
+describe('--check', () => {
+  test('passes on a current file and leaves it alone', () => {
+    const before = csv('GET /v1/a/{id},,', 'GET /v1/b,,', 'POST /v1/b,,');
+
+    assert.deepEqual(run({ before, args: ['--check'] }), {
+      code: 0,
+      output: ['3 endpoints, 0 measured, 0 over 100 ms'],
+      text: before,
+    });
+  });
+
+  test('fails on a file without a row for an endpoint, or without a file, and writes nothing', () => {
+    const before = csv('GET /v1/b,,');
+    const { code, text, output } = run({ before, args: ['--check'] });
+
+    assert.equal(code, 1);
+    assert.equal(text, before);
+    assert.match(output[1], /is not current/);
+    assert.deepEqual(run({ args: ['--check'] }).text, undefined);
+  });
+
+  test('takes no file', () => {
+    assert.throws(() => run({ args: ['--check', 'requests.log'] }), /takes no file/);
+  });
+});
+
+describe('reading records', () => {
+  test('finds a record in a plain line, in a JSON line and in a coloured line', () => {
+    const record = `response-time ${T1} 12.345ms 200 GET /v1/a/{id}`;
+    const expected = { measuredAt: T1, ms: 12.345, isComplete: true, endpoint: 'GET /v1/a/{id}' };
+    const lines = [
+      record,
+      `GET /v1/a/7 200 1.5 ms - 12 ${record} req=0f client=app`,
+      JSON.stringify({ line: record, timestamp: T2 }),
+      `\u001b[32m${record}\u001b[39m`,
+      JSON.stringify({ line: `\u001b[32m${record}\u001b[39m` }),
+    ];
+
+    assert.deepEqual(
+      parseRecords(lines.join('\n')),
+      lines.map(() => expected),
+    );
+  });
+
+  test('takes a page without a method', () => {
+    assert.equal(parseRecords(`response-time ${T1} 1.0ms 200 /v1/page`)[0].endpoint, '/v1/page');
+  });
+
+  test('leaves out a second mark in a line, so a client cannot place a record behind the real one', () => {
+    const forged = `response-time ${T2} 1.0ms 200 GET /v1/b`;
+
+    assert.deepEqual(parseRecords(`response-time - ua="${forged}"`), []);
+    assert.equal(parseRecords(`response-time ${T1} 5.0ms 200 GET /v1/b ua="${forged}"`)[0].ms, 5);
+  });
+
+  test('leaves out a line without a record, without a route or with a time that does not exist', () => {
+    const lines = [
+      'started',
+      `response-time ${T1} 1.0ms 404 GET unmatched`,
+      'response-time 2026-13-01T00:00:00.000Z 1.0ms 200 GET /v1/b',
+    ];
+
+    assert.deepEqual(parseRecords(lines.join('\n')), []);
+  });
+});
+
+describe('the form of the file', () => {
+  test('refuses another header, a missing end of line, a broken row and a second row of an endpoint', () => {
+    assert.throws(() => parseCsv('endpoint\n'), /first line/);
+    assert.throws(() => parseCsv(`${HEADER}\nGET /v1/b,,`), /line break/);
+    for (const row of ['GET /v1/b,5.0,', `GET /v1/b,,${T1}`, `GET /v1/b,5,${T1}`, 'GET /v1/b?x=1,,', 'GET /v1/b,,,']) {
+      assert.throws(() => parseCsv(csv(row)), /not a row/, row);
+    }
+    assert.throws(() => parseCsv(csv('GET /v1/b,,', 'GET /v1/b,,')), /two rows/);
+  });
+
+  test('writes one decimal and never hides a value over the bound by rounding', () => {
+    assert.deepEqual([18, 0.04, 100, 100.04, 100.06, 1234.56].map(formatDuration), [
+      '18.0',
+      '0.0',
+      '100.0',
+      '100.1',
+      '100.1',
+      '1234.6',
+    ]);
+  });
+
+  test('keeps the rows it was given when there is nothing new', () => {
+    const rows = parseCsv(csv(`GET /v1/b,5.0,${T1}`));
+
+    assert.deepEqual(renew(rows, ['GET /v1/b'], []).rows, rows);
+  });
+});
+
+test('runs from the command line', () => {
+  const result = spawnSync(process.execPath, [path.join(__dirname, 'update.js'), '--check', 'x'], { encoding: 'utf8' });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /takes no file/);
+});
