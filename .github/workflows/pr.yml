@@ -287,6 +287,14 @@ jobs:
           BASE: ${{ inputs.base }}
         run: node scripts/test-runs/touched.js "refs/remotes/origin/$BASE"
 
+      # Likewise the pages it touches: each has a newer row in docs/response-times.csv than the commit the branch forked
+      # from. It measures nothing.
+      - name: Check the load times of the touched pages
+        if: inputs.base == 'develop'
+        env:
+          BASE: ${{ inputs.base }}
+        run: node scripts/response-times/touched.js --base-ref "$(git merge-base HEAD "refs/remotes/origin/$BASE")"
+
   # Build and test, the required check: the type check and Jest in its scope (light), or the whole Jest suite and
   # build:dev and widget:dev in the same job (full), so the packages are installed once. Measured on GitHub-hosted runners (25 successful PR CI runs and 10 DEV CI/CD runs of
   # 2026-12-18/19, job pages of each run): checkout up to 19 s, npm ci up to 87 s, Jest up to 222 s for the whole suite,

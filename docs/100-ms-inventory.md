@@ -28,8 +28,10 @@ to come are left out and counted in the output, those over 100 ms on a line of t
 `node scripts/response-times/measure.js` measures a page on a small stack of its own and hands its record to the script
 above ([how](../e2e-stack/README.md#measuring-the-load-time-of-a-page)). That stack holds few rows, so such a time
 shows how fast the page is with little data; it is not the measurement at a volume like production's that
-[100-ms-rule.md](100-ms-rule.md), section 4 asks for. Production serves the pages as static files and records no page
-load, so its logs fill no row today.
+[100-ms-rule.md](100-ms-rule.md), section 4 asks for. Each value is one single load, and single loads of the same page
+scatter widely (on 2026-12-24 `/pl` took 383.5 and 162.8 ms, `/wallet/tx/{txid}` 62.5 and 298.7 ms), so a row says how
+long the last load took, not how long the page usually takes. Production serves the pages as static files and records
+no page load, so its logs fill no row today.
 
 ## Known violations and calls at the bound
 
@@ -47,7 +49,7 @@ load, so its logs fill no row today.
 | `PUT /v1/buy/paymentInfos` (buy quote)                                                                            | over the 50 ms of a request a page waits for: p99 60.8 ms with warm caches, 55.7 ms with the bank cache refilled (the count over 50 ms was not recorded); 2 of 300 requests over 100 ms (173.9 and 171.3 ms), 1 of 100 with the bank cache refilled (107.1 ms) | not found yet: a p99 over 50 ms and three requests over 100 ms in the quote's own work; one of the three waited 81 ms for one COMMIT; none in a read the quote's collection account adds | none yet                                             |
 | TaxResidence calls of DFXswiss/backend#6927                                                                       | `PUT /v1/kyc/admin/step/:id` on a TaxResidence step and `PUT /v2/kyc/data/tax/:id` of the largest passive entity: 26 of 6,200 requests over 100 ms with control routes in turns, 7 of 3,100 alone, slowest 191.9 ms; at the backend, not through front-api     | while the API process collects its heap, the collector's helper threads take the one core of the machine (1 core, 2 GiB) from the request; no statement took longer than 39.3 ms         | none yet                                             |
 | `GET /v2/kyc/data/tax/:id`, waited for by the step `TaxResidence` of `/kyc`                                       | over the 50 ms of a request a page waits for: slowest 51.9 ms of 600 requests in a run of the TaxResidence calls alone (0 over 100 ms); with control routes in turns 0 of 1,200 over 100 ms, slowest 30.8 ms; at the backend, not through front-api            | not recorded by the backend's inventory (DFXswiss/backend#6927 at cc8fea14); 3 statements                                                                                                | none yet                                             |
-| Pages over 100 ms in [response-times.csv](response-times.csv)                                                     | the time in their rows, one load each with the code of the page already there (`/buy` 678.4, `/settings` 806.6)                                                                                                                                                | not traced; the database, the backends and the browser of the small stack share one core                                                                                                 | none yet                                             |
+| Pages over 100 ms in [response-times.csv](response-times.csv)                                                     | the time in their rows, one load each with the code of the page already there                                                                                                                                                                                  | not traced; the database, the backends and the browser of the small stack share one core                                                                                                 | none yet                                             |
 
 ## Not measured while the heavy runs are held
 

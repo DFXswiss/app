@@ -190,6 +190,16 @@ describe('the stack', () => {
     assert.ok(!fs.existsSync(directory));
   });
 
+  test('prepares the staff accounts only for a page staff open', async (t) => {
+    const { stack } = standIn(t, {});
+    fs.appendFileSync(stack, 'echo "staff: ${E2E_NO_STAFF:-yes}"\n');
+    const { run: runPage, remove } = await prepareStack(stack);
+    t.after(remove);
+
+    assert.match((await runPage('/a', { as: 'customer' })).output, /staff: 1$/m);
+    assert.match((await runPage('/a', { as: 'Admin' })).output, /staff: yes$/m);
+  });
+
   test('is removed when a signal stops the build or a run', async (t) => {
     for (const phase of ['prepare', 'run']) {
       const { stack, calls } = standIn(t, {});
@@ -204,11 +214,27 @@ describe('the stack', () => {
     }
   });
 
-  test('that cannot be built measures nothing and leaves nothing', async (t) => {
-    const { stack, calls } = standIn(t, { prepare: 1 });
+  test('starts no further run after a signal between two runs', async (t) => {
+    const { stack, calls } = standIn(t, {});
+    const { run: runPage, remove } = await prepareStack(stack);
+    t.after(remove);
+    await runPage('/a');
+    process.emit('SIGHUP', 'SIGHUP');
 
-    await assert.rejects(prepareStack(stack), /was not built \(exit code 1\)/);
-    assert.ok(!fs.existsSync(calls()[0].split(' ')[2]));
+    await assert.rejects(runPage('/c'), /stopped by SIGHUP/);
+    assert.equal(calls().length, 2);
+  });
+
+  test('that cannot be built measures nothing and leaves nothing', async (t) => {
+    const failing = standIn(t, { prepare: 1 });
+    // Ended by a signal, the build has no exit code.
+    const killed = standIn(t, {});
+    fs.appendFileSync(killed.stack, 'kill -KILL $$\n');
+
+    for (const { stack, calls } of [failing, killed]) {
+      await assert.rejects(prepareStack(stack), /was not built \(exit code 1\)/);
+      assert.ok(!fs.existsSync(calls()[0].split(' ')[2]));
+    }
   });
 });
 
@@ -224,13 +250,27 @@ describe('the measuring tests', () => {
     assert.doesNotMatch('response time of /compliance/x', new RegExp(wildcard));
   });
 
-  test('every entry names a page of the router, and one with a placeholder the path to open', () => {
+  test('every entry names a page of the router and what fills its placeholders', () => {
     const pages = listEndpoints(ROOT);
+    const read = (file) => fs.readFileSync(path.join(ROOT, 'e2e-stack', 'specs', 'fixtures', file), 'utf8');
+    const roles = /ROLE_WALLET_INDEX = \{([\s\S]*?)\n\}/.exec(read('test-data.ts'))[1];
+    const states = read('page-visit-data.ts').split('PAGE_DATA = {')[1];
+    const people = [
+      'customer',
+      'guest',
+      'wallet',
+      ...Array.from(roles.matchAll(/^ {2}['"]?([\w ]+?)['"]?:/gm), (it) => it[1]),
+    ];
     for (const [name, visit] of Object.entries(JSON.parse(fs.readFileSync(VISITS, 'utf8')))) {
       assert.ok(pages.includes(name), `${name} is no page of the router`);
       assert.ok(visit.text, `${name} has no text`);
-      assert.ok(['customer', 'Admin', 'Compliance'].includes(visit.as), `${name} is opened as ${visit.as}`);
-      if (/[{*]/.test(name)) assert.ok(visit.path, `${name} has no path`);
+      assert.ok(people.includes(visit.as), `${name} is opened as ${visit.as}`);
+      if (visit.data)
+        assert.match(states, new RegExp(`^ {2}(async )?${visit.data}\\b`, 'm'), `${name} has unknown data`);
+      if (name.includes('*')) assert.ok(visit.path, `${name} has no path`);
+      // The wallet fills in the payment it received itself.
+      if (/{/.test(visit.path ?? name) && visit.as !== 'wallet')
+        assert.ok(visit.data, `${name} has no data for its placeholders`);
     }
     assert.ok(fs.existsSync(path.join(ROOT, 'e2e-stack', 'specs', SPEC)));
   });

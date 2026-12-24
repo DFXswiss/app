@@ -32,7 +32,7 @@ const { FILE, ROOT, main: update, parseCsv, parseRecords } = require('./update')
 const VISITS = path.join(ROOT, 'e2e-stack', 'specs', 'fixtures', 'page-visits.json');
 const STACK = path.join(ROOT, 'e2e-stack', 'scripts', 'page-stack.sh');
 const SPEC = 'response-times.spec.ts';
-const SIGNALS = ['SIGINT', 'SIGTERM'];
+const SIGNALS = ['SIGHUP', 'SIGINT', 'SIGTERM'];
 
 // The arguments of Playwright for the test of this page and no other: the title of a test ends with the page.
 function runArguments(page) {
@@ -40,11 +40,11 @@ function runArguments(page) {
 }
 
 // Runs a command as a process group of its own, shows its output and gives it back with the exit code.
-function execute(command, args, onStart) {
+function execute(command, args, env, onStart) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       detached: true,
-      env: { ...process.env, E2E_MEASURE_PAGES: '1' },
+      env: { ...process.env, E2E_MEASURE_PAGES: '1', ...env },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     onStart(child);
@@ -54,7 +54,8 @@ function execute(command, args, onStart) {
       process.stdout.write(chunk);
     });
     child.on('error', reject);
-    child.on('close', (code) => resolve({ code, output: Buffer.concat(chunks).toString('utf8') }));
+    // Ended by a signal, a command has no exit code: that is no success either.
+    child.on('close', (code) => resolve({ code: code ?? 1, output: Buffer.concat(chunks).toString('utf8') }));
   });
 }
 
@@ -66,26 +67,36 @@ async function prepareStack(stack = STACK) {
   let stopped;
   const stop = (signal) => {
     stopped = signal;
-    if (child?.exitCode === null) process.kill(-child.pid, 'SIGTERM');
+    if (child?.exitCode === null && child.signalCode === null) process.kill(-child.pid, 'SIGTERM');
   };
   SIGNALS.forEach((signal) => process.on(signal, stop));
   const remove = () => {
     SIGNALS.forEach((signal) => process.off(signal, stop));
     fs.rmSync(directory, { recursive: true, force: true });
   };
-  const start = async (...args) => {
-    const result = await execute('bash', [stack, ...args], (started) => (child = started));
-    if (stopped) throw new Error(`stopped by ${stopped}`);
+  const start = async (args, env = {}) => {
+    const checkStopped = () => {
+      if (stopped) throw new Error(`stopped by ${stopped}`);
+    };
+    checkStopped();
+    const result = await execute('bash', [stack, ...args], env, (started) => (child = started));
+    checkStopped();
     return result;
   };
   try {
-    const { code } = await start('prepare', directory);
+    const { code } = await start(['prepare', directory]);
     if (code) throw new Error(`the stack was not built (exit code ${code}), nothing is measured`);
   } catch (error) {
     remove();
     throw error;
   }
-  return { run: (page) => start('run', directory, ...runArguments(page)), remove };
+  // The clearance of the staff accounts takes half of a run, and no customer or guest page needs it.
+  const run = (page, { as } = {}) =>
+    start(
+      ['run', directory, ...runArguments(page)],
+      ['customer', 'guest', 'wallet'].includes(as) ? { E2E_NO_STAFF: '1' } : {},
+    );
+  return { run, remove };
 }
 
 // Hands the records of the page out of its own run to update.js, the only writer of the file, and gives them back. A run
@@ -165,7 +176,7 @@ async function main(
   try {
     for (const page of measurable) {
       const before = timeOf(page);
-      const { code, output } = await run(page);
+      const { code, output } = await run(page, visits[page]);
       records.push(...store(page, output, { file, endpoints, log }));
       if (timeOf(page) === before) failed.push(page);
       if (code) {

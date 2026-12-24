@@ -1,6 +1,7 @@
 'use strict';
 
-// Serves a build of the app on port 80 with the rules of images/frontend/nginx.conf, for page-stack.sh.
+// Serves a build of the app with the rules of images/frontend/nginx.conf, for page-stack.sh: on port 80, and on port 3001
+// for the passkey wallet, whose page must be on localhost (specs/passkey-virtual-authenticator.ts).
 //   node page-stack-frontend.js <build directory>
 
 const fs = require('node:fs');
@@ -34,4 +35,6 @@ const createServer = (root) =>
 
 module.exports = { createServer, fileOf };
 
-if (require.main === module) createServer(path.resolve(process.argv[2])).listen(80, '127.0.0.1');
+if (require.main === module) {
+  [80, 3001].forEach((port) => createServer(path.resolve(process.argv[2])).listen(port, '127.0.0.1'));
+}
