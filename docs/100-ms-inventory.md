@@ -2,7 +2,9 @@
 
 The pages of the app and the API calls their visits made, with their measured figures, and the calls that cannot
 answer within 100 ms by their nature, for the rule in [100-ms-rule.md](100-ms-rule.md).
-A violation stays listed until its repair is merged.
+A violation stays listed until its repair is merged. A figure that only a held heavy run can deliver may be missing
+while the owner holds the heavy runs; the page or call is then listed in "Not measured while the heavy runs are held"
+([100-ms-rule.md](100-ms-rule.md), section 4).
 
 ## Known violations and calls at the bound
 
@@ -14,6 +16,16 @@ A violation stays listed until its repair is merged.
 | Page `/account`                                      | median 63.1 to 66.8 ms, slowest 97.2 ms                                                                                                                                                                                                                        | 3 ms under the bound at its slowest visit; waits for its requests one after another                                                                                                      | none yet                                             |
 | `GET /v1/fiat`, waited for by `/buy` and `/buy/info` | with every cache refilled in the request: p99 63.2 ms, over the 50 ms of a request a page waits for; 1 of 500 requests over 100 ms (119.1 ms at the backend)                                                                                                   | the backend refills its fiat, country and specification caches inside the request                                                                                                        | none yet                                             |
 | `PUT /v1/buy/paymentInfos` (buy quote)               | over the 50 ms of a request a page waits for: p99 60.8 ms with warm caches, 55.7 ms with the bank cache refilled (the count over 50 ms was not recorded); 2 of 300 requests over 100 ms (173.9 and 171.3 ms), 1 of 100 with the bank cache refilled (107.1 ms) | not found yet: a p99 over 50 ms and three requests over 100 ms in the quote's own work; one of the three waited 81 ms for one COMMIT; none in a read the quote's collection account adds | none yet                                             |
+
+## Not measured while the heavy runs are held
+
+Pages and calls a pull request added or changed whose figure only a heavy run can deliver, entered while the owner
+holds the heavy runs ([100-ms-rule.md](100-ms-rule.md), section 4). Each entry names the page or call, the reason it is
+not measured, the run that will deliver the figure and the pull request that entered it. A missing figure here does not
+block the merge. When the owner releases the heavy runs, every entry is measured and leaves this list with its figures;
+a value over the bound goes into the known violations.
+
+No entry yet.
 
 ## Open calls
 
