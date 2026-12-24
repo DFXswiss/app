@@ -412,6 +412,22 @@ FROM e2e_country_tax t
 WHERE c."symbol" = t."symbol";
 SQL
 fi
+# The request side of the tax self-certification (process KycTaxResidence) is permitted by DISABLED_PROCESSES of the api
+# service and switched off here through the API's runtime list of switched-off processes (setting disabledProcess, a
+# JSON array of process names): with it on, the KYC ladder of every individual and organization holds the step
+# TaxResidence, which the other specs do not expect. kyc-tax-residence.spec.ts takes the name out of the setting for
+# its own cases and writes the setting back afterwards. Written before the restart below, so the API never runs with
+# the process on outside that spec; a second run keeps a list that already names it. An API without the process
+# ignores the name.
+log_info "Switching the request side of the tax self-certification off at runtime (setting disabledProcess)..."
+compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+INSERT INTO setting (key, value) VALUES ('disabledProcess', '["KycTaxResidence"]')
+ON CONFLICT (key) DO UPDATE
+SET value = CASE
+  WHEN setting.value::jsonb ? 'KycTaxResidence' THEN setting.value
+  ELSE (setting.value::jsonb || '["KycTaxResidence"]'::jsonb)::text
+END;
+SQL
 compose restart api
 if ! wait_for_healthy api 540; then
   log_error "API failed to become healthy after the seed restart. Recent API logs:"

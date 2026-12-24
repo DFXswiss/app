@@ -8,9 +8,16 @@
  * entity declaration whose organization is missing stays in ManualReview, and the entry and the tab say so. An item of
  * the Pending Reviews overview opens the tab on its own step, also when its account has two declarations in review.
  *
- * Needs an API with the step (DFXswiss/backend#6927) and with `kycTaxResidence` enabled; the API reads that switch
- * from the configuration file of its environment (DFXswiss/backend, src/config/environments/). Before its cases the spec
- * names a database without the TIN columns of that API as the missing prerequisite. The app has no switch of its own
+ * Needs an API with the step (DFXswiss/backend#6927), with `kycTaxResidence` enabled (the API reads that switch from
+ * the configuration file of its environment, DFXswiss/backend, src/config/environments/) and with the process
+ * KycTaxResidence permitted (`!KycTaxResidence` in DISABLED_PROCESSES of the api service, compose.yml): the request
+ * side of the feature (the step in the KYC ladder, its data routes and the quote gate) runs only with both
+ * (IsTaxResidenceEnabled, DFXswiss/backend, src/subdomains/generic/kyc/enums/kyc.enum.ts). The harness keeps that
+ * process switched off at runtime for every other spec (scripts/up.sh lists it in the setting `disabledProcess`), as
+ * a ladder with the step is not what they expect. Before its cases the spec names a database without the TIN columns
+ * of that API as the missing prerequisite, then takes the process out of the setting and waits until the API serves
+ * the data route of an open step, naming the switched-off request side as the missing prerequisite when it does not;
+ * after its cases it writes the setting back. The app has no switch of its own
  * for the feature: it shows the step, the quote
  * hint and the review tab whenever the API hands out the step or sends the error. Starting states written by SQL
  * (docs/test-architecture.md): the open step, the account type and date of birth of the account, the organization row
@@ -34,9 +41,19 @@
  * form by its placeholder (`0.00`) and the target asset of the swap by the picker's text (`Select...`).
  * The quote gate is checked on /buy, /buy/info, /sell, /sell/info and /swap, on the passkey wallet's own pages
  * /wallet/buy and /wallet/sell (a wallet the case registers with a virtual passkey, as passkey-wallet.spec.ts does; they
- * follow the app switch walletTradePages), and in the order forms of the Safe (deposit, withdrawal, swap). The Safe
- * cases need an API that mounts the custody routes (DFXswiss/backend, the switch `custody` of the same configuration
- * file): each asks GET /v1/custody/account first and is skipped, with that reason, when the API answers 404.
+ * follow the app switch walletTradePages), and in the order forms of the Safe (deposit, withdrawal, swap). Four of
+ * these cases need more than the harness supplies, ask the API first and are skipped with the reason it gave:
+ * - /swap needs the swap routes mounted (feature flag `swap`) and the process Swap on (`!Swap` in
+ *   DISABLED_PROCESSES): the case asks PUT /v1/swap/paymentInfos and is skipped on the unmounted-route answer (404)
+ *   or the paused one (503 TRANSACTIONS_PAUSED), fixtures/paused.ts.
+ * - The Safe cases need the custody routes mounted (feature flag `custody`) and a custody token the API accepts
+ *   (feature flag `custodyWalletLogin` and `!CustodyWalletLogin`): each case asks GET /v1/custody/account, lets a
+ *   probe account create its custody user (POST /v1/custody, as the Safe does) and sends that user's token to
+ *   POST /v1/custody/order, the route of the order forms; it is skipped when the routes answer 404 or the token is
+ *   refused (401). The swap of the Safe needs the process Swap as well and asks as the /swap case does.
+ * The flags are the API's (DFXswiss/backend, src/config/feature-flags.ts and src/config/environments/), and a flag
+ * that is off keeps its processes off whatever DISABLED_PROCESSES says (src/config/config.ts, disabledProcesses). A
+ * skipped case has checked nothing: until a run with such an API, /swap and the Safe have no executed case here.
  */
 
 import type { Locator, Page } from '@playwright/test';
@@ -63,6 +80,7 @@ import {
 } from './fixtures';
 import { expectBuyOpen } from './fixtures/business-history';
 import { ensurePersonalDataComplete } from './fixtures/factories';
+import { swapUnavailableResponse } from './fixtures/paused';
 import {
   backToDesk,
   installPrfAuthenticator,
@@ -466,10 +484,87 @@ async function fillControllingPerson(page: Page, person: number, entry: PersonEn
 // the columns of the table country an API with the step has (DFXswiss/backend#6927); scripts/up.sh writes them
 const TIN_COLUMNS = ['taxTinEntity', 'taxTinFormat', 'taxTinFormatDescription', 'taxTinIndividual'];
 
+// The API's runtime list of switched-off processes (a JSON array of process names in the table setting), which it
+// reads again every 30 seconds, and the process of the request side of the tax self-certification.
+const DISABLED_PROCESS_SETTING = 'disabledProcess';
+const TAX_RESIDENCE_PROCESS = 'KycTaxResidence';
+// one change of the setting to reach the API: its 30-second read plus room for the request that observes it
+const PROCESS_SWITCH_WAIT_MS = 120000;
+
+const API_URL = process.env.E2E_API_URL ?? 'http://api:3000';
+
+/** The answer of the API to a request of the spec itself: the HTTP status and the parsed body (the text when no JSON). */
+async function apiAnswer(
+  method: string,
+  path: string,
+  options: { jwt?: string; kycCode?: string; body?: unknown } = {},
+): Promise<{ status: number; body: unknown }> {
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: {
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.jwt ? { Authorization: `Bearer ${options.jwt}` } : {}),
+      ...(options.kycCode ? { 'x-kyc-code': options.kycCode } : {}),
+    },
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+  const text = await res.text();
+  try {
+    return { status: res.status, body: JSON.parse(text) };
+  } catch {
+    return { status: res.status, body: text };
+  }
+}
+
+/**
+ * The reason the API serves no swap quote, or undefined when it does: the answer to the quote a signed-in customer
+ * asks (PUT /v1/swap/paymentInfos, 0.1 ETH to USDT) is the unmounted-route answer (the feature flag `swap` is off) or
+ * the paused one (the process Swap is off), as fixtures/paused.ts tells them apart. Any other answer, a quote or a
+ * refusal of the quote, comes from the swap service itself.
+ */
+async function swapUnavailableReason(jwt: string): Promise<string | undefined> {
+  const assets = await apiGet<{ id: number; name: string; blockchain: string }[]>('/asset');
+  const asset = (name: string): { id: number } => ({
+    id: required(
+      assets.find((a) => a.name === name && a.blockchain === 'Ethereum'),
+      `${name} on Ethereum`,
+    ).id,
+  });
+  const { status, body } = await apiAnswer('PUT', '/v1/swap/paymentInfos', {
+    jwt,
+    body: { sourceAsset: asset('ETH'), targetAsset: asset('USDT'), amount: 0.1 },
+  });
+  const unavailable = swapUnavailableResponse(status, body);
+  if (!unavailable) return undefined;
+  return unavailable.kind === 'not-mounted'
+    ? `the API mounts no swap routes (PUT /v1/swap/paymentInfos answers 404 "${unavailable.message}"): its feature ` +
+        'flag `swap` is off (DFXswiss/backend, src/config/environments/), which also keeps the process Swap off'
+    : `the API has paused swaps (PUT /v1/swap/paymentInfos answers 503 TRANSACTIONS_PAUSED): the process Swap is ` +
+        'off (`!Swap` is missing in DISABLED_PROCESSES of the api service, e2e-stack/compose.yml)';
+}
+
 test.describe('KYC step TaxResidence', () => {
-  // The prerequisite of every case: the schema of an API with the step. Against another API scripts/up.sh skips the TIN
-  // settings, and the cases fail here with the cause instead of on a missing field.
+  // Set once the setup has read the setting and prepared its probe, directly before it changes the setting. Without it
+  // the teardown leaves the setting alone: the setup changed nothing then. `previous` is the value read; null says
+  // that there was no row.
+  let requestSide: { previous: string | null; probe: { kycStepId: number; kycHash: string } } | undefined;
+
+  // What the API answers the data route of the probe's open step: `on` when it serves the step, `off` when it answers
+  // as for a switched-off request side (404 "KYC step not found" for a step that is open), otherwise the answer.
+  async function requestSideAnswer(): Promise<string> {
+    const { probe } = required(requestSide, 'the probe of the request side');
+    const { status, body } = await apiAnswer('GET', `/v2/kyc/data/tax/${probe.kycStepId}`, { kycCode: probe.kycHash });
+    if (status === 200) return 'on';
+    const message = (body as { message?: unknown } | null)?.message;
+    return status === 404 && message === 'KYC step not found' ? 'off' : `HTTP ${status}: ${JSON.stringify(body)}`;
+  }
+
+  // The prerequisites of every case, each named when it is missing. First the schema of an API with the step: against
+  // another API scripts/up.sh skips the TIN settings, and the cases fail here with the cause instead of on a missing
+  // field. Then the request side of the feature, which the harness keeps switched off at runtime: the setup takes the
+  // process out of the setting and waits until the API serves the data route of an open step.
   test.beforeAll(async () => {
+    test.setTimeout(PROCESS_SWITCH_WAIT_MS + 60000);
     const columns = await queryRows<{ name: string }>(
       `SELECT column_name AS name FROM information_schema.columns
        WHERE table_schema = current_schema() AND table_name = 'country' AND column_name = ANY($1::text[])`,
@@ -480,10 +575,58 @@ test.describe('KYC step TaxResidence', () => {
       'the table country of the harness database has no TIN columns: the API image has no tax self-certification. ' +
         'Run the suite with an API that has DFXswiss/backend#6927 (workflow input backend) and `kycTaxResidence` enabled',
     ).toEqual(TIN_COLUMNS);
+
+    const probeUser = await createUser({ tag: 'tax-residence-request-side-probe', country: 'CH', language: 'EN' });
+    const { kycStepId } = await createKycStep(probeUser.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+    const { kycHash } = required(
+      await queryOne<{ kycHash: string }>(`SELECT "kycHash" FROM user_data WHERE id = $1`, [probeUser.userDataId]),
+      'KYC code of the probe',
+    );
+    const row = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = $1`, [
+      DISABLED_PROCESS_SETTING,
+    ]);
+    const listed: unknown = row ? JSON.parse(row.value) : [];
+    expect(Array.isArray(listed), `setting ${DISABLED_PROCESS_SETTING} is a JSON array: ${row?.value}`).toBe(true);
+    requestSide = { previous: row ? row.value : null, probe: { kycStepId, kycHash } };
+    if ((listed as unknown[]).includes(TAX_RESIDENCE_PROCESS)) {
+      await queryRows(`UPDATE setting SET value = $1 WHERE key = $2`, [
+        JSON.stringify((listed as unknown[]).filter((name) => name !== TAX_RESIDENCE_PROCESS)),
+        DISABLED_PROCESS_SETTING,
+      ]);
+    }
+    await expect
+      .poll(requestSideAnswer, {
+        timeout: PROCESS_SWITCH_WAIT_MS,
+        intervals: [2500],
+        message:
+          'the request side of the tax self-certification is switched off in the API: the schema has the TIN ' +
+          `columns and the setting ${DISABLED_PROCESS_SETTING} does not list ${TAX_RESIDENCE_PROCESS}, yet ` +
+          'GET /v2/kyc/data/tax/:id of an open step does not answer 200 (`off`: 404 "KYC step not found"). The API ' +
+          'needs the switch `kycTaxResidence` of its configuration file (DFXswiss/backend, src/config/environments/) ' +
+          `and \`!${TAX_RESIDENCE_PROCESS}\` in DISABLED_PROCESSES of the api service (e2e-stack/compose.yml)`,
+      })
+      .toBe('on');
   });
 
   test.afterAll(async () => {
-    await cleanupCreatedData();
+    test.setTimeout(PROCESS_SWITCH_WAIT_MS + 60000);
+    try {
+      // the setup failed before it read the setting: it changed nothing, so there is nothing to write back
+      if (!requestSide) return;
+      const { previous } = requestSide;
+      if (previous === null || !(JSON.parse(previous) as unknown[]).includes(TAX_RESIDENCE_PROCESS)) return;
+      await queryRows(`UPDATE setting SET value = $1 WHERE key = $2`, [previous, DISABLED_PROCESS_SETTING]);
+      // no later spec of this shard meets the step in the KYC ladder
+      await expect
+        .poll(requestSideAnswer, {
+          timeout: PROCESS_SWITCH_WAIT_MS,
+          intervals: [2500],
+          message: `the API must switch the request side off again once the setting lists ${TAX_RESIDENCE_PROCESS}`,
+        })
+        .toBe('off');
+    } finally {
+      await cleanupCreatedData();
+    }
   });
 
   test('an individual without a stored date of birth declares Switzerland and Austria with its TIN, and staff see it', async ({
@@ -1404,37 +1547,44 @@ test.describe('KYC step TaxResidence', () => {
 
     // Every page that asks a quote shows the refusal the same way: the real API answers its quote with
     // TaxResidenceRequired, the page shows the hint, and "Declare tax residence" starts the step. A sale needs a bank
-    // account of the customer before the page asks its quote.
+    // account of the customer before the page asks its quote. The swap page has a quote only from an API that serves
+    // swaps (`needsSwap`): its case asks the API first and is skipped with the reason otherwise, so it never passes on
+    // an unavailable route (what /swap shows then is a case of sell-swap.spec.ts).
     const GATED_PAGES = [
       {
         name: 'buy',
         path: '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
         quote: '/v1/buy/paymentInfos',
         bankAccount: false,
+        needsSwap: false,
       },
       {
         name: 'buy info',
         path: '/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
         quote: '/v1/buy/paymentInfos',
         bankAccount: false,
+        needsSwap: false,
       },
       {
         name: 'sell',
         path: '/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1&blockchain=Ethereum',
         quote: '/v1/sell/paymentInfos',
         bankAccount: true,
+        needsSwap: false,
       },
       {
         name: 'sell info',
         path: `/sell/info?asset-in=ETH&asset-out=CHF&amount-in=0.1&bank-account=${encodeURIComponent(TEST_IBAN)}`,
         quote: '/v1/sell/paymentInfos',
         bankAccount: true,
+        needsSwap: false,
       },
       {
         name: 'swap',
         path: '/swap?asset-in=ETH&asset-out=USDT&blockchain=Ethereum&amount-in=0.1',
         quote: '/v1/swap/paymentInfos',
         bankAccount: false,
+        needsSwap: true,
       },
     ] as const;
 
@@ -1452,6 +1602,10 @@ test.describe('KYC step TaxResidence', () => {
           language: 'EN',
         });
         await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]);
+        if (gated.needsSwap) {
+          const unavailable = await swapUnavailableReason(user.jwt);
+          test.skip(unavailable !== undefined, unavailable);
+        }
         if (gated.bankAccount) await createBankAccount(user.jwt, { iban: TEST_IBAN });
         const before = await queryOne<{ n: string }>(
           `SELECT COUNT(*) AS n FROM kyc_step WHERE "userDataId" = $1 AND name = 'TaxResidence'`,
@@ -1658,12 +1812,60 @@ test.describe('KYC step TaxResidence', () => {
     });
 
     // The order forms of the Safe (deposit, withdrawal, swap) show the same hint from the answer of the custody order
-    // (useOrder). They need an API that mounts the custody routes (the switch `custody` of the API's configuration file,
-    // DFXswiss/backend, src/config/environments/): each case asks GET /v1/custody/account first and is skipped, with that
-    // reason, when the API answers 404 (account.spec.ts checks what /safe shows then). The Safe creates its custody user
-    // itself when the page opens. A withdrawal and a swap need funds of that user, and no customer route of the harness
-    // completes a custody deposit (it runs no bank import and no custody job), so the funded Safe is a starting state
-    // written by SQL (fundSafe).
+    // (useOrder). The Safe sends an order with the token of its custody user (POST /v1/custody/order, a route of the
+    // role Custody), so the forms need an API that mounts the custody routes (feature flag `custody`) and accepts such
+    // a token (feature flag `custodyWalletLogin` with the process CustodyWalletLogin; the API refuses every token of
+    // that role otherwise, DFXswiss/backend, src/shared/auth/jwt.strategy.ts). The withdrawal also needs the process
+    // Sell, which the harness has on, and the swap the process Swap (CustodyOrderService.checkSellSwapAvailable). Each
+    // case asks the API first (safeUnavailableReason) and is skipped with the reason it gave (account.spec.ts checks
+    // what /safe shows without the routes). The Safe creates its custody user itself when the page opens. A withdrawal
+    // and a swap need funds of that user, and no customer route of the harness completes a custody deposit (it runs no
+    // bank import and no custody job), so the funded Safe is a starting state written by SQL (fundSafe).
+
+    /**
+     * The reason the order forms of the Safe cannot reach the API, or undefined when they can. Read on the path the
+     * Safe itself takes: the list of custody accounts with the customer's token (404: the routes are not mounted),
+     * then a probe account at KYC level 50 creates its custody user as the Safe does (POST /v1/custody), and that
+     * user's token is sent to the route of the order forms without an order (POST /v1/custody/order): the API checks
+     * the token before the body, so 401 says that it refuses the token and 400 that it accepted it and refused the
+     * empty order. Any other answer fails the case with what the API said.
+     */
+    async function safeUnavailableReason(jwt: string): Promise<string | undefined> {
+      const accounts = await apiAnswer('GET', '/v1/custody/account', { jwt });
+      if (accounts.status === 404)
+        return (
+          'the API mounts no custody routes (GET /v1/custody/account answers 404): its feature flag `custody` is off ' +
+          '(DFXswiss/backend, src/config/environments/), so the Safe has no order forms'
+        );
+
+      const probe = await createUser({
+        tag: 'tax-residence-gate-safe-probe',
+        country: 'CH',
+        kycLevel: 50,
+        completePersonalData: true,
+        language: 'EN',
+      });
+      const custodyUser = await apiAnswer('POST', '/v1/custody', { jwt: probe.jwt, body: { addressType: 'EVM' } });
+      const custodyToken = (custodyUser.body as { accessToken?: unknown } | null)?.accessToken;
+      expect(
+        custodyUser.status === 201 && typeof custodyToken === 'string',
+        `POST /v1/custody of the probe account: HTTP ${custodyUser.status} ${JSON.stringify(custodyUser.body)}`,
+      ).toBe(true);
+      const order = await apiAnswer('POST', '/v1/custody/order', { jwt: custodyToken as string, body: {} });
+      if (order.status === 401)
+        return (
+          'the API refuses the token of a custody user (POST /v1/custody/order answers 401): its feature flag ' +
+          '`custodyWalletLogin` is off (DFXswiss/backend, src/config/environments/) or the process CustodyWalletLogin ' +
+          'is off (`!CustodyWalletLogin` is missing in DISABLED_PROCESSES of the api service, e2e-stack/compose.yml), ' +
+          'so the Safe cannot send an order'
+        );
+      expect(
+        order.status,
+        `POST /v1/custody/order with the custody token and no order: ${JSON.stringify(order.body)}`,
+      ).toBe(400);
+      return undefined;
+    }
+
     interface SafeOrderAnswer {
       status: number;
       orderStatus?: string;
@@ -1758,13 +1960,10 @@ test.describe('KYC step TaxResidence', () => {
           completePersonalData: true,
           language: 'EN',
         });
-        const custodyRoutes = await fetch(`${process.env.E2E_API_URL ?? 'http://api:3000'}/v1/custody/account`, {
-          headers: { Authorization: `Bearer ${user.jwt}` },
-        });
-        test.skip(
-          custodyRoutes.status === 404,
-          'the API mounts no custody routes (GET /v1/custody/account answers 404): the Safe has no order forms',
-        );
+        const unavailable =
+          (await safeUnavailableReason(user.jwt)) ??
+          (order.name === 'swap' ? await swapUnavailableReason(user.jwt) : undefined);
+        test.skip(unavailable !== undefined, unavailable);
         await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]);
         await createBankAccount(user.jwt, { iban: TEST_IBAN });
 
