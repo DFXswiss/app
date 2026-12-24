@@ -22,8 +22,8 @@
 // gate's, a canceller's or `if: false`, (k) the same, evaluated: no job condition is true for any simulated event of an
 // ordinary pull request before Review 1, (l) the release gate as pinned, and no skipped or canceller job carries a
 // required check name, (m) CONTRIBUTING.md keeps the pinned sentences of the rule, lists their topics and names no
-// decision date in the rule's sections, (n) the jobs of all heavy workflows of one branch take one runner at a time, in
-// order, (q) every job condition and every light first-step condition is, on its raw
+// decision date in the rule's sections, (n) the jobs of all heavy workflows and of the full run of PR CI of one branch
+// take one runner at a time, in order, (q) every job condition and every light first-step condition is, on its raw
 // value, at most exactly one `${{ … }}`, (r) Release source branch is no required check of the lifecycle or A38, (t)
 // every workflow has exactly its allowlisted triggers, none starts on status, check_suite, check_run or merge_group,
 // and no retired workflow comes back, (u) every canceller is ignored by pr-guard.json and excluded by a38.json, (v)
@@ -124,11 +124,19 @@ export const HEAVY = {
   'handbook-check.yaml': 'heavy:handbook-check:${{ github.ref_name }}',
   'full-stack-e2e.yml': 'heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}',
 };
-// The job-level concurrency of every job that takes a runner in a heavy workflow, (n): one group per branch, shared by
-// all of them, in which the jobs wait in order (`queue: max`; the default keeps one waiting job and cancels the others).
+// The job-level concurrency of every job that takes a runner in a heavy workflow or in PR CI, (n): one group per
+// branch, shared by all of them, in which the jobs wait in order (`queue: max`; the default keeps one waiting job and
+// cancels the others).
 // The jobs of the full-stack E2E after `heads` take the branch `heads` found for a pull request number or a SHA; without
-// it (`heads` failed) they fall back to the inputs, never to one group for all branches.
+// it (`heads` failed) they fall back to the inputs, never to one group for all branches. PR CI is heavy only as the
+// full run (a dispatch without base); in every other run each of its jobs has a group of its own, so they run side by
+// side.
 export const heavyRunner = (name, id) => {
+  if (name in LIGHT) {
+    const full = "github.event_name == 'workflow_dispatch' && inputs.base == ''";
+    const own = `format('light-{0}-${id}', github.run_id)`;
+    return { group: `\${{ ${full} && format('heavy-runner-{0}', github.ref_name) || ${own} }}`, queue: 'max' };
+  }
   let branch = 'github.head_ref || github.ref_name';
   if (name === 'full-stack-e2e.yml') {
     branch = `${id === 'heads' ? '' : 'needs.heads.outputs.app_branch || '}inputs.app || inputs.branch`;
@@ -1559,9 +1567,10 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     }
   }
 
-  // (n) Every job of a heavy workflow that takes a runner is in the shared group of its branch, and a matrix starts one
-  // job at a time. A job that calls another workflow has no group: it would hold the group its called jobs wait for.
-  if (name in HEAVY) {
+  // (n) Every job of a heavy workflow or of the full run of PR CI that takes a runner is in the shared group of its
+  // branch, and a matrix starts one job at a time. A job that calls another workflow has no group: it would hold the
+  // group its called jobs wait for.
+  if (name in HEAVY || name in LIGHT) {
     for (const [id, job] of jobs) {
       if (typeof job.uses === 'string') {
         if (job.concurrency !== undefined) fail('n', `job ${id} calls a workflow and must have no concurrency group`);
@@ -2797,6 +2806,22 @@ export const MUTATIONS = [
     'needs.heads.outputs.app_branch',
     ['n'],
   ],
+  ...['lint', 'build'].map((id) => [
+    `H25 PR CI ${id} without a group: the full run takes two runners`,
+    'pr.yml',
+    `    concurrency:\n      group: ${heavyRunner('pr.yml', id).group}\n      queue: max\n`,
+    '',
+    ['n'],
+  ]),
+  ['H26 the full run of PR CI without queue: max', 'pr.yml', '      queue: max\n', '', ['n']],
+  [
+    'H27 the light checks in the group of the heavy runs',
+    'pr.yml',
+    "inputs.base == '' && format('heavy-runner-",
+    "format('heavy-runner-",
+    ['n'],
+  ],
+  ['H28 the light checks one after another', 'pr.yml', "'light-{0}-build'", "'light-{0}-lint'", ['n']],
   // Bypasses of the fail-closed first step.
   [
     'B01 stale step with continue-on-error',
@@ -3640,8 +3665,10 @@ for (const [label, file, body, rules] of NEW_WORKFLOWS) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The rules that check job contents, on small workflows.
 // A light part job; each carries its timeout-minutes, because a pull request run must stay within 9 minutes (i).
+const lightConcurrency = (id) =>
+  `    concurrency:\n      group: ${heavyRunner('pr.yml', id).group}\n      queue: max\n`;
 const lightJob = (id) =>
-  `  ${id}:\n    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n${STALE_YAML}      - run: npm test\n`;
+  `  ${id}:\n    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n${lightConcurrency(id)}    steps:\n${STALE_YAML}      - run: npm test\n`;
 const lightGood = [
   'on:',
   '  push:',
@@ -3713,6 +3740,24 @@ test('(n) the jobs of every heavy workflow share one runner group per branch; a 
     caller(`    concurrency:\n      group: ${group}\n      queue: ${queue}\n`).join('\n'),
     /\(n\) job call calls a workflow and must have no concurrency group/,
   );
+});
+
+test('(n) the full run of PR CI takes one runner at a time; the light checks run side by side', () => {
+  const jobs = Object.values(parse(readWorkflow('pr.yml')).jobs);
+  const groupsOf = (context, runId) =>
+    jobs.map(({ concurrency }) =>
+      interpolate(concurrency.group, { ...context, github: { ...context.github, run_id: runId } }),
+    );
+  // The dispatch without base, as an empty and as a missing input.
+  for (const inputs of [{ head: SHA, base: '' }, { head: SHA }]) {
+    const groups = groupsOf({ ...dispatchContext(SHA), inputs }, 5);
+    assert.deepEqual(groups, ['heavy-runner-feature/x', 'heavy-runner-feature/x']);
+  }
+  // The dispatch of the Hub and a push of main: a group of its own for each job of each run.
+  for (const context of [dispatchContext(SHA), pushContext('main')]) {
+    assert.deepEqual(groupsOf(context, 5), ['light-5-lint', 'light-5-build']);
+    assert.deepEqual(groupsOf(context, 6), ['light-6-lint', 'light-6-build']);
+  }
 });
 
 test('(n) the full-stack E2E of a pull request number or a SHA waits in the group of its branch', () => {
@@ -3849,7 +3894,7 @@ test('(c) a later light step with a plain if: success() passes; one that can run
 test('(c) the light gate on every light job; PR CI has no summary job', () => {
   // A second job with `!cancelled() && (gate)` is no summary any more (SUMMARY_JOBS lists none), so it lacks the gate.
   const withBuild = (condition) =>
-    `${lightGood}  build:\n    if: ${condition}\n    runs-on: ubuntu-latest\n    timeout-minutes: 9\n    steps:\n${STALE_YAML}      - run: echo\n`;
+    `${lightGood}  build:\n    if: ${condition}\n    runs-on: ubuntu-latest\n    timeout-minutes: 9\n${lightConcurrency('build')}    steps:\n${STALE_YAML}      - run: echo\n`;
   assert.deepEqual(light(withBuild(LIGHT_GATE)), []);
   assert.match(light(withBuild(`\${{ !cancelled() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) job build lacks/);
   assert.match(light(withBuild(`\${{ always() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) job build lacks/);
