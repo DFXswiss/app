@@ -41,5 +41,22 @@
   "/sitemap": { "as": "Admin", "text": "Auth & Account" },
   "/support/issue": { "as": "customer", "text": "Issue type" },
   "/swap": { "as": "customer", "text": "You spend" },
-  "/tx": { "as": "customer", "text": "Your Transactions" }
+  "/tx": { "as": "customer", "text": "Your Transactions" },
+  "/wallet": { "as": "wallet", "text": "Your assets", "keeps": "Updated " },
+  "/wallet/buy": { "as": "wallet", "text": "Payment Information" },
+  "/wallet/fiat-balance": {
+    "as": "customer",
+    "path": "/wallet/fiat-balance?action=deposit&currency=EUR",
+    "text": "Recipient"
+  },
+  "/wallet/hardware": { "as": "wallet", "text": "Choose your hardware wallet" },
+  "/wallet/new": { "as": "wallet", "text": "Create a new wallet" },
+  "/wallet/receive": { "as": "wallet", "text": "Bank purchase" },
+  "/wallet/receive/address": { "as": "wallet", "text": "Bank purchase" },
+  "/wallet/referral": { "as": "wallet", "text": "Your referral stats" },
+  "/wallet/sell": { "as": "wallet", "text": "Complete transaction in your wallet" },
+  "/wallet/send": { "as": "wallet", "text": "To bank", "keeps": "No camera was found." },
+  "/wallet/send/address": { "as": "wallet", "text": "To bank", "keeps": "No camera was found." },
+  "/wallet/tx/{txid}": { "as": "wallet", "text": "Chain transactions" },
+  "/wallet/ultra": { "as": "wallet", "text": "Choose your setup" }
 }
