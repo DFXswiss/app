@@ -21,13 +21,21 @@ interface ReviewRow {
   name: string;
   tabKey: string;
   onlyWithStep?: boolean;
+  // the items of the row open their tab on their own step (ReviewTabConfig.stepFromUrl)
+  stepFromUrl?: boolean;
 }
 
 const ORDERED_REVIEW_ROWS: ReviewRow[] = [
   { type: PendingReviewType.BANK_DATA, name: 'BankData', tabKey: 'bankDataReview' },
   ...reviewTabs
     .filter((t) => t.group === 'kyc' && t.stepName !== 'DfxApproval')
-    .map((t) => ({ type: PendingReviewType.KYC_STEP, name: t.stepName, tabKey: t.key, onlyWithStep: t.onlyWithStep })),
+    .map((t) => ({
+      type: PendingReviewType.KYC_STEP,
+      name: t.stepName,
+      tabKey: t.key,
+      onlyWithStep: t.onlyWithStep,
+      stepFromUrl: t.stepFromUrl,
+    })),
   ...EXTRA_STEPS_BEFORE_APPROVAL.map((name) => ({ type: PendingReviewType.KYC_STEP, name, tabKey: 'stammdaten' })),
   { type: PendingReviewType.KYC_STEP, name: 'DfxApproval', tabKey: 'freigabe' },
 ];
@@ -123,6 +131,7 @@ export function PendingReviewsSection({ entries }: Props): JSX.Element | null {
                         <ReviewItemsTable
                           items={expandState.items}
                           tabKey={r.tabKey}
+                          stepFromUrl={r.stepFromUrl}
                           navigate={navigate}
                           translate={translate}
                         />
@@ -142,11 +151,15 @@ export function PendingReviewsSection({ entries }: Props): JSX.Element | null {
 function ReviewItemsTable({
   items,
   tabKey,
+  stepFromUrl,
   navigate,
   translate,
 }: {
   items: PendingReviewItem[];
   tabKey: string;
+  // an item of such a row is one step of its account, and the account can have several in review: the link names the
+  // step, so each item opens its own
+  stepFromUrl?: boolean;
   navigate: (to: string) => void;
   translate: (namespace: string, key: string) => string;
 }): JSX.Element {
@@ -176,7 +189,9 @@ function ReviewItemsTable({
           <tr
             key={item.id}
             className="border-b border-dfxGray-300 transition-colors hover:bg-dfxGray-300 cursor-pointer"
-            onClick={() => navigate(`compliance/user/${item.userDataId}/kyc?tab=${tabKey}`)}
+            onClick={() =>
+              navigate(`compliance/user/${item.userDataId}/kyc?tab=${tabKey}${stepFromUrl ? `&step=${item.id}` : ''}`)
+            }
           >
             <td className="px-3 py-2 text-left text-xs text-dfxBlue-800">{item.userDataId}</td>
             <td className="px-3 py-2 text-left text-xs text-dfxBlue-800">{item.accountType ?? '-'}</td>

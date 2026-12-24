@@ -88,6 +88,7 @@ interface LayoutOptions {
 
 let mockRouteId: string | undefined = '42';
 let mockTabParam: string | null = null;
+let mockStepParam: string | null = null;
 let capturePanelCreate = false;
 
 function mockRecording<P>(renderPanel: (props: P) => JSX.Element): (props: P) => JSX.Element {
@@ -166,7 +167,13 @@ jest.mock('react/jsx-dev-runtime', () => {
 jest.mock('react-router-dom', () => ({
   useNavigate: () => mockNavigate,
   useParams: () => ({ id: mockRouteId }),
-  useSearchParams: () => [new URLSearchParams(mockTabParam ? `tab=${mockTabParam}` : ''), jest.fn()],
+  useSearchParams: () => [
+    new URLSearchParams({
+      ...(mockTabParam ? { tab: mockTabParam } : {}),
+      ...(mockStepParam != null ? { step: mockStepParam } : {}),
+    }),
+    jest.fn(),
+  ],
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -460,6 +467,7 @@ beforeEach(() => {
   mockCreateObjectURL.mockImplementation(() => 'blob:preview');
   mockRouteId = '42';
   mockTabParam = null;
+  mockStepParam = null;
   capturePanelCreate = false;
   mockHeaderProps = undefined;
   mockReviewProps = undefined;
@@ -2020,6 +2028,124 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
       expect(mockGetKycFile).not.toHaveBeenCalled();
     },
   );
+
+  // The API can send several self-certifications of one account to review, and the Pending Reviews overview lists each
+  // with the id of its step: the link names the step, and the tab reviews exactly that one.
+  describe('a step named by the link', () => {
+    const declaration = (tin: string, accountType = 'Personal'): string =>
+      JSON.stringify({ accountType, taxResidences: [{ country: { id: 2, symbol: 'AT' }, tin }], confirmed: true });
+    const older = (status = 'ManualReview'): KycStepInfo => ({
+      ...mockStep('TaxResidence', status, 1, declaration('11-111/1111', 'Organization')),
+      id: 21,
+    });
+    const newer = (status = 'ManualReview'): KycStepInfo => ({
+      ...mockStep('TaxResidence', status, 2, declaration('22-222/2222')),
+      id: 22,
+    });
+
+    it.each([
+      ['21', '11-111/1111', '22-222/2222', 'Organization'],
+      ['22', '22-222/2222', '11-111/1111', 'Personal'],
+    ])(
+      'reviews step %s of two attempts in review: its declaration, its declared account type and its status',
+      async (stepId, shownTin, otherTin, declared) => {
+        mockTabParam = 'taxResidence';
+        mockStepParam = stepId;
+        await renderLoaded(mockData({ kycSteps: [older(), newer()] }));
+
+        expect(screen.getByText(shownTin)).toBeInTheDocument();
+        expect(screen.queryByText(otherTin)).not.toBeInTheDocument();
+        expect(mockReviewProps?.step).toEqual(expect.objectContaining({ id: Number(stepId), status: 'ManualReview' }));
+        expect(mockReviewProps?.declaredAccountType).toBe(declared);
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      },
+    );
+
+    it.each([null, ''])('reviews the newest attempt without a step in the link (%p)', async (stepId) => {
+      mockTabParam = 'taxResidence';
+      mockStepParam = stepId;
+      await renderLoaded(mockData({ kycSteps: [older(), newer()] }));
+
+      expect(mockReviewProps?.step).toEqual(expect.objectContaining({ id: 22 }));
+      expect(screen.getByText('22-222/2222')).toBeInTheDocument();
+      expect(screen.queryByText('11-111/1111')).not.toBeInTheDocument();
+    });
+
+    it('decides the older attempt by its id alone, reads it back by that id, and the newer one stays in review', async () => {
+      mockTabParam = 'taxResidence';
+      mockStepParam = '21';
+      await renderLoaded(mockData({ kycSteps: [older(), newer()] }));
+      mockGetUserData.mockResolvedValueOnce(mockData({ kycSteps: [older('Completed'), newer()] }));
+
+      await invoke(
+        () =>
+          mockReviewProps?.onSave(mockReviewProps.step?.id as number, 'Completed', 'Clerk', 'TaxResidence') ??
+          Promise.resolve(),
+      );
+
+      expect(mockUpdateKycStep.mock.calls).toEqual([
+        [21, { status: 'Completed', comment: undefined, result: undefined }],
+      ]);
+      expect(mockCreateKycLog.mock.calls).toEqual([
+        [42, 'Services - TaxResidence; Editor: Clerk; result: kycStep-status-Completed'],
+      ]);
+      // the tab still shows the decided attempt of the link, not the newer one that is still in review
+      expect(mockReviewProps?.step).toEqual(expect.objectContaining({ id: 21, status: 'Completed' }));
+      expect(screen.getByText('11-111/1111')).toBeInTheDocument();
+      expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
+    });
+
+    it('still opens the older attempt in review after the newer one was decided', async () => {
+      mockTabParam = 'taxResidence';
+      mockStepParam = '21';
+      await renderLoaded(mockData({ kycSteps: [older(), newer('Completed')] }));
+
+      expect(mockReviewProps?.step).toEqual(expect.objectContaining({ id: 21, status: 'ManualReview' }));
+      expect(screen.getByText('11-111/1111')).toBeInTheDocument();
+    });
+
+    it('marks only the attempt of the link as unconfirmed when its read-back fails', async () => {
+      mockTabParam = 'taxResidence';
+      mockStepParam = '21';
+      await renderLoaded(mockData({ kycSteps: [older(), newer()] }));
+      mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
+
+      await invoke(() => mockReviewProps?.onSave(21, 'Completed', 'Clerk', 'TaxResidence') ?? Promise.resolve());
+
+      expect(mockReviewProps?.step).toEqual(expect.objectContaining({ id: 21, status: 'Unconfirmed' }));
+      expect(mockReviewProps?.kycSteps.find((s) => s.id === 22)?.status).toBe('ManualReview');
+    });
+
+    it.each([
+      ['a step the account does not have', '99'],
+      ['a step of the account under another name', '5'],
+      ['no number', 'abc'],
+    ])('says that the step is not on the account for %s and shows no other attempt', async (_case, stepId) => {
+      mockTabParam = 'taxResidence';
+      mockStepParam = stepId;
+      await renderLoaded(mockData({ kycSteps: [older(), newer(), { ...mockStep('Ident', 'ManualReview'), id: 5 }] }));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        `Der Step ${stepId} ist kein TaxResidence-Step dieses Kontos.`,
+      );
+      expect(screen.queryByText('Selbstauskunft')).not.toBeInTheDocument();
+      expect(mockReviewProps).toBeUndefined();
+      expect(mockUpdateKycStep).not.toHaveBeenCalled();
+    });
+
+    it('reviews the newest attempt on a tab that takes no step from the link', async () => {
+      mockTabParam = 'residencePermit';
+      mockStepParam = '99';
+      await renderLoaded(
+        mockData({
+          kycSteps: [mockStep('ResidencePermit', 'Completed', 1), mockStep('ResidencePermit', 'ManualReview', 2)],
+        }),
+      );
+
+      expect(mockReviewProps?.step).toEqual(expect.objectContaining({ name: 'ResidencePermit', sequenceNumber: 2 }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
 });
 
 describe('bank data actions', () => {

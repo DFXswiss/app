@@ -154,15 +154,35 @@ describe('PendingReviewsSection', () => {
     expect(mockGetPendingReviewItems).not.toHaveBeenCalled();
   });
 
-  it('routes TaxResidence items to the taxResidence tab', async () => {
-    mockGetPendingReviewItems.mockResolvedValue([{ id: 1, userDataId: 7, date: '2026-09-12' }]);
+  it('routes a TaxResidence item to the taxResidence tab of its account, on the step of the item', async () => {
+    mockGetPendingReviewItems.mockResolvedValue([{ id: 31, userDataId: 7, date: '2026-09-12' }]);
     render(<PendingReviewsSection entries={[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 1)]} />);
 
     fireEvent.click(rowOf('TaxResidence'));
     fireEvent.click(await screen.findByText('7'));
 
     expect(mockGetPendingReviewItems).toHaveBeenCalledWith('KycStep', 'ManualReview', 'TaxResidence');
-    expect(mockNavigate).toHaveBeenCalledWith('compliance/user/7/kyc?tab=taxResidence');
+    expect(mockNavigate.mock.calls).toEqual([['compliance/user/7/kyc?tab=taxResidence&step=31']]);
+  });
+
+  // The API lists every step in review, and one account can have several self-certifications in review at once.
+  it('opens each of two TaxResidence items of the same account on its own step', async () => {
+    mockGetPendingReviewItems.mockResolvedValue([
+      { id: 22, userDataId: 7, userName: 'Fixture User', date: '2026-09-12' },
+      { id: 21, userDataId: 7, userName: 'Fixture User', date: '2026-09-11' },
+    ]);
+    render(<PendingReviewsSection entries={[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 2)]} />);
+
+    fireEvent.click(rowOf('TaxResidence'));
+    const items = await screen.findAllByText('Fixture User');
+    expect(items).toHaveLength(2);
+    fireEvent.click(items[0]);
+    fireEvent.click(items[1]);
+
+    expect(mockNavigate.mock.calls).toEqual([
+      ['compliance/user/7/kyc?tab=taxResidence&step=22'],
+      ['compliance/user/7/kyc?tab=taxResidence&step=21'],
+    ]);
   });
 
   it('ignores an entry the ordered row list does not know', () => {

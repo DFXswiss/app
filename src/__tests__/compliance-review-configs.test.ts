@@ -46,6 +46,11 @@ describe('review tabs', () => {
   it('mark only the tax residence tab as shown only with its step (the API switches the step itself)', () => {
     expect(reviewTabs.filter((t) => t.onlyWithStep).map((t) => t.key)).toEqual(['taxResidence']);
   });
+
+  // an account can have several self-certifications in review; every other tab reviews the newest attempt of its step
+  it('let only the tax residence tab open on the step an overview item names', () => {
+    expect(reviewTabs.filter((t) => t.stepFromUrl).map((t) => t.key)).toEqual(['taxResidence']);
+  });
 });
 
 describe('the tax residence tab', () => {

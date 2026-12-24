@@ -66,6 +66,10 @@ export interface ReviewTabConfig {
   // a step the API switches on and off itself (its switch lives only in the backend): the tab shows only for a user
   // who has the step, and the Pending Reviews overview shows its row only when the API's summary names the step
   onlyWithStep?: boolean;
+  // a step of which an account can have several attempts in review at once: an item of the Pending Reviews overview
+  // opens the tab with the id of its step (query parameter `step`), and the tab then reviews exactly that step, never
+  // another attempt in its place; without the parameter the tab reviews the newest attempt, as every other tab does
+  stepFromUrl?: boolean;
   // a step whose result the API never lets staff write (it refuses a `result` in the staff update with 400): Save sends
   // only the status and the comment, so the check items of the tab are not stored with the step
   readOnlyResult?: boolean;
@@ -395,6 +399,9 @@ export const reviewTabs: ReviewTabConfig[] = [
     group: 'kyc',
     // shown for every account whose data hold the step, independent of the API's switch for customers
     onlyWithStep: true,
+    // the API can send several self-certifications of one account to review (a changed date of birth sends every
+    // completed attempt that declares another one)
+    stepFromUrl: true,
     stepName: 'TaxResidence',
     fileTypes: [],
     showResult: false,

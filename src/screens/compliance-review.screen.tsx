@@ -47,6 +47,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
   const navigateTo = useNavigate();
   const [searchParams] = useSearchParams();
   const initialTabParam = searchParams.get('tab') as ReviewCheckTab | null;
+  // the id of the step an item of the Pending Reviews overview opened, for a tab that reviews one (stepFromUrl)
+  const stepParam = searchParams.get('step');
   const onBack = useCallback(() => navigateTo('/compliance'), [navigateTo]);
 
   useLayoutOptions({ title: 'KYC Management', backButton: true, noMaxWidth: true, textStart: true, onBack });
@@ -700,6 +702,15 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
   const activeConfig = visibleTabs.find((t) => t.key === effectiveTab) as ReviewTabConfig;
 
+  // The step the generic panel reviews. An account can have several attempts of a step in review at once, and the
+  // Pending Reviews overview lists each: a link that names a step opens exactly that step of this account and of the
+  // tab, for its result, checks, decision, read-back and status. A step the account does not have under that name is
+  // said so, and no other attempt is shown in its place. Without the parameter the tab reviews the newest attempt.
+  const namesStep = !!activeConfig.stepFromUrl && !!stepParam;
+  const reviewStep = namesStep
+    ? data.kycSteps.find((s) => s.name === activeConfig.stepName && String(s.id) === stepParam)
+    : findLatestStep(data.kycSteps, activeConfig.stepName);
+
   return (
     <div className="w-full flex flex-col gap-4">
       {error && <ErrorHint message={error} />}
@@ -774,16 +785,17 @@ export default function ComplianceReviewScreen(): JSX.Element {
               onRefUserKycCleared={reloadOpenAccount}
               onScorechainCleared={reloadOpenAccount}
             />
+          ) : namesStep && !reviewStep ? (
+            <div role="alert" className="bg-white rounded-lg shadow-sm p-6 text-center text-dfxRed-100">
+              Der Step {stepParam} ist kein {activeConfig.stepName}-Step dieses Kontos.
+            </div>
           ) : (
             <div className="flex flex-col gap-4">
               {effectiveTab === 'taxResidence' && (
-                <TaxResidenceResult
-                  step={findLatestStep(data.kycSteps, activeConfig.stepName)}
-                  currentAccountType={data.userData.accountType}
-                />
+                <TaxResidenceResult step={reviewStep} currentAccountType={data.userData.accountType} />
               )}
               <ComplianceReviewPanel
-                step={findLatestStep(data.kycSteps, activeConfig.stepName)}
+                step={reviewStep}
                 files={findFiles(data.kycFiles ?? [], activeConfig.fileTypes)}
                 allFiles={data.kycFiles ?? []}
                 checkItems={activeConfig.checkItems}
@@ -792,9 +804,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
                 decisionLabel={activeConfig.decisionLabel}
                 rejectionReasons={activeConfig.rejectionReasons}
                 reasonRequired={activeConfig.reasonRequired}
-                declaredAccountType={activeConfig.declaredAccountType?.(
-                  findLatestStep(data.kycSteps, activeConfig.stepName),
-                )}
+                declaredAccountType={activeConfig.declaredAccountType?.(reviewStep)}
                 userData={data.userData}
                 kycSteps={data.kycSteps}
                 onOpenFile={openFile}
