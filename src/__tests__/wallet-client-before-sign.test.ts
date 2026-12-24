@@ -32,6 +32,8 @@ jest.mock('@dfx.swiss/wallet', () => ({
   BitcoinSend: function BitcoinSend(options: { beforeSign?: (prepared: unknown) => unknown }) {
     return {
       options,
+      // gatedSend wraps the submit of every send; these cases never submit.
+      submit: jest.fn(),
       send: async (_params: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
         const prepared = { blockchain: 'BitcoinRegtest', prepare: { prepareId: 'prep-1' } };
         if ((await confirm(prepared)) !== true) throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
