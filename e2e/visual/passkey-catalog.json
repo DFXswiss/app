@@ -969,6 +969,24 @@
       "description": "The tab read wallet-api's transactionPasskeyConfirmation as off while wallet-api has it on: wallet-api refused the submit without a confirmation, nothing was sent"
     },
     {
+      "id": "send-prepare-expired",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-prepare-expired",
+      "description": "The device refused to sign a payment whose prepare expired after the review (prepare-expired of @dfx.swiss/wallet 2.0.0-beta.10): This payment has expired. Nothing was sent. Please start it again., no Try again"
+    },
+    {
+      "id": "send-prepare-changed",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "unreachable": "No visitor reaches it: @dfx.swiss/wallet 2.0.0-beta.10 answers prepare-changed only when the caller's prepared payment differs from the copy it showed for review, and the app passes the package's own object on unchanged (no wallet file assigns to a prepare); passkey-transfer.test.tsx and passkey-error-text.test.ts cover the text.",
+      "description": "The device refused to sign a payment whose prepare changed after the review: The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again."
+    },
+    {
+      "id": "send-sign-check-refused",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "unreachable": "No visitor reaches it: the app's check before the signature (wallet-client.ts openSessionCheck) refuses only when the session the send was built for has ended (locked or signed out) or its key ring was wiped, and then connect-passkey.tsx shows the login in place of the desk and its send panel; wallet-client-before-sign.test.ts and passkey-transfer.test.tsx cover the refusal and its text.",
+      "description": "The app's check before the signature refused: This payment can no longer be signed. Nothing was sent. Please start it again."
+    },
+    {
       "id": "settings",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings",
@@ -1345,6 +1363,12 @@
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-cancel-refused",
       "description": "wallet-api refused the signed cancellation of a sale: the sale still waits for confirmation"
+    },
+    {
+      "id": "tx-sale-cancel-changed",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "unreachable": "No visitor reaches it: @dfx.swiss/wallet 2.0.0-beta.10 answers prepare-changed only when the caller's prepared cancellation differs from the copy it showed for review, and the app passes the package's own object on unchanged (no wallet file assigns to a prepare); passkey-sale.test.tsx covers the text.",
+      "description": "The device refused to sign a cancellation of a sale that changed after its review: This cancellation no longer matches what you confirmed. Nothing was sent. Cancel sale prepares a new one."
     },
     {
       "id": "business-detail-sale-open",
@@ -2343,6 +2367,12 @@
       "description": "The prepared cancellation expired before its submit: nothing was sent"
     },
     {
+      "id": "tx-cancel-changed",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "unreachable": "No visitor reaches it: @dfx.swiss/wallet 2.0.0-beta.10 answers prepare-changed only when the caller's prepared cancellation differs from the copy it showed for review, and the app passes the package's own object on unchanged (no wallet file assigns to a prepare); passkey-cancel-payment.test.tsx covers the text.",
+      "description": "The device refused to sign a cancellation that changed after its review: This cancellation no longer matches what you confirmed. Nothing was sent. Cancel payment prepares a new one."
+    },
+    {
       "id": "tx-cancel-sending",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-sending",
@@ -2419,6 +2449,18 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-trade-sell-dfx-error",
       "description": "/wallet/sell after the DFX sign-in failed: DFX could not be reached with Try again"
+    },
+    {
+      "id": "trade-sell-prepare-changed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "unreachable": "No visitor reaches it: @dfx.swiss/wallet 2.0.0-beta.10 answers prepare-changed only when the caller's prepared payment differs from the copy it showed for review, and the sale's payment (passkey-payment.ts passkeySend) passes the package's own object on unchanged; sell-screen-cleared-amount.test.tsx covers the text.",
+      "description": "/wallet/sell after the device refused to sign the sale's payment because its prepare changed after the review: The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again."
+    },
+    {
+      "id": "trade-sell-sign-check-refused",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "unreachable": "No visitor reaches it: the app's check before the signature (wallet-client.ts openSessionCheck) refuses only when the session has ended (locked or signed out) or its key ring was wiped, and then connect-passkey.tsx shows the login in place of the desk, which holds the sell form of /wallet/sell (tradePage); wallet-client-before-sign.test.ts and sell-screen-cleared-amount.test.tsx cover the refusal and its text.",
+      "description": "/wallet/sell after the app's check before the signature refused the sale's payment: This payment can no longer be signed. Nothing was sent. Please start it again."
     },
     {
       "id": "trade-locked",
@@ -3549,6 +3591,24 @@
       "description": "The passkey could not confirm a payment from an import: nothing was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
     },
     {
+      "id": "imports-prepare-expired",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-prepare-expired",
+      "description": "The device refused to sign a payment from an import whose prepare expired after the review (prepare-expired of @dfx.swiss/wallet 2.0.0-beta.10): This payment has expired. Nothing was sent. Please start it again., no Try again"
+    },
+    {
+      "id": "imports-prepare-changed",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "unreachable": "No visitor reaches it: @dfx.swiss/wallet 2.0.0-beta.10 answers prepare-changed only when the caller's prepared payment differs from the copy it showed for review, and the imports sheet passes the package's own object on unchanged; passkey-imports-sheet.test.tsx covers the text.",
+      "description": "The device refused to sign a payment from an import whose prepare changed after the review: The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again."
+    },
+    {
+      "id": "imports-sign-check-refused",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "unreachable": "No visitor reaches it: the app's check before the signature (wallet-client.ts openSessionCheck) refuses only when the session has ended (locked or signed out) or the import's key ring was wiped (a lock; imports replaced meanwhile keep their ring until their payment ends, attachImports), and then connect-passkey.tsx shows the login in place of the desk and this sheet; wallet-client-before-sign.test.ts and passkey-imports-sheet.test.tsx cover the refusal and its text.",
+      "description": "The app's check before the signature refused a payment from an import: This payment can no longer be signed. Nothing was sent. Please start it again."
+    },
+    {
       "id": "imports-kept-unknown",
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-kept-unknown",
@@ -4373,13 +4433,13 @@
     {
       "id": "expert-mainnet-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.5 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.10 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
     },
     {
       "id": "expert-trade-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.5 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.10 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     },
     {

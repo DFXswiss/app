@@ -87,7 +87,9 @@ interface ImportRouteState {
   descriptor: 'ok' | 'hold' | 'elsewhere' | 'in-account';
   // The import's account: with coins, without any coins or history, or its addresses still being read.
   account: 'ok' | 'empty' | 'syncing';
-  prepare: 'ok' | 'insufficient';
+  // `expired`: the prepared payment's `expiresAt` has passed, so the device refuses to sign it after the review
+  // (`prepare-expired` of @dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405).
+  prepare: 'ok' | 'insufficient' | 'expired';
   submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused';
   // The begin of the passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation, on in the desk's
   // config): the challenge bound to the import's prepared payment, or wallet-api's refusal of the begin.
@@ -260,7 +262,10 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare')) {
       if (state.prepare === 'insufficient') return fulfillJson(route, refusal(400, 'InsufficientFunds'), 400);
-      const prepared = importPrepared(request.postData());
+      const prepared = {
+        ...importPrepared(request.postData()),
+        ...(state.prepare === 'expired' ? { expiresAt: '2020-01-01T00:00:00.000Z' } : {}),
+      };
       preparedTxid = String(prepared.txid);
       return fulfillJson(route, prepared);
     }
@@ -530,6 +535,21 @@ test.describe('imported wallets (M-03 part B)', () => {
       page.getByText('Your passkey could not confirm this. Nothing was sent. Please try again.'),
     ).toBeVisible();
     await shot(page, 'passkey-imports-confirmation-failed.png');
+  });
+
+  // The device's re-check right before the signature: the prepared payment expired after the review, so nothing was
+  // signed or sent, and the sheet says so without Try again.
+  test('shows a payment the device refused to sign because it expired', async ({ page }) => {
+    const state = await openImports(page);
+    await openSavings(page);
+    state.prepare = 'expired';
+    await reviewPayment(page);
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByRole('alert')).toHaveText(
+      'This payment has expired. Nothing was sent. Please start it again.',
+    );
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await shot(page, 'passkey-imports-prepare-expired.png');
   });
 
   test('keeps a payment whose outcome is unknown, or that was refused, for submitting it again', async ({ page }) => {

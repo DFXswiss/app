@@ -1166,8 +1166,12 @@ bei wallet-api freigegeben, wenn
 - die Prüfung der App ablehnt: Die App fragt nichts bei wallet-api nach und entscheidet nichts von wallet-api. Sie
   prüft nur, was das Gerät selbst weiss: dass die Sitzung, für die die Zahlung gebaut wurde, in diesem Tab noch offen
   ist und ihr Schlüsselbund nicht gelöscht wurde. Wurde die Wallet während der Passkey-Abfrage gesperrt oder
-  abgemeldet oder eine andere Sitzung geöffnet, steht **This payment can no longer be signed. Nothing was sent. Please
-  start it again.**
+  abgemeldet, zeigt die Wallet ihre Anmeldung statt des Desks; eine Seite, die dann noch offen ist (die Aufträge der
+  EUR- und CHF-Guthaben), sagt **This payment can no longer be signed. Nothing was sent. Please start it again.**
+
+Der Satz von `@dfx.swiss/wallet` selbst erscheint nie: Desk, **/wallet/sell**, die importierte Wallet und die Aufträge
+der EUR- und CHF-Guthaben zeigen den übersetzten Satz der App (die Aufträge der Guthaben für eine in der Zwischenzeit
+freigegebene Zahlung **The payment was cancelled. Nothing was sent.**).
 
 Bei **Cancel payment** stehen dieselben Fälle in den Worten der Stornierung: **This cancellation has expired. Nothing
 was sent. Cancel payment prepares a new one.**, **This cancellation no longer matches what you confirmed. Nothing was

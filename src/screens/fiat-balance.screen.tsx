@@ -17,6 +17,7 @@ import {
 import { type JSX, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
+import { passkeyErrorText } from '../components/home/wallet/passkey-error-text';
 import { resubmitSellPayment } from '../components/home/wallet/passkey-payment';
 import { formatMoney } from '../components/home/wallet/passkey-price';
 import {
@@ -187,6 +188,17 @@ export const KEPT_PAYMENT_WAITS =
 // wallet-api's documented code (WalletApiErrorCode of @dfx.swiss/core) for a payment the wallet cannot fund.
 const WALLET_INSUFFICIENT_FUNDS = 'InsufficientFunds';
 
+// The refusals of @dfx.swiss/wallet's re-check between the confirmation and the signature (2.0.0-beta.10,
+// DFXswiss/packages#405): the prepare was released, changed or expired, or the app's check before the signature
+// refused (wallet-client.ts openSessionCheck). Nothing was signed. Their `message` is the package's English sentence,
+// so the page shows the wallet's text of the code (passkeyErrorText) instead; other errors keep their path below.
+const DEVICE_SIGN_REFUSALS: ReadonlySet<string> = new Set([
+  'prepare-expired',
+  'prepare-changed',
+  'sign-check-refused',
+  'send-cancelled',
+]);
+
 // The text of a failed wallet payment of a sale, read like the passkey desk reads it (paymentErrorText of
 // passkey-transfer.tsx): a failure after signing shows wallet-api's sentence or the text of its submit code
 // (paymentFailure, as the wallet's sell page shows it), and every message of the wallet's payment path is the desk's
@@ -197,6 +209,9 @@ export function walletPaymentText(error: unknown, translate: (namespace: string,
   if (fiatErrorCode(error) === WALLET_INSUFFICIENT_FUNDS) {
     return translate(SCREEN, 'Your wallet does not hold enough for this payment and its network fee.');
   }
+  // The device refused to sign after the confirmation (DEVICE_SIGN_REFUSALS): the wallet's text of the code.
+  const refusal = DEVICE_SIGN_REFUSALS.has(fiatErrorCode(error) ?? '') ? passkeyErrorText(error) : undefined;
+  if (refusal !== undefined) return translate('screens/home', refusal);
   // a request the wallet is still processing stays the key: ErrorHint translates it once and reports the key
   if (error instanceof Error && mapWalletErrorMessage(error.message) === PENDING_WALLET_REQUEST_HINT) {
     return PENDING_WALLET_REQUEST_HINT;
