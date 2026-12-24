@@ -224,19 +224,23 @@ export default function SupportIssueScreen(): JSX.Element {
   // Read from the current API answer on every render, so a refused or withdrawn limit request never shows its fields,
   // not even for the render before the effect below leaves or resets the form.
   const limitRequestAvailable = capabilities?.requestLimitIncrease.available === true;
-  // The same answer for a submission that resumes after reading its file: it is false once the API withdraws the limit
-  // request, the account is gone or the screen is left, so such a submission sends no limit request. It is set while
-  // rendering (as buy.screen.tsx sets customerIdentityRef), so it holds the withdrawn answer from that render on; the
-  // effect sets it again after a remount, and its cleanup sets it to false when the screen is left.
-  const limitRequestAvailableRef = useRef(limitRequestAvailable);
-  limitRequestAvailableRef.current = limitRequestAvailable;
+  // What the account's ticket form needs to be shown (the render below): a signed-in session, a loaded user and the
+  // ticket offered by the API. A ticket about a quote or a transaction goes its own path and needs none of it.
+  const ticketAllowed =
+    isQuotePath || (isLoggedIn && !isUserLoading && capabilities?.createSupportTicket.available === true);
+  // The same answers for a submission that resumes after reading its file: once the API withdraws the ticket or the
+  // limit request, the session or the account is gone, or the screen is left, such a submission sends nothing. They
+  // are set while rendering (as buy.screen.tsx sets customerIdentityRef), so they hold a withdrawn answer from that
+  // render on; the effect sets them again after a remount, and its cleanup clears them when the screen is left.
+  const submissionAllowedRef = useRef({ ticket: ticketAllowed, limitRequest: limitRequestAvailable });
+  submissionAllowedRef.current = { ticket: ticketAllowed, limitRequest: limitRequestAvailable };
 
   useEffect(() => {
-    limitRequestAvailableRef.current = limitRequestAvailable;
+    submissionAllowedRef.current = { ticket: ticketAllowed, limitRequest: limitRequestAvailable };
     return () => {
-      limitRequestAvailableRef.current = false;
+      submissionAllowedRef.current = { ticket: false, limitRequest: false };
     };
-  }, [limitRequestAvailable]);
+  }, [ticketAllowed, limitRequestAvailable]);
 
   useEffect(() => {
     const limitIncrease = capabilities?.requestLimitIncrease;
@@ -382,8 +386,9 @@ export default function SupportIssueScreen(): JSX.Element {
         };
       }
 
-      // checked after the file was read: the API may have withdrawn the limit request meanwhile
-      if (data.type === SupportIssueType.LIMIT_REQUEST && !limitRequestAvailableRef.current) return;
+      // checked after the file was read: the API may have withdrawn the ticket or the limit request meanwhile
+      const allowed = submissionAllowedRef.current;
+      if (!allowed.ticket || (data.type === SupportIssueType.LIMIT_REQUEST && !allowed.limitRequest)) return;
 
       await createSupportIssue(request, data.file)
         .then((response) => startChat(response))

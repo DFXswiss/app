@@ -1560,11 +1560,11 @@ describe('SupportIssueScreen limit increase gate', () => {
       });
   }
 
-  const limitUser = (requestLimitIncrease: object) => ({
+  const limitUser = (requestLimitIncrease: object, createSupportTicket: object = { available: true }) => ({
     user: {
       mail: 'a@b.c',
       kyc: { level: 50 },
-      capabilities: { createSupportTicket: { available: true }, requestLimitIncrease },
+      capabilities: { createSupportTicket, requestLimitIncrease },
     },
     isUserLoading: false,
   });
@@ -1591,17 +1591,33 @@ describe('SupportIssueScreen limit increase gate', () => {
     });
   }
 
-  // Fills the limit request with a file and submits it while the file read waits; returns the call that ends the read.
-  async function submitLimitRequestWithPendingFileRead(): Promise<() => Promise<void>> {
+  function fillLimitRequest() {
+    chooseDropdownOption(/Select\.\.\./i, /^Limit increase request$/i);
+    for (const field of ['limit', 'investmentDate', 'fundOrigin', 'file']) {
+      fireEvent.click(screen.getByRole('button', { name: `Set ${field}` }));
+    }
+  }
+
+  function fillGenericIssue() {
+    chooseDropdownOption(/Select\.\.\./i, /^Generic issue$/i);
+    fireEvent.change(screen.getByPlaceholderText('John Doe'), { target: { value: 'Test User' } });
+    const textarea = screen.getByText('Description', { selector: 'label' }).parentElement?.querySelector('textarea');
+    if (!textarea) throw new Error('Description textarea not found');
+    fireEvent.change(textarea, { target: { value: 'Please help.' } });
+    fireEvent.blur(textarea);
+    fireEvent.change(screen.getByTestId('file-upload'), {
+      target: { files: [new File(['%PDF'], 'doc.pdf', { type: 'application/pdf' })] },
+    });
+  }
+
+  // Fills an account ticket with a file and submits it while the file read waits; returns the call that ends the read.
+  async function submitWithPendingFileRead(fill = fillLimitRequest): Promise<() => Promise<void>> {
     let finishRead: (base64: string) => void = () => undefined;
     mockToBase64.mockImplementationOnce(() => new Promise<string>((resolve) => (finishRead = resolve)));
     mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
 
     renderScreen('');
-    chooseDropdownOption(/Select\.\.\./i, /^Limit increase request$/i);
-    for (const field of ['limit', 'investmentDate', 'fundOrigin', 'file']) {
-      fireEvent.click(screen.getByRole('button', { name: `Set ${field}` }));
-    }
+    fill();
     await settle();
     await act(async () => {
       fireEvent.click(getNextButton());
@@ -1620,7 +1636,7 @@ describe('SupportIssueScreen limit increase gate', () => {
 
   it('sends a limit increase request with its file once the file is read while the API still allows it', async () => {
     liveUserContext(limitUser({ available: true }));
-    const finishRead = await submitLimitRequestWithPendingFileRead();
+    const finishRead = await submitWithPendingFileRead();
 
     await finishRead();
 
@@ -1640,7 +1656,7 @@ describe('SupportIssueScreen limit increase gate', () => {
     'sends no limit increase request whose file is still being read when the API withdraws it %s',
     async (_, withdrawn, toKyc) => {
       const changeUser = liveUserContext(limitUser({ available: true }));
-      const finishRead = await submitLimitRequestWithPendingFileRead();
+      const finishRead = await submitWithPendingFileRead();
 
       changeUser(limitUser(withdrawn));
       await finishRead();
@@ -1652,13 +1668,77 @@ describe('SupportIssueScreen limit increase gate', () => {
 
   it('sends no limit increase request whose file is still being read when the screen is left', async () => {
     liveUserContext(limitUser({ available: true }));
-    const finishRead = await submitLimitRequestWithPendingFileRead();
+    const finishRead = await submitWithPendingFileRead();
 
     cleanup();
     await finishRead();
 
     expect(mockCreateSupportIssue).not.toHaveBeenCalled();
   });
+
+  // The account's ticket itself: a withdrawn ticket, a missing mail or a closed session stops a pending submission of
+  // either kind, while the limit request stays offered.
+  it('sends an account ticket with its file once the file is read while the API still offers the ticket', async () => {
+    liveUserContext(limitUser({ available: true }));
+    const finishRead = await submitWithPendingFileRead(fillGenericIssue);
+
+    await finishRead();
+
+    expect(mockCreateSupportIssue).toHaveBeenCalledTimes(1);
+    expect(mockCreateSupportIssue.mock.calls[0][0]).toMatchObject({
+      type: SupportIssueType.GENERIC_ISSUE,
+      file: 'BASE64',
+      fileName: 'doc.pdf',
+    });
+  });
+
+  const withoutPrerequisite = { available: false };
+  const missingMail = { available: false, missingPrerequisite: 'Email' };
+
+  it.each([
+    {
+      kind: 'a limit increase request',
+      fill: fillLimitRequest,
+      reason: 'without a prerequisite',
+      ticket: withoutPrerequisite,
+    },
+    { kind: 'a limit increase request', fill: fillLimitRequest, reason: 'for the missing mail', ticket: missingMail },
+    {
+      kind: 'an account ticket',
+      fill: fillGenericIssue,
+      reason: 'without a prerequisite',
+      ticket: withoutPrerequisite,
+    },
+    { kind: 'an account ticket', fill: fillGenericIssue, reason: 'for the missing mail', ticket: missingMail },
+  ])(
+    'sends no $kind whose file is still being read when the API withdraws the ticket $reason',
+    async ({ fill, ticket }) => {
+      const changeUser = liveUserContext(limitUser({ available: true }));
+      const finishRead = await submitWithPendingFileRead(fill);
+
+      changeUser(limitUser({ available: true }, ticket));
+      await finishRead();
+
+      expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['a limit increase request', fillLimitRequest],
+    ['an account ticket', fillGenericIssue],
+  ])(
+    'sends no %s whose file is still being read when the session ends while the user is still held',
+    async (_, fill) => {
+      const changeUser = liveUserContext(limitUser({ available: true }));
+      const finishRead = await submitWithPendingFileRead(fill);
+
+      mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
+      changeUser(limitUser({ available: true }));
+      await finishRead();
+
+      expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('SupportIssueScreen tx query param', () => {
