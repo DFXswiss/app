@@ -226,6 +226,11 @@ test.describe('topics of the shared tests', () => {
       '{"area":"App","group":"Start","label":"Start page opens","order":1001001}',
     );
     expect(topicOf([], topics)).toEqual({ topic: null });
+    // A test of specs/shared/ without a topic (a declaration the static scan did not recognise) fails the run.
+    expect(topicOf([], topics, true)).toEqual({
+      topic: null,
+      error: 'a test of e2e-stack/specs/shared/ has no topic of e2e-stack/live-topics.json',
+    });
     expect(topicOf([{ type: 'topic-group', description: 'App / Start' }], topics)).toEqual({
       topic: null,
       error: 'the topic "App / Start" / "?" is not one of e2e-stack/live-topics.json',

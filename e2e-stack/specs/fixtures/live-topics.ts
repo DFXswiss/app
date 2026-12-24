@@ -124,7 +124,7 @@ export function checkCatalogue(text: string): { catalogue?: TopicCatalogue; erro
   return errors.length > 0 ? { errors } : { catalogue: { version: parsed.version as number, areas }, errors };
 }
 
-/** The calls that declare a test: test(…), test.only/fixme/fail/skip(…) with a function as the last argument. */
+/** The calls that declare a test: test(…), test.only/fixme/fail/skip/slow(…) with a function as the last argument. */
 const TEST_MODIFIERS = ['only', 'fixme', 'fail', 'skip', 'slow'];
 
 function isTestDeclaration(node: ts.CallExpression): boolean {
@@ -341,16 +341,22 @@ export function readLiveTopics(
 }
 
 /**
- * The topic of one test of a run, from its annotations: null for a test without topic annotations (a ci-only file);
- * an error when it names a topic the check does not know.
+ * The topic of one test of a run, from its annotations: null for a test of a ci-only file without topic annotations;
+ * an error when it names a topic the check does not know, or when a test of specs/shared/ (`shared`) has none (a
+ * declaration the static scan did not recognise).
  */
 export function topicOf(
   annotations: readonly { type: string; description?: string }[],
   topics: LiveTopicsCheck['topics'],
+  shared = false,
 ): { topic: Topic | null; error?: string } {
   const group = annotations.find((annotation) => annotation.type === TOPIC_GROUP)?.description;
   const label = annotations.find((annotation) => annotation.type === TOPIC_LABEL)?.description;
-  if (group === undefined && label === undefined) return { topic: null };
+  if (group === undefined && label === undefined) {
+    return shared
+      ? { topic: null, error: `a test of e2e-stack/specs/shared/ has no topic of ${TOPICS_LABEL}` }
+      : { topic: null };
+  }
   const found = group !== undefined && label !== undefined ? topics.get(topicKey(group, label)) : undefined;
   if (!found) {
     return { topic: null, error: `the topic "${group ?? '?'}" / "${label ?? '?'}" is not one of ${TOPICS_LABEL}` };

@@ -22,11 +22,13 @@
 import { randomUUID } from 'crypto';
 import * as http from 'http';
 import * as https from 'https';
+import * as path from 'path';
 import type { FullResult, Reporter, Suite, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter';
 import {
   allowedEntry,
   checkTestLog,
   ENVIRONMENT_LOG,
+  isSharedSpec,
   redactText,
   redactUrl,
   REFUSED_AFTER_TESTS,
@@ -232,7 +234,8 @@ export default class EnvironmentReporter implements Reporter {
     this.ended.add(test);
     this.counts[result.status] = (this.counts[result.status] ?? 0) + 1;
     const title = this.title(test);
-    const { topic, error } = topicOf(test.annotations, this.topics);
+    const shared = isSharedSpec(path.relative(SPECS_DIR, test.location.file).split(path.sep).join('/'));
+    const { topic, error } = topicOf(test.annotations, this.topics, shared);
     if (error) this.problems.push(`"${title}": ${error}`);
     this.emit({
       type: 'test',
