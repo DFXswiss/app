@@ -30,11 +30,11 @@ const mockUseUserContext = jest.fn(() => ({
 // another accountId (mockWithAccount keeps one object per user, so the screen sees a stable user); a test that signs
 // another account in sets mockSessionAccount.
 const MOCK_USER_ACCOUNT = 1;
-let mockSessionAccount = MOCK_USER_ACCOUNT;
+let mockSessionAccount: number | undefined = MOCK_USER_ACCOUNT;
 // The token the SDK sends with (useAuthContext().getAuthToken, read when called). The SDK changes it at once when
 // another account signs in and the session only with the next render.
 const MOCK_USER_TOKEN = 'token-of-account-1';
-let mockAuthToken = MOCK_USER_TOKEN;
+let mockAuthToken: string | undefined = MOCK_USER_TOKEN;
 const mockUsersWithAccount = new WeakMap<object, object>();
 function mockWithAccount<T extends { user?: object }>(context: T): T {
   const { user } = context;
@@ -1790,6 +1790,117 @@ describe('SupportIssueScreen limit increase gate', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
+  function fillGenericIssueWithoutFile(name = 'Test User', chooseType = true) {
+    if (chooseType) chooseDropdownOption(/Select\.\.\./i, /^Generic issue$/i);
+    fireEvent.change(screen.getByPlaceholderText('John Doe'), { target: { value: name } });
+    const textarea = screen.getByText('Description', { selector: 'label' }).parentElement?.querySelector('textarea');
+    if (!textarea) throw new Error('Description textarea not found');
+    fireEvent.change(textarea, { target: { value: 'Please help.' } });
+    fireEvent.blur(textarea);
+  }
+
+  // The SDK sends with another account's token at once and changes the session only with the next render; a form shown
+  // before that switch is not sent, also without a file, whose ticket has no await before it is sent.
+  it("sends no account ticket without a file whose form was shown before the SDK switched to another account's token", async () => {
+    liveUserContext(limitUser({ available: true }));
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    renderScreen('');
+    fillGenericIssueWithoutFile();
+    await settle();
+    expect(getNextButton()).not.toBeDisabled();
+
+    mockAuthToken = 'token-of-account-2';
+    await act(async () => {
+      fireEvent.click(getNextButton());
+    });
+    await settle();
+
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+  });
+
+  // Another account whose user is offered the same: the next form starts empty, and what it sends carries none of the
+  // previous account's values or file.
+  async function signInOtherAccount(changeUser: ReturnType<typeof liveUserContext>) {
+    mockSessionAccount = 2;
+    mockAuthToken = 'token-of-account-2';
+    const next = limitUser({ available: true });
+    changeUser({ ...next, user: { ...next.user, accountId: 2 } });
+    await settle();
+  }
+
+  async function expectEmptyFormSendingOnlyItsOwnValues() {
+    expect(screen.getByRole('button', { name: /Select\.\.\./i })).toBeInTheDocument();
+    chooseDropdownOption(/Select\.\.\./i, /^Generic issue$/i);
+    expect(screen.getByPlaceholderText('John Doe')).toHaveValue('');
+    fillGenericIssueWithoutFile('Other User', false);
+    await settle();
+    await act(async () => {
+      fireEvent.click(getNextButton());
+    });
+    await settle();
+
+    expect(mockCreateSupportIssue).toHaveBeenCalledTimes(1);
+    expect(mockCreateSupportIssue.mock.calls[0][0]).toMatchObject({ name: 'Other User' });
+    expect(mockCreateSupportIssue.mock.calls[0][0].file).toBeUndefined();
+    expect(mockCreateSupportIssue.mock.calls[0][0].fileName).toBeUndefined();
+  }
+
+  it('discards the unsent draft and file of an account when another account signs in', async () => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    renderScreen('');
+    fillGenericIssue();
+    await settle();
+
+    await signInOtherAccount(changeUser);
+
+    await expectEmptyFormSendingOnlyItsOwnValues();
+    expect(mockToBase64).not.toHaveBeenCalled();
+  });
+
+  it('discards the draft and file of a submission refused for an account switch', async () => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    const finishRead = await submitWithPendingFileRead(fillGenericIssue);
+
+    await signInOtherAccount(changeUser);
+    await finishRead();
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+
+    await expectEmptyFormSendingOnlyItsOwnValues();
+  });
+
+  it('discards the draft of an account whose session ended when another account signs in', async () => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    renderScreen('');
+    fillGenericIssue();
+    await settle();
+
+    mockSessionAccount = undefined;
+    mockAuthToken = undefined;
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
+    changeUser({ user: undefined, isUserLoading: false });
+    await settle();
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    await signInOtherAccount(changeUser);
+
+    await expectEmptyFormSendingOnlyItsOwnValues();
+  });
+
+  it("keeps what a link preselected when the screen's first account signs in", async () => {
+    mockSessionAccount = undefined;
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+    expect(screen.queryByRole('button', { name: 'Set limit' })).not.toBeInTheDocument();
+
+    mockSessionAccount = MOCK_USER_ACCOUNT;
+    changeUser(limitUser({ available: true }));
+    await settle();
+
+    expect(screen.getByRole('button', { name: 'Limit increase request' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set limit' })).toBeInTheDocument();
+  });
+
   // The element that replaces the screen ends the file read in its layout effect: after React removed the screen in
   // that commit and before the passive effects of that commit run. Its layout effect also takes longer than React's
   // scheduler frame (5 ms), so the scheduler yields before the passive effects and the continuation of the read runs in
@@ -1966,17 +2077,15 @@ describe('SupportIssueScreen submission', () => {
     await submit();
 
     expect(mockToBase64).toHaveBeenCalledWith(file);
-    expect(mockCreateSupportIssue).toHaveBeenCalledWith(
-      {
-        type: SupportIssueType.GENERIC_ISSUE,
-        name: 'Test User',
-        reason: SupportIssueReason.OTHER,
-        message: 'Please help.',
-        file: 'BASE64',
-        fileName: 'doc.pdf',
-      },
-      file,
-    );
+    // the request alone, which carries the file: the SDK reads the file no second time after the screen's last check
+    expect(mockCreateSupportIssue).toHaveBeenCalledWith({
+      type: SupportIssueType.GENERIC_ISSUE,
+      name: 'Test User',
+      reason: SupportIssueReason.OTHER,
+      message: 'Please help.',
+      file: 'BASE64',
+      fileName: 'doc.pdf',
+    });
     expect(mockCreateSupportIssue.mock.calls[0][0]).not.toHaveProperty('transaction');
     expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/chat/issue-uid-1' });
   });

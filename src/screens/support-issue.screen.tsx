@@ -139,6 +139,9 @@ export default function SupportIssueScreen(): JSX.Element {
   const { translate, translateError, allowedCountries } = useSettingsContext();
   const { user: heldUser, isUserLoading } = useUserContext();
   const { session, getAuthToken } = useAuthContext();
+  // the token of the session this render shows; the SDK sends with a new token at once and changes `session` only with
+  // the next render, so a form shown with this token is sent only while the SDK still sends with it
+  const sessionToken = getAuthToken();
   // the user of the current session's account only (sessionCustomer); a user held from another account counts as none
   const user = sessionCustomer(heldUser, session?.account);
   const { isLoggedIn, logout } = useSessionContext();
@@ -168,6 +171,8 @@ export default function SupportIssueScreen(): JSX.Element {
     reset,
     setValue,
   } = useForm<FormData>({ mode: 'all', defaultValues: formDefaultValues });
+  // the account whose draft the form holds (its values, file and selections); undefined until a session account is known
+  const [draftAccount, setDraftAccount] = useState(session?.account);
   const selectedType = useWatch({ control, name: 'type' });
   const investmentDate = useWatch({ control, name: 'investmentDate' });
   const selectedReason = useWatch({ control, name: 'reason' });
@@ -237,15 +242,16 @@ export default function SupportIssueScreen(): JSX.Element {
 
   // The one answer to "may this form be submitted now" for a ticket of the given type, taken from everything that
   // decides whether the form is shown: a signed-in session with a loaded user of its own account, the ticket offered
-  // by the API, the mail it asks for, and for a limit request the limit request offered by the API. A submission also
-  // names the account and the token it was made with (`madeIn`): the account's ticket goes out only while both are
-  // still the session's, so it never reaches another account that signed in meanwhile. The token is read when asked
-  // (getAuthToken), because the SDK sends with a new token at once and changes `session` only with the next render, as
-  // passkey-dfx-account.ts guards its writes. A ticket about a quote or a transaction goes its own path and needs no
-  // account. The screen adds no rule of its own; the API stays the authority.
+  // by the API, the mail it asks for, a draft of the session's own account, and for a limit request the limit request
+  // offered by the API. A submission also names the account and the token of the render that showed the form
+  // (`madeIn`): the account's ticket goes out only while both are still the session's, so it never reaches another
+  // account that signed in meanwhile. The token is compared with the one the SDK sends with now (getAuthToken), because
+  // the SDK sends with a new token at once and changes `session` only with the next render, as passkey-dfx-account.ts
+  // guards its writes. A ticket about a quote or a transaction goes its own path and needs no account. The screen adds
+  // no rule of its own; the API stays the authority.
   const formSubmittable = (
     type: SupportIssueType | undefined,
-    madeIn: { account: unknown; token: unknown } = { account: session?.account, token: getAuthToken() },
+    madeIn: { account: unknown; token: unknown } = { account: session?.account, token: sessionToken },
   ): boolean =>
     !isIssueLoading &&
     (isQuotePath ||
@@ -254,6 +260,7 @@ export default function SupportIssueScreen(): JSX.Element {
         capabilities !== undefined &&
         !ticketNeedsMail &&
         capabilities.createSupportTicket.available &&
+        draftAccount === session?.account &&
         madeIn.account === session?.account &&
         madeIn.token === getAuthToken())) &&
     (type !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable);
@@ -272,6 +279,24 @@ export default function SupportIssueScreen(): JSX.Element {
       formSubmittableRef.current = () => false;
     };
   });
+
+  // A draft belongs to the account it was written in: when another account's session takes over, its values, file and
+  // selections are discarded before the form can show again (the form stays closed while `draftAccount` is another
+  // account's, and this layout effect runs before the browser paints). The first account of the screen keeps what a link
+  // preselected.
+  useLayoutEffect(() => {
+    const account = session?.account;
+    if (account === undefined || account === draftAccount) return;
+
+    if (draftAccount !== undefined) {
+      reset(formDefaultValues);
+      setSelectTransaction(false);
+      setSelectedTxState(undefined);
+      setReceiverIbanResult(undefined);
+      setError(undefined);
+    }
+    setDraftAccount(account);
+  }, [session?.account]);
 
   useEffect(() => {
     const limitIncrease = capabilities?.requestLimitIncrease;
@@ -378,8 +403,9 @@ export default function SupportIssueScreen(): JSX.Element {
 
   async function onSubmit(data: FormData) {
     setIsLoading(true);
-    // the account and the token this submission is made with, as buy.screen.tsx keeps the customer of a pending request
-    const madeIn = { account: session?.account, token: getAuthToken() };
+    // the account and the token of the render that showed this form, as buy.screen.tsx keeps the customer of a pending
+    // request; a token the SDK switched to after that render is not this form's
+    const madeIn = { account: session?.account, token: sessionToken };
 
     try {
       // the only await before the request is sent; the answer of formSubmittable is read again after it, below
@@ -425,7 +451,10 @@ export default function SupportIssueScreen(): JSX.Element {
       // read again after the await above and directly before sending: the form may no longer be submitted meanwhile
       if (!formSubmittableRef.current(data.type, madeIn)) return;
 
-      await createSupportIssue(request, data.file)
+      // The request carries the file read above. Without the file argument the SDK reads nothing again (it would only
+      // read it for its own preview of the message) and reaches its API call, which takes the token, with no await after
+      // the check above.
+      await createSupportIssue(request)
         .then((response) => startChat(response))
         .catch((e: ApiError) => setError(e.message ?? 'Unknown error'));
     } catch (e) {
