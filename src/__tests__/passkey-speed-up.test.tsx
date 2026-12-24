@@ -8848,6 +8848,79 @@ describe('the review follows the switch and the connection after every await', (
     expect(mockSpeedUp).not.toHaveBeenCalled();
   });
 
+  // The read guard of the page itself (`stale()` of its load effect), apart from the review's own end at its opening:
+  // here the opening answer OFFERS the speed-up, so `withdrawnAtOpening` stays false and only the guard decides.
+  // Before the click, in order: a live read of the page starts and waits for its account answer (read n); Speed up is
+  // clicked (`openingAfter` = n); the review's opening read answers offered (onAccount true, `supersededUpTo` = n); the
+  // review prepares su-1 and shows its figures; then read n answers with an answer that withdraws the offer, or fails.
+  // Read n started before the click (n <= `supersededUpTo`), so it sets neither the view nor `loaded`: `offered` stays
+  // true and the review stays open with su-1. Without the guard the withdrawn answer would set the view (no offer) and
+  // the failed one `loaded.read` false (`readAfterClose` false); either makes `offered` false and ends the review.
+  // After the click, the mirror: a live read starts while the review is open (read n + 2, above `supersededUpTo`) and
+  // answers the same; it is newer than the opening answer, so it sets the view or `loaded` and ends the review (the
+  // row's reason, or SPEED_UP_READ_FAILED), which releases su-1.
+  it.each([
+    ['withdraws the offer', 'withdraws'],
+    ['fails', 'fails'],
+  ] as const)(
+    'keeps the review open when a read started before the click %s after the opening answer offered the speed-up, and ends it when a read started after the click does',
+    async (_case, outcome) => {
+      await renderPage();
+      const offering = account([outRow()], [payment()]);
+      const withdrawn = account([outRow()], [payment({ speedUp: { possible: false, reason: 'PaymentSpentOnward' } })]);
+      let resolveOlder: (value: unknown) => void = () => undefined;
+      let rejectOlder: (reason: unknown) => void = () => undefined;
+      mockReceiveAccount.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            resolveOlder = resolve;
+            rejectOlder = reject;
+          }),
+      );
+      const reads = mockReceiveAccount.mock.calls.length;
+      await act(async () => publishLiveVersion());
+      await settle();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(reads + 1);
+      mockReceiveAccount.mockResolvedValue(offering);
+      await openReview();
+      // The opening answer offered it: the review prepared su-1 and shows its figures.
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(reads + 2);
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      expect(within(screen.getByTestId('passkey-speed-up')).getByText(SPEED_UP_NEW_RATE)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
+      // The older read answers now: it sets nothing.
+      await act(async () => {
+        if (outcome === 'withdraws') resolveOlder(withdrawn);
+        else rejectOlder(new Error('offline'));
+      });
+      await settle();
+      await settle();
+      expect(within(screen.getByTestId('passkey-speed-up')).getByText(SPEED_UP_NEW_RATE)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
+      expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+      expect(mockRelease).not.toHaveBeenCalled();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(reads + 2);
+      // The mirror: a read started after the click answers the same and ends the review.
+      if (outcome === 'withdraws') mockReceiveAccount.mockResolvedValue(withdrawn);
+      else mockReceiveAccount.mockRejectedValueOnce(new Error('offline'));
+      await act(async () => publishLiveVersion());
+      await settle();
+      await settle();
+      expect(mockReceiveAccount.mock.calls.length).toBeGreaterThanOrEqual(reads + 3);
+      expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+      if (outcome === 'withdraws') {
+        expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD);
+        expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+      } else {
+        expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_READ_FAILED);
+      }
+      expect(mockRelease).toHaveBeenCalledWith('su-1');
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      expect(mockSign).not.toHaveBeenCalled();
+    },
+  );
+
   // The review ends by itself once the page says its opening answer does not offer the speed-up, also while the
   // page's `offered` still reads true (an older answer in the same render): it never stays «preparing».
   it('ends by itself when its opening answer does not offer the speed-up, whatever `offered` still says', async () => {
