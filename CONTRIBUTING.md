@@ -990,11 +990,16 @@ cover API data with and without the feature.
     `src/__tests__/order.hook.test.ts`, the quote tests of the buy, buy-info, sell, sell-info and swap screens,
     `src/__tests__/compliance-review-screen.test.tsx`, `src/__tests__/compliance-review-configs.test.ts` and
     `src/__tests__/pending-reviews-section.test.tsx` test API data with and without the feature;
+    `src/__tests__/pending-review-navigation.test.tsx` opens an item of the overview through the navigation hook and
+    a router and checks the address, the declaration shown and the step of the update;
     `src/__tests__/api-error.test.ts` checks that `getBuyQuoteErrorFromCode` reads no error from
     `TaxResidenceRequired`, which is no rejection code of a buy quote; `e2e-stack/specs/kyc-tax-residence.spec.ts`
     runs it against the harness's API and needs one with `kycTaxResidence` enabled (the API's configuration file,
-    `src/config/environments/` of DFXswiss/backend); its Safe cases need an API that mounts the custody routes and are
-    skipped against one that does not.
+    `src/config/environments/` of DFXswiss/backend) and the process `KycTaxResidence` permitted, which the harness
+    switches on for that spec alone (`e2e-stack/README.md`, "Tax self-certification: permitted, off at runtime"). Its
+    case of `/swap` and its three Safe cases need an API that serves swaps and the custody orders (the feature flags
+    `swap`, `custody` and `custodyWalletLogin` with their processes) and are skipped, with the reason, against the
+    harness's API, so those pages have no executed full-stack case of the hint.
 
 ### Branches and environments
 

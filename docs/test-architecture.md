@@ -157,7 +157,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `Endpoint disabled`, so a green run proves that the page renders those answers, not that the API produces them;
   `e2e-stack/specs/support-debug.spec.ts` runs the page against the real API.
 - **The full-stack debug-query case switches the endpoint off through a planted setting.**
-  `e2e-stack/specs/support-debug.spec.ts` writes `["SupportDebug"]` into the `disabledProcess` setting row as the
+  `e2e-stack/specs/support-debug.spec.ts` adds `SupportDebug` to the list in the `disabledProcess` setting row as the
   starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
   answer for a switched-off endpoint, not how an operator switches it off in a deployed environment.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
@@ -320,7 +320,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   completed buy without a payment to DFX: DFXswiss/backend `realunit-customer-export.projection.spec.ts` proves the
   scope of the export (RealUnit customers only), payments to DFX, orders that are confirmed but not completed, and
   promo codes against a real database. A second case shows the API's refusal of a period that ends before it starts. A third pauses the
-  export on purpose: it writes `["RealUnitCustomerExport"]` into the `disabledProcess` setting row, waits until the API
+  export on purpose: it adds `RealUnitCustomerExport` to the list in the `disabledProcess` setting row, waits until the API
   answers the export with HTTP 503, and checks that the panel shows the paused message of `TRANSACTIONS_PAUSED` and
   offers the button again; it restores the row in a `finally` and waits until the export answers 200. A green run
   does not prove how production writes the setting.
@@ -849,17 +849,31 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   form and of the staff tab by its role and accessible name; it finds the heading that opens the Pending Reviews
   section by its text, and in the Safe cases the amount field of the order form by its placeholder and the target
   asset of the swap by the picker's text. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
-  `/buy`, `/buy/info`, `/sell`, `/sell/info` and `/swap` with
+  `/buy`, `/buy/info`, `/sell` and `/sell/info` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
-  create the customer's bank account through the API first. Two further cases do the same on the passkey wallet's own
+  create the customer's bank account through the API first. The case of `/swap` is written the same way and does
+  **not** run in this harness: it first asks `PUT /v1/swap/paymentInfos` as the customer and is skipped, with the
+  reason, on the unmounted-route answer (`404`) or the paused one (`503` `TRANSACTIONS_PAUSED`), as
+  `e2e-stack/specs/fixtures/paused.ts` tells them apart. It needs an API with the feature flag `swap` on (which mounts
+  the swap routes; while it is off, the process `Swap` stays off whatever `DISABLED_PROCESSES` says) and `!Swap` in
+  `DISABLED_PROCESSES` of the api service; the flags are in `src/config/feature-flags.ts` and
+  `src/config/environments/` of DFXswiss/backend. A skipped case checks nothing, so `/swap` has no executed case of
+  the hint until a run with such an API. Two further cases do the same on the passkey wallet's own
   pages `/wallet/buy` and `/wallet/sell`: each registers a wallet with a virtual passkey, lets its tile sign in to the
   API with the wallet's address, and makes that account ready for trading by SQL (KYC level, limit, trade approval,
   mail, personal data) and with a bank account; the sale also pays the wallet on regtest and inserts a `deposit` row.
-  They follow the app switch `walletTradePages` and end after the hand-off to `/buy` while it is off. Three cases open
-  the order forms of the Safe (deposit, withdrawal, swap) the same way; they need an API that mounts the custody
-  routes (the switch `custody` of the API's configuration file, `src/config/environments/` of DFXswiss/backend), ask
-  `GET /v1/custody/account` first and are skipped with that reason when it answers `404` (see the custody entry
-  above). Each of the three checks the API's own answer to the custody order before it follows the hint: `201`, the
+  They follow the app switch `walletTradePages` and end after the hand-off to `/buy` while it is off. Three cases are written for
+  the order forms of the Safe (deposit, withdrawal, swap) and do **not** run in this harness either. The Safe sends an
+  order with the token of its custody user (`POST /v1/custody/order`, a route of the role Custody), so they need an
+  API with the feature flag `custody` on (which mounts the custody routes), with the feature flag `custodyWalletLogin`
+  on and `!CustodyWalletLogin` in `DISABLED_PROCESSES` (the API refuses every token of a custody user otherwise,
+  `src/shared/auth/jwt.strategy.ts` of DFXswiss/backend); the withdrawal also needs the process `Sell`, which the
+  harness has on, and the swap the process `Swap` with its flag, as the `/swap` case. Each case asks the API first on
+  the path the Safe takes: `GET /v1/custody/account` with the customer's token (`404`: no custody routes, see the
+  custody entry above), then a probe account creates its custody user (`POST /v1/custody`) and sends that user's token
+  to `POST /v1/custody/order` without an order (`401`: the token is refused; `400`: accepted), and the swap case the
+  swap quote as above; it is skipped with the reason the API gave. Until a run with such an API the Safe has no
+  executed case of the hint. When it runs, each of the three checks the API's own answer to the custody order before it follows the hint: `201`, the
   order `Created`, its quote invalid with `TaxResidenceRequired`. The withdrawal and the swap start from a funded Safe
   written by SQL for the custody user the page created, as a completed deposit of 500 ZCHF leaves it: a
   `custody_order` of the type `Deposit` in status `Completed` with `completedAt`, `inputAmount` 500, the asset ZCHF on
@@ -898,9 +912,18 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the newer one in `ManualReview`, the newer one then opens from the only item left, and a link that names a step the
   account does not have says so. A green run does **not** prove that the API itself sends two attempts of one account
   to review (it does so when a changed date of birth differs from the one several completed attempts declare). The
-  spec needs an API with `kycTaxResidence` enabled (the same configuration file) and checks the TIN columns of the
-  table `country` before its cases; `e2e-stack/scripts/up.sh` skips its TIN settings, with a log line, on a schema
-  without them. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step
+  spec needs an API with the switch `kycTaxResidence` on (`src/config/environments/` of DFXswiss/backend) and the
+  process `KycTaxResidence` permitted (`!KycTaxResidence` in `DISABLED_PROCESSES`): the request side of the feature
+  (the step in the KYC ladder, its data routes, the quote gate) runs only with both. The harness permits the process
+  and keeps it switched off at runtime for every other spec (the "Known gaps" entry on `DISABLED_PROCESSES` below), as
+  a KYC ladder with the step is not what they expect (`e2e-stack/specs/kyc-continue-race.spec.ts`, for one, completes
+  the steps up to the ident and expects `FinancialData` next). Before its cases the spec checks the TIN columns of the
+  table `country` (`e2e-stack/scripts/up.sh` skips its TIN settings, with a log line, on a schema without them), then
+  takes `KycTaxResidence` out of the setting `disabledProcess` and asks `GET /v2/kyc/data/tax/:id` of a probe
+  account's open step every 2.5 seconds, for at most 2 minutes, until the API serves it; when it keeps answering `404`
+  `KYC step not found`, the setup fails and names the switched-off request side, apart from the missing schema. After
+  its cases it writes the setting back and waits, with the same bound, until the API refuses that route again, so no
+  later spec of the shard meets the step. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step
   for an account without a quote, nor that the review job sends a submitted step to `ManualReview`, nor that the API
   mails the customer the rejection (the harness sends no KYC mail).
 - **The full-stack harness writes the TIN settings of four countries at boot.** The API's migration
@@ -2734,7 +2757,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
   risk-status, buy-gate, sell-gate, debug-endpoint and RealUnit-customer-export processes, the payment-link processes
-  and the fiat balance process of the "Known gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance`, set for the api service in
+  and the fiat balance process of the "Known gaps" entry below, and permits the request side of the tax
+  self-certification, which stays off outside its own spec (same entry) (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence`, set for the api service in
   `e2e-stack/compose.yml`, which overrides the same value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
@@ -3921,7 +3945,7 @@ All seven points below concern the full-stack harness.
   prove it. The account merge is driven: `e2e-stack/specs/sell-swap.spec.ts` ("an invitation link before a partner launch whose
   account is merged…") merges an invited launch account into a verified one through the merge mail.
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance` (`e2e-stack/compose.yml`, which
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence` (`e2e-stack/compose.yml`, which
   overrides `e2e-stack/env/api.env`); what that switches off in the API is described in the companion document
   there — every process-gated cron job but the payment address pool and the fiat balance jobs — so the processing
   chain never executes;
@@ -3942,7 +3966,13 @@ All seven points below concern the full-stack harness.
   booking runs, so the processing chain stays off; no payment-link payment is settled. `FiatBalance` opens the
   request gate of the fiat balance routes under `/v1/fiatBalance` (`e2e-stack/specs/fiat-balance.spec.ts`; it needs the
   DFX API's feature `fiatBalance`) and runs their minute jobs, which find no funded balance, because no spec credits
-  one, so no fiat balance order is executed. A process added to the API
+  one, so no fiat balance order is executed. One more, `KycTaxResidence`, is permitted by the list and switched off at
+  runtime: it is the request side of the tax self-certification (the KYC step `TaxResidence` in the ladder, its data
+  routes and the quote gate; it needs the DFX API's switch `kycTaxResidence`) and runs no job.
+  `e2e-stack/scripts/up.sh` lists it in the setting `disabledProcess` before the API restart, so no other spec meets
+  the step in the KYC ladder, and `e2e-stack/specs/kyc-tax-residence.spec.ts` takes it out of that setting for its own
+  cases and writes the setting back afterwards. The hourly job of the self-certification
+  (`KycTaxResidenceInvitation`), its review job (`Kyc`) and its mails (`KycMail`) stay off. A process added to the API
   later is off under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
