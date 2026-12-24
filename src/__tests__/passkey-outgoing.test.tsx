@@ -429,7 +429,8 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     );
     expect(merged.map((row) => row.txid)).toEqual(['s', 'o', 'old']);
     expect(merged[0]).toMatchObject({ txid: 's', pending: true, pendingLabel: SPEEDING_UP_TITLE });
-    expect(merged[1]).toMatchObject({ txid: 'o', pending: true });
+    // `o` is merged into its own row: the payment's state, not the chain row's «Unconfirmed».
+    expect(merged[1]).toMatchObject({ txid: 'o', pending: true, pendingLabel: OUTGOING_TITLES.broadcast });
     expect(merged[2]).toMatchObject({ txid: 'old', pending: false });
   });
 

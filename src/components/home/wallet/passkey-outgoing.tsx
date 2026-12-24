@@ -212,12 +212,14 @@ export interface HistoryRowRef {
 // answer names: its live version and its faster versions among `versions`, every outbox row of the account answer) names
 // the payment's state instead of its own; every other payment is a row of its own on top of the list, in the order
 // wallet-api answers them. A row that has ended keeps its own state (a version in a block shows the fee it really paid),
-// and a payment one of whose versions is such a row is no second entry. Several pending rows that name versions of one
-// payment are the same payment and one row: wallet-api syncs each address on its own (`saveAddressSync`), so until the
-// address of the replaced version is synced again, one answer can list that version and its replacement as unconfirmed
+// and a payment one of whose versions is such a row is no second entry. Pending rows of several versions of one payment
+// are the same payment and one row: wallet-api syncs each address on its own (`saveAddressSync`), so until the address
+// of the replaced version is synced again, one answer can list that version and its replacement as unconfirmed
 // together. The one row is the row of the payment's live version (`liveTxid`), the version every other figure of the
 // payment comes from, at the place of the first of them, so the list keeps its order; without a row of the live version
-// the first of them stays.
+// the first of them stays. Only a row of another version joins it: a further row of the payment itself stays a row of
+// its own, as on develop, so rows without wallet-api's version fields (its switch bitcoinSpeedUp off) merge exactly as
+// on develop.
 export function historyWithPayments(
   items: PasskeyTx[],
   refs: HistoryRowRef[],
@@ -237,11 +239,16 @@ export function historyWithPayments(
   for (const payment of payments) {
     const id = pageId(payment);
     const txids = paymentTxids(payment, versions);
-    const names = (ref: HistoryRowRef) =>
-      (id !== undefined && ref.id === id) || ref.txids.some((txid) => txids.includes(txid));
-    const named = rowRefs.flatMap((ref, i) =>
-      !absorbed.has(i) && merged[i]?.pending === true && names(ref) ? [i] : [],
-    );
+    // A row names the payment itself (its page id or its own txid), or another version of it (only rows with wallet-api's
+    // version fields name one: `currentTxid`, a speed-up row among `versions`).
+    const namesItself = (ref: HistoryRowRef) => (id !== undefined && ref.id === id) || ref.txids.includes(payment.txid);
+    const namesOther = (ref: HistoryRowRef) => ref.txids.some((txid) => txid !== payment.txid && txids.includes(txid));
+    const names = (ref: HistoryRowRef) => namesItself(ref) || namesOther(ref);
+    const pending = (i: number) => !absorbed.has(i) && merged[i]?.pending === true;
+    // The rows that are one row of the payment: the first pending row that names the payment itself (as on develop) and
+    // every pending row of another version; a further row of the payment itself stays as it is, as on develop.
+    const itself = rowRefs.findIndex((ref, i) => pending(i) && !namesOther(ref) && namesItself(ref));
+    const named = rowRefs.flatMap((ref, i) => ((pending(i) && namesOther(ref)) || i === itself ? [i] : []));
     if (named.length > 0) {
       const [first] = named;
       const live = liveTxid(payment);

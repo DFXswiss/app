@@ -41,6 +41,7 @@ jest.mock('../contexts/settings.context', () => ({
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { historyWithPayments, paymentRow } from '../components/home/wallet/passkey-outgoing';
 import PasskeyTxDetail, { CANCELLATION_TEXTS, TX_REFRESH_MS } from '../components/home/wallet/passkey-tx-detail';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -433,5 +434,93 @@ describe('Cancel payment after a closed review and a failed live read, switch of
     await settle();
     expect(screen.getByRole('button', { name: 'Cancel payment' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+});
+
+// The history with wallet-api's payments merged in, for rows without wallet-api's version fields (its switch
+// bitcoinSpeedUp off: no `currentTxid`, `replacementKind` or `speedUp`), exactly as develop merges them. develop's
+// historyWithPayments (src/components/home/wallet/passkey-outgoing.tsx:138-161) gives the payment's state to the first
+// pending row that names it by its page id or its own txid (`findIndex`, :150-153; the state, :155), leaves every
+// further pending row of the same payment as it is (a row of its own), adds a payment no row names as a row of its own
+// on top (:156-157) and returns `[...own, ...merged]` (:160). A cancelling replacement (`replacesTxid` without
+// `replacementKind`) is no version of the payment. Its sixth argument (the outbox rows) does not exist on develop.
+describe('the history with payments merged in, rows without version fields, as develop merges them', () => {
+  const t = (key: string) => key;
+  const row = (txid: string, status: string, change: Record<string, unknown> = {}) => ({
+    txid,
+    prepareId: `prep-${txid}`,
+    status,
+    amount: 5000,
+    fee: 141,
+    destination: `bcrt1q${'d'.repeat(38)}`,
+    createdAt: '2026-12-08T00:00:00.000Z',
+    broadcastAt: null,
+    confirmedAt: null,
+    blockHeight: null,
+    attempts: 0,
+    reason: null,
+    replacesTxid: null,
+    ...change,
+  });
+  const payment = row('b', 'broadcast');
+  const queued = row('q', 'queued');
+  const cancelling = row('r', 'broadcast', { replacesTxid: 'b' });
+  const outbox = [payment, queued, cancelling];
+  const chainRow = (txid: string, pending: boolean) => ({
+    txid,
+    type: 'send' as const,
+    title: 'Sent Bitcoin',
+    date: pending ? '' : '08.12.2026',
+    amount: '-0.00005 BTC',
+    direction: 'out' as const,
+    fiatValue: '',
+    pending,
+    pendingLabel: 'Unconfirmed',
+  });
+  // develop's state of the payment `b` on its row (paymentState): pending, wallet-api's status.
+  const STATE = { pending: true, pendingLabel: 'Sent, waiting for confirmation', statusLabel: undefined };
+
+  it('on the desk fallback: the first row of the payment gets its state, a second row of its own txid stays', () => {
+    const items = [chainRow('b', true), chainRow('b', true), chainRow('r', true), chainRow('old', false)];
+    const refs = items.map((item) => ({ id: item.txid, txids: [item.txid] }));
+    const byTxid = (outgoing: { txid: string }) => outgoing.txid;
+    const merged = historyWithPayments(items, refs, [payment, queued] as never, byTxid as never, t, outbox as never);
+    expect(merged).toEqual([
+      paymentRow(queued as never, 'q', t),
+      { ...items[0], ...STATE },
+      items[1],
+      items[2],
+      items[3],
+    ]);
+  });
+
+  it('on the business history: the row of its page id gets its state, a further row of its own txid stays', () => {
+    // The fourth row is in a block: a row that has ended is never merged.
+    const items = ['c-bitcoin-b', 'c-bitcoin-2', 'c-bitcoin-3', 'c-bitcoin-4'].map((id, i) => chainRow(id, i < 3));
+    const refs = [
+      { id: 'c-bitcoin-b', txids: [] },
+      { id: 'c-bitcoin-2', txids: ['b'] },
+      { id: 'c-bitcoin-3', txids: ['r'] },
+      { id: 'c-bitcoin-4', txids: ['b'] },
+    ];
+    const pageId = (outgoing: { txid: string }) => `c-bitcoin-${outgoing.txid}`;
+    const merged = historyWithPayments(items, refs, [payment, queued] as never, pageId as never, t, outbox as never);
+    expect(merged).toEqual([
+      paymentRow(queued as never, 'c-bitcoin-q', t),
+      { ...items[0], ...STATE },
+      items[1],
+      items[2],
+      items[3],
+    ]);
+    // The same rows in another order: the first row naming the payment (here by its own txid) gets the state.
+    const swapped = historyWithPayments(
+      [items[1], items[0], items[2]],
+      [refs[1], refs[0], refs[2]],
+      [payment] as never,
+      pageId as never,
+      t,
+      outbox as never,
+    );
+    expect(swapped).toEqual([{ ...items[1], ...STATE }, items[0], items[2]]);
   });
 });
