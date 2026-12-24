@@ -68,7 +68,8 @@
   "/compliance/bank-tx/{id}": {
     "as": "Compliance",
     "data": "bankTx",
-    "text": "Transaction"
+    "found": "dfx.bankTx.{id}",
+    "text": "Account Service Ref:"
   },
   "/compliance/bank-tx/{id}/recall": {
     "as": "Compliance",
@@ -87,12 +88,12 @@
   "/compliance/call-queues/{queue}": {
     "as": "Compliance",
     "data": "callQueue",
-    "text": "User Name"
+    "text": "Unavailable"
   },
   "/compliance/call-queues/{queue}/{userDataId}": {
     "as": "Compliance",
     "data": "callQueue",
-    "text": "Call outcome"
+    "text": "Save Outcome"
   },
   "/compliance/custody-orders": {
     "as": "Admin",
@@ -200,7 +201,8 @@
   },
   "/dashboard/financial/kundengelder/lines": {
     "as": "Admin",
-    "text": "Buchungen"
+    "path": "/dashboard/financial/kundengelder/lines?year=2026&sheet=CheckoutLtdCHF&account=CheckoutLtdCHF&line=buy&label=E2E",
+    "text": "Keine Buchungen"
   },
   "/dashboard/financial/liquidity": {
     "as": "Admin",
@@ -232,10 +234,12 @@
   },
   "/hardware-key": {
     "as": "Admin",
+    "lands": "/sitemap",
     "text": "Sitemap"
   },
   "/hardware-key/add": {
     "as": "Admin",
+    "refused": "net::ERR_CONNECTION_REFUSED",
     "text": "Add a further YubiKey"
   },
   "/invoice": {
@@ -361,7 +365,7 @@
   },
   "/realunit/referral/{id}": {
     "as": "Compliance",
-    "data": "realUnitPromo",
+    "data": "realUnitReferral",
     "text": "Credited"
   },
   "/realunit/support": {
@@ -397,6 +401,7 @@
   },
   "/safe": {
     "as": "customer",
+    "data": "safe",
     "text": "My DFX Safe"
   },
   "/sell": {

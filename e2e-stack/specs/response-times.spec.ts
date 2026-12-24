@@ -26,12 +26,17 @@ interface PageVisit {
   data?: keyof typeof PAGE_DATA;
   /** The path to open, for a page that needs more than its pattern with the values of `data`. */
   path?: string;
-  /** A path the customer comes from, opened before the visits. */
+  /** An address the customer comes from, for a page that shows what another one left. */
   before?: string;
+  /** The key in the session storage where the page finds what the page before it left, `found` of the data. */
+  found?: string;
   /** The path at the end, for a page that always leads on to another one. */
   lands?: string;
-  /** The status of the one refusal the page is there for, such as that of a payment link nobody took yet. */
-  refused?: number;
+  /**
+   * The status of the one refusal the page is there for, such as that of a payment link nobody took yet, or the error of
+   * the one request that fails, such as that to the program for the hardware key on the desk.
+   */
+  refused?: number | string;
   /** The exact text of an element only this page shows once its content is there. */
   text: string;
 }
@@ -49,6 +54,8 @@ function visit(page: Page, path: string, text: string): Promise<number> {
         const originalFetch = window.fetch;
         let waiting = 0;
         window.fetch = async (...args) => {
+          // An open payment is waited for as long as it takes: that answer is no part of the page.
+          if (`${args[0]}`.includes('/lnurlp/wait/')) return originalFetch(...args);
           waiting += 1;
           try {
             const response = await originalFetch(...args);
@@ -114,7 +121,7 @@ test.describe('Response times', () => {
     await cleanupCreatedData();
   });
 
-  for (const [name, { as, data, path: pattern = name, before, lands, refused: expected, text }] of VISITS) {
+  for (const [name, { as, data, path: pattern = name, before, found, lands, refused: expected, text }] of VISITS) {
     test(`response time of ${name}`, async ({ page }) => {
       test.setTimeout(4 * LIMIT_MS);
       const customer = as === 'customer' || data ? await createCustomer() : undefined;
@@ -153,6 +160,7 @@ test.describe('Response times', () => {
       await expect(page.getByText(originText, { exact: true }).first()).toBeVisible();
       await expect(content, `${origin} already shows "${text}"`).toHaveCount(0);
 
+      if (found) await page.evaluate(([key, value]) => sessionStorage.setItem(key, value), [fill(found), values.found]);
       if (before) await visit(page, fill(before), text);
       await visit(page, path, text);
       await visit(page, origin, originText);

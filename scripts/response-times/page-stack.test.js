@@ -95,8 +95,13 @@ test('an API whose configuration cannot be read is not built', (t) => {
 });
 
 test('the built copy of the API gets the settings the pages need, and a missing one stops the build', (t) => {
-  const [config, products] = ['config.js', 'environments/loc.js'].map((name) => `dist/src/config/${name}`);
+  const [config, products, chains] = [
+    'config/config.js',
+    'config/environments/loc.js',
+    'integration/alchemy/services/alchemy.service.js',
+  ].map((name) => `dist/src/${name}`);
   const root = directoryWith(t, {
+    [chains]: '{ network: alchemyNetwork, }',
     [config]: 'return `http://localhost:${this.port}/${version}`;',
     [products]:
       'products: {\n  swap: false, // checked\n  custody: true,\n  realUnit: false,\n  realUnitSell: false,\n}',
@@ -104,12 +109,13 @@ test('the built copy of the API gets the settings the pages need, and a missing 
   const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 
   configure(root);
+  assert.equal(read(chains), "{ network: alchemyNetwork, url: 'http://127.0.0.1:3998', }");
   assert.equal(read(config), 'return `http://localhost:3000/${version}`;');
   assert.equal(
     read(products),
     'products: {\n  swap: true, // checked\n  custody: true,\n  realUnit: true,\n  realUnitSell: false,\n}',
   );
-  assert.throws(() => configure(root), /config\.js of the API does not hold .* once/);
+  assert.throws(() => configure(root), / of the API does not hold .* once/);
 });
 
 test('the app is built without the type check and a cache and minified one bundle after the other', async (t) => {
@@ -152,6 +158,28 @@ test('the app is built without the type check and a cache and minified one bundl
     results.map((result) => result.value ?? result.reason.message),
     ['a', 'broken', 'b'],
   );
+});
+
+test('the stand-in for the test chain answers the calls about the prize wallet and refuses others', async (t) => {
+  const server = createIndexer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const call = async (method, params) => {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 7, method, params });
+    return (await fetch(`http://127.0.0.1:${server.address().port}/key`, { method: 'POST', body })).json();
+  };
+
+  assert.deepEqual(await call('eth_getBalance', ['0x1', 'latest']), {
+    jsonrpc: '2.0',
+    id: 7,
+    result: '0xde0b6b3a7640000',
+  });
+  const { result } = await call('alchemy_getTokenBalances', ['0x1', ['0x2']]);
+  assert.deepEqual(result, {
+    address: '0x1',
+    tokenBalances: [{ contractAddress: '0x2', tokenBalance: '0x64', error: null }],
+  });
+  assert.equal((await call('eth_sendRawTransaction', ['0x'])).error.code, -32601);
 });
 
 test('the stand-in for the RealUnit indexer answers the queries of the API', async (t) => {

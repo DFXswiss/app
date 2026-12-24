@@ -65,16 +65,20 @@ function assert(isTrue, message) {
 // in the links it gives out the address the app reaches it at, that of front-api. Changed only in this copy.
 const PRODUCTS = ['custody', 'realUnit', 'swap'];
 const SETTINGS = {
-  'environments/loc.js': PRODUCTS.map((product) => [
+  'config/environments/loc.js': PRODUCTS.map((product) => [
     new RegExp(`(?<=^\\s+${product}: )(?:true|false)(?=,)`, 'm'),
     'true',
   ]),
-  'config.js': [[/(?<=http:\/\/localhost:)\$\{this\.port\}/, '3000']],
+  // The RealUnit pages read the balance of the prize wallet from the test chain; page-stack-indexer.js answers.
+  'integration/alchemy/services/alchemy.service.js': [
+    ['network: alchemyNetwork,', "network: alchemyNetwork, url: 'http://127.0.0.1:3998',"],
+  ],
+  'config/config.js': [[/(?<=http:\/\/localhost:)\$\{this\.port\}/, '3000']],
 };
 
 function configure(root, settings = SETTINGS) {
   for (const [name, changes] of Object.entries(settings)) {
-    const file = path.join(root, 'dist', 'src', 'config', name);
+    const file = path.join(root, 'dist', 'src', name);
     let code = fs.readFileSync(file, 'utf8');
     for (const [setting, value] of changes) {
       const parts = code.split(setting);

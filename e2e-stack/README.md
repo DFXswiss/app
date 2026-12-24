@@ -658,17 +658,18 @@ without one cannot be measured, and the command names it:
   values of the placeholders, for a page that needs one;
 - `path`: the address to open, where it is more than the pattern of the page with those values;
 - `before`: an address the customer comes from, for a page that shows what another one left;
+- `found`: the key in the session storage under which the page finds what the page before it left (`found` of the data);
 - `lands`: the path at the end, for a page that always leads on to another one;
-- `refused`: the status of the one refusal a page is there for. Any other refused or failed answer ends the measurement.
+- `refused`: the status of the one refusal a page is there for, or the error of the one request that fails there. Any other refused or failed answer ends the measurement.
 
 `measure.js` does not use the Docker stack but `scripts/page-stack.sh`: Postgres, the DFX API, front-api, the app and
 Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start. Then each page gets a
 stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not meet
 (only the browser stays, in Playwright's cache). The DFX API runs with the products its local configuration leaves off
-(`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer. The Docker stack is one per machine: a second `scripts/run.sh` waits
-for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh` needs Linux, root, Node.js 24, PostgreSQL 16, the packages of
-this repository and a checkout of the DFX API and of front-api, beside this repository or named by `E2E_API_REPO` and
-`E2E_FRONT_API_REPO`:
+(`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer and the test chain. The
+Docker stack is one per machine: a second `scripts/run.sh` waits for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh`
+needs Linux, root, Node.js 24, PostgreSQL 16, the packages of this repository and a checkout of the DFX API and of
+front-api, beside this repository or named by `E2E_API_REPO` and `E2E_FRONT_API_REPO`:
 
 ```bash
 npm ci --ignore-scripts

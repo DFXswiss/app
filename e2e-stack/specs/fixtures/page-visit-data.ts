@@ -114,7 +114,12 @@ export const PAGE_DATA = {
     return { id: `${(await createSupportIssue(customer.jwt, { tag: TAG })).supportIssueId}` };
   },
 
-  bankTx: async () => ({ id: `${(await createBankTx({ tag: TAG, type: 'BuyCrypto' })).bankTxId}` }),
+  /** The page shows what the search before it left in the session; the API gives no single bank payment. */
+  bankTx: async () => {
+    const { bankTxId } = await createBankTx({ tag: TAG, type: 'BuyCrypto' });
+    const found = { id: bankTxId, accountServiceRef: TAG, amount: 187, currency: 'CHF', type: 'BuyCrypto' };
+    return { id: `${bankTxId}`, found: JSON.stringify(found) };
+  },
 
   /** The page takes the transaction of the bank payment. */
   bankTxToReturn: async (customer) => ({ id: `${(await transactionOf(customer, 'pending_buy')).transactionId}` }),
@@ -122,8 +127,8 @@ export const PAGE_DATA = {
   mrosCase: async ({ userDataId }) => ({ id: `${(await createMrosCase({ userDataId })).mrosId}` }),
 
   callQueue: async ({ userId, userDataId, jwt }) => {
-    await createCallQueueEntry({ tag: TAG, userId, userDataId, jwt, amlReason: 'ManualCheckPhone' });
-    return { queue: 'ManualCheckPhone', userDataId: `${userDataId}` };
+    await createCallQueueEntry({ tag: TAG, userId, userDataId, jwt });
+    return { queue: 'UnavailableSuspicious', userDataId: `${userDataId}` };
   },
 
   /** What the API writes about the balances every minute, which it does not do on the test stack. */
@@ -172,6 +177,29 @@ export const PAGE_DATA = {
       ...{ credited: false, reviewStatus: 'Pending' },
     });
     return { id: `${id}` };
+  },
+
+  realUnitReferral: async (customer) => {
+    const { userId, userDataId } = customer;
+    await makeRealUnitCustomer(customer);
+    const host = await createCustomer();
+    await makeRealUnitCustomer(host);
+    const invite = { hostId: host.userId, userDataId: host.userDataId, guestName: 'E2E Guest', code: `E2E${userId}` };
+    const inviteId = await insert('real_unit_invite', { ...invite, status: 'Bound', kind: 'Personal' });
+    const binding = { userId, kind: 'Invite', inviteId, consumedAt: new Date(), credited: false };
+    return {
+      id: `${await insert('real_unit_code_binding', { ...binding, reviewStatus: 'Pending' })}`,
+      userDataId: `${userDataId}`,
+    };
+  },
+
+  /** The account the safe makes gets the next referral code, so there has to be one before. */
+  safe: async ({ userId }) => {
+    await queryRows(
+      `UPDATE "user" SET ref = '000-001' WHERE id = $1 AND NOT EXISTS (SELECT FROM "user" WHERE ref IS NOT NULL)`,
+      [userId],
+    );
+    return {};
   },
 
   /** The second factor by mail, given within the last hours from the address the customer signs in from. */
