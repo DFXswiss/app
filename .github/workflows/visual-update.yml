@@ -91,9 +91,10 @@ jobs:
           fi
           { echo "branch=$branch"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
 
-  # Does not wait for the result of `resolve` (same event fields, same refusal). Install and dev server take most of every job on the 4-core arm runner; eighteen
-  # shards keep the tests of each short (the commit job reads SHARDS below). Twelve shards no longer fit:
-  # with the wallet 1.x packages, render shard 4/12 ran out of its 7 minutes three times in a row.
+  # Does not need the result of `resolve` (same event fields, same refusal). Install and dev server take
+  # most of every job on the 4-core arm runner; eighteen shards keep the tests of each short (the commit
+  # job reads SHARDS below). Twelve shards no longer fit: with the wallet 1.x packages, render shard 4/12
+  # ran out of its 7 minutes three times in a row.
   render:
     name: Render shard ${{ matrix.shard }}/18
     runs-on: ubuntu-24.04-arm
