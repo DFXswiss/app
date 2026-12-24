@@ -428,16 +428,7 @@ test.describe('Buy flow', () => {
   // /buy
   // =========================================================================
 
-  test('/buy: logged-out user is redirected to /login', async ({ page }) => {
-    await page.goto('/buy');
-    await page.waitForLoadState('networkidle');
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'logged-out /buy must redirect to /login (useAddressGuard)',
-        timeout: 15000,
-      })
-      .toBe('/login');
-  });
+  // /buy without a session: shared/buy-signed-out.spec.ts.
 
   test('/buy: authenticated user sees spend/get form and Buy title', async ({ page }) => {
     const user = await createUser({ tag: 'buy-render', kycLevel: 30, completePersonalData: true });
@@ -1258,16 +1249,7 @@ test.describe('Buy flow', () => {
   // /buy/info
   // =========================================================================
 
-  test('/buy/info: a logged-out user is sent through the root according to rootLoginRedirect', async ({ page }) => {
-    await page.goto('/buy/info');
-    await page.waitForLoadState('networkidle');
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'logged-out /buy/info must go through the root (useAddressGuard default /)',
-        timeout: 15000,
-      })
-      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
-  });
+  // /buy/info without a session: shared/buy-signed-out.spec.ts.
 
   test('/buy/info: missing required params shows exact error string', async ({ page }) => {
     const user = await createUser({ tag: 'buy-info-miss', kycLevel: 30, completePersonalData: true });
@@ -1498,16 +1480,7 @@ test.describe('Buy flow', () => {
   // /buy/success
   // =========================================================================
 
-  test('/buy/success: a logged-out user (no cko-payment-id) is sent through the root', async ({ page }) => {
-    await page.goto('/buy/success');
-    await page.waitForLoadState('networkidle');
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'logged-out /buy/success must go through the root (useAddressGuard when cko-payment-id is absent)',
-        timeout: 15000,
-      })
-      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
-  });
+  // /buy/success without a session: shared/buy-payment-result.spec.ts.
 
   test('/buy/success: user with mail sees Done! completion copy', async ({ page }) => {
     // createUser sets a mail by default → hasMail branch of BuyCompletion.
@@ -1524,21 +1497,7 @@ test.describe('Buy flow', () => {
   // /buy/failure
   // =========================================================================
 
-  test('/buy/failure: renders for anyone and Retry navigates to /buy', async ({ page }) => {
-    // No guard — accessible without login.
-    await page.goto('/buy/failure');
-    await page.waitForLoadState('networkidle');
-    await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/buy/failure');
-
-    await expect(page.getByText('Failed!', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('Your payment has failed. Please try again.')).toBeVisible();
-
-    await page.getByRole('button', { name: 'Retry' }).click();
-    // Retry navigates to /buy; without a session the address guard then sends /login.
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).not.toBe('/buy/failure');
-    const path = normPath(new URL(page.url()).pathname);
-    expect(['/buy', '/login']).toContain(path);
-  });
+  // /buy/failure without a session, with Retry: shared/buy-payment-result.spec.ts.
 
   test('/buy/failure: also renders when authenticated', async ({ page }) => {
     const { jwt } = await loginAs('User');
@@ -1551,16 +1510,7 @@ test.describe('Buy flow', () => {
   // /buy/personal-iban
   // =========================================================================
 
-  test('/buy/personal-iban: logged-out user is redirected to /login', async ({ page }) => {
-    await page.goto('/buy/personal-iban');
-    await page.waitForLoadState('networkidle');
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'logged-out /buy/personal-iban must redirect to /login',
-        timeout: 15000,
-      })
-      .toBe('/login');
-  });
+  // /buy/personal-iban without a session: shared/buy-signed-out.spec.ts.
 
   test('/buy/personal-iban: without currency shows missing-currency error', async ({ page }) => {
     const user = await createUser({ tag: 'piban-nocur', kycLevel: 30, completePersonalData: true });

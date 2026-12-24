@@ -79,6 +79,8 @@
   "sepa-misc.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "shared-run-mode.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "shared/app-start.spec.ts": { "ci": true, "dev": true, "stg": false, "prd": false },
+  "shared/buy-payment-result.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "shared/buy-signed-out.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "shared/front-api-version.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "smoke.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "spark-lightning.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
