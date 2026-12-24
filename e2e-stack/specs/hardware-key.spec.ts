@@ -1686,7 +1686,9 @@ test.describe('Staff hardware-key login', () => {
       { role: 'Compliance', helper: 22, webAuthn: 28, home: '/compliance' },
       { role: 'Support', helper: 23, webAuthn: 29, home: '/support/dashboard' },
       { role: 'RealUnit', helper: 24, webAuthn: 30, home: '/realunit' },
-      { role: 'Marketing', helper: 25, webAuthn: 31, home: '/' },
+      // Marketing has no staff screen: the sign-in lands on the root (hardware-key.screen.tsx, staffHome), which sends a
+      // signed-in session on to /account while rootLoginRedirect is on.
+      { role: 'Marketing', helper: 25, webAuthn: 31, home: ROOT_LOGIN_REDIRECT ? '/account' : '/' },
     ];
 
     function visitedPaths(page: Page): string[] {

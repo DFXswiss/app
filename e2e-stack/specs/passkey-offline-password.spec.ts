@@ -123,18 +123,21 @@ async function expectOfflineFromMemory(
   context: BrowserContext,
   whileOffline?: () => Promise<void>,
 ): Promise<void> {
-  let sent = 0;
+  // Counted from the moment the offline view shows: until the page has the browser's offline event, a load it started
+  // (the desk's refresh after Reload data, for example) is no request of the offline view.
+  const sent: string[] = [];
   const count = (request: Request) => {
-    if (new URL(request.url()).pathname.includes('/v1/wallet/')) sent += 1;
+    const { pathname } = new URL(request.url());
+    if (pathname.includes('/v1/wallet/')) sent.push(`${request.method()} ${pathname}`);
   };
-  page.on('request', count);
   await context.setOffline(true);
   const notice = page.getByTestId('passkey-offline');
   await expect(notice).toBeVisible({ timeout: 30_000 });
   await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
+  page.on('request', count);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   expect(new URL(page.url()).pathname).toBe('/wallet');
-  expect(sent).toBe(0);
+  expect(sent, `requests to wallet-api while the offline view shows: ${sent.join(', ')}`).toEqual([]);
   if (whileOffline) await whileOffline();
   page.off('request', count);
   await context.setOffline(false);

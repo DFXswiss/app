@@ -745,6 +745,8 @@ test.describe('Support dashboard (staff)', () => {
       kycLevel: 30,
       completePersonalData: true,
     });
+    // Both transactions go through the customer's one buy route: the API refuses a second route for the same asset
+    // (POST /v1/buy answers 409 "Buy route already exists"), so the second one reuses the route of the first.
     const transactions: Awaited<ReturnType<typeof createTransaction>>[] = [];
     for (const amount of [111, 222]) {
       transactions.push(
@@ -756,6 +758,7 @@ test.describe('Support dashboard (staff)', () => {
           jwt: customer.jwt,
           amount,
           inputAsset: 'CHF',
+          buyId: transactions[0]?.buyId,
         }),
       );
     }
