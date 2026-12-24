@@ -37,6 +37,7 @@ const USER = {
   language: { id: 1, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
   currency: { id: 1, name: 'CHF', buyable: true, sellable: true },
   kyc: { hash: 'synthetic-kyc-hash', level: 0, dataComplete: false },
+  capabilities: { screeningNoticeRequired: true },
   volumes: { buy: { total: 0, annual: 0 }, sell: { total: 0, annual: 0 }, swap: { total: 0, annual: 0 } },
   addresses: [ADDRESS],
   activeAddress: undefined,
