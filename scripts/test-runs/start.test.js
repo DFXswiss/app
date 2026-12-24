@@ -12,6 +12,8 @@ const { HEADER } = require('./list');
 const { main } = require('./start');
 
 const START = path.join(__dirname, 'start.js');
+// Started through start.js, these tests get the checkouts it found; they look for their own.
+for (const name of ['E2E_API_REPO', 'E2E_WALLET_API_REPO', 'E2E_FRONT_API_REPO']) delete process.env[name];
 
 // A repository with these runs. `ran` and `prepared` lie outside of it, as every run has a copy of its own.
 function repository(t, runs, { rows = '', prepare = 'true', shared = {} } = {}) {
@@ -43,10 +45,10 @@ test('without a name it starts exactly the due runs, each in a clean copy that i
       { name: 'b', command: `test ! -e left && ${look}; exit 3` },
       { name: 'fresh', command: `touch ${outside}/fresh` },
     ],
-    { rows: `fresh,${fresh},1.000,4,pass\n`, prepare: `echo x >> ${outside}/prepared` },
+    { rows: `a,0,0,0,\nfresh,${fresh},1.000,4,pass\n`, prepare: `echo x >> ${outside}/prepared` },
   );
   assert.equal(await start('--list'), 0);
-  assert.deepEqual(lines, ['a: never run', 'b: never run', '2 of 3 runs are due']);
+  assert.deepEqual(lines, ['a: never run', 'b: without a row', '2 of 3 runs are due']);
 
   assert.equal(await start(), 1);
   const cores = os.cpus().length;

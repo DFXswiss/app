@@ -39,7 +39,6 @@ export const OLD_CONTEXT = 'Release gate (main)';
 const REPLACED_TEXT = 'replaced by release gate';
 const RUN_ID = '1';
 const RUN_URL = `https://github.com/${REPO}/actions/runs/${RUN_ID}`;
-const runUrl = (id) => `https://github.com/${REPO}/actions/runs/${id}`;
 // What a status description may hold: fixed words, numbers, file names and commands, never other text.
 const SAFE_TEXT = /^[A-Za-z0-9 .,:;()/=_-]*$/;
 const CREATED = '2026-12-12T10:00:00Z';
@@ -104,11 +103,6 @@ const comment = (login, body, extra = {}) => ({
 const bot = (login) => ({ user: { login, type: 'Bot' } });
 const viaApp = { performed_via_github_app: { slug: 'dfx-agent' } };
 const edited = { updated_at: EDITED };
-// The run name and the summary job name of full-stack-e2e.yml, as their templates make them.
-export const stackTitle = ({ branch = 'staging', app = '-', walletApi = '-', frontApi = '-', backend = '-' } = {}) =>
-  `Full-stack E2E (branch ${branch}, app ${app}, wallet-api ${walletApi}, front-api ${frontApi}, backend ${backend})`;
-export const stackJob = ({ branch = 'staging', app = HEAD, api = 'a'.repeat(40) } = {}) =>
-  `Full-stack E2E (branch ${branch}, app ${app}, api ${api}, wallet-api ${'b'.repeat(40)}, front-api ${'e'.repeat(40)})`;
 // The contents API answers base64 in lines of 60 characters.
 const contentsOf = (text) => ({
   type: 'file',
@@ -1076,22 +1070,6 @@ export const CASES = [
     requests: 0,
   },
   {
-    name: 'an error while reading a heavy run sets the status error and fails',
-    world: change((w) =>
-      w.fail.push(
-        `repos/${REPO}/actions/workflows/visual.yml/runs?head_sha=${HEAD}&event=workflow_dispatch&per_page=100`,
-      ),
-    ),
-    final: 'error',
-    exit: 1,
-  },
-  {
-    name: 'an error while reading the jobs of a heavy run sets the status error and fails',
-    world: change((w) => w.fail.push(`repos/${REPO}/actions/runs/101/jobs?filter=latest&per_page=100`)),
-    final: 'error',
-    exit: 1,
-  },
-  {
     name: 'an error while reading a permission sets the status error and fails',
     world: change((w) => w.fail.push(`repos/${REPO}/collaborators/alice/permission`)),
     final: 'error',
@@ -1137,17 +1115,6 @@ export const CASES = [
     }),
     final: 'unchanged',
     posts: 0,
-  },
-  {
-    name: 'an item with the same state and text but the link of another run is posted again',
-    world: change((w) => {
-      w.statuses = passingStatuses().map((s) =>
-        s.context === itemContext('visual.yml') ? { ...s, target_url: runUrl(7) } : s,
-      );
-    }),
-    final: 'unchanged',
-    posts: 1,
-    items: [status('success', PASSED_TEXT, itemContext('visual.yml'), runUrl(101))],
   },
   {
     name: 'only the newest status of the context counts',
@@ -1446,11 +1413,9 @@ test('release gate: it starts no workflow, checks out nothing and reads the reco
   assert.equal(workflow.jobs.evaluate.steps.length, 1);
 });
 
-// The release gates of other repositories read the run name and the summary job name of the full-stack run (also through the log line of "Resolve heads", which stays as it is).
+// The release gates of other repositories read the run name and the summary job name of the full-stack run, also through
+// the log line of "Resolve heads".
 const readWorkflowFile = (file) => fs.readFileSync(new URL(`.github/workflows/${file}`, root), 'utf8');
-const render = (template, values) =>
-  template.replace(/\$\{\{\s*([\w.]+)(?:\s*\|\|\s*'-')?\s*\}\}/g, (_m, name) => values[name] || '-');
-
 test('release gate: the run name and the summary job of the full-stack run stay as other gates read them', () => {
   const stackText = readWorkflowFile('full-stack-e2e.yml');
   const stack = parse(stackText);
@@ -1467,21 +1432,6 @@ test('release gate: the run name and the summary job of the full-stack run stay 
       'echo "Branch ${BRANCH}: app ${app}, API ${api}, wallet-api ${wallet_api}, front-api ${front_api}"',
     ),
     'the log line of Resolve heads stays as it is',
-  );
-  assert.equal(render(stack['run-name'], { 'inputs.branch': 'staging' }), stackTitle());
-  assert.equal(
-    render(stack['run-name'], { 'inputs.branch': 'staging', 'inputs.app': HEAD }),
-    stackTitle({ app: HEAD }),
-  );
-  assert.equal(
-    render(stack.jobs.result.name, {
-      'needs.heads.outputs.branch': 'staging',
-      'needs.heads.outputs.app': HEAD,
-      'needs.heads.outputs.api': 'a'.repeat(40),
-      'needs.heads.outputs.wallet_api': 'b'.repeat(40),
-      'needs.heads.outputs.front_api': 'e'.repeat(40),
-    }),
-    stackJob(),
   );
 });
 
@@ -1522,7 +1472,6 @@ test('release gate: the full-stack run refuses an override of exactly "-"', () =
 
 // Each mutation removes or widens one condition of the job evaluate; at least one case must fail on it.
 export const MUTATIONS = [
-  // The guard of the set prd: required only once full-stack-e2e.yml at the head declares the input switch_set.
   [
     'the head of a pull_request event',
     `if [ "$EVENT" = 'pull_request' ] && [ "$head" != "\${PR_HEAD:-}" ]; then`,

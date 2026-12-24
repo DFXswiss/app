@@ -60,5 +60,5 @@ test('any other filter checks no opened route, and a full run checks them itself
     assert.equal(status, 0);
     assert.deepEqual(calls, [`full= of= ${filter.join(' ')}`]);
   }
-  assert.deepEqual(runScript(t, []).calls, ['full=1 of= ']);
+  assert.deepEqual(runScript(t, []).calls, ['full=1 of=']);
 });

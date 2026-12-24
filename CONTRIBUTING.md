@@ -25,6 +25,8 @@ alone. In this repository:
   `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
   those. A run made in a test VM prints a line `test-run ...`; `--record <file>` enters it here.
+- `node scripts/test-runs/check.js` judges the list for the release, as `release gate / test runs`; it starts nothing.
+  CodeQL and the review bot run on GitHub only: their row reads the newest run of the branch.
 - The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
 - `node scripts/response-times/measure.js --list` names the due pages, without `--list` it measures them, and with page
   names only those ([how](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
@@ -228,8 +230,8 @@ difference between them is a bug.
   `src/__tests__/feature-flags.test.ts`. It compares the whole key set and every value of the two files, names no
   switch (a new switch is compared without a change of the test) and fails with every differing switch and both values.
   It runs in the job `Build and test` of the light checks (`.github/workflows/pr.yml`): it is listed in
-  `scripts/checks/jest-fs-tests.txt`, so every reduced run of that job runs it, and every full run runs it with the
-  whole suite: the full run `PR CI full`, which the release gate requires on the head of every release into `main`. The
+  `scripts/checks/jest-fs-tests.txt`, so every reduced run of that job runs it, and the full run `PR CI full` runs it
+  with the whole suite. The
   deploy workflows of Develop and Staging run no Jest ([Default CI budget](#default-ci-budget)); the whole suite runs
   in the deploy by hand (see
   [When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)); `prd.yml` is disabled (see [Production
@@ -1037,7 +1039,7 @@ tests the script. A38 does not apply to the release pull requests (`.github/pr-g
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
 `main`. A second open point for an admin, of the [Test and review protocol](#test-and-review-protocol): the required
 checks of `main` `release gate` (a commit status, never skipped, source GitHub Actions, beside `Release source
-branch`), `Lint and Markdown format` and `Build and test`, and the repository variable `A38_RELEASE_RECORDERS`; no
+branch`), and the repository variable `A38_RELEASE_RECORDERS`; no
 ruleset "Require workflows to pass" with the release gate, whose run ends green while the gate is pending.
 
 ### Production rollout
@@ -1142,9 +1144,7 @@ format` (eslint and the checks that take seconds) and `Build and test` (the type
   fails it when the merge GitHub would make has another tree than the head.
 - **The full run** of PR CI, started by hand without `base` (run name `PR CI full`), runs every light check, the whole
   Jest suite, both builds, the release gate tests and the PRD deploy test:
-  `gh workflow run pr.yml --ref <branch> -f head=$(git rev-parse origin/<branch>)`. The release gate requires a
-  successful full run on exactly the head of the release pull request into `main`, like a heavy suite (see
-  [Test and review protocol](#test-and-review-protocol)); before that release the work it holds is required there.
+  `gh workflow run pr.yml --ref <branch> -f head=$(git rev-parse origin/<branch>)`.
 - **A push to `main`** tests and builds nothing again: its `Build and test` passes only with evidence
   (`scripts/checks/release-evidence.sh`): a release merge whose tree equals its second parent on `staging`, whose
   newest `release gate` status by GitHub Actions is `success` or which has a successful `PR CI full` run, or a
@@ -1231,17 +1231,17 @@ other.
 
 #### What runs where
 
-| Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                                                                                                                                                                     |
-| ----------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the Hub after Review 1, or by a person; no `pull_request` trigger (a release pull request shows the checks of the push run of its head)                                                                                                                                                                 |
-| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                                                                                                                                                     |
-| `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch but `develop`, `staging` and `main`, and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                                                                                                                                                      |
-| `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                                                                                        |
-| `release-gate-main.yml` (`release gate`)                                                                          | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a heavy suite started by hand on `staging` that completed, a sweep every 15 minutes, and by hand; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds) |
-| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                                   |
-| `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                              |
-| `dev.yml`, `stg.yml`                                                                                              | deploy    | never; `push` of their branch (one job `Lint and build`, then the deploy); their checks are the checks of the release pull request of that head                                                                                                                                                                       |
-| `prd.yml`, `handbook-deploy.yaml`                                                                                 | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                                                                                                                                           |
+| Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the Hub after Review 1, or by a person; no `pull_request` trigger (a release pull request shows the checks of the push run of its head)                                                                                                      |
+| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                                                                                          |
+| `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch but `develop`, `staging` and `main`, and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                                                                                           |
+| `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                             |
+| `release-gate-main.yml` (`release gate`)                                                                          | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a sweep every 15 minutes, and by hand; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds) |
+| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                        |
+| `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                   |
+| `dev.yml`, `stg.yml`                                                                                              | deploy    | never; `push` of their branch (one job `Lint and build`, then the deploy); their checks are the checks of the release pull request of that head                                                                                                            |
+| `prd.yml`, `handbook-deploy.yaml`                                                                                 | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                                                                                |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
 nothing left to say.
@@ -1410,7 +1410,7 @@ Review 1 record for that head, draft or not, or a light run a person started by 
 - the release gate `release-gate-main.yml` leaves its rule: the condition of its job `resolve` is not exactly the
   release gate condition (the release pull request `staging` -> `main` of this repository, a comment that holds a
   release record or held one before an edit on a pull request titled `Release: staging -> main` by the authors the gate
-  accepts, a heavy suite started by hand on `staging` of this repository, the sweep, or by hand from the default
+  accepts, the sweep, or by hand from the default
   branch), its job `evaluate` runs without a pull request number from `resolve`, its `pull_request` is not filtered to
   `main`, it has a workflow-level concurrency group, `evaluate` has another group than one per pull request number (and
   one of its own for a run without a number) or `cancel-in-progress: true`, its permissions are not exactly
@@ -1418,8 +1418,8 @@ Review 1 record for that head, draft or not, or a light run a person started by 
   read and `statuses: write` (no right on runs, `actions`), it takes its recorders from
   anything but the repository variable `A38_RELEASE_RECORDERS`, it does not read its run number, it is not named
   `release gate` or a name of it or of its jobs or statuses holds the protocol's code name, it does not set exactly the
-  status `release gate`, or it does not require, and run again on the completion of, every heavy suite but
-  `visual-update.yml`; or another workflow than the release gate can write commit statuses, a workflow sets no top-level permissions, or a job of any workflow is named like a status of
+  status `release gate`, or it does not judge both lists
+  (`release gate / test runs`, `release gate / response times`); or another workflow than the release gate can write commit statuses, a workflow sets no top-level permissions, or a job of any workflow is named like a status of
   the gate (`release gate`, or `release gate / <item>`, in any case);
 - in a workflow that a pull request or a comment starts (`pull_request`, `pull_request_target`, `issue_comment`), the
   `timeout-minutes` of the jobs along a chain of `needs` sum to more than 9 (a job without them counts GitHub's 360);
@@ -2875,24 +2875,11 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   E2E, visual) stays by hand.
 - **Stage 2, release pull request `develop` -> `staging`.** Only the checks of the push run of its head (DEV CI/CD)
   and `Release source branch` ([Default CI budget](#default-ci-budget)).
-- **Stage 3, release pull request `staging` -> `main`.** Before every merge, on exactly its head: the full PR CI run
-  (`PR CI full`: every light check, the whole Jest suite, both builds and the long CI tooling tests, which the automatic
-  runs leave out by the [Default CI budget](#default-ci-budget)) and every heavy suite, each started by hand by a person
-  on `staging` while `staging` is at that head:
-
-  ```sh
-  gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging
-  gh workflow run visual.yml --repo DFXswiss/app --ref staging
-  gh workflow run codeql.yml --repo DFXswiss/app --ref staging
-  gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref staging -f pr_number=<release pull request> -f base_ref=main
-  gh workflow run handbook-check.yaml --repo DFXswiss/app --ref staging
-  gh workflow run pr.yml --repo DFXswiss/app --ref staging -f head=$(git rev-parse origin/staging)
-  ```
-
+- **Stage 3, release pull request `staging` -> `main`.** Before every merge, on exactly its head: the list of the test
+  runs and the list of the response times pass ([Heavy tests and response times](#heavy-tests-and-response-times));
   the release review (one review run of the diff between `main` and the head, posted on the release pull request
   without the A38 review marker, so it is no Review 1 or Review 2 comment); and the Cloudflare security review of the
-  released range. `visual-update.yml` renders baselines and tests nothing, so it is no part of stage 3. A new head needs
-  all of it again.
+  released range. A new head needs both again, and its lists are judged again.
 
 - **Release records.** The release review and the Cloudflare security review are each recorded in a comment on the
   release pull request with one line, `kind` `release-review` or `cloudflare-security-review`, `result` `pass` or
@@ -2918,12 +2905,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   of its kind; a well-formed record of another head is ignored. Per kind only each recorder's newest entry counts, so a
   recorder corrects their own record, or lifts their own block, with a newer clean record; another recorder's record
   never does. The kind passes only when no recorder's newest entry is `fail` or blocked and at least one is `pass`:
-  post a new comment instead of editing one. Heavy runs count only when started by hand (`workflow_dispatch`) in this
-  repository: a `pull_request` run at the same commit runs its base's workflow file and never counts. Of the counted
-  runs of a suite at the head only the newest decides (by the start of its latest attempt, then by id): a failed or
-  cancelled newest run fails the suite and no older success counts, and while any counted run, also a re-run, is
-  queued or running the suite is pending until it ends. A new successful run, or a successful re-run, replaces a
-  failed one. Residuals: a
+  post a new comment instead of editing one. Residuals: a
   `fail` record deleted by its recorder or by an account with issues write leaves no trace in the API, so any `pass`
   then counts; and an edit within the same second as the comment's creation is invisible (`updated_at` has a
   resolution of one second); the gate cannot see either.
@@ -2931,26 +2913,8 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
 - **Enforced by** the workflow `release-gate-main.yml`, named `release gate`: each item shows its own state,
   and no name of the gate (its workflow, its jobs and its statuses) carries the protocol's code name. It sets commit
   statuses on the head of the release pull request:
-  - `release gate / <suite>` for each heavy suite of stage 3, by its workflow name (`Full-stack E2E`,
-    `Visual regression`, `CodeQL Advanced`, `PR Review Bot`, `Handbook Build Check`), linked to the run that decides it:
-    `pending` "not started - start by hand: gh workflow run <file> --ref staging ..." (with the inputs the suite
-    needs) while no counted run exists, `pending` "running (attempt N)" while a counted run is queued, waiting or in
-    progress, `success` when the newest counted run succeeded and every job of it succeeded (a skipped job is no
-    evidence, and no heavy suite of this repository has a skip it proves legitimate), and `failure` "failed:
-    <conclusion>; start a new run by hand" otherwise. The full-stack E2E counts only on branch `staging` without an
-    override but `app` = the head: its run name is
-    `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <head>`), and its summary
-    job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>, front-api <sha>)` names every commit
-    that ran. Once `full-stack-e2e.yml` at the head declares the `workflow_dispatch` input `switch_set` (which set of
-    feature switches a run tests: `test`, the default, or `prd`, the switches of production), it counts once per
-    switch set: the set `test` under these names, the set `prd` (`-f switch_set=prd`) under the same names followed by
-    ` switch set prd`, with its own status `release gate / Full-stack E2E (switch set prd)`; each set is a suite of its
-    own, and a run of one set never counts for the other. While `full-stack-e2e.yml` at the head has no such input, the
-    set `prd` is not required: the gate posts no status for it, says so in its log and adds "prd set not required yet:
-    no switch_set input" to the text of `release gate`; an error reading that file stops the run with the status
-    `error`, it never counts as a missing input. The review bot counts only for this pull request into `main`: its run
-    name is
-    `PR Review Bot #<number> into main`.
+  - `release gate / test runs`: `success` or `failure` with the counts of `scripts/test-runs/check.js`; the whole report
+    is in the log of the run.
   - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
     `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.
   - `release gate / response times`: `success` or `failure` with the counts of `scripts/response-times/check.js`
@@ -2963,11 +2927,9 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
     `success` the gate sets it once to `error` "replaced by release gate"; any other state of it stays as it is, so a
     pending or failed legacy status is never turned red.
 
-  Every description is fixed text or built from checked numbers, file names and GitHub's own conclusion words, cut to
-  the 140 characters GitHub keeps, and a status is posted only when its state, that text or its own link (the run that
-  decides a heavy suite; a link to the gate's own run changes with every run and is not compared) differs from the
-  newest status of its context on the commit, so the sweep never re-posts the same verdict (GitHub keeps at most 1000
-  statuses per commit) and a heavy suite's status never keeps the link of a run that no longer decides it. The verdict
+  Every description is fixed text or the checked verdict of a script, at most the 140 characters GitHub keeps, and a
+  status is posted only when its state or that text differs from the newest status of its context on the commit, so the
+  sweep never re-posts the same verdict (GitHub keeps at most 1000 statuses per commit). The verdict
   is the status `release gate` alone, never the result of a run of the workflow: a green run says only that it judged
   without a failure or an error. While the gate is pending a run publishes the pending statuses (the overall one and
   one per item) and ends normally, on every event: it does not cancel itself, wait or fail, so a pending gate shows no
@@ -2977,17 +2939,15 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   comparison; a run that stops on an error sets `error` and fails, on every event. The 7 minutes of `evaluate` with
   the 2 of `resolve` keep the run within 9 minutes. It judges
   again when the release pull request gets a new head, when a comment that holds a record, or held one before an edit,
-  is posted, edited or deleted, when a heavy suite started by hand on `staging` completes (its pull request, or else the
-  open release pull request found through the API), every 15 minutes in a sweep that catches every other change, and by
+  is posted, edited or deleted, every 15 minutes in a sweep that catches every other change, and by
   hand from the default branch (`gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop -f
 pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at a time per pull request number, for
-  every trigger; a run that judges nothing gets a concurrency group of its own. It starts no heavy suite itself. The
+  every trigger; a run that judges nothing gets a concurrency group of its own. It starts no test itself. The
   required check of `main` is the status `release gate`, never a job (no job of any workflow is named like one of the
   gate's statuses): a pull request into `main` that is no release pull request never gets the status and stays
   unmergeable. `scripts/checks/release-gate.test.mjs` runs its scripts against a stub
-  of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the full PR CI run on the head (`PR CI full`), which the
-  gate requires as an item; PR CI runs on no pull request, so only the status `release gate` keeps a pull request into
-  `main` that is no release pull request out. Until an admin of the repository sets the settings below, the person who
+  of the GitHub API and proves each condition with a mutation. PR CI runs on no pull
+  request, so only the status `release gate` keeps a pull request into `main` that is no release pull request out. Until an admin of the repository sets the settings below, the person who
   merges checks all of it on the head.
 
 - **Forged statuses.** Any account that can push a branch to this repository can add a workflow on that branch (with a
@@ -2999,14 +2959,14 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   carries the verdict, and nothing may rely on the success of a run of the gate for a release. Against a forged status
   only the rule that only a person merges into `main` holds: before merging, that person opens the link of the
   `release gate` status on the head, checks that it is a run of `.github/workflows/release-gate-main.yml` in this
-  repository, and judges the head's item statuses, heavy runs and records themselves. `Release source branch` does not
+  repository, and judges the head's item statuses, lists and records themselves. `Release source branch` does not
   close the gap either: its job runs only for the release pull requests and is skipped, so counts as passed, on every
   other pull request into `main` (see [Branches and environments](#branches-and-environments)). A branch of this
   repository named like `staging` in another case (`Staging`) runs the gate's jobs (GitHub's job conditions compare
   case-insensitively), and the job `evaluate`, which compares case-sensitively, fails that run and sets no status.
 - **Admin settings of `main`** (an admin of the repository sets them; the A38 standard lists them per repository):
   the required checks `release gate` (the commit status, source GitHub Actions; it replaces `Release gate (main)`, which
-  no setting requires any more), `Release source branch`, `Lint and Markdown format` and `Build and test`; a pull
+  no setting requires any more) and `Release source branch`; a pull
   request before every merge, without bypass and without force pushes; and the repository variable
   `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. No ruleset
   "Require workflows to pass" with the gate's workflow and no required check named after a job of it: a run of the gate
@@ -3019,7 +2979,7 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   `release gate` of the head and its items themselves; no one relies on a green run of the gate. The release
   automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with `GITHUB_TOKEN`
   starts a workflow, so the first head of a release pull request has no `pull_request` run of the gate; its statuses
-  follow by the other triggers above (comments, heavy runs, the sweep every 15 minutes, and by hand).
+  follow by the other triggers above (comments, the sweep every 15 minutes, and by hand).
 - **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
   scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
   them as a comment. A green run of either shows that it ran on the head, not that the head is clean, and the gate

@@ -12,7 +12,7 @@ const { MAX_AGE_HOURS, main, reasonOf } = require('./check');
 const { DEFINITION, HEADER, LIST, loadDefinition, ROOT } = require('./list');
 
 const NOW = Date.parse('2026-12-24T12:00:00Z');
-const at = (hours) => new Date(NOW - hours * 3600 * 1000).toISOString().replace('.000', '');
+const at = (hours) => new Date(NOW - Math.round(hours * 3600) * 1000).toISOString().replace('.000', '');
 const passed = (hours) => `${at(hours)},61.500,4,pass`;
 
 // Judges a list for these runs; a file given as null does not exist.
@@ -37,8 +37,8 @@ test('a row counts only green, readable and at most 72 hours old', () => {
   const reasons = {
     [passed(0)]: '',
     [passed(72)]: '',
-    [passed(72.001)]: 'old',
-    [passed(-0.001)]: 'future',
+    [passed(72 + 1 / 3600)]: 'old',
+    [passed(-1 / 3600)]: 'future',
     [`${at(1)},1.000,4,fail`]: 'red',
     [`${at(1)},1.000,4,`]: 'red',
     [`${at(80)},1.000,4,fail`]: 'red',
