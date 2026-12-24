@@ -1825,6 +1825,44 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-confirm-error')).toHaveTextContent(pause);
   });
 
+  // The late 400 of attempt 1 names the quote dead after Check again met the pause: the definite result replaces the
+  // failure, so the pause's message no longer stands beside the dead notice. Both orders: the late answer after Check
+  // again ended, and while it still runs and then ends with the pause.
+  it.each(['after Check again ended', 'while Check again runs'])(
+    'shows no error of the confirmation next to a quote found dead late (%s)',
+    async (order) => {
+      const pause = 'Transactions are temporarily paused. Your account, KYC and support remain available.';
+      let firstLate!: (result: string) => void;
+      let finishSecond!: (result: string) => void;
+      const confirm = jest
+        .fn()
+        .mockImplementationOnce((_buy: unknown, onLate: (result: string) => void) => {
+          firstLate = onLate;
+          return Promise.resolve('unknown');
+        })
+        .mockImplementationOnce(() => new Promise<string>((resolve) => (finishSecond = resolve)));
+      const value = quote({ confirm });
+      const { update } = show(value);
+      fireEvent.click(primary());
+      await transferred();
+      fireEvent.click(screen.getByTestId('wallet-buy-transferred'));
+      if (order === 'after Check again ended') {
+        await act(async () => finishSecond('failed'));
+        update(quote({ ...value, confirmError: pause, confirmErrorQuoteId: 4711 }));
+        expect(screen.getByTestId('wallet-buy-confirm-error')).toHaveTextContent(pause);
+        act(() => firstLate('dead'));
+        update(quote({ ...value, confirmError: pause, confirmErrorQuoteId: 4711, deadQuotes: [4711] }));
+      } else {
+        act(() => firstLate('dead'));
+        update(quote({ ...value, deadQuotes: [4711] }));
+        await act(async () => finishSecond('failed'));
+        update(quote({ ...value, confirmError: pause, confirmErrorQuoteId: 4711, deadQuotes: [4711] }));
+      }
+      expect(screen.getByTestId('wallet-buy-dead')).toBeInTheDocument();
+      expect(screen.queryByTestId('wallet-buy-confirm-error')).not.toBeInTheDocument();
+    },
+  );
+
   it.each(['failed', 'busy'])('keeps the unknown result when Check again ends %s', async (result) => {
     const confirm = jest.fn().mockResolvedValueOnce('unknown').mockResolvedValueOnce(result);
     show(

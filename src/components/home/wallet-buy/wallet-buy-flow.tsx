@@ -1023,8 +1023,10 @@ function BuyTransfer({
               ))}
             </TradeNotice>
           )}
-          {/* The error of a confirmation shows only with the quote it came for. */}
-          {quote.confirmError && quote.confirmErrorQuoteId === buy.id ? (
+          {/* The error of a confirmation shows only with the quote it came for, and never next to a quote the API called
+              no longer valid: that definite result replaces an earlier failure (a late 400 of an attempt after a
+              paused "Check again"). */}
+          {quote.confirmError && quote.confirmErrorQuoteId === buy.id && !dead ? (
             <TradeNotice tone="danger" testId="wallet-buy-confirm-error">
               <span>{quote.confirmError}</span>
             </TradeNotice>
