@@ -2106,6 +2106,8 @@ describe('SupportIssueScreen submission', () => {
     mockTranslate.mockImplementation((_ns: string, key: string) => key);
     mockCreateSupportIssue.mockReset();
     mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    // the order link cases give clearParams the navigation of the real hook; every other case starts without it
+    mockClearParams.mockReset();
     mockUseSessionContext.mockReturnValue(SIGNED_IN_SESSION());
     mockUseUserContext.mockReturnValue(SIGNED_IN_USER());
   });
