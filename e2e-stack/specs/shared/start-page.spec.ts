@@ -1,12 +1,12 @@
 /**
- * The start page for a visitor without a session: the home screen with a language query, Back to it, and an unknown
- * address. Moved unchanged from auth.spec.ts.
+ * The start page for a visitor without a session: the home screen with a language query, and Back to it. Moved
+ * unchanged from auth.spec.ts. (An unknown address stays there, ci only: the error screen reports it to the API, a
+ * write.)
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.
  *
- * Owns no route: `/` is claimed by auth.spec.ts (registry/auth-account.ts), whose other cases open it; the old address
- * /wallet/waystone is no route of the app.
+ * Owns no route: `/` is claimed by auth.spec.ts (registry/auth-account.ts), whose other cases open it.
  *
  * What the test plants: nothing. No login, no database, no test data.
  */
@@ -56,26 +56,6 @@ test.describe('Start page', () => {
       await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/');
       await expect(page.locator('img[src*="dfx.swiss/images/app/"]').first()).toBeAttached({ timeout: 15000 });
       await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
-    },
-  );
-
-  // The old page /wallet/waystone is gone (owner decision of 2026-12-18): Waystone is a network of the main wallet
-  // (passkey-waystone.tsx), with no page, experiment or offline demo of its own. Its old address answers like any unknown
-  // path: the wallet's error page.
-  test(
-    '/wallet/waystone answers like an unknown path, with no Waystone page or offline demo',
-    {
-      annotation: [
-        { type: 'topic-group', description: 'App / Start' },
-        { type: 'topic-label', description: 'Unknown address shows a clear page' },
-      ],
-    },
-    async ({ page }) => {
-      await page.goto('/wallet/waystone?lang=en');
-
-      await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
-      await expect(page.getByRole('heading', { name: /Waystone/ })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Run the offline demo' })).toHaveCount(0);
     },
   );
 });

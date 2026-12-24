@@ -1563,7 +1563,17 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
   });
 
-  // The old address /wallet/waystone answers like any unknown path: shared/start-page.spec.ts.
+  // The old page /wallet/waystone is gone (owner decision of 2026-12-18): Waystone is a network of the main wallet
+  // (passkey-waystone.tsx), with no page, experiment or offline demo of its own. Its old address answers like any unknown
+  // path: the wallet's error page.
+  // Ci only: the error screen reports the route error to the API (POST /v1/log/clientError), a write.
+  test('/wallet/waystone answers like an unknown path, with no Waystone page or offline demo', async ({ page }) => {
+    await page.goto('/wallet/waystone?lang=en');
+
+    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: /Waystone/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Run the offline demo' })).toHaveCount(0);
+  });
 
   test('Add to Home Screen on a wallet page installs an app that launches at /wallet', async () => {
     test.setTimeout(120000);
@@ -2685,9 +2695,31 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText(/Please return to the previous page/)).toHaveCount(0);
   });
 
-  // The three known texts on /error and a foreign one: shared/error-page.spec.ts. The case above stays here, ci only:
-  // for an unknown code the API answers with a redirect to its own frontend address, which a run against the local
-  // stand-in of a real environment cannot follow.
+  // The cases of /error stay ci only: the error screen reports the message it shows to the API
+  // (POST /v1/log/clientError, src/screens/error.screen.tsx), a write; and for an unknown code the API answers the case
+  // above with a redirect to its own frontend address, which a run against the local stand-in cannot follow.
+
+  // The three texts the API's mail-login redirect puts into /error?msg=; each is shown to the visitor.
+  for (const known of ['Login link expired', 'User data is merged', 'The country of IP address is not allowed']) {
+    test(`/error with the API text "${known}" shows that text`, async ({ page }) => {
+      await page.goto(`/error?msg=${encodeURIComponent(known)}`);
+
+      await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText(known, { exact: true })).toBeVisible();
+      await expect(page.getByText(/Please return to the previous page/)).toHaveCount(0);
+    });
+  }
+
+  // Anyone can link to /error?msg=…; a text the app does not own must never be shown as the error.
+  test('/error with a foreign message shows the generic text, not the message', async ({ page }) => {
+    const foreign = 'Your account is locked. Call +41 00 000 00 00 to unlock it.';
+    await page.goto(`/error?msg=${encodeURIComponent(foreign)}`);
+
+    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Please return to the previous page/)).toBeVisible();
+    await expect(page.getByText(foreign)).toHaveCount(0);
+    await expect(page.getByText(/account is locked/)).toHaveCount(0);
+  });
 
   // ---------------------------------------------------------------------------
   // /2fa — kyc-code / mail branch for customer accounts
