@@ -520,6 +520,31 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
   });
 
+  it('offers no e-mail step when the answer does not say the account may set an address', async () => {
+    mockGetUser.mockReset().mockResolvedValue({
+      capabilities: { createSupportTicket: { available: false, missingPrerequisite: 'Email' } },
+    });
+    await show('support-new');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This account cannot get an e-mail address, so no ticket can be sent from here.',
+    );
+    expect(screen.queryByRole('textbox', { name: 'E-mail address' })).not.toBeInTheDocument();
+  });
+
+  it('fails the merge step when the account read after the new sign-in may not set an address', async () => {
+    mockUser.updateMail = jest.fn().mockRejectedValue({ statusCode: 409, code: 'ACCOUNT_MERGE_REQUESTED' });
+    mockGetUser.mockReset().mockResolvedValueOnce(dfxAccount()).mockResolvedValueOnce(dfxAccount(undefined, false));
+    await show('support-new');
+    fireEvent.change(screen.getByRole('textbox', { name: 'E-mail address' }), {
+      target: { value: 'name@example.com' },
+    });
+    await click('Next');
+    await click('Confirm');
+    await click('I have confirmed');
+    expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
+    expect(screen.queryByText(/Your e-mail address is not confirmed yet/)).not.toBeInTheDocument();
+  });
+
   it('offers the three kinds as one radio group, moved with the arrow keys', async () => {
     await show('support-new');
     const group = screen.getByRole('radiogroup', { name: 'Issue type' });
