@@ -25,13 +25,16 @@ import {
   environmentCheckedSpecs,
   loadAllowedRequests,
   loadRunTestEnvironments,
+  specFilesIn,
   SPECS_DIR,
 } from './fixtures/test-environments';
+import { readLiveTopics } from './fixtures/live-topics';
 
 /** The stack's front-api as the app's bundle calls it in the tests container (images/playwright/entrypoint.sh). */
 const STACK_API_URL = 'http://localhost:3000';
 // As the run takes test-environments.json: a spec file without its line is ci only and does not stop the run.
 const SHARED = environmentCheckedSpecs(loadRunTestEnvironments().entries);
+const TOPICS = readLiveTopics(SPECS_DIR, specFilesIn(SPECS_DIR)).topics;
 const DEV = environmentAddresses(fs.readFileSync(buildScriptFile(), 'utf8')).dev;
 
 test.describe('Shared spec files in the run mode (stand-in of the test stack)', () => {
@@ -77,6 +80,18 @@ test.describe('Shared spec files in the run mode (stand-in of the test stack)', 
       expect(result.status, result.stderr).toBe(0);
       expect(run?.tests?.failed ?? 0).toBe(0);
       expect(run?.tests?.passed ?? 0, 'at least one test of the file ran and passed').toBeGreaterThan(0);
+      // Every test line names the topic its annotations declare (live-topics.ts), with its order on the dashboard.
+      const byOrder = (a: { order: number }, b: { order: number }): number => a.order - b.order;
+      const declared = [...TOPICS.values()]
+        .filter((topic) => topic.file === spec)
+        .map(({ area, group, label, order }) => ({ area, group, label, order }))
+        .sort(byOrder);
+      const logged = result.lines
+        .filter((line) => line.type === 'test')
+        .map((line) => line.topic as { order: number })
+        .sort(byOrder);
+      expect(declared.length).toBeGreaterThan(0);
+      expect(logged).toEqual(declared);
       // Nothing but reads reached the stack's app through the stand-in.
       expect(app.hits.filter((hit) => !/^(GET|HEAD) /.test(hit))).toEqual([]);
     });

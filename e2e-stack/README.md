@@ -676,6 +676,14 @@ the shared files are `specs/shared/*.spec.ts` (`SHARED_DIR`). Loading either con
 `specs/shared/`, also while all its values are `false` (`environmentCheckedSpecs`). A shared file imports its fixtures
 as `../fixtures/...`; route coverage names it `shared/<file>` in `specs/registry/`.
 
+Topics (the rule: [docs/test-environments.md](../docs/test-environments.md#topics-of-the-shared-tests)): the catalogue
+is `live-topics.json`, and every test of `specs/shared/` carries the annotations `topic-group` (`<Area> / <Group>`) and
+`topic-label` as plain texts in its declaration. `checkLiveTopics` in `specs/fixtures/live-topics.ts` reads them from
+the code (no run) and refuses a test declared in a loop or a function, or with a computed title or details; its unit
+tests are `specs/live-topics.unit.spec.ts` (light checks). The environment reporter writes `topic` into each test line
+of the log (`null` outside `specs/shared/`; a topic the check does not know fails the run), and
+`specs/shared-run-mode.spec.ts` asserts it for every shared file.
+
 Loading the config refuses a file of `specs/shared/` or one that is `true` for dev, stg or prd
 (`checkEnvironmentSpecs` in `specs/fixtures/test-environments.ts`) when:
 
@@ -706,7 +714,8 @@ a pull request with the owners `.github/CODEOWNERS` names. Its unit tests are `s
 To add a test to an environment:
 
 1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data. Take `test`,
-   `expect`, `runEnvironment()` (the addresses) and `featureSwitch()` from `../fixtures/environment`.
+   `expect`, `runEnvironment()` (the addresses) and `featureSwitch()` from `../fixtures/environment`, and give it its
+   topic annotations.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
    reads). The lists of dev, stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method.
 3. Set the environment to `true` in its line of `test-environments.json`.
@@ -759,7 +768,7 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   request at module level fail where they are made; in a worker, the test's log names each one (`source: "node"`)
   and the run fails.
 - The log is JSON lines on stdout, also for a passed run: one line for the run (id, environment, start, end,
-  duration, result, app and API version), one per test, per test step, per request (method, address, status, size,
+  duration, result, app and API version), one per test (with its `topic`: area, group, label, order), per test step, per request (method, address, status, size,
   start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`
   above 100 ms) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
   removed first. An incomplete log fails the run. A failed test keeps its screenshot and trace in
