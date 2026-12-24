@@ -36,9 +36,23 @@ test('fails on routes it cannot read instead of leaving a page out', () => {
   assert.throws(() => pagesOfSource('const Routes = build();'), /not a list of routes/);
   assert.throws(() => pagesOfSource('const Routes = [...more];'), /not a route/);
   assert.throws(() => pagesOfSource('const Routes = [{ path: PATH, element: <A /> }];'), /cannot resolve PATH/);
-  for (const unread of ['...page', 'element', 'Component: A', 'lazy: () => import("./a")']) {
+  for (const unread of [
+    '...page',
+    'element',
+    '"element": <A />',
+    '[KEY]: 1',
+    'Component: A',
+    'lazy: () => import("./a")',
+  ]) {
     assert.throws(() => pagesOfSource(`const Routes = [{ path: 'a', ${unread} }];`), /cannot read/, unread);
   }
+});
+
+test('fails on a layout whose own path no route gives', () => {
+  const layout = `{ path: 'a', element: <Layout />, children: [{ path: 'b', element: <B /> }] }`;
+
+  assert.throws(() => pagesOfSource(`const Routes = [${layout}];`), /cannot tell whether \/a is a page/);
+  assert.deepEqual(pagesOfSource(`const Routes = [{ path: 'a', element: <A /> }, ${layout}];`), ['/a', '/a/b']);
 });
 
 test('finds the pages of the app', () => {
