@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, type Request, type Response, type Route } from '@playwright/test';
-import { apiPut } from './api-client';
+import { apiGet, apiPut } from './api-client';
 import { loginAs } from './auth';
 import { queryRows, waitForRow } from './db';
 import { createBankAccount, ensurePersonalDataComplete, syntheticSwissIban, TEST_IBAN, trackRow } from './factories';
@@ -56,6 +56,10 @@ export interface BuyOffer {
   error?: string;
   provisionalApproval?: boolean;
   isPersonalIban?: boolean;
+  // The shared collection account the API names next to a personal IBAN held by DFX with a remittance info, and its own
+  // payment request (resolveCollectionAlternative of buy.service.ts in DFXswiss/backend).
+  collectionAccount?: { iban: string; bic: string; bank?: string; sepaInstant?: boolean };
+  collectionPaymentRequest?: string;
   minVolume: number;
   maxVolume: number;
 }
@@ -403,8 +407,9 @@ export async function walletBuyCases(
  *   amount (:1236-1237, `AmountTooHigh` only above `maxAmountChf`, which is `defaultLimit` = `yearlyDefault` of
  *   src/config/config.ts:469, 1 000 000 000 CHF, passed at :345-351). The answer's `maxVolume` is
  *   min(kycLimit, defaultLimit) (:372). `AmountTooHigh` needs more than 1 000 000 000 CHF, which the wallet's amount
- *   field refuses (at most nine digits before the separator, parseBuyAmount): no account set-up reaches it, a higher
- *   `depositLimit` only moves `maxVolume` up to the same limit. The case therefore checks what the API answers above
+ *   field takes (up to 13 digits before the separator, parseBuyAmount) but which lies above the `kycLimit` of the
+ *   case's account (its `depositLimit` of 1 000 000, makeBuyReady), so the API answers `LimitExceeded` first; a higher `depositLimit` only moves `maxVolume` up to the same
+ *   limit. The case therefore checks what the API answers above
  *   the maximum it names: `LimitExceeded` with that maximum, the page's limit notice without a button, "Continue to
  *   transfer" off. The "Maximum amount" hint of `AmountTooHigh` is checked against the fixtures of
  *   e2e/wallet-buy-flow.spec.ts only.
@@ -689,6 +694,153 @@ export async function walletRefusedPersonalIbanCase(
 }
 
 /**
+ * PW-TR-021: the link's personal IBAN selector `?personal-iban=frick` follows the currencies GET /v1/fiat flags with
+ * personalIbanAvailable (personalIbanCurrencies of src/util/personal-iban.ts). The account is made ready (KYC 50) and the
+ * session's user carries canRequestPersonalIban, as in PW-TR-020. In the stack CHF carries the flag and AED does not
+ * (e2e-stack/scripts/up.sh offers AED on the buy screen without a personal IBAN, as buy.spec.ts reads it):
+ * - CHF: every quote request asks for Bank Frick (`personalIbanProvider` Frick);
+ * - AED: no quote request names a provider, and step 1 says before the offer that the personal IBAN is only available
+ *   for the flagged currencies, with the main button locked until "Continue without personal IBAN";
+ * - after that click the page shows the API's own answer to the quote without a provider: the stack refuses a bank
+ *   transfer in AED with 400 PersonalIbanCurrencyNotSupported (as buy.spec.ts reads it), and the wallet shows its
+ *   message. No answer is intercepted.
+ */
+export async function walletPersonalIbanCurrenciesCase(
+  page: Page,
+  { address, openTile, reopen }: { address: string; openTile: () => Promise<void>; reopen: () => Promise<void> },
+): Promise<void> {
+  // The currencies as the API flags them; the case depends on CHF with and AED without a personal IBAN.
+  const fiats = await apiGet<{ name: string; sellable?: unknown; personalIbanAvailable?: unknown }[]>('fiat');
+  const chf = fiats.find((fiat) => fiat.name === 'CHF');
+  const aed = fiats.find((fiat) => fiat.name === 'AED');
+  expect(chf?.personalIbanAvailable, 'GET /v1/fiat offers a personal IBAN for CHF').toBe(true);
+  expect(aed?.sellable, 'GET /v1/fiat offers AED on the buy screen').toBe(true);
+  expect(aed?.personalIbanAvailable, 'GET /v1/fiat offers no personal IBAN for AED').toBe(false);
+
+  // The account made ready, and the user of the new session loaded with the capability.
+  await makeBuyReady(page, address, async () => {
+    const loaded = page.waitForResponse(
+      async (response) => {
+        if (response.request().method() !== 'GET' || new URL(response.url()).pathname !== '/v2/user') return false;
+        if (!response.ok()) return false;
+        const body = (await response.json().catch(() => ({}))) as {
+          capabilities?: { canRequestPersonalIban?: unknown };
+        };
+        return body.capabilities?.canRequestPersonalIban === true;
+      },
+      { timeout: 60_000 },
+    );
+    await reopen();
+    await loaded;
+  });
+
+  // The page of the tile first, its own quote (without a selector) answered and settled, so no request of it is counted
+  // below.
+  await openTile();
+  const buy = walletPage(page, 'Buy');
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
+
+  // From here on every quote request, with its currency and provider.
+  const quotes: { currency?: string; provider?: string }[] = [];
+  const record = (request: Request) => {
+    if (request.method() !== 'PUT' || new URL(request.url()).pathname !== '/v1/buy/paymentInfos') return;
+    const body = (request.postDataJSON() ?? {}) as QuoteRequest & { personalIbanProvider?: string };
+    quotes.push({ currency: body.currency?.name, provider: body.personalIbanProvider });
+  };
+  page.on('request', record);
+  // The link's selector, reached inside the app (the session and its loaded user stay).
+  await page.evaluate(() => {
+    window.history.pushState({}, '', '/wallet/buy?personal-iban=frick');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page).toHaveURL(/\/wallet\/buy\?personal-iban=frick(&|$)/, { timeout: 30_000 });
+
+  // CHF: the quote asks for Bank Frick.
+  const chfAnswer = page.waitForResponse(
+    (response) => {
+      const request = response.request();
+      if (request.method() !== 'PUT' || new URL(response.url()).pathname !== '/v1/buy/paymentInfos') return false;
+      const body = (request.postDataJSON() ?? {}) as QuoteRequest & { personalIbanProvider?: string };
+      return body.currency?.name === 'CHF' && body.personalIbanProvider === 'Frick';
+    },
+    { timeout: 60_000 },
+  );
+  await chooseWalletCurrency(page, 'CHF');
+  await chfAnswer;
+  await buy.getByRole('textbox', { name: 'You spend' }).fill('120');
+  await expect
+    .poll(() => quotes.filter((quote) => quote.currency === 'CHF' && quote.provider === 'Frick').length, {
+      message: 'the CHF quote of the new amount asks for Bank Frick',
+      timeout: 60_000,
+    })
+    .toBeGreaterThan(1);
+
+  // AED: no provider, and the notice before the offer.
+  const aedAnswer = page.waitForResponse(
+    (response) => {
+      const request = response.request();
+      if (request.method() !== 'PUT' || new URL(response.url()).pathname !== '/v1/buy/paymentInfos') return false;
+      return ((request.postDataJSON() ?? {}) as QuoteRequest).currency?.name === 'AED';
+    },
+    { timeout: 60_000 },
+  );
+  await chooseWalletCurrency(page, 'AED');
+  const notice = buy.getByTestId('wallet-buy-personal-iban');
+  await expect(notice).toContainText('Your requested personal IBAN is only available for', { timeout: 60_000 });
+  await expect(notice).toContainText('CHF');
+  await expect(notice).toContainText('so it was not used for this offer.');
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+  const refused = await aedAnswer;
+  expect(refused.status(), "the API's answer to a bank transfer in AED").toBe(400);
+  const body = (await refused.json()) as { message?: unknown };
+  expect(JSON.stringify(body)).toContain('PersonalIbanCurrencyNotSupported');
+  // The answer came; the notice still holds the page until it is acknowledged.
+  await expect(notice).toBeVisible();
+  await expect(buy.getByTestId('wallet-buy-error')).toHaveCount(0);
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+
+  // "Continue without personal IBAN": the page shows the API's answer, its message as it came.
+  await notice.getByRole('button', { name: 'Continue without personal IBAN' }).click();
+  await expect(notice).toHaveCount(0);
+  const error = buy.getByTestId('wallet-buy-error');
+  await expect(error).toBeVisible({ timeout: 60_000 });
+  if (typeof body.message === 'string') await expect(error).toContainText(body.message);
+  page.off('request', record);
+
+  const chfQuotes = quotes.filter((quote) => quote.currency === 'CHF');
+  const aedQuotes = quotes.filter((quote) => quote.currency === 'AED');
+  expect(chfQuotes.length, 'CHF quotes after the link').toBeGreaterThan(0);
+  expect(
+    chfQuotes.filter((quote) => quote.provider !== 'Frick'),
+    'every CHF quote asks for Bank Frick',
+  ).toEqual([]);
+  expect(aedQuotes.length, 'AED quotes after the link').toBeGreaterThan(0);
+  expect(
+    aedQuotes.filter((quote) => quote.provider !== undefined),
+    'no AED quote names a provider',
+  ).toEqual([]);
+}
+
+/**
+ * Chooses `currency` on step 1 of /wallet/buy as a visitor does: the segment "Pay with" while the page offers at most
+ * three currencies, else the currency menu of the amount ("<name>, change", the list "Choose a currency").
+ */
+async function chooseWalletCurrency(page: Page, currency: string): Promise<void> {
+  const buy = walletPage(page, 'Buy');
+  const segment = buy.getByRole('group', { name: 'Pay with' });
+  if (await segment.isVisible()) {
+    await segment.getByRole('button', { name: currency, exact: true }).click();
+    await expect(segment.getByRole('button', { name: currency, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    return;
+  }
+  const unit = buy.getByTestId('wallet-buy-spend').getByTestId('wallet-trade-unit');
+  if ((await unit.getAttribute('aria-label')) === `${currency}, change`) return;
+  await unit.click();
+  await buy.getByRole('listbox', { name: 'Choose a currency' }).getByRole('option', { name: currency }).click();
+  await expect(unit).toHaveAttribute('aria-label', `${currency}, change`);
+}
+
+/**
  * PW-TR-015 on an account made ready for a purchase:
  * - confirmed before: the quote is confirmed through the API directly (as `buy.spec.ts` does), then "I have
  *   transferred" gets the API's 409 and the wallet says the purchase was confirmed before, without claiming it waits
@@ -762,9 +914,11 @@ export async function walletConfirmedBeforeAndDeadCase(
  * acknowledgement, the notice wallet-buy-personal-iban) and offers no switch to the legacy Yapeal IBAN (switchTarget
  * needs a verified Bank Frick answer, personal-iban-choice.ts:192-200). The step-2 switch to Yapeal therefore cannot
  * run in the stack. Going on without the personal IBAN asks again without a selector; the API answers with the planted
- * Bank Frick IBAN as a personal IBAN (Bank Frick, DFX AG, with a remittance info), and the transfer shows exactly that
- * quote, without a collection IBAN of the wallet's own; "I have transferred" then confirms exactly that quote id on its
- * own route.
+ * Bank Frick IBAN as a personal IBAN (Bank Frick, DFX AG, with a remittance info) and names next to it the shared
+ * collection account with its own payment request (resolveCollectionAlternative of buy.service.ts). The transfer shows
+ * exactly that quote and offers exactly that collection account (its IBAN, BIC and bank, the same remittance info, its
+ * QR code), never one of the wallet's own; a second click leads back. "I have transferred" then confirms exactly that
+ * quote id on its own route.
  */
 export async function walletProviderSwitchCase(
   page: Page,
@@ -859,7 +1013,34 @@ export async function walletProviderSwitchCase(
   // The QR code of the personal IBAN is the API's own Swiss QR bill of this quote.
   if (plain.paymentRequest) await expect(transfer.getByRole('button', { name: 'QR Code' })).toBeVisible();
 
-  await expect(transfer.getByRole('button', { name: 'Show collection IBAN' })).toHaveCount(0);
+  // Next to that personal IBAN (held by DFX, with a remittance info) the API names the shared collection account and its
+  // own payment request (resolveCollectionAlternative of buy.service.ts). The wallet offers exactly that account as the
+  // app's buy page does: its IBAN, BIC and bank with the same remittance info, and a second click leads back.
+  const collection = plain.collectionAccount;
+  expect(collection, 'the API names the collection account next to the personal IBAN').toBeTruthy();
+  const account = collection as NonNullable<BuyOffer['collectionAccount']>;
+  expect(account.iban.replace(/\s+/g, ''), 'the collection account is another account').not.toBe(frickIban);
+  await transfer.getByRole('button', { name: 'Show collection IBAN' }).click();
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(account.iban.replace(/\s+/g, '')));
+  await expect(transfer.getByTestId('wallet-buy-bic')).toContainText(account.bic);
+  if (account.bank) await expect(transfer.getByTestId('wallet-buy-bank')).toContainText(account.bank);
+  await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(remittance);
+  await expect(transfer.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', String(plain.id));
+  if (plain.collectionPaymentRequest) {
+    await transfer.getByRole('button', { name: 'QR Code' }).click();
+    await expect(transfer.getByTestId('wallet-buy-qr')).toHaveAttribute(
+      'data-qr-value',
+      plain.collectionPaymentRequest,
+    );
+    await transfer.getByRole('button', { name: 'Details' }).click();
+  } else {
+    await expect(
+      transfer.getByRole('button', { name: 'QR Code' }),
+      'no QR view without its payment request',
+    ).toHaveCount(0);
+  }
+  await transfer.getByRole('button', { name: 'Show personal IBAN' }).click();
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(frickIban));
 
   // "I have transferred" confirms exactly that quote: one confirmation, of its id.
   const confirmations: string[] = [];
@@ -1068,7 +1249,7 @@ async function buyQuoteAnswer(jwt: string, body: unknown): Promise<string> {
  * TRANSACTIONS_PAUSED, CheckTransactionsAvailable(Process.BUY) of buy.controller.ts, before anything else) and waits
  * until the API answers a quote of the account paused. "I have transferred" then gets that 503: the page shows the
  * failure with exactly the API's message, never "Result unknown". The `finally` switches the buy on again and waits until
- * a quote no longer answers paused, so no later case meets it. The spec file of this case runs serially.
+ * a quote of the account is answered with success (2xx), so no later case meets the pause. The spec file of this case runs serially.
  */
 export async function walletPausedConfirmationCase(
   page: Page,
@@ -1125,9 +1306,10 @@ export async function walletPausedConfirmationCase(
       .poll(() => buyQuoteAnswer(jwt, probe), {
         timeout: PROCESS_RESYNC_TIMEOUT_MS,
         intervals: [2000],
-        message: 'PUT /v1/buy/paymentInfos must stop answering paused once the setting is restored',
+        message: 'PUT /v1/buy/paymentInfos must answer with success (2xx) once the setting is restored',
       })
-      .not.toBe('paused');
+      // Only a successful quote shows that the buy runs again: any other answer (a 500 among them) keeps waiting.
+      .toMatch(/^HTTP 2\d\d$/);
   }
 }
 

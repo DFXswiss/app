@@ -546,14 +546,37 @@ describe('WalletBuyFlow', () => {
     [['EUR', 'CHF'], 'only available for EUR and CHF bank transfers'],
     [['CHF', 'EUR', 'SEK'], 'only available for CHF, EUR, SEK bank transfers'],
     [[], 'is currently not available'],
-    // The list of GET /v1/fiat has not loaded yet (a link's selector does not wait for it): the original sentence.
-    [undefined, 'only available for EUR and CHF bank transfers'],
+    // The list of GET /v1/fiat has not loaded yet (a link's selector does not wait for it): the wallet does not know
+    // the currencies, so the sentence names none.
+    [undefined, 'is currently not available'],
   ])('asks to acknowledge a selector for a currency outside the API list %p', (currencies, sentence) => {
     const value = quote({ needsPersonalIbanAcknowledgement: true, personalIbanCurrencies: currencies });
     show(value);
     expect(screen.getByTestId('wallet-buy-personal-iban')).toHaveTextContent(sentence);
     expect(screen.getByTestId('wallet-buy-personal-iban')).not.toHaveTextContent('could not be verified');
     expect(primary()).toBeDisabled();
+  });
+
+  // The link's selector for a currency outside the API's list is acknowledged before the offer, whatever its answer:
+  // while it loads, after a refusal of the API and after a notice of verification; the main button stays off.
+  it.each([
+    ['while the offer loads', { kind: 'loading' }],
+    ['after a refusal of the API', { kind: 'error', message: 'Personal IBAN is not supported', unreachable: false }],
+    ['after a notice of verification', { kind: 'kyc', error: 'KycRequired' }],
+  ])('asks to acknowledge the selector %s', (_, state) => {
+    const value = quote({ state, needsPersonalIbanAcknowledgement: true, personalIbanCurrencies: ['CHF'] });
+    const { update } = show(value);
+    expect(screen.getByTestId('wallet-buy-personal-iban')).toHaveTextContent('only available for CHF bank transfers');
+    expect(screen.queryByTestId('wallet-buy-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-kyc')).not.toBeInTheDocument();
+    expect(primary()).toHaveTextContent('Continue to transfer');
+    expect(primary()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue without personal IBAN' }));
+    expect(value.continueWithoutPersonalIban).toHaveBeenCalled();
+
+    // Acknowledged: the page shows what the API answered.
+    update(quote({ state, personalIbanCurrencies: ['CHF'] }));
+    expect(screen.queryByTestId('wallet-buy-personal-iban')).not.toBeInTheDocument();
   });
 
   it('shows the bank transfer of step 2 and confirms the purchase', async () => {
@@ -867,7 +890,7 @@ describe('WalletBuyFlow', () => {
 
   // The wallet offers no payment target of its own (REVIEW.md, "The app holds no authority"; owner decision of
   // 2026-12-23): a personal Bank Frick IBAN with its remittance info shows as the API answered it, its QR code is the
-  // API's, and no collection IBAN from a table in the browser is offered, shown or encoded.
+  // API's, and without a collection account the API names no collection IBAN is offered, shown or encoded.
   it('offers no collection IBAN for a personal Bank Frick IBAN, only the targets the API answers', () => {
     show(quote(personalFrick()));
     fireEvent.click(primary());
@@ -878,6 +901,136 @@ describe('WalletBuyFlow', () => {
     const qr = screen.getByTestId('qr-code').getAttribute('data-value') as string;
     expect(qr.split('\n')[6]).toBe('LI0000000000000000000');
     expect(qr).not.toContain('LI75');
+  });
+
+  // The collection account the API names next to a personal IBAN (collectionAccount, collectionPaymentRequest; an
+  // invented IBAN of the placeholder form), offered as on the app's buy page (getOfferableCollectionAccount and its
+  // switch order).
+  const COLLECTION_IBAN = 'CH0000000000000000009';
+  function withCollection(
+    overrides: Record<string, unknown> = {},
+    account: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    const frick = personalFrick().state as { buy: Record<string, unknown> };
+    return {
+      ...personalFrick(),
+      showBank: true,
+      state: {
+        ...frick,
+        buy: {
+          ...frick.buy,
+          collectionAccount: {
+            iban: COLLECTION_IBAN,
+            bic: 'XXXXCHZZ',
+            bank: 'Collection Bank',
+            sepaInstant: false,
+            ...account,
+          },
+          collectionPaymentRequest: 'COLLECTION-PAYLOAD',
+        },
+      },
+      ...overrides,
+    };
+  }
+
+  it('offers the collection account the API names, with its IBAN, BIC, bank and QR code, and leads back', () => {
+    const value = quote(withCollection());
+    show(value);
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000 0000 0000 0000 9');
+    expect(screen.getByTestId('wallet-buy-bic')).toHaveTextContent('XXXXCHZZ');
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Collection Bank');
+    // The same remittance info and the same quote.
+    expect(screen.getByTestId('wallet-buy-remittance')).toHaveTextContent('8A6F-2C1D-94B7');
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', '4711');
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(screen.getByTestId('qr-code')).toHaveAttribute('data-value', 'COLLECTION-PAYLOAD');
+    expect(screen.getByTestId('wallet-buy-qr')).toHaveAttribute('data-qr-value', 'COLLECTION-PAYLOAD');
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    // A second click leads back to the personal IBAN.
+    fireEvent.click(screen.getByRole('button', { name: 'Show personal IBAN' }));
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(screen.getByTestId('qr-code').getAttribute('data-value')).toContain('LI0000000000000000000');
+  });
+
+  // The bank of the collection account shows also next to a quote whose own bank does not (no verified Bank Frick
+  // answer); "I have transferred" confirms the same quote.
+  it('shows the bank of the collection account and confirms the same quote from it', async () => {
+    const value = quote(withCollection({ showBank: false }));
+    show(value);
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-buy-bank')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Collection Bank');
+    await transferred();
+    expect(value.confirm).toHaveBeenCalledWith(expect.objectContaining({ id: 4711 }), expect.any(Function));
+  });
+
+  it('shows no QR view for a collection account without its own payment request, and no bank without one', () => {
+    const plain = withCollection({}, { bank: undefined });
+    const state = plain.state as { buy: Record<string, unknown> };
+    show(quote({ ...plain, state: { ...state, buy: { ...state.buy, collectionPaymentRequest: undefined } } }));
+    fireEvent.click(primary());
+    expect(screen.getByRole('button', { name: 'QR Code' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(screen.queryByRole('button', { name: 'QR Code' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-bank')).not.toBeInTheDocument();
+  });
+
+  // The order of the app's buy page: personal IBAN, collection account, the other provider; the other provider's quote
+  // starts on its personal IBAN.
+  it('switches from the collection account to the other provider, whose quote starts on its personal IBAN', () => {
+    const value = quote(withCollection({ providerSwitchTarget: 'Yapeal' }));
+    const { update } = show(value);
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(value.switchProvider).toHaveBeenCalledWith('Yapeal');
+    expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
+
+    // The other provider's quote names a collection account too: its personal IBAN shows first.
+    const next = withCollection({}, { iban: 'CH0000000000000000008' });
+    const nextState = next.state as { buy: Record<string, unknown> };
+    update(
+      quote({
+        ...next,
+        state: { ...nextState, buy: { ...nextState.buy, id: 4800, iban: 'CH2222222222222222222' }, key: 'y' },
+      }),
+    );
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
+    expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeInTheDocument();
+  });
+
+  // After a possible payment the other provider is held, the collection account of the same quote is not.
+  it('keeps the collection account open while the result is unknown and holds the other provider', async () => {
+    const value = quote(
+      withCollection({ providerSwitchTarget: 'Yapeal', confirm: jest.fn().mockResolvedValue('unknown') }),
+    );
+    show(value);
+    fireEvent.click(primary());
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+    const toCollection = screen.getByRole('button', { name: 'Show collection IBAN' });
+    expect(toCollection).toBeEnabled();
+    fireEvent.click(toCollection);
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000 0000 0000 0000 9');
+    expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeDisabled();
+  });
+
+  // A copy still running when the collection account replaces the personal IBAN is no longer the latest.
+  it('drops a running copy when the collection account is shown', async () => {
+    show(quote(withCollection()));
+    fireEvent.click(primary());
+    mockWriteClipboard.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(screen.getByRole('button', { name: 'IBAN: Copy' }));
+    expect(mockCopyIsCurrent[0]?.()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(mockCopyIsCurrent[0]?.()).toBe(false);
   });
 
   // The DFX API builds the QR code from the requested amount, while the answer's `amount` is rounded down (64.07 answers

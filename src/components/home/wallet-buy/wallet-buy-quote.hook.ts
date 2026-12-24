@@ -70,11 +70,16 @@ export type ParsedAmount = { kind: 'empty' } | { kind: 'invalid' } | { kind: 'am
 export function parseBuyAmount(typed: string): ParsedAmount {
   const text = typed.trim();
   if (text === '') return { kind: 'empty' };
-  // At most nine digits before the separator: every such amount with two decimals is exactly the number it reads as,
-  // never rounded, never Infinity.
-  const match = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(text);
+  const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(text);
   if (!match) return { kind: 'invalid' };
-  const normalized = match[2] === undefined ? match[1] : `${match[1]}.${match[2]}`;
+  // Leading zeros count for nothing ("0000000100.00" is 100). The limit of a buy is the API's (REVIEW.md, "The app
+  // holds no authority"), so an amount over it is asked for and the API's answer shows. Only the number itself has a
+  // bound: at most 13 digits before the separator, with at most two decimals 15 significant digits, which a JavaScript
+  // number carries exactly there and back. A longer amount would be rounded (9007199254740993 reads as
+  // 9007199254740992), so it is refused, never sent as another amount.
+  const integer = match[1].replace(/^0+(?=\d)/, '');
+  if (integer.length > 13) return { kind: 'invalid' };
+  const normalized = match[2] === undefined ? integer : `${integer}.${match[2]}`;
   return { kind: 'amount', value: Number(normalized), text: normalized };
 }
 
@@ -179,7 +184,9 @@ export interface WalletBuyQuote {
   setCurrency: (name: string) => void;
   setAsset: (uniqueName: string) => void;
   retry: () => void;
-  // Personal IBAN.
+  // Personal IBAN. The customer acknowledges before anything is payable: an answer that could not be verified, or the
+  // link's selector for a currency the API's list does not allow (the latter already before the offer, whatever its
+  // answer).
   needsPersonalIbanAcknowledgement: boolean;
   personalIbanVerificationFailed: boolean;
   // The currencies GET /v1/fiat marks personalIbanAvailable (undefined until the list loaded): the only ones Bank Frick
@@ -342,8 +349,8 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   };
 
   // The currencies GET /v1/fiat marks personalIbanAvailable, as on the app's buy page: Bank Frick is asked only for
-  // these; undefined until the list loaded.
-  const personalIbanCurrencyNames = personalIbanCurrencies(fiatCurrencies);
+  // these; undefined until the list loaded. The list Try again fetched itself (ownCurrencies) counts the same way.
+  const personalIbanCurrencyNames = personalIbanCurrencies(ownCurrencies ?? fiatCurrencies);
   const scope = `${customerIdentity}|${requestedPersonalIban}|${currency?.name}`;
   const choices: PersonalIbanChoices = choicesState.scope === scope ? choicesState : { scope };
   const updateChoices = (change: Omit<PersonalIbanChoices, 'scope'>) =>
@@ -663,6 +670,19 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     hasYapealAlternative: plan.hasYapealAlternative,
     personalIbanAllowed,
   });
+  // Bank Frick is offered as the other provider only for a currency the API's list allows by bank transfer, the check
+  // the request makes (plan.eligible): for another one the request would ask for no provider, its key would not change
+  // and the switch would never end. The shared answer stays as the app's buy page reads it.
+  const providerSwitchTarget =
+    answer.switchTarget === PersonalIbanProvider.FRICK && !plan.eligible ? undefined : answer.switchTarget;
+  // A selector of the link for a currency the API's list does not allow: the notice and its acknowledgement come before
+  // the offer, whatever the API answers it (the real API refuses a bank transfer in such a currency, also without a
+  // provider). An unrecognized selector has its own notice; without the list nothing is known yet.
+  const selectorMismatch =
+    personalIbanSelector !== undefined &&
+    !plan.unsupportedSelector &&
+    personalIbanCurrencyNames !== undefined &&
+    !plan.eligible;
 
   // How an answer of the API to a confirmation reads, in time or late.
   const readConfirmation = (quote: Buy, outcome: { ok: true } | { ok: false; error: ApiError | undefined }) => {
@@ -756,7 +776,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       setAssetName(uniqueName);
     },
     retry: () => setRetryToken((token) => token + 1),
-    needsPersonalIbanAcknowledgement: answer.needsAcknowledgement,
+    needsPersonalIbanAcknowledgement: answer.needsAcknowledgement || selectorMismatch,
     personalIbanVerificationFailed: answer.verificationFailed,
     personalIbanCurrencies: personalIbanCurrencyNames,
     screeningNotice,
@@ -765,7 +785,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     personalIbanFallbacks: fallbacks,
     providerPending,
     showBank: answer.verifiedFrick,
-    providerSwitchTarget: answer.switchTarget,
+    providerSwitchTarget,
     // An unverifiable provider answer is dropped completely (the acknowledgement asks for nothing else without a check
     // of the currency).
     continueWithoutPersonalIban: () =>

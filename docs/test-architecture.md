@@ -2839,7 +2839,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, one Yapeal IBAN for the personal IBAN cases, or no answer
   for the case of the open choice of the provider),
   `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
-  `AmountTooHigh` above 50 000, or `KycRequired`, `TradingNotAllowed`, a provisional approval, a personal Bank Frick or Yapeal IBAN, the
+  `AmountTooHigh` above 50 000, or `KycRequired`, `TradingNotAllowed`, a provisional approval, a personal Bank Frick or Yapeal IBAN, a
+  personal Bank Frick IBAN with the collection account and its payment request next to it, the
   collection account for the automatic Bank Frick request, a `400` with the code `KycRequired` for the Bank Frick
   request of the case of the refused personal IBAN and the collection account for its request without a provider, a
   quote without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
@@ -2868,7 +2869,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   provider not recognized; Bank Frick is asked only for the currencies of that list, as on the buy page);
   step 2
   as details, as the CHF QR bill and as the EUR GiroCode, of a provisionally approved and unverified account, with the
-  personal IBAN and with the legacy Yapeal IBAN (no collection IBAN of the wallet's own), after a refused personal IBAN (asked again
+  personal IBAN and with the legacy Yapeal IBAN (no collection IBAN of the wallet's own), with the collection account the
+  quote names next to a personal Bank Frick IBAN (`collectionAccount` with a placeholder IBAN of zeros and its own
+  payment request, `wallet-buy-transfer-collection-390`), after a refused personal IBAN (asked again
   without one, the collection account, with the hint that the payment details show the IBAN DFX offers), while the switched provider answers, after a
   failed confirmation, after a confirmation that meets a paused buy (the API's message, no unknown result), when Check
   again meets the same pause while the result of an earlier attempt stays unknown, with the result unknown, and of an
@@ -2927,9 +2930,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   its collection account (`getOrCreateFrickForUser`, `frickVibanProvider.isAvailable()`, then
   `collectionAccountOrThrow`), which the wallet does not take as Bank Frick and asks to acknowledge; the switch to the
   legacy Yapeal IBAN on step 2 therefore does not run in the stack. A green run proves quotes, fees, QR codes, the Bank
-  Frick request with its acknowledgement, the quote to the planted personal IBAN, its transfer without a collection IBAN
-  of the wallet's own, and the confirmation of exactly that quote id by the real API for an account in those planted
-  states; it does not prove how an account reaches them, a personal IBAN issued by a
+  Frick request with its acknowledgement, the quote to the planted personal IBAN, its transfer with the collection
+  account the API names next to that personal IBAN (`collectionAccount` and `collectionPaymentRequest`,
+  `resolveCollectionAlternative` of `buy.service.ts`: its IBAN, BIC and bank, the same remittance info and its QR code,
+  never an account of the wallet's own, and back again), and the confirmation of exactly that quote id by the real API
+  for an account in those planted states; it does not prove how an account reaches them, a personal IBAN issued by a
   provider, the provider switch, or a bank transfer. A link whose personal IBAN selector names no known provider
   (PW-TR-017, `walletUnrecognizedProviderCase`, PRF session, an account made ready) is entered by a real navigation to
   `/wallet/buy?personal-iban=unknown` and the wallet's unlock with the passkey, no `pushState`. The quote requests are
@@ -2948,7 +2953,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/passkey-wallet-buy-paused.spec.ts`) sets the API's `disabledProcess` setting to `Buy` after step 2
   holds a real quote, waits until the API answers its quotes with `503` `TRANSACTIONS_PAUSED`, and confirms: the wallet
   shows the API's message as a failure, not an unknown result. Its `finally` restores the setting and waits until the
-  API quotes again, so no other buy runs while the pause holds. A green run proves the answer of the real API to a
+  API answers a quote with a success (2xx) again, so no other buy runs while the pause holds. A green run proves the answer of the real API to a
   paused buy and the wallet's message; it does not prove a pause that ends during the confirmation.
 - **A refused personal IBAN.** PW-TR-020 (`walletRefusedPersonalIbanCase` of `e2e-stack/specs/passkey-wallet.spec.ts`,
   PRF session) makes the account ready, so the session's user carries the capability `canRequestPersonalIban`, then
@@ -2962,6 +2967,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   hint. No answer is intercepted. A green run proves the real refusal, the single fallback without a personal IBAN and
   the hint; it does not prove a refusal of another kind (the wallet falls back from every 4xx alike, which
   `src/__tests__/wallet-buy-quote.hook.test.tsx` checks).
+- **Bank Frick only for the currencies of the API list.** PW-TR-021 (`walletPersonalIbanCurrenciesCase` of
+  `e2e-stack/specs/passkey-wallet.spec.ts`, PRF session, an account made ready with the capability
+  `canRequestPersonalIban` loaded) reads `GET /v1/fiat` first: CHF with `personalIbanAvailable` true, AED (sellable
+  through `e2e-stack/scripts/up.sh`) with false. The link's selector `?personal-iban=frick`, reached inside the app,
+  then asks for Bank Frick in every CHF quote, also for a new amount, and in no AED quote; for AED step 1 asks before
+  the offer to acknowledge the selector with the sentence that names the API's list, and the main button stays off,
+  also after the API's answer came. After "Continue without personal IBAN" the page shows that answer, the real `400`
+  `PersonalIbanCurrencyNotSupported` with its message. No answer is intercepted. A green run proves that the wallet
+  follows the API's flag per currency, the acknowledgement before the offer and the API's refusal after it; it does not
+  prove a currency without the flag that the API pays out to, nor the list a retry fetched
+  (`src/__tests__/wallet-buy-quote.hook.test.tsx` checks it).
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

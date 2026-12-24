@@ -213,13 +213,38 @@ describe('parseBuyAmount', () => {
 
   // Each of these would have been read as another amount before: a sign dropped, a thousands separator taken as the
   // decimal point, a third decimal rounded.
-  // Beyond nine digits before the separator a number is no longer exactly the amount typed (9007199254740993 reads as
-  // ...992), and a very long one becomes Infinity, which goes out as null: refused, never changed.
-  it('takes nine digits before the separator and refuses more', () => {
-    expect(parseBuyAmount('999999999.99')).toEqual({ kind: 'amount', value: 999999999.99, text: '999999999.99' });
+  // The limit of a buy is the API's: an amount over it is a valid amount. Leading zeros count for nothing. Beyond 13
+  // digits before the separator (15 significant digits with two decimals) a number is no longer exactly the amount
+  // typed (9007199254740993 reads as ...992), and a very long one becomes Infinity, which goes out as null: refused,
+  // never changed.
+  it('takes 13 digits before the separator without leading zeros and refuses more', () => {
+    expect(parseBuyAmount('1000000000')).toEqual({ kind: 'amount', value: 1000000000, text: '1000000000' });
+    expect(parseBuyAmount('0000000100.00')).toEqual({ kind: 'amount', value: 100, text: '100.00' });
+    expect(parseBuyAmount('00')).toEqual({ kind: 'amount', value: 0, text: '0' });
+    expect(parseBuyAmount('9999999999999.99')).toEqual({
+      kind: 'amount',
+      value: 9999999999999.99,
+      text: '9999999999999.99',
+    });
+    expect(parseBuyAmount('000' + '9'.repeat(13))).toEqual({
+      kind: 'amount',
+      value: 9999999999999,
+      text: '9999999999999',
+    });
+    expect(parseBuyAmount('1' + '0'.repeat(13))).toEqual({ kind: 'invalid' });
     expect(parseBuyAmount('9007199254740993')).toEqual({ kind: 'invalid' });
     expect(parseBuyAmount('9'.repeat(400))).toEqual({ kind: 'invalid' });
-    expect(parseBuyAmount('1000000000')).toEqual({ kind: 'invalid' });
+  });
+
+  // An amount over the API's limit goes to the API, whose answer shows (here its maximum).
+  it('asks the API for an amount of ten digits and shows its limit', async () => {
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    mockReceiveFor.mockImplementation(() => Promise.resolve(quoteOf({ error: 'AmountTooHigh', maxVolume: 100000 })));
+    act(() => result.current.setAmount('1000000000'));
+    await settle();
+    expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 1000000000 }));
+    expect(result.current.state).toMatchObject({ kind: 'amount', error: 'AmountTooHigh' });
   });
 
   it.each(['-50', '+50', '1,000.50', '1.000,50', "1'000", '1 000', '12.345', '1e3', '12.', '.5', 'abc', '0x10'])(
@@ -301,6 +326,21 @@ describe('useWalletBuyQuote', () => {
     rerender();
     expect(result.current.catalog).toBe('ready');
     expect(result.current.currencies).toEqual([CHF, EUR]);
+  });
+
+  // The personal IBAN currencies of the list Try again fetched itself count as those of the app's list.
+  it('reads the personal IBAN currencies of the list a retry fetched', async () => {
+    mockBuyCurrencies = undefined;
+    mockFiatCurrencies = null;
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await act(async () => {
+      jest.advanceTimersByTime(CATALOG_TIMEOUT_MS);
+    });
+    expect(result.current.personalIbanCurrencies).toBeUndefined();
+    await act(async () => result.current.retryCatalog());
+    expect(result.current.catalog).toBe('ready');
+    expect(result.current.personalIbanCurrencies).toEqual(['CHF', 'EUR']);
+    await settle();
   });
 
   // Each retry has its number: an older one that answers after a newer one started changes nothing, neither by its
@@ -1611,6 +1651,64 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.personalIbanFallbackHint).toBe(false);
     expect(result.current.needsPersonalIbanAcknowledgement).toBe(true);
     expect(result.current.personalIbanVerificationFailed).toBe(false);
+  });
+
+  // The real API refuses a bank transfer in a currency without a personal IBAN also without a provider
+  // (PersonalIbanCurrencyNotSupported): the notice of the link's selector comes before the offer and does not depend on
+  // its answer; after "Continue without personal IBAN" the API's answer shows, its refusal too.
+  it('asks to acknowledge the link before the offer for a currency outside the API list, then shows the refusal', async () => {
+    only(DECLINED);
+    frickLink(true);
+    const refusal = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(refusal.promise).mockReturnValueOnce(new Promise(() => undefined));
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    expect(result.current.needsPersonalIbanAcknowledgement).toBe(true);
+    await act(async () => refusal.reject({ ...apiError('Personal IBAN is not supported', 400) }));
+    expect(result.current.state).toEqual({
+      kind: 'error',
+      message: 'Personal IBAN is not supported',
+      unreachable: false,
+    });
+    expect(result.current.needsPersonalIbanAcknowledgement).toBe(true);
+    expect(withoutProvider(mockReceiveFor.mock.calls)).toBe(true);
+
+    act(() => result.current.continueWithoutPersonalIban());
+    expect(result.current.needsPersonalIbanAcknowledgement).toBe(false);
+    expect(result.current.state).toMatchObject({ kind: 'error', message: 'Personal IBAN is not supported' });
+    // The same request: nothing is asked again.
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+  });
+
+  // No notice before the offer for an unrecognized selector (its own notice), nor while the API's list is unknown.
+  it.each([
+    ['an unrecognized selector', () => (mockSelection = { ...mockSelection, requestedPersonalIban: 'Revolut' })],
+    ['the list not loaded', () => (mockFiatCurrencies = null)],
+  ])('asks no acknowledgement before the offer with %s', async (_, arrange) => {
+    only(DECLINED);
+    frickLink(true);
+    arrange();
+    mockReceiveFor.mockImplementation(() => new Promise(() => undefined));
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.needsPersonalIbanAcknowledgement).toBe(false);
+  });
+
+  // Bank Frick next to a verified Yapeal answer only for a currency of the API's list, the check the request makes.
+  it('offers no Bank Frick next to a verified Yapeal answer for a currency outside the API list', async () => {
+    only(DECLINED);
+    mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
+    mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
+    mockReceiveFor.mockImplementation((data: { exactPrice?: boolean }) =>
+      Promise.resolve(
+        quoteOf({ currency: DECLINED, isPersonalIban: true, bank: 'Yapeal', exactPrice: data.exactPrice === true }),
+      ),
+    );
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+    expect(result.current.providerSwitchTarget).toBeUndefined();
   });
 
   it('asks no Bank Frick while the list of GET /v1/fiat has not loaded', async () => {

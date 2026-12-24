@@ -115,6 +115,7 @@ import {
   walletBuyFlowOn,
   walletConfirmedBeforeAndDeadCase,
   walletOfflineHeldTransferCase,
+  walletPersonalIbanCurrenciesCase,
   walletProviderSwitchCase,
   walletProvisionalCase,
   walletRefusedPersonalIbanCase,
@@ -2744,9 +2745,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   // PW-TR-016: the Bank Frick default against the real API, with planted personal IBANs that feed the wallet's choice and
   // the quote without a provider selector. The stack answers the Frick request with its collection account, which the
   // wallet asks to acknowledge; the quote asked without a provider selector then names the planted Bank Frick IBAN with
-  // isPersonalIban true, its transfer shows it without a collection IBAN of the wallet's own, and exactly that quote is
-  // confirmed (walletProviderSwitchCase).
-  test("the wallet buy with the Bank Frick default: the stack's collection-account answer is acknowledged, the quote without a provider selector names the planted personal IBAN, its transfer shows it without a collection IBAN, and that quote id is confirmed", async ({
+  // isPersonalIban true, its transfer shows it and offers the collection account the API names next to it, and exactly
+  // that quote is confirmed (walletProviderSwitchCase).
+  test("the wallet buy with the Bank Frick default: the stack's collection-account answer is acknowledged, the quote without a provider selector names the planted personal IBAN, its transfer offers the API's collection account, and that quote id is confirmed", async ({
     page,
   }) => {
     test.setTimeout(420_000);
@@ -2795,6 +2796,17 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
     const wallet = await newBuyWallet(page, 'E2E buy refused personal IBAN wallet');
     await walletRefusedPersonalIbanCase(page, wallet);
+  });
+
+  // PW-TR-021: the link's selector follows the currencies GET /v1/fiat flags (walletPersonalIbanCurrenciesCase): CHF asks
+  // for Bank Frick, AED asks without a provider and acknowledges the selector before the offer, then the API's answer.
+  test("the wallet buy follows the API's personal IBAN currencies for the link's selector: CHF asks for Bank Frick, AED asks without a provider, acknowledges the selector before the offer and then shows the API's answer", async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
+    const wallet = await newBuyWallet(page, 'E2E buy personal IBAN currencies wallet');
+    await walletPersonalIbanCurrenciesCase(page, wallet);
   });
 
   test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
@@ -3140,11 +3152,13 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // address of another account for that session with 409 'Address already linked to another account'; the sign-in
     // then repeats once without the bearer (the SDK's useAuth().authenticate and the app's sign-in-challenge.hook.ts),
     // which opens the wallet's own session.
-    await expect.poll(() => signInAnswers, { timeout: 60_000 }).toEqual([
-      { address, status: 201 },
-      { address, status: 409 },
-      { address, status: 201 },
-    ]);
+    await expect
+      .poll(() => signInAnswers, { timeout: 60_000 })
+      .toEqual([
+        { address, status: 201 },
+        { address, status: 409 },
+        { address, status: 201 },
+      ]);
     expect(signIns).toEqual([address, address, address]);
     const sell = walletPage(page, 'Sell');
     await expect(sell.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
@@ -3256,7 +3270,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(sold).toContainText(/≈ \+\d+(\.\d{1,2})? [A-Z]{3}/);
     await expect(history.getByRole('button').filter({ hasText: /Sent|Bitcoin gesendet/ })).toHaveCount(0);
     await sold.click();
-    await expect(page.getByRole('heading', { level: 1, name: /Sale of Bitcoin|Sold/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { level: 1, name: /Sale of Bitcoin|Sold/ })).toBeVisible({
+      timeout: 30_000,
+    });
     await expect(page.getByText('Proceeds', { exact: true })).toBeVisible();
     await expect(page.getByText(/about \d+(\.\d{1,2})? [A-Z]{3}/)).toBeVisible();
     await expect(page.getByText('Payout account', { exact: true })).toBeVisible();

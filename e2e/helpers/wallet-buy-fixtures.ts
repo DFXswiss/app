@@ -34,9 +34,12 @@ type QuoteCurrency = 'CHF' | 'EUR';
 // capability for Bank Frick) whose personal IBAN rows do not answer, so the choice of the provider stays open: the quote
 // shows its price, Continue to transfer stays off (until the rows' own limit of 10 s). `confirm-paused`: buying is paused, the confirmation is
 // answered 503 TRANSACTIONS_PAUSED with the API's message; `confirm-paused-unknown`: the first confirmation gets no
-// answer (the result stays unknown), every later one the same pause.
+// answer (the result stays unknown), every later one the same pause. `collection`: as `personal`, but the Bank Frick
+// quote carries its remittance info and names the collection account next to the personal IBAN (collectionAccount and
+// its own payment request), which step 2 offers as the app's buy page does.
 export type BuyScenario =
   | 'ok'
+  | 'collection'
   | 'confirm-paused'
   | 'confirm-paused-unknown'
   | 'provider-pending'
@@ -198,6 +201,15 @@ const YAPEAL_ROW = {
   status: 'Active',
 };
 
+// The collection account the `collection` scenario's Bank Frick quote names (collectionAccount of the DFX API's buy
+// quote), an invented IBAN of the placeholder form.
+const COLLECTION_ACCOUNT = {
+  iban: 'CH0000000000000000002',
+  bic: 'XXXXCHZZ',
+  bank: 'Collection Bank',
+  sepaInstant: false,
+};
+
 const FEES = { rate: 0.0099, fixed: 0, min: 0, dfx: 0.99, bank: 0, network: 0.45, total: 1.44, platform: 0 };
 
 // A buy quote of `amount` in `currency` for regtest BTC, its bank details placeholders of zeros.
@@ -301,7 +313,8 @@ export async function installBuyRoutes(
         scenario === 'personal' ||
         scenario === 'personal-refused' ||
         scenario === 'switch-wait' ||
-        scenario === 'unverified';
+        scenario === 'unverified' ||
+        scenario === 'collection';
       return fulfillJson(route, withYapeal ? [YAPEAL_ROW] : []);
     }
     if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
@@ -352,6 +365,33 @@ export async function installBuyRoutes(
             remittanceInfo: undefined,
           }),
         );
+      }
+      if (scenario === 'collection') {
+        // Bank Frick when the wallet asks for it, with its remittance info, the collection account and that account's
+        // own payment request (from the same fields with the collection IBAN); the account's Yapeal IBAN otherwise.
+        if (body.personalIbanProvider !== 'Frick') {
+          return fulfillJson(
+            route,
+            buyQuote(amount, currency, {
+              isPersonalIban: true,
+              bank: 'Yapeal',
+              iban: YAPEAL_ROW.iban,
+              remittanceInfo: undefined,
+            }),
+          );
+        }
+        const quote = buyQuote(amount, currency, {
+          isPersonalIban: true,
+          bank: 'Bank Frick',
+          iban: 'LI0000000000000000000',
+          bic: 'XXXXLI22',
+        });
+        const text = paymentText({ ...quote, iban: COLLECTION_ACCOUNT.iban, bic: COLLECTION_ACCOUNT.bic });
+        return fulfillJson(route, {
+          ...quote,
+          collectionAccount: COLLECTION_ACCOUNT,
+          collectionPaymentRequest: currency === 'CHF' ? swissQrSvg(text) : text,
+        });
       }
       if (scenario === 'kyc')
         return fulfillJson(route, buyQuote(amount, currency, { error: 'KycRequired', isValid: false }));

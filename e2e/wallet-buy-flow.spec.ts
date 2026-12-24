@@ -733,6 +733,28 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await fitsEverywhere(page, 'transfer with legacy Yapeal IBAN');
   });
 
+  // The collection account the API names next to a personal Bank Frick IBAN (collectionAccount, offered as on the app's
+  // buy page): its IBAN, BIC and bank with the same remittance info; a second click leads back.
+  test('step 2 with the collection account the API offers', async ({ page }) => {
+    await openForm(page, 'collection');
+    await openTransfer(page);
+    await expect(page.getByTestId('wallet-buy-iban')).toContainText('LI00 0000');
+    await page.getByRole('button', { name: 'Show collection IBAN' }).click();
+    await expect(page.getByTestId('wallet-buy-iban')).toContainText('CH00 0000 0000 0000 0000 2');
+    await expect(page.getByTestId('wallet-buy-bic')).toContainText('XXXXCHZZ');
+    await expect(page.getByTestId('wallet-buy-bank')).toContainText('Collection Bank');
+    await expect(page.getByTestId('wallet-buy-remittance')).toContainText('8A6F-2C1D-94B7');
+    await expect(page.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeVisible();
+    await shot(page, 'wallet-buy-transfer-collection-390.png');
+    await fitsEverywhere(page, 'transfer with the collection account');
+    // Its QR code is the API's payment request of the collection account.
+    await page.getByRole('button', { name: 'QR Code' }).click();
+    await expect(page.getByTestId('wallet-buy-qr').getByRole('img', { name: 'Swiss QR Bill' })).toBeVisible();
+    await page.getByRole('button', { name: 'Details' }).click();
+    await page.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
+    await expect(page.getByTestId('wallet-buy-iban')).toContainText('CH00 0000 0000 0000 0000 1', { timeout: 30_000 });
+  });
+
   // The API refuses the quote for Bank Frick (400, here with the code KycRequired; any 4xx does): the wallet asks once
   // again without a personal IBAN (owner decision of 2026-12-23), and step 2 shows the collection account the API
   // answers for it (no personal IBAN, with its remittance info) with the general hint that the payment details show

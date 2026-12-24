@@ -4018,6 +4018,12 @@
       "description": "Step 2 after the API refused the quote for Bank Frick: asked again without a personal IBAN, the collection account the API answers (no personal IBAN) and the hint that the payment details show the IBAN DFX offers instead"
     },
     {
+      "id": "wallet-buy-transfer-collection-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-collection-390",
+      "description": "Step 2 with the collection account the API names next to a personal Bank Frick IBAN: its IBAN, BIC and bank with the same remittance info, and the switch on to the other provider"
+    },
+    {
       "id": "wallet-buy-updating-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-updating-390",

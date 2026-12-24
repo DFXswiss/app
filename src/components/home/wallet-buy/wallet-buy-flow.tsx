@@ -11,9 +11,9 @@ import {
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { personalIbanMismatchSentence } from '../../../util/personal-iban';
+import { getOfferableCollectionAccount, personalIbanMismatchSentence } from '../../../util/personal-iban';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
-import { ibanSwitchLabelKey, type IbanSwitchTarget } from '../../payment/payment-info-buy';
+import { applyIbanSwitchTarget, ibanSwitchLabelKey, nextIbanSwitchTarget } from '../../payment/payment-info-buy';
 import { QrBasic } from '../../payment/qr-code';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
 import { COPY_FAILED, writeClipboard } from '../wallet/passkey-copy';
@@ -470,6 +470,33 @@ function BuyForm({
         {rate}
       </>
     );
+  } else if (quote.needsPersonalIbanAcknowledgement) {
+    // The acknowledgement comes first, also before any answer of the offer: the link's selector for a currency outside
+    // the API's list is acknowledged whatever the API answers. The main button stays off until then (`payable`), and
+    // afterwards the page shows that answer, a refusal too.
+    side = (
+      <TradeNotice
+        action={{
+          label: translate('screens/payment', 'Continue without personal IBAN'),
+          onClick: quote.continueWithoutPersonalIban,
+        }}
+        testId="wallet-buy-personal-iban"
+      >
+        <span>
+          {/* As on the app's buy page: an answer of the API that could not be verified, or a selector of the link for a
+              currency GET /v1/fiat does not mark personalIbanAvailable (the sentence names the API's list). While that
+              list has not loaded, the sentence names no currency: the wallet does not know them yet. */}
+          {quote.personalIbanVerificationFailed
+            ? translate(
+                'screens/payment',
+                'The personal IBAN response could not be verified for this offer. You can continue with the standard payment details, or cancel.',
+              )
+            : translate('screens/payment', personalIbanMismatchSentence(personalIbanCurrencyNames ?? []), {
+                currencies: (personalIbanCurrencyNames ?? []).join(', '),
+              })}
+        </span>
+      </TradeNotice>
+    );
   } else if (state.kind === 'kyc') {
     // No way into the app's verification from the wallet: the notice explains, the button stays off.
     const action = walletQuoteErrorAction(state.error);
@@ -526,29 +553,6 @@ function BuyForm({
         testId="wallet-buy-unrecognized"
       >
         <span>{translate('screens/payment', 'The requested personal IBAN provider is not recognized.')}</span>
-      </TradeNotice>
-    );
-  } else if (state.kind === 'quote' && quote.needsPersonalIbanAcknowledgement) {
-    side = (
-      <TradeNotice
-        action={{
-          label: translate('screens/payment', 'Continue without personal IBAN'),
-          onClick: quote.continueWithoutPersonalIban,
-        }}
-        testId="wallet-buy-personal-iban"
-      >
-        <span>
-          {/* As on the app's buy page: an answer of the API that could not be verified, or a selector of the link for a
-              currency GET /v1/fiat does not mark personalIbanAvailable (the sentence names the API's list). */}
-          {quote.personalIbanVerificationFailed
-            ? translate(
-                'screens/payment',
-                'The personal IBAN response could not be verified for this offer. You can continue with the standard payment details, or cancel.',
-              )
-            : translate('screens/payment', personalIbanMismatchSentence(personalIbanCurrencyNames), {
-                currencies: (personalIbanCurrencyNames ?? []).join(', '),
-              })}
-        </span>
       </TradeNotice>
     );
   } else if (blocked && quote.deadQuotes.includes(blocked.id)) {
@@ -708,6 +712,9 @@ function BuyTransfer({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const [tab, setTab] = useState<'text' | 'qr'>('text');
+  // The collection account the API offers next to the personal IBAN is shown instead of it (display only: the same
+  // quote, the same remittance info, the same confirmation).
+  const [showCollection, setShowCollection] = useState(false);
   const [copied, setCopied] = useState<{ key: string; value: string; ok: boolean }>();
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The number of the latest copy: only its result shows, and only it may fall back to the copy by selection (as
@@ -717,9 +724,10 @@ function BuyTransfer({
   const p = (text: string, values?: Record<string, string | number>) => translate('screens/payment', text, values);
 
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
-  // When the shown bank details change (another quote) and when the transfer leaves, no copy still running counts as the
-  // latest any more: a refusal that comes late shows nothing and puts no older value back on the clipboard by selection.
-  const shownDetails = buy === undefined ? undefined : `${buy.id}`;
+  // When the shown bank details change (another quote, or the collection account instead of the personal IBAN) and when
+  // the transfer leaves, no copy still running counts as the latest any more: a refusal that comes late shows nothing
+  // and puts no older value back on the clipboard by selection.
+  const shownDetails = buy === undefined ? undefined : `${buy.id}|${showCollection}`;
   useEffect(
     () => () => {
       latestCopy.current += 1;
@@ -748,17 +756,38 @@ function BuyTransfer({
   }
 
   const provisional = isProvisionalApproval(buy);
-  // The IBAN of the quote as the API answered it (a held quote always carries one, bankDetailsComplete). The wallet
-  // offers no payment target of its own (REVIEW.md, "The app holds no authority"): the only switch is the other
-  // provider, whose quote the API answers itself; the collection account of the quote (collectionAccount, read by
-  // getOfferableCollectionAccount) is offered on the app's buy page (payment-info-buy.tsx), not here.
-  const shownIban = buy.iban as string;
+  // The wallet offers no payment target of its own (REVIEW.md, "The app holds no authority"): every account it shows is
+  // one the API named in the quote. That is the quote's IBAN (a held quote always carries one, bankDetailsComplete) and,
+  // next to a personal IBAN, the collection account the API offers with the same remittance info (collectionAccount and
+  // its own payment request, read by getOfferableCollectionAccount), as on the app's buy page (payment-info-buy.tsx).
+  const collectionAccount = getOfferableCollectionAccount(buy);
+  const shownCollection = showCollection && collectionAccount !== undefined ? collectionAccount : undefined;
+  const shownIban = shownCollection?.iban ?? (buy.iban as string);
+  const shownBic = shownCollection?.bic ?? buy.bic;
+  // The bank of the collection account whenever the API names one; the quote's own bank only for a verified Bank Frick
+  // answer (showBank, as on the app's buy page).
+  const shownBank = shownCollection ? shownCollection.bank : quote.showBank ? buy.bank : undefined;
   // The other provider is offered for the held quote only (the live answer it was read from is that quote).
   const switchTarget =
     quote.state.kind === 'quote' && quote.state.buy.id === buy.id ? quote.providerSwitchTarget : undefined;
-  const ibanSwitch: Extract<IbanSwitchTarget, { kind: 'provider' }> | undefined =
-    switchTarget === undefined ? undefined : { kind: 'provider', provider: switchTarget, onSwitch: onSwitchProvider };
-  const qrValue = buy.paymentRequest;
+  // One switch at the IBAN, in the order of the app's buy page: the personal IBAN, the collection account, the other
+  // provider (nextIbanSwitchTarget); a second click on the collection account leads back. The other provider's quote
+  // starts on its personal IBAN, where the order begins again.
+  const ibanSwitch = nextIbanSwitchTarget(
+    collectionAccount,
+    showCollection,
+    switchTarget === undefined
+      ? undefined
+      : {
+          target: switchTarget,
+          onSwitch: (provider) => {
+            setShowCollection(false);
+            onSwitchProvider(provider);
+          },
+        },
+  );
+  // The QR code of the account shown: the collection account's own payment request, without one no QR view.
+  const qrValue = shownCollection ? shownCollection.paymentRequest : buy.paymentRequest;
   // The amount as the list shows it, as it is copied and as the bank's QR code carries it (two decimals).
   // The requested amount, not `buy.amount`: the API's QR code carries the requested amount, while the answer's `amount`
   // is rounded down and may lie a cent below; one transfer never shows two amounts.
@@ -820,24 +849,24 @@ function BuyTransfer({
         : null}
       {row('iban', p('IBAN'), <IbanText iban={shownIban} />, shownIban, {
         mono: true,
-        extra:
-          ibanSwitch && ibanSwitchLabel ? (
-            <button
-              type="button"
-              className="wtk-copy"
-              aria-label={ibanSwitchLabel}
-              title={ibanSwitchLabel}
-              // Held while a confirmation runs, while the result of this quote is unknown, and once the API called the
-              // quote no longer valid: after a possible payment no other transfer details may show (another provider).
-              disabled={confirming || unknown || dead}
-              onClick={() => onSwitchProvider(ibanSwitch.provider)}
-            >
-              <SwapIcon />
-            </button>
-          ) : undefined,
+        extra: ibanSwitch ? (
+          <button
+            type="button"
+            className="wtk-copy"
+            aria-label={ibanSwitchLabel}
+            title={ibanSwitchLabel}
+            // The other provider is held while a confirmation runs, while the result of this quote is unknown, and once
+            // the API called the quote no longer valid: after a possible payment no other quote's details may show. The
+            // collection account belongs to the same quote and stays open.
+            disabled={ibanSwitch.kind === 'provider' && (confirming || unknown || dead)}
+            onClick={() => applyIbanSwitchTarget(ibanSwitch, setShowCollection)}
+          >
+            <SwapIcon />
+          </button>
+        ) : undefined,
       })}
-      {row('bic', p('BIC'), buy.bic, buy.bic, { mono: true })}
-      {quote.showBank && buy.bank ? row('bank', p('Bank'), buy.bank, buy.bank) : null}
+      {row('bic', p('BIC'), shownBic, shownBic, { mono: true })}
+      {shownBank ? row('bank', p('Bank'), shownBank, shownBank) : null}
     </dl>
   );
 
