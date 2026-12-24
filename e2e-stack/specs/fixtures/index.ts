@@ -80,8 +80,9 @@ export async function openScreen(page: Page, path: string, jwt: string): Promise
     }
   }
 
+  // Paths are compared without query and hash: `path` may carry a query (`?year=2024`), the page's pathname never does.
   const actual = new URL(page.url()).pathname;
-  const expected = path.startsWith('/') ? path : `/${path}`;
+  const expected = new URL(path.startsWith('/') ? path : `/${path}`, 'http://screen.invalid').pathname;
   if (normPath(actual) !== normPath(expected)) {
     throw new Error(
       `openScreen: navigated to "${path}" but ended up on "${actual}" — likely a missing role or expired session`,

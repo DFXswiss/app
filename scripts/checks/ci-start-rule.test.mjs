@@ -1,7 +1,7 @@
 // The CI start rule (CONTRIBUTING.md, "CI start rule"), checked on every workflow under .github/workflows:
-//   1. no CI before Review 1: on a pull request no run takes a runner before a Review 1 comment for its current head
+//   1. no CI before Review 1: on a pull request no run takes a runner before a Review 1 record for its current head
 //      exists; the label `ci` does not lift this, and a new commit voids it;
-//   2. after Review 1 the Hub of agent.dfx.swiss dispatches the light checks (on a draft only with the label `ci`); no
+//   2. after Review 1 the Hub of agent.dfx.swiss dispatches the light checks (draft or not, without the label `ci`); no
 //      workflow of this repository is that gate any more, and the retired workflows (RETIRED_WORKFLOWS) stay gone;
 //   3. the release pull requests develop -> staging and staging -> main of this repository are the only exception: they
 //      keep the light checks (and their control workflow) automatically;
@@ -761,8 +761,7 @@ export const interpolate = (template, context) =>
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Simulated events of an ordinary pull request before Review 1 (every pull request that is not a release pull request,
-// and every comment or review that is no Review 1 comment of an OWNER, MEMBER, COLLABORATOR or CONTRIBUTOR or of the
-// platform App `dfx-agent[bot]`).
+// and every comment or review, whatever its author: Review 1 is a record of the Hub, never a comment).
 
 const REPO = 'DFXswiss/app';
 const SHA = 'a'.repeat(40);
@@ -877,7 +876,8 @@ const PR_ACTIONS = [
 const review1 = (head = SHA, defects = 0) =>
   `EN:\nFirst review with Review session x\n<details>\n<!-- A38-REVIEW:v1 -->\n{"head":"${head}","defects":${defects}}\n<!-- /A38-REVIEW:v1 -->\n</details>`;
 
-// Comments that must start nothing (the comment of an ordinary pull request before Review 1).
+// Comments that must start nothing (the comment of an ordinary pull request before Review 1). `review1` is a comment
+// shaped like a first review; no comment is a Review 1, so it starts nothing either.
 export const ORDINARY_COMMENTS = [
   ...['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR', 'NONE', 'FIRST_TIME_CONTRIBUTOR'].map((association) => ({
     body: 'Looks good, please also check the widget build. ci',
@@ -1228,11 +1228,9 @@ export function configProblems(prGuardText, a38Text) {
   return found;
 }
 
-// The binding order on a draft, stated in CONTRIBUTING.md (compared after whitespace normalisation).
+// The rule for a draft, stated in CONTRIBUTING.md (compared after whitespace normalisation): no label `ci` is needed.
 export const DRAFT_ORDER_SENTENCES = [
-  'On a draft, set the label `ci` first and post the Review 1 comment after it: this order is binding.',
-  'The label alone starts nothing, and a Review 1 comment posted before the label starts nothing either.',
-  'If the order was reversed, a person starts the light workflow by hand (below) or posts the Review 1 comment again.',
+  'On a draft the Review 1 record starts the light checks as on any other pull request; the label `ci` is no condition of the gate and starts nothing.',
 ];
 // The fallback for branches from before this rule, stated in CONTRIBUTING.md.
 export const OLD_BRANCH_SENTENCES = [
@@ -1242,21 +1240,21 @@ export const OLD_BRANCH_SENTENCES = [
 ];
 // The remedy for an old branch whose required checks never run, the safe way for a fork, and what runs on comments.
 export const FORK_AND_REMEDY_SENTENCES = [
-  'The remedy, by the owner\'s order for such branches, is to merge `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new `pr.yml`, and its next Review 1 comment starts the light checks.',
+  'The remedy, by the owner\'s order for such branches, is to merge `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new `pr.yml`, and its next Review 1 record starts the light checks.',
   "Never push a fork's head to a branch of this repository and dispatch it: that would run the fork's workflows and scripts with this repository's secrets.",
   'A person with write access takes the change into a branch of this repository by a new commit, and only after a review confirmed that no `.github/` change and no workflow or script change of the fork is taken over unreviewed.',
-  'No workflow of this repository runs on an A38 comment (review declarations, local CI reports, Review 1): the Hub of agent.dfx.swiss reads them without a runner of this repository.',
-  'The JSON of the Review 1 comment is compact, as the review tools write it: `"defects":0`.',
+  'No workflow of this repository runs on a comment of the review process: the Hub of agent.dfx.swiss reads the review records and the `local_ci` record without a runner of this repository.',
+  'The Review 1 record carries its facts in clear, so nothing in this repository parses the JSON of a review.',
   'Every heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch (not of `develop`, `staging` or `main`) or closing its pull request cancels the running heavy run of that branch.',
 ];
 // The exceptions, where the workflows run from, the race cost and the known limits of the cancellers, stated in
 // CONTRIBUTING.md.
 export const RULE_DOC_SENTENCES = [
-  'The Hub of agent.dfx.swiss reads the A38 comments without a runner of this repository: it judges A38 with its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).',
+  'The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).',
   "The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that `auto-release-pr.yaml` opens from this repository's own branches.",
   "**Where the workflows run from.** The light runs the Hub dispatches run from the head branch's files, and the cancellers (`push`, and `pull_request` `closed`) run from the files of the event's commit (the pushed commit, or the closed pull request's last merge commit), not from the default branch; a branch from before this rule therefore has no cancellers of its own.",
   'The former workflows `a38-guard.yml` (`dfx pr guard`), `a38-pr-event.yml` (`a38 pr event`) and `ci-after-review-1.yml` (`ci after review 1`) are removed: the CI start rule test fails when one comes back, when a workflow carries one of their names and when a `workflow_run` lists one.',
-  'The accepted cost of that race is a runner for seconds; the new commit needs its own Review 1 comment.',
+  'The accepted cost of that race is a runner for seconds; the new commit needs its own Review 1 record.',
   'No branch may be named like `develop`, `staging` or `main` in another case (`Develop`, `MAIN`, ...): GitHub would treat it as the release branch in every expression.',
   "No two branches may differ only in case (`fix/A` and `fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy groups, and a push of one would cancel the runs of the other.",
   'Only a closed pull request into `develop` from another branch of this repository is keyed by its head branch (the Hub dispatches only for those).',
@@ -1280,17 +1278,17 @@ export const RULE_DOC_SENTENCES = [
 ];
 // The rule itself (items 1 to 5 and the release exception) and who counts as a poster, stated in CONTRIBUTING.md.
 export const RULE_ITEM_SENTENCES = [
-  "On a pull request no run takes a runner before a Review 1 comment for its **current** head exists on it: no light check, no control or signal workflow (`Release source branch`, notices), no CodeQL, no review bot, nothing of the platform's CI controller.",
+  "On a pull request no run takes a runner before a Review 1 record for its **current** head exists for it: no light check, no control or signal workflow (`Release source branch`, notices), no CodeQL, no review bot, nothing of the platform's CI controller.",
   'The label `ci` does not lift this.',
-  'A new commit voids it until a Review 1 comment names the new head.',
-  'Draft or not, no CI until the Review 1 comment for the head; then only the light checks start automatically.',
-  'A draft additionally needs the label `ci` at that moment.',
+  'A new commit voids it until a Review 1 record names the new head.',
+  'Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically.',
+  'The label `ci` is no condition of the gate.',
   'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent for the work of its authorized task.',
   'A newer commit cancels everything of the older one at once.',
   'The limits of this (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
-  'By the rule of this repository they get no review comments, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',
-  "A bot's association counts for nothing: no bot but `dfx-agent[bot]` posts a Review 1 comment that counts.",
+  'By the rule of this repository they get no review records, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',
+  "A bot's association counts for nothing: no comment counts as a Review 1, whatever its author, also not one of `dfx-agent[bot]`.",
 ];
 export const DOC_SENTENCES = [
   ...RULE_ITEM_SENTENCES,
@@ -1305,14 +1303,14 @@ export const DOC_TOPICS = [
   ['the rule items 1 to 5', RULE_ITEM_SENTENCES.slice(0, 9)],
   ['the release exception', RULE_ITEM_SENTENCES.slice(9, 10)],
   ['the bot rule', RULE_ITEM_SENTENCES.slice(10, 11)],
-  ['the binding draft order', DRAFT_ORDER_SENTENCES],
+  ['the draft rule', DRAFT_ORDER_SENTENCES],
   [
     'branches from before this rule',
     [...OLD_BRANCH_SENTENCES, FORK_AND_REMEDY_SENTENCES[0], ...RULE_DOC_SENTENCES.slice(23, 24)],
   ],
   ['fork pull requests', FORK_AND_REMEDY_SENTENCES.slice(1, 3)],
-  ['the runs on A38 comments before Review 1', FORK_AND_REMEDY_SENTENCES.slice(3, 4)],
-  ['compact Review 1 JSON', FORK_AND_REMEDY_SENTENCES.slice(4, 5)],
+  ['the runs on comments of the review process before Review 1', FORK_AND_REMEDY_SENTENCES.slice(3, 4)],
+  ['the Review 1 record in clear', FORK_AND_REMEDY_SENTENCES.slice(4, 5)],
   ['heavy groups and their cancellers', FORK_AND_REMEDY_SENTENCES.slice(5, 6)],
   ['the Hub and the release pull requests', RULE_DOC_SENTENCES.slice(0, 2)],
   ['where the workflows run from', RULE_DOC_SENTENCES.slice(2, 3)],
@@ -2500,7 +2498,7 @@ test('(t) every workflow has exactly its allowlisted triggers', () => {
   });
 });
 
-test('CONTRIBUTING.md states the binding draft order and the fallback for old branches', () => {
+test('CONTRIBUTING.md states the draft rule and the fallback for old branches', () => {
   const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
   assert.deepEqual(docProblems(text), []);
 });
@@ -2550,14 +2548,14 @@ for (const [label, date] of [
     });
   }
 }
-test('doc mutation: the reversed order (Review 1 first, then ci) fails (m)', () => {
+test('doc mutation: a draft that needs the label ci again fails (m)', () => {
   const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
-  const reversed = text.replace(
-    'set the label `ci` first and post the Review 1 comment after it',
-    'post the Review 1 comment first and set the label `ci` after it',
+  const labelled = text.replace(
+    'the label `ci` is no condition of\n  the gate and starts nothing',
+    'the label `ci` is a condition of\n  the gate',
   );
-  assert.notEqual(reversed, text);
-  assert.equal(docProblems(reversed).length, 1);
+  assert.notEqual(labelled, text);
+  assert.equal(docProblems(labelled).length, 1);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

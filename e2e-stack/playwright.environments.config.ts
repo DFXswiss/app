@@ -6,9 +6,10 @@ import {
   environmentSpecs,
   fileMatchers,
   loadAllowedRequests,
-  loadTestEnvironments,
+  loadRunTestEnvironments,
   NOTHING_SWITCHED_ON_EXIT_CODE,
   resolveEnvironmentRun,
+  writeNotices,
 } from './specs/fixtures/test-environments';
 
 /**
@@ -45,8 +46,10 @@ if (!(process.env.NODE_OPTIONS ?? '').includes(NODE_GUARD)) {
 }
 require(NODE_GUARD);
 
-// The versioned files are checked on every run, also on a stand-in.
-const entries = loadTestEnvironments();
+// The versioned files are checked on every run, also on a stand-in. A spec file without its line stays off for dev,
+// stg and prd; the notice naming it goes to stderr, once per run, so stdout keeps the JSON-lines log only.
+const { entries, notices } = loadRunTestEnvironments();
+if (process.env.TEST_WORKER_INDEX === undefined) writeNotices(notices);
 loadAllowedRequests();
 const importErrors = checkEnvironmentSpecs(environmentSpecs(entries));
 if (importErrors.length > 0) {

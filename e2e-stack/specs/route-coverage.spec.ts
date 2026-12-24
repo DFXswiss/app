@@ -31,7 +31,7 @@ import {
   specClaimName,
   visitedRoutesPath,
 } from './fixtures/routes';
-import { loadTestEnvironments, selectedSpecs } from './fixtures/test-environments';
+import { loadRunTestEnvironments, selectedSpecs } from './fixtures/test-environments';
 
 async function loadRegistryClaims(registryDir: string): Promise<{ claims: RouteClaim[]; byPath: Map<string, string> }> {
   const files = fs
@@ -139,7 +139,9 @@ test('every spec file of the harness loads and lists its tests', () => {
     .readdirSync(__dirname)
     .filter((file) => file.endsWith('.spec.ts'))
     .sort();
-  const ciSpecs = selectedSpecs(loadTestEnvironments(), 'ci');
+  // The selection playwright.config.ts makes (a file without its line is ci only); the missing line itself fails
+  // test-environments.unit.spec.ts.
+  const ciSpecs = selectedSpecs(loadRunTestEnvironments().entries, 'ci');
   const unlisted = specFiles.filter((file) => !output.includes(` › ${file}:`));
   expect(unlisted, `spec files without a listed test:\n${output}`).toEqual(
     specFiles.filter((file) => !ciSpecs.includes(file)),
