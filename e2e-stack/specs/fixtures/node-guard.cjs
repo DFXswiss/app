@@ -230,7 +230,9 @@ function install() {
     const original = process[name];
     if (typeof original !== 'function') continue;
     process[name] = function guarded(...args) {
-      check(`process.${name}()`, typeof args[0] === 'string' ? args[0] : '', ': ');
+      // dlopen(module, filename): the file of the native module, so a refusal names what was loaded.
+      const what = name === 'dlopen' ? args[1] : args[0];
+      check(`process.${name}()`, typeof what === 'string' ? what : '', ': ');
       return original.apply(this, args);
     };
   }

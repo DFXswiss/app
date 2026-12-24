@@ -32,6 +32,11 @@ import {
 const run = resolveEnvironmentRun(process.env);
 // The workers read the same run (fixtures/environment.ts); the harness config refuses a run that sets it.
 process.env.E2E_ENVIRONMENT_CONFIG = '1';
+// ws (in Playwright and in node_modules) tries the optional native modules bufferutil and utf-8-validate when it loads;
+// Node finds them in any node_modules above e2e-stack (the repository root installs them), and loading one is a
+// process.dlopen the Node guard refuses. ws's own switches skip both; the workers inherit them before ws loads there.
+process.env.WS_NO_BUFFER_UTIL = '1';
+process.env.WS_NO_UTF_8_VALIDATE = '1';
 // The Node half of the guard (fixtures/node-guard.cjs) holds this runner from here on, before it loads any spec file,
 // and every process it forks (the workers) from their first module on.
 const NODE_GUARD = path.join(__dirname, 'specs', 'fixtures', 'node-guard.cjs');

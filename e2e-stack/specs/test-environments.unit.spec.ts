@@ -726,6 +726,63 @@ test.describe('the run mode against a local stand-in', () => {
     ).toEqual([`finished 200 ${standIn.url}/version`, `finished 200 ${standIn.url}/version.json`]);
   });
 
+  test('ws never loads its optional native modules in a run, also where a node_modules above e2e-stack has them', async () => {
+    // The repository root installs bufferutil and utf-8-validate, and Node finds them above e2e-stack. Their stand-ins
+    // here are found through NODE_PATH and load a native file through process.dlopen, as node-gyp-build does; a mark
+    // records every time ws asks for one of them in a test worker.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-stand-in-'));
+    const marks = path.join(dir, 'marks');
+    fs.writeFileSync(marks, '');
+    for (const name of ['bufferutil', 'utf-8-validate']) {
+      fs.mkdirSync(path.join(dir, 'modules', name), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'modules', name, 'index.js'),
+        `process.dlopen({ exports: {} }, ${JSON.stringify(path.join(dir, `${name}.node`))});\n`,
+      );
+    }
+    const marker = path.join(dir, 'mark.cjs');
+    fs.writeFileSync(
+      marker,
+      [
+        "const Module = require('module');",
+        'const load = Module._load;',
+        'Module._load = function (request, ...rest) {',
+        "  if ((request === 'bufferutil' || request === 'utf-8-validate') && (process.env.TEST_WORKER_INDEX !== undefined || process.env.MARK_ALWAYS))",
+        `    require('fs').appendFileSync(${JSON.stringify(marks)}, request + '\\n');`,
+        '  return load.call(this, request, ...rest);',
+        '};',
+      ].join('\n'),
+    );
+    const NODE_PATH = path.join(dir, 'modules');
+    try {
+      // Without ws's switches, Playwright's ws asks for bufferutil when it loads: the check below is not empty.
+      await new Promise<void>((resolve, reject) =>
+        execFile(
+          process.execPath,
+          ['--require', marker, '-e', `require(${JSON.stringify(require.resolve('playwright-core/lib/utilsBundle'))})`],
+          { env: { PATH: process.env.PATH, NODE_PATH, MARK_ALWAYS: '1' } },
+          (error) => (error ? reject(error) : resolve()),
+        ),
+      );
+      expect(fs.readFileSync(marks, 'utf8')).toContain('bufferutil');
+      fs.writeFileSync(marks, '');
+
+      const result = await runStandIn({
+        standIn,
+        specs: { 'reads.check.ts': true },
+        env: {
+          NODE_PATH,
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require ${JSON.stringify(marker)}`.trim(),
+        },
+      });
+      expect(runLine(result.lines)?.problems, result.stderr).toEqual([]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(fs.readFileSync(marks, 'utf8'), 'what ws asked for in the test worker').toBe('');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('a request still running when the test ends is waited for and logged, so no line is missing', async () => {
     const result = await runStandIn({ standIn, specs: { 'delayed.check.ts': true } });
     expect(runLine(result.lines)?.problems, result.stderr).toEqual([]);
