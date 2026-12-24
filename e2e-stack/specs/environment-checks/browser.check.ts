@@ -1,7 +1,8 @@
 /**
  * Stand-in check (fixtures/environment-stand-in.ts), never a spec of an environment: the stand-in app in the browser.
- * Its page reads, reads slowly, follows two allowed redirects, and tries a write, another host, a redirect out of the
- * list (in its first and in its second hop), a service worker and a WebSocket. The spec cannot switch the guard off,
+ * Its page reads, reads slowly, follows two allowed redirects and a chain of ten, throws a page error, and tries a
+ * write, another host, a redirect out of the list (in its first and in its second hop), an eleventh redirect, a service
+ * worker and a WebSocket. The spec cannot switch the guard off,
  * also not through a member named in brackets, the worker's browser or another browser. The run fails on the blocked
  * ones.
  */
@@ -26,6 +27,8 @@ test('the browser under the guard', async ({ page, context, browser, playwright 
   expect(state).toEqual({
     read: 200,
     slow: 200,
+    ten: 200,
+    eleven: 'blocked',
     write: 'blocked',
     outside: 'blocked',
     worker: 'refused',

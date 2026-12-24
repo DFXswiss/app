@@ -113,8 +113,8 @@ export default class EnvironmentReporter implements Reporter {
   /**
    * The app's /version.json and front-api's /version, through the same allowed list as every other request. Each GET
    * writes exactly one request line (its transport: blocked, failed, timed out or finished with its status); a
-   * version that could not be read (blocked, no answer, a status other than 2xx, no JSON object) is a problem of the
-   * run, so a run never passes without its versions.
+   * version that could not be read (blocked, no answer, a status other than 2xx, no JSON object, no non-empty
+   * `commit`) is a problem of the run, so a run never passes without its versions.
    */
   private async readVersions(): Promise<Versions> {
     const read = async (what: string, url: string): Promise<unknown> => {
@@ -173,7 +173,13 @@ export default class EnvironmentReporter implements Reporter {
       } catch (error) {
         return missing(`answered no JSON: ${redactText((error as Error).message)}`);
       }
-      if (parsed === null || typeof parsed !== 'object') return missing('answered no JSON object');
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return missing('answered no JSON object');
+      }
+      // Both contracts (the app's version.json and front-api's /version) name the commit that runs: without it, the
+      // answer identifies nothing.
+      const commit = (parsed as Record<string, unknown>).commit;
+      if (typeof commit !== 'string' || commit.trim() === '') return missing('answered no commit');
       return parsed;
     };
     const [app, api] = await Promise.all([
@@ -228,7 +234,10 @@ export default class EnvironmentReporter implements Reporter {
     for (const record of records) this.emit({ test: title, ...record });
     for (const problem of problems) this.problems.push(`incomplete log of "${title}": ${problem}`);
     for (const record of records) {
-      if (record.type === 'request' && (record.outcome === 'blocked' || record.outcome === 'unchecked')) {
+      if (
+        record.type === 'request' &&
+        (record.outcome === 'blocked' || record.outcome === 'unchecked' || record.outcome === 'unfinished')
+      ) {
         // A line of the Node guard has no method: its reason names what was opened and where to.
         this.problems.push(
           record.method === null

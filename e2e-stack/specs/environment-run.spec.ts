@@ -69,6 +69,13 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       `redirect 2 of GET ${standIn.url}/redirect-two, from ${standIn.url}/redirect-out to GET ${outside}/outside, which is not in the allowed requests`,
     );
     expect(problems).toContain('WebSocket');
+    // Ten redirects are followed to their answer; the eleventh is not sent.
+    expect(problems).toContain(`redirect 11 of GET ${standIn.url}/redirect-n/11: more than 10 redirects`);
+    expect(problems).not.toContain(`of GET ${standIn.url}/redirect-n/10:`);
+    expect(standIn.hits.filter((hit) => hit === 'GET /redirect-n/0')).toEqual(['GET /redirect-n/0']);
+    expect(standIn.hits.filter((hit) => hit.startsWith('GET /redirect-n/')).length, 'n/10 to n/0, n/11 to n/1').toBe(
+      22,
+    );
 
     // Nothing blocked reached the stand-in, and nothing at all reached the address on no list.
     for (const hit of ['POST /v1/write', 'GET /sw.js', 'GET /ws']) expect(standIn.hits).not.toContain(hit);
@@ -130,6 +137,10 @@ test.describe('Run mode in the browser (local stand-in)', () => {
 
     const consoleLines = result.lines.filter((line) => line.type === 'console');
     expect(consoleLines.map((line) => line.level)).toEqual(expect.arrayContaining(['error', 'warning']));
+    // The page error, which the guard logs as `Error: <message>`, keeps no secret.
+    expect(consoleLines.map((line) => line.text)).toContain(
+      'Error: stand-in page error otp=[removed] token=[removed] auth: [removed]',
+    );
     expect(result.stdout).not.toContain(STAND_IN_SECRET);
 
     // The failed test keeps its screenshot and trace.

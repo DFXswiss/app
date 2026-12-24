@@ -713,7 +713,9 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - No setup project, so no seeding and no database. Each test starts in a new browser context: no cookies, cache or
   storage, service workers blocked.
 - Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
-  before it leaves, and the run fails naming it. Every WebSocket is blocked.
+  before it leaves, and the run fails naming it. Every WebSocket is blocked. A request of the request fixtures with
+  `maxRetries` is refused the same way: Playwright would send it again after a reset connection, and the log would
+  show one request for two.
 - A spec gets `playwright`, `browser`, `context`, `page` and `request` behind a shield (`SURFACE` in
   `specs/fixtures/environment.ts`): it reaches only the members listed there, and an object of a class listed there
   that a listed member returns (a page, frame, locator, response, `page.request`, ...) is shielded the same way; an

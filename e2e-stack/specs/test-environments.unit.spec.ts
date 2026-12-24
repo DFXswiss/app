@@ -581,9 +581,30 @@ test.describe('the run and its log', () => {
     expect(redactText('Error: login failed {"otp": 123456, "token": 42}')).toBe(
       'Error: login failed {"otp": [removed], "token": [removed]}',
     );
-    expect(redactText('password: 987654, code=123456, code=404, status: 500, statusCode: 201')).toBe(
-      'password: [removed], code=[removed], code=404, status: 500, statusCode: 201',
+    // A short number under a sensitive name is removed too (a one-time code of three digits); only a status code under
+    // a status name stays.
+    expect(
+      redactText('password: 987654, code=123456, code=404, pin: 1234, status: 500, statusCode: 201, status code: 404'),
+    ).toBe(
+      'password: [removed], code=[removed], code=[removed], pin: [removed], status: 500, statusCode: 201, status code: 404',
     );
+    // After an ordinary prefix, in any quoting, with any separator, inside a relative address, as a Bearer token.
+    for (const [text, redacted] of [
+      ['Error: otp=123456', 'Error: otp=[removed]'],
+      ['Error: token=example', 'Error: token=[removed]'],
+      ['Error: password: 987654', 'Error: password: [removed]'],
+      ['Warning: /login?token=private&lang=en', 'Warning: /login?token=[removed]&lang=en'],
+      ["failed with token: 'private value'", "failed with token: '[removed]'"],
+      ['auth: Bearer private', 'auth: [removed]'],
+      ['header Bearer private', 'header Bearer [removed]'],
+      ['TypeError: sessionId = abc-1 at load', 'TypeError: sessionId = [removed] at load'],
+      [
+        'Error: see https://example.test/a?otp=1&lang=en',
+        'Error: see https://example.test/a?otp=%5Bremoved%5D&lang=en',
+      ],
+    ]) {
+      expect(redactText(text), text).toBe(redacted);
+    }
     // A Cookie or Set-Cookie header loses its whole value, not only the first pair.
     expect(redactText('Cookie: first=a; sid=private-value')).toBe('Cookie: [removed]');
     expect(redactText('Set-Cookie: sid=private-value; Path=/; HttpOnly')).toBe('Set-Cookie: [removed]');
@@ -837,6 +858,79 @@ test.describe('the run mode against a local stand-in', () => {
     expect(failedRun).toMatchObject({ result: 'failed', app_version: { commit: STAND_IN_COMMIT }, api_version: null });
     expect((failedRun?.problems as string[]).join('\n')).toContain(
       `no API version: GET ${unreachable}/version failed: `,
+    );
+
+    // 200 with JSON that names no commit: `{}`, `[]`, an empty commit, an unrelated object.
+    const withVersions = (server: { host: string }): AllowedRequest[] => [
+      ...standInReads(standIn.host),
+      ...versions(server.host),
+    ];
+    for (const [server, appWhy, apiWhy] of [
+      [standIn.empty, 'answered no commit', 'answered no JSON object'],
+      [standIn.unrelated, 'answered no commit', 'answered no commit'],
+    ] as const) {
+      const run = await runStandIn({
+        standIn,
+        specs,
+        allowed: withVersions(server),
+        appUrl: server.url,
+        apiUrl: server.url,
+      });
+      expect(run.status, run.stderr).toBe(1);
+      expect(versionLines(run)).toEqual([
+        `finished 200 ${server.url}/version`,
+        `finished 200 ${server.url}/version.json`,
+      ]);
+      const line = runLine(run.lines);
+      expect(line).toMatchObject({ result: 'failed', tests: { passed: 1 }, app_version: null, api_version: null });
+      expect(line?.problems).toEqual(
+        expect.arrayContaining([
+          `no app version: GET ${server.url}/version.json ${appWhy}`,
+          `no API version: GET ${server.url}/version ${apiWhy}`,
+        ]),
+      );
+    }
+  });
+
+  test('a request with maxRetries is refused, and a reset connection is logged once, not retried', async () => {
+    const result = await runStandIn({ standIn, specs: { 'retries.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    // The test's own assertions passed; the guard failed it for the refused request.
+    const error = String(result.lines.find((line) => line.type === 'test')?.error);
+    expect(error).toContain('The request guard of stand-in stopped requests');
+    expect(error).not.toContain('expect(');
+    expect(
+      result.lines
+        .filter((line) => line.type === 'request' && line.source === 'request')
+        .map((line) => `${String(line.outcome)} ${String(line.url)}`),
+    ).toEqual([`blocked ${standIn.url}/v1/reset`, `failed ${standIn.url}/v1/reset`]);
+    expect((runLine(result.lines)?.problems as string[]).join('\n')).toContain(
+      `blocked GET ${standIn.url}/v1/reset: maxRetries 2 is not allowed`,
+    );
+    // The refused one never left, and the reset one was sent once: no retry.
+    expect(standIn.hits.filter((hit) => hit === 'GET /v1/reset')).toEqual(['GET /v1/reset']);
+  });
+
+  test('a request still running when the end of the test stops waiting is logged unfinished and fails the run', async () => {
+    // The stand-in answers /v1/delayed after 500 ms; the end of the test waits 100 ms here.
+    const result = await runStandIn({ standIn, specs: { 'unfinished.check.ts': true }, settleLimitMs: 100 });
+    expect(result.status, result.stderr).toBe(1);
+    const fetchLines = result.lines.filter(
+      (line) => line.type === 'request' && line.source === 'fetch' && String(line.url).includes('/v1/delayed'),
+    );
+    expect(fetchLines).toEqual([
+      expect.objectContaining({
+        url: `${standIn.url}/v1/delayed`,
+        outcome: 'unfinished',
+        status: null,
+        reason: 'still running 100 ms after the test ended',
+      }),
+    ]);
+    const run = runLine(result.lines);
+    expect(run?.result).toBe('failed');
+    expect((run?.problems as string[]).join('\n')).toContain(`unfinished GET ${standIn.url}/v1/delayed`);
+    expect(String(result.lines.find((line) => line.type === 'test')?.error)).toContain(
+      `unfinished GET ${standIn.url}/v1/delayed: still running 100 ms after the test ended`,
     );
   });
 

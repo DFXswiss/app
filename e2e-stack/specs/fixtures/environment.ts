@@ -461,8 +461,8 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       const next = new URL(location, url).toString();
       const method2 = nextMethod(passed.status, method);
       const stop =
-        hop + 1 >= MAX_REDIRECTS
-          ? `more than ${MAX_REDIRECTS} redirects`
+        hop + 1 > MAX_REDIRECTS
+          ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}: more than ${MAX_REDIRECTS} redirects; the guard did not send it`
           : !allowedEntry(run.allowed, method2, next, run.requireHttps)
             ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}, from ${redactUrl(url)} to ${method2} ${redactUrl(next)}, which is ${blockedReason(run)}; the guard did not send it`
             : null;
@@ -715,12 +715,18 @@ function guardApi(
         method: string,
         url: string,
       ): Promise<APIResponse> {
-        if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
-          log.add(
-            requestRecord({ source, method, url, timing: 'none', outcome: 'blocked', reason: blockedReason(run) }),
-          );
-          log.violation(`blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
-          throw new Error(`Blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
+        // Playwright repeats a request with maxRetries on a reset connection; the log would show one request for two.
+        const retries = options.maxRetries;
+        const reason =
+          retries !== undefined && retries !== 0
+            ? `maxRetries ${String(retries)} is not allowed in a run on ${run.name}: each attempt would be a request the log does not show`
+            : !allowedEntry(run.allowed, method, url, run.requireHttps)
+              ? blockedReason(run)
+              : null;
+        if (reason) {
+          log.add(requestRecord({ source, method, url, timing: 'none', outcome: 'blocked', reason }));
+          log.violation(`blocked ${method} ${redactUrl(url)}: ${reason}`);
+          throw new Error(`Blocked ${method} ${redactUrl(url)}: ${reason}`);
         }
         const start = Date.now();
         const t0 = performance.now();
@@ -1297,7 +1303,7 @@ export const test = base.extend<EnvironmentFixtures>({
       takeNodeRefusals(log);
       try {
         await use(log);
-        await log.settle(SETTLE_LIMIT_MS);
+        await log.settle(run.settleLimitMs ?? SETTLE_LIMIT_MS);
       } finally {
         currentLog = undefined;
       }

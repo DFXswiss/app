@@ -698,9 +698,23 @@ export function allowedEntry(
 // What the log of a run may hold
 // ---------------------------------------------------------------------------------------------------------------------
 
-const SENSITIVE_NAME =
-  /token|session|secret|passw|otp|code|sig|key|auth|jwt|cookie|mail|credential|iban|address|invite/i;
+const SENSITIVE_WORDS =
+  'token|session|secret|passw|otp|pin|code|sig|key|auth|jwt|cookie|mail|credential|iban|address|invite';
+const SENSITIVE_NAME = new RegExp(SENSITIVE_WORDS, 'i');
 export const REMOVED = '[removed]';
+const REMOVED_IN_URL = encodeURIComponent(REMOVED);
+
+/**
+ * A pair whose name holds a sensitive word, anywhere in a text: the name (also inside a longer word, `apiKey`), a
+ * closing quote of a quoted key, `=` or `:` with any spaces, and the value: a quoted text, a Bearer or Basic token, or
+ * everything up to the next separator. The scan looks only for sensitive names, so no other pair before one (`Error:
+ * otp=…`) can hide it.
+ */
+const SENSITIVE_PAIR = new RegExp(
+  `(^|[^A-Za-z0-9_-])([A-Za-z0-9_-]*(?:${SENSITIVE_WORDS})[A-Za-z0-9_-]*)(["']?\\s*[=:]\\s*)` +
+    `("[^"\\n]*"|'[^'\\n]*'|(?:Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+|[^&\\s"'<>#,;)}\\]\\[]+)`,
+  'gi',
+);
 
 /** The address without user name, password, fragment and the values of query parameters that may carry a secret. */
 export function redactUrl(raw: string): string {
@@ -722,30 +736,37 @@ export function redactUrl(raw: string): string {
 }
 
 /**
- * A free text (an error, a console message, a step title) with addresses, bearer tokens, cookies and JWTs taken out;
- * a pair with a sensitive name anywhere in the text (`?token=…` of a relative address, as Playwright names a step,
- * `token=…`, `"token": "…"`, `token: …` of a console message) loses its value too, also a number (`otp=123456`); only
- * an HTTP status code stays (`code: 404`, `status=500`). A Cookie, Set-Cookie or Authorization header loses its whole
- * value, every pair after the first separator too.
+ * A free text (an error, a console message, a page error, a step title) with addresses, bearer tokens, cookies and
+ * JWTs taken out; every pair with a sensitive name anywhere in the text (`?token=…` of a relative address, `otp=…`,
+ * `"token": "…"`, `token: '…'`, `auth: Bearer …`, also after a prefix such as `Error: `) loses its value, also a short
+ * number (`code: 123`). Only an HTTP status code under a status name stays (`status code: 404`, `statusCode=500`). A
+ * Cookie, Set-Cookie or Authorization header loses its whole value, every pair after the first separator too.
  */
 export function redactText(text: string): string {
   return text
-    .replace(/\b(cookie|set-cookie|authorization)("?\s*[:=]\s*)[^\n]*/gi, `$1$2${REMOVED}`)
+    .replace(/\b(cookie|set-cookie|authorization)(["']?\s*[:=]\s*)[^\n]*/gi, `$1$2${REMOVED}`)
     .replace(/https?:\/\/[^\s"'<>)]+/g, (match) => redactUrlSafe(match))
     .replace(
-      /(^|[^A-Za-z0-9_-])([A-Za-z0-9_-]+)("?\s*[=:]\s*"?)([^&\s"'<>#,;)}[\]]+)/g,
-      (match, before: string, name: string, between: string, value: string) =>
-        SENSITIVE_NAME.test(name) && value !== REMOVED && !isStatusCode(name, value)
-          ? `${before}${name}${between}${REMOVED}`
-          : match,
+      SENSITIVE_PAIR,
+      (match, before: string, name: string, between: string, value: string, offset: number, whole: string) => {
+        if (value === REMOVED || value === REMOVED_IN_URL) return match;
+        if (isStatusCode(name, value, whole.slice(0, offset + before.length))) return match;
+        const quote = value[0] === '"' || value[0] === "'" ? value[0] : '';
+        return `${before}${name}${between}${quote}${REMOVED}${quote}`;
+      },
     )
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REMOVED}`)
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)?/g, REMOVED);
 }
 
-/** An HTTP status code under a status name (`code: 404`, `statusCode=500`): the one number a sensitive name keeps. */
-function isStatusCode(name: string, value: string): boolean {
-  return /^(status|code|status_?code|http_?code)$/i.test(name) && /^[1-5]\d\d$/.test(value);
+/**
+ * An HTTP status code (100-599) under a status name (`statusCode=500`, `http_code: 404`, or `code` right after the word
+ * `status`, as in `status code: 404`): the one number a sensitive name keeps. A bare `code` keeps nothing.
+ */
+function isStatusCode(name: string, value: string, textBefore: string): boolean {
+  if (!/^[1-5]\d\d$/.test(value)) return false;
+  if (/^(http_?)?status_?code$|^http_?code$/i.test(name)) return true;
+  return /^code$/i.test(name) && /\bstatus[\s_-]?$/i.test(textBefore);
 }
 
 function redactUrlSafe(raw: string): string {
@@ -920,6 +941,11 @@ export interface EnvironmentRun {
   allowed: AllowedRequest[];
   requireHttps: boolean;
   outputDir: string;
+  /**
+   * How long the end of a test waits for its requests still running (fixtures/environment.ts); only a test-only
+   * configuration sets it, to prove the `unfinished` line without waiting the full time.
+   */
+  settleLimitMs?: number;
 }
 
 export const MISSING_ENVIRONMENT =
@@ -934,6 +960,7 @@ interface TestOnlyConfiguration {
   specs: Record<string, boolean>;
   allowedRequests: unknown;
   outputDir: string;
+  settleLimitMs?: unknown;
 }
 
 function isLoopbackUrl(raw: unknown): raw is string {
@@ -975,6 +1002,9 @@ function loadTestOnlyConfiguration(file: string, name: string): EnvironmentRun {
   }
   if (typeof config.outputDir !== 'string' || !path.isAbsolute(config.outputDir))
     errors.push('outputDir must be an absolute directory');
+  const settle = config.settleLimitMs;
+  if (settle !== undefined && !(Number.isInteger(settle) && (settle as number) > 0 && (settle as number) <= 60_000))
+    errors.push('settleLimitMs must be a whole number of milliseconds from 1 to 60000');
   const allowed = checkAllowedList(config.allowedRequests, 'allowedRequests');
   errors.push(...allowed.errors);
   for (const entry of allowed.list) {
@@ -998,6 +1028,7 @@ function loadTestOnlyConfiguration(file: string, name: string): EnvironmentRun {
     allowed: allowed.list,
     requireHttps: false,
     outputDir: config.outputDir as string,
+    ...(settle === undefined ? {} : { settleLimitMs: settle as number }),
   };
 }
 

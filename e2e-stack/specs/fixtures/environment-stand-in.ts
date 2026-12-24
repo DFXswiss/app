@@ -33,11 +33,17 @@ const page = (outside: string): string => `<!doctype html>
 <img src="/redirect-chain" alt="">
 <img src="/redirect-two" alt="">
 <script>
+  setTimeout(() => {
+    throw new Error('stand-in page error otp=123456 token=${STAND_IN_SECRET} auth: Bearer ${STAND_IN_SECRET}');
+  });
   (async () => {
     console.error('stand-in console error with token=${STAND_IN_SECRET}');
     console.warn('stand-in console warning');
     const read = await fetch('/v1/read?token=${STAND_IN_SECRET}&lang=en').then((r) => r.status, () => 'failed');
     const slow = await fetch('/v1/slow').then((r) => r.status, () => 'failed');
+    // Ten redirects are followed, an eleventh is not.
+    const ten = await fetch('/redirect-n/10').then((r) => r.status, () => 'blocked');
+    const eleven = await fetch('/redirect-n/11').then((r) => r.status, () => 'blocked');
     const write = await fetch('/v1/write', { method: 'POST', body: '{}' }).then((r) => r.status, () => 'blocked');
     const outside = await fetch('${outside}/elsewhere').then((r) => r.status, () => 'blocked');
     let worker = 'none';
@@ -52,7 +58,7 @@ const page = (outside: string): string => `<!doctype html>
       ws.onerror = () => { socket = 'closed'; resolve(); };
       setTimeout(resolve, 3000);
     });
-    document.getElementById('state').textContent = JSON.stringify({ read, slow, write, outside, worker, socket });
+    document.getElementById('state').textContent = JSON.stringify({ read, slow, ten, eleven, write, outside, worker, socket });
   })();
 </script>
 </body></html>`;
@@ -66,6 +72,10 @@ export interface StandIn {
   outside: { url: string; hits: string[] };
   /** A third server whose version addresses are broken: /version.json answers no JSON, /version answers 503. */
   broken: { url: string; host: string };
+  /** Version addresses that answer 200 with JSON that names no commit: `{}` and `[]`. */
+  empty: { url: string; host: string };
+  /** Version addresses that answer 200 with JSON of another kind: an empty commit, and an unrelated object. */
+  unrelated: { url: string; host: string };
   /** A loopback address where nothing listens (a port that was free when the stand-in started). */
   unreachable: { url: string; host: string };
   close: () => Promise<void>;
@@ -79,6 +89,7 @@ async function listen(server: http.Server): Promise<number> {
 export async function startStandIn(): Promise<StandIn> {
   const hits: string[] = [];
   const outsideHits: string[] = [];
+  let resets = 0;
   const outsideServer = http.createServer((request, response) => {
     outsideHits.push(`${request.method} ${new URL(request.url ?? '/', 'http://outside').pathname}`);
     response.writeHead(200, { 'content-type': 'text/plain' });
@@ -99,6 +110,15 @@ export async function startStandIn(): Promise<StandIn> {
     }
   });
   const brokenPort = await listen(brokenServer);
+  const versionServer = (app: string, api: string): http.Server =>
+    http.createServer((request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(new URL(request.url ?? '/', 'http://versions').pathname === '/version.json' ? app : api);
+    });
+  const emptyServer = versionServer('{}', '[]');
+  const emptyPort = await listen(emptyServer);
+  const unrelatedServer = versionServer('{"version":"1.0.0","commit":""}', '{"ok":true}');
+  const unrelatedPort = await listen(unrelatedServer);
   const closed = http.createServer();
   const unreachablePort = await listen(closed);
   await new Promise<void>((resolve) => closed.close(() => resolve()));
@@ -148,7 +168,20 @@ export async function startStandIn(): Promise<StandIn> {
       });
     } else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), 150);
     else if (url.pathname === '/v1/delayed') setTimeout(() => json(200, { delayed: true }), 500);
-    else if (url.pathname === '/redirect-in') {
+    else if (url.pathname === '/v1/reset') {
+      // Every first, third, ... request loses its connection before any answer: what a client may retry.
+      resets += 1;
+      if (resets % 2 === 1) request.socket.destroy();
+      else json(200, { reset: false });
+    } else if (/^\/redirect-n\/\d+$/.test(url.pathname)) {
+      // /redirect-n/<n> redirects n times (to /redirect-n/<n-1>) and then answers.
+      const left = Number(url.pathname.split('/')[2]);
+      if (left === 0) json(200, { redirects: 'done' });
+      else {
+        response.writeHead(302, { location: `/redirect-n/${left - 1}` });
+        response.end();
+      }
+    } else if (url.pathname === '/redirect-in') {
       response.writeHead(302, { location: '/v1/read' });
       response.end();
     } else if (url.pathname === '/redirect-out') {
@@ -175,11 +208,15 @@ export async function startStandIn(): Promise<StandIn> {
     hits,
     outside: { url: outside, hits: outsideHits },
     broken: { url: `http://127.0.0.1:${brokenPort}`, host: `127.0.0.1:${brokenPort}` },
+    empty: { url: `http://127.0.0.1:${emptyPort}`, host: `127.0.0.1:${emptyPort}` },
+    unrelated: { url: `http://127.0.0.1:${unrelatedPort}`, host: `127.0.0.1:${unrelatedPort}` },
     unreachable: { url: `http://127.0.0.1:${unreachablePort}`, host: `127.0.0.1:${unreachablePort}` },
     close: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await new Promise<void>((resolve) => outsideServer.close(() => resolve()));
       await new Promise<void>((resolve) => brokenServer.close(() => resolve()));
+      await new Promise<void>((resolve) => emptyServer.close(() => resolve()));
+      await new Promise<void>((resolve) => unrelatedServer.close(() => resolve()));
     },
   };
 }
@@ -198,6 +235,8 @@ export function standInReads(host: string): AllowedRequest[] {
     { method: 'GET', host, path: '/v1/read', why: 'a read' },
     { method: 'GET', host, path: '/v1/slow', why: 'a read above 100 ms' },
     { method: 'GET', host, path: '/v1/delayed', why: 'a read that answers after the test ended' },
+    { method: 'GET', host, path: '/v1/reset', why: 'a read whose first connection is reset' },
+    { method: 'GET', host, path: '/redirect-n/*', why: 'a chain of n redirects' },
   ];
 }
 
@@ -222,6 +261,8 @@ export async function runStandIn(options: {
   /** The app and API addresses of the run (loopback, path /); the stand-in's own address by default. */
   appUrl?: string;
   apiUrl?: string;
+  /** How long the end of a test waits for its requests still running (the guard's own limit by default). */
+  settleLimitMs?: number;
   env?: Record<string, string | undefined>;
 }): Promise<StandInRun> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-run-'));
@@ -237,6 +278,7 @@ export async function runStandIn(options: {
       specs: options.specs,
       allowedRequests: options.allowed ?? standInReads(options.standIn.host),
       outputDir: path.join(dir, 'output'),
+      settleLimitMs: options.settleLimitMs,
     }),
   );
   // The configuration file stays until the child ended; the directory goes with the operating system's temp files.
