@@ -960,7 +960,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     // leads on to the form.
     it('goes on to the form after a save also when React mounted the step twice', async () => {
       let stored: string | undefined;
-      mockGetUser.mockReset().mockImplementation(() => Promise.resolve(stored ? { mail: stored } : {}));
+      mockGetUser.mockReset().mockImplementation(() => Promise.resolve(stored ? dfxAccount(stored) : dfxAccount()));
       mockUser.updateMail = jest.fn((mail: string) => {
         stored = mail;
         return Promise.resolve();
