@@ -156,14 +156,19 @@ test('every spec file of the harness loads and lists its tests', () => {
 /**
  * docs/response-times.csv has exactly one row for every page of the router and none left over. A page never measured has
  * 0 in both values, and neither that nor an old value fails here. The tests image holds neither the script nor the file,
- * so this runs only from a repository checkout (the lint job of the PR workflow).
+ * so this runs only from a repository checkout: in the lint job of the PR workflow and in the last job of
+ * full-stack-e2e.yml. That last job installs the packages of e2e-stack/ alone, so the script finds the TypeScript
+ * compiler it reads the router with there (NODE_PATH).
  */
 test('every page has exactly one row in docs/response-times.csv', () => {
   const root = path.join(__dirname, '..', '..');
   test.skip(!fs.existsSync(path.join(root, 'src', 'App.tsx')), 'no repository checkout');
 
   const script = path.join(root, 'scripts', 'response-times', 'update.js');
-  const result = spawnSync(process.execPath, [script, '--check'], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [script, '--check'], {
+    encoding: 'utf8',
+    env: { ...process.env, NODE_PATH: path.join(__dirname, '..', 'node_modules') },
+  });
   expect(result.status, `${result.stdout ?? ''}${result.stderr ?? ''}`).toBe(0);
 });
 
