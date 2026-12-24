@@ -1,7 +1,8 @@
 // The slot of the support pages (src/components/home/wallet-support.tsx) when their code does not load: React keeps a
 // failed load of a lazy component, so the slot shows the failure inside the wallet's page with Try again, and a new
 // load (Try again, or the next support page) requests the code again. The code of the support pages is replaced here by
-// a module whose first two loads fail, as a lost connection fails a request of a chunk.
+// a module whose first two loads fail, as a lost connection fails a request of a chunk. Once it loads, each support page
+// gets the SDK's support provider afresh.
 
 let mockLoads = 0;
 jest.mock('../components/wallet-support/wallet-support', () => {
@@ -17,8 +18,15 @@ jest.mock('../components/wallet-support/wallet-support', () => {
   };
 });
 // The slot gives the SDK's support state and starts the page's first reads (wallet-support-reads.test.tsx tests them).
+// Every mount of the SDK's provider is counted.
+let mockProviderMounts = 0;
 jest.mock('@dfx.swiss/react', () => ({
-  SupportChatContextProvider: ({ children }: { children: unknown }) => children,
+  SupportChatContextProvider: ({ children }: { children: unknown }) => {
+    jest.requireActual('react').useEffect(() => {
+      mockProviderMounts += 1;
+    }, []);
+    return children;
+  },
   useSupportChatContext: () => ({ loadTickets: () => Promise.resolve(), loadSupportIssue: () => Promise.resolve() }),
   useUser: () => ({ getUser: () => Promise.resolve(undefined) }),
 }));
@@ -97,5 +105,22 @@ describe('the slot of the support pages when their code does not load', () => {
     expect(await screen.findByText('app error: the page broke')).toBeInTheDocument();
     expect(screen.queryByText('The support could not be loaded.')).not.toBeInTheDocument();
     expect(mockLoads).toBe(3);
+  });
+});
+
+// Runs after the cases above, once the code loads.
+describe('the slot of the support pages once their code loads', () => {
+  // The SDK's support state of one page (its tickets, its chosen ticket) never shows on the next one.
+  it('gives each support page a provider of its own, also when the slot stays mounted', async () => {
+    const view = await slot('support');
+    expect(await screen.findByText('support page support')).toBeInTheDocument();
+    const mounts = mockProviderMounts;
+    view.rerender(
+      <Outer>
+        <WalletSupport page="support-new" actions={actions} />
+      </Outer>,
+    );
+    expect(await screen.findByText('support page support-new')).toBeInTheDocument();
+    expect(mockProviderMounts).toBe(mounts + 1);
   });
 });

@@ -561,6 +561,17 @@
     font-family: var(--passkey-font);
   }
 
+  /* Inside the wallet shell every control's focus ring sits 3px outside it (wallet-design.css), above the support
+     pages' own ring. A row of a support card would lose it to the card's clipped edges (overflow-hidden), so there the
+     ring, in the wallet's colour, sits inside the row. */
+  .dfx-wallet-shell
+    .dfx-wallet-content
+    main.passkey-support-main
+    .passkey-support-card
+    :where(button, input, select, textarea, a, [role='button']):focus-visible {
+    outline-offset: -3px;
+  }
+
   @media (min-width: 640px) {
     main.passkey-support-main {
       margin-top: calc(24px - var(--dfx-page-padding-top, 20px));

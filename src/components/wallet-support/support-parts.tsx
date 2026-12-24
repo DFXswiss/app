@@ -90,7 +90,8 @@ export function SupportBadge({
   );
 }
 
-export const SUPPORT_CARD = 'overflow-hidden rounded-[16px] bg-dfxGray-300';
+// passkey-support-card: inside the wallet shell its rows keep their focus ring inside the card (wallet-transfer.css).
+export const SUPPORT_CARD = 'passkey-support-card overflow-hidden rounded-[16px] bg-dfxGray-300';
 // A row of a card; the rows after the first carry a line on top.
 export const SUPPORT_ROW =
   'flex min-h-[60px] w-full items-center gap-3 border-0 border-dfxGray-400 px-4 py-3 text-left text-dfxBlue-800 no-underline [&+*]:border-t focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-dfxBlue-800 disabled:cursor-not-allowed';

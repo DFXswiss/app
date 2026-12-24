@@ -520,6 +520,17 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['takes a ticket without naming an address', { capabilities: { createSupportTicket: { available: true } } }],
+    ['is empty (the SDK answers no account)', undefined],
+  ])('fails closed when the answer %s', async (_label, answer) => {
+    mockGetUser.mockReset().mockResolvedValue(answer);
+    await show('support-new');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your account could not be loaded.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Issue type' })).not.toBeInTheDocument();
+  });
+
   it('offers no e-mail step when the answer does not say the account may set an address', async () => {
     mockGetUser.mockReset().mockResolvedValue({
       capabilities: { createSupportTicket: { available: false, missingPrerequisite: 'Email' } },

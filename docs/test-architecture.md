@@ -450,12 +450,15 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   message of the customer opened again (the badge turns Open, the note of the closed ticket goes); every support page
   from 640 px wide (the centred column of 560 px of `main.passkey-support-main`); **Open your passkey wallet first.** on
   a support page; and the settings with `walletSettingsGroups` off and the row Contact support. For the settings of a
-  build with the switch off
+  build with the switch off and `walletSettingsGroups` on (the FAQ row; with both off there is no Support group)
   (`passkey-support-off-settings`) it sets `window.__dfxWalletSupportOff`, the runtime switch-off that only a
   development or test build reads (`passkey-support-switch.ts`), which takes away only the settings entry; the gate
   builds with the switch on, so the shot does not prove the routes of a build with it off (Jest: `App.tsx`'s
   `featureRoute`). The calls the desk makes around them get fixtures as
-  well (`POST /v1/historyGrant`, `GET /v1/asset`, `GET /v1/fiat`, and `POST /v1/log/clientError` with 204). A green run
+  well (`POST /v1/historyGrant`, `GET /v1/asset`, `GET /v1/fiat`, and `POST /v1/log/clientError` with 204). One case
+  takes no shot: it moves the focus by keyboard onto the only row of the tickets card and checks the row's computed
+  focus ring (3px, solid, offset -3px), which the wallet shell would otherwise draw outside the card's clipped edges. A
+  green run
   proves how the wallet's support pages render those answers, not that the DFX API gives them;
   `e2e-stack/specs/wallet-support.spec.ts` runs them against the real API.
 - **The wallet support full-stack spec answers as staff through the harness's Support login.**
@@ -498,7 +501,11 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   after it was answered, nor that the DFX API refuses a merge for any other reason than
   a blocked account, nor that a mail reaches a mailbox, nor that the link in the support's answer opens the wallet's
   chat (it opens `/support/chat/<uid>` of the main app, set by the DFX API), nor how the pages behave when the DFX API itself refuses
-  a message, a file, the list, the ticket or the account, nor that the refused session carries `switchToCode`.
+  a message, a file, the list, the ticket or the account, nor that the refused session carries `switchToCode`, nor the
+  note of an account that may not set an address (**This account cannot get an e-mail address, so no ticket can be sent
+  from here.**): the DFX API answers `canEditMail` false only for a KYC level Rejected or Terminated, a negative level
+  blocks the account, and it refuses the sign-in of a blocked account, so no signed-in wallet reaches the note against
+  the real API; it is a fail-closed fallback that only Jest proves.
 - **The wallet support timing spec plants the volume of production in SQL.**
   `e2e-stack/specs/wallet-support-timing.spec.ts` (the 100 ms rule, `docs/100-ms-rule.md`) writes, after the measuring
   wallet's own sign-in and its first address (both through the page and the real API), rows into `support_issue` and

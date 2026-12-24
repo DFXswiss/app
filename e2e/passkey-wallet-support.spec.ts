@@ -323,6 +323,28 @@ test.describe('Passkey wallet support', () => {
     });
   }
 
+  // The wallet shell draws every focus ring 3px outside its control (wallet-design.css); a row of a support card keeps it
+  // inside the row (wallet-transfer.css), or the card's clipped edges would hide it on a card of one row.
+  test('keeps the focus ring of a card row inside the card', async ({ page }) => {
+    await openWallet(page, { mail: 'name@example.com', tickets: [OPEN] });
+    const support = await openSupport(page);
+    const row = support.getByTestId('wallet-support-tickets').getByRole('button');
+    await expect(row).toHaveCount(1);
+    await support.getByRole('link', { name: /Frequently asked questions/ }).focus();
+    await page.keyboard.press('Tab');
+    await expect(row).toBeFocused();
+    const ring = await row.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        focusVisible: element.matches(':focus-visible'),
+        style: style.outlineStyle,
+        width: style.outlineWidth,
+        offset: style.outlineOffset,
+      };
+    });
+    expect(ring).toEqual({ focusVisible: true, style: 'solid', width: '3px', offset: '-3px' });
+  });
+
   for (const [size, name] of [
     [PHONE, 'passkey-support-new.png'],
     [SMALL, 'passkey-support-new-small.png'],
