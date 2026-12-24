@@ -28,7 +28,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
@@ -451,9 +451,9 @@ export default function SupportIssueScreen(): JSX.Element {
     <>
       {(selectedType === SupportIssueType.LIMIT_REQUEST && isKycComplete === undefined) ||
       isIssueLoading ||
-      (!isQuotePath && isLoggedIn && (isUserLoading || !user || ticketNeedsMail)) ? (
+      (!isQuotePath && (!isLoggedIn || isUserLoading || !user || ticketNeedsMail)) ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
-      ) : !isQuotePath && isLoggedIn && ticketUnavailable ? (
+      ) : !isQuotePath && ticketUnavailable ? (
         <p className="text-dfxGray-700">
           {translate('screens/support', 'A support ticket cannot be created for this account.')}
         </p>

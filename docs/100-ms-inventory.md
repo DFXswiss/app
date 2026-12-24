@@ -245,7 +245,8 @@ marks a call the browser's figures do not separate.
 The pages DFXswiss/app#2197 changes or links to, `/account`, `/kyc`, `/contact`, `/profile`, `/link` and
 `/support/issue`, measured at a synthetic volume shaped like production's.
 
-Measured 2026-12-23 on the app sources of DFXswiss/app#2197 (a30c57e, whose `src/` equals 9e7c7bc), DFXswiss/backend
+Measured 2026-12-23 on the app sources of DFXswiss/app#2197 (a30c57e, whose production files under `src/` equal
+9e7c7bc; only the test file `src/__tests__/support-issue-receiver-iban.test.tsx` differs), DFXswiss/backend
 `develop` (d8f619e) and DFXswiss/front-api `develop` (ef53aa6), built and run as in the section "Support ticket form"
 (the same harness environment, PostgreSQL 16.16, Chromium 159 headless, `tsc --noCheck` for the API, no wallet-api),
 on a work machine of 1 ARM core and 2 GiB that ran all of them together. Before the API started, a synthetic seed

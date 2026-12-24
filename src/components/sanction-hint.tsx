@@ -1,5 +1,6 @@
 import { useUserContext } from '@dfx.swiss/react';
 import { IconColor, StyledInfoText } from '@dfx.swiss/react-components';
+import type { JSX } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
 import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 

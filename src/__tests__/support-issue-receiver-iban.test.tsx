@@ -36,6 +36,13 @@ const WITHOUT_MAIL = {
   createSupportTicket: { available: false, missingPrerequisite: 'Email' },
   requestLimitIncrease: { available: true },
 };
+// The account's own ticket form is shown only to a signed-in account the API offers a ticket (a signed-out visitor is
+// sent to /login by useUserGuard), so the form tests start from such an account.
+const SIGNED_IN_SESSION = () => ({ isLoggedIn: true, logout: jest.fn() });
+const SIGNED_IN_USER = () => ({
+  user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL },
+  isUserLoading: false,
+});
 const mockUseSessionContext = jest.fn(() => ({
   isLoggedIn: false,
   logout: jest.fn(),
@@ -541,8 +548,8 @@ describe('SupportIssueScreen receiver IBAN check', () => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     mockTranslate.mockImplementation((_ns: string, key: string) => key);
-    mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: undefined });
+    mockUseSessionContext.mockReturnValue(SIGNED_IN_SESSION());
+    mockUseUserContext.mockReturnValue(SIGNED_IN_USER());
     mockCheckReceiveIban.mockReset();
     mockCreateSupportIssue.mockReset();
     mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
@@ -1197,14 +1204,23 @@ describe('SupportIssueScreen mail gate', () => {
     expect(Object.prototype.hasOwnProperty.call(request, 'mail')).toBe(false);
   });
 
-  it('shows the form for logged-out users without redirect or email field', () => {
+  it.each([
+    ['logged out', { user: undefined }],
+    ['still initializing', { user: undefined, isUserLoading: true }],
+    [
+      'logged out with a user still held from the last session',
+      { user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL }, isUserLoading: false },
+    ],
+  ])('keeps the account ticket form hidden while the session is %s', (_, userContext) => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: undefined });
+    mockUseUserContext.mockReturnValue(userContext);
     renderScreen('');
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
     expect(screen.queryByText('Email address', { selector: 'label' })).not.toBeInTheDocument();
-    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+    expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Next$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('A support ticket cannot be created for this account.')).not.toBeInTheDocument();
   });
 
   it('does not redirect logged-in users without mail to /account/mail on the guest/quote path', () => {
@@ -1341,8 +1357,8 @@ describe('SupportIssueScreen form branches', () => {
     mockTranslate.mockImplementation((_ns: string, key: string) => key);
     mockCreateSupportIssue.mockReset();
     mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
-    mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: undefined });
+    mockUseSessionContext.mockReturnValue(SIGNED_IN_SESSION());
+    mockUseUserContext.mockReturnValue(SIGNED_IN_USER());
   });
 
   function signIn() {
@@ -1546,8 +1562,8 @@ describe('SupportIssueScreen submission', () => {
     mockTranslate.mockImplementation((_ns: string, key: string) => key);
     mockCreateSupportIssue.mockReset();
     mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
-    mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: undefined });
+    mockUseSessionContext.mockReturnValue(SIGNED_IN_SESSION());
+    mockUseUserContext.mockReturnValue(SIGNED_IN_USER());
   });
 
   afterEach(() => {
