@@ -2,7 +2,7 @@ import * as path from 'path';
 import { defineConfig, devices, type Project } from '@playwright/test';
 import {
   checkEnvironmentSpecs,
-  environmentSpecs,
+  environmentCheckedSpecs,
   fileMatchers,
   loadAllowedRequests,
   loadRunTestEnvironments,
@@ -14,9 +14,10 @@ import { waystoneDevOutputDir } from './specs/fixtures/waystone-dev-run';
 /**
  * Which spec files this run (`ci`, the Docker test stack) takes: exactly those test-environments.json sets
  * `"ci": true`, and a spec file without its line there (ci only, with a notice on stderr naming it and the line to
- * add); a file with `"ci": false` is in no project. Loading this config checks that file against the spec files, the
- * list of allowed requests, and every spec file switched on for dev, stg or prd (no database, factories or seeding, the
- * request guard of fixtures/environment.ts), and stops on any error but a missing line, naming the file and the entry.
+ * add); a file with `"ci": false` is in no project. Loading this config checks that file against the spec files (only
+ * a file of specs/shared/ may be true for dev, stg or prd), the list of allowed requests, and every spec file of
+ * specs/shared/ or switched on for dev, stg or prd (no database, factories or seeding, the request guard of
+ * fixtures/environment.ts), and stops on any error but a missing line, naming the file and the entry.
  * The light checks (step `Check route ownership`) also fail on a missing line (test-environments.unit.spec.ts). A run
  * on dev, stg or prd uses playwright.environments.config.ts; this config refuses to run with E2E_RUN_ENVIRONMENT set.
  */
@@ -30,10 +31,10 @@ const { entries: testEnvironments, notices } = loadRunTestEnvironments();
 // Once per run: the workers load this config again.
 if (process.env.TEST_WORKER_INDEX === undefined) writeNotices(notices);
 loadAllowedRequests();
-const environmentErrors = checkEnvironmentSpecs(environmentSpecs(testEnvironments));
+const environmentErrors = checkEnvironmentSpecs(environmentCheckedSpecs(testEnvironments));
 if (environmentErrors.length > 0) {
   throw new Error(
-    `A spec file switched on for a real environment is not allowed to run there:\n- ${environmentErrors.join('\n- ')}`,
+    `A spec file of specs/shared/ or switched on for a real environment is not allowed to run there:\n- ${environmentErrors.join('\n- ')}`,
   );
 }
 const CI_SPECS = selectedSpecs(testEnvironments, 'ci');

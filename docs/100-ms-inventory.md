@@ -6,6 +6,23 @@ A violation stays listed until its repair is merged. A figure that only a held h
 while the owner holds the heavy runs; the page or call is then listed in "Not measured while the heavy runs are held"
 ([100-ms-rule.md](100-ms-rule.md), section 4).
 
+## Last load time of every page
+
+The last measured time of every page is in `docs/response-times.csv`: one row per page, `duration_ms` measured as
+[100-ms-rule.md](100-ms-rule.md), section 2 says, `measured_at` in UTC, both empty while no such measurement is
+recorded. A median or a time without its timestamp is left out. The file is renewed from recorded lines, never by hand:
+
+```sh
+node scripts/response-times/update.js requests.log
+```
+
+The script reads lines with a record `response-time <time> <duration>ms <status> <page>`, replaces a row only with a
+newer record (of two of the same millisecond the slower one counts), keeps the other rows, gives a page the code adds a
+row and drops the row of a page the code no longer has; `--check` says whether the file is current. Only a page the code
+has reaches the file, with its parameters as `{name}`, so it holds no identifier. Failed and aborted loads and records
+with a time that does not exist or is still to come are left out and counted in the output, those over 100 ms on a line
+of their own. No run writes such a record of a page load yet, so every row is still empty.
+
 ## Known violations and calls at the bound
 
 | What                                                                                                                                                                      | Figures                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Cause                                                                                                                                                                                                           | Repair                                               |

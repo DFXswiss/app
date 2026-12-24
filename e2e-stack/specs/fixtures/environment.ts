@@ -59,6 +59,7 @@ import { recordVisitedRoute } from './routes';
 import {
   allowedEntry,
   ENVIRONMENT_LOG,
+  fulfilOrAborted,
   redactText,
   redactUrl,
   REFUSED_AFTER_TESTS,
@@ -429,6 +430,16 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
     const firstUrl = request.url();
     let method = firstMethod;
     let url = firstUrl;
+    // A read a test-only configuration names (run.answered, never on dev, stg or prd): answered here, never sent.
+    if (allowedEntry(run.answered, method, url, false)) {
+      const { outcome, reason } = await fulfilOrAborted(
+        route,
+        { status: 200, contentType: 'text/plain', body: '' },
+        'answered by the guard with an empty 200 (test-only configuration); never sent',
+      );
+      log.add(requestRecord({ source: 'browser', method, url, status: 200, size: 0, timing: 'none', outcome, reason }));
+      return;
+    }
     if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
       log.add(
         requestRecord({
@@ -493,14 +504,11 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       url = next;
     }
 
-    let outcome: RequestFields['outcome'] = 'finished';
-    let reason: string | null = null;
-    try {
-      await route.fulfill({ status: passed.status, headers: passed.headers, body: passed.body });
-    } catch (error) {
-      outcome = 'aborted';
-      reason = `the browser no longer waited for the answer: ${(error as Error).message}`;
-    }
+    const { outcome, reason } = await fulfilOrAborted(
+      route,
+      { status: passed.status, headers: passed.headers, body: passed.body },
+      null,
+    );
     log.add(hopRecord(method, url, passed, outcome, reason));
   };
   // Each request is tracked from its start, so the end of the test waits for its line (TestLog.settle).

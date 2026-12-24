@@ -15,6 +15,8 @@
  * - the failed test keeps its screenshot and trace.
  * And in a child run of specs/environment-checks/internals.check.ts: Playwright's internals (`_innerFetch`,
  * `_channel`) and unlisted members of the fixtures throw, and the stand-in receives nothing.
+ * And in child runs of specs/environment-checks/answered.check.ts: a read of answeredByGuard (test-only configurations)
+ * is answered with an empty 200 and never sent; without the entry it is blocked.
  *
  * Needs a browser (Chromium), no stack, no database and no API: it runs in the chromium project with the other specs.
  * Owns no route. What the test plants: nothing.
@@ -149,6 +151,37 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       kept.some((file) => file.endsWith('.png')),
       `a screenshot in ${result.outputDir}`,
     ).toBe(true);
+  });
+
+  test('a read of answeredByGuard is answered with an empty 200 and never sent, and the log names it', async () => {
+    test.setTimeout(180_000);
+    const outsideHost = new URL(standIn.outside.url).host;
+    standIn.outside.hits.length = 0;
+    const result = await runStandIn({
+      standIn,
+      specs: { 'answered.check.ts': true },
+      answered: [{ method: 'GET', host: outsideHost, path: '/answered', why: 'a read the stand-in has no route to' }],
+    });
+    const run = result.lines.find((line) => line.type === 'run');
+    expect(run?.problems, result.stderr).toEqual([]);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(standIn.outside.hits, 'nothing reached the outside server').toEqual([]);
+    expect(
+      result.lines.filter((line) => line.type === 'request' && line.url === `${standIn.outside.url}/answered`),
+    ).toEqual([
+      expect.objectContaining({
+        source: 'browser',
+        method: 'GET',
+        status: 200,
+        outcome: 'finished',
+        reason: expect.stringContaining('answered by the guard'),
+      }),
+    ]);
+
+    // Without the entry the same read is blocked, and the run fails.
+    const blocked = await runStandIn({ standIn, specs: { 'answered.check.ts': true } });
+    expect(blocked.status, blocked.stderr).toBe(1);
+    expect(standIn.outside.hits).toEqual([]);
   });
 
   test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {
