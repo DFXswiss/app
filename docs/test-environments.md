@@ -5,7 +5,7 @@ what is planned. The technical reference is `e2e-stack/README.md`, section "Wher
 
 **Exists:** `e2e-stack/test-environments.json`, the list of allowed requests `e2e-stack/allowed-requests.json`, the
 run mode `e2e-stack/playwright.environments.config.ts` with its request guard and log, and the three tests below.
-Every value for `dev`, `stg` and `prd` is `false`: nothing runs against a running system yet.
+Which spec file runs where is only in `e2e-stack/test-environments.json`.
 
 ## Purpose
 
@@ -19,7 +19,7 @@ Every test exists once. `e2e-stack/test-environments.json` has one line per spec
 `false` for each place, like the feature switches:
 
 ```
-"shared/app-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+"new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
 ```
 
 `ci` is the test stack in Docker, run by the Full-stack E2E workflow; `dev`, `stg` and `prd` are the running
@@ -91,9 +91,9 @@ pass.
 They do not prove a successful login, a complete payment, KYC, or behaviour that differs in Safari (the runs use
 Chromium).
 
-The price quote stays `ci` only: the quote request can start a background price refresh on the API that stores the
-price and, rarely, sends a monitoring mail. That fails criterion 3, so it needs an owner decision first; until then it
-is in no list of dev, stg or prd, and stays outside `shared/`.
+The price quote may not be switched on for dev, stg or prd without an owner decision: the quote request can start a
+background price refresh on the API that stores the price and, rarely, sends a monitoring mail. That fails criterion 3,
+and the lists of dev, stg and prd take reads only. Until then it stays outside `shared/`.
 
 ## How to switch a test on
 
@@ -111,7 +111,7 @@ is in no list of dev, stg or prd, and stays outside `shared/`.
 - A regular run every few minutes for dev and prd only, from a separate machine, not from the servers they check:
   each by its own checker in its own virtual machine, through the public addresses, like a visitor. So an outage of a
   checked server is noticed by the check itself.
-- stg gets no regular run: its values stay `false`, and a run on stg is by hand only.
+- stg gets no regular run: a run on stg is by hand only.
 - A report of each run to the existing uptime monitoring, which raises the alarm when a report is missing.
 - The logs stored in the existing log system, at first without alarms.
 - A run after each production deployment.

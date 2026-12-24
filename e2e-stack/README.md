@@ -655,7 +655,7 @@ Every spec file exists once. `test-environments.json` says for each `*.spec.ts` 
 with four places, each `true` or `false`:
 
 ```
-"shared/app-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+"new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
 ```
 
 - `ci` is this test stack with its synthetic data (`playwright.config.ts`, the Full-stack E2E workflow): it runs
@@ -711,9 +711,9 @@ To add a test to an environment:
    reads). The lists of dev, stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method.
 3. Set the environment to `true` in its line of `test-environments.json`.
 
-`price-quote.spec.ts` stays `ci` only until the owner decides: `PUT /v1/buy/quote` is public, but it can start a
-background price refresh on the API that stores the price and, rarely, sends a monitoring mail, so it is in no list of
-dev, stg or prd. Its run-mode path is proven against the local stand-in only.
+`price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
+public, but it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
+mail, and the lists of dev, stg and prd take reads only. Its run-mode path is proven against the local stand-in only.
 
 `specs/shared-run-mode.spec.ts` (ci only, needs the stack) runs every file of `specs/shared/` a second time in the run
 mode, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback
