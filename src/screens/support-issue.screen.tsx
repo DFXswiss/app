@@ -224,23 +224,35 @@ export default function SupportIssueScreen(): JSX.Element {
   // Read from the current API answer on every render, so a refused or withdrawn limit request never shows its fields,
   // not even for the render before the effect below leaves or resets the form.
   const limitRequestAvailable = capabilities?.requestLimitIncrease.available === true;
-  // What the account's ticket form needs to be shown (the render below): a signed-in session, a loaded user and the
-  // ticket offered by the API. A ticket about a quote or a transaction goes its own path and needs none of it.
-  const ticketAllowed =
-    isQuotePath || (isLoggedIn && !isUserLoading && capabilities?.createSupportTicket.available === true);
-  // The same answers for a submission that resumes after reading its file: once the API withdraws the ticket or the
-  // limit request, the session or the account is gone, or the screen is left, such a submission sends nothing. They
-  // are set while rendering (as buy.screen.tsx sets customerIdentityRef), so they hold a withdrawn answer from that
-  // render on; the effect sets them again after a remount, and its cleanup clears them when the screen is left.
-  const submissionAllowedRef = useRef({ ticket: ticketAllowed, limitRequest: limitRequestAvailable });
-  submissionAllowedRef.current = { ticket: ticketAllowed, limitRequest: limitRequestAvailable };
+  const ticketRefused = !isQuotePath && isLoggedIn && !isUserLoading && ticketUnavailable;
+
+  // The one answer to "may this form be submitted now" for a ticket of the given type, taken from everything that
+  // decides whether the form is shown: a signed-in session with a loaded user, the ticket offered by the API, the mail
+  // it asks for, and for a limit request the limit request offered by the API. A ticket about a quote or a transaction
+  // goes its own path and needs no account. The screen adds no rule of its own; the API stays the authority.
+  const formSubmittable = (type: SupportIssueType | undefined): boolean =>
+    !isIssueLoading &&
+    (isQuotePath ||
+      (isLoggedIn &&
+        !isUserLoading &&
+        capabilities !== undefined &&
+        !ticketNeedsMail &&
+        capabilities.createSupportTicket.available)) &&
+    (type !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable);
+  const formOpen = formSubmittable(selectedType);
+
+  // The same answer for a submission that resumes after an await: it is set while rendering (as buy.screen.tsx sets
+  // customerIdentityRef), so it holds a withdrawal from that render on; the effect sets it again after a remount, and
+  // its cleanup answers no once the screen is left.
+  const formSubmittableRef = useRef(formSubmittable);
+  formSubmittableRef.current = formSubmittable;
 
   useEffect(() => {
-    submissionAllowedRef.current = { ticket: ticketAllowed, limitRequest: limitRequestAvailable };
+    formSubmittableRef.current = formSubmittable;
     return () => {
-      submissionAllowedRef.current = { ticket: false, limitRequest: false };
+      formSubmittableRef.current = () => false;
     };
-  }, [ticketAllowed, limitRequestAvailable]);
+  });
 
   useEffect(() => {
     const limitIncrease = capabilities?.requestLimitIncrease;
@@ -349,12 +361,15 @@ export default function SupportIssueScreen(): JSX.Element {
     setIsLoading(true);
 
     try {
+      // the only await before the request is sent; the answer of formSubmittable is read again after it, below
+      const file = data.file && (await toBase64(data.file));
+
       const request: CreateSupportIssue = {
         type: data.type,
         name: data.name,
         reason: data.reason ?? SupportIssueReason.OTHER,
         message: data.message,
-        file: data.file && (await toBase64(data.file)),
+        file,
         fileName: data.file?.name,
       };
 
@@ -386,9 +401,8 @@ export default function SupportIssueScreen(): JSX.Element {
         };
       }
 
-      // checked after the file was read: the API may have withdrawn the ticket or the limit request meanwhile
-      const allowed = submissionAllowedRef.current;
-      if (!allowed.ticket || (data.type === SupportIssueType.LIMIT_REQUEST && !allowed.limitRequest)) return;
+      // read again after the await above and directly before sending: the form may no longer be submitted meanwhile
+      if (!formSubmittableRef.current(data.type)) return;
 
       await createSupportIssue(request, data.file)
         .then((response) => startChat(response))
@@ -470,11 +484,9 @@ export default function SupportIssueScreen(): JSX.Element {
 
   return (
     <>
-      {(selectedType === SupportIssueType.LIMIT_REQUEST && !limitRequestAvailable) ||
-      isIssueLoading ||
-      (!isQuotePath && (!isLoggedIn || isUserLoading || !user || ticketNeedsMail)) ? (
+      {!formOpen && !ticketRefused ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
-      ) : !isQuotePath && ticketUnavailable ? (
+      ) : !formOpen ? (
         <p className="text-dfxGray-700">
           {translate('screens/support', 'A support ticket cannot be created for this account.')}
         </p>

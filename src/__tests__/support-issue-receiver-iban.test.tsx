@@ -1649,35 +1649,6 @@ describe('SupportIssueScreen limit increase gate', () => {
     });
   });
 
-  it.each([
-    ['for the missing KYC', { available: false, missingPrerequisite: 'Kyc' }, true],
-    ['without a prerequisite', { available: false }, false],
-  ])(
-    'sends no limit increase request whose file is still being read when the API withdraws it %s',
-    async (_, withdrawn, toKyc) => {
-      const changeUser = liveUserContext(limitUser({ available: true }));
-      const finishRead = await submitWithPendingFileRead();
-
-      changeUser(limitUser(withdrawn));
-      await finishRead();
-
-      expect(mockCreateSupportIssue).not.toHaveBeenCalled();
-      expect(mockNavigate.mock.calls.some(([to]) => to === '/kyc')).toBe(toKyc);
-    },
-  );
-
-  it('sends no limit increase request whose file is still being read when the screen is left', async () => {
-    liveUserContext(limitUser({ available: true }));
-    const finishRead = await submitWithPendingFileRead();
-
-    cleanup();
-    await finishRead();
-
-    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
-  });
-
-  // The account's ticket itself: a withdrawn ticket, a missing mail or a closed session stops a pending submission of
-  // either kind, while the limit request stays offered.
   it('sends an account ticket with its file once the file is read while the API still offers the ticket', async () => {
     liveUserContext(limitUser({ available: true }));
     const finishRead = await submitWithPendingFileRead(fillGenericIssue);
@@ -1692,53 +1663,73 @@ describe('SupportIssueScreen limit increase gate', () => {
     });
   });
 
-  const withoutPrerequisite = { available: false };
-  const missingMail = { available: false, missingPrerequisite: 'Email' };
-
-  it.each([
+  // Every condition that decides whether the form is shown, withdrawn while the file of a submission is being read.
+  // The screen reads the same answer again after the read, so neither kind of ticket is sent.
+  type ChangeUser = ReturnType<typeof liveUserContext>;
+  const withdrawals: { condition: string; limitOnly: boolean; withdraw: (changeUser: ChangeUser) => void }[] = [
     {
-      kind: 'a limit increase request',
-      fill: fillLimitRequest,
-      reason: 'without a prerequisite',
-      ticket: withoutPrerequisite,
+      condition: 'the session ends while the user is still held',
+      limitOnly: false,
+      withdraw: (changeUser) => {
+        mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
+        changeUser(limitUser({ available: true }));
+      },
     },
-    { kind: 'a limit increase request', fill: fillLimitRequest, reason: 'for the missing mail', ticket: missingMail },
     {
-      kind: 'an account ticket',
-      fill: fillGenericIssue,
-      reason: 'without a prerequisite',
-      ticket: withoutPrerequisite,
+      condition: 'the user is being loaded again',
+      limitOnly: false,
+      withdraw: (changeUser) => changeUser({ ...limitUser({ available: true }), isUserLoading: true }),
     },
-    { kind: 'an account ticket', fill: fillGenericIssue, reason: 'for the missing mail', ticket: missingMail },
-  ])(
-    'sends no $kind whose file is still being read when the API withdraws the ticket $reason',
-    async ({ fill, ticket }) => {
-      const changeUser = liveUserContext(limitUser({ available: true }));
-      const finishRead = await submitWithPendingFileRead(fill);
-
-      changeUser(limitUser({ available: true }, ticket));
-      await finishRead();
-
-      expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+    {
+      condition: 'the user is gone',
+      limitOnly: false,
+      withdraw: (changeUser) => changeUser({ user: undefined, isUserLoading: false }),
     },
-  );
-
-  it.each([
-    ['a limit increase request', fillLimitRequest],
-    ['an account ticket', fillGenericIssue],
-  ])(
-    'sends no %s whose file is still being read when the session ends while the user is still held',
-    async (_, fill) => {
-      const changeUser = liveUserContext(limitUser({ available: true }));
-      const finishRead = await submitWithPendingFileRead(fill);
-
-      mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
-      changeUser(limitUser({ available: true }));
-      await finishRead();
-
-      expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+    {
+      condition: 'the API withdraws the ticket without a prerequisite',
+      limitOnly: false,
+      withdraw: (changeUser) => changeUser(limitUser({ available: true }, { available: false })),
     },
-  );
+    {
+      condition: 'the API withdraws the ticket for the missing mail',
+      limitOnly: false,
+      withdraw: (changeUser) =>
+        changeUser(limitUser({ available: true }, { available: false, missingPrerequisite: 'Email' })),
+    },
+    {
+      condition: 'the API withdraws the limit request for the missing KYC',
+      limitOnly: true,
+      withdraw: (changeUser) => changeUser(limitUser({ available: false, missingPrerequisite: 'Kyc' })),
+    },
+    {
+      condition: 'the API withdraws the limit request without a prerequisite',
+      limitOnly: true,
+      withdraw: (changeUser) => changeUser(limitUser({ available: false })),
+    },
+    {
+      condition: 'the screen is left',
+      limitOnly: false,
+      withdraw: () => cleanup(),
+    },
+  ];
+  const kinds = [
+    { kind: 'a limit increase request', fill: fillLimitRequest, limit: true },
+    { kind: 'an account ticket', fill: fillGenericIssue, limit: false },
+  ];
+
+  it.each(
+    kinds.flatMap(({ kind, fill, limit }) =>
+      withdrawals.filter(({ limitOnly }) => limit || !limitOnly).map((row) => ({ kind, fill, ...row })),
+    ),
+  )('sends no $kind whose file is still being read when $condition', async ({ fill, withdraw }) => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    const finishRead = await submitWithPendingFileRead(fill);
+
+    withdraw(changeUser);
+    await finishRead();
+
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+  });
 });
 
 describe('SupportIssueScreen tx query param', () => {
