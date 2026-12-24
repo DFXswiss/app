@@ -40,7 +40,7 @@
  * checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
  */
 
-import type { BrowserContext, Page, Request } from '@playwright/test';
+import type { BrowserContext, CDPSession, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
@@ -125,18 +125,23 @@ async function expectOfflineFromMemory(
 ): Promise<void> {
   // Counted from the page's own offline event on, which covers every reaction of the app to going offline (a retry, a
   // poll, a reconnect) and the Send click. A load the page started before that event (the desk's refresh after Reload
-  // data, for example) is no request of the offline view. The browser runs on the same host as this test, so the page's
-  // clock and the time a request is seen here compare directly; a request is seen here only after the page sent it.
+  // data, for example) is no request of the offline view. Both moments are taken in the browser on the wall clock: the
+  // start of each request as the network stack records it (wallTime of Network.requestWillBeSent, also for a request
+  // that fails offline, where Playwright's request timing stays empty) and the offline event in the page, so the time a
+  // request reaches this test plays no part.
   const requests: { name: string; at: number }[] = [];
-  const count = (request: Request) => {
-    const { pathname } = new URL(request.url());
-    if (pathname.includes('/v1/wallet/')) requests.push({ name: `${request.method()} ${pathname}`, at: Date.now() });
-  };
-  page.on('request', count);
+  const cdp: CDPSession = await context.newCDPSession(page);
+  cdp.on('Network.requestWillBeSent', ({ request, wallTime }) => {
+    const { pathname } = new URL(request.url);
+    if (pathname.includes('/v1/wallet/')) requests.push({ name: `${request.method} ${pathname}`, at: wallTime * 1000 });
+  });
+  await cdp.send('Network.enable');
   await page.evaluate(() => {
     window.addEventListener(
       'offline',
-      () => ((window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt = Date.now()),
+      () =>
+        ((window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt =
+          performance.timeOrigin + performance.now()),
       { once: true },
     );
   });
@@ -151,7 +156,7 @@ async function expectOfflineFromMemory(
   const sent = requests.filter((request) => request.at >= offlineAt).map((request) => request.name);
   expect(sent, `requests to wallet-api since the page went offline: ${sent.join(', ')}`).toEqual([]);
   if (whileOffline) await whileOffline();
-  page.off('request', count);
+  await cdp.detach();
   await context.setOffline(false);
   await expect(notice).toHaveCount(0, { timeout: 30_000 });
   await expectDesk(page);

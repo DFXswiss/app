@@ -275,8 +275,8 @@ export async function openSparkReceive(page: Page): Promise<ReturnType<Page['get
 }
 
 /**
- * Receive -> the Spark session's receive (openSparkReceive) -> Lightning invoice over `amount` of `unit`, with `description` typed as the visitor types it:
- * the invoice wallet-api answered. Stays there.
+ * Receive -> the Spark session's receive (openSparkReceive) -> Lightning invoice over `amount` of `unit`, with
+ * `description` typed as the visitor types it: the invoice wallet-api answered. Stays there.
  */
 export async function createSparkInvoice(
   page: Page,
