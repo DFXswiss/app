@@ -23,10 +23,8 @@ has reaches the file, with its parameters as `{name}`, so it holds no identifier
 with a time that does not exist or is still to come are left out and counted in the output, those over 100 ms on a line
 of their own.
 
-`node scripts/response-times/measure.js` names the pages that are due and measures exactly those (CONTRIBUTING.md,
-"Heavy tests and response times"). It opens each page that has an entry in
-`e2e-stack/specs/fixtures/page-visits.json` on the full-stack harness and hands the records to the script above; a page
-without an entry is named and needs one. The harness holds few rows, so such a time shows how fast the page is with
+`node scripts/response-times/measure.js` measures a page on the full-stack harness and hands its record to the script
+above ([how](../e2e-stack/README.md#measuring-the-load-time-of-a-page)). The harness holds few rows, so such a time shows how fast the page is with
 little data; it is not the measurement at a volume like production's that [100-ms-rule.md](100-ms-rule.md), section 4
 asks for. Production serves the pages as static files and records no page load, so its logs fill no row today.
 

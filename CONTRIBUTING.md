@@ -16,37 +16,14 @@ no deviation from it can be declared or granted.
 
 ## Heavy tests and response times
 
-Heavy tests and measurements run one at a time, never as a whole suite (the owner's rule):
+What a pull request and a release need of them says the
+[rule in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/images/harness/RULES.md#a-pull-request-runs-only-the-tests-it-affects)
+alone. In this repository:
 
-- **A pull request into `develop` covers what it touches.** It runs every touched heavy test, measures every touched
-  page again and commits their results in the same pull request. What it does not touch is not its concern, even when
-  that is old, missing or red.
-- **Touched** is a page when the pull request changes its screen or a file that screen imports directly, one level and
-  no further. Touched is a heavy test when the pull request changes one of its test files or code of the topic the test
-  belongs to; imports across topics do not count. Central files (configuration, contexts, hooks, shared helpers,
-  dependencies) touch nothing by themselves; what they cause elsewhere is caught before `main`.
-- **`staging` -> `main` needs every page measured within the last 72 hours.** The item `release gate / response times`
-  reads `docs/response-times.csv` and the routes in the code at the head and starts nothing. It is red when a page has
-  no row, `0` (never measured), a row that is unreadable or in the future, or one older than 72 hours. A value over 100
-  ms is not red; the report always names it. The limit stands in one place, `scripts/response-times/check.js`, which
-  also judges a checkout by hand: `node scripts/response-times/check.js`. What a release needs of the heavy tests is
-  stage 3 of the [Test and review protocol](#test-and-review-protocol).
-- **Every result comes from its own real run**, through the script, never by hand and never estimated. Each run stands
-  alone: its own start, data and cleanup, no order, and only its own row changes. Runs that share something indivisible
-  wait for each other by themselves ([`e2e-stack/README.md`](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
-- **Where and when.** Touched tests and measurements run before Review 1, one at a time, in a test VM of the platform
-  (`test.run`), never on a GitHub runner. The order: finish the code, run and measure, commit the rows, push, then
-  Review 1 and the light checks on that head.
-- **Nothing starts by a schedule.** What no pull request touched and grew old is added with the command for what is due:
-
-  ```sh
-  node scripts/response-times/measure.js --list       # name what is due, start nothing
-  node scripts/response-times/measure.js              # measure what is due
-  node scripts/response-times/measure.js /buy /sell   # measure the pages the change touches
-  ```
-
-  Records of a production log go into the file with `node scripts/response-times/update.js <log>`. Nothing sends a
-  writing or deleting request to production to measure it.
+- The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
+- `node scripts/response-times/measure.js --list` names the due pages, without `--list` it measures them, and with page
+  names only those ([how](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
+- `node scripts/response-times/check.js` judges the list for the release, as `release gate / response times`.
 
 ## Complete test coverage is mandatory
 
@@ -1162,8 +1139,7 @@ format` (eslint and the checks that take seconds) and `Build and test` (the type
   Jest suite, both builds, the release gate tests and the PRD deploy test:
   `gh workflow run pr.yml --ref <branch> -f head=$(git rev-parse origin/<branch>)`. The release gate requires a
   successful full run on exactly the head of the release pull request into `main`, like a heavy suite (see
-  [Test and review protocol](#test-and-review-protocol)); before that release the work it holds is required there. A
-  change of the CI tooling (`.github/`, `scripts/`) runs the tests of the files it changes, each on its own.
+  [Test and review protocol](#test-and-review-protocol)); before that release the work it holds is required there.
 - **A push to `main`** tests and builds nothing again: its `Build and test` passes only with evidence
   (`scripts/checks/release-evidence.sh`): a release merge whose tree equals its second parent on `staging`, whose
   newest `release gate` status by GitHub Actions is `success` or which has a successful `PR CI full` run, or a
@@ -2911,8 +2887,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   the release review (one review run of the diff between `main` and the head, posted on the release pull request
   without the A38 review marker, so it is no Review 1 or Review 2 comment); and the Cloudflare security review of the
   released range. `visual-update.yml` renders baselines and tests nothing, so it is no part of stage 3. A new head needs
-  all of it again. The load time of every page counts by its age instead, not by the head: see
-  [Heavy tests and response times](#heavy-tests-and-response-times).
+  all of it again.
 
 - **Release records.** The release review and the Cloudflare security review are each recorded in a comment on the
   release pull request with one line, `kind` `release-review` or `cloudflare-security-review`, `result` `pass` or
@@ -2974,10 +2949,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
     `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.
   - `release gate / response times`: `success` or `failure` with the counts of `scripts/response-times/check.js`
-    ([Heavy tests and response times](#heavy-tests-and-response-times)); the whole report is in the log of the run. The
-    script comes from the default branch and gets the file and the router of the head as data. It reads the router with
-    the TypeScript compiler, the one package the job installs: pinned by the hash in the lock file, without install
-    scripts and without the token.
+    ([Heavy tests and response times](#heavy-tests-and-response-times)); the whole report is in the log of the run.
   - `release gate`, the required status: `success` only when every item is `success` (the same conditions as
     before), `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
     otherwise, and `error` when a run stops on an error while it judges.

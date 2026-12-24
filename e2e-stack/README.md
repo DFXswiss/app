@@ -654,9 +654,8 @@ new `customer`, or the staff role that opens the page), `text` (the exact text o
 its content is there) and `path` (the address to open, for a page whose pattern holds a placeholder). A page without an
 entry cannot be measured; the command names it.
 
-Every measurement stands alone: `measure.js` starts `scripts/run.sh` once per page, which brings up a stack of its own,
-runs the one test, which makes its own user, and removes the stack with its database. No measurement needs another one
-or an order, and only the row of its page changes. A machine holds one stack at a time, so `run.sh` takes a lock
+`measure.js` starts `scripts/run.sh` once per page, each time with a fresh stack that is removed afterwards. A machine
+holds one stack at a time, so `run.sh` takes a lock
 (`/tmp/dfx-e2e-stack.lock`): a second start waits until the first one has removed its stack. Without `flock` (macOS) it
 only warns.
 

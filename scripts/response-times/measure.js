@@ -11,11 +11,8 @@
  * Due is what check.js calls red: no row, no measurement, unreadable, in the future or older than its limit. The measuring
  * test of a page is its entry in e2e-stack/specs/fixtures/page-visits.json (e2e-stack/specs/response-times.spec.ts).
  *
- * Every measurement stands alone. Each page gets a run of its own: a fresh stack, its own user and data, and the removal
- * of the stack with its database at the end, whatever the other pages do. Only the record of that page out of that run
- * goes through update.js into the file; every other row stays, and a page whose test did not pass keeps its old one. A
- * machine holds one stack at a time, so e2e-stack/scripts/run.sh lets a second start wait for the first (its lock).
- * Nothing is estimated, and nothing starts by a schedule.
+ * Each page gets a run of its own with a fresh stack, and only the record of that page out of that run goes through
+ * update.js into the file. e2e-stack/scripts/run.sh lets a second start wait for the first (its lock).
  *
  * Exit code: 0 every asked page has a new measurement (or none is due), 1 at least one has none, 2 a wrong argument or
  * a file update.js cannot read.

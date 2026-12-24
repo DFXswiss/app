@@ -1,14 +1,13 @@
 'use strict';
 
 /*
- * Judges docs/response-times.csv for the release staging -> main: every page of the router has a measurement that is
- * not older than MAX_AGE_HOURS. It reads the file and the routes in the code and measures nothing.
+ * Judges docs/response-times.csv for the release (CONTRIBUTING.md, "Heavy tests and response times") from the file and
+ * the routes in the code; it measures nothing.
  *
  *   node scripts/response-times/check.js [--root <directory with docs/response-times.csv and src/App.tsx>]
  *
- * Red, per page: no row, a row with 0 and 0 (never measured), an unreadable row, a time in the future, a measurement older than
- * the limit; red as well: no file, and any other line that cannot be read. A value over the bound of the 100 ms rule is
- * never red here, but the report always names it. A row whose page left the code is only named: update.js removes it.
+ * Red are the pages of REASONS, no file and any other line that cannot be read. A value over BOUND_MS and a row whose
+ * page left the code are only named.
  *
  * The first line of the output is the verdict in one sentence made of counts only (the release gate posts it as its
  * status text), the rest is the report. Exit code: 0 passed, 1 not passed, 2 not judged (the routes cannot be read).
@@ -19,7 +18,6 @@ const path = require('node:path');
 const { listEndpoints } = require('./routes');
 const { BOUND_MS, HEADER, ROOT, ROW, byPath } = require('./update');
 
-// The one place of the limit: a measurement counts for 72 hours and is red once it is older, without a margin.
 const MAX_AGE_HOURS = 72;
 const HOUR_MS = 60 * 60 * 1000;
 
