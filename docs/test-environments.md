@@ -57,6 +57,29 @@ comes from `featureSwitch()` and `runEnvironment()`, not from a branch in the te
 - **A new test that only reads and needs no test data is written as a shared test, in `e2e-stack/specs/shared/`,
   from the start.**
 
+## Topics of the shared tests
+
+Each shared test is one tile of the live check's dashboard, under its area and group. `e2e-stack/live-topics.json` is
+the catalogue: the areas (App, Buy, Sell, Swap, Payments, Account, API) and their groups, in the order the dashboard
+shows them. Every shared test names its group and a label with two annotations in its declaration:
+
+```ts
+test('…', { annotation: [
+  { type: 'topic-group', description: 'App / Start' },
+  { type: 'topic-label', description: 'Start page opens' },
+] }, async ({ page }) => { … });
+```
+
+- The label says in English what works when the tile is green, for an operator who does not know the code: no route,
+  switch or file, at most 60 characters, once per group.
+- A group holds at most 10 tests and an area at most 10 groups. A full group is split by topic by a person: a new group
+  in the catalogue, and the tests moved to it.
+- A new group or area is added to the catalogue in the same change as its first test.
+
+The light checks fail, naming the test and the fix, on a missing group or label, an unknown group, a wrong or repeated
+label, or a full group or area. The log of a run gives each test its `topic` with its area, group, label and order (area
+position × 1000000 + group position × 1000 + position in the group, by file name and then by place in the file).
+
 ## Protection
 
 A run on dev, stg or prd may send only the requests its environment's list in `e2e-stack/allowed-requests.json` names,
@@ -71,9 +94,9 @@ review, with the owners `.github/CODEOWNERS` names. How the guard works and what
 
 ## Log
 
-Every run is logged as JSON lines: the run (environment, start, end, result, app and API version), each test and
-step, each console error or warning, and each request on its own line with method, address, status, size and its
-times (connection, first byte, download, total). A request above 100 ms is marked; a time nobody measured is `null`.
+Every run is logged as JSON lines: the run (environment, start, end, result, app and API version), each test (with its
+topic, above) and step, each console error or warning, and each request on its own line with method, address, status,
+size and its times (connection, first byte, download, total). A request above 100 ms is marked; a time nobody measured is `null`.
 Tokens, cookies, authorization headers and sensitive query values are removed first. An incomplete log fails the run,
 and so does a version that cannot be read; a test waits for its requests still running before its log is written. A
 failed test keeps its screenshot and trace. A run with nothing switched on says so and ends with exit code 3, no
@@ -99,7 +122,7 @@ and the lists of dev, stg and prd take reads only. Until then it stays outside `
 
 1. Check the four criteria. One "no" ends here.
 2. The test is a shared test in a file of `e2e-stack/specs/shared/` (above), taking `test`, `expect`,
-   `runEnvironment()` and `featureSwitch()` from `e2e-stack/specs/fixtures/environment.ts`.
+   `runEnvironment()` and `featureSwitch()` from `e2e-stack/specs/fixtures/environment.ts`, with its topic (above).
 3. Name every request it sends in the environment's list of `e2e-stack/allowed-requests.json`.
 4. Set the environment to `true` in the file's line of `e2e-stack/test-environments.json`, in a change of its own,
    ordered by the owner.

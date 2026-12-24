@@ -48,7 +48,7 @@ function run({ before, input, args, endpoints = ENDPOINTS }) {
 const csv = (...rows) => `${[HEADER, ...rows].join('\n')}\n`;
 
 describe('docs/response-times.csv', () => {
-  test('has the form the script writes: one row per endpoint, in order', () => {
+  test('has the form the script writes, in order', () => {
     const text = fs.readFileSync(FILE, 'utf8');
     const rows = parseCsv(text);
     const names = [...rows.keys()];
@@ -74,16 +74,19 @@ describe('renewing the file', () => {
       'GET /v1/b,7.0,2026-01-01T00:00:00.002Z',
       'POST /v1/b,,',
     );
+    const tie = [`response-time ${T2} 8.000ms 200 POST /v1/b`, `response-time ${T2} 8.500ms 200 POST /v1/b`];
     const { text } = run({
       before,
       input: [
         `response-time ${T2} 9.000ms 200 GET /v1/a/{id}`,
         `response-time ${T1} 8.000ms 200 GET /v1/a/{id}`,
         `response-time ${T1} 1.000ms 200 GET /v1/b`,
+        ...tie,
       ].join('\n'),
     });
 
-    assert.equal(text, csv(`GET /v1/a/{id},9.0,${T2}`, `GET /v1/b,7.0,${T2}`, 'POST /v1/b,,'));
+    assert.equal(text, csv(`GET /v1/a/{id},9.0,${T2}`, `GET /v1/b,7.0,${T2}`, `POST /v1/b,8.5,${T2}`));
+    assert.match(run({ input: tie.reverse().join('\n') }).text, /POST \/v1\/b,8\.5,/);
   });
 
   test('keeps a row without a new record, adds a new endpoint and drops one the code no longer has', () => {
@@ -100,14 +103,24 @@ describe('renewing the file', () => {
         `response-time ${T1} 1.0ms 200 GET /v1/b aborted`,
         `response-time ${T1} 900.0ms 200 GET /v1/b stream`,
         `response-time ${T1} 1.0ms 304 POST /v1/b`,
+        `response-time ${T2} 1.0ms 103 POST /v1/b`,
+        `response-time ${T2} 1.0ms 600 POST /v1/b`,
+        'response-time 2026-02-30T00:00:00.000Z 1.0ms 200 POST /v1/b',
+        'response-time 9999-12-31T23:59:59.999Z 1.0ms 200 POST /v1/b',
       ].join('\n'),
     });
 
     assert.equal(text, csv('GET /v1/a/{id},,', 'GET /v1/b,,', `POST /v1/b,1.0,${T1}`));
     assert.deepEqual(output, [
       '3 endpoints, 1 measured, 0 over 100 ms',
-      '5 records read, not taken: 3 refused, failed, aborted or streamed, 1 without a row',
+      '9 records read, not taken: 5 refused, failed, aborted or streamed, 1 without a row, 2 with a time that does not exist or is to come',
     ]);
+  });
+
+  test('says that it read no record when a file holds none', () => {
+    const { output } = run({ input: 'started\n' });
+
+    assert.match(output[1], /^0 records read/);
   });
 
   test('says how many requests it left out were over the bound', () => {
@@ -125,7 +138,7 @@ describe('renewing the file', () => {
 
     assert.equal(text, csv('GET /v1/a/{id},,', 'GET /v1/b,,', 'POST /v1/b,,'));
     assert.deepEqual(output.slice(1), [
-      '7 records read, not taken: 6 refused, failed, aborted or streamed, 1 without a row',
+      '7 records read, not taken: 6 refused, failed, aborted or streamed, 1 without a row, 0 with a time that does not exist or is to come',
       '5 of those not taken took longer than 100 ms, open streams not counted',
     ]);
   });
@@ -168,11 +181,21 @@ describe('--check', () => {
     assert.equal(code, 1);
     assert.equal(text, before);
     assert.match(output[1], /is not current/);
-    assert.deepEqual(run({ args: ['--check'] }).text, undefined);
+
+    const withoutFile = run({ args: ['--check'] });
+    assert.equal(withoutFile.code, 1);
+    assert.equal(withoutFile.text, undefined);
+    assert.match(withoutFile.output[1], /is not current/);
   });
 
   test('takes no file', () => {
     assert.throws(() => run({ args: ['--check', 'requests.log'] }), /takes no file/);
+  });
+
+  test('is the only option', () => {
+    for (const option of ['--help', '-h']) {
+      assert.throws(() => run({ args: [option] }), new RegExp(`unknown option ${option}:`));
+    }
   });
 });
 
@@ -198,6 +221,21 @@ describe('reading records', () => {
     );
   });
 
+  test('finds the record of an unusual method behind the access line', () => {
+    const line = `M-SEARCH /v1/b 404 1.5 ms - 12 response-time ${T1} 1.0ms 404 M-SEARCH unmatched req=0f`;
+
+    assert.equal(parseRecords(line)[0].endpoint, 'M-SEARCH unmatched');
+    assert.equal(parseRecords(line.replace('unmatched', '/v1/b'))[0].endpoint, 'M-SEARCH /v1/b');
+  });
+
+  test('takes how a request ended only as a word of its own', () => {
+    const ends = ['', ' aborted', ' stream req=0f', ' streamed'].map(
+      (end) => parseRecords(`response-time ${T1} 1.0ms 200 GET /v1/b${end}`)[0].end,
+    );
+
+    assert.deepEqual(ends, ['', 'aborted', 'stream', '']);
+  });
+
   test('takes a page without a method', () => {
     assert.equal(parseRecords(`response-time ${T1} 1.0ms 200 /v1/page`)[0].endpoint, '/v1/page');
   });
@@ -220,14 +258,13 @@ describe('reading records', () => {
     assert.equal(parseRecords(`response-time ${T1} 5.0ms 200 GET /v1/b ua="${forged}"`)[0].ms, 5);
   });
 
-  test('leaves out a line without a record, with another path or with a time that does not exist or is to come', () => {
+  test('leaves out a line without a record, with another path, status or duration', () => {
     const lines = [
       'started',
       `response-time ${T1} 1.0ms 200 GET /v1/b\u00fc`,
       `response-time ${T1} 1.0ms 200 GET /v1/b?x=1`,
-      'response-time 2026-13-01T00:00:00.000Z 1.0ms 200 GET /v1/b',
-      'response-time 2026-02-30T00:00:00.000Z 1.0ms 200 GET /v1/b',
-      'response-time 9999-12-31T23:59:59.999Z 1.0ms 200 GET /v1/b',
+      `response-time ${T1} 1.0ms 099 GET /v1/b`,
+      `response-time ${T1} ${'9'.repeat(22)}ms 200 GET /v1/b`,
     ];
 
     assert.deepEqual(parseRecords(lines.join('\n')), []);
@@ -238,7 +275,15 @@ describe('the form of the file', () => {
   test('refuses another header, a missing end of line, a broken row and a second row of an endpoint', () => {
     assert.throws(() => parseCsv('endpoint\n'), /first line/);
     assert.throws(() => parseCsv(`${HEADER}\nGET /v1/b,,`), /line break/);
-    for (const row of ['GET /v1/b,5.0,', `GET /v1/b,,${T1}`, `GET /v1/b,5,${T1}`, 'GET /v1/b?x=1,,', 'GET /v1/b,,,']) {
+    for (const row of [
+      'GET /v1/b,5.0,',
+      `GET /v1/b,,${T1}`,
+      `GET /v1/b,5,${T1}`,
+      'GET /v1/b,5.0,2026-02-30T00:00:00.000Z',
+      'GET /v1/b,5.0,9999-12-31T23:59:59.999Z',
+      'GET /v1/b?x=1,,',
+      'GET /v1/b,,,',
+    ]) {
       assert.throws(() => parseCsv(csv(row)), /not a row/, row);
     }
     assert.throws(() => parseCsv(csv('GET /v1/b,,', 'GET /v1/b,,')), /two rows/);

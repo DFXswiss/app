@@ -10,6 +10,7 @@
 
 import { execFile } from 'child_process';
 import * as fs from 'fs';
+import * as http from 'http';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
@@ -34,6 +35,7 @@ import {
   checkTestLog,
   entryLine,
   environmentCheckedSpecs,
+  fulfilOrAborted,
   loadAllowedRequests,
   loadRunTestEnvironments,
   loadTestEnvironments,
@@ -784,6 +786,30 @@ test.describe('the run and its log', () => {
     }
   });
 
+  test('a fulfilled answer is finished; one the browser no longer waits for is aborted, logged and never thrown', async () => {
+    const answers: unknown[] = [];
+    const answered = await fulfilOrAborted(
+      { fulfill: async (answer: { status: number }) => void answers.push(answer) },
+      { status: 200 },
+      'answered by the guard',
+    );
+    expect(answered).toEqual({ outcome: 'finished', reason: 'answered by the guard' });
+    expect(answers).toEqual([{ status: 200 }]);
+    const closed = await fulfilOrAborted(
+      {
+        fulfill: async () => {
+          throw new Error('Target page, context or browser has been closed');
+        },
+      },
+      { status: 200 },
+      null,
+    );
+    expect(closed).toEqual({
+      outcome: 'aborted',
+      reason: 'the browser no longer waited for the answer: Target page, context or browser has been closed',
+    });
+  });
+
   test('a stand-in of the test stack: the list carried onto it, and its app passes on reads only', async () => {
     const dev = { appUrl: 'https://dev-app.example', apiUrl: 'https://dev.api.example' };
     const list: AllowedRequest[] = [
@@ -809,6 +835,22 @@ test.describe('the run and its log', () => {
       expect(write.status).toBe(405);
       expect(app.hits).toEqual(['GET /v1/read', 'POST /v1/write']);
       expect(upstream.hits, 'the write never reached the app behind it').toEqual(['GET /v1/read']);
+      // An absolute-form address is refused; a path that starts with // stays a path of the upstream.
+      const port = Number(new URL(app.url).port);
+      const rawGet = (requestPath: string): Promise<number> =>
+        new Promise((resolve, reject) => {
+          const sent = http.request({ host: '127.0.0.1', port, path: requestPath, method: 'GET' }, (answer) => {
+            answer.resume();
+            resolve(answer.statusCode ?? 0);
+          });
+          sent.on('error', reject);
+          sent.end();
+        });
+      expect(await rawGet(`${upstream.outside.url}/elsewhere`)).toBe(400);
+      // The upstream gets it on its own address (the synthetic stand-in reads its path as /v1/read).
+      expect(await rawGet('//elsewhere.example/v1/read')).toBe(200);
+      expect(upstream.outside.hits, 'nothing reached another host').toEqual([]);
+      expect(upstream.hits).toEqual(['GET /v1/read', 'GET /v1/read']);
     } finally {
       await app.close();
       await upstream.close();

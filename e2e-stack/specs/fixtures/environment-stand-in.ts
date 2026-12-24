@@ -262,7 +262,15 @@ export async function startAppStandIn(upstream: string): Promise<AppStandIn> {
   const hits: string[] = [];
   const server = http.createServer((request, response) => {
     const method = request.method ?? 'GET';
-    const url = new URL(request.url ?? '/', target);
+    const raw = request.url ?? '/';
+    // Only a path of the upstream itself: an absolute-form address names no other host through the stand-in.
+    if (!raw.startsWith('/')) {
+      hits.push(`${method} ${raw}`);
+      response.writeHead(400, { 'content-type': 'text/plain' });
+      response.end('the app stand-in takes paths only');
+      return;
+    }
+    const url = new URL(`${target.origin}${raw}`);
     hits.push(`${method} ${url.pathname}`);
     if (method !== 'GET' && method !== 'HEAD') {
       response.writeHead(405, { 'content-type': 'text/plain' });
