@@ -1,0 +1,163 @@
+'use strict';
+
+// The parts of e2e-stack/scripts/page-stack.sh that need no stack.
+
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+const { ROOT } = require('./update');
+
+const SCRIPTS = path.join(ROOT, 'e2e-stack', 'scripts');
+const { build, typeOf } = require(path.join(SCRIPTS, 'page-stack-api-build.js'));
+const { createServer } = require(path.join(SCRIPTS, 'page-stack-frontend.js'));
+
+function directoryWith(t, files) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'page-stack-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), text);
+  }
+  return root;
+}
+
+test('the API is built with its assets and the types its decorated fields need', (t) => {
+  const field = (name, type) => `@note ${name}: ${type};`;
+  const compilerOptions = {
+    module: 'commonjs',
+    target: 'es2023',
+    outDir: './dist',
+    emitDecoratorMetadata: true,
+    experimentalDecorators: true,
+  };
+  const source = `
+    import { Kind, Level, Mixed, Name, Other } from './types';
+    export const types: Record<string, unknown> = {};
+    (Reflect as any).metadata = (_: string, type: unknown) => (__: object, name: string) => { types[name] ??= type; };
+    const note = (_: object, __: string) => undefined;
+    export class Thing {
+      ${field('kind', 'Kind')} ${field('level', 'Level')} ${field('mixed', 'Mixed')}
+      ${field('name', 'Name')} ${field('other', 'Other')} ${field('text', 'string')}
+    }`;
+  const root = directoryWith(t, {
+    'package.json': '{}',
+    'nest-cli.json': JSON.stringify({
+      compilerOptions: { assets: [{ include: 'mail/**/*.hbs', outDir: 'dist/src/' }] },
+    }),
+    'tsconfig.build.json': JSON.stringify({ compilerOptions, exclude: ['dist', '**/*spec.ts'] }),
+    'src/types.ts': `
+      export enum Kind { A = 'a', B = 'b' }
+      export enum Level { LOW, HIGH = 5 }
+      export enum Mixed { A = 'a', ONE = 1 }
+      export type Name = 'x' | 'y';
+      export class Other {}`,
+    'src/thing.entity.ts': source,
+    'src/thing.dto.ts': source,
+    'src/plain.ts': 'export const plain = 1;',
+    'src/plain.spec.ts': '',
+    'src/global.d.ts': '',
+    'src/abi/a.json': '[]',
+    'src/mail/a/b.hbs': 'mail',
+  });
+  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(root, 'node_modules'));
+  build(root);
+
+  const dist = path.join(root, 'dist', 'src');
+  const { types } = require(path.join(dist, 'thing.entity.js'));
+  const { Other } = require(path.join(dist, 'types.js'));
+  assert.deepEqual(types, { kind: String, level: Number, mixed: Object, name: String, other: Other, text: String });
+  // Outside an entity a type alias stays what it is without the type check.
+  assert.equal(require(path.join(dist, 'thing.dto.js')).types.name, Object);
+  assert.equal(fs.readFileSync(path.join(dist, 'mail/a/b.hbs'), 'utf8'), 'mail');
+  assert.equal(fs.readFileSync(path.join(dist, 'abi/a.json'), 'utf8'), '[]');
+  assert.doesNotMatch(fs.readFileSync(path.join(dist, 'plain.js'), 'utf8'), /typeOf/);
+  assert.ok(!fs.existsSync(path.join(dist, 'plain.spec.js')));
+});
+
+test('the type of an imported name is read from what is there at run time', () => {
+  assert.equal(typeOf(Map, true), Map);
+  assert.equal(typeOf({ A: 'a' }, true), String);
+  assert.equal(typeOf({ 0: 'LOW', LOW: 0 }, true), Number);
+  assert.equal(typeOf({ A: 'a', ONE: 1 }, true), Object);
+  assert.equal(typeOf(false, true), String);
+  assert.equal(typeOf(false, false), Object);
+});
+
+test('an API whose configuration cannot be read is not built', (t) => {
+  const root = directoryWith(t, { 'package.json': '{}', 'nest-cli.json': '{"compilerOptions":{"assets":[]}}' });
+  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(root, 'node_modules'));
+
+  assert.throws(() => build(root), /tsconfig\.build\.json/);
+});
+
+test('the app is built without the type check and minified one bundle after the other', async (t) => {
+  // The configuration of the app itself needs that of react-scripts; a stand-in shows what is changed in it.
+  const overrides = path.join(ROOT, 'config-overrides.js');
+  const file = path.join(SCRIPTS, 'page-stack-app-build.js');
+  t.after(() => [overrides, file].forEach((name) => delete require.cache[name]));
+  require.cache[overrides] = { id: overrides, filename: overrides, loaded: true, exports: { webpack: (it) => it } };
+  let running = 0;
+  const minify = async (name) => {
+    assert.equal(++running, 1);
+    await new Promise((resolve) => setImmediate(resolve));
+    running--;
+    if (name === 'broken') throw new Error(name);
+    return name;
+  };
+  class TerserPlugin {
+    options = { parallel: true, minimizer: { implementation: minify } };
+  }
+  class ForkTsCheckerWebpackPlugin {}
+  class Other {}
+  const optimization = { minimizer: [new Other(), new TerserPlugin()] };
+  const plugins = [new ForkTsCheckerWebpackPlugin(), new Other()];
+
+  const config = require(file).webpack({ cache: {}, optimization, plugins }, 'production');
+  assert.equal(config.cache, false);
+  assert.deepEqual(config.plugins, [plugins[1]]);
+  const { parallel, minimizer } = config.optimization.minimizer[1].options;
+  assert.equal(parallel, false);
+  const results = await Promise.allSettled(['a', 'broken', 'b'].map((name) => minimizer.implementation(name)));
+  assert.deepEqual(
+    results.map((result) => result.value ?? result.reason.message),
+    ['a', 'broken', 'b'],
+  );
+});
+
+test('the app is served as nginx.conf serves it', async (t) => {
+  const root = directoryWith(t, {
+    'index.html': 'index',
+    'wallet.html': 'wallet',
+    'static/a b.js': 'code',
+    'static/x.bin': 'data',
+  });
+  const server = createServer(root);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const get = async (url) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${url}`);
+    return `${response.status} ${response.headers.get('content-type')} ${await response.text()}`;
+  };
+
+  assert.equal(await get('/buy?x=1'), '200 text/html index');
+  assert.equal(await get('/static'), '200 text/html index');
+  assert.equal(await get('/%2e%2e/%2e%2e/etc/passwd'), '200 text/html index');
+  assert.equal(await get('/wallet'), '200 text/html wallet');
+  assert.equal(await get('/wallet/new'), '200 text/html wallet');
+  assert.equal(await get('/wallets'), '200 text/html index');
+  assert.equal(await get('/static/a%20b.js'), '200 application/javascript code');
+  assert.equal(await get('/static/x.bin'), '200 application/octet-stream data');
+});
+
+test('the script refuses wrong arguments and a directory that is not empty', (t) => {
+  const root = directoryWith(t, { file: '' });
+  const call = (...args) => spawnSync('bash', [path.join(SCRIPTS, 'page-stack.sh'), ...args], { encoding: 'utf8' });
+
+  assert.match(call().stderr, /usage/);
+  assert.match(call('prepare', root).stderr, /not an empty directory/);
+  assert.match(call('run', root, 'x.spec.ts').stderr, /made by prepare/);
+  assert.equal(call('run', root).status, 1);
+});
