@@ -655,7 +655,7 @@ Every spec file exists once. `test-environments.json` says for each `*.spec.ts` 
 with four places, each `true` or `false`:
 
 ```
-"app-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+"new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
 ```
 
 - `ci` is this test stack with its synthetic data (`playwright.config.ts`, the Full-stack E2E workflow): it runs
@@ -664,9 +664,13 @@ with four places, each `true` or `false`:
   files with `true` for it, the app and API addresses `scripts/build.sh` builds that environment with, and the
   feature switches of its own file (`src/config/features/dev.json`, `stg.json`, `prd.json`).
 
-A new spec file needs its line, else loading the config fails and names the line to add (`"ci": true`, the others
-`false`). Switching a file on for an environment is one reviewed line. Loading the config also refuses a file that is
-`true` for dev, stg or prd (`checkEnvironmentSpecs` in `specs/fixtures/test-environments.ts`) when:
+A new spec file needs its line, in the order of the file names (`"ci": true`, the others `false`): the light check
+(`specs/test-environments.unit.spec.ts`) fails without it and names the line to add. A run (either config) takes a
+file without its line as `ci` only, never dev, stg or prd, and prints a notice on stderr naming it and the line; a
+line without its file, a missing or unknown key, a value other than `true` or `false`, a duplicate or malformed line
+and lines out of order stop every run. Switching a file on for an environment is one reviewed line. Loading the config
+also refuses a file that is `true` for dev, stg or prd (`checkEnvironmentSpecs` in
+`specs/fixtures/test-environments.ts`) when:
 
 - it, or anything it imports, imports a local module outside a fixed list of modules that only read
   (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
@@ -699,9 +703,9 @@ To add a test to an environment:
    reads). The lists of dev, stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method.
 3. Set the environment to `true` in its line of `test-environments.json`.
 
-`price-quote.spec.ts` stays `ci` only until the owner decides: `PUT /v1/buy/quote` is public, but it can start a
-background price refresh on the API that stores the price and, rarely, sends a monitoring mail, so it is in no list of
-dev, stg or prd. Its run-mode path is proven against the local stand-in only.
+`price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
+public, but it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
+mail, and the lists of dev, stg and prd take reads only. Its run-mode path is proven against the local stand-in only.
 
 Run it, from `e2e-stack/`, with the environment named (there is no default; a missing or unknown name stops the run):
 
