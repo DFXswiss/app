@@ -27,7 +27,15 @@ not measured, the run that will deliver the figure and the pull request that ent
 block the merge. When the owner releases the heavy runs, every entry is measured and leaves this list with its figures;
 a value over the bound goes into the known violations.
 
-No entry yet.
+| Page or call                                                             | Reason it is not measured                                                                                                                                                                                     | Run that will deliver the figure                                                                                                                                                  | Entered by        |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Page: the step `TaxResidence` of `/kyc`                                  | the figure is the time at front-api and in the browser of the full-stack harness at a volume like production's ([100-ms-rule.md](100-ms-rule.md), section 1); that harness is a heavy suite held by the owner | a run of `full-stack-e2e.yml` with `app=2038` and `backend=6927` at a volume like production's that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2038 |
+| Page: the staff tab "Steuerlicher Wohnsitz" (`/compliance/user/:id/kyc`) | the figure is the time at front-api and in the browser of the full-stack harness at a volume like production's ([100-ms-rule.md](100-ms-rule.md), section 1); that harness is a heavy suite held by the owner | a run of `full-stack-e2e.yml` with `app=2038` and `backend=6927` at a volume like production's that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2038 |
+| `GET /v2/kyc/data/tax/:id`                                               | the figure is the time at front-api and in the browser of the full-stack harness at a volume like production's ([100-ms-rule.md](100-ms-rule.md), section 1); that harness is a heavy suite held by the owner | a run of `full-stack-e2e.yml` with `app=2038` and `backend=6927` at a volume like production's that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2038 |
+| `PUT /v2/kyc/data/tax/:id`                                               | the figure is the time at front-api and in the browser of the full-stack harness at a volume like production's ([100-ms-rule.md](100-ms-rule.md), section 1); that harness is a heavy suite held by the owner | a run of `full-stack-e2e.yml` with `app=2038` and `backend=6927` at a volume like production's that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2038 |
+| `PUT /v1/kyc/admin/step/:id` on a TaxResidence step                      | the figure is the time at front-api and in the browser of the full-stack harness at a volume like production's ([100-ms-rule.md](100-ms-rule.md), section 1); that harness is a heavy suite held by the owner | a run of `full-stack-e2e.yml` with `app=2038` and `backend=6927` at a volume like production's that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2038 |
+| `POST /v1/kyc/admin/log` of the tab                                      | the figure is the time at front-api and in the browser of the full-stack harness at a volume like production's ([100-ms-rule.md](100-ms-rule.md), section 1); that harness is a heavy suite held by the owner | a run of `full-stack-e2e.yml` with `app=2038` and `backend=6927` at a volume like production's that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2038 |
+| `GET /v1/support/pending-reviews/items` of the type `TaxResidence`       | the figure is the time at front-api and in the browser of the full-stack harness at a volume like production's ([100-ms-rule.md](100-ms-rule.md), section 1); that harness is a heavy suite held by the owner | a run of `full-stack-e2e.yml` with `app=2038` and `backend=6927` at a volume like production's that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2038 |
 
 ## Open calls
 
@@ -327,17 +335,8 @@ request that adds a page or a call to measure it at a volume like production's a
 measurement from the app is still open for the pages and calls of this table, and the figures recorded here are the
 backend's own.
 
-As long as the heavy runs are held, a 100 ms figure that only such a run can deliver may be missing; it is entered here
-as not measured, with the reason and the run that delivers it, and does not block the merge. For every page and call of
-this table:
-
-- Reason: the figure is the time at front-api and in the browser of the full-stack harness with the real backends at a
-  volume like production's ([100-ms-rule.md](100-ms-rule.md), section 1), and that harness is a heavy suite; the
-  platform's machines have 1 core and 2 GiB.
-- The run that delivers it: a run of the full-stack harness with this app and the API of DFXswiss/backend#6927 at that
-  volume, which records the times of these pages and calls, started by a person once the owner releases the heavy
-  runs. The suite's workflow is `full-stack-e2e.yml` (with `app=2038` and `backend=6927`); its cases of this step
-  assert behaviour and record no times.
+Each page and call of this table is entered in "Not measured while the heavy runs are held" with its reason and the run
+that will deliver its figure.
 
 What is known comes from the backend's own inventory (`docs/100-ms-inventory.md` of DFXswiss/backend#6927 at its head
 cc8fea14, "The same calls in the compiled application"), measured at the backend with the compiled API and PostgreSQL 16
@@ -353,4 +352,4 @@ on one machine of 1 core and 2 GiB, at 275,387 accounts, not through front-api:
 
 Not measured anywhere: `POST /v1/kyc/admin/log` and `GET /v1/support/pending-reviews/items` for this step, the browser's
 time of the two pages, production hardware and production's own latency view. The two calls and the two pages wait
-for the run named above.
+for the run named in "Not measured while the heavy runs are held".

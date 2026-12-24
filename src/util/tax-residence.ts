@@ -323,25 +323,30 @@ const ResidenceFields = Object.keys(emptyResidence());
 
 // The value of the part of the form a finding names: the field of the row, person or form its message starts with
 // ("taxResidences.1.tin must …" names the TIN of the second row), or that whole row, person or form when the message
-// names no field of the form (the API's "address.street …" of a controlling person).
+// names no field of the form (the API's "address.street …" of a controlling person). A finding of a tax residence row
+// holds for the country of that row as well: the API checks the TIN of a row against its country and names that
+// country ("taxResidences.1.tin does not match the TIN format of Austria (AT): …").
 function findingScope(form: TaxResidenceForm, finding: string): string {
   const { person, residence, text } = locateFinding(finding);
 
   let part: unknown = form;
   let fields = FormFields;
+  let rowCountry: number | null = null;
   if (person != null) {
     part = form.controllingPersons[person - 1];
     fields = PersonFields;
   }
   if (residence != null) {
-    part = (part as { taxResidences?: TaxResidenceRow[] } | undefined)?.taxResidences?.[residence - 1];
+    const row = (part as { taxResidences?: TaxResidenceRow[] } | undefined)?.taxResidences?.[residence - 1];
+    rowCountry = row?.country?.id ?? null;
+    part = row;
     fields = ResidenceFields;
   }
 
   const field = (/^[A-Za-z]+/.exec(text) ?? [])[0];
   if (field && fields.includes(field)) part = (part as Record<string, unknown> | undefined)?.[field];
 
-  return JSON.stringify(part ?? null);
+  return JSON.stringify(residence != null ? [rowCountry, part ?? null] : (part ?? null));
 }
 
 // The findings the API answered for the submission of `submitted`.
@@ -352,7 +357,7 @@ export function toShownFindings(findings: string[], submitted: TaxResidenceForm)
 
 // The findings that still hold for the form as it is now: a row or controlling person added or removed, or another
 // classification, moves the positions the API named, so no finding of that submission is shown any more; a finding
-// whose part was edited is dropped as well. Returns the same list when every finding still holds.
+// whose part was edited, or whose row got another country, is dropped as well. Returns the same list when every finding still holds.
 export function currentFindings(shown: ShownFinding[], form: TaxResidenceForm): ShownFinding[] {
   const structure = formStructure(form);
   const kept = shown.filter(

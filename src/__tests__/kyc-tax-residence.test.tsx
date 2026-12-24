@@ -1208,6 +1208,15 @@ describe('submission', () => {
       expect(findings()).toEqual([]);
     });
 
+    it('drops the TIN finding of a row when the row gets another country, also while its TIN is kept', async () => {
+      await refuseSecondRow(['birthday is not plausible']);
+
+      // the finding names the format of Germany: it says nothing about the same TIN under Austria
+      await pick('taxResidences.1.country:AT');
+      expect(screen.getByTestId('taxResidences.1.tin')).toHaveValue('123');
+      expect(findings()).toEqual(['birthday is not plausible']);
+    });
+
     it('drops a finding about a whole row when anything in that row is edited', async () => {
       mockSetTaxResidenceData.mockRejectedValueOnce({
         statusCode: 400,

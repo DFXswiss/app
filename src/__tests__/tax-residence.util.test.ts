@@ -563,6 +563,13 @@ describe('the findings of a submission while the form changes', () => {
 
   it.each<[string, (form: TaxResidenceForm) => void, string[]]>([
     ['the named TIN', (form) => (form.taxResidences[1].tin = '12345678901'), [ROW, GENERAL]],
+    // the API checks a TIN against the country of its row: the finding names that country
+    ['the country of the named row', (form) => (form.taxResidences[1].country = FR), [ROW, GENERAL]],
+    [
+      'the country of the named row of a controlling person',
+      (form) => (form.controllingPersons[1].taxResidences[1].country = FR),
+      [NESTED, ADDRESS, GENERAL],
+    ],
     ['another field of the named row', (form) => (form.taxResidences[1].noTin = true), [GENERAL]],
     ['another row', (form) => (form.taxResidences[2].tin = 'y'), [GENERAL]],
     [
