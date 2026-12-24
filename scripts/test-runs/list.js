@@ -8,14 +8,16 @@
  *   node scripts/test-runs/list.js --commands   print every run with the command that starts it alone
  *
  * runs.json beside this file is the one definition: the name of a run, and either its spec files, which its group (the
- * name up to the `/`) starts with the command of that group, or a command of its own. A run of a workflow names it.
+ * name up to the `/`) starts with the command of that group, or a command of its own. A run of a workflow names it. A
+ * run of `jest` names the beginnings of its test files' names (`tests`); a file belongs to the longest one that fits.
  *
  * What is heavy is read from the code, so nothing heavy is without a run and no run is about something that is gone:
  * - `e2e`: the spec files of the full-stack harness with "ci": true in e2e-stack/test-environments.json. The unit
  *   tests of its fixtures and the ownership half of route-coverage.spec.ts run in the light checks. The navigation
  *   half of route-coverage.spec.ts judges the navigations of all spec files together, so no single run can hold it;
  * - `visual`: the specs of the visual gate (scripts/visual/gate.cjs);
- * - the workflows of the heavy suites (the concurrency group `heavy:<suite>`) but the two of these groups;
+ * - `jest`: every Jest test file, so no run is the whole suite;
+ * - the workflows of the heavy suites (the concurrency group `heavy:<suite>`) but those of these groups;
  * - what PR CI runs in the full run alone (.github/workflows/pr.yml), each command a run.
  *
  * A row without a real run holds 0 as time, duration and cores and no result: it counts as due.
@@ -33,8 +35,9 @@ const NAME = String.raw`[a-z][a-z0-9/ -]*`;
 const ROW = new RegExp(
   String.raw`^(${NAME}),(0,0,0,|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z,\d+\.\d{3},[1-9]\d*,(?:pass|fail)?)$`,
 );
-// Where the spec files of a group are, and where its command looks for them.
+// Where the test files of a group are, and where its command looks for them.
 const GROUPS = {
+  jest: { directory: 'src/', argument: 'src/' },
   e2e: { directory: 'e2e-stack/specs/', argument: 'specs/', workflow: '.github/workflows/full-stack-e2e.yml' },
   visual: { directory: 'e2e/', argument: 'e2e/', workflow: '.github/workflows/visual.yml' },
 };
@@ -42,7 +45,30 @@ const LIGHT_SPEC = /(^|\/)route-coverage\.spec\.ts$|\.unit\.spec\.ts$/;
 
 const read = (root, file) => fs.readFileSync(path.join(root, file), 'utf8');
 const groupOf = (run) => run.name.split('/')[0];
-const loadDefinition = (root) => JSON.parse(read(root, DEFINITION));
+
+// Every test file below src/ (the testMatch of react-scripts).
+const jestTests = (root) =>
+  fs
+    .readdirSync(path.join(root, 'src'), { recursive: true })
+    .filter((file) => /(^|\/)__tests__\/.*\.[jt]sx?$|\.(spec|test)\.[jt]sx?$/.test(file))
+    .sort();
+
+// The definition with the test files of each `jest` run. A beginning no file belongs to stays, as `<beginning>*`.
+function loadDefinition(root) {
+  const { commands, runs } = JSON.parse(read(root, DEFINITION));
+  const beginnings = runs
+    .flatMap((run) => (run.tests ?? []).map((text) => ({ run, text, files: [] })))
+    .sort((a, b) => b.text.length - a.text.length);
+  for (const file of jestTests(root)) {
+    beginnings.find(({ text }) => path.basename(file).startsWith(text))?.files.push(file);
+  }
+  const filesOf = (run) =>
+    beginnings
+      .filter((beginning) => beginning.run === run)
+      .flatMap(({ text, files }) => (files.length ? files : [`${text}*`]))
+      .sort();
+  return { commands, runs: runs.map((run) => (run.tests ? { ...run, files: filesOf(run) } : run)) };
+}
 
 function commandOf(run, commands, root) {
   if (run.command) return run.command;
@@ -51,7 +77,7 @@ function commandOf(run, commands, root) {
   return commands[groupOf(run)].replace('{image}', image).replace('{files}', files);
 }
 
-// Everything heavy in the code, as the names a run claims it by: a spec file, a workflow or a command.
+// Everything heavy in the code, as the names a run claims it by: a test file, a workflow or a command.
 function heavyParts(root) {
   const { gateSpecs, liveBackendSpecs } = require('../visual/gate.cjs');
   const places = JSON.parse(read(root, 'e2e-stack/test-environments.json'));
@@ -72,14 +98,13 @@ function heavyParts(root) {
   const fullRunSteps = prCi.matchAll(
     /^ {8}if: steps\.mode\.outputs\.full == 'true'\n(?: {8}env:\n(?: {10}.*\n)+)? {8}run: (.*)$/gm,
   );
-  const [, jest] = /^ {12}full\)\n {14}(.*)$/m.exec(prCi);
 
   return [
     ...harness.map((spec) => GROUPS.e2e.directory + spec),
     ...gate.map((spec) => GROUPS.visual.directory + spec),
     ...workflows,
     ...[...fullRunSteps].map((step) => step[1]),
-    jest,
+    ...jestTests(root).map((file) => GROUPS.jest.directory + file),
   ];
 }
 

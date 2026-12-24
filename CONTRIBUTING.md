@@ -4149,8 +4149,9 @@ and feature switch rules still apply.
 real run, and the result; `0,0,0,` means it never ran. `scripts/test-runs/runs.json` is the one definition of the runs,
 each a topic a person or an agent can start alone; `node scripts/test-runs/list.js --commands` prints the command of
 each. A pull request that adds, renames or removes a heavy spec file or workflow changes that definition and runs
-`node scripts/test-runs/list.js`; the light checks fail when the runs, the list and the code differ. No row is changed
-by hand.
+`node scripts/test-runs/list.js`; the light checks fail when the runs, the list and the code differ. The Jest tests are
+cut into runs by the beginning of their file names; a new test file no beginning fits needs one. No row is changed by
+hand.
 
 **Full-stack E2E** runs the four services of the product at their current
 heads. All four repositories have the branches `develop`, `staging` and `main`.

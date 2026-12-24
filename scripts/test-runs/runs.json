@@ -1,12 +1,12 @@
 {
   "commands": {
+    "jest": "CI=true npm test -- --runTestsByPath {files}",
     "e2e": "npm run e2e:stack -- {files}",
     "visual": "docker run --rm --ipc=host --platform linux/arm64 -e CI=true -v \"$PWD\":/work -v /work/node_modules -w /work {image} bash -c 'npm ci --ignore-scripts --no-audit --no-fund && npx playwright test --project=chromium --update-snapshots=none {files}'"
   },
   "runs": [
     { "name": "build/app", "command": "npm run build:dev" },
     { "name": "build/widget", "command": "npm run widget:dev" },
-    { "name": "jest", "command": "CI=true npm test" },
     { "name": "tooling/prd deploy by hand", "command": "bash scripts/deploy-prd-by-hand.test.sh" },
     { "name": "tooling/release gate", "command": "node --test scripts/checks/release-gate.test.mjs" },
 
@@ -29,6 +29,367 @@
       "name": "visual baselines update",
       "workflow": ".github/workflows/visual-update.yml",
       "command": "gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>"
+    },
+
+    {
+      "name": "jest/account",
+      "tests": [
+        "account-",
+        "add-bank-account",
+        "address-switch",
+        "already-verified-link",
+        "bank-account",
+        "country",
+        "deleted-address",
+        "edit-mail-return",
+        "limit-request",
+        "mail-",
+        "merged-account",
+        "monthly-limit",
+        "onboarding-fee",
+        "optional-mails",
+        "organization-edit",
+        "reactivate-account",
+        "special-code-confirmation",
+        "submit-reason",
+        "tfa"
+      ]
+    },
+    { "name": "jest/account settings", "tests": ["settings-"] },
+    {
+      "name": "jest/app shell",
+      "tests": [
+        "Main",
+        "app-",
+        "boot-",
+        "index",
+        "install",
+        "language-gate",
+        "launch-url",
+        "offline-start",
+        "polling",
+        "root-route",
+        "safe-storage",
+        "service-",
+        "session-",
+        "storage-block-flag",
+        "store.hook",
+        "stored-session",
+        "wallet-html",
+        "wallet-ungated"
+      ]
+    },
+    {
+      "name": "jest/buy",
+      "tests": [
+        "buy-",
+        "cointracking",
+        "custody-assets",
+        "exchange-rate",
+        "fiat-balance",
+        "payment-info-buy",
+        "personal-iban",
+        "promo-",
+        "receiving-address",
+        "sitemap-personal-iban",
+        "test-network",
+        "test-simulation",
+        "virtual-iban"
+      ]
+    },
+    {
+      "name": "jest/compliance",
+      "tests": [
+        "aml-check-panel",
+        "assign-transaction",
+        "bank-data-panel",
+        "bank-tx",
+        "buy-limit-panel",
+        "call-queue",
+        "chargeback",
+        "compliance",
+        "name-check",
+        "payouts-panel",
+        "pending-reviews",
+        "prize-wallet",
+        "quick-links",
+        "recall",
+        "recommendation",
+        "ref-user-kyc",
+        "referral-relations",
+        "risk-status",
+        "sanction",
+        "scorechain",
+        "staff-",
+        "used-ref",
+        "user-data",
+        "vip-partner"
+      ]
+    },
+    {
+      "name": "jest/components",
+      "tests": [
+        "actionable-list",
+        "anchor.hook",
+        "attachment-type",
+        "change.hook",
+        "chart",
+        "clipboard",
+        "confirm-dialog",
+        "confirmation-overlay",
+        "copyable-address",
+        "countdown",
+        "debounce",
+        "file-preview-panel",
+        "guarded-api",
+        "info-panel",
+        "labels",
+        "local-date-time",
+        "modal",
+        "overlay-contract",
+        "qr-code",
+        "react19-callback-ref",
+        "resize-observer",
+        "retried-load",
+        "safe-file-preview",
+        "safe.hook",
+        "sdk-api",
+        "semicolon-csv",
+        "single-flight",
+        "split-pane",
+        "stack",
+        "utils",
+        "validation-rules"
+      ]
+    },
+    {
+      "name": "jest/errors",
+      "tests": [
+        "abort-error",
+        "api-error",
+        "client-error",
+        "csp-report",
+        "error-",
+        "known-rejections",
+        "report-displayed-error",
+        "translated-error"
+      ]
+    },
+    { "name": "jest/financial dashboard", "tests": ["dashboard"] },
+    { "name": "jest/kyc", "tests": ["customer-kyc", "kyc-"] },
+    {
+      "name": "jest/navigation and layout",
+      "tests": [
+        "app-widget",
+        "back-navigation",
+        "home-screen",
+        "iframe",
+        "info-banner",
+        "layout",
+        "link.screen",
+        "navigation",
+        "return-target",
+        "web-component",
+        "widget-session"
+      ]
+    },
+    { "name": "jest/partner", "tests": ["partner"] },
+    { "name": "jest/passkey business", "tests": ["passkey-business", "passkey-dfx", "passkey-sale"] },
+    { "name": "jest/passkey desk", "tests": ["passkey-desk"] },
+    {
+      "name": "jest/passkey fees",
+      "tests": [
+        "passkey-cancel",
+        "passkey-custom-fee",
+        "passkey-fee",
+        "passkey-spendable",
+        "passkey-tx-breakdown",
+        "passkey-ultra"
+      ]
+    },
+    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-spark"] },
+    {
+      "name": "jest/passkey networks",
+      "tests": [
+        "passkey-hardware",
+        "passkey-network",
+        "passkey-onchain-icon",
+        "passkey-testnet",
+        "passkey-wallet-networks",
+        "passkey-waystone"
+      ]
+    },
+    { "name": "jest/passkey password", "tests": ["passkey-confirm-password", "passkey-password"] },
+    {
+      "name": "jest/passkey send",
+      "tests": [
+        "passkey-bitcoin",
+        "passkey-confirm-host",
+        "passkey-lnurl",
+        "passkey-outgoing",
+        "passkey-payment",
+        "passkey-qr-decoder",
+        "passkey-recipient",
+        "passkey-scan",
+        "passkey-send",
+        "passkey-submit",
+        "passkey-transaction-gate",
+        "passkey-transfer"
+      ]
+    },
+    {
+      "name": "jest/passkey settings",
+      "tests": [
+        "passkey-email",
+        "passkey-error-text",
+        "passkey-exit",
+        "passkey-help-links",
+        "passkey-home",
+        "passkey-imports",
+        "passkey-settings",
+        "passkey-sheet"
+      ]
+    },
+    {
+      "name": "jest/passkey sign-in",
+      "tests": [
+        "connect-passkey",
+        "passkey-guard",
+        "passkey-last-credential",
+        "passkey-lock",
+        "passkey-login",
+        "passkey-opening",
+        "passkey-reload",
+        "passkey-replace-session",
+        "passkey-session",
+        "passkey-welcome"
+      ]
+    },
+    {
+      "name": "jest/passkey values",
+      "tests": [
+        "passkey-asset-list",
+        "passkey-balance",
+        "passkey-chart",
+        "passkey-fiat",
+        "passkey-portfolio",
+        "passkey-price"
+      ]
+    },
+    {
+      "name": "jest/passkey wallet",
+      "tests": [
+        "passkey-bytes",
+        "passkey-cache",
+        "passkey-copy",
+        "passkey-live",
+        "passkey-offline",
+        "passkey-pull-refresh",
+        "passkey-tx-detail",
+        "passkey-wallet"
+      ]
+    },
+    {
+      "name": "jest/payment links",
+      "tests": [
+        "lightning-address-link",
+        "link-preview",
+        "lnurl",
+        "maplibre",
+        "open-crypto-pay",
+        "payment-link",
+        "payment-qr",
+        "payment-recipient",
+        "payment-routes",
+        "spar-place-map"
+      ]
+    },
+    {
+      "name": "jest/quotes and orders",
+      "tests": ["missing-asset", "order-", "quote-", "token-picker", "unknown-recipient"]
+    },
+    { "name": "jest/realunit", "tests": ["realunit"] },
+    {
+      "name": "jest/sell and swap",
+      "tests": ["eip5792", "payment-info-sell", "refund", "route-deposit", "sell-", "sepa-manual", "swap-", "tx-helper"]
+    },
+    {
+      "name": "jest/sign-in",
+      "tests": [
+        "connect-invite",
+        "connect-mail",
+        "invite",
+        "login-",
+        "mail-login",
+        "pending-invite",
+        "sign-in-challenge",
+        "url-login"
+      ]
+    },
+    { "name": "jest/staff hardware key", "tests": ["admin-hardware-keys", "hardware-key", "pending-hardware-key"] },
+    { "name": "jest/styles and translations", "tests": ["css-layer-order", "tailwind", "translation"] },
+    {
+      "name": "jest/support",
+      "tests": [
+        "chat-screen",
+        "message-composer",
+        "note-",
+        "support",
+        "template-",
+        "ticket-note",
+        "transaction-document-error"
+      ]
+    },
+    {
+      "name": "jest/tooling",
+      "tests": [
+        "config-overrides",
+        "feature-",
+        "file-transform",
+        "response-times",
+        "security-",
+        "waystone-hard-cut",
+        "waystone-package-pins"
+      ]
+    },
+    { "name": "jest/transactions", "tests": ["transaction-"] },
+    {
+      "name": "jest/wallet client",
+      "tests": [
+        "wallet-client",
+        "wallet-entry",
+        "wallet-event-stream",
+        "wallet-new-entry",
+        "wallet-no-main",
+        "wallet-referral",
+        "wallet-trade",
+        "waystone-wallet"
+      ]
+    },
+    {
+      "name": "jest/wallet connections",
+      "tests": [
+        "agent-wallet",
+        "connect-",
+        "evm",
+        "hardware-",
+        "injected",
+        "metamask",
+        "open-signature",
+        "pending-wallet-request",
+        "safe-account",
+        "solana",
+        "trezor",
+        "tron",
+        "user-rejection",
+        "wagmi",
+        "wallet-connect",
+        "wallet-context",
+        "wallet-login",
+        "wallet-switch-error",
+        "wallet.context",
+        "web3"
+      ]
     },
 
     {
