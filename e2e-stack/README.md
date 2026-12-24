@@ -715,8 +715,10 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
   before it leaves, and the run fails naming it. Every WebSocket is blocked.
 - A spec gets `playwright`, `browser`, `context`, `page` and `request` behind a shield (`SURFACE` in
-  `specs/fixtures/environment.ts`): it reaches only the members listed there, and every Playwright object a listed
-  member returns is shielded the same way. Every other member throws and is logged as blocked: Playwright's internals
+  `specs/fixtures/environment.ts`): it reaches only the members listed there, and an object of a class listed there
+  that a listed member returns (a page, frame, locator, response, `page.request`, ...) is shielded the same way; an
+  object of another class, such as the element and JS handles of `waitForSelector` or `waitForFunction`, is handed out
+  as it is. Every other member throws and is logged as blocked: Playwright's internals
   (`_innerFetch`, `_channel`, ...) and the public members that are not listed, among them routing, HAR, CDP,
   `exposeBinding`, `storageState`, `browserType` and launching or connecting a browser. The shield shows a spec no own
   keys and no prototype. Only Playwright's own code (the Node guard's snapshot of its files) gets the real object. A

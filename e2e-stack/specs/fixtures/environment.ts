@@ -21,8 +21,9 @@
  *   with the times the guard measured (`timing: "guard"`); `fetch` goes through the same client. The request fixtures
  *   give only the total time (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
  * - A spec reaches only the listed members of the objects it gets here (SURFACE below): `playwright`, `browser`,
- *   `context`, `page`, `request` and every Playwright object their listed members return (pages, frames, locators,
- *   responses, `page.request`, ...) are handed out behind a shield. Any other member - Playwright's internals such as
+ *   `context`, `page`, `request` and every object of a class named in SURFACE that their listed members return
+ *   (pages, frames, locators, responses, `page.request`, ...) are handed out behind a shield; an object of another
+ *   class (the element and JS handles of `waitForSelector` or `waitForFunction`) is handed out as it is. Any other member - Playwright's internals such as
  *   `_innerFetch` or `_channel`, and public members not on the list (routing, HAR, CDP, `exposeBinding`,
  *   `storageState`, `browserType`, ...) - throws and is logged as blocked; the shield has no own keys and no prototype
  *   for a spec. Playwright's own code, recognised by the Node guard's snapshot of its files, gets the real object. The
@@ -480,7 +481,10 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
   // Console errors and warnings, and uncaught page errors, of every page of the context.
   const watch = (page: Page): void => {
     lock(page, ROUTING, run, 'page');
-    Object.defineProperty(page, 'request', { value: guardApi(page.request, run, log, 'request'), writable: false });
+    Object.defineProperty(page, 'request', {
+      value: guardApi(page.request, run, log, 'request', contextBaseURL(context)),
+      writable: false,
+    });
     page.on('console', (message) => {
       const level = message.type();
       if (level !== 'error' && level !== 'warning') return;
@@ -506,7 +510,10 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
   for (const page of context.pages()) watch(page);
   context.on('page', watch);
 
-  Object.defineProperty(context, 'request', { value: guardApi(context.request, run, log, 'request'), writable: false });
+  Object.defineProperty(context, 'request', {
+    value: guardApi(context.request, run, log, 'request', contextBaseURL(context)),
+    writable: false,
+  });
   lock(context, [...ROUTING, 'newCDPSession'], run, 'context');
 }
 
@@ -585,7 +592,10 @@ function guardPlaywright(playwright: unknown, run: EnvironmentRun): void {
       value: async (options?: unknown) => {
         const log = currentLog;
         if (!log) throw NOT_ALLOWED_IN_A_RUN('A request context outside a test', run);
-        return guardApi(await newRequestContext(options), run, log, 'request');
+        // Playwright merges the options over the test's `use` options (APIRequest.newContext): the same baseURL here.
+        const defaults = (playwright as { _defaultContextOptions?: object })._defaultContextOptions;
+        const { baseURL } = { ...defaults, ...(options as object | undefined) } as { baseURL?: string };
+        return guardApi(await newRequestContext(options), run, log, 'request', baseURL);
       },
     });
   }
@@ -598,7 +608,31 @@ function guardPlaywright(playwright: unknown, run: EnvironmentRun): void {
 const API_METHODS = ['fetch', 'get', 'post', 'put', 'patch', 'delete', 'head'];
 const guardedApis = new WeakSet<APIRequestContext>();
 
-function guardApi(api: APIRequestContext, run: EnvironmentRun, log: TestLog, source: 'request'): APIRequestContext {
+/**
+ * The address Playwright sends a request to: a relative URL resolved against the baseURL of that request context
+ * (constructURLBasedOnBaseURL in playwright-core), the URL unchanged where that fails. The guard checks and logs this
+ * address, never one resolved against another base.
+ */
+function resolveLikePlaywright(url: string, baseURL: string | undefined): string {
+  try {
+    return new URL(url, baseURL).toString();
+  } catch {
+    return url;
+  }
+}
+
+/** The baseURL of a browser context, which its `request` and every page's `request` use (`_options` of the client). */
+function contextBaseURL(context: BrowserContext): string | undefined {
+  return (context as unknown as { _options?: { baseURL?: string } })._options?.baseURL;
+}
+
+function guardApi(
+  api: APIRequestContext,
+  run: EnvironmentRun,
+  log: TestLog,
+  source: 'request',
+  baseURL: string | undefined,
+): APIRequestContext {
   if (guardedApis.has(api)) return api;
   const guarded = new Proxy(api, {
     get(target, property, receiver) {
@@ -608,7 +642,7 @@ function guardApi(api: APIRequestContext, run: EnvironmentRun, log: TestLog, sou
       }
       return async (urlOrRequest: string | Request, options: Record<string, unknown> = {}) => {
         const rawUrl = typeof urlOrRequest === 'string' ? urlOrRequest : urlOrRequest.url();
-        const url = new URL(rawUrl, run.appUrl).toString();
+        const url = resolveLikePlaywright(rawUrl, baseURL);
         const method =
           property === 'fetch'
             ? String(options.method ?? (typeof urlOrRequest === 'string' ? 'GET' : urlOrRequest.method())).toUpperCase()
@@ -715,7 +749,8 @@ const EVENTS = ['on', 'once', 'off', 'addListener', 'removeListener'];
 /**
  * The members a spec may use, per class of Playwright's client. A member that is not named here (also every `_`
  * internal, `route`, `newCDPSession`, `exposeBinding`, `browserType`, `selectors`, `storageState`, `screenshot`, ...)
- * throws and is logged as blocked; an object of a class not named here is not handed out at all.
+ * throws and is logged as blocked; an object of a class not named here (an ElementHandle or JSHandle) is handed out
+ * as it is, without a shield.
  */
 const SURFACE: Record<string, readonly string[]> = {
   Playwright: ['request'],
@@ -1224,9 +1259,12 @@ export const test = base.extend<EnvironmentFixtures>({
     await use(page);
   },
 
-  request: async ({ request, environmentLog }, use) => {
+  request: async ({ request, environmentLog, baseURL }, use) => {
     const run = CURRENT.run;
-    await use(run && environmentLog ? shield(guardApi(request, run, environmentLog, 'request'), run) : request);
+    // Playwright's request fixture takes the test's `use` options, so its baseURL is the option baseURL.
+    await use(
+      run && environmentLog ? shield(guardApi(request, run, environmentLog, 'request', baseURL), run) : request,
+    );
   },
 });
 

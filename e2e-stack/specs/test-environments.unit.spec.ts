@@ -753,6 +753,27 @@ test.describe('the run mode against a local stand-in', () => {
     for (const line of nodeLines) expect(line).toMatchObject({ outcome: 'blocked', method: null, timing: 'none' });
   });
 
+  test('a relative request is checked and logged at the address its baseURL gives it', async () => {
+    const result = await runStandIn({ standIn, specs: { 'base-url.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    const outside = standIn.outside.url;
+    // The baseURL on no list (test.use and newContext): blocked, and the outside server got nothing.
+    expect(standIn.outside.hits, 'requests that reached the address on no list').toEqual([]);
+    const problems = (runLine(result.lines)?.problems as string[]).join('\n');
+    expect(problems).toContain(`blocked GET ${outside}/v1/read`);
+    expect(problems).toContain(`blocked GET ${outside}/other/new-context`);
+    // The allowed baseURL: the log names the address that was sent, not one resolved against the app.
+    const sent = result.lines.filter((line) => line.type === 'request' && line.source === 'request');
+    expect(sent.map((line) => `${String(line.outcome)} ${String(line.url)}`)).toEqual(
+      expect.arrayContaining([
+        `blocked ${outside}/v1/read`,
+        `blocked ${outside}/other/new-context`,
+        `finished ${standIn.url}/v1/read`,
+      ]),
+    );
+    expect(standIn.hits).toContain('GET /v1/read');
+  });
+
   test('a spec cannot let service workers back in', async () => {
     const result = await runStandIn({ standIn, specs: { 'service-workers.check.ts': true } });
     expect(result.status, result.stderr).toBe(1);
