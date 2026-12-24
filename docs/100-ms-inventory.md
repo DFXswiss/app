@@ -28,8 +28,10 @@ to come are left out and counted in the output, those over 100 ms on a line of t
 `node scripts/response-times/measure.js` measures a page on a small stack of its own and hands its record to the script
 above ([how](../e2e-stack/README.md#measuring-the-load-time-of-a-page)). That stack holds few rows, so such a time
 shows how fast the page is with little data; it is not the measurement at a volume like production's that
-[100-ms-rule.md](100-ms-rule.md), section 4 asks for. Production serves the pages as static files and records no page
-load, so its logs fill no row today.
+[100-ms-rule.md](100-ms-rule.md), section 4 asks for. Each value is one single load, and single loads of the same page
+scatter widely (on 2026-12-24 `/pl` took 383.5 and 162.8 ms, `/wallet/tx/{txid}` 62.5 and 298.7 ms), so a row says how
+long the last load took, not how long the page usually takes. Production serves the pages as static files and records
+no page load, so its logs fill no row today.
 
 ## Known violations and calls at the bound
 

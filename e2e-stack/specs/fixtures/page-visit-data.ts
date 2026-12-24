@@ -22,6 +22,7 @@ import {
   type CreateTransactionOptions,
   type CreateUserResult,
 } from './factories';
+import { mailLoginCode, requestMailLogin } from './mail';
 import { lnurlEncode } from './third-party';
 
 type Values = Record<string, string>;
@@ -301,5 +302,12 @@ export const PAGE_DATA = {
       reason: 'Mail',
     });
     return { code };
+  },
+
+  /** The code of the link in the login mail, good for one sign-in. */
+  mailLogin: async ({ mail }) => {
+    if (!mail) throw new Error('the customer has no mail address');
+    await requestMailLogin(mail);
+    return { code: await mailLoginCode(mail) };
   },
 } satisfies Record<string, (customer: CreateUserResult) => Promise<Values>>;

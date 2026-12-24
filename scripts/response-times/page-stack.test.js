@@ -4,6 +4,7 @@
 
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
+const { createVerify, generateKeyPairSync } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -13,6 +14,7 @@ const { ROOT } = require('./update');
 const SCRIPTS = path.join(ROOT, 'e2e-stack', 'scripts');
 const { build, configure, typeOf } = require(path.join(SCRIPTS, 'page-stack-api-build.js'));
 const { createServer } = require(path.join(SCRIPTS, 'page-stack-frontend.js'));
+const { createServer: createBank, ibanOf } = require(path.join(SCRIPTS, 'page-stack-bank.js'));
 const { HOLDERS, createServer: createIndexer } = require(path.join(SCRIPTS, 'page-stack-indexer.js'));
 
 function directoryWith(t, files) {
@@ -203,6 +205,54 @@ test('the stand-in for the RealUnit indexer answers the queries of the API', asy
   assert.equal((await ask('Other')).errors.length, 1);
 });
 
+test('the stand-in for the RealUnit indexer refuses a body it cannot read and goes on', async (t) => {
+  const server = createIndexer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const post = (body) => fetch(`http://127.0.0.1:${server.address().port}`, { method: 'POST', body });
+
+  assert.equal((await post('no json')).status, 400);
+  assert.equal((await post('')).status, 200);
+});
+
+test('the stand-in for the bank issues an IBAN no bank has, signed, and answers nothing else', async (t) => {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const server = createBank(privateKey);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const call = async (method, url, body) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${url}`, {
+      method,
+      body: body && JSON.stringify(body),
+    });
+    const text = await response.text();
+    assert.equal(response.headers.get('algorithm'), 'rsa-sha512');
+    const verify = createVerify('sha512').update(text);
+    assert.ok(verify.verify(publicKey, response.headers.get('signature'), 'base64'));
+    return { status: response.status, answer: JSON.parse(text) };
+  };
+  const request = { referenceAccountIban: 'LI5600000FRICKEUR0001', description: 'reference' };
+
+  assert.equal((await call('POST', '/authorize', { key: 'x' })).answer.token.split('.').length, 3);
+  const { answer: created } = await call('POST', '/virtual-ibans', request);
+  assert.deepEqual({ ...created, ...request, state: 'PREPARED' }, created);
+  assert.match(created.vban, /^LI\d\d00000\d{12}$/);
+  assert.notEqual((await call('POST', '/virtual-ibans', request)).answer.vban, created.vban);
+  const approve = (vban) => call('PUT', '/virtual-ibans/activations/approvals', { vban });
+  assert.deepEqual((await approve(created.vban)).answer, { ...created, state: 'ACTIVE' });
+  assert.equal((await approve('other')).status, 404);
+  assert.equal((await call('GET', '/accounts/x')).status, 404);
+});
+
+test('the IBANs of the stand-in have the right check digits', () => {
+  for (const number of [1, 2, 987654321012]) {
+    const iban = ibanOf(number);
+    const digits = `${iban.slice(4)}${iban.slice(0, 4)}`.replace(/[A-Z]/g, (letter) => letter.charCodeAt(0) - 55);
+    assert.equal(iban.length, 21);
+    assert.equal(BigInt(digits) % 97n, 1n);
+  }
+});
+
 test('the app is served as nginx.conf serves it', async (t) => {
   const root = directoryWith(t, {
     'index.html': 'index',
@@ -226,6 +276,21 @@ test('the app is served as nginx.conf serves it', async (t) => {
   assert.equal(await get('/wallets'), '200 text/html index');
   assert.equal(await get('/static/a%20b.js'), '200 application/javascript code');
   assert.equal(await get('/static/x.bin'), '200 application/octet-stream data');
+});
+
+test('packages that cannot be installed end the build', (t) => {
+  const root = directoryWith(t, { 'bin/npm': '#!/bin/sh\nexit 3\n' });
+  fs.chmodSync(path.join(root, 'bin/npm'), 0o755);
+  const source = fs.readFileSync(path.join(SCRIPTS, 'page-stack.sh'), 'utf8');
+  const install = /^install_packages\(\) \{\n[\s\S]*?^\}/m.exec(source)[0];
+  const env = { ...process.env, PATH: `${path.join(root, 'bin')}:${process.env.PATH}` };
+
+  const { status, stdout } = spawnSync('bash', ['-c', `${install}\ninstall_packages && echo built`], {
+    cwd: root,
+    env,
+  });
+  assert.equal(status, 3);
+  assert.equal(`${stdout}`, '');
 });
 
 test('the script refuses wrong arguments and a directory that is not empty', (t) => {

@@ -69,7 +69,13 @@ function createServer() {
   return http.createServer(async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
-    const call = body ? JSON.parse(body) : {};
+    let call;
+    try {
+      call = JSON.parse(body || '{}');
+    } catch {
+      response.writeHead(400).end();
+      return;
+    }
     const data = answer(call.query, call.variables);
     const graph = data ? { data } : { errors: [{ message: 'unknown query' }] };
     response.writeHead(200, { 'content-type': 'application/json' });

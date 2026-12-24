@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The small stack that measures the load time of one page (scripts/response-times/measure.js): the backends such a page
-# asks - Postgres, the DFX API, wallet-api and front-api -, the app and a browser, started without Docker, so it fits a
-# test VM of one core and 2 GiB. The large stack (up.sh) is for the tests.
+# asks - Postgres, the DFX API, wallet-api and front-api -, stand-ins for the external services (page-stack-indexer.js,
+# page-stack-bank.js), the app and a browser, started without Docker, so it fits a test VM of one core and 2 GiB. The
+# large stack (up.sh) is for the tests.
 #
 #   page-stack.sh prepare <directory>              build the app and the three backends into an empty directory
 #   page-stack.sh run <directory> <arguments>...   one stack of its own, `playwright test <arguments>`, then nothing left
@@ -31,8 +32,8 @@ copy() {
 
 # With a cache of its own: from a filled one npm unpacks everything at once and takes more memory than a test VM has.
 install_packages() {
-  npm ci --ignore-scripts --no-audit --no-fund --loglevel=error --cache "$PWD/.npm-cache"
-  rm -rf .npm-cache
+  npm ci --ignore-scripts --no-audit --no-fund --loglevel=error --cache "$PWD/.npm-cache" &&
+    rm -rf .npm-cache
 }
 
 prepare() {
@@ -104,6 +105,8 @@ start_api() {
     # NODE_PATH: the API imports by `src/...`, which page-stack-api-build.js leaves as it is.
     # The two MALLOC_ settings and the heap: without them the API takes so much that a test VM may end it.
     exec env "${api_env[@]}" PORT=3100 UV_THREADPOOL_SIZE=64 PAYMENT_WEBHOOK_PRIVATE_KEY="$webhook_key" \
+      FRICK_BASE_URL=http://127.0.0.1:3997 FRICK_VBAN_API_URL=http://127.0.0.1:3997 FRICK_API_KEY=page-stack \
+      FRICK_CUSTOMER=page-stack FRICK_PRIVATE_KEY="$BANK_PRIVATE_KEY" FRICK_SERVER_PUBLIC_KEY="$BANK_PUBLIC_KEY" \
       REALUNIT_GRAPH_URL=http://127.0.0.1:3998 REALUNIT_PRIZE_WALLET_ADDRESS=0x9999999999999999999999999999999999999999 \
       NODE_PATH="$DIR/api/dist" MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 \
       node --max-old-space-size=480 --max-semi-space-size=8 dist/src/main > "$RUN_DIR/api.log" 2>&1
@@ -158,6 +161,12 @@ run_sealed() {
   "$PG_BIN/createdb" -h 127.0.0.1 -U sa dfx
 
   node "$STACK_DIR/scripts/page-stack-indexer.js" 3998 > "$RUN_DIR/indexer.log" 2>&1 &
+  # One key of this run signs on both sides: the calls of the API and the answers of the bank.
+  BANK_PRIVATE_KEY="$(node -p "
+    require('crypto').generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' })")"
+  BANK_PUBLIC_KEY="$(BANK_PRIVATE_KEY="$BANK_PRIVATE_KEY" node -p "
+    require('crypto').createPublicKey(process.env.BANK_PRIVATE_KEY).export({ type: 'spki', format: 'pem' })")"
+  BANK_PRIVATE_KEY="$BANK_PRIVATE_KEY" node "$STACK_DIR/scripts/page-stack-bank.js" 3997 > "$RUN_DIR/bank.log" 2>&1 &
 
   # The API makes the schema at its first start and reads the rows of up.sh into memory only at the next one.
   start_api

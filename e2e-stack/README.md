@@ -653,14 +653,18 @@ root); in every other run its cases are skipped. `specs/fixtures/page-visits.jso
 without one cannot be measured, and the command names it:
 
 - `as`: who opens the page: a new `customer`, a `guest` (signed out), a new open passkey `wallet` or a staff role;
-- `text`: the exact text of an element that shows once the content of the page is there, and not on the page before;
+- `text`: the exact text of an element of the page, such as its title, that does not show on the page before; the time
+  ends once it shows, no answer is open and nothing on the page says that it still loads;
 - `data`: the function of `specs/fixtures/page-visit-data.ts` that makes the synthetic starting state and gives the
   values of the placeholders, for a page that needs one;
 - `path`: the address to open, where it is more than the pattern of the page with those values;
 - `before`: an address the customer comes from, for a page that shows what another one left;
 - `found`: the key in the session storage under which the page finds what the page before it left (`found` of the data);
+- `first`: the `path` and `text` of the visit before the measured one, for a page whose work can be done only once (the
+  other visits open the page twice, so its code is loaded);
 - `lands`: the path at the end, for a page that always leads on to another one;
-- `refused`: the status of the one refusal a page is there for, or the error of the one request that fails there. Any
+- `loads`: the same for a page that leads on by loading the app again; the time counts until that page shows `text`;
+- `refused`: the status of the one request the API always refuses there, or the error of the one that always fails. Any
   other refused or failed answer ends the measurement;
 - `keeps`: how a status message begins that the loaded page keeps showing.
 
@@ -668,8 +672,10 @@ without one cannot be measured, and the command names it:
 app and Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start. Then each page
 gets a stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not
 meet (only the browser stays, in Playwright's cache). The DFX API runs with the products its local configuration leaves
-off (`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer and the test chain. The
-Docker stack is one per machine: a second `scripts/run.sh` waits for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh`
+off (`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer and the test chain,
+`page-stack-bank.js` for the bank that issues personal IBANs: its IBANs have a bank code no bank has, and no real one is
+ever asked. The time a stand-in saves against the real service is not in the measured time. The Docker stack is one per
+machine: a second `scripts/run.sh` waits for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh`
 needs Linux, root, Node.js 24, PostgreSQL 16, the packages of this repository and a checkout of the DFX API, of front-api
 and of wallet-api, beside this repository or named by `E2E_API_REPO`, `E2E_FRONT_API_REPO` and `E2E_WALLET_API_REPO`:
 

@@ -44,6 +44,15 @@
     "path": "/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum",
     "text": "Payment Information"
   },
+  "/buy/personal-iban": {
+    "as": "customer",
+    "path": "/buy/personal-iban?currency=EUR",
+    "first": {
+      "path": "/buy/personal-iban?currency=CHF",
+      "text": "Your personal IBAN for CHF:"
+    },
+    "text": "Your personal IBAN for EUR:"
+  },
   "/buy/success": {
     "as": "customer",
     "text": "Done!"
@@ -279,8 +288,15 @@
   },
   "/mail-login": {
     "as": "guest",
-    "lands": "/login",
-    "text": "Choose how to continue"
+    "data": "mailLogin",
+    "path": "/mail-login?otp={code}",
+    "first": {
+      "path": "/mail-login",
+      "text": "Choose how to continue"
+    },
+    "loads": "/account",
+    "refused": 403,
+    "text": "Annual trading volume"
   },
   "/notes": {
     "as": "Support",
