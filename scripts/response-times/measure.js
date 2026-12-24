@@ -135,7 +135,8 @@ async function main(
     }
   }
 
-  log(`${measurable.length - failed.length} of ${asked.length} pages measured; commit docs/response-times.csv.`);
+  const measured = measurable.length - failed.length;
+  log(`${measured} of ${asked.length} pages measured${measured ? '; commit docs/response-times.csv' : ''}.`);
   if (failed.length) log(['No new measurement, the old row stays:', ...failed.map(describe)].join('\n'));
   return failed.length || others.length || isRunFailed ? 1 : 0;
 }

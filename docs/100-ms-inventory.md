@@ -19,11 +19,11 @@ node scripts/response-times/update.js requests.log
 
 The script reads lines with a record `response-time <time> <duration>ms <status> <page>`, replaces a row only with a
 newer record (of two of the same millisecond the slower one counts), keeps the other rows, gives a page the code adds a
-row and drops the row of a page the code no longer has. `--check` fails when a page has no row or a row has no page; the
-light check "Check route ownership" runs it for every pull request. A missing or old measurement never fails it. Only a
-page the code has reaches the file, with its parameters as `{name}`, so it holds no identifier. Failed and
-aborted loads and records with a time that does not exist or is still to come are left out and counted in the output,
-those over 100 ms on a line of their own.
+row and drops the row of a page the code no longer has. `--check` fails when a page has no row or more than one, a row
+has no page or cannot be read, or the rows are out of order; the light check "Check route ownership" runs it for every
+pull request. A missing or old measurement never fails it. Only a page the code has reaches the file, with its parameters
+as `{name}`, so it holds no identifier. Failed and aborted loads and records with a time that does not exist or is still
+to come are left out and counted in the output, those over 100 ms on a line of their own.
 
 `node scripts/response-times/measure.js` measures a page on the full-stack harness and hands its record to the script
 above ([how](../e2e-stack/README.md#measuring-the-load-time-of-a-page)). The harness holds few rows, so such a time

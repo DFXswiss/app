@@ -105,6 +105,9 @@ function visit(page: Page, path: string, text: string): Promise<number> {
   );
 }
 
+// Both work during the measured time. An option of the worker, so it stands outside the describe block.
+test.use({ trace: 'off', video: 'off' });
+
 test.describe('Response times', () => {
   test.skip(!process.env.E2E_MEASURE_PAGES, 'measures only for scripts/response-times/measure.js');
 
@@ -122,7 +125,12 @@ test.describe('Response times', () => {
       const refused: string[] = [];
       page.on('response', (response) => {
         const status = response.status();
-        if (status === 401 || status === 403 || status >= 500) refused.push(`${status} ${response.url()}`);
+        if (status >= 400) refused.push(`${status} ${response.url()}`);
+      });
+      page.on('requestfailed', (request) => {
+        const reason = request.failure()?.errorText;
+        // A request the page itself cancelled is no failure.
+        if (reason !== 'net::ERR_ABORTED') refused.push(`${reason} ${request.url()}`);
       });
 
       await gotoWithSession(page, origin, await sessionOf(as));
