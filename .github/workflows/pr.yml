@@ -20,8 +20,7 @@
 #     (scripts/checks/type-check.sh) and Jest in its scope, no build and no long CI tooling test;
 #   - full (run name `PR CI full`): only a dispatch without base, started by hand: every check, the whole
 #     Jest suite, both builds, the release gate tests and the PRD deploy test. Nothing starts it
-#     automatically. The release gate into main (release-gate-main.yml) requires a successful full run on
-#     exactly the head of the release pull request, like the heavy suites.
+#     automatically.
 #   A push of main tests and builds nothing again. Build and test passes only with evidence
 #   (scripts/checks/release-evidence.sh: a release merge whose tree is the tree of a staging commit whose
 #   release gate passed or that has a successful `PR CI full` run, or a successful `PR CI full` run on the

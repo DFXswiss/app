@@ -47,6 +47,7 @@ function repository(t, runs) {
   );
   write('.github/workflows/full-stack-e2e.yml', 'concurrency:\n  group: heavy:full-stack-e2e:x\n');
   write('.github/workflows/codeql.yml', 'concurrency:\n  group: heavy:codeql:x\n');
+  write('.github/workflows/visual-update.yml', 'concurrency:\n  group: heavy:visual-update:x\n');
   write('.github/workflows/heavy-cancel-codeql.yml', 'concurrency:\n  group: heavy:codeql:x\n');
   const full = "        if: steps.mode.outputs.full == 'true'\n";
   write(
@@ -70,6 +71,7 @@ const RUNS = [
   { name: 'codeql', workflow: '.github/workflows/codeql.yml', command: 'start codeql' },
   { name: 'a', command: 'make a' },
   { name: 'b', command: 'make b' },
+  { name: 'light', command: 'node scripts/test-runs/light-checks.js' },
   { name: 'jest/trade', tests: ['buy', 'sell'] },
   { name: 'jest/buy info', tests: ['buy-'] },
 ];
@@ -93,25 +95,31 @@ test('every kind of heavy part is found in the repository', () => {
     '.github/workflows/codeql.yml',
     '.github/workflows/handbook-check.yaml',
     '.github/workflows/pr-review-bot.yml',
-    '.github/workflows/visual-update.yml',
     'src/__tests__/passkey-desk.test.tsx',
     'src/util/__tests__/country.util.test.ts',
     'bash scripts/deploy-prd-by-hand.test.sh',
     'node --test scripts/checks/release-gate.test.mjs',
     'npm run build:dev',
     'npm run widget:dev',
+    'node scripts/test-runs/light-checks.js',
   ]) {
     assert.ok(parts.includes(part), part);
   }
   // Every step of the full run is one of them, also one with another layout.
   const prCi = fs.readFileSync(path.join(ROOT, '.github/workflows/pr.yml'), 'utf8');
   const steps = prCi.match(/if: steps\.mode\.outputs\.full == 'true'/g).length;
-  assert.equal(parts.filter((part) => !/^(e2e|src|\.github)/.test(part)).length, steps);
+  // The light checks are one part more, and the update of the baselines tests nothing.
+  assert.equal(parts.filter((part) => !/^(e2e|src|\.github)/.test(part)).length, steps + 1);
+  assert.ok(!parts.includes('.github/workflows/visual-update.yml'));
 });
 
-test('the command of a workflow run starts that workflow', () => {
-  const { runs } = loadDefinition(ROOT);
-  for (const { name, workflow, command } of runs.filter((entry) => entry.workflow)) {
+test('a command that starts a workflow starts the one the run names', () => {
+  const onGithub = loadDefinition(ROOT).runs.filter(({ command }) => command?.startsWith('gh '));
+  assert.deepEqual(
+    onGithub.map(({ name }) => name),
+    ['codeql', 'pr review bot'],
+  );
+  for (const { name, workflow, command } of onGithub) {
     assert.ok(command.startsWith(`gh workflow run ${path.basename(workflow)} `), name);
   }
 });
@@ -119,8 +127,8 @@ test('the command of a workflow run starts that workflow', () => {
 test('writes a row for every run, keeps a result and drops the row of a run that is gone', (t) => {
   const { root, file } = repository(t, RUNS);
   assert.equal(run(['--check'], { root }).code, 1);
-  assert.deepEqual(run([], { root }), { code: 0, lines: ['7 runs'] });
-  const names = ['a', 'b', 'codeql', 'e2e/buy', 'jest/buy info', 'jest/trade', 'visual/home'];
+  assert.deepEqual(run([], { root }), { code: 0, lines: ['8 runs'] });
+  const names = ['a', 'b', 'codeql', 'e2e/buy', 'jest/buy info', 'jest/trade', 'light', 'visual/home'];
   const rows = names.map((name) => `${name},0,0,0,`);
   assert.equal(fs.readFileSync(file, 'utf8'), `${[HEADER, ...rows].join('\n')}\n`);
   assert.equal(run(['--check'], { root }).code, 0);
@@ -136,7 +144,7 @@ test('writes a row for every run, keeps a result and drops the row of a run that
 
 test('names what no run holds, what a run holds in vain, and what two runs hold', (t) => {
   const { root } = repository(t, [
-    ...RUNS.slice(1, 6),
+    ...RUNS.slice(1, 7),
     { name: 'e2e/again', files: ['buy.spec.ts', 'gone.spec.ts'] },
     { name: 'a', command: 'make a' },
     { name: 'jest/nothing', tests: ['gone-'] },
@@ -163,7 +171,7 @@ test('prints the command that starts each run alone', (t) => {
     'e2e/buy: stack specs/buy.spec.ts',
     'codeql: start codeql',
   ]);
-  assert.deepEqual(run(['--commands'], { root }).lines.slice(5), [
+  assert.deepEqual(run(['--commands'], { root }).lines.slice(6), [
     'jest/trade: jest src/__tests__/buy.test.ts src/__tests__/sell.test.ts',
     'jest/buy info: jest src/__tests__/buy-info.test.ts',
   ]);
@@ -172,7 +180,7 @@ test('prints the command that starts each run alone', (t) => {
 });
 
 test('a Jest test file whose name fits no run is named', (t) => {
-  const { root } = repository(t, RUNS.slice(0, 5).concat({ name: 'jest/trade', tests: ['buy'] }));
+  const { root } = repository(t, RUNS.slice(0, 6).concat({ name: 'jest/trade', tests: ['buy'] }));
   assert.deepEqual(run(['--check'], { root }).lines.slice(1), ['- src/__tests__/sell.test.ts: heavy, but in no run']);
 });
 

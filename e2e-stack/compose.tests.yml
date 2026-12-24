@@ -135,6 +135,8 @@ services:
       # over all shards). Tells the coverage gate that every spec was
       # in scope, so it can require each route to have been navigated to and not just claimed.
       E2E_FULL_RUN: ${E2E_FULL_RUN:-}
+      # Set by scripts/run.sh after a run of whole spec files: the coverage gate then requires the routes these files claim.
+      E2E_ROUTES_OF: ${E2E_ROUTES_OF:-}
       # Set by scripts/response-times/measure.js (repository root) alone: response-times.spec.ts measures pages only
       # with it.
       E2E_MEASURE_PAGES: ${E2E_MEASURE_PAGES:-}

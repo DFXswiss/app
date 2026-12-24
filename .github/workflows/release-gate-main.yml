@@ -1,32 +1,24 @@
 # release gate: stage 3 of the test and review protocol (CONTRIBUTING.md, "Test and review protocol").
 #
-# Before every merge of the release pull request staging -> main, on exactly its head, every heavy suite of this
-# repository has passed, started by hand, a release review and a Cloudflare security review are recorded as passed, and
-# scripts/response-times/check.js passes docs/response-times.csv.
+# Before every merge of the release pull request staging -> main, on exactly its head, scripts/test-runs/check.js passes
+# the list of the test runs (docs/test-results.csv), a release review and a Cloudflare security review are recorded as
+# passed, and scripts/response-times/check.js passes docs/response-times.csv.
 # This workflow judges that and sets commit statuses on the head of the release pull request, one per item and one
-# overall, so a person sees each suite's own state there, and no name of the gate (its workflow, jobs and statuses)
+# overall, so a person sees each item's own state there, and no name of the gate (its workflow, jobs and statuses)
 # carries the protocol's code name:
-# - `release gate / <suite>` for each heavy suite (its workflow name: Full-stack E2E, Visual regression, CodeQL
-#   Advanced, PR Review Bot, Handbook Build Check; the full-stack E2E of the switch set prd as `Full-stack E2E (switch
-#   set prd)`, started with `-f switch_set=prd`, only once full-stack-e2e.yml at the head declares that input), linked
-#   to the run that decides it: `pending` "not started - start by
-#   hand: gh workflow run <file> --ref staging ..." while no counted run exists, `pending` "running (attempt N)" while a
-#   counted run is queued, waiting or in progress, `success` when the newest counted run and every job of it succeeded
-#   (and the full-stack run tested staging with the app at the head), `failure` "failed: <conclusion>; start a new run by
-#   hand" otherwise;
 # - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
 #   `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry;
-# - `release gate / response times`: `success` or `failure` with the counts of scripts/response-times/check.js, whose
-#   whole report is in the log of the run;
+# - `release gate / test runs` and `release gate / response times`: `success` or `failure` with the counts of the script
+#   that judges the list, whose whole report is in the log of the run;
 # - `release gate`, the required one: `success` only when every item is `success`, `failure` when any item is `failure`,
 #   `pending` otherwise, and `error` when a run stops on an error while it judges;
 # - `Release gate (main)`, the status this gate set before: no rule may require it any more, but a `success` of it left
 #   on the judged head could still read as a pass, so only a `success` of it is set once to `error` "replaced by
 #   release gate". Any other state of it is left as it is: a pending or failed legacy status is never turned red here.
-# A status is posted only when its state, its (140-character) text or its own link (the run that decides a heavy suite)
-# differs from the newest one of its context; a link to the gate's own run is not compared, as it changes every run. It
-# starts no heavy suite itself, checks out nothing and runs no code of the pull request: the one script it runs
-# (scripts/response-times/check.js) comes from the default branch and reads two files of the head as data.
+# A status is posted only when its state or its text differs from the newest one of its context. It starts
+# no test itself, checks out nothing and runs no code of the pull request: the two scripts it runs
+# (scripts/test-runs/check.js, scripts/response-times/check.js) come from the default branch and read files of the head
+# as data.
 #
 # Fail closed:
 # - The required check of main is the commit status `release gate`, not a job of this workflow: a job that is skipped
@@ -53,31 +45,13 @@
 # the source GitHub Actions (CONTRIBUTING.md, "Test and review protocol", admin settings of main), next to
 # `Release source branch`. Against a forged status only the rule that a person merges into main holds: before merging,
 # that person opens the link of the `release gate` status on the head, checks that it is a run of this file in this
-# repository, and judges the head's item statuses, heavy runs and records themselves. A same-repository branch named like
+# repository, and judges the head's item statuses, lists and records themselves. A same-repository branch named like
 # staging in another case (`Staging`) runs the jobs (the job conditions compare case-insensitively), and the job
 # evaluate, which compares case-sensitively, fails that run and sets no status.
 #
 # What passes, for the head SHA of the release pull request (head branch staging of this repository, base main):
-# - every heavy suite of this repository's row of the protocol has a successful run started by hand (workflow_dispatch)
-#   on that SHA in which every job succeeded (a skipped job is no evidence; no heavy suite of this repository has a skip
-#   it proves legitimate): `gh workflow run <file> --ref staging` while staging is at that SHA. Full-stack E2E must have
-#   run on branch staging without an override but app = that SHA: its run name is
-#   `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <sha>`), and its summary job
-#   `Full-stack E2E (branch staging, app <sha>, api ...` (`-f branch=staging`, or also `-f app=<sha>`). Once
-#   full-stack-e2e.yml at that SHA declares the workflow_dispatch input `switch_set` (the set of feature switches a run
-#   tests: test, the default, or prd, those of production), it must have run with both switch sets: once with the set
-#   test under these names, once with `-f switch_set=prd`, whose run name ends in ` switch set prd`; each set is a suite
-#   of its own here, and a run of one set never counts for the other. While the file at that SHA has no such input the
-#   set prd is not required (no status of it; the log and the text of `release gate` say so); an error reading the file
-#   stops the run with the status error and never counts as a missing input. The review bot
-#   must have reviewed this pull request into main: its run name is `PR Review Bot #<number> into main`
-#   (`-f pr_number=<number> -f base_ref=main`). The full run of the light checks (pr.yml started by hand without base,
-#   run name `PR CI full`: every light check, the whole Jest suite, both builds and the long CI tooling tests, which
-#   the automatic runs leave out by the Default CI budget, CONTRIBUTING.md) counts as one more suite here
-#   (`-f head=<sha>`). Of the counted runs at that SHA (by hand, this repository, that run
-#   name) only the newest decides, by the start of its latest attempt, then by id: a failed or cancelled newest run
-#   fails the suite, an older success does not count, and while any counted run (also a re-run) is queued or running
-#   the suite is pending until it ends; a new successful run, or a successful re-run, at the head replaces a failed one;
+# - scripts/test-runs/check.js passes docs/test-results.csv for the runs of scripts/test-runs/runs.json at that SHA
+#   (CONTRIBUTING.md, "Heavy tests and response times"). Time alone can turn this item red, on the next judgement;
 # - a comment on the release pull request records the release review, and one the Cloudflare security review, as passed
 #   for that SHA, each with exactly one line
 #   `<!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-char sha>","result":"pass"} -->`
@@ -93,7 +67,7 @@
 #   repository. Per kind only each recorder's newest entry counts, so a recorder corrects their own record, or lifts
 #   their own block, with a newer clean record; another recorder's record never does. The kind passes only when no
 #   recorder's newest entry is fail or blocked and at least one is pass. A record for another SHA counts for nothing: a
-#   new head needs new records and new heavy runs. Residuals: a fail record deleted by its recorder or by an account
+#   new head needs new records. Residuals: a fail record deleted by its recorder or by an account
 #   with issues write leaves no trace in the API, so any pass then counts; and an edit within the same second as the
 #   comment's creation is invisible (updated_at has a resolution of one second);
 # - scripts/response-times/check.js passes docs/response-times.csv and the router at that SHA (CONTRIBUTING.md, "Heavy
@@ -107,13 +81,10 @@
 #   pull request titled `Release: staging -> main` (the title auto-release-pr.yaml gives it) by a poster that is no bot
 #   with the association OWNER, MEMBER, COLLABORATOR or CONTRIBUTOR, or by `dfx-agent[bot]`; every other comment gives a
 #   run whose jobs are skipped (no runner);
-# - a heavy suite started by hand on staging completes (the pull request of the run, or else the open release pull
-#   request, found through the API);
-# - every 15 minutes, a sweep of the open release pull request (it also catches every other change of the records and
-#   a heavy run that started since);
+# - every 15 minutes, a sweep of the open release pull request (it also catches every other change of the records);
 # - by hand from the default branch: `gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop
 #   [-f pr=<number>]`; a dispatch on any other ref judges nothing.
-# On a comment, a completed heavy suite and the sweep the workflow runs from the default branch, so a change to it acts
+# On a comment and the sweep the workflow runs from the default branch, so a change to it acts
 # there only after its merge.
 
 name: release gate
@@ -124,9 +95,6 @@ on:
     types: [opened, synchronize, reopened, edited]
   issue_comment:
     types: [created, edited, deleted]
-  workflow_run:
-    workflows: [Full-stack E2E, Visual regression, CodeQL Advanced, PR Review Bot, Handbook Build Check, PR CI]
-    types: [completed]
   schedule:
     - cron: '4,19,34,49 * * * *'
   workflow_dispatch:
@@ -142,7 +110,7 @@ jobs:
   resolve:
     name: Find the release pull request
     # Double-quoted: the title `Release: staging -> main` holds a colon and a blank, which a plain YAML value may not.
-    if: "(github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && github.head_ref == 'staging') || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.title == 'Release: staging -> main' && (contains(github.event.comment.body, 'A38-RELEASE-RECORD:v1') || contains(github.event.changes.body.from, 'A38-RELEASE-RECORD:v1')) && ((github.event.comment.user.type != 'Bot' && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR')) || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]'))) || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.head_repository.full_name == github.repository)"
+    if: "(github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && github.head_ref == 'staging') || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.title == 'Release: staging -> main' && (contains(github.event.comment.body, 'A38-RELEASE-RECORD:v1') || contains(github.event.changes.body.from, 'A38-RELEASE-RECORD:v1')) && ((github.event.comment.user.type != 'Bot' && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR')) || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -155,7 +123,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || inputs.pr }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
         run: |
           set -euo pipefail
           if [ -n "${PR:-}" ]; then
@@ -214,22 +182,14 @@ jobs:
         run: |
           set -euo pipefail
           context='release gate'
-          # The heavy suites of this repository's row of the test and review protocol, by workflow file.
-          heavy='full-stack-e2e.yml visual.yml codeql.yml pr-review-bot.yml handbook-check.yaml pr.yml'
           kinds='release-review cloudflare-security-review'
           login_re='^[A-Za-z0-9-]{1,39}$'
-          # The name of an item in its status context `release gate / <name>`: a heavy suite by its workflow name.
+          # The name of an item in its status context `release gate / <name>`.
           item_name() {
             case "$1" in
-              full-stack-e2e.yml) echo 'Full-stack E2E' ;;
-              full-stack-e2e.yml:prd) echo 'Full-stack E2E (switch set prd)' ;;
-              visual.yml) echo 'Visual regression' ;;
-              codeql.yml) echo 'CodeQL Advanced' ;;
-              pr-review-bot.yml) echo 'PR Review Bot' ;;
-              handbook-check.yaml) echo 'Handbook Build Check' ;;
-              pr.yml) echo 'PR CI full' ;;
               release-review) echo 'release review' ;;
               cloudflare-security-review) echo 'Cloudflare security review' ;;
+              test-runs) echo 'test runs' ;;
               response-times) echo 'response times' ;;
               *) return 1 ;;
             esac
@@ -238,37 +198,31 @@ jobs:
             echo '::error::RUN_ID and RUN_URL do not name this run.'
             exit 1
           fi
-          runs_url="${RUN_URL%/*}"
 
-          # Sets the status of a context, its text cut to the 140 characters GitHub keeps, unless the newest status of
-          # that context on the commit already has that state, that exact (cut) text and, for an own link, that link: a
-          # sweep every 15 minutes must not re-post the same verdict until the commit reaches GitHub's cap of 1000
-          # statuses. Every text is fixed here or built from checked numbers, file names and GitHub's own conclusion
-          # words.
+          # Sets the status of a context unless the newest status of that context on the commit already has that state
+          # and that exact text: a sweep every 15 minutes must not re-post the same verdict until the commit reaches
+          # GitHub's cap of 1000 statuses. Its link is this run, so it is not compared. Every text is fixed here or the
+          # checked verdict of a script, and fits the 140 characters GitHub keeps.
           post() {
-            local sha=$1 name=$2 state=$3 description="${4:0:140}" target=$5 own=false same
-            # The link counts only where it is the item's own (the run that decides a heavy suite): a status that links
-            # this evaluation's run (the overall status, "not started", the records) would otherwise change with every
-            # run of the gate.
-            [ "$target" = "$RUN_URL" ] || own=true
+            local sha=$1 name=$2 state=$3 description=$4 same
             # The combined status lists the newest status of each context.
             same="$(gh api "repos/${REPO}/commits/${sha}/status?per_page=100" |
-              jq -r --arg context "$name" --arg state "$state" --arg description "$description" --arg target "$target" --arg own "$own" \
-                '[(.statuses // [])[] | select(.context == $context)][0] // {} | .state == $state and .description == $description and ($own == "false" or .target_url == $target)')"
+              jq -r --arg context "$name" --arg state "$state" --arg description "$description" \
+                '[(.statuses // [])[] | select(.context == $context)][0] // {} | .state == $state and .description == $description')"
             if [ "$same" = 'true' ]; then
-              echo "${sha} ${name}: already ${state} with this text and link; not posted again."
+              echo "${sha} ${name}: already ${state} with this text; not posted again."
               return 0
             fi
             gh api -X POST "repos/${REPO}/statuses/${sha}" -f state="$state" -f context="$name" \
-              -f description="$description" -f target_url="$target" > /dev/null
+              -f description="$description" -f target_url="$RUN_URL" > /dev/null
           }
 
           # The items of the overall status: each posts its own status and counts as failed or waiting.
           failed=''
           waiting=''
           item() {
-            local sha=$1 name=$2 state=$3 description=$4 target=$5
-            post "$sha" "${context} / ${name}" "$state" "$description" "$target"
+            local sha=$1 name=$2 state=$3 description=$4
+            post "$sha" "${context} / ${name}" "$state" "$description"
             case "$state" in
               success) ;;
               failure) failed="${failed:+${failed}, }${name}" ;;
@@ -282,7 +236,7 @@ jobs:
           on_exit() {
             local code=$?
             if [ "$code" != 0 ] && [ -n "$judging" ]; then
-              post "$judging" "$context" error 'The release gate could not judge this head; see the run' "$RUN_URL" || true
+              post "$judging" "$context" error 'The release gate could not judge this head; see the run' || true
             fi
           }
           trap on_exit EXIT
@@ -341,125 +295,57 @@ jobs:
           old_state="$(gh api "repos/${REPO}/commits/${head}/status?per_page=100" |
             jq -r --arg context "$old_context" '(.statuses // []) | map(select(.context == $context)) | .[0].state // "none"')"
           if [ "$old_state" = 'success' ]; then
-            post "$head" "$old_context" error 'replaced by release gate' "$RUN_URL"
+            post "$head" "$old_context" error 'replaced by release gate'
           fi
 
-          # 1. Every heavy suite: the newest counted run started by hand on exactly this head succeeded, every job of
-          #    it succeeded, and no counted run at the head is still queued or running.
-          #    Where a suite takes inputs, its run name (display_title) must show the inputs stage 3 needs: the
-          #    full-stack E2E on branch staging without an override but app = this head, the review bot for this pull
-          #    request into main.
-          #    Once full-stack-e2e.yml at this head declares the workflow_dispatch input switch_set (the set of feature
-          #    switches a run tests: test, the default, or prd), the full-stack E2E counts twice, once per switch set:
-          #    the set test under the run name as it was, the set prd (item `Full-stack E2E (switch set prd)`) under the
-          #    same name followed by ` switch set prd`. A run of one set never counts for the other. While the file at
-          #    this head has no such input, no run of the set prd can exist, so that item is not required: it gets no
-          #    status, and the log and the overall text say so. An error reading the file stops the run (status error);
-          #    it never counts as a missing input.
-          stack="$(gh api "repos/${REPO}/contents/.github/workflows/full-stack-e2e.yml?ref=${head}")"
-          stack_yml="$(jq -r 'if .type == "file" and .encoding == "base64" and (.content | type) == "string" then .content else error("full-stack-e2e.yml is no base64 file") end' <<< "$stack" | base64 -d)"
-          # The key switch_set directly under on.workflow_dispatch.inputs, by indentation; a line that is no plain key
-          # (a blank line, a comment, a list item, text) is skipped. awk exits 0 only when the key is there.
-          prd_required=false
-          if awk '
-            {
-              indent = match($0, /[^ ]/) - 1
-              key = substr($0, indent + 1)
-              if (key !~ /^[A-Za-z_][A-Za-z0-9_-]*:([ \t]|$)/) next
-              sub(/:.*/, "", key)
-              while (depth > 0 && indent <= ind[depth]) depth--
-              depth++
-              ind[depth] = indent
-              name[depth] = key
-              if (depth == 4 && name[1] == "on" && name[2] == "workflow_dispatch" && name[3] == "inputs" && key == "switch_set") found = 1
-            }
-            END { exit !found }' <<< "$stack_yml"; then
-            prd_required=true
-          fi
-          suites="$heavy"
-          prd_note=''
-          if [ "$prd_required" = true ]; then
-            suites="${suites} full-stack-e2e.yml:prd"
-          else
-            prd_note='; prd set not required yet: no switch_set input'
-            echo "::notice::Full-stack E2E (switch set prd): not required yet, full-stack-e2e.yml at ${head} has no switch_set input."
-          fi
-          for suite in $suites; do
-            file="${suite%%:*}"
-            name="$(item_name "$suite")"
-            start="gh workflow run ${file} --ref staging"
-            suffix=''
-            if [ "$suite" = 'full-stack-e2e.yml:prd' ]; then
-              suffix=' switch set prd'
-            fi
-            case "$file" in
-              full-stack-e2e.yml)
-                titles="$(jq -cn --arg head "$head" --arg suffix "$suffix" '["Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)\($suffix)", "Full-stack E2E (branch staging, app \($head), wallet-api -, front-api -, backend -)\($suffix)"]')"
-                start="${start} -f branch=staging"
-                ;;
-              pr-review-bot.yml)
-                titles="$(jq -cn --arg number "$NUMBER" '["PR Review Bot #\($number) into main"]')"
-                start="${start} -f pr_number=${NUMBER} -f base_ref=main"
-                ;;
-              pr.yml)
-                titles='["PR CI full"]'
-                start="${start} -f head=${head}"
-                ;;
-              *) titles='null' ;;
-            esac
-            [ -z "$suffix" ] || start="${start} -f switch_set=prd"
-            # Every run by hand at this head, whatever its state: a failed, cancelled, queued or running run (also a
-            # re-run of an older one) must stay visible, so no older success can hide it.
-            runs="$(gh api --paginate "repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&per_page=100" | jq -s '[.[].workflow_runs[]]')"
-            # The counted runs: started by hand in this repository on exactly this head, with the run name stage 3 needs.
-            counted="$(jq -c --arg head "$head" --arg repo "$REPO" --argjson titles "$titles" '[.[] | select(.head_sha == $head and .event == "workflow_dispatch" and .head_repository.full_name == $repo and ($titles == null or (.display_title as $t | $titles | any(.[]; . == $t))))]' <<< "$runs")"
-            # A counted run that has not completed (queued, waiting, in progress, also a re-run) keeps the suite pending
-            # until it ends. Otherwise only the newest counted run decides, by the start of its latest attempt (a re-run
-            # starts anew), then by id: it must have succeeded; a failed or cancelled newest run is never passed over.
-            open="$(jq -r '[.[] | select(.status != "completed")] | max_by(.id) // empty | [.id, (.run_attempt // 1)] | @tsv' <<< "$counted")"
-            newest="$(jq -r 'sort_by([(.run_started_at // ""), .id]) | last // empty | [.id, (.conclusion // "none")] | @tsv' <<< "$counted")"
-            if [ -n "$open" ]; then
-              IFS=$'\t' read -r id attempt <<< "$open"
-              if ! [[ "$id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]]; then
-                echo "::error::${suite}: a run at ${head} has no numeric id or attempt."
-                exit 1
+          # Writes a file of this repository to a path; an own message for a file the commit does not have (exit 44).
+          fetch() {
+            local source=$1 ref=$2 target=$3 answer error
+            error="$(mktemp)"
+            if ! answer="$(gh api "repos/${REPO}/contents/${source}${ref:+?ref=${ref}}" 2> "$error")"; then
+              if [[ "$(< "$error")" == *'(HTTP 404)'* ]]; then
+                echo "::notice::${source} does not exist${ref:+ at ${ref}}."
+                return 44
               fi
-              echo "::notice::${suite}: run ${id} at ${head} has not completed; the suite is pending until every run at the head has ended."
-              item "$head" "$name" pending "running (attempt ${attempt})" "${runs_url}/${id}"
-              continue
+              cat "$error" >&2
+              return 1
             fi
-            if [ -z "$newest" ]; then
-              echo "::notice::${suite}: no run by hand on ${head} with the run name stage 3 needs."
-              item "$head" "$name" pending "not started - start by hand: ${start}" "$RUN_URL"
-              continue
-            fi
-            IFS=$'\t' read -r id conclusion <<< "$newest"
-            if ! [[ "$id" =~ ^[0-9]+$ ]]; then
-              echo "::error::${suite}: a run at ${head} has no numeric id."
+            mkdir -p "$(dirname "$target")"
+            jq -r 'if .type == "file" and .encoding == "base64" and (.content | type) == "string" then .content else error("no base64 file") end' <<< "$answer" | base64 -d > "$target"
+          }
+
+          # Judges a list of this head with a script of the default branch, which gets the files of the head as data and
+          # no token. The first line of its report is the text of the status, the whole report is in the log. Any other
+          # end of the script than its two verdicts stops the run (status error).
+          tool="$(mktemp -d)"
+          data="$(mktemp -d)"
+          verdict_re='^[A-Za-z0-9 .,:;/-]{1,140}$'
+          judge_list() {
+            local name script=$2 code=0 report verdict
+            name="$(item_name "$1")"
+            report="$(env -u GH_TOKEN node "${tool}/${script}" --root "$data")" || code=$?
+            echo "$report"
+            verdict="${report%%$'\n'*}"
+            if { [ "$code" != 0 ] && [ "$code" != 1 ]; } || ! [[ "$verdict" =~ $verdict_re ]]; then
+              echo "::error::The ${name} could not be judged (exit code ${code})."
               exit 1
             fi
-            # GitHub's conclusion words only (failure, cancelled, timed_out, skipped, ...); anything else is named unknown.
-            [[ "$conclusion" =~ ^[a-z_]{1,30}$ ]] || conclusion='unknown'
-            if [ "$conclusion" != 'success' ]; then
-              echo "::notice::${suite}: the newest run ${id} at ${head} ended ${conclusion}; an older run does not count."
-              item "$head" "$name" failure "failed: ${conclusion}; start a new run by hand" "${runs_url}/${id}"
-              continue
-            fi
-            jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100")"
-            # A skipped job counts as passed on GitHub; here it is no evidence.
-            if ! jq -e '(.jobs | length) > 0 and all(.jobs[]; .conclusion == "success")' <<< "$jobs" > /dev/null; then
-              echo "::notice::${suite}: run ${id} has a job that did not succeed (a skipped job is no evidence)."
-              item "$head" "$name" failure 'failed: a job did not succeed; start a new run by hand' "${runs_url}/${id}"
-            # The full-stack run tested branch staging with the app at this head, not only its harness: its summary
-            # job names the branch and every resolved commit.
-            elif [ "$file" = 'full-stack-e2e.yml' ] && ! jq -e --arg prefix "Full-stack E2E (branch staging, app ${head}, api " 'any(.jobs[]; .name | startswith($prefix))' <<< "$jobs" > /dev/null; then
-              echo "::notice::${suite}: run ${id} did not test branch staging with the app at ${head}."
-              item "$head" "$name" failure 'failed: did not test branch staging with the app at this head; start a new run by hand' "${runs_url}/${id}"
+            if [ "$code" = 0 ]; then
+              item "$head" "$name" success "$verdict"
             else
-              echo "${suite}: a successful run by hand on ${head}"
-              item "$head" "$name" success 'passed on this head' "${runs_url}/${id}"
+              item "$head" "$name" failure "$verdict"
             fi
+          }
+
+          # 1. The heavy test runs: every run of scripts/test-runs/runs.json has a row in docs/test-results.csv that is
+          #    green and young enough, both files at this head. Without one of them the script says so, and the item fails.
+          for script in check.js list.js; do
+            fetch "scripts/test-runs/${script}" '' "${tool}/scripts/test-runs/${script}"
           done
+          for file in scripts/test-runs/runs.json docs/test-results.csv; do
+            fetch "$file" "$head" "${data}/${file}" || [ "$?" = 44 ]
+          done
+          judge_list test-runs scripts/test-runs/check.js
 
           # 2. The release review and the Cloudflare security review, recorded for exactly this head.
           comments="$(gh api --paginate "repos/${REPO}/issues/${NUMBER}/comments?per_page=100" | jq -s 'add // []')"
@@ -521,47 +407,26 @@ jobs:
             case "${verdict%%$'\t'*}" in
               fail)
                 echo "::warning::${kind}: a listed recorder's newest record for ${head} is fail."
-                item "$head" "$name" failure 'recorded as failed' "$RUN_URL"
+                item "$head" "$name" failure 'recorded as failed'
                 ;;
               blocked)
                 echo "::warning::${kind}: a listed recorder's newest entry is a blocked comment (${verdict#*$'\t'}); that recorder lifts it with a newer clean record."
-                item "$head" "$name" failure "${verdict#*$'\t'}" "$RUN_URL"
+                item "$head" "$name" failure "${verdict#*$'\t'}"
                 ;;
               pass)
                 echo "${kind}: recorded as passed for ${head}"
-                item "$head" "$name" success 'recorded as passed' "$RUN_URL"
+                item "$head" "$name" success 'recorded as passed'
                 ;;
               *)
                 echo "::notice::${kind}: no record of a pass by a listed recorder for ${head} yet."
-                item "$head" "$name" pending 'not recorded yet' "$RUN_URL"
+                item "$head" "$name" pending 'not recorded yet'
                 ;;
             esac
           done
 
-          # 3. The load times of the pages (docs/response-times.csv at this head): scripts/response-times/check.js judges
-          #    them. The script comes from the default branch, and the
-          #    file and the router (src/App.tsx) of this head reach it as data only. It reads the router with the
-          #    TypeScript compiler, installed alone from the lock file of the default branch, which pins its hash, without
-          #    install scripts; neither gets the token. The first line of its report is the text of the status, the
-          #    whole report is in the log. Any other end of the script than its two verdicts stops the run (status error).
-          name="$(item_name response-times)"
-          tool="$(mktemp -d)"
-          data="$(mktemp -d)"
-          # Writes a file of this repository to a path; an own message for a file the commit does not have (exit 44).
-          fetch() {
-            local source=$1 ref=$2 target=$3 answer error
-            error="$(mktemp)"
-            if ! answer="$(gh api "repos/${REPO}/contents/${source}${ref:+?ref=${ref}}" 2> "$error")"; then
-              if [[ "$(< "$error")" == *'(HTTP 404)'* ]]; then
-                echo "::notice::${source} does not exist${ref:+ at ${ref}}."
-                return 44
-              fi
-              cat "$error" >&2
-              return 1
-            fi
-            mkdir -p "$(dirname "$target")"
-            jq -r 'if .type == "file" and .encoding == "base64" and (.content | type) == "string" then .content else error("no base64 file") end' <<< "$answer" | base64 -d > "$target"
-          }
+          # 3. The load times of the pages (docs/response-times.csv at this head). The script reads the router (src/App.tsx
+          #    of this head) with the TypeScript compiler, installed alone from the lock file of the default branch, which
+          #    pins its hash, without install scripts.
           for script in check.js update.js routes.js; do
             fetch "scripts/response-times/${script}" '' "${tool}/scripts/response-times/${script}"
           done
@@ -572,31 +437,18 @@ jobs:
           fetch src/App.tsx "$head" "${data}/src/App.tsx"
           # Without the file no page has a measurement: the script says so, and the item fails.
           fetch docs/response-times.csv "$head" "${data}/docs/response-times.csv" || [ "$?" = 44 ]
-          code=0
-          report="$(env -u GH_TOKEN node "${tool}/scripts/response-times/check.js" --root "$data")" || code=$?
-          echo "$report"
-          verdict="${report%%$'\n'*}"
-          verdict_re='^[A-Za-z0-9 .,:;/-]{1,140}$'
-          if { [ "$code" != 0 ] && [ "$code" != 1 ]; } || ! [[ "$verdict" =~ $verdict_re ]]; then
-            echo "::error::The response times could not be judged (exit code ${code})."
-            exit 1
-          fi
-          if [ "$code" = 0 ]; then
-            item "$head" "$name" success "$verdict" "$RUN_URL"
-          else
-            item "$head" "$name" failure "$verdict" "$RUN_URL"
-          fi
+          judge_list response-times scripts/response-times/check.js
 
           # 4. The overall status: success only when every item is success, failure when any item failed, else pending.
           if [ -n "$failed" ]; then
             overall=failure
-            post "$head" "$context" failure "failed: ${failed}${prd_note}" "$RUN_URL"
+            post "$head" "$context" failure "failed: ${failed}"
           elif [ -n "$waiting" ]; then
             overall=pending
-            post "$head" "$context" pending "waiting for: ${waiting}${prd_note}" "$RUN_URL"
+            post "$head" "$context" pending "waiting for: ${waiting}"
           else
             overall=success
-            post "$head" "$context" success "Every heavy suite, both reviews and the response times passed on this head${prd_note}" "$RUN_URL"
+            post "$head" "$context" success "The test runs, both reviews and the response times passed on this head"
           fi
           judging=''
           echo "#${NUMBER} ${head}: the release gate is ${overall}${failed:+ (failed: ${failed})}${waiting:+ (waiting for: ${waiting})}."
@@ -609,5 +461,5 @@ jobs:
             exit 1
           fi
           if [ "$overall" = 'pending' ]; then
-            echo "::notice::#${NUMBER}: the release gate is pending on ${head}; its statuses name what it waits for, and it judges again on the next record, heavy run or sweep."
+            echo "::notice::#${NUMBER}: the release gate is pending on ${head}; its statuses name what it waits for, and it judges again on the next record or sweep."
           fi
