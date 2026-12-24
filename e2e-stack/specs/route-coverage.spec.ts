@@ -31,7 +31,7 @@ import {
   specClaimName,
   visitedRoutesPath,
 } from './fixtures/routes';
-import { loadRunTestEnvironments, selectedSpecs } from './fixtures/test-environments';
+import { loadRunTestEnvironments, selectedSpecs, specFilesIn } from './fixtures/test-environments';
 
 async function loadRegistryClaims(registryDir: string): Promise<{ claims: RouteClaim[]; byPath: Map<string, string> }> {
   const files = fs
@@ -135,10 +135,12 @@ test('every spec file of the harness loads and lists its tests', () => {
 
   // A file whose tests are all missing from the list loaded nothing that runs. A file test-environments.json sets
   // `"ci": false` is in no project of this config and is not listed, on purpose.
-  const specFiles = fs
-    .readdirSync(__dirname)
-    .filter((file) => file.endsWith('.spec.ts'))
-    .sort();
+  // Every spec file, also those of specs/shared/ (named shared/<file>, as the list names them).
+  const specFiles = specFilesIn(__dirname);
+  expect(
+    specFiles.some((file) => file.startsWith('shared/')),
+    'the files of specs/shared/ are checked',
+  ).toBe(true);
   // The selection playwright.config.ts makes (a file without its line is ci only); the missing line itself fails
   // test-environments.unit.spec.ts.
   const ciSpecs = selectedSpecs(loadRunTestEnvironments().entries, 'ci');

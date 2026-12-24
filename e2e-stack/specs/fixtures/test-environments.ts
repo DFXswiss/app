@@ -938,6 +938,24 @@ function ms(value: number | null | undefined): number | null {
   return Math.round(value * 10) / 10;
 }
 
+/**
+ * Fulfils a routed browser request with the guard's answer (fixtures/environment.ts): `finished` with `reason`, or
+ * `aborted` when the browser no longer waits for it (the page closed, the request was cancelled), which is logged and
+ * never thrown. `route` is Playwright's Route; only its fulfill is used.
+ */
+export async function fulfilOrAborted<Answer>(
+  route: { fulfill: (answer: Answer) => Promise<void> },
+  answer: Answer,
+  reason: string | null,
+): Promise<{ outcome: 'finished' | 'aborted'; reason: string | null }> {
+  try {
+    await route.fulfill(answer);
+    return { outcome: 'finished', reason };
+  } catch (error) {
+    return { outcome: 'aborted', reason: `the browser no longer waited for the answer: ${(error as Error).message}` };
+  }
+}
+
 /** One line per request: every key always present, a time nobody measured is null (never 0, never estimated). */
 export function requestRecord(fields: RequestFields): LogRecord {
   const total = ms(fields.total);

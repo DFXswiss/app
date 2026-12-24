@@ -17,21 +17,30 @@ import { expect, featureSwitch, test } from '../fixtures/environment';
 import { normPath } from '../fixtures/routes';
 
 test.describe('App start', () => {
-  test('/ follows rootLoginRedirect: the login screen, or the home screen when it is off', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
+  test(
+    '/ follows rootLoginRedirect: the login screen, or the home screen when it is off',
+    {
+      annotation: [
+        { type: 'topic-group', description: 'App / Start' },
+        { type: 'topic-label', description: 'Start page opens' },
+      ],
+    },
+    async ({ page }) => {
+      await page.goto('/');
+      await page.waitForLoadState('networkidle');
 
-    if (featureSwitch('rootLoginRedirect')) {
-      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
-      await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
-      await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
-      await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
-    } else {
-      expect(normPath(new URL(page.url()).pathname)).toBe('/');
-      await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
-      await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
-      await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
-      await expect(page.locator('img[src*="swap"]')).toBeVisible();
-    }
-  });
+      if (featureSwitch('rootLoginRedirect')) {
+        await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+        await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+        await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
+        await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
+      } else {
+        expect(normPath(new URL(page.url()).pathname)).toBe('/');
+        await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
+        await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
+        await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
+        await expect(page.locator('img[src*="swap"]')).toBeVisible();
+      }
+    },
+  );
 });
