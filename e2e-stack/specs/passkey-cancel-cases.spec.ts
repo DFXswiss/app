@@ -59,10 +59,10 @@ import {
   doneToDesk,
   customFeeOn,
   ENV,
-  fiatOf,
   fillAmount,
   followAppSwitch,
   fund,
+  fundedCoinRow,
   fundedWallet,
   listValue,
   openCancelPayment,
@@ -526,8 +526,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     const coin = 450;
     const amount = 300;
     const { accountId } = await createWallet(page, 'E2E cancel too small');
-    const [whole, cents] = fiatOf(coin).split('.');
-    await fund(page, accountId, [coin], new RegExp(`^Total balance ${whole} \\.${cents} CHF`));
+    await fund(page, accountId, [coin], coin);
     // A second, unconfirmed incoming coin. wallet-api selects confirmed coins first and adds unconfirmed ones only when
     // the confirmed ones do not pay (coin-selection.ts, compareUtxos; the app asks with includeUnconfirmed), so it
     // carries the first review but not the payment at 1 sat/vB.
@@ -552,12 +551,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     );
     // The amount step offers what the desk's account answer holds (Continue stays disabled above it), and the desk reads
     // that answer again only on a reload, Reload data or a live event: reload until it shows both coins, as fund() does.
-    const [allWhole, allCents] = fiatOf(coin + 100_000).split('.');
-    await reloadUntilShown(
-      page,
-      page.getByRole('button', { name: new RegExp(`^Total balance ${allWhole} \\.${allCents} CHF`) }),
-      180_000,
-    );
+    await reloadUntilShown(page, fundedCoinRow(page, coin + 100_000), 180_000);
 
     // A first review of 50 000 sats at the preselected rate: only the unconfirmed coin pays it. preparedReview tries
     // again only while wallet-api answers 409 AccountSyncPending, at most five times.

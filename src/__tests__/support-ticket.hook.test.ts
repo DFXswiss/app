@@ -151,6 +151,30 @@ describe('support ticket logic', () => {
     });
   });
 
+  // support-issue.screen.tsx reads the file before its last check, then sends with no await after that check.
+  it('sends a request whose file its caller read as it is, with nothing awaited before the call', async () => {
+    mockCreateSupportIssue.mockResolvedValue({ uid: 'uid-3', messages: [] });
+    const { result } = renderHook(() => useSupportTicket());
+    const request = {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      type: 'GenericIssue' as any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      reason: 'Other' as any,
+      name: 'Generic issue',
+      message: 'Hello',
+      file: 'data:application/pdf;base64,JVBERi0=',
+      fileName: 'read.pdf',
+    };
+    let created: Promise<string> | undefined;
+    act(() => {
+      created = result.current.createTicket(request);
+    });
+    expect(mockCreateSupportIssue).toHaveBeenCalledWith(request);
+    await act(async () => {
+      expect(await created).toBe('uid-3');
+    });
+  });
+
   it('hands a refusal of the DFX API on', async () => {
     mockCreateSupportIssue.mockRejectedValue(new Error('refused'));
     const { result } = renderHook(() => useSupportTicket());

@@ -367,6 +367,10 @@
     "title": "Support-Ticket Formular",
     "description": "Kunden-Supportformular: Empfänger-IBAN-Check; Ticket erst nach gesetzter Konto-Mail."
   },
+  "support-issue-ticket-closed": {
+    "title": "Support-Ticket Formular geschlossen",
+    "description": "Bietet die API dem angemeldeten Konto kein Support-Ticket an und nennt sie keine fehlende Voraussetzung (auch eine ältere API ohne diese Angabe), zeigt /support/issue statt des Formulars den Hinweis, dass für dieses Konto kein Support-Ticket erstellt werden kann. Fehlt nur die Konto-Mail, führt die Seite stattdessen zur Mail-Erfassung."
+  },
   "support-dashboard": {
     "title": "Support-Dashboard",
     "description": "Support-Dashboard: Übersicht und Detailansichten; Limit-Requests-Tab neben Open."

@@ -55,8 +55,10 @@ export async function supportAttachments(files: File[]): Promise<Attachments> {
 
 export interface SupportTicket {
   // Creates the ticket (or adds to the one the DFX API joins) with its first message and the file, which goes as a
-  // data URL with its name. Resolves with the uid of the ticket.
-  createTicket: (request: Omit<CreateSupportIssue, 'file' | 'fileName'>, file?: File) => Promise<string>;
+  // data URL with its name. Resolves with the uid of the ticket. Without `file` the request goes as it is, with a file
+  // its caller read already (support-issue.screen.tsx reads it before its last check), and nothing is awaited before
+  // the SDK's call.
+  createTicket: (request: CreateSupportIssue, file?: File) => Promise<string>;
 }
 
 // Always the SDK's plain request (useSupportChat), never createSupportIssue of the chat context: that one adds the new
@@ -71,12 +73,10 @@ export interface SupportTicket {
 export function useSupportTicket(): SupportTicket {
   const { createIssue } = useSupportChat();
 
-  async function createTicket(request: Omit<CreateSupportIssue, 'file' | 'fileName'>, file?: File): Promise<string> {
-    const withFile: CreateSupportIssue = {
-      ...request,
-      file: file && (await toBase64(file)),
-      fileName: file?.name,
-    };
+  async function createTicket(request: CreateSupportIssue, file?: File): Promise<string> {
+    const withFile: CreateSupportIssue = file
+      ? { ...request, file: await toBase64(file), fileName: file.name }
+      : request;
     return (await createIssue(withFile)).uid;
   }
 

@@ -1,7 +1,10 @@
-// SepaManualScreen: the staff form that uploads one manual bank transaction as a camt.053 file.
+// SepaManualScreen: the staff form that sends one manual bank transaction to the API (POST bankTx/manual). The server
+// validates the fields and builds the camt.053 statement; the screen only collects them, so the request carries the
+// form values as JSON and no statement file.
 
 const mockCall = jest.fn();
-const mockBuildCamt053Xml = jest.fn((_data: unknown) => '<Document/>');
+const mockGuard = jest.fn();
+const mockLayout = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   Utils: {
@@ -150,12 +153,10 @@ jest.mock('src/contexts/settings.context', () => ({
   }),
 }));
 
-jest.mock('src/hooks/guard.hook', () => ({ useAdminGuard: () => undefined }));
+jest.mock('src/hooks/guard.hook', () => ({ useAdminGuard: () => mockGuard() }));
 jest.mock('src/hooks/guarded-api.hook', () => ({ useGuardedApi: () => ({ call: mockCall }) }));
-jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: () => undefined }));
-jest.mock('src/util/camt053-builder', () => ({
-  buildCamt053Xml: (data: unknown) => mockBuildCamt053Xml(data),
-}));
+jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: (options: unknown) => mockLayout(options) }));
+jest.mock('src/util/compliance-helpers', () => ({ todayAsString: () => '2026-12-17' }));
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SepaManualScreen from 'src/screens/sepa-manual.screen';
@@ -187,10 +188,23 @@ async function upload() {
   });
 }
 
+function sentData(): Record<string, unknown> {
+  return mockCall.mock.calls[0][0].data;
+}
+
 describe('SepaManualScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockCall.mockResolvedValue(undefined);
+  });
+
+  it('guards the screen for Admins, sets its title and starts with today', () => {
+    render(<SepaManualScreen />);
+
+    expect(mockGuard).toHaveBeenCalled();
+    expect(mockLayout).toHaveBeenCalledWith({ title: 'Manual bank transaction' });
+    expect(screen.getByTestId('bookingDate')).toHaveValue('2026-12-17');
+    expect(screen.getByTestId('valueDate')).toHaveValue('2026-12-17');
   });
 
   it('shows the currencies and both directions', () => {
@@ -199,6 +213,39 @@ describe('SepaManualScreen', () => {
     expect(screen.getByTestId('currency-option-1')).toHaveTextContent('CHF');
     expect(screen.getByTestId('direction-option-0')).toHaveTextContent('Credit (incoming)');
     expect(screen.getByTestId('direction-option-1')).toHaveTextContent('Debit (outgoing)');
+  });
+
+  it('sends exactly the form values as JSON, with the defaults EUR and a credit, and no statement file', async () => {
+    render(<SepaManualScreen />);
+    await fillRequired();
+    await type('street', 'Bahnhofstrasse');
+    await type('houseNumber', '1');
+    await type('zip', '8001');
+    await type('city', 'Zürich');
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('country-search'), { target: { value: 'CH' } });
+    });
+
+    await upload();
+
+    expect(mockCall).toHaveBeenCalledTimes(1);
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'bankTx/manual',
+      method: 'POST',
+      data: {
+        ...REQUIRED_TEXT,
+        bookingDate: '2026-12-17',
+        valueDate: '2026-12-17',
+        currency: 'EUR',
+        direction: 'CRDT',
+        street: 'Bahnhofstrasse',
+        houseNumber: '1',
+        zip: '8001',
+        city: 'Zürich',
+        country: 'CH',
+      },
+    });
+    expect(JSON.stringify(sentData())).not.toContain('<Document');
   });
 
   it('names the missing fields when Upload is clicked', async () => {
@@ -215,7 +262,7 @@ describe('SepaManualScreen', () => {
     expect(mockCall).not.toHaveBeenCalled();
   });
 
-  it('uploads the transaction with the country a browser fills in its own language', async () => {
+  it('sends the form values as JSON to bankTx/manual, with the country a browser fills in its own language', async () => {
     render(<SepaManualScreen />);
     await fillRequired();
     await act(async () => {
@@ -226,14 +273,14 @@ describe('SepaManualScreen', () => {
 
     await upload();
 
-    expect(mockBuildCamt053Xml).toHaveBeenCalledWith(
-      expect.objectContaining({ ...REQUIRED_TEXT, currency: 'EUR', direction: 'DBIT', country: 'DE' }),
-    );
-    expect(mockCall).toHaveBeenCalledWith(
-      expect.objectContaining({ url: 'bankTx', method: 'POST', noJson: true, data: expect.any(FormData) }),
-    );
-    const file = (mockCall.mock.calls[0][0].data as FormData).get('files') as File;
-    expect(file.name).toBe('manual-bank-tx.xml');
+    expect(mockCall).toHaveBeenCalledTimes(1);
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'bankTx/manual',
+      method: 'POST',
+      data: expect.objectContaining({ ...REQUIRED_TEXT, currency: 'EUR', direction: 'DBIT', country: 'DE' }),
+    });
+    expect(mockCall.mock.calls[0][0].noJson).toBeUndefined();
+    expect(sentData()).not.toBeInstanceOf(FormData);
 
     // the notification shows and fades after two seconds, and the form starts over
     await waitFor(() => expect(screen.getByText('Uploaded').className).toContain('opacity-100'));
@@ -241,16 +288,16 @@ describe('SepaManualScreen', () => {
     await waitFor(() => expect(screen.getByText('Uploaded').className).toContain('opacity-0'), { timeout: 3000 });
   });
 
-  it('uploads without a country when none is selected', async () => {
+  it('sends no country when none is selected', async () => {
     render(<SepaManualScreen />);
     await fillRequired();
 
     await upload();
 
-    expect(mockBuildCamt053Xml).toHaveBeenCalledWith(expect.objectContaining({ country: undefined }));
+    expect(sentData().country).toBeUndefined();
   });
 
-  it('shows the hint for a country text that names none and uploads without a country', async () => {
+  it('shows the hint for a country text that names none and sends no country', async () => {
     render(<SepaManualScreen />);
     await fillRequired();
     await act(async () => {
@@ -261,18 +308,19 @@ describe('SepaManualScreen', () => {
 
     await upload();
 
-    expect(mockBuildCamt053Xml).toHaveBeenCalledWith(expect.objectContaining({ country: undefined }));
+    expect(sentData().country).toBeUndefined();
   });
 
   it('shows the API error and keeps the form', async () => {
-    mockCall.mockRejectedValue({ message: 'Upload failed' });
+    mockCall.mockRejectedValue({ message: 'Failed to store SEPA file' });
     render(<SepaManualScreen />);
     await fillRequired();
 
     await upload();
 
-    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Upload failed');
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Failed to store SEPA file');
     expect(screen.getByTestId('amount')).toHaveValue('100.50');
     expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+    expect(screen.getByText('Uploaded').className).toContain('opacity-0');
   });
 });
