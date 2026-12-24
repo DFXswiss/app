@@ -6,6 +6,7 @@ import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
 import { checkCancelFee } from './passkey-send-review';
 import {
   SALE_CANCEL,
+  SALE_CANCEL_CHANGED,
   SALE_CANCEL_EXPIRED,
   SALE_CANCEL_KEEP,
   SALE_CANCEL_NOT_SENT,
@@ -24,6 +25,10 @@ export const CANCEL_MAY_BE_SENT =
   'The cancellation may have been sent. Try again submits this same cancellation again.';
 export const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still waiting for confirmation.';
 export const CANCEL_EXPIRED = 'This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.';
+// The prepared cancellation changed after its review (`prepare-changed` of @dfx.swiss/wallet, DFXswiss/packages#405):
+// nothing was signed.
+export const CANCEL_CHANGED =
+  'This cancellation no longer matches what you confirmed. Nothing was sent. Cancel payment prepares a new one.';
 export const CANCEL_CONFIRM = 'Cancel payment';
 export const CANCEL_KEEP = 'Keep payment';
 export const CANCEL_RETRY = 'Try again';
@@ -67,6 +72,18 @@ function refusedText(error: unknown, sale: boolean): string {
   if (code !== undefined && CANCEL_CODES.includes(code)) return passkeyErrorMessage(error);
   if (code === 'PrepareExpired' || code === 'PrepareNotFound') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
   return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
+}
+
+// The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): the prepared
+// cancellation expired or changed after its review, or the app's check after the passkey ceremony refused it (the wallet
+// was locked or another session opened). Nothing was signed and the package released the prepared cancellation. Their
+// general texts speak of a payment and ask to start it again, which would be wrong here: the payment is sent and still
+// waits, and Cancel payment prepares a new cancellation.
+function deviceRefusalText(code: string | undefined, sale: boolean): string | undefined {
+  if (code === 'prepare-expired') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
+  if (code === 'prepare-changed') return sale ? SALE_CANCEL_CHANGED : CANCEL_CHANGED;
+  if (code === 'sign-check-refused') return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
+  return undefined;
 }
 
 function submitFailure(error: unknown): SubmitFailure | undefined {
@@ -137,7 +154,7 @@ export default function PasskeyCancelPayment({
       });
       return;
     }
-    setStep({ status: 'error', message: passkeyErrorMessage(error) });
+    setStep({ status: 'error', message: deviceRefusalText(code, sale) ?? passkeyErrorMessage(error) });
   }
 
   useEffect(() => {

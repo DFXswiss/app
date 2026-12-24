@@ -1268,11 +1268,13 @@ describe('createWalletClient', () => {
   it('creates BitcoinSend on the same wallet api with the session token and ring', () => {
     const client = createWalletClient();
     client.bitcoinSend(session, keys);
+    // The passkey gate and the app's check before the signature (wallet-client-before-sign.test.ts).
     expect(mockSendCreated).toHaveBeenCalledWith({
       api: mockWalletApiCreated.mock.calls[0][1],
       keys,
       token: 'wallet-token',
       confirmTransaction: expect.any(Function),
+      beforeSign: expect.any(Function),
     });
   });
 

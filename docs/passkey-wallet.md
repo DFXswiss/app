@@ -1149,6 +1149,32 @@ Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bl
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
 Passkey-Wallet nicht bezahlt.
 
+### Prüfung vor der Signatur
+
+Zwischen deiner Bestätigung (der Prüfung und, mit `transactionPasskeyConfirmation`, dem Passkey oder dem Passwort) und
+der Signatur prüft das Gerät die vorbereitete Transaktion noch einmal (`@dfx.swiss/wallet` 2.0.0-beta.10,
+DFXswiss/packages#405): nach der Prüfung und erneut unmittelbar vor der Signatur. Das gilt für jede Bitcoin-Transaktion
+der Wallet: eine Zahlung vom Desk, einen Verkauf an DFX, eine Zahlung einer importierten Wallet und die Stornierung
+einer Zahlung, für eine PRF- und eine Passwort-Wallet gleich. Signiert wird nichts, und die vorbereitete Transaktion wird
+bei wallet-api freigegeben, wenn
+
+- ihre Gültigkeit nach der Uhr des Geräts abgelaufen ist: **This payment has expired. Nothing was sent. Please start it
+  again.** Geht die Uhr des Geräts der von wallet-api um mehr als die Gültigkeit einer Vorbereitung voraus, endet so
+  jede Zahlung, bis die Uhr stimmt;
+- sie sich nach deiner Prüfung geändert hat: **The payment no longer matches what you confirmed. Nothing was sent.
+  Please start the payment again.**;
+- die Prüfung der App ablehnt: Die App fragt nichts bei wallet-api nach und entscheidet nichts von wallet-api. Sie
+  prüft nur, was das Gerät selbst weiss: dass die Sitzung, für die die Zahlung gebaut wurde, in diesem Tab noch offen
+  ist und ihr Schlüsselbund nicht gelöscht wurde. Wurde die Wallet während der Passkey-Abfrage gesperrt oder
+  abgemeldet oder eine andere Sitzung geöffnet, steht **This payment can no longer be signed. Nothing was sent. Please
+  start it again.**
+
+Bei **Cancel payment** stehen dieselben Fälle in den Worten der Stornierung: **This cancellation has expired. Nothing
+was sent. Cancel payment prepares a new one.**, **This cancellation no longer matches what you confirmed. Nothing was
+sent. Cancel payment prepares a new one.** und **The cancellation was not sent. The payment is still waiting for
+confirmation.**; bei einem Verkauf mit **Cancel sale** statt **Cancel payment** und **The sale is still waiting for
+confirmation.** In keinem dieser Fälle gibt es **Try again**: nichts wurde signiert.
+
 ## Waystone (nur DEV)
 
 Die Wallet zeigt Waystone in der gemeinsamen Anlagenliste von Testnet und die Transaktionen im gemeinsamen

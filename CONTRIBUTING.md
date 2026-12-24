@@ -927,7 +927,13 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
   sends carry the password gate instead (`emailTransactionGate`, see
   [E-mail and password account](#e-mail-and-password-account-wallet-api-feature-emailpasswordlogin)), on the same
   state of the switch; a new rail asks it for its password with the package's `emailPasswordConfirmer` or, for a
-  confirmation that is not a payment, `confirmWithPassword`.
+  confirmation that is not a payment, `confirmWithPassword`. Every such `BitcoinSend` also carries the app's check
+  between that confirmation and the signature (`beforeSign` of DFXswiss/packages#405, `openSessionCheck` of
+  `wallet-client.ts`): it signs only while the session the send was built for is still open in this tab and its key
+  ring is not wiped. It asks wallet-api nothing; the package re-checks the prepare itself (`prepare-expired`,
+  `prepare-changed`). A new flow that signs through a `BitcoinSend` of `wallet-client.ts` gets both, and shows the texts
+  of `sign-check-refused`, `prepare-expired` and `prepare-changed` (`passkey-error-text.ts`, or its own words as Cancel
+  payment does).
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate

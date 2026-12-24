@@ -64,6 +64,10 @@ export const SALE_CANCELLATION_TEXTS: Record<WalletBitcoinCancellationState, str
 };
 export const SALE_CANCEL_EXPIRED = 'This cancellation has expired. Nothing was sent. Cancel sale prepares a new one.';
 export const SALE_CANCEL_NOT_SENT = 'The cancellation was not sent. The sale is still waiting for confirmation.';
+// The prepared cancellation of a sale changed after its review (`prepare-changed` of @dfx.swiss/wallet,
+// DFXswiss/packages#405): nothing was signed.
+export const SALE_CANCEL_CHANGED =
+  'This cancellation no longer matches what you confirmed. Nothing was sent. Cancel sale prepares a new one.';
 
 const CURRENCY = /^[A-Z]{3}$/;
 const AMOUNT = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$/;
