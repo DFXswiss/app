@@ -4145,7 +4145,7 @@ and feature switch rules still apply.
 | Handbook image and smoke | [`.github/workflows/handbook-check.yaml`](.github/workflows/handbook-check.yaml) | `gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <your branch>`                                         |
 
 **Single test runs.** Which of them a pull request and a release need says the
-[rule in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/images/harness/RULES.md#a-pull-request-runs-only-the-tests-it-affects)
+[rule in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/images/harness/RULES.md#what-a-pull-request-tests-and-measures)
 alone. In this repository:
 
 - The list is `docs/test-results.csv`, the definition of the runs `scripts/test-runs/runs.json`. After a change of the

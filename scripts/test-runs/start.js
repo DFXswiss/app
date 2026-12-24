@@ -15,7 +15,7 @@
  * A result comes only from a run that ended here: its output must show that tests ran, else the row stays as it is. It
  * is printed as one line, which --record reads again:
  *
- *   test-run <start of the run> <seconds> <cores> <pass or fail> <name>
+ *   test-run <start of the run> <seconds> <cores of the machine> <pass or fail> <name>
  */
 
 const { spawn } = require('node:child_process');
@@ -122,7 +122,7 @@ async function startRun(run, { commands, prepare, shared }, { root, log }) {
     const { code, output, start, seconds } = await execute(commandOf(run, commands, copy), copy, env);
     if (RAN[group] && !RAN[group].test(output)) return null;
     const result = code === 0 ? 'pass' : 'fail';
-    return `test-run ${toSeconds(start)} ${seconds.toFixed(3)} ${os.availableParallelism()} ${result} ${run.name}`;
+    return `test-run ${toSeconds(start)} ${seconds.toFixed(3)} ${os.cpus().length} ${result} ${run.name}`;
   } finally {
     fs.rmSync(copy, { recursive: true, force: true });
   }

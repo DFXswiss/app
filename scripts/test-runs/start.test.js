@@ -59,7 +59,7 @@ test('without a name it starts exactly the due runs, each in a clean copy that i
   assert.deepEqual(lines, ['a: never run', 'b: never run', '2 of 3 runs are due']);
 
   assert.equal(await start(), 1);
-  const cores = os.availableParallelism();
+  const cores = os.cpus().length;
   const [a, b, c] = list();
   assert.match(a, new RegExp(`^a,\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ,\\d+\\.\\d{3},${cores},pass$`));
   assert.match(b, /^b,.*,fail$/);
