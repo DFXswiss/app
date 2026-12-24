@@ -1,5 +1,6 @@
 import { CHF, ETH, EUR, USDC, quoteFixture, type TradeMode } from './helpers/handbook-api-fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+import { withAccountPermissions, withStaffCapabilities } from './helpers/staff-capabilities';
 import { expect, Locator, Page, Route, test } from './visual/fixtures';
 
 /**
@@ -1151,12 +1152,30 @@ async function installSafeApi(page: Page): Promise<void> {
 
 const USER_DATA_ID = 322190;
 
+// The role of the staff session. The staff pages open and offer their actions only for what the API answers this role:
+// the capabilities of GET /v2/user and the permissions of GET support/:id (helpers/staff-capabilities.ts).
+const STAFF_ROLE = 'Compliance';
+
+// the user of the staff session as the API answers GET /v2/user, in the language of the case
+function staffUser(language: { id: number; name: string; symbol: string }): object {
+  return withStaffCapabilities(
+    {
+      id: 1,
+      activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+      addresses: [],
+      kyc: { level: 50, status: 'Completed' },
+      language,
+    },
+    STAFF_ROLE,
+  );
+}
+
 function staffJwt(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: 1,
     user: 1,
-    role: 'Compliance',
+    role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
@@ -1331,18 +1350,23 @@ async function installComplianceApi(
     refRewards: [],
     notifications: [],
     notes: [],
-    permissions: {
-      viewKycFiles: true,
-      viewKycLogs: true,
-      viewIpLogs: true,
-      viewSupportIssues: true,
-      canRequestLimit: true,
-      canPerformTransactionActions: true,
-      viewRecommendation: true,
-    },
+    permissions: withAccountPermissions(
+      {
+        viewKycFiles: true,
+        viewKycLogs: true,
+        viewIpLogs: true,
+        viewSupportIssues: true,
+        canRequestLimit: true,
+        canPerformTransactionActions: true,
+        viewRecommendation: true,
+      },
+      STAFF_ROLE,
+      { kycLevel: 30, accountType },
+    ),
   };
 
   await page.route('**/v1/**', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
@@ -1387,13 +1411,7 @@ async function installComplianceApi(
     const path = new URL(request.url()).pathname;
 
     if (request.method() === 'GET' && path === '/v2/user') {
-      return fulfillJson(route, {
-        id: 1,
-        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
-        addresses: [],
-        kyc: { level: 50, status: 'Completed' },
-        language: { id: 1, name: 'German', symbol: 'DE' },
-      });
+      return fulfillJson(route, staffUser({ id: 1, name: 'German', symbol: 'DE' }));
     }
 
     await fulfillJson(route, { error: `Unexpected ${request.method()} ${path}` }, 501);
@@ -1469,13 +1487,7 @@ async function installPendingReviewsApi(page: Page): Promise<string[]> {
     const path = new URL(request.url()).pathname;
 
     if (request.method() === 'GET' && path === '/v2/user') {
-      return fulfillJson(route, {
-        id: 1,
-        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
-        addresses: [],
-        kyc: { level: 50, status: 'Completed' },
-        language: { id: 2, name: 'English', symbol: 'EN' },
-      });
+      return fulfillJson(route, staffUser({ id: 2, name: 'English', symbol: 'EN' }));
     }
 
     unexpectedRequests.push(`${request.method()} ${path}`);
