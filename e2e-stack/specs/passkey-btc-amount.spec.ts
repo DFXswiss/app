@@ -43,9 +43,15 @@ import {
   reviewFeeSats,
   switchAmountUnit,
 } from './fixtures/passkey-send-flow';
-import { openSendAmount } from './fixtures/passkey-wallet';
+import { openSendAmount, SEND_RECIPIENT_LABEL, sendRecipientLabel } from './fixtures/passkey-wallet';
 import { bitcoinRpc, mempoolTxids, receivedSats, receiverAddress } from './fixtures/regtest';
-import { setWalletApiReachable, waitFor, waitForAccountSynced } from './fixtures/wallet-api';
+import { setWalletApiReachable, waitFor, waitForAccountSynced, walletApiConfig } from './fixtures/wallet-api';
+
+/** The German labels of Send's manual recipient field (src/translations/languages/de.json). */
+const GERMAN_RECIPIENT_LABEL: Readonly<Record<string, string>> = {
+  [SEND_RECIPIENT_LABEL.bitcoin]: 'Bitcoin-Adresse',
+  [SEND_RECIPIENT_LABEL.any]: 'Adresse oder Rechnung',
+};
 
 /** wallet-api's answer to the page's next prepare (start it before the tap that prepares). */
 function prepareAnswer(page: Page): Promise<Response> {
@@ -234,9 +240,12 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
 
     const destination = await receiverAddress();
     await page.getByRole('button', { name: 'Senden', exact: true }).click();
+    // The field's label follows wallet-api's config as in English (sendRecipientLabel): a Bitcoin address, or an address
+    // or an invoice while the wallet also pays over Lightning.
+    const label = GERMAN_RECIPIENT_LABEL[sendRecipientLabel(await walletApiConfig(ENV))];
     await page.getByRole('button', { name: 'Eingeben', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Adresse eingeben' });
-    await dialog.getByRole('textbox', { name: 'Bitcoin-Adresse' }).fill(destination);
+    await dialog.getByRole('textbox', { name: label, exact: true }).fill(destination);
     await dialog.getByRole('button', { name: 'Weiter', exact: true }).click();
     const step = page.getByTestId('passkey-send-amount');
     const field = step.getByLabel('Betrag (BTC)');

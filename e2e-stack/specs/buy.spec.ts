@@ -1416,7 +1416,10 @@ test.describe('Buy flow', () => {
     const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
 
     await openScreen(page, '/buy', user.jwt);
-    await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&personal-iban=frick');
+    // No `personal-iban=frick` here: an explicit Frick selector makes the API ask Bank Frick's vIBAN service first,
+    // which this stack does not run, so the quote falls back to the collection account alone. Without a selector the
+    // quote serves the personal IBAN the account already holds.
+    await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
     const state = await waitForQuoteUi(page, 45000);
     expect(state, `expected Payment Information for CHF/ETH/100 with kycLevel 50 (got ${state})`).toBe('payment');
 

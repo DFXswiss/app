@@ -15,14 +15,12 @@ This harness runs the full product in one pass: the frontend, the real DFX API w
 - The API
 - The frontend
 - front-api ([DFXswiss/front-api](https://github.com/DFXswiss/front-api)), the one HTTP entry of the browser:
-  it answers its own routes (version, the public GET cache, and `/v1/language` from the API's database, listed in
-  `FRONT_API_DB_ROUTES` and read with the login `front_api_e2e`, which has `SELECT` on `country` and `language`
-  only and is created by `scripts/up.sh`). `/v1/country` is out of `FRONT_API_DB_ROUTES` and comes from the cache
-  until DFXswiss/backend#6927 is merged: front-api's country read selects the four TIN columns that only that pull
-  request adds to the API's schema, so as a database route it answers `503` here. Until then the suite does not
-  cover the database route of `/v1/country`, and the kyc case that checks both routes is `test.fixme`. Once that
-  pull request is merged, `/v1/country` goes back into the list. front-api forwards
-  `/v1/wallet/*` to wallet-api and every other request to the API
+  it answers its own routes (version, the public GET cache, and `/v1/country` and `/v1/language` from the API's
+  database, listed in `FRONT_API_DB_ROUTES` and read with the login `front_api_e2e`, which has `SELECT` on those
+  two tables only and is created by `scripts/up.sh`). front-api's country read selects the four TIN columns the
+  API's schema has since DFXswiss/backend#6927; with an API from before it, `/v1/country` answers `503` here. The
+  kyc case `/kyc without session loads countries and languages from front-api database routes` checks both routes.
+  front-api forwards `/v1/wallet/*` to wallet-api and every other request to the API
 - wallet-api, the passkey wallet's backend, with its own Postgres (the real migration chain runs there) and
   its sync service (see [wallet-api](#wallet-api) below)
 - A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
@@ -650,6 +648,110 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   ends at a paused or switched-off answer does not test what its title says: move it to a path that
   is on, or switch the route on first (#1689). Use only input the API accepts; where the API serves
   the allowed values, take them from that endpoint instead of a hard-coded value (#1686).
+
+## Where a test runs: ci, dev, stg, prd
+
+Why, when a test may run on dev, stg or prd, and what is planned: [docs/test-environments.md](../docs/test-environments.md).
+This section is the technical reference.
+
+Every spec file exists once. `test-environments.json` says for each `*.spec.ts` of `specs/` where it runs, one line
+with four places, each `true` or `false`:
+
+```
+"new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+```
+
+- `ci` is this test stack with its synthetic data (`playwright.config.ts`, the Full-stack E2E workflow): it runs
+  exactly the files with `"ci": true`.
+- `dev`, `stg` and `prd` are the running systems (`playwright.environments.config.ts`). A run there takes exactly the
+  files with `true` for it, the app and API addresses `scripts/build.sh` builds that environment with, and the
+  feature switches of its own file (`src/config/features/dev.json`, `stg.json`, `prd.json`).
+
+A new spec file needs its line, in the order of the file names (`"ci": true`, the others `false`): the light check
+(`specs/test-environments.unit.spec.ts`) fails without it and names the line to add. A run (either config) takes a
+file without its line as `ci` only, never dev, stg or prd, and prints a notice on stderr naming it and the line; a
+line without its file, a missing or unknown key, a value other than `true` or `false`, a duplicate or malformed line
+and lines out of order stop every run. Switching a file on for an environment is one reviewed line. Loading the config
+also refuses a file that is `true` for dev, stg or prd (`checkEnvironmentSpecs` in
+`specs/fixtures/test-environments.ts`) when:
+
+- it, or anything it imports, imports a local module outside a fixed list of modules that only read
+  (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
+  `routes.ts`, `url-path.ts`; so no database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`,
+  and no module the list does not know yet), or takes from `routes.ts` anything but its read-only helpers
+  (`recordVisitedRoute` writes);
+- the spec imports a package outside `@playwright/test` (`expect` and types only), `assert`, `crypto`, `os`, `path`,
+  `url` and `util`, so no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector`, `typescript` or network
+  module (the listed modules may also use `fs` and `typescript` to read files);
+- the spec calls `route`/`unroute`, opens a new context, page or browser, or sets `serviceWorkers` or `storageState`;
+- the spec uses code the check cannot follow: `eval`, `Function`, `globalThis`/`global`, `Reflect`,
+  `process.getBuiltinModule` or `process.binding`, a member whose key is not a fixed name (`x[name]`,
+  `x['constr' + 'uctor']`, also taken out of an object), `constructor`, `prototype` or `__proto__`, `require` as a
+  value, `Error.prepareStackTrace` and the other stack hooks;
+- the spec uses a name starting with `_` in any form (`x._innerFetch`, `x['_channel']`, `const { _connection } = x`,
+  `'_channel' in x`, a fixture named `_contextFactory`; only `__dirname` and `__filename` pass), or the reflection that
+  lists or describes members (`Object.getOwnPropertyNames`/`Symbols`/`Descriptor(s)`, `Object.defineProperty`/`ies`);
+- its first import is not `./fixtures/environment`.
+
+The check reads the code; it does not prove a spec harmless. The guard below stops at run time what the check misses,
+and the rest is the review: switching a spec on is one reviewed line, and the spec, its line and the lists go through
+a pull request with the owners `.github/CODEOWNERS` names. Its unit tests are `specs/test-environments.unit.spec.ts`
+(light checks) and `specs/environment-run.spec.ts` (browser).
+
+To add a test to an environment:
+
+1. Write it in its own spec file without login, database or test data. Take `test`, `expect`, `runEnvironment()`
+   (the addresses) and `featureSwitch()` from `./fixtures/environment`.
+2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
+   reads). The lists of dev, stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method.
+3. Set the environment to `true` in its line of `test-environments.json`.
+
+`price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
+public, but it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
+mail, and the lists of dev, stg and prd take reads only. Its run-mode path is proven against the local stand-in only.
+
+Run it, from `e2e-stack/`, with the environment named (there is no default; a missing or unknown name stops the run):
+
+```
+E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
+```
+
+- No setup project, so no seeding and no database. Each test starts in a new browser context: no cookies, cache or
+  storage, service workers blocked.
+- Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
+  before it leaves, and the run fails naming it. Every WebSocket is blocked. A request of the request fixtures with
+  `maxRetries` is refused the same way: Playwright would send it again after a reset connection, and the log would
+  show one request for two.
+- A spec gets `playwright`, `browser`, `context`, `page` and `request` behind a shield (`SURFACE` in
+  `specs/fixtures/environment.ts`): it reaches only the members listed there, and an object of a class listed there
+  that a listed member returns (a page, frame, locator, response, `page.request`, ...) is shielded the same way; an
+  object of another class, such as the element and JS handles of `waitForSelector` or `waitForFunction`, is handed out
+  as it is. Every other member throws and is logged as blocked: Playwright's internals
+  (`_innerFetch`, `_channel`, ...) and the public members that are not listed, among them routing, HAR, CDP,
+  `exposeBinding`, `storageState`, `browserType` and launching or connecting a browser. The shield shows a spec no own
+  keys and no prototype. Only Playwright's own code (the Node guard's snapshot of its files) gets the real object. A
+  new context or request context made through a listed member gets the guard too.
+- The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
+  every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
+  is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
+  with the final answer only, so no intermediate answer or its cookies reach the browser. Each hop is one log line
+  with the guard's times; at most 10 redirects.
+- The Node side is closed below that (`specs/fixtures/node-guard.cjs`): the config installs it in the runner before
+  any spec file is loaded, and `NODE_OPTIONS=--require` loads it first in every worker. It refuses a TCP or TLS
+  connection, a UDP socket, a child process, a worker thread and `process.binding`/`_linkedBinding`/`dlopen` unless
+  the guard's own client or Playwright's code opens it. Playwright's code is the files below the `lib` directories of
+  `playwright-core` and `playwright` as they were when the guard was installed, by real path with inode, size and
+  modification time: a caller in a file added or changed there later is refused, and such a file is not loaded. So a
+  `fetch` or `WebSocket` a spec saved before the guard loaded, `http` reached through `process.getBuiltinModule`, and a
+  request at module level fail where they are made; in a worker, the test's log names each one (`source: "node"`)
+  and the run fails.
+- The log is JSON lines on stdout, also for a passed run: one line for the run (id, environment, start, end,
+  duration, result, app and API version), one per test, per test step, per request (method, address, status, size,
+  start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`
+  above 100 ms) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
+  removed first. An incomplete log fails the run. A failed test keeps its screenshot and trace in
+  `environment-results/<environment>/`.
+- When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
 
 ## Relation to the existing suite under `e2e/`
 

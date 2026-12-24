@@ -1092,7 +1092,11 @@ test.describe('Support dashboard (staff)', () => {
       const searchField = page.getByPlaceholder(/Search by ID, email, phone/);
       await searchField.fill(customerMail);
       await searchField.press('Enter');
-      const customerRow = page.getByRole('row').filter({ hasText: customerMail });
+      // The search list shows the mail masked as `local@***` (the API's PII read limit); the row is the account's ID.
+      const customerRow = page
+        .getByRole('row')
+        .filter({ has: page.getByRole('cell', { name: String(customer.userDataId), exact: true }) })
+        .filter({ hasText: `${customerMail.split('@')[0]}@***` });
       await expect(customerRow).toBeVisible({ timeout: 15000 });
       await customerRow.getByRole('button', { name: 'Template', exact: true }).click();
 
