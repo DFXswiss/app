@@ -5,7 +5,7 @@
 # - An ordinary pull request starts nothing here: there is no pull_request trigger for it. Its
 #   light checks start only when the Hub of agent.dfx.swiss stored the Review 1 record of
 #   its current head and dispatches this workflow on the head branch with the inputs pr, head and base;
-#   a draft also needs the label `ci` for that. A person can dispatch it the same way by hand.
+#   draft or not, without the label `ci`. A person can dispatch it the same way by hand.
 # - Every job fails a dispatch in its first step, before any checkout, when `inputs.head` is no longer
 #   `github.sha` (fail closed; a skipped required check would count as passed), that is when a newer
 #   commit reached the branch between the gate's check and the dispatch. The accepted cost of that

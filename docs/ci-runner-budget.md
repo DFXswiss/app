@@ -64,7 +64,7 @@ automatic budget. The release gate into `main` requires a successful full run on
 
 - A `PR` or `release PR` label in a branch column refers to the **target** branch.
   The [CI start rule](../CONTRIBUTING.md#ci-start-rule) gates ordinary
-  PR CI into `develop` on a clean Review 1 for the current head. A draft also needs the `ci` label. The Hub's
+  PR CI into `develop` on a clean Review 1 for the current head, draft or not; the `ci` label is no condition. The Hub's
   automatic dispatch counts even though the event is `workflow_dispatch`.
   Include any automatic Code Quality jobs GitHub runs for the change.
 - `PR after Review 1` shows the configured gate, not proof that a run started. The Hub reads

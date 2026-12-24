@@ -122,7 +122,7 @@ request, which only the release automation opens; no agent opens it itself, and 
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green, and a
   skipped check is no green evidence (see the [CI start rule](#ci-start-rule)). GitHub counts a skipped check as
   passing. The light checks of the final head must have run and ended with `success`: the Hub starts them after the
-  Review 1 record for that head (on a draft with the label `ci`), or a person starts them by hand;
+  Review 1 record for that head, draft or not, or a person starts them by hand;
 - for a pull request into `develop`: the first and the second review record (see [A38](#a38)) name exactly that head
   and hold no merge blocker, and the Hub's check run `agent/approval` on that head is green; a merge needs both
   reviews, also for an author in `one_review_authors`, who may mark the pull request Ready after one. The release
@@ -1060,8 +1060,8 @@ Review 1 record:
    platform's CI controller. The label `ci` does not lift this. A new commit voids it until a Review 1 record names the
    new head. The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with
    its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).
-2. Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically. A draft
-   additionally needs the label `ci` at that moment.
+2. Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically. The label
+   `ci` is no condition of the gate.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
    agent for the work of its authorized task. No suite is deleted.
 4. A newer commit cancels everything of the older one at once. The limits of this (skip instructions in a commit
@@ -1125,7 +1125,7 @@ format` (eslint and the checks that take seconds) and `Build and test` (the type
 The gate of the Hub of agent.dfx.swiss starts the light checks; no workflow of this repository does. It checks out
 nothing and runs no code of the pull request. When the Hub stored a Review 1 record as above for the current head
 without a merge blocker, it checks that the pull request is open, its head branch is in this repository, its base is
-`develop`, its head branch is none of `develop`, `staging` or `main`, and a draft carries `ci` (any case). Then it
+`develop`, and its head branch is none of `develop`, `staging` or `main`; the label `ci` is no condition. Then it
 starts every light workflow on the head branch with the inputs `pr`, `head` and `base`:
 
 ```sh
@@ -1167,9 +1167,8 @@ therefore need a person's review.
 **How to start CI on a pull request:**
 
 - Give the Review 1 record for the head. That starts the light checks: the Hub dispatches them.
-- On a draft, set the label `ci` first and give the Review 1 record after it: this order is binding. The label alone
-  starts nothing, and a Review 1 record given before the label starts nothing either. If the order was reversed, a
-  person starts the light workflow by hand (below); a head has one Review 1 record, so it is not given again. There is on purpose no
+- On a draft the Review 1 record starts the light checks as on any other pull request; the label `ci` is no condition of
+  the gate and starts nothing. There is on purpose no
   workflow trigger for it: a `labeled` trigger would take a runner whenever the label comes before Review 1, and a
   schedule would run all day.
 - A person (anyone with write access) can run a light workflow by hand:
@@ -1322,7 +1321,7 @@ its own repository-wide group per environment, in which a newer push cancels the
 older deploy never goes live after a newer one).
 
 **Merging.** A required check that is skipped is no green evidence: GitHub counts it as passing, the Hub does not. A pull request is merged only when its newest light checks on the final head ended with `success`, which needs a
-Review 1 record for that head (and `ci` on a draft) or a light run a person started by hand.
+Review 1 record for that head, draft or not, or a light run a person started by hand.
 
 `scripts/checks/ci-start-rule.test.mjs` enforces the rule in the lint job. It parses every workflow and fails when
 
@@ -1365,9 +1364,9 @@ Review 1 record for that head (and `ci` on a draft) or a light run a person star
   with nothing before or after it and no other template inside, checked on the raw value before any trimming (GitHub
   turns `"${{ … }} "`, `" ${{ … }}"` or a block scalar with a trailing newline into a string that is always true);
 - this file lacks a pinned sentence: the rule items 1 to 5 (no runner before Review 1 for the current head, the label
-  `ci` does not lift it, a new commit voids it, a draft also needs `ci`, heavy suites only by hand, a newer commit
+  `ci` does not lift it, a new commit voids it, `ci` is no condition, heavy suites only by hand, a newer commit
   cancels the older one, deploys keep their serialization), the release exception, the bot rule (a bot's association
-  counts for nothing), the binding draft order (`ci` first, then Review 1, and the remedy), the sentences on branches
+  counts for nothing), the draft rule (no label `ci` needed by the gate), the sentences on branches
   from before this rule and their remedy, on fork pull requests, on the runs on comments of the review process before
   Review 1, on the Review 1 record in clear, on the heavy groups and their cancellers, on the Hub and the release pull
   requests (the Hub reads the review records, the release pull requests keep their light checks), on the retired workflows, on where the
@@ -2778,13 +2777,12 @@ Jest, production builds, widget builds, handbook Docker, or full-stack E2E
 locally for A38.
 
 A pull request runs PR CI only after the Review 1 record for its current head
-(see [CI start rule](#ci-start-rule)); a draft also needs the label `ci` when
-that record is given. The Hub starts those light checks after the Review 1
+(see [CI start rule](#ci-start-rule)), draft or not; the label `ci` is no
+condition. The Hub starts those light checks after the Review 1
 record of the head. Draft and Ready are the author's: the author marks the
 pull request Ready when the review rule below is met, the required GitHub jobs
 and `agent/approval` are green, and the pull request is mergeable; the Hub
-moves no pull request between draft and Ready. On a draft, add the label `ci`
-before giving Review 1, so the required checks run on the draft. A fork pull
+moves no pull request between draft and Ready. A fork pull
 request gets its CI from a person (see [CI start rule](#ci-start-rule)).
 
 Two reviews are required before Ready. One review is enough only when the
@@ -3029,7 +3027,7 @@ placeholder (#1702). Hold the answer in a deferred promise, wait until the
 request was made, then settle it and assert the result.
 
 PR CI runs under the [CI start rule](#ci-start-rule): only after the Review 1
-record for the current head (a draft also needs the label `ci`), started by
+record for the current head, draft or not, started by
 the Hub of agent.dfx.swiss, or by a person by hand. Held fork runs are approved
 only as [A38](#a38) says: by a maintainer with write access after the review
 records exist, until the Hub releases them itself. When the job runs for a pull request into `develop` (the

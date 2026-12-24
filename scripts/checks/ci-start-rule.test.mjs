@@ -1,7 +1,7 @@
 // The CI start rule (CONTRIBUTING.md, "CI start rule"), checked on every workflow under .github/workflows:
 //   1. no CI before Review 1: on a pull request no run takes a runner before a Review 1 record for its current head
 //      exists; the label `ci` does not lift this, and a new commit voids it;
-//   2. after Review 1 the Hub of agent.dfx.swiss dispatches the light checks (on a draft only with the label `ci`); no
+//   2. after Review 1 the Hub of agent.dfx.swiss dispatches the light checks (draft or not, without the label `ci`); no
 //      workflow of this repository is that gate any more, and the retired workflows (RETIRED_WORKFLOWS) stay gone;
 //   3. the release pull requests develop -> staging and staging -> main of this repository are the only exception: they
 //      keep the light checks (and their control workflow) automatically;
@@ -1228,11 +1228,9 @@ export function configProblems(prGuardText, a38Text) {
   return found;
 }
 
-// The binding order on a draft, stated in CONTRIBUTING.md (compared after whitespace normalisation).
+// The rule for a draft, stated in CONTRIBUTING.md (compared after whitespace normalisation): no label `ci` is needed.
 export const DRAFT_ORDER_SENTENCES = [
-  'On a draft, set the label `ci` first and give the Review 1 record after it: this order is binding.',
-  'The label alone starts nothing, and a Review 1 record given before the label starts nothing either.',
-  'If the order was reversed, a person starts the light workflow by hand (below); a head has one Review 1 record, so it is not given again.',
+  'On a draft the Review 1 record starts the light checks as on any other pull request; the label `ci` is no condition of the gate and starts nothing.',
 ];
 // The fallback for branches from before this rule, stated in CONTRIBUTING.md.
 export const OLD_BRANCH_SENTENCES = [
@@ -1284,7 +1282,7 @@ export const RULE_ITEM_SENTENCES = [
   'The label `ci` does not lift this.',
   'A new commit voids it until a Review 1 record names the new head.',
   'Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically.',
-  'A draft additionally needs the label `ci` at that moment.',
+  'The label `ci` is no condition of the gate.',
   'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent for the work of its authorized task.',
   'A newer commit cancels everything of the older one at once.',
   'The limits of this (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
@@ -1305,7 +1303,7 @@ export const DOC_TOPICS = [
   ['the rule items 1 to 5', RULE_ITEM_SENTENCES.slice(0, 9)],
   ['the release exception', RULE_ITEM_SENTENCES.slice(9, 10)],
   ['the bot rule', RULE_ITEM_SENTENCES.slice(10, 11)],
-  ['the binding draft order', DRAFT_ORDER_SENTENCES],
+  ['the draft rule', DRAFT_ORDER_SENTENCES],
   [
     'branches from before this rule',
     [...OLD_BRANCH_SENTENCES, FORK_AND_REMEDY_SENTENCES[0], ...RULE_DOC_SENTENCES.slice(23, 24)],
@@ -2500,7 +2498,7 @@ test('(t) every workflow has exactly its allowlisted triggers', () => {
   });
 });
 
-test('CONTRIBUTING.md states the binding draft order and the fallback for old branches', () => {
+test('CONTRIBUTING.md states the draft rule and the fallback for old branches', () => {
   const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
   assert.deepEqual(docProblems(text), []);
 });
@@ -2550,14 +2548,14 @@ for (const [label, date] of [
     });
   }
 }
-test('doc mutation: the reversed order (Review 1 first, then ci) fails (m)', () => {
+test('doc mutation: a draft that needs the label ci again fails (m)', () => {
   const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
-  const reversed = text.replace(
-    'set the label `ci` first and give the Review 1 record after it',
-    'give the Review 1 record first and set the label `ci` after it',
+  const labelled = text.replace(
+    'the label `ci` is no condition of\n  the gate and starts nothing',
+    'the label `ci` is a condition of\n  the gate',
   );
-  assert.notEqual(reversed, text);
-  assert.equal(docProblems(reversed).length, 1);
+  assert.notEqual(labelled, text);
+  assert.equal(docProblems(labelled).length, 1);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
