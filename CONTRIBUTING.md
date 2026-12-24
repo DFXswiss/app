@@ -46,9 +46,16 @@ calling functions — is completely represented by end-to-end tests. For these
 tests:
 
 - A **real backend API** and a **real database** run inside the end-to-end test.
-- The tests are **self-contained**. They have no dependency on any server,
-  hosted API or other running service. Never call `api.dfx.swiss`, the DEV or
-  STG API or any other deployed environment; everything runs locally.
+- The tests and the `ci` run are **self-contained**. They have no dependency on
+  any server, hosted API or other running service. Never call `api.dfx.swiss`,
+  the DEV or STG API or any other deployed environment; everything runs locally.
+  The one exception is the run mode for dev, stg or prd
+  (`e2e-stack/playwright.environments.config.ts`): it runs only the spec files
+  that `e2e-stack/test-environments.json` switches on for that environment,
+  sends only the reads on the versioned allowed list
+  (`e2e-stack/allowed-requests.json`), and an environment is switched on only by
+  owner decision in a reviewed pull request; see
+  [Test environments](docs/test-environments.md).
 - **All external providers are fully mocked**: banks, KYC providers such as
   SumSub, screening and compliance services such as Dilisense and Scorechain,
   exchanges, blockchain nodes, pricing, and every other outbound integration.
@@ -1657,8 +1664,8 @@ This section is the single allowed mention of a private repository in this repos
 Running the app on localhost against the hosted STG API (`npm run start:stg`) is allowed, including the passkey
 wallet; the STG wallet-api accepts `http://localhost:3001` as a second relying party with the RP ID `localhost`. The
 steps and limits are in the README, [Developing against STG](README.md#developing-against-stg). Running localhost
-against the production API is not allowed; tests never call a hosted environment (see
-[What 100 % means](#what-100--means)).
+against the production API is not allowed; tests never call a hosted environment, except the run mode for dev, stg
+or prd that [What 100 % means](#what-100--means) names (see also [Test environments](docs/test-environments.md)).
 
 ## The app holds no authority
 
