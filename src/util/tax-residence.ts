@@ -357,7 +357,8 @@ export function toShownFindings(findings: string[], submitted: TaxResidenceForm)
 
 // The findings that still hold for the form as it is now: a row or controlling person added or removed, or another
 // classification, moves the positions the API named, so no finding of that submission is shown any more; a finding
-// whose part was edited, or whose row got another country, is dropped as well. Returns the same list when every finding still holds.
+// whose part was edited, or whose row got another country, is dropped as well. Returns the same list when every finding
+// still holds.
 export function currentFindings(shown: ShownFinding[], form: TaxResidenceForm): ShownFinding[] {
   const structure = formStructure(form);
   const kept = shown.filter(
