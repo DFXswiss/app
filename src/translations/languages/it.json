@@ -2243,6 +2243,7 @@
     "This IBAN already exists in another DFX customer account.": "Questo IBAN esiste già in un altro conto cliente DFX."
   },
   "screens/support": {
+    "A support ticket cannot be created for this account.": "Per questo conto non è possibile creare un ticket di supporto.",
     "Avg resolution time": "Tempo medio di risoluzione",
     "Resolution time by type": "Tempo di risoluzione per tipo",
     "No resolved tickets yet": "Nessun ticket risolto finora",
