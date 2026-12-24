@@ -25,6 +25,12 @@ let mockUserState: { user?: any; isUserLoading: boolean; userAddresses: any[] } 
   isUserLoading: false,
   userAddresses: [],
 };
+// The account of the signed-in session (useAuthContext); makeUser's users belong to it unless a test names another one.
+let mockSessionAccount = 1;
+// The answer SessionUserProvider loaded for the current session itself (it has its own tests): loaded once per session,
+// it does not follow the SDK's updates; undefined while it is not in. The screen reads it only while the SDK holds no
+// user of the session's account.
+let mockSessionUser: { user?: any } | undefined;
 let mockLastLayoutOptions: { title: string; backButton: boolean; onBack?: () => void } | undefined;
 const mockRootRef = { current: null };
 
@@ -33,7 +39,7 @@ jest.mock('@dfx.swiss/react', () => ({
   KycStepName: { PHONE_CHANGE: 'PhoneChange', ADDRESS_CHANGE: 'AddressChange', NAME_CHANGE: 'NameChange' },
   Utils: { formatAmount: (value?: number) => `${value ?? ''}` },
   useUserContext: () => ({ ...mockUserState, changeAddress: mockChangeAddress }),
-  useAuthContext: () => ({ getAuthToken: () => undefined }),
+  useAuthContext: () => ({ getAuthToken: () => undefined, session: { account: mockSessionAccount } }),
   useSessionContext: () => mockSession,
   useApi: () => ({ call: mockCall }),
   useUser: () => ({ getRef: mockGetRef, getProfile: mockGetProfile }),
@@ -41,6 +47,10 @@ jest.mock('@dfx.swiss/react', () => ({
     getDetailTransactions: mockGetDetailTransactions,
     getUnassignedTransactions: mockGetUnassignedTransactions,
   }),
+}));
+
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({ user: mockSessionUser?.user, isSettled: mockSessionUser !== undefined }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => {
@@ -109,15 +119,7 @@ jest.mock('@dfx.swiss/react-components', () => {
       </div>
     ),
     StyledInput: ({ name, type }: { name: string; type: string }) => <input name={name} type={type} />,
-    StyledButton: ({
-      label,
-      onClick,
-      disabled,
-    }: {
-      label: string;
-      onClick: () => void;
-      disabled?: boolean;
-    }) => (
+    StyledButton: ({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) => (
       <button type="button" onClick={onClick} disabled={disabled}>
         {label}
       </button>
@@ -164,11 +166,7 @@ jest.mock('src/components/overlay/confirmation-overlay', () => ({
 }));
 
 jest.mock('src/components/account/recommendations-section', () => ({
-  RecommendationsSection: ({
-    setShowRecommendationModal,
-  }: {
-    setShowRecommendationModal: (show: boolean) => void;
-  }) => (
+  RecommendationsSection: ({ setShowRecommendationModal }: { setShowRecommendationModal: (show: boolean) => void }) => (
     <button type="button" onClick={() => setShowRecommendationModal(true)}>
       Open invitation
     </button>
@@ -259,6 +257,7 @@ const ADDRESS_B = {
 
 function makeUser(overrides: Record<string, unknown> = {}): any {
   return {
+    accountId: 1,
     activeAddress: ADDRESS_A,
     kyc: { level: 49 },
     volumes: VOLUMES,
@@ -297,6 +296,8 @@ beforeEach(() => {
   mockWallet = { isInitialized: true };
   mockSession = { isLoggedIn: true };
   mockUserState = { user: makeUser(), isUserLoading: false, userAddresses: [] };
+  mockSessionAccount = 1;
+  mockSessionUser = undefined;
   mockLastLayoutOptions = undefined;
   mockGetRef.mockResolvedValue(undefined);
   mockGetProfile.mockResolvedValue(undefined);
@@ -417,11 +418,7 @@ describe('profile data and editing', () => {
   });
 
   it.each([
-    [
-      'omits empty address parts',
-      { address: { street: 'Side Road', city: 'Bern' } },
-      'Side Road, Bern',
-    ],
+    ['omits empty address parts', { address: { street: 'Side Road', city: 'Bern' } }, 'Side Road, Bern'],
     ['renders a last-name-only profile', { lastName: 'Single' }, 'Single'],
     ['renders an address-only profile', { address: { street: 'River Road', city: 'Basel' } }, 'River Road, Basel'],
   ])('%s', async (_name, profile, expected) => {
@@ -479,23 +476,94 @@ describe('layout states', () => {
   });
 
   it('opens and closes the recommendation layout state', async () => {
-    mockUserState = { user: makeUser({ kyc: { level: 50 } }), isUserLoading: false, userAddresses: [] };
+    mockUserState = {
+      user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend: true } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
     await renderLoaded();
 
     expect(screen.getByText('Recommendations')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open invitation' }));
-    expect(mockLastLayoutOptions).toEqual(
-      expect.objectContaining({ title: 'Create Invitation', backButton: true }),
-    );
+    expect(mockLastLayoutOptions).toEqual(expect.objectContaining({ title: 'Create Invitation', backButton: true }));
 
     act(() => mockLastLayoutOptions?.onBack?.());
     expect(mockLastLayoutOptions).toEqual({ title: 'Account', backButton: true, onBack: undefined });
   });
 
-  it('does not render recommendations below the required level', async () => {
+  it('does not render recommendations when the API denies them', async () => {
+    mockUserState = {
+      user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend: false } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
     await renderLoaded();
 
     expect(screen.queryByText('Recommendations')).toBeNull();
+  });
+
+  // The section follows the capability only: the level alone shows nothing, and an API without the capability hides
+  // the section (it would refuse the recommendation anyway).
+  it('does not render recommendations from the KYC level alone', async () => {
+    mockUserState = { user: makeUser({ kyc: { level: 50 } }), isUserLoading: false, userAddresses: [] };
+    await renderLoaded();
+
+    expect(screen.queryByText('Recommendations')).toBeNull();
+  });
+
+  // A signed-in session that replaced another one keeps the previous account's user in the SDK's user context, and the
+  // SDK loads no new one; the section follows the answer the new session loaded itself. Each case starts with one fixed
+  // answer of the new session and the opposite answer in the SDK's stale user.
+  it.each([
+    ['renders', true],
+    ['does not render', false],
+  ])(
+    '%s recommendations from the answer of the session, not from a user the SDK still holds from another account',
+    async (_, canRecommend) => {
+      mockSessionAccount = 2;
+      mockUserState = {
+        user: makeUser({ accountId: 1, kyc: { level: 50 }, capabilities: { canRecommend: !canRecommend } }),
+        isUserLoading: false,
+        userAddresses: [],
+      };
+      mockSessionUser = { user: makeUser({ accountId: 2, kyc: { level: 50 }, capabilities: { canRecommend } }) };
+      await renderLoaded();
+
+      expect(screen.queryByText('Recommendations') !== null).toBe(canRecommend);
+    },
+  );
+
+  // A reload of the SDK user within the same session (a KYC step) reaches the section, while the session's own answer,
+  // loaded once, stays fixed at the state from before; each case changes only the SDK user.
+  it.each([
+    ['renders', true],
+    ['hides', false],
+  ])('%s recommendations after a reload of the user within the session', async (_, canRecommend) => {
+    mockSessionUser = { user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend: !canRecommend } }) };
+    mockUserState = { user: mockSessionUser.user, isUserLoading: false, userAddresses: [] };
+    const view = await renderLoaded();
+
+    expect(screen.queryByText('Recommendations') !== null).toBe(!canRecommend);
+
+    mockUserState = {
+      user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
+    view.rerender(<AccountScreen />);
+
+    expect(screen.queryByText('Recommendations') !== null).toBe(canRecommend);
+  });
+
+  it('renders recommendations whenever the API allows them', async () => {
+    mockUserState = {
+      user: makeUser({ kyc: { level: 0 }, capabilities: { canRecommend: true } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
+    await renderLoaded();
+
+    expect(screen.getByText('Recommendations')).toBeInTheDocument();
   });
 });
 
