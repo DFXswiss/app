@@ -671,13 +671,17 @@ export function checkEnvironmentSpecs(
       resolveRelative(specPath, use.specifier) === path.join(specsDir, 'fixtures', 'environment.ts');
     const uses = moduleUses(specSource);
     const guarded = uses.some((use) => isGuard(use) && use.values.includes('test'));
-    if (!guarded) problems.push(`${spec}: does not take test from ./fixtures/environment (the request guard)`);
+    // The guard as this spec imports it: ./fixtures/environment, or ../fixtures/environment in specs/shared/.
+    const guardRelative = path
+      .relative(path.dirname(specPath), path.join(specsDir, 'fixtures', 'environment'))
+      .split(path.sep)
+      .join('/');
+    const guardSpecifier = guardRelative.startsWith('.') ? guardRelative : `./${guardRelative}`;
+    if (!guarded) problems.push(`${spec}: does not take test from ${guardSpecifier} (the request guard)`);
     // The guard loads before anything else of the spec, so no module of it runs before fetch and WebSocket are guarded.
     const first = uses.find((use) => !use.typeOnly);
     if (guarded && first && !isGuard(first)) {
-      problems.push(
-        `${spec}: its first import is ${first.specifier}, not ./fixtures/environment (the guard loads first)`,
-      );
+      problems.push(`${spec}: its first import is ${first.specifier}, not ${guardSpecifier} (the guard loads first)`);
     }
     visit(specPath, []);
     for (const problem of problems) {

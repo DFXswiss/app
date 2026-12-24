@@ -628,6 +628,24 @@ test.describe('spec files of a real environment', () => {
         'shared/seeds.spec.ts may run on a real environment (specs/shared/ or switched on), but specs/shared/seeds.spec.ts -> specs/fixtures/factories.ts: specs/fixtures/factories.ts is a database, test-data or seeding module',
       ),
     ]);
+
+    // A shared file names the guard as it imports it from specs/shared/.
+    write(
+      'specs/shared/late.spec.ts',
+      "import { expect } from '@playwright/test';\nimport { test } from '../fixtures/environment';\ntest('x', async () => expect(1).toBe(1));\n",
+    );
+    write('specs/shared/plain.spec.ts', "import { test } from '@playwright/test';\ntest('x', async () => {});\n");
+    const late = checkEnvironmentSpecs(['shared/late.spec.ts', 'shared/plain.spec.ts'], path.join(root, 'specs'), root);
+    expect(late).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          'shared/late.spec.ts: its first import is @playwright/test, not ../fixtures/environment (the guard loads first)',
+        ),
+        expect.stringContaining(
+          'shared/plain.spec.ts: does not take test from ../fixtures/environment (the request guard)',
+        ),
+      ]),
+    );
   });
 
   test('the spec files of specs/shared/ and price-quote.spec.ts may be switched on for a real environment', () => {
@@ -795,6 +813,13 @@ test.describe('the run and its log', () => {
       await app.close();
       await upstream.close();
     }
+    // Without the synthetic stand-in, a run needs its addresses and its list; nothing starts without them.
+    const needs = 'runStandIn needs a stand-in, or appUrl, apiUrl and allowed';
+    await expect(runStandIn({ specs: {} })).rejects.toThrow(needs);
+    await expect(runStandIn({ specs: {}, appUrl: 'http://127.0.0.1:1', apiUrl: 'http://127.0.0.1:1' })).rejects.toThrow(
+      needs,
+    );
+    await expect(runStandIn({ specs: {}, apiUrl: 'http://127.0.0.1:1', allowed: [] })).rejects.toThrow(needs);
     const unreachable = await startAppStandIn('http://127.0.0.1:1');
     try {
       expect((await fetch(`${unreachable.url}/`)).status).toBe(502);
