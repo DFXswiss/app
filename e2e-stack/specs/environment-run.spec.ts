@@ -15,6 +15,8 @@
  * - the failed test keeps its screenshot and trace.
  * And in a child run of specs/environment-checks/internals.check.ts: Playwright's internals (`_innerFetch`,
  * `_channel`) and unlisted members of the fixtures throw, and the stand-in receives nothing.
+ * And in a child run of specs/environment-checks/expect-message.check.ts: a failed expect on a locator keeps
+ * Playwright's own message (it writes the locator with String(locator)).
  * And in child runs of specs/environment-checks/answered.check.ts: a read of answeredByGuard (test-only configurations)
  * is answered with an empty 200 and never sent; without the entry it is blocked.
  *
@@ -206,5 +208,20 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       expect(error).toContain(`blocked ${blocked}`);
     }
     expect(result.lines.find((line) => line.type === 'run')?.result).toBe('failed');
+  });
+
+  test('a failed expect on a locator shows its own message, not a refusal of the shield', async () => {
+    test.setTimeout(180_000);
+    const result = await runStandIn({ standIn, specs: { 'expect-message.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    const error = String(result.lines.find((line) => line.type === 'test')?.error);
+    // Playwright's own message, with the locator it writes through String(locator) ...
+    expect(error).toContain('toBeVisible');
+    expect(error).toContain("locator('#never-on-the-page')");
+    // ... and no refusal in its place: the guard stopped nothing.
+    expect(error).not.toContain('is not allowed');
+    expect(result.lines.find((line) => line.type === 'run')?.problems).not.toEqual(
+      expect.arrayContaining([expect.stringContaining('blocked')]),
+    );
   });
 });

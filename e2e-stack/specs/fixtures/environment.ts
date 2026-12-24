@@ -938,6 +938,10 @@ const SURFACE: Record<string, readonly string[]> = {
     'page',
     'contentFrame',
     'ariaSnapshot',
+    // The message of a failed expect writes the locator with `String(locator)` (formatMatcherMessage of Playwright's
+    // matcherHint.js): the first caller is then the built-in String, which counts as the spec's own, so without this
+    // member the refusal replaced the real error. It returns the locator's description and sends nothing.
+    'toString',
   ],
   FrameLocator: [...LOCATING, 'first', 'last', 'nth', 'owner'],
   Request: [
