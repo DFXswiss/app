@@ -109,8 +109,11 @@ there.
 The ownership half of the gate needs neither the stack nor a browser. The lint job of the PR workflow
 runs it with the light checks (CI start rule in `CONTRIBUTING.md`) (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
 without `E2E_FULL_RUN`), so a route without a claim, a second claim or a claim naming a missing suite
-fails before the stack is up. The same run loads every spec file of the harness (`playwright test --list` over every
-project, with the two synthetic IBANs the fixtures need), so a file Playwright refuses to load fails there too. Whether each claimed route was opened is checked in `Full-stack E2E`.
+fails before the stack is up. The same run loads every spec file of the harness that `e2e-stack/test-environments.json`
+sets `"ci": true` (`playwright test --list` over every project, with the two synthetic IBANs the fixtures need), so a
+file Playwright refuses to load fails there too, and loading the config checks that file itself (a line for every spec
+file, the four places `ci`, `dev`, `stg` and `prd` each `true` or `false`; `e2e-stack/README.md`, "Where a test runs").
+Whether each claimed route was opened is checked in `Full-stack E2E`.
 
 That gate is the pattern the reality declaration follows: **measure the run, do not trust the
 declaration.** Anything its parser cannot resolve is a hard failure rather than a silent omission.

@@ -46,9 +46,16 @@ calling functions — is completely represented by end-to-end tests. For these
 tests:
 
 - A **real backend API** and a **real database** run inside the end-to-end test.
-- The tests are **self-contained**. They have no dependency on any server,
-  hosted API or other running service. Never call `api.dfx.swiss`, the DEV or
-  STG API or any other deployed environment; everything runs locally.
+- The tests and the `ci` run are **self-contained**. They have no dependency on
+  any server, hosted API or other running service. Never call `api.dfx.swiss`,
+  the DEV or STG API or any other deployed environment; everything runs locally.
+  The one exception is the run mode for dev, stg or prd
+  (`e2e-stack/playwright.environments.config.ts`): it runs only the spec files
+  that `e2e-stack/test-environments.json` switches on for that environment,
+  sends only the reads on the versioned allowed list
+  (`e2e-stack/allowed-requests.json`), and an environment is switched on only by
+  owner decision in a reviewed pull request; see
+  [Test environments](docs/test-environments.md).
 - **All external providers are fully mocked**: banks, KYC providers such as
   SumSub, screening and compliance services such as Dilisense and Scorechain,
   exchanges, blockchain nodes, pricing, and every other outbound integration.
@@ -1661,8 +1668,8 @@ This section is the single allowed mention of a private repository in this repos
 Running the app on localhost against the hosted STG API (`npm run start:stg`) is allowed, including the passkey
 wallet; the STG wallet-api accepts `http://localhost:3001` as a second relying party with the RP ID `localhost`. The
 steps and limits are in the README, [Developing against STG](README.md#developing-against-stg). Running localhost
-against the production API is not allowed; tests never call a hosted environment (see
-[What 100 % means](#what-100--means)).
+against the production API is not allowed; tests never call a hosted environment, except the run mode for dev, stg
+or prd that [What 100 % means](#what-100--means) names (see also [Test environments](docs/test-environments.md)).
 
 ## The app holds no authority
 
@@ -4105,6 +4112,10 @@ mocked. Unlike the visual-regression gate under `e2e/` — see
 above, which answers the API itself — this harness runs the real services and
 real HTTP between them, driven by Playwright in Chromium.
 
+Each spec file of the harness exists once; `e2e-stack/test-environments.json` says whether it runs in `ci`, `dev`,
+`stg` and `prd`. What that means, when a test may run against dev, stg or prd, and what is planned:
+[Test environments](docs/test-environments.md).
+
 ### Tests on demand
 
 Pull request CI runs only the light checks (lint, Markdown format, the type check
@@ -4193,8 +4204,10 @@ therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
 navigates there. The ownership half — one claim per route, and every claim
 naming an existing suite — needs no stack, so the lint job runs it with the light
 checks (step `Check route ownership`; see [CI start rule](#ci-start-rule)); a route added without its claim fails
-there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness (`playwright test --list`, no
-stack and no browser), so a spec file Playwright refuses to load fails there instead of stopping every shard of
+there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness that
+`e2e-stack/test-environments.json` sets `"ci": true` (`playwright test --list`, no stack and no browser; that file names
+every spec file once with the places `ci`, `dev`, `stg` and `prd`, see `e2e-stack/README.md`, "Where a test runs", and
+loading the config fails on a missing or wrong line), so a spec file Playwright refuses to load fails there instead of stopping every shard of
 `Full-stack E2E` before its first test (as `test.use({ channel, launchOptions })` inside a describe group did in run
 49740268281). It also runs the unit tests of the harness's own fixtures (`e2e-stack/specs/*.unit.spec.ts`, for example
 the PDF text reader of the receipt cases), which need no stack, no browser and no page either. The navigation half runs in
