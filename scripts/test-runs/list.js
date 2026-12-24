@@ -10,7 +10,8 @@
  * runs.json beside this file is the one definition: the name of a run, and either its spec files, which its group (the
  * name up to the `/`) starts with the command of that group, or a command of its own. A run of a workflow names it; its
  * command starts the same work here, or the workflow when only GitHub can do it. A run of `jest` names the beginnings of
- * its test files' names (`tests`); a file belongs to the longest one that fits.
+ * its test files' names (`tests`); a file belongs to the longest one that fits. `topics` says which code a run belongs
+ * to (touched.js).
  *
  * Heavy is what the heavy workflows and the full run of PR CI run. What is started by hand against live services or real
  * wallets is no part of the list: the project `local` of e2e/, e2e/synpress, e2e/wallet-login, a run of the harness on
@@ -58,10 +59,11 @@ const read = (root, file) => fs.readFileSync(path.join(root, file), 'utf8');
 const groupOf = (run) => run.name.split('/')[0];
 
 // Every test file below src/ (the testMatch of react-scripts).
+const isJestTest = (file) => /^src\/(.*\/)?(__tests__\/.*|[^/]*\.(spec|test))\.[jt]sx?$/.test(file);
 const jestTests = (root) =>
   fs
     .readdirSync(path.join(root, 'src'), { recursive: true })
-    .filter((file) => /(^|\/)__tests__\/.*\.[jt]sx?$|\.(spec|test)\.[jt]sx?$/.test(file))
+    .filter((file) => isJestTest(`src/${file}`))
     .sort();
 
 // The definition with the test files of each `jest` run. A beginning no file belongs to stays, as `<beginning>*`.
@@ -124,9 +126,13 @@ const claimsOf = (run) =>
   run.files ? run.files.map((file) => GROUPS[groupOf(run)].directory + file) : [run.workflow ?? run.command];
 
 // What is wrong between the definition and the code, one line each.
-function problemsOf(runs, parts) {
+function problemsOf(runs, parts, topics) {
   const names = runs.map((run) => run.name);
   const claims = runs.flatMap(claimsOf);
+  const named = runs.flatMap((run) => run.topics ?? []);
+  // A run of `jest` is a topic of its own.
+  const own = runs.filter((run) => run.tests).map((run) => run.name.slice('jest/'.length));
+  const known = [...Object.keys(topics), ...own];
   const twice = (values) => [...new Set(values.filter((value, index) => values.indexOf(value) !== index))];
   return [
     ...names.filter((name) => !new RegExp(`^${NAME}$`).test(name)).map((name) => `${name}: not a name of a run`),
@@ -134,6 +140,8 @@ function problemsOf(runs, parts) {
     ...twice(claims).map((part) => `${part}: in two runs`),
     ...parts.filter((part) => !claims.includes(part)).map((part) => `${part}: heavy, but in no run`),
     ...claims.filter((part) => !parts.includes(part)).map((part) => `${part}: in a run, but nothing heavy in the code`),
+    ...named.filter((topic) => !known.includes(topic)).map((topic) => `${topic}: a topic without code`),
+    ...known.filter((topic) => ![...named, ...own].includes(topic)).map((topic) => `${topic}: a topic of no run`),
   ];
 }
 
@@ -163,13 +171,13 @@ function main(args, { root = ROOT, log = console.log } = {}) {
     return 2;
   }
 
-  const { commands, runs } = loadDefinition(root);
+  const { commands, runs, topics } = loadDefinition(root);
   if (option === '--commands') {
     for (const run of runs) log(`${run.name}: ${commandOf(run, commands, root)}`);
     return 0;
   }
 
-  const problems = problemsOf(runs, heavyParts(root));
+  const problems = problemsOf(runs, heavyParts(root), topics);
   if (problems.length) {
     log(`${DEFINITION} and the code differ:`);
     for (const problem of problems) log(`- ${problem}`);
@@ -195,10 +203,12 @@ module.exports = {
   LIST,
   ROOT,
   ROW,
+  claimsOf,
   commandOf,
   formatList,
   groupOf,
   heavyParts,
+  isJestTest,
   loadDefinition,
   main,
   parseList,

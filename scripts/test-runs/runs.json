@@ -8,12 +8,78 @@
   "shared": {
     "e2e": "the stack: its Compose project, image tags and the ports 3000 and 3001; e2e-stack/scripts/run.sh waits"
   },
+  "topics": {
+    "account": ["account.", "customer-user", "edit-mail", "mail.edit", "name.edit", "src/components/safe/", "sumsub"],
+    "account settings": ["settings."],
+    "app build": ["scripts/build.sh"],
+    "buy": ["asset-input", "buy.", "payment-info", "provisional-approval"],
+    "compliance": ["collapsible", "detail-tabs", "mros", "notes.", "src/components/compliance/"],
+    "financial dashboard": ["src/components/dashboard/"],
+    "handbook image": ["Dockerfile.handbook", "handbook.nginx.conf", "scripts/handbook/"],
+    "kyc": ["kyc."],
+    "kyc capability": ["customer-kyc"],
+    "navigation and layout": ["error.screen", "home.", "sitemap."],
+    "partner": ["src/components/partner/"],
+    "passkey cancel": ["passkey-cancel"],
+    "passkey email": ["passkey-email"],
+    "passkey exit": ["passkey-exit"],
+    "passkey imports": ["passkey-imports"],
+    "passkey lock": ["passkey-lock"],
+    "passkey offline": ["passkey-offline"],
+    "passkey opening": ["passkey-opening"],
+    "passkey reload": ["passkey-reload"],
+    "passkey several wallets": ["passkey-wallets"],
+    "passkey sign-in": ["passkey-confirm-request", "passkey-frame-note", "passkey-host", "passkey-new-entry"],
+    "passkey wallet": ["passkey-glyph", "passkey-pull", "passkey-revoke-sheet", "passkey-words-sheet"],
+    "payment links": ["payment-status-tile", "stickers."],
+    "prd deploy by hand": ["scripts/deploy-prd-by-hand"],
+    "quotes and orders": ["order."],
+    "realunit": ["src/components/realunit/"],
+    "release gate": [".github/workflows/release-gate-main.yml", "scripts/checks/release-gate"],
+    "sell and swap": [
+      "edit-bank-overlay",
+      "order.dto",
+      "safe-completion",
+      "safe.dto",
+      "safe.screen",
+      "sell.",
+      "sepa.",
+      "swap.",
+      "trade-"
+    ],
+    "support": ["chat.", "debug-query", "issue-table", "src/components/support-templates/", "src/components/support/"],
+    "transactions": ["blockchain-tx", "download.", "invoice.", "transaction."],
+    "wallet client": ["referral-"],
+    "wallet connections": [
+      "agent-environment",
+      "bitbox",
+      "blockchain",
+      "device-transport",
+      "ledger",
+      "phantom",
+      "platform-support",
+      "sign-hint",
+      "trust-",
+      "wallet-drift"
+    ],
+    "wallet referral": ["wallet-referral"],
+    "widget": ["web-component", "widget-session"],
+    "widget build": ["scripts/build-widget.sh"]
+  },
   "runs": [
-    { "name": "build/app", "command": "npm run build:dev" },
-    { "name": "build/widget", "command": "npm run widget:dev" },
+    { "name": "build/app", "topics": ["app build"], "command": "npm run build:dev" },
+    { "name": "build/widget", "topics": ["widget build"], "command": "npm run widget:dev" },
     { "name": "tooling/light checks", "command": "node scripts/test-runs/light-checks.js" },
-    { "name": "tooling/prd deploy by hand", "command": "bash scripts/deploy-prd-by-hand.test.sh" },
-    { "name": "tooling/release gate", "command": "node --test scripts/checks/release-gate.test.mjs" },
+    {
+      "name": "tooling/prd deploy by hand",
+      "topics": ["prd deploy by hand"],
+      "command": "bash scripts/deploy-prd-by-hand.test.sh"
+    },
+    {
+      "name": "tooling/release gate",
+      "topics": ["release gate"],
+      "command": "node --test scripts/checks/release-gate.test.mjs"
+    },
 
     {
       "name": "codeql",
@@ -22,6 +88,7 @@
     },
     {
       "name": "handbook image",
+      "topics": ["handbook image"],
       "workflow": ".github/workflows/handbook-check.yaml",
       "command": "bash scripts/handbook/image-smoke.sh"
     },
@@ -174,9 +241,10 @@
       ]
     },
     { "name": "jest/financial dashboard", "tests": ["dashboard"] },
-    { "name": "jest/kyc", "tests": ["customer-kyc", "kyc-"] },
+    { "name": "jest/kyc", "topics": ["kyc capability"], "tests": ["customer-kyc", "kyc-"] },
     {
       "name": "jest/navigation and layout",
+      "topics": ["widget"],
       "tests": [
         "app-widget",
         "back-navigation",
@@ -196,6 +264,7 @@
     { "name": "jest/passkey desk", "tests": ["passkey-desk"] },
     {
       "name": "jest/passkey fees",
+      "topics": ["passkey cancel"],
       "tests": [
         "passkey-cancel",
         "passkey-custom-fee",
@@ -237,6 +306,7 @@
     },
     {
       "name": "jest/passkey settings",
+      "topics": ["passkey imports", "passkey exit", "passkey email"],
       "tests": [
         "passkey-email",
         "passkey-error-text",
@@ -250,6 +320,7 @@
     },
     {
       "name": "jest/passkey sign-in",
+      "topics": ["passkey opening", "passkey lock", "passkey reload"],
       "tests": [
         "connect-passkey",
         "passkey-guard",
@@ -276,6 +347,7 @@
     },
     {
       "name": "jest/passkey wallet",
+      "topics": ["passkey offline", "passkey several wallets"],
       "tests": [
         "passkey-bytes",
         "passkey-cache",
@@ -364,6 +436,7 @@
     { "name": "jest/transactions", "tests": ["transaction-"] },
     {
       "name": "jest/wallet client",
+      "topics": ["wallet referral"],
       "tests": [
         "wallet-client",
         "wallet-entry",
@@ -403,6 +476,7 @@
 
     {
       "name": "e2e/account",
+      "topics": ["account", "account settings", "kyc capability"],
       "files": [
         "account.spec.ts",
         "customer-kyc-capabilities.spec.ts",
@@ -412,10 +486,12 @@
     },
     {
       "name": "e2e/app shell",
+      "topics": ["app shell"],
       "files": ["offline-start.spec.ts", "pwa-main-app.spec.ts", "pwa-shell.spec.ts", "pwa-update.spec.ts"]
     },
     {
       "name": "e2e/buy",
+      "topics": ["buy"],
       "files": [
         "buy.spec.ts",
         "price-quote.spec.ts",
@@ -424,21 +500,27 @@
         "shared/buy-signed-out.spec.ts"
       ]
     },
-    { "name": "e2e/compliance", "files": ["compliance.spec.ts"] },
-    { "name": "e2e/compliance cases", "files": ["compliance-cases.spec.ts"] },
-    { "name": "e2e/financial dashboard", "files": ["dashboard-financial.spec.ts"] },
+    { "name": "e2e/compliance", "topics": ["compliance"], "files": ["compliance.spec.ts"] },
+    { "name": "e2e/compliance cases", "topics": ["compliance"], "files": ["compliance-cases.spec.ts"] },
+    { "name": "e2e/financial dashboard", "topics": ["financial dashboard"], "files": ["dashboard-financial.spec.ts"] },
     {
       "name": "e2e/harness",
       "files": ["environment-run.spec.ts", "factories.spec.ts", "shared-run-mode.spec.ts"]
     },
-    { "name": "e2e/invoices and sepa", "files": ["sepa-misc.spec.ts", "shared/invoices.spec.ts"] },
-    { "name": "e2e/kyc", "files": ["kyc-continue-race.spec.ts", "kyc.spec.ts"] },
+    {
+      "name": "e2e/invoices and sepa",
+      "topics": ["transactions"],
+      "files": ["sepa-misc.spec.ts", "shared/invoices.spec.ts"]
+    },
+    { "name": "e2e/kyc", "topics": ["kyc"], "files": ["kyc-continue-race.spec.ts", "kyc.spec.ts"] },
     {
       "name": "e2e/lightning",
+      "topics": ["passkey lightning"],
       "files": ["pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
     },
     {
       "name": "e2e/navigation",
+      "topics": ["navigation and layout"],
       "files": [
         "cross-cutting.spec.ts",
         "screen-sync.spec.ts",
@@ -448,9 +530,10 @@
         "smoke.spec.ts"
       ]
     },
-    { "name": "e2e/partner", "files": ["partner.spec.ts"] },
+    { "name": "e2e/partner", "topics": ["partner"], "files": ["partner.spec.ts"] },
     {
       "name": "e2e/payment links",
+      "topics": ["payment links"],
       "files": [
         "payment-links.spec.ts",
         "shared/payment-link-pages.spec.ts",
@@ -458,10 +541,11 @@
         "shared/stickers.spec.ts"
       ]
     },
-    { "name": "e2e/realunit", "files": ["realunit.spec.ts"] },
-    { "name": "e2e/sell and swap", "files": ["sell-swap.spec.ts"] },
+    { "name": "e2e/realunit", "topics": ["realunit"], "files": ["realunit.spec.ts"] },
+    { "name": "e2e/sell and swap", "topics": ["sell and swap"], "files": ["sell-swap.spec.ts"] },
     {
       "name": "e2e/sell from a wallet",
+      "topics": ["sell and swap"],
       "files": [
         "sell-wallet-aml.spec.ts",
         "shared/sell-signed-out.spec.ts",
@@ -469,9 +553,10 @@
         "shared/swap-signed-out.spec.ts"
       ]
     },
-    { "name": "e2e/sign-in", "files": ["auth.spec.ts"] },
+    { "name": "e2e/sign-in", "topics": ["sign-in"], "files": ["auth.spec.ts"] },
     {
       "name": "e2e/sign-in with a wallet",
+      "topics": ["wallet connections"],
       "files": [
         "shared/email-links.spec.ts",
         "shared/login.spec.ts",
@@ -479,29 +564,38 @@
         "wallet-login.spec.ts"
       ]
     },
-    { "name": "e2e/staff hardware key", "files": ["hardware-key.spec.ts"] },
+    { "name": "e2e/staff hardware key", "topics": ["staff hardware key"], "files": ["hardware-key.spec.ts"] },
     {
       "name": "e2e/support",
+      "topics": ["support"],
       "files": ["support-dashboard.spec.ts", "support-debug.spec.ts", "support.spec.ts"]
     },
-    { "name": "e2e/transactions", "files": ["fiat-balance.spec.ts", "transactions.spec.ts"] },
+    {
+      "name": "e2e/transactions",
+      "topics": ["transactions"],
+      "files": ["fiat-balance.spec.ts", "transactions.spec.ts"]
+    },
     {
       "name": "e2e/wallet connections",
+      "topics": ["wallet connections"],
       "files": ["hardware-wallet.spec.ts", "trezor-suite.spec.ts", "wallet-connect.spec.ts"]
     },
-    { "name": "e2e/wallet entry points", "files": ["wallet-entry-points.spec.ts"] },
-    { "name": "e2e/widget", "files": ["widget.spec.ts"] },
+    { "name": "e2e/wallet entry points", "topics": ["wallet client"], "files": ["wallet-entry-points.spec.ts"] },
+    { "name": "e2e/widget", "topics": ["widget"], "files": ["widget.spec.ts"] },
 
     {
       "name": "e2e/passkey cancel",
+      "topics": ["passkey cancel"],
       "files": ["passkey-cancel-cases.spec.ts", "passkey-cancel-fee-limit.spec.ts", "passkey-cancel.spec.ts"]
     },
     {
       "name": "e2e/passkey confirmation",
+      "topics": ["passkey send"],
       "files": ["passkey-transaction-confirmation.spec.ts"]
     },
     {
       "name": "e2e/passkey contacts and invitation",
+      "topics": ["passkey email", "wallet referral"],
       "files": [
         "passkey-email.spec.ts",
         "passkey-invitation.spec.ts",
@@ -511,6 +605,7 @@
     },
     {
       "name": "e2e/passkey fees",
+      "topics": ["passkey fees"],
       "files": [
         "passkey-btc-amount.spec.ts",
         "passkey-custom-fee-cases.spec.ts",
@@ -520,6 +615,7 @@
     },
     {
       "name": "e2e/passkey fiat values",
+      "topics": ["passkey values"],
       "files": [
         "passkey-fiat-balances.spec.ts",
         "passkey-fiat-values-bound.spec.ts",
@@ -530,6 +626,7 @@
     },
     {
       "name": "e2e/passkey history",
+      "topics": ["passkey business"],
       "files": [
         "passkey-business-history-cases.spec.ts",
         "passkey-business-history.spec.ts",
@@ -538,10 +635,12 @@
     },
     {
       "name": "e2e/passkey imports",
+      "topics": ["passkey imports"],
       "files": ["passkey-imports-password.spec.ts", "passkey-imports.spec.ts"]
     },
     {
       "name": "e2e/passkey networks",
+      "topics": ["passkey networks"],
       "files": [
         "passkey-wallet-hosted.spec.ts",
         "passkey-wallet-networks-dev.spec.ts",
@@ -551,6 +650,7 @@
     },
     {
       "name": "e2e/passkey offline",
+      "topics": ["passkey offline"],
       "files": [
         "passkey-offline-kept.spec.ts",
         "passkey-offline-password.spec.ts",
@@ -558,9 +658,14 @@
         "passkey-offline.spec.ts"
       ]
     },
-    { "name": "e2e/passkey opening", "files": ["passkey-open-bfcache.spec.ts", "passkey-open.spec.ts"] },
+    {
+      "name": "e2e/passkey opening",
+      "topics": ["passkey opening"],
+      "files": ["passkey-open-bfcache.spec.ts", "passkey-open.spec.ts"]
+    },
     {
       "name": "e2e/passkey password",
+      "topics": ["passkey password"],
       "files": [
         "passkey-password-functions.spec.ts",
         "passkey-password-manager.spec.ts",
@@ -570,6 +675,7 @@
     },
     {
       "name": "e2e/passkey protection",
+      "topics": ["passkey exit", "passkey lock"],
       "files": [
         "passkey-exit.spec.ts",
         "passkey-last-passkey.spec.ts",
@@ -580,17 +686,24 @@
     },
     {
       "name": "e2e/passkey reload",
+      "topics": ["passkey reload"],
       "files": ["passkey-load-reload-pages.spec.ts", "passkey-reload.spec.ts"]
     },
-    { "name": "e2e/passkey reload of each page", "files": ["passkey-reload-pages.spec.ts"] },
+    {
+      "name": "e2e/passkey reload of each page",
+      "topics": ["passkey reload"],
+      "files": ["passkey-reload-pages.spec.ts"]
+    },
     {
       "name": "e2e/passkey several wallets",
+      "topics": ["passkey several wallets"],
       "files": ["passkey-wallets-recognition.spec.ts", "passkey-wallets-scan.spec.ts", "passkey-wallets.spec.ts"]
     },
-    { "name": "e2e/passkey wallet", "files": ["passkey-wallet.spec.ts"] },
+    { "name": "e2e/passkey wallet", "topics": ["passkey wallet"], "files": ["passkey-wallet.spec.ts"] },
 
     {
       "name": "visual/account",
+      "topics": ["account", "account settings"],
       "files": [
         "account-merge.spec.ts",
         "connect-address-switch.spec.ts",
@@ -606,6 +719,7 @@
     },
     {
       "name": "visual/buy and sell",
+      "topics": ["buy", "sell and swap"],
       "files": [
         "fiat-balance.spec.ts",
         "guest-tx-action-secret.spec.ts",
@@ -621,6 +735,7 @@
     },
     {
       "name": "visual/compliance",
+      "topics": ["compliance"],
       "files": [
         "assign-transaction.spec.ts",
         "compliance-account-merge.spec.ts",
@@ -634,10 +749,12 @@
     },
     {
       "name": "visual/financial dashboard",
+      "topics": ["financial dashboard"],
       "files": ["dashboard-financial-kundengelder.spec.ts", "dashboard-financial-log-validity.spec.ts"]
     },
     {
       "name": "visual/layout",
+      "topics": ["navigation and layout"],
       "files": [
         "embedded-title.spec.ts",
         "info-banner-layout.spec.ts",
@@ -649,6 +766,7 @@
     },
     {
       "name": "visual/partner",
+      "topics": ["partner"],
       "files": [
         "partner-customer-overview.spec.ts",
         "partner-onboarding-fee-login-return.spec.ts",
@@ -657,14 +775,17 @@
     },
     {
       "name": "visual/passkey settings",
+      "topics": ["passkey settings", "passkey imports"],
       "files": ["passkey-email.spec.ts", "passkey-expert-mode.spec.ts", "passkey-imports.spec.ts"]
     },
     {
       "name": "visual/passkey sign-in",
+      "topics": ["passkey sign-in"],
       "files": ["passkey-login.spec.ts", "passkey-new-entry.spec.ts", "wallet-entry.spec.ts"]
     },
     {
       "name": "visual/passkey wallet",
+      "topics": ["passkey wallet"],
       "files": [
         "passkey-offline.spec.ts",
         "passkey-pull-refresh.spec.ts",
@@ -672,9 +793,10 @@
         "wallet-cancel.spec.ts"
       ]
     },
-    { "name": "visual/passkey wallet states", "files": ["passkey-wallet-states.spec.ts"] },
+    { "name": "visual/passkey wallet states", "topics": ["passkey desk"], "files": ["passkey-wallet-states.spec.ts"] },
     {
       "name": "visual/payment links",
+      "topics": ["payment links"],
       "files": [
         "merchant-page.spec.ts",
         "payment-link-assign.spec.ts",
@@ -684,6 +806,7 @@
     },
     {
       "name": "visual/realunit",
+      "topics": ["realunit"],
       "files": [
         "realunit-compliance.spec.ts",
         "realunit-dashboard.spec.ts",
@@ -694,6 +817,7 @@
     },
     {
       "name": "visual/sign-in",
+      "topics": ["sign-in", "wallet connections"],
       "files": [
         "cli-signature-format.spec.ts",
         "home-wallet-tile.spec.ts",
@@ -704,9 +828,10 @@
         "trezor-connect.spec.ts"
       ]
     },
-    { "name": "visual/staff hardware key", "files": ["staff-hardware-key.spec.ts"] },
+    { "name": "visual/staff hardware key", "topics": ["staff hardware key"], "files": ["staff-hardware-key.spec.ts"] },
     {
       "name": "visual/support",
+      "topics": ["support"],
       "files": ["support-debug.spec.ts", "support-issue-ticket-closed.spec.ts", "support-message-origin.spec.ts"]
     }
   ]

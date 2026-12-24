@@ -1,0 +1,118 @@
+'use strict';
+
+/*
+ * Fails until every heavy test run a pull request touches has a newer green row in docs/test-results.csv than on its
+ * base (.github/workflows/pr.yml, job `lint`). It starts nothing.
+ *
+ *   node scripts/test-runs/touched.js <base>   the base branch or commit, for example origin/develop
+ *
+ * Compared are the commit the branch forked from and the files here, also before the commit (a new file counts once it
+ * is added to git). A change touches a run when it changes
+ * - one of its test files, or a screenshot one of its spec files compares with;
+ * - its workflow;
+ * - code of one of its topics (runs.json). A topic names its code by the beginnings of paths, or of file names below
+ *   src/; a run of `jest` also has the topic of its own name, with the beginnings of its test files' names. A file
+ *   belongs to the topic of the longest beginning that fits.
+ * Imports do not count, so code in no topic (configuration, shared helpers, dependencies) touches nothing: it is named
+ * as a hint and never red.
+ */
+
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { REASONS, reasonOf } = require('./check');
+const { DEFINITION, LIST, ROOT, claimsOf, isJestTest, loadDefinition, parseList } = require('./list');
+
+const CODE = /^src\/.*\.(tsx?|css)$/;
+const SCREENSHOT = /^e2e\/screenshots\/baseline\/(.+?\.spec\.ts)-/;
+const NO_CODE = /^docs\/|\.md$/;
+
+const byLength = (a, b) => b.text.length - a.text.length;
+
+// Gives the function that names the runs a changed file touches. `before` holds the runs of the base: a deleted spec
+// file is still in one of them.
+function finderOf({ runs, topics }, before) {
+  const claimed = new Map(
+    [...before.filter((run) => !run.tests), ...runs].flatMap((run) => claimsOf(run).map((part) => [part, run.name])),
+  );
+  const tests = runs.flatMap((run) => (run.tests ?? []).map((text) => ({ text, name: run.name }))).sort(byLength);
+  // A beginning named in `topics` goes before the same one of a test file.
+  const code = [
+    ...Object.entries(topics).flatMap(([topic, texts]) => texts.map((text) => ({ text, topic, isPath: true }))),
+    ...tests.map(({ text, name }) => ({ text, topic: name.slice('jest/'.length) })),
+  ].sort(byLength);
+  const topicsOf = (run) => [...(run.topics ?? []), ...(run.tests ? [run.name.slice('jest/'.length)] : [])];
+
+  return (file) => {
+    const name = path.basename(file);
+    const screenshot = SCREENSHOT.exec(file);
+    const claim = claimed.get(screenshot ? `e2e/${screenshot[1]}` : file);
+    if (claim) return runs.some((run) => run.name === claim) ? [claim] : [];
+    if (isJestTest(file)) {
+      const test = tests.find(({ text }) => name.startsWith(text));
+      return test ? [test.name] : [];
+    }
+    const found = code.find(
+      ({ text, isPath }) => (isPath && file.startsWith(text)) || (CODE.test(file) && name.startsWith(text)),
+    );
+    return found ? runs.filter((run) => topicsOf(run).includes(found.topic)).map((run) => run.name) : [];
+  };
+}
+
+// Why the row of a touched run does not count, or ''. Its age is a matter of the release alone.
+function dueReason(values, valuesBefore, now) {
+  const reason = reasonOf(values, now);
+  if (reason && reason !== 'old') return REASONS[reason];
+  // Times of one format compare as text; a run that never ran holds 0, and a new run has no row before.
+  const timeOf = (row = '') => row.split(',')[0];
+  return timeOf(values) > timeOf(valuesBefore) ? '' : 'no newer result than on the base';
+}
+
+function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
+  const [base] = args;
+  if (args.length !== 1 || base.startsWith('-')) {
+    log('usage: touched.js <base branch or commit>');
+    return 2;
+  }
+  const git = (...params) => execFileSync('git', params, { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 28 });
+  const fork = git('merge-base', 'HEAD', base).trim();
+  // Without renames, so a file that moved counts at both places.
+  const files = git('diff', '--no-renames', '--name-only', '-z', fork).split('\0').filter(Boolean);
+  // A base from before the list has no runs and no rows.
+  const hasList = git('ls-tree', '--name-only', fork, '--', DEFINITION, LIST).split('\n').length === 3;
+  const before = hasList ? JSON.parse(git('show', `${fork}:${DEFINITION}`)).runs : [];
+  const rowsBefore = hasList ? parseList(git('show', `${fork}:${LIST}`)) : new Map();
+
+  const definition = loadDefinition(root);
+  const rows = parseList(fs.readFileSync(path.join(root, LIST), 'utf8'));
+  const runsOf = finderOf(definition, before);
+  const touched = new Map();
+  const central = [];
+  for (const file of files) {
+    const names = runsOf(file);
+    for (const name of names) touched.set(name, [...(touched.get(name) ?? []), file]);
+    if (!names.length && !NO_CODE.test(file)) central.push(file);
+  }
+
+  const due = [...touched.keys()]
+    .map((name) => ({ name, reason: dueReason(rows.get(name), rowsBefore.get(name), now) }))
+    .filter(({ reason }) => reason);
+  log(`${touched.size} test runs touched, ${due.length} without a newer green result`);
+  for (const { name, reason } of due) {
+    const [first, ...more] = touched.get(name);
+    log(`- ${name}: ${reason} (touched by ${first}${more.length ? ` and ${more.length} more` : ''})`);
+  }
+  if (due.length) {
+    const names = due.map(({ name }) => `"${name}"`).join(' ');
+    log(`Start them in a test VM and commit ${LIST}: node scripts/test-runs/start.js ${names}`);
+  }
+  if (central.length) {
+    log(`Hint, never red: ${central.length} changed files belong to no topic and touch no run:`);
+    for (const file of central) log(`- ${file}`);
+  }
+  return due.length ? 1 : 0;
+}
+
+module.exports = { finderOf, main };
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
