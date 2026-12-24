@@ -21,10 +21,12 @@ fail() {
   exit 1
 }
 
-# A checkout without what a build makes anew and without the images of the app's visual tests.
+# A checkout without what a build makes anew, without the images of the app's visual tests and without the settings of
+# a developer (.dockerignore leaves those out as well).
 copy() {
   mkdir "$2"
-  tar -C "$1" --exclude=./.git --exclude=./e2e --exclude=node_modules --exclude=./build --exclude=./dist -cf - . | tar -C "$2" -xf -
+  tar -C "$1" --exclude=./.git --exclude=./e2e --exclude=node_modules --exclude=./build --exclude=./dist \
+    --exclude='./.env' --exclude='./.env.*' -cf - . | tar -C "$2" -xf -
 }
 
 # With a cache of its own: from a filled one npm unpacks everything at once and takes more memory than a test VM has.
@@ -95,6 +97,7 @@ start_api() {
     # NODE_PATH: the API imports by `src/...`, which page-stack-api-build.js leaves as it is.
     # MALLOC_ARENA_MAX and the heap: without them the API takes so much that a test VM may end it.
     exec env "${api_env[@]}" PORT=3100 UV_THREADPOOL_SIZE=64 PAYMENT_WEBHOOK_PRIVATE_KEY="$webhook_key" \
+      REALUNIT_GRAPH_URL=http://127.0.0.1:3998 REALUNIT_PRIZE_WALLET_ADDRESS=0x9999999999999999999999999999999999999999 \
       NODE_PATH="$DIR/api/dist" MALLOC_ARENA_MAX=2 \
       node --max-old-space-size=480 --max-semi-space-size=8 dist/src/main > "$RUN_DIR/api.log" 2>&1
   ) &
@@ -111,6 +114,8 @@ run_sealed() {
   printf '127.0.0.1 localhost sql-dfx-api-loc frontend.e2e.test\n' > "$RUN_DIR/hosts"
   mount --bind "$RUN_DIR/hosts" /etc/hosts
   mount -t tmpfs tmpfs /dev/shm
+  mkdir "$RUN_DIR/tmp"
+  export TMPDIR="$RUN_DIR/tmp"
 
   echo "page-stack: starting the stack"
   install -d -o postgres "$RUN_DIR/pg"
@@ -118,6 +123,8 @@ run_sealed() {
   runuser -u postgres -- "$PG_BIN/pg_ctl" -D "$RUN_DIR/pg" -w -l "$RUN_DIR/pg/db.log" \
     -o "-c unix_socket_directories= -c listen_addresses=127.0.0.1" start > "$RUN_DIR/db.log"
   "$PG_BIN/createdb" -h 127.0.0.1 -U sa dfx
+
+  node "$STACK_DIR/scripts/page-stack-indexer.js" 3998 > "$RUN_DIR/indexer.log" 2>&1 &
 
   # The API makes the schema at its first start and reads the rows of up.sh into memory only at the next one.
   start_api

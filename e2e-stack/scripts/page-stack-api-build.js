@@ -61,6 +61,34 @@ function assert(isTrue, message) {
   if (!isTrue) throw new Error(JSON.stringify(message));
 }
 
-module.exports = { build, typeOf };
+// What the measured pages need and the local configuration of the API holds otherwise: the products it leaves off, and
+// in the links it gives out the address the app reaches it at, that of front-api. Changed only in this copy.
+const PRODUCTS = ['custody', 'realUnit', 'swap'];
+const SETTINGS = {
+  'environments/loc.js': PRODUCTS.map((product) => [
+    new RegExp(`(?<=^\\s+${product}: )(?:true|false)(?=,)`, 'm'),
+    'true',
+  ]),
+  'config.js': [[/(?<=http:\/\/localhost:)\$\{this\.port\}/, '3000']],
+};
 
-if (require.main === module) build(path.resolve(process.argv[2]));
+function configure(root, settings = SETTINGS) {
+  for (const [name, changes] of Object.entries(settings)) {
+    const file = path.join(root, 'dist', 'src', 'config', name);
+    let code = fs.readFileSync(file, 'utf8');
+    for (const [setting, value] of changes) {
+      const parts = code.split(setting);
+      assert(parts.length === 2, `${name} of the API does not hold ${setting} once`);
+      code = parts.join(value);
+    }
+    fs.writeFileSync(file, code);
+  }
+}
+
+module.exports = { build, configure, typeOf };
+
+if (require.main === module) {
+  const root = path.resolve(process.argv[2]);
+  build(root);
+  configure(root);
+}

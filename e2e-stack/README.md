@@ -649,15 +649,23 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
 ## Measuring the load time of a page
 
 `specs/response-times.spec.ts` measures only for `node scripts/response-times/measure.js` (run it from the repository
-root); in every other run its cases are skipped. `specs/fixtures/page-visits.json` holds one entry per page: `as` (a
-new `customer`, or the staff role that opens the page), `text` (the exact text of an element that page alone shows once
-its content is there) and `path` (the address to open, for a page whose pattern holds a placeholder). A page without an
-entry cannot be measured; the command names it.
+root); in every other run its cases are skipped. `specs/fixtures/page-visits.json` holds one entry per page; a page
+without one cannot be measured, and the command names it:
+
+- `as`: who opens the page: a new `customer`, a `guest` (signed out) or a staff role;
+- `text`: the exact text of an element that page alone shows once its content is there;
+- `data`: the function of `specs/fixtures/page-visit-data.ts` that makes the synthetic starting state and gives the
+  values of the placeholders, for a page that needs one;
+- `path`: the address to open, where it is more than the pattern of the page with those values;
+- `before`: an address the customer comes from, for a page that shows what another one left;
+- `lands`: the path at the end, for a page that always leads on to another one;
+- `refused`: the status of the one refusal a page is there for. Any other refused or failed answer ends the measurement.
 
 `measure.js` does not use the Docker stack but `scripts/page-stack.sh`: Postgres, the DFX API, front-api, the app and
 Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start. Then each page gets a
 stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not meet
-(only the browser stays, in Playwright's cache). The Docker stack is one per machine: a second `scripts/run.sh` waits
+(only the browser stays, in Playwright's cache). The DFX API runs with the products its local configuration leaves off
+(`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer. The Docker stack is one per machine: a second `scripts/run.sh` waits
 for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh` needs Linux, root, Node.js 24, PostgreSQL 16, the packages of
 this repository and a checkout of the DFX API and of front-api, beside this repository or named by `E2E_API_REPO` and
 `E2E_FRONT_API_REPO`:

@@ -3,9 +3,10 @@
  * times"). `node scripts/response-times/measure.js` starts exactly the due pages of fixtures/page-visits.json; without
  * E2E_MEASURE_PAGES every case is skipped, so no other run measures anything.
  *
- * The time is that of an in-app navigation of a signed-in user (docs/100-ms-rule.md, section 2): from the change of the
- * address to the first frame in which the page shows the text of its entry, shows no spinner and waits for no answer
- * any more, and stays so. The page is opened once before, so its code is loaded.
+ * The time is that of an in-app navigation (docs/100-ms-rule.md, section 2), signed in or, for a page before the
+ * sign-in, signed out: from the change of the address to the first frame in which the page shows the text of its entry,
+ * shows no spinner and waits for no answer any more, and stays so. The page is opened once before, so its code is
+ * loaded.
  *
  * A case passes whatever the time is: a slow page is written down as slow. It fails, and writes nothing, when the page
  * does not show its content, leads elsewhere or gets a refused or failed answer.
@@ -14,23 +15,23 @@
  */
 
 import type { Page, Request } from '@playwright/test';
-import {
-  cleanupCreatedData,
-  createUser,
-  expect,
-  gotoWithSession,
-  loginAs,
-  normPath,
-  queryRows,
-  test,
-} from './fixtures';
+import { cleanupCreatedData, expect, gotoWithSession, loginAs, normPath, test, type TestRole } from './fixtures';
+import { createCustomer, PAGE_DATA } from './fixtures/page-visit-data';
 import pageVisits from './fixtures/page-visits.json';
 
 interface PageVisit {
-  /** `customer`: a new customer with KYC level 50, which a bank quote needs; otherwise the staff role. */
-  as: 'customer' | 'Admin' | 'Compliance';
-  /** The path to open, for a page whose pattern holds a placeholder. */
+  /** `customer`: a new customer with KYC level 50; `guest`: signed out; otherwise the staff role. */
+  as: 'customer' | 'guest' | TestRole;
+  /** The function of PAGE_DATA that makes the starting state and gives the values of the placeholders. */
+  data?: keyof typeof PAGE_DATA;
+  /** The path to open, for a page that needs more than its pattern with the values of `data`. */
   path?: string;
+  /** A path the customer comes from, opened before the visits. */
+  before?: string;
+  /** The path at the end, for a page that always leads on to another one. */
+  lands?: string;
+  /** The status of the one refusal the page is there for, such as that of a payment link nobody took yet. */
+  refused?: number;
   /** The exact text of an element only this page shows once its content is there. */
   text: string;
 }
@@ -39,19 +40,6 @@ const VISITS = Object.entries(pageVisits as Record<string, PageVisit>);
 /** How long the page must stay as it is before the time counts. */
 const SETTLED_MS = 1000;
 const LIMIT_MS = 30_000;
-
-async function sessionOf(as: PageVisit['as']): Promise<string> {
-  if (as !== 'customer') return (await loginAs(as)).jwt;
-  const user = await createUser({
-    tag: 'response-times',
-    kycLevel: 50,
-    completePersonalData: true,
-    language: 'EN',
-  });
-  // Without a limit of its own the account may trade nothing at this level, so no quote would be made (buy.spec.ts).
-  await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
-  return user.jwt;
-}
 
 /** Opens `path` through the router and gives the milliseconds until its content is there for good. */
 function visit(page: Page, path: string, text: string): Promise<number> {
@@ -126,12 +114,17 @@ test.describe('Response times', () => {
     await cleanupCreatedData();
   });
 
-  for (const [name, { as, path = name, text }] of VISITS) {
+  for (const [name, { as, data, path: pattern = name, before, lands, refused: expected, text }] of VISITS) {
     test(`response time of ${name}`, async ({ page }) => {
       test.setTimeout(4 * LIMIT_MS);
+      const customer = as === 'customer' || data ? await createCustomer() : undefined;
+      const values: Record<string, string> = data && customer ? await PAGE_DATA[data](customer) : {};
+      const fill = (part: string) => part.replace(/\{(\w+)\}/g, (_, key) => encodeURIComponent(values[key]));
+      const path = fill(pattern);
       // The measured visit starts on another page, which must not show the text already.
-      const [origin, originText] =
-        name === '/settings' ? ['/account', 'Annual trading volume'] : ['/settings', 'Your Bank Accounts'];
+      let [origin, originText] = ['/settings', 'Your Bank Accounts'];
+      if (name === '/settings') [origin, originText] = ['/account', 'Annual trading volume'];
+      if (as === 'guest') [origin, originText] = ['/support', 'View tickets'];
       const content = page.getByText(text, { exact: true }).filter({ visible: true });
       const refused: string[] = [];
       // Only the requests of the measured visit count, not a late answer to one of the visits before.
@@ -150,10 +143,17 @@ test.describe('Response times', () => {
         if (reason !== 'net::ERR_ABORTED' && measured.has(request)) refused.push(`${reason} ${request.url()}`);
       });
 
-      await gotoWithSession(page, origin, await sessionOf(as));
+      // The app reads the parameters of a link when it starts, so the page before already carries them.
+      const start = `${origin}${new URL(path, 'http://app').search}`;
+      if (as === 'guest') await page.goto(start);
+      else {
+        const { jwt } = as === 'customer' && customer ? customer : await loginAs(as as TestRole);
+        await gotoWithSession(page, start, jwt);
+      }
       await expect(page.getByText(originText, { exact: true }).first()).toBeVisible();
       await expect(content, `${origin} already shows "${text}"`).toHaveCount(0);
 
+      if (before) await visit(page, fill(before), text);
       await visit(page, path, text);
       await visit(page, origin, originText);
       await expect(content).toHaveCount(0);
@@ -161,8 +161,10 @@ test.describe('Response times', () => {
       isMeasuring = true;
       const elapsed = await visit(page, path, text);
 
-      expect(normPath(new URL(page.url()).pathname)).toBe(normPath(path));
-      expect(refused, 'a page with a refused or failed answer did not do its work').toEqual([]);
+      expect(normPath(new URL(page.url()).pathname)).toBe(normPath(new URL(lands ?? path, page.url()).pathname));
+      const unexpected = expected ? refused.filter((answer) => !answer.startsWith(`${expected} `)) : refused;
+      expect(unexpected, 'a page with a refused or failed answer did not do its work').toEqual([]);
+      if (expected) expect(refused, `${name} is there for one refusal`).toHaveLength(1);
       // The form of a record scripts/response-times/update.js reads, at the start of a line.
       console.log(`response-time ${new Date().toISOString()} ${elapsed.toFixed(3)}ms 200 ${name}`);
     });
