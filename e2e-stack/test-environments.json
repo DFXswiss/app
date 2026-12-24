@@ -5,6 +5,7 @@
   "compliance-cases.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "compliance.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "cross-cutting.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "customer-kyc-capabilities.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "dashboard-financial.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "environment-run.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "factories.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
