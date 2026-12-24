@@ -33,7 +33,8 @@ alone. In this repository:
 - The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
 - `node scripts/response-times/measure.js --list` names the due pages, without `--list` it measures them, and with page
   names only those ([how](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
-- `node scripts/response-times/check.js` judges the list for the release, as `release gate / response times`.
+- `node scripts/response-times/check.js` judges the list for the release, as `release gate / response times`, and
+  `node scripts/response-times/touched.js --base-ref <commit>` the pages a pull request touches, in its light checks.
 
 ## Complete test coverage is mandatory
 
@@ -1255,10 +1256,10 @@ nothing left to say.
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
 
-| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table, the touched test runs; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
-| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                                       |
+| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table, the touched test runs, the load times of the touched pages; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
+| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                                                                            |
 
 They run on a dispatch for the tip of its branch and on every push to `main`; a push of `develop` or `staging` is
 checked by its deploy workflow, and a release pull request shows the checks of that push run (see
