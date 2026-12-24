@@ -11,13 +11,17 @@
  *
  *   response-time 2026-01-31T08:58:08.537Z 18.042ms 200 GET /v1/example/{id}
  *
+ * The record of a page names no method (`200 /example/{id}`), but like that of an endpoint the pattern of the route,
+ * never the path that was opened.
+ *
  * A newer record replaces the row, a row without a newer one stays, an endpoint the code adds gets a row, and a row
  * whose endpoint left the code goes. An endpoint without a record keeps its two values empty. Only endpoints the code
  * registers (routes.js) reach the file, so no path a client sent can. Not taken, but counted in the output: a refused
  * or failed request (status 400 and above), which did not do the work of its endpoint, one that ended `aborted` or was
- * an open `stream`, and a name without a row (a HEAD request, `<method> unmatched`, a removed endpoint). How many of
- * them took longer than the bound is a line of its own, so the file never hides them silently; an open stream is not
- * among those, its time is no answer time.
+ * an open `stream`, a name without a row (a HEAD request, `<method> unmatched`, a removed endpoint) and a time that
+ * does not exist or is still to come (the clock of the server ahead of this one). How many of them took longer than the
+ * bound is a line of its own, so the file never hides them silently; an open stream is not among those, its time is no
+ * answer time.
  */
 
 const fs = require('node:fs');
@@ -34,11 +38,11 @@ const ENDPOINT = String.raw`(?:[A-Z]+ )?/[\w/{}.*-]*`;
 // What the server writes in front of a record: nothing, the prefix of Nest's logger or morgan's access line. A record
 // anywhere else in a line is text a client may have sent (a user agent, a body in a trace), so it does not count. What
 // no reader can tell is a line break a client sent and a server wrote raw into a plain-text log; in a JSON line it can.
-const BEFORE = String.raw`(?:\[Nest\] \d+\s+- [\d/.,:\s]+(?:[AP]M\s+)?LOG \[RequestTime\] |[A-Z]+ \S+ (?:\d{3}|-) (?:[\d.]+|-) ms - (?:\d+|-) )?`;
+const BEFORE = String.raw`(?:\[Nest\] \d+\s+- [\d/.,:\s]+(?:[AP]M\s+)?LOG \[RequestTime\] |[A-Z-]+ \S+ (?:\d{3}|-) (?:[\d.]+|-) ms - (?:\d+|-) )?`;
 // The name ends at a space or at the end of the line, so a path with another character is no record instead of a
 // shorter path.
 const RECORD = new RegExp(
-  `^${BEFORE}response-time (${TIME}) (\\d+(?:\\.\\d+)?)ms (\\d{3}) (${ENDPOINT}|[A-Z-]+ unmatched)(?=\\s|$)(?: (aborted|stream))?`,
+  `^${BEFORE}response-time (${TIME}) (\\d{1,12}(?:\\.\\d+)?)ms ([1-5]\\d{2}) (${ENDPOINT}|[A-Z-]+ unmatched)(?: (aborted|stream))?(?=\\s|$)`,
 );
 // eslint-disable-next-line no-control-regex -- the colour codes of a terminal
 const COLOUR = /\x1b\[[0-9;]*m/g;
@@ -62,7 +66,7 @@ function parseCsv(text) {
   const rows = new Map();
   for (const line of lines) {
     const match = ROW.exec(line);
-    if (!match) throw new Error(`not a row: ${line}`);
+    if (!match || (match[3] && !isPastTime(match[3]))) throw new Error(`not a row: ${line}`);
     if (rows.has(match[1])) throw new Error(`two rows for ${match[1]}`);
     rows.set(match[1], { duration: match[2] ?? '', measuredAt: match[3] ?? '' });
   }
@@ -95,7 +99,7 @@ function parseRecords(text) {
   const records = [];
   for (const line of text.split('\n')) {
     const match = RECORD.exec(textOf(line).replace(COLOUR, ''));
-    if (!match || !isPastTime(match[1])) continue;
+    if (!match) continue;
     records.push({
       measuredAt: match[1],
       ms: Number(match[2]),
@@ -109,18 +113,21 @@ function parseRecords(text) {
 
 function renew(rows, endpoints, records) {
   const next = new Map([...endpoints].sort(byPath).map((e) => [e, rows.get(e) ?? { duration: '', measuredAt: '' }]));
-  const skipped = { incomplete: 0, slow: 0, unknown: 0 };
+  const skipped = { incomplete: 0, slow: 0, time: 0, unknown: 0 };
 
   for (const record of records) {
     const row = next.get(record.endpoint);
-    const isComplete = record.status < 400 && !record.end;
-    if (row && isComplete) {
-      if (record.measuredAt > row.measuredAt) {
+    const isComplete = record.status >= 200 && record.status < 400 && !record.end;
+    const isPast = isPastTime(record.measuredAt);
+    if (row && isComplete && isPast) {
+      // Of two records of one millisecond the slower one counts, whatever the order of the lines.
+      const isSameTime = record.measuredAt === row.measuredAt;
+      if (record.measuredAt > row.measuredAt || (isSameTime && record.ms > Number(row.duration))) {
         next.set(record.endpoint, { duration: formatDuration(record.ms), measuredAt: record.measuredAt });
       }
       continue;
     }
-    skipped[isComplete ? 'unknown' : 'incomplete'] += 1;
+    skipped[!isPast ? 'time' : isComplete ? 'unknown' : 'incomplete'] += 1;
     if (record.end !== 'stream' && record.ms > BOUND_MS) skipped.slow += 1;
   }
   return { rows: next, skipped };
@@ -136,6 +143,8 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : `${HEADER}\n`;
   const isCheck = args.includes('--check');
   const sources = args.filter((arg) => arg !== '--check');
+  const option = sources.find((source) => source.startsWith('--'));
+  if (option) throw new Error(`unknown option ${option}: update.js [file ...] or update.js --check`);
   if (isCheck && sources.length) throw new Error('--check takes no file');
 
   const records = sources.flatMap((source) => parseRecords(fs.readFileSync(source === '-' ? 0 : source, 'utf8')));
@@ -149,10 +158,10 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
     log('docs/response-times.csv is not current: run node scripts/response-times/update.js');
     return 1;
   }
-  if (records.length) {
+  if (sources.length) {
     log(
       `${records.length} records read, not taken: ${skipped.incomplete} refused, failed, aborted or streamed, ` +
-        `${skipped.unknown} without a row`,
+        `${skipped.unknown} without a row, ${skipped.time} with a time that does not exist or is to come`,
     );
     if (skipped.slow)
       log(`${skipped.slow} of those not taken took longer than ${BOUND_MS} ms, open streams not counted`);
