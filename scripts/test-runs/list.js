@@ -14,7 +14,9 @@
  * What is heavy is read from the code, so nothing heavy is without a run and no run is about something that is gone:
  * - `e2e`: the spec files of the full-stack harness with "ci": true in e2e-stack/test-environments.json. The unit
  *   tests of its fixtures and the ownership half of route-coverage.spec.ts run in the light checks. The navigation
- *   half of route-coverage.spec.ts judges the navigations of all spec files together, so no single run can hold it;
+ *   half of route-coverage.spec.ts judges the navigations of all spec files together, so no single run can hold it.
+ *   response-times.spec.ts measures for docs/response-times.csv alone (scripts/response-times/measure.js) and skips
+ *   every case in any other run;
  * - `visual`: the specs of the visual gate (scripts/visual/gate.cjs);
  * - `jest`: every Jest test file, so no run is the whole suite;
  * - the workflows of the heavy suites (the concurrency group `heavy:<suite>`) but those of these groups;
@@ -41,7 +43,7 @@ const GROUPS = {
   e2e: { directory: 'e2e-stack/specs/', argument: 'specs/', workflow: '.github/workflows/full-stack-e2e.yml' },
   visual: { directory: 'e2e/', argument: 'e2e/', workflow: '.github/workflows/visual.yml' },
 };
-const LIGHT_SPEC = /(^|\/)route-coverage\.spec\.ts$|\.unit\.spec\.ts$/;
+const NO_HEAVY_SPEC = /(^|\/)(route-coverage|response-times)\.spec\.ts$|\.unit\.spec\.ts$/;
 
 const read = (root, file) => fs.readFileSync(path.join(root, file), 'utf8');
 const groupOf = (run) => run.name.split('/')[0];
@@ -81,7 +83,7 @@ function commandOf(run, commands, root) {
 function heavyParts(root) {
   const { gateSpecs, liveBackendSpecs } = require('../visual/gate.cjs');
   const places = JSON.parse(read(root, 'e2e-stack/test-environments.json'));
-  const harness = Object.keys(places).filter((spec) => places[spec].ci && !LIGHT_SPEC.test(spec));
+  const harness = Object.keys(places).filter((spec) => places[spec].ci && !NO_HEAVY_SPEC.test(spec));
   const gate = gateSpecs(
     path.join(root, 'e2e'),
     liveBackendSpecs(path.join(root, 'e2e/visual/live-backend-specs.json')),

@@ -36,7 +36,8 @@ function repository(t, runs) {
     fs.writeFileSync(path.join(root, file), text);
   };
   const places = { 'buy.spec.ts': { ci: true }, 'off.spec.ts': { ci: false }, 'a.unit.spec.ts': { ci: true } };
-  write('e2e-stack/test-environments.json', JSON.stringify({ ...places, 'route-coverage.spec.ts': { ci: true } }));
+  const others = { 'route-coverage.spec.ts': { ci: true }, 'response-times.spec.ts': { ci: true } };
+  write('e2e-stack/test-environments.json', JSON.stringify({ ...places, ...others }));
   write('e2e/visual/live-backend-specs.json', '[{ "file": "live.spec.ts", "reason": "x" }]');
   write('e2e/home.spec.ts', 'await expect(page).toHaveScreenshot();');
   write('e2e/live.spec.ts', 'await expect(page).toHaveScreenshot();');

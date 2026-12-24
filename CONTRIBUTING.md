@@ -14,6 +14,20 @@ The only exception is
 [Complete test coverage is mandatory](#complete-test-coverage-is-mandatory):
 no deviation from it can be declared or granted.
 
+## Heavy tests and response times
+
+What a pull request and a release need of them says the
+[rule in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/images/harness/RULES.md#what-a-pull-request-tests-and-measures)
+alone. In this repository:
+
+- The list of the heavy test runs is `docs/test-results.csv`, their definition `scripts/test-runs/runs.json`; change it
+  with a heavy spec file or workflow (a Jest file belongs to a run by the beginning of its name), then run
+  `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
+- The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
+- `node scripts/response-times/measure.js --list` names the due pages, without `--list` it measures them, and with page
+  names only those ([how](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
+- `node scripts/response-times/check.js` judges the list for the release, as `release gate / response times`.
+
 ## Complete test coverage is mandatory
 
 This rule is binding for every pull request and every contributor at DFX. It
@@ -1128,8 +1142,7 @@ format` (eslint and the checks that take seconds) and `Build and test` (the type
   Jest suite, both builds, the release gate tests and the PRD deploy test:
   `gh workflow run pr.yml --ref <branch> -f head=$(git rev-parse origin/<branch>)`. The release gate requires a
   successful full run on exactly the head of the release pull request into `main`, like a heavy suite (see
-  [Test and review protocol](#test-and-review-protocol)); before that release the work it holds is required there. A
-  change of the CI tooling (`.github/`, `scripts/`) runs the tests of the files it changes, each on its own.
+  [Test and review protocol](#test-and-review-protocol)); before that release the work it holds is required there.
 - **A push to `main`** tests and builds nothing again: its `Build and test` passes only with evidence
   (`scripts/checks/release-evidence.sh`): a release merge whose tree equals its second parent on `staging`, whose
   newest `release gate` status by GitHub Actions is `success` or which has a successful `PR CI full` run, or a
@@ -2938,6 +2951,8 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
     `PR Review Bot #<number> into main`.
   - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
     `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.
+  - `release gate / response times`: `success` or `failure` with the counts of `scripts/response-times/check.js`
+    ([Heavy tests and response times](#heavy-tests-and-response-times)); the whole report is in the log of the run.
   - `release gate`, the required status: `success` only when every item is `success` (the same conditions as
     before), `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
     otherwise, and `error` when a run stops on an error while it judges.
@@ -4144,14 +4159,6 @@ and feature switch rules still apply.
 | CodeQL                   | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)                   | `gh workflow run codeql.yml --repo DFXswiss/app --ref <your branch>`                                                  |
 | PR Review Bot            | [`.github/workflows/pr-review-bot.yml`](.github/workflows/pr-review-bot.yml)     | `gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <your branch> -f pr_number=<number> -f base_ref=develop` |
 | Handbook image and smoke | [`.github/workflows/handbook-check.yaml`](.github/workflows/handbook-check.yaml) | `gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <your branch>`                                         |
-
-**Every heavy test run has one row in `docs/test-results.csv`**: its name, the time, duration and CPU cores of its last
-real run, and the result; `0,0,0,` means it never ran. `scripts/test-runs/runs.json` is the one definition of the runs,
-each a topic a person or an agent can start alone; `node scripts/test-runs/list.js --commands` prints the command of
-each. A pull request that adds, renames or removes a heavy spec file or workflow changes that definition and runs
-`node scripts/test-runs/list.js`; the light checks fail when the runs, the list and the code differ. The Jest tests are
-cut into runs by the beginning of their file names; a new test file no beginning fits needs one. No row is changed by
-hand.
 
 **Full-stack E2E** runs the four services of the product at their current
 heads. All four repositories have the branches `develop`, `staging` and `main`.
