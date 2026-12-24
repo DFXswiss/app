@@ -137,10 +137,9 @@ test.describe('Run mode in the browser (local stand-in)', () => {
 
     const consoleLines = result.lines.filter((line) => line.type === 'console');
     expect(consoleLines.map((line) => line.level)).toEqual(expect.arrayContaining(['error', 'warning']));
-    // The page error, which the guard logs as `Error: <message>`, keeps no secret.
-    expect(consoleLines.map((line) => line.text)).toContain(
-      'Error: stand-in page error otp=[removed] token=[removed] auth: [removed]',
-    );
+    // The page error, which the guard logs as `Error: <message>`, keeps no secret: everything from its first sensitive
+    // name on is removed.
+    expect(consoleLines.map((line) => line.text)).toContain('Error: stand-in page error otp=[removed]');
     expect(result.stdout).not.toContain(STAND_IN_SECRET);
 
     // The failed test keeps its screenshot and trace.

@@ -567,56 +567,154 @@ test.describe('the run and its log', () => {
       'Authorization: Bearer abc.def.ghi cookie=sid=1 at https://api.dfx.swiss/v1/x?otp=99 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOjF9.sig',
     );
     for (const secret of ['abc.def.ghi', 'sid=1', 'otp=99', 'eyJhbGciOiJIUzI1NiJ9']) expect(text).not.toContain(secret);
-    // A step title names a relative address.
-    expect(redactText('GET "/v1/read?token=abc&lang=en"')).toBe('GET "/v1/read?token=[removed]&lang=en"');
-    // A console message names pairs in free text; an HTTP status code stays.
-    expect(redactText('failed with token=abc, {"apiKey": "k-1"}, session: s1, status code: 404')).toBe(
-      'failed with token=[removed], {"apiKey": "[removed]"}, session: [removed], status code: 404',
+    // A step title names a relative address: free text, so everything from the sensitive name on goes.
+    expect(redactText('GET "/v1/read?token=abc&lang=en"')).toBe('GET "/v1/read?token=[removed]');
+    // An absolute address before the end is redacted by name (no user name, password or fragment); a sensitive name
+    // inside one ends the text there; a status name that is not sensitive stays.
+    expect(redactText('see https://user:pw@example.test/a?lang=en#frag then token=abc, more')).toBe(
+      'see https://example.test/a?lang=en then token=[removed]',
     );
+    expect(redactText('request failed, status: 500, see https://example.test/a?otp=1&lang=en')).toBe(
+      'request failed, status: 500, see https://example.test/a?otp=[removed]',
+    );
+    for (const text of [
+      'see https://user:abc-secret@example.test/a?token=x',
+      'see https://example.test/a?token:abc-secret',
+      'see https://example.test/a?x=token=abc-secret',
+      'see https://example.test/a?token="abc-secret"',
+      'see https://example.test/a?token=Bearer abc-secret',
+    ]) {
+      expect(redactText(text), text).not.toContain('abc-secret');
+    }
   });
 
-  test('a numeric secret and every cookie of a header never reach the log; only a status code stays', () => {
-    // A step title, a test error and a console message: each passes redactText before it is logged.
-    expect(redactText('fill the one-time code otp=123456')).toBe('fill the one-time code otp=[removed]');
-    expect(redactText('Error: login failed {"otp": 123456, "token": 42}')).toBe(
-      'Error: login failed {"otp": [removed], "token": [removed]}',
-    );
-    // A short number under a sensitive name is removed too (a one-time code of three digits); only a status code under
-    // a status name stays.
-    expect(
-      redactText('password: 987654, code=123456, code=404, pin: 1234, status: 500, statusCode: 201, status code: 404'),
-    ).toBe(
-      'password: [removed], code=[removed], code=[removed], pin: [removed], status: 500, statusCode: 201, status code: 404',
-    );
-    // After an ordinary prefix, in any quoting, with any separator, inside a relative address, as a Bearer token.
-    for (const [text, redacted] of [
-      ['Error: otp=123456', 'Error: otp=[removed]'],
-      ['Error: token=example', 'Error: token=[removed]'],
-      ['Error: password: 987654', 'Error: password: [removed]'],
-      ['Warning: /login?token=private&lang=en', 'Warning: /login?token=[removed]&lang=en'],
-      ["failed with token: 'private value'", "failed with token: '[removed]'"],
-      ['auth: Bearer private', 'auth: [removed]'],
-      ['header Bearer private', 'header Bearer [removed]'],
-      ['TypeError: sessionId = abc-1 at load', 'TypeError: sessionId = [removed] at load'],
+  test('from the first sensitive name with a separator, the rest of a free text never reaches the log', () => {
+    // [text, secret, what is logged]: every example collected so far.
+    const cases: Array<[string, string, string]> = [
+      ['{"tokens":["abc-secret"]}', 'abc-secret', '{"tokens":[removed]'],
+      ['{"token":{"value":"abc-secret"}}', 'abc-secret', '{"token":[removed]'],
+      [JSON.stringify(JSON.stringify({ token: 'abc-secret' })), 'abc-secret', '"{\\"token\\":[removed]'],
+      ['token: "abc-secret', 'abc-secret', 'token: [removed]'],
+      ['password: correct horse battery', 'correct horse battery', 'password: [removed]'],
+      ['token => abc-secret', 'abc-secret', 'token => [removed]'],
+      ['secret=<abc-secret>', 'abc-secret', 'secret=[removed]'],
+      ['session: [abc-secret]', 'abc-secret', 'session: [removed]'],
+      ['Error: session=AbcPinXyz0123456789qwerty= expired', 'AbcPinXyz0123456789qwerty', 'Error: session=[removed]'],
+      ['/login?token=abcKEYdef=&lang=en', 'abcKEYdef', '/login?token=[removed]'],
+      ['Warning: /login?token=private&lang=en', 'private', 'Warning: /login?token=[removed]'],
+      ['Auth: otp = 123456', '123456', 'Auth: [removed]'],
+      ['Authentication: token="private value"', 'private value', 'Authentication: [removed]'],
+      [JSON.stringify({ password: 'foo"secret' }), 'foo', '{"password":[removed]'],
+      ['Error: otp=123456', '123456', 'Error: otp=[removed]'],
+      ['Error: token=example', 'example', 'Error: token=[removed]'],
+      ['Error: password: 987654', '987654', 'Error: password: [removed]'],
+      ["failed with token: 'private value'", 'private value', 'failed with token: [removed]'],
+      ['TypeError: sessionId = abc-1 at load', 'abc-1', 'TypeError: sessionId = [removed]'],
+      ['auth: Bearer private', 'private', 'auth: [removed]'],
+      ['header Bearer private', 'private', 'header Bearer [removed]'],
+      ['login with Basic dXNlcjpwYXNz', 'dXNlcjpwYXNz', 'login with Basic [removed]'],
+      ['pin: 1234', '1234', 'pin: [removed]'],
+      ['code=404', '404', 'code=[removed]'],
+      ['fill the one-time code otp=123456', '123456', 'fill the one-time code otp=[removed]'],
+      ['Error: login failed {"otp": 123456, "token": 42}', '123456', 'Error: login failed {"otp": [removed]'],
+      ['password: 987654, code=123456, pin: 1234', '987654', 'password: [removed]'],
+      ['Cookie: first=a; sid=private-value', 'private-value', 'Cookie: [removed]'],
+      ['Set-Cookie: sid=private-value; Path=/; HttpOnly', 'private-value', 'Set-Cookie: [removed]'],
+      ['sent {"cookie": "first=a; sid=private-value"}', 'private-value', 'sent {"cookie": [removed]'],
+      ['Authorization: Basic dXNlcjpwYXNz', 'dXNlcjpwYXNz', 'Authorization: [removed]'],
+      ['X-Api-Key: abc-secret', 'abc-secret', 'X-Api-Key: [removed]'],
+      ['auth.token=abc-secret', 'abc-secret', 'auth.token=[removed]'],
+      ['token:\tabc-secret', 'abc-secret', 'token:\t[removed]'],
+      ['`token`: `abc-secret`', 'abc-secret', '`token`: [removed]'],
+      ['%22token%22:%22abc-secret%22', 'abc-secret', '%22token%22:[removed]'],
+      ['%22token%22%3A%22abc-secret%22', 'abc-secret', '%22token%22%3A[removed]'],
       [
-        'Error: see https://example.test/a?otp=1&lang=en',
-        'Error: see https://example.test/a?otp=%5Bremoved%5D&lang=en',
+        'Error: stand-in page error otp=123456 token=abc-secret auth: Bearer abc-secret',
+        'abc-secret',
+        'Error: stand-in page error otp=[removed]',
       ],
-      // A sensitive pair after a sensitive prefix (the value takes the inner name too), and an escaped quote inside a
-      // quoted value.
-      ['Auth: otp = 123456', 'Auth: [removed]'],
-      ['Authentication: token="private value"', 'Authentication: [removed]'],
-      [JSON.stringify({ password: 'foo"secret' }), '{"password":"[removed]"}'],
-      // A secret that looks like a pair itself (base64 padding) goes as a whole.
-      ['Error: session=AbcPinXyz0123456789qwerty= expired', 'Error: session=[removed]'],
-      ['/login?token=abcKEYdef=&lang=en', '/login?token=[removed]&lang=en'],
-    ]) {
-      expect(redactText(text), text).toBe(redacted);
+    ];
+    for (const [text, secret, logged] of cases) {
+      const redacted = redactText(text);
+      expect(redacted, text).not.toContain(secret);
+      expect(redacted, text).toBe(logged);
     }
-    // A Cookie or Set-Cookie header loses its whole value, not only the first pair.
-    expect(redactText('Cookie: first=a; sid=private-value')).toBe('Cookie: [removed]');
-    expect(redactText('Set-Cookie: sid=private-value; Path=/; HttpOnly')).toBe('Set-Cookie: [removed]');
-    expect(redactText('sent {"cookie": "first=a; sid=private-value"}')).not.toContain('private-value');
+    // A status name that is not sensitive keeps its number.
+    expect(redactText('request failed, status: 500')).toBe('request failed, status: 500');
+  });
+
+  test('no generated sensitive name with a separator keeps its value in the log', () => {
+    // A seeded generator (mulberry32): the same combinations in every run.
+    let seed = 2359;
+    const next = (): number => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)];
+    const words = [
+      'token',
+      'session',
+      'secret',
+      'password',
+      'otp',
+      'pin',
+      'code',
+      'sig',
+      'key',
+      'auth',
+      'jwt',
+      'cookie',
+      'mail',
+      'credential',
+      'iban',
+      'address',
+      'invite',
+    ];
+    const casings = [
+      (word: string) => word,
+      (word: string) => word.toUpperCase(),
+      (word: string) => word[0].toUpperCase() + word.slice(1),
+    ];
+    const before = ['', 'x-', 'api', 'user_', 'my.', 'X-Api-'];
+    const after = ['', 's', 'Id', '_value', '-x', '.v'];
+    const quotes = ['', '"', "'", '`', '\\"', '%22'];
+    const separators = ['=', ':', '=>', '%3A', '%3D'];
+    const spaces = ['', ' ', '\t', '  ', ' \t '];
+    const prefixes = [
+      '',
+      'Error: ',
+      'TypeError: failed at load ',
+      'GET /v1/read?',
+      'see https://example.test/a?',
+      '{',
+      '[{',
+      'warning [x] ',
+      'status: 500, ',
+      'see https://example.test/a?lang=en then ',
+    ];
+    const values = (secret: string): string[] => [
+      secret,
+      `"${secret}"`,
+      `'${secret}'`,
+      `\`${secret}\``,
+      `[${secret}]`,
+      `<${secret}>`,
+      `{"v":"${secret}"}`,
+      `Bearer ${secret}`,
+      `${secret}= expired`,
+      `${secret} and more`,
+      `\\"${secret}\\"`,
+      `%22${secret}%22`,
+    ];
+    for (let i = 0; i < 2000; i++) {
+      const secret = `Zq${Math.floor(next() * 1e9).toString(36)}Xw`;
+      const quote = pick(quotes);
+      const name = `${pick(before)}${pick(casings)(pick(words))}${pick(after)}`;
+      const text = `${pick(prefixes)}${quote}${name}${quote}${pick(spaces)}${pick(separators)}${pick(spaces)}${pick(values(secret))}`;
+      expect(redactText(text), text).not.toContain(secret);
+    }
   });
 
   test('slow is decided on the measured time, before it is rounded for the log', () => {

@@ -702,22 +702,18 @@ const SENSITIVE_WORDS =
   'token|session|secret|passw|otp|pin|code|sig|key|auth|jwt|cookie|mail|credential|iban|address|invite';
 const SENSITIVE_NAME = new RegExp(SENSITIVE_WORDS, 'i');
 export const REMOVED = '[removed]';
-const REMOVED_IN_URL = encodeURIComponent(REMOVED);
 
 /**
- * A pair whose name holds a sensitive word, anywhere in a text: the name (also inside a longer word, `apiKey`), a
- * closing quote of a quoted key, `=` or `:` with any spaces, and the value: a quoted text, a Bearer or Basic token, or
- * everything up to the next separator. The scan looks only for sensitive names, so no other pair before one (`Error:
- * otp=…`) can hide it. The value takes every word with a separator in front of it too (`Auth: otp = 123456`,
- * `session=abcPin=`): a sensitive name never keeps its value, at the cost of removing a little more. A quoted value ends
- * at its closing quote, not at an escaped one (`"foo\"secret"`).
+ * A sensitive name followed by a separator, anywhere in a free text: a sensitive word (also inside a longer word,
+ * `apiKey`, `X-Api-Key`, `auth.token`), the rest of that word, any closing quotes (`"`, `'`, a backtick, `\"`, `%22`) and
+ * spaces or tabs, then `=>`, `=` or `:` (also encoded, `%3D`, `%3A`), and the spaces or tabs after it.
  */
-const SENSITIVE_PAIR = new RegExp(
-  `(^|[^A-Za-z0-9_-])([A-Za-z0-9_-]*(?:${SENSITIVE_WORDS})[A-Za-z0-9_-]*)(["']?\\s*[=:]\\s*)` +
-    `((?:[A-Za-z0-9_-]+["']?\\s*[=:]\\s*)*` +
-    `(?:"(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*'|(?:Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+|[^&\\s"'<>#,;)}\\]\\[]+)?)`,
-  'gi',
+const SENSITIVE_SEPARATOR = new RegExp(
+  `(?:${SENSITIVE_WORDS})[A-Za-z0-9_.-]*(?:\\s|\\\\?["'\`]|%22)*(?:=>|[=:]|%3[AD])[ \\t]*`,
+  'i',
 );
+/** An absolute address inside a free text; before the end of what is kept, it is redacted by name (redactUrl). */
+const ADDRESS_IN_TEXT = /https?:\/\/[^\s"'<>)]+/g;
 
 /** The address without user name, password, fragment and the values of query parameters that may carry a secret. */
 export function redactUrl(raw: string): string {
@@ -739,40 +735,36 @@ export function redactUrl(raw: string): string {
 }
 
 /**
- * A free text (an error, a console message, a page error, a step title) with addresses, bearer tokens, cookies and
- * JWTs taken out; every pair with a sensitive name anywhere in the text (`?token=…` of a relative address, `otp=…`,
- * `"token": "…"`, `token: '…'`, `auth: Bearer …`, also after a prefix such as `Error: `) loses its value, also a short
- * number (`code: 123`). Only an HTTP status code under a status name stays (`status code: 404`, `statusCode=500`). A
- * Cookie, Set-Cookie or Authorization header loses its whole value, every pair after the first separator too.
+ * A free text (an error, a console message, a page error, a step title, a relative address) by one rule that errs on the
+ * safe side: from the first sensitive name followed by a separator (`token=`, `"password":`, `\"token\":`, `Auth: `,
+ * `token => `, `X-Api-Key:`, also a Cookie or Authorization header) everything to the end of the text is replaced by
+ * `[removed]`; the text before it stays, also inside an absolute address (`…/a?otp=[removed]`). An absolute address
+ * entirely before it is redacted by name (redactUrl). Bearer and Basic tokens and JWTs are taken out too.
  */
 export function redactText(text: string): string {
-  return text
-    .replace(/\b(cookie|set-cookie|authorization)(["']?\s*[:=]\s*)[^\n]*/gi, `$1$2${REMOVED}`)
-    .replace(/https?:\/\/[^\s"'<>)]+/g, (match) => redactUrlSafe(match))
-    .replace(
-      SENSITIVE_PAIR,
-      (match, before: string, name: string, between: string, value: string, offset: number, whole: string) => {
-        if (value === '' || value === REMOVED || value === REMOVED_IN_URL) return match;
-        if (isStatusCode(name, value, whole.slice(0, offset + before.length))) return match;
-        const quote = value[0] === '"' || value[0] === "'" ? value[0] : '';
-        return `${before}${name}${between}${quote}${REMOVED}${quote}`;
-      },
-    )
+  const first = SENSITIVE_SEPARATOR.exec(text);
+  const cut = first ? first.index + first[0].length : undefined;
+  const stop = cut ?? text.length;
+  let kept = '';
+  let at = 0;
+  for (const match of text.matchAll(ADDRESS_IN_TEXT)) {
+    if (match.index >= stop) break;
+    const end = match.index + match[0].length;
+    // An address before the end is redacted by name; one the end cuts keeps its part before the end, without user
+    // name and password (a sensitive name in it is what ends the text).
+    const raw =
+      end <= stop ? redactUrlInText(match[0]) : text.slice(match.index, stop).replace(/^([a-z]+:\/\/)[^/@\s]*@/i, '$1');
+    kept += text.slice(at, match.index) + raw;
+    at = Math.min(end, stop);
+  }
+  kept += text.slice(at, stop);
+  if (cut !== undefined) kept += REMOVED;
+  return kept
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REMOVED}`)
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)?/g, REMOVED);
 }
 
-/**
- * An HTTP status code (100-599) under a status name (`statusCode=500`, `http_code: 404`, or `code` right after the word
- * `status`, as in `status code: 404`): the one number a sensitive name keeps. A bare `code` keeps nothing.
- */
-function isStatusCode(name: string, value: string, textBefore: string): boolean {
-  if (!/^[1-5]\d\d$/.test(value)) return false;
-  if (/^(http_?)?status_?code$|^http_?code$/i.test(name)) return true;
-  return /^code$/i.test(name) && /\bstatus[\s_-]?$/i.test(textBefore);
-}
-
-function redactUrlSafe(raw: string): string {
+function redactUrlInText(raw: string): string {
   try {
     new URL(raw);
   } catch {
