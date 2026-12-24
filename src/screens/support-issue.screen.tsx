@@ -237,17 +237,19 @@ export default function SupportIssueScreen(): JSX.Element {
 
   // The one answer to "may this form be submitted now" for a ticket of the given type, taken from everything that
   // decides whether the form is shown: a signed-in session with a loaded user of its own account, the ticket offered
-  // by the API, the mail it asks for, and for a limit request the limit request offered by the API. A ticket about a
-  // quote or a transaction goes its own path and needs no account. The screen adds no rule of its own; the API stays
-  // the authority.
-  const formSubmittable = (type: SupportIssueType | undefined): boolean =>
+  // by the API, the mail it asks for, and for a limit request the limit request offered by the API. A submission also
+  // names the account it was made in (`account`): the account's ticket goes out only while that is still the session's
+  // account, so it never reaches another account that signed in meanwhile. A ticket about a quote or a transaction goes
+  // its own path and needs no account. The screen adds no rule of its own; the API stays the authority.
+  const formSubmittable = (type: SupportIssueType | undefined, account: unknown = session?.account): boolean =>
     !isIssueLoading &&
     (isQuotePath ||
       (isLoggedIn &&
         !isUserLoading &&
         capabilities !== undefined &&
         !ticketNeedsMail &&
-        capabilities.createSupportTicket.available)) &&
+        capabilities.createSupportTicket.available &&
+        account === session?.account)) &&
     (type !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable);
   const formOpen = formSubmittable(selectedType);
 
@@ -370,6 +372,8 @@ export default function SupportIssueScreen(): JSX.Element {
 
   async function onSubmit(data: FormData) {
     setIsLoading(true);
+    // the account this submission is made in, as buy.screen.tsx keeps the customer of a pending request
+    const submittingAccount = session?.account;
 
     try {
       // the only await before the request is sent; the answer of formSubmittable is read again after it, below
@@ -413,7 +417,7 @@ export default function SupportIssueScreen(): JSX.Element {
       }
 
       // read again after the await above and directly before sending: the form may no longer be submitted meanwhile
-      if (!formSubmittableRef.current(data.type)) return;
+      if (!formSubmittableRef.current(data.type, submittingAccount)) return;
 
       await createSupportIssue(request, data.file)
         .then((response) => startChat(response))

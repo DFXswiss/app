@@ -1,7 +1,10 @@
 let mockUser: object | undefined;
+// The account of the signed-in session; the users of these tests belong to it unless a case names another account.
+const mockSession = { account: 1 };
 
 jest.mock('@dfx.swiss/react', () => ({
   useUserContext: () => ({ user: mockUser }),
+  useAuthContext: () => ({ session: mockSession }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -20,7 +23,7 @@ import { SanctionHint } from 'src/components/sanction-hint';
 // compares no KYC level for it.
 describe('SanctionHint', () => {
   it('shows the notice when the API requires it', () => {
-    mockUser = { kyc: { level: 50 }, capabilities: { screeningNoticeRequired: true } };
+    mockUser = { accountId: 1, kyc: { level: 50 }, capabilities: { screeningNoticeRequired: true } };
 
     render(<SanctionHint />);
 
@@ -28,9 +31,17 @@ describe('SanctionHint', () => {
   });
 
   it.each([
-    ['the API does not require it', { kyc: { level: 0 }, capabilities: { screeningNoticeRequired: false } }],
-    ['an older API sends no capability', { kyc: { level: 0 } }],
+    [
+      'the API does not require it',
+      { accountId: 1, kyc: { level: 0 }, capabilities: { screeningNoticeRequired: false } },
+    ],
+    ['an older API sends no capability', { accountId: 1, kyc: { level: 0 } }],
     ['no user is loaded', undefined],
+    // the SDK keeps the user of the previous session when another account signs in on top
+    [
+      'the user is still held from another account',
+      { accountId: 2, kyc: { level: 0 }, capabilities: { screeningNoticeRequired: true } },
+    ],
   ])('shows nothing when %s', (_, user) => {
     mockUser = user;
 

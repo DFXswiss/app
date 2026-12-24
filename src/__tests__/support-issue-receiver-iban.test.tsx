@@ -1711,6 +1711,15 @@ describe('SupportIssueScreen limit increase gate', () => {
       },
     },
     {
+      condition: 'another account signs in and its user, offered the same, is loaded',
+      limitOnly: false,
+      withdraw: (changeUser) => {
+        mockSessionAccount = 2;
+        const next = limitUser({ available: true });
+        changeUser({ ...next, user: { ...next.user, accountId: 2 } });
+      },
+    },
+    {
       condition: 'the API withdraws the ticket without a prerequisite',
       limitOnly: false,
       withdraw: (changeUser) => changeUser(limitUser({ available: true }, { available: false })),
