@@ -87,9 +87,10 @@ function SupportTicketChat({
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const fileInput = useRef<HTMLInputElement>(null);
-  // A send with a file: its file's name and how many messages of the customer had that file at Send, until the SDK shows
-  // this send's message (it reads the file first). An earlier message that settles meanwhile changes neither.
-  const [reading, setReading] = useState<{ name: string; count: number }>();
+  // A send with a file: the ids of the messages shown at Send, until the SDK shows this send's message (it reads the
+  // file first). The file name cannot tell that message: the DFX API stores and answers it stamped, and a settle takes
+  // the API's name and id into the message.
+  const [reading, setReading] = useState<{ ids: Set<number> }>();
   // The calls of Try again still running (retryMessage resolves once the DFX API answered).
   const [retrying, setRetrying] = useState(0);
   // The messages shown before: a new one from the support is announced to a screen reader.
@@ -159,12 +160,15 @@ function SupportTicketChat({
 
   const messages = shown ? issue.messages : [];
 
-  // The message sent with a file shows (one more message of the customer with that file than at Send): the hold of the
-  // messages takes over. Once the DFX API answered quickly, it may show already settled, with the API's id.
-  const withFile = (name: string) =>
-    messages.filter((message) => fromCustomer(message) && message.fileName === name).length;
+  // The message sent with a file shows: a message of the customer with a negative id that was not shown at Send, the
+  // id the SDK gives each new message it shows (getNextUnsettledMessageId); the hold of the messages takes over. Nothing
+  // else brings such an id: an earlier message that settles takes the API's (positive) id, the sync brings messages with
+  // the API's ids (and drops the SDK's copy of one it brings), and Try again keeps the id of its message. The SDK shows
+  // the message before it starts its request, so the page sees it with that id before any answer settles it.
   useEffect(() => {
-    if (reading && withFile(reading.name) > reading.count) setReading(undefined);
+    if (!reading) return;
+    if (messages.some((message) => fromCustomer(message) && message.id < 0 && !reading.ids.has(message.id)))
+      setReading(undefined);
   }, [reading, messages]);
 
   useEffect(() => {
@@ -221,7 +225,7 @@ function SupportTicketChat({
     setSendError(false);
     setFileError(false);
     if (file) {
-      setReading({ name: file.name, count: withFile(file.name) });
+      setReading({ ids: new Set(messages.map((message) => message.id)) });
       // A file that can no longer be read (moved since it was chosen) gives no message: the hold ends, and text and file
       // stay for another try.
       try {

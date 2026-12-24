@@ -158,17 +158,30 @@ let serverId = 1000;
 let fileRead: Promise<void> = Promise.resolve();
 
 // As the SDK settles a message once the DFX API answered (support-messages.js, settleMessage): taken, it carries the
-// API's id and the status Received; refused, it keeps its id with the status Failed (Not sent, with Try again).
+// API's answer, its id and the file name as the DFX API stores and answers it, `<isoDateTime>_<author>_<randomId>_<name>`
+// (support-issue.service.ts, createMessage; support-issue-dto.mapper.ts), with the status Received; when the sync already
+// brought the API's copy (that id), the SDK's copy is dropped. Refused, it keeps its id with the status Failed (Not sent,
+// with Try again).
 function settle(id: number, taken: boolean): void {
   pending.delete(id);
-  changeMessages((messages) =>
-    messages.map((message) => {
+  if (!taken) {
+    changeMessages((messages) =>
+      messages.map((message) => (message.id === id ? { ...message, status: 'Failed' } : message)),
+    );
+    return;
+  }
+  const apiId = (serverId += 1);
+  changeMessages((messages) => {
+    if (messages.some((message) => message.id === apiId)) return messages.filter((message) => message.id !== id);
+    return messages.map((message) => {
       if (message.id !== id) return message;
-      return taken
-        ? { ...message, id: (serverId += 1), author: 'Customer', status: 'Received' }
-        : { ...message, status: 'Failed' };
-    }),
-  );
+      const fileName =
+        typeof message.fileName === 'string'
+          ? `${new Date().toISOString()}_Customer_r${apiId}_${message.fileName}`
+          : message.fileName;
+      return { ...message, id: apiId, fileName, author: 'Customer', status: 'Received' };
+    });
+  });
 }
 
 // As the SDK's submitMessage: it shows the message at once as Sent with the next negative id (with a file, once it has
@@ -1549,20 +1562,64 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(back()).toBeDisabled();
     await answer(-1, true);
     expect(back()).toBeEnabled();
+  });
 
-    // A message the DFX API took before the page saw it on its way (shown and settled at once, with the API's id).
-    const quick = deferred();
-    fileRead = quick.promise;
-    await choose(screen.getByTestId('wallet-support-chat-file'), [png('quick.png')]);
+  // Two sends of a file of the same name: the first settles (the API's id and stamped name) while the file of the second
+  // is read. The second send's message still ends its hold once it shows, and the way back is free once it settled.
+  it('frees the way back after a second send of a file of the same name whose first settled during the read', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    await show('support-ticket');
+    const back = () => screen.getByRole('button', { name: 'Back' });
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('image.png')]);
     await click('Send');
     await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.getByText('image.png')).toBeInTheDocument();
+    const read = deferred();
+    fileRead = read.promise;
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('image.png')]);
+    await click('Send');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    await answer(-1, true);
+    expect(screen.getByText(/_Customer_r\d+_image\.png$/)).toBeInTheDocument();
     expect(back()).toBeDisabled();
-    await act(async () => {
-      quick.resolve();
-      await quick.promise;
-      pending.get(-2)?.(true);
-    });
-    expect(screen.getByText('quick.png')).toBeInTheDocument();
+    await act(async () => read.resolve());
+    expect(back()).toBeDisabled();
+    await answer(-2, true);
+    expect(back()).toBeEnabled();
+  });
+
+  // The sync brings the API's copy of an earlier message with the same file while the file of a send is read, and the
+  // SDK then drops its own copy: the hold of the send lasts until this send's message shows, and ends after it settled.
+  it("keeps the hold of a file send while the sync brings an earlier message's copy, until its own message shows", async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    await show('support-ticket');
+    const back = () => screen.getByRole('button', { name: 'Back' });
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('image.png')]);
+    await click('Send');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    const read = deferred();
+    fileRead = read.promise;
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('image.png')]);
+    await click('Send');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    const copy = {
+      id: serverId + 1,
+      author: 'Customer',
+      fileName: `2026-12-24T10:00:00.000Z_Customer_sync_image.png`,
+      status: 'Received',
+      created: new Date(),
+    };
+    await act(async () => changeMessages((messages) => [...messages, copy]));
+    expect(back()).toBeDisabled();
+    await answer(-1, true);
+    expect(screen.queryByText('image.png')).not.toBeInTheDocument();
+    expect(back()).toBeDisabled();
+    await act(async () => read.resolve());
+    expect(screen.getByText('image.png')).toBeInTheDocument();
+    expect(back()).toBeDisabled();
+    await answer(-2, true);
     expect(back()).toBeEnabled();
   });
 
