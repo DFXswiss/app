@@ -705,7 +705,8 @@ describe('PasskeyDesk offline', () => {
 
     setOnline(false);
     expect(screen.getByTestId('passkey-offline')).toBeInTheDocument();
-    // The scope stays mounted around the offline view, so no request to end the session leaves while offline.
+    // The scope stays mounted around the offline view, so its unmount does not end the session while offline. That the
+    // session itself sends nothing while offline is the test of offlineGuardedApi (wallet-client.test.ts).
     expect(mockSparkScopeUnmounted.mock.calls.length).toBe(unmounted);
   });
 

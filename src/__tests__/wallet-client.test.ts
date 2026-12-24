@@ -1493,7 +1493,7 @@ describe('createWalletClient', () => {
       expect(mockSparkCreated).toHaveBeenCalledTimes(1);
       expect(mockSparkCreated).toHaveBeenCalledWith({
         enabled: true,
-        api: mockWalletApiCreated.mock.calls[0][1],
+        api: expect.anything(),
         token: 'wallet-token',
         accountId: 'account-1',
         network: 'regtest',
@@ -1502,6 +1502,34 @@ describe('createWalletClient', () => {
         sendRecords: mockDeviceStore,
       });
       expect(built).toEqual({ spark: true });
+    });
+
+    // While the browser is offline nothing of the session leaves the device: not its end (DELETE session, sent when it
+    // pauses for offline) and not the reads of its store. Online, every call reaches the same wallet api.
+    it('gives the session the same wallet api, which sends nothing while the browser is offline', async () => {
+      const onLine = jest.spyOn(window.navigator, 'onLine', 'get');
+      try {
+        const client = createWalletClient();
+        client.sparkSession(unlocked, { families: { spark: true }, sparkNetwork: 'regtest' });
+        const api = (mockSparkCreated.mock.calls[0][0] as { api: { walletSeed: (token: string) => Promise<unknown> } })
+          .api;
+        const instance = mockWalletApiCreated.mock.calls[0][1] as unknown as { walletSeed: unknown };
+        expect(api.walletSeed).not.toBe(instance.walletSeed);
+
+        mockWalletSeed.mockResolvedValue('seed');
+        onLine.mockReturnValue(true);
+        await expect(api.walletSeed('wallet-token')).resolves.toBe('seed');
+        expect(mockWalletSeed).toHaveBeenCalledTimes(1);
+        expect(mockWalletSeed).toHaveBeenCalledWith('wallet-token');
+
+        onLine.mockReturnValue(false);
+        await expect(api.walletSeed('wallet-token')).rejects.toEqual(
+          expect.objectContaining({ statusCode: 0, message: expect.stringMatching(/^Network error/) }),
+        );
+        expect(mockWalletSeed).toHaveBeenCalledTimes(1);
+      } finally {
+        onLine.mockRestore();
+      }
     });
 
     // wallet-api's transactionPasskeyConfirmation of a Lightning send: the session gets the package's confirmer of the
@@ -1691,7 +1719,7 @@ describe('createWalletClient', () => {
       expect(mockSparkNetworkOf).toHaveBeenCalledWith(config, { env: 'stg' });
       expect(mockSparkCreated).toHaveBeenCalledWith({
         enabled: true,
-        api: mockWalletApiCreated.mock.calls[0][1],
+        api: expect.anything(),
         token: 'wallet-token',
         accountId: 'account-1',
         network: 'regtest',
