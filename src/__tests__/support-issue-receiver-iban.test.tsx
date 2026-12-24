@@ -2176,16 +2176,19 @@ describe('SupportIssueScreen submission', () => {
 
   // The support context keeps the issue it holds while it loads another one (its ticket list, for example): the chat
   // of an order opens only once the context has finished loading, and then for the issue it loaded.
-  it('opens the chat of an order only after the support context finished loading its issue', () => {
+  it('opens the chat of an order only after the support context finished loading its issue', async () => {
     mockIssueLoading = true;
     mockSupportIssue = { uid: 'OLD-ISSUE' };
-    const { router, rerender } = renderScreen('?order=O1');
+    const { router } = renderScreen('?order=O1');
 
     expect(mockNavigate).not.toHaveBeenCalledWith({ pathname: expect.stringMatching(/^\/support\/chat\//) });
 
+    // the context finished loading: the screen renders again (here through the router, as after clearParams)
     mockIssueLoading = false;
     mockSupportIssue = { uid: 'ISSUE-1' };
-    rerender(<RouterProvider router={router} />);
+    await act(async () => {
+      await router.navigate('/support/issue', { replace: true });
+    });
 
     expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/chat/ISSUE-1' });
     expect(mockNavigate).not.toHaveBeenCalledWith({ pathname: '/support/chat/OLD-ISSUE' });
