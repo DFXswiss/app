@@ -463,9 +463,16 @@ async function expectVerificationFigures(page: Page, answers: QuoteAnswer[]): Pr
       new RegExp(`^1 \\S+ = ${shownFiatPattern(Number(estimate.exchangeRate))} ${currency}$`),
     );
     await buy.getByRole('button', { name: /Exchange rate/ }).click();
-    const fees = buy.getByTestId('wallet-trade-fees');
-    await expect(fees).toContainText(`${Number(estimate.fees.dfx)} ${currency}`);
-    await expect(fees).toContainText(`${Number(estimate.fees.total)} ${currency}`);
+    // Each fee on its own line of the details (its label and its value), never anywhere in the whole panel.
+    const feeValue = (label: string) =>
+      buy
+        .getByTestId('wallet-trade-fees')
+        .locator('dl.wtk-fees > div')
+        .filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) })
+        .locator('dd');
+    const escaped = (value: number) => String(Number(value)).replace(/\./g, '\\.');
+    await expect(feeValue('DFX fee')).toHaveText(new RegExp(`^${escaped(estimate.fees.dfx)} ${currency} \\(`));
+    await expect(feeValue('Total fee')).toHaveText(new RegExp(`^${escaped(estimate.fees.total)} ${currency}$`));
     await buy.getByRole('button', { name: /Exchange rate/ }).click();
     return;
   }
@@ -484,7 +491,7 @@ async function expectVerificationFigures(page: Page, answers: QuoteAnswer[]): Pr
  * The amount limits of /wallet/buy against the real API, on step 1 of an account made ready for a purchase: CHF is
  * chosen and its quote of 100 CHF names the API's own minimum and maximum (`minVolume`, `maxVolume`).
  * - An amount the buy does not take (`1,000.50`): the page's hint, "Continue to transfer" off, and no quote request
- *   at all (recorded, not intercepted).
+ *   at all, neither PUT /v1/buy/paymentInfos nor the estimate's PUT /v1/buy/quote (recorded, not intercepted).
  * - Below the minimum: the API's `AmountTooLow` with the minimum in its answer; the page names it ("Minimum amount: …
  *   CHF") and keeps "Continue to transfer" off.
  * - Above the maximum: the API checks a buy quote in this order (DFXswiss/backend, getTxErrors of
@@ -515,10 +522,12 @@ export async function walletAmountLimitCases(page: Page): Promise<void> {
   // An amount the buy does not take (a thousands separator): the page says how to type it, keeps "Continue to
   // transfer" off and asks the API for no quote. Every quote request is recorded, none is intercepted; the wait covers
   // the typing pause before a request (QUOTE_DEBOUNCE_MS of wallet-buy-quote.hook.ts, 500 ms) several times over.
+  // The account's quote and the public quote of the estimate (buyPriceEstimate) alike.
   const invalidQuotes: string[] = [];
   const recordQuote = (request: Request) => {
-    if (request.method() === 'PUT' && new URL(request.url()).pathname === '/v1/buy/paymentInfos')
-      invalidQuotes.push(request.postData() ?? '');
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'PUT' && (path === '/v1/buy/paymentInfos' || path === '/v1/buy/quote'))
+      invalidQuotes.push(`${path} ${request.postData() ?? ''}`);
   };
   page.on('request', recordQuote);
   await field.fill('1,000.50');
@@ -841,14 +850,8 @@ export async function walletPersonalIbanCurrenciesCase(
     });
   };
   page.on('request', record);
-  // The link's selector, reached inside the app (the session and its loaded user stay).
-  await page.evaluate(() => {
-    window.history.pushState({}, '', '/wallet/buy?personal-iban=frick');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  });
-  await expect(page).toHaveURL(/\/wallet\/buy\?personal-iban=frick(&|$)/, { timeout: 30_000 });
-
-  // CHF: the quote asks for Bank Frick.
+  // CHF: the quote asks for Bank Frick. Watched from before the link's selector: when CHF is chosen already, the page
+  // asks right after the selector, and choosing CHF again sends nothing new.
   const chfAnswer = page.waitForResponse(
     (response) => {
       const request = response.request();
@@ -858,6 +861,12 @@ export async function walletPersonalIbanCurrenciesCase(
     },
     { timeout: 60_000 },
   );
+  // The link's selector, reached inside the app (the session and its loaded user stay).
+  await page.evaluate(() => {
+    window.history.pushState({}, '', '/wallet/buy?personal-iban=frick');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page).toHaveURL(/\/wallet\/buy\?personal-iban=frick(&|$)/, { timeout: 30_000 });
   await chooseWalletCurrency(page, 'CHF');
   await chfAnswer;
   // A new amount: before the currency changes, both CHF requests of 120 are sent (the quote and its exact price), both
@@ -944,9 +953,11 @@ async function chooseWalletCurrency(page: Page, currency: string): Promise<void>
  * - confirmed before: the quote is confirmed through the API directly (as `buy.spec.ts` does), then "I have
  *   transferred" gets the API's 409 and the wallet says the purchase was confirmed before, without claiming it waits
  *   for the payment;
- * - no longer valid: a new quote whose request is made older than the API's waiting days (`txRequestWaitingExpiryDays`
- *   of DFXswiss/backend, 7) by SQL; the API answers 400 "Transaction request is expired", the wallet asks for no second
- *   transfer, and step 1 offers no transfer for that quote again, only a new offer.
+ * - no longer valid: a new quote A whose request is made older than the API's waiting days (`txRequestWaitingExpiryDays`
+ *   of DFXswiss/backend, 7) by SQL; the API answers 400 "Transaction request is expired" and the wallet asks for no
+ *   second transfer. "New offer" on step 2 asks the API again: a fresh quote B (another id) opens its transfer. B is
+ *   made older too and gets the same 400; Back to step 1 offers no transfer for B again, only "New offer", which brings
+ *   a fresh quote C (another id) whose transfer opens. The answers are recorded, never intercepted.
  */
 export async function walletConfirmedBeforeAndDeadCase(
   page: Page,
@@ -971,26 +982,70 @@ export async function walletConfirmedBeforeAndDeadCase(
   await expect(buy.getByText('Waiting for the payment')).toHaveCount(0);
   await buy.getByRole('button', { name: 'To the wallet' }).click();
 
-  const second = await quoteInWallet(page, { amount: 120, open: openTile });
-  await queryRows(`UPDATE transaction_request SET created = NOW() - INTERVAL '8 days' WHERE id = $1`, [second.id]);
+  // A: made older than the waiting days, "I have transferred" gets the real 400; on step 2 "New offer" asks again.
+  const transfer = walletPage(page, 'Transfer');
+  const a = await quoteInWallet(page, { amount: 120, open: openTile });
   await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  await expireAndTransfer(page, a.id);
+  const b = await newOfferOpensTransfer(page, a.id, 120, () =>
+    transfer.getByRole('button', { name: 'New offer' }).click(),
+  );
+
+  // B: made older too, the real 400 again; Back to step 1, where the same quote id opens no transfer again and the main
+  // button "New offer" asks again.
+  await expireAndTransfer(page, b.id);
+  await transfer.getByRole('button', { name: 'Back' }).click();
+  await expect(buy.getByTestId('wallet-buy-dead')).toBeVisible();
+  await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('New offer');
+  await newOfferOpensTransfer(page, b.id, 120, () => buy.getByTestId('wallet-buy-primary').click());
+}
+
+/**
+ * On the open transfer of the quote `id` (step 2): makes it older than the API's waiting days by SQL and presses "I have
+ * transferred": the real 400 "Transaction request is expired", the dead notice and no second transfer. Ends on step 2.
+ */
+async function expireAndTransfer(page: Page, id: number): Promise<void> {
+  await queryRows(`UPDATE transaction_request SET created = NOW() - INTERVAL '8 days' WHERE id = $1`, [id]);
+  const transfer = walletPage(page, 'Transfer');
+  await expect(transfer.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', String(id));
   const expired = page.waitForResponse(
     (response) =>
-      new URL(response.url()).pathname === `/v1/buy/paymentInfos/${second.id}/confirm` &&
+      new URL(response.url()).pathname === `/v1/buy/paymentInfos/${id}/confirm` &&
       response.request().method() === 'PUT',
     { timeout: 30_000 },
   );
-  const transfer = walletPage(page, 'Transfer');
   await transfer.getByRole('button', { name: 'I have transferred' }).click();
   const answer = await expired;
   expect(answer.status()).toBe(400);
   expect(((await answer.json()) as { message?: string }).message).toBe('Transaction request is expired');
   await expect(transfer.getByTestId('wallet-buy-dead')).toContainText('do not transfer it again');
   await expect(transfer.getByTestId('wallet-buy-transferred')).toHaveCount(0);
-  // Back to step 1: the same quote id opens no transfer again.
-  await transfer.getByRole('button', { name: 'Back' }).click();
-  await expect(buy.getByTestId('wallet-buy-dead')).toBeVisible();
-  await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('New offer');
+}
+
+/**
+ * "New offer" (`press`, on step 2 or step 1) asks the real API again: the new exact quote of the same amount in CHF, a
+ * quote of its own (another id than the dead one, recorded from before the press, never intercepted), is payable, and
+ * "Continue to transfer" opens exactly its transfer. Returns it, on step 2.
+ */
+async function newOfferOpensTransfer(
+  page: Page,
+  deadId: number,
+  amount: number,
+  press: () => Promise<void>,
+): Promise<BuyOffer> {
+  const fresh = waitForExactQuote(page, (body) => Number(body.amount) === amount && body.currency?.name === 'CHF');
+  await press();
+  const offer = await fresh;
+  expect(offer.id, 'New offer brings a quote of its own').not.toBe(deadId);
+  const buy = walletPage(page, 'Buy');
+  await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer', { timeout: 60_000 });
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  const transfer = walletPage(page, 'Transfer');
+  await expect(transfer.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', String(offer.id));
+  await expect(transfer.getByTestId('wallet-buy-dead')).toHaveCount(0);
+  await expect(transfer.getByTestId('wallet-buy-transferred')).toHaveText('I have transferred');
+  return offer;
 }
 
 /**
@@ -1016,8 +1071,9 @@ export async function walletConfirmedBeforeAndDeadCase(
  * Bank Frick IBAN as a personal IBAN (Bank Frick, DFX AG, with a remittance info) and names next to it the shared
  * collection account with its own payment request (resolveCollectionAlternative of buy.service.ts). The transfer shows
  * exactly that quote and offers exactly that collection account (its IBAN, BIC and bank, the same remittance info, its
- * QR code), never one of the wallet's own; a second click leads back. "I have transferred" then confirms exactly that
- * quote id on its own route.
+ * QR code), never one of the wallet's own; the choice stays over Back by the arrow of the title bar and Continue to
+ * transfer (the same quote id, again on the collection account), and a second click leads back. "I have transferred"
+ * then confirms exactly that quote id on its own route.
  */
 export async function walletProviderSwitchCase(
   page: Page,
@@ -1120,24 +1176,38 @@ export async function walletProviderSwitchCase(
   const account = collection as NonNullable<BuyOffer['collectionAccount']>;
   expect(account.iban.replace(/\s+/g, ''), 'the collection account is another account').not.toBe(frickIban);
   await transfer.getByRole('button', { name: 'Show collection IBAN' }).click();
-  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(account.iban.replace(/\s+/g, '')));
-  await expect(transfer.getByTestId('wallet-buy-bic')).toContainText(account.bic);
-  if (account.bank) await expect(transfer.getByTestId('wallet-buy-bank')).toContainText(account.bank);
-  await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(remittance);
-  await expect(transfer.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', String(plain.id));
-  if (plain.collectionPaymentRequest) {
-    await transfer.getByRole('button', { name: 'QR Code' }).click();
-    await expect(transfer.getByTestId('wallet-buy-qr')).toHaveAttribute(
-      'data-qr-value',
-      plain.collectionPaymentRequest,
+  // The transfer of exactly this quote (its id first: another quote after Back ends the case here) on the collection
+  // account: its IBAN, BIC, bank, the same remittance info, and the QR code of its own payment request (none without).
+  const expectCollection = async () => {
+    await expect(transfer.getByTestId('wallet-buy-details'), 'the same quote').toHaveAttribute(
+      'data-quote-id',
+      String(plain.id),
     );
-    await transfer.getByRole('button', { name: 'Details' }).click();
-  } else {
-    await expect(
-      transfer.getByRole('button', { name: 'QR Code' }),
-      'no QR view without its payment request',
-    ).toHaveCount(0);
-  }
+    await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(account.iban.replace(/\s+/g, '')));
+    await expect(transfer.getByTestId('wallet-buy-bic')).toContainText(account.bic);
+    if (account.bank) await expect(transfer.getByTestId('wallet-buy-bank')).toContainText(account.bank);
+    await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(remittance);
+    if (plain.collectionPaymentRequest) {
+      await transfer.getByRole('button', { name: 'QR Code' }).click();
+      await expect(transfer.getByTestId('wallet-buy-qr')).toHaveAttribute(
+        'data-qr-value',
+        plain.collectionPaymentRequest,
+      );
+      await transfer.getByRole('button', { name: 'Details' }).click();
+    } else {
+      await expect(
+        transfer.getByRole('button', { name: 'QR Code' }),
+        'no QR view without its payment request',
+      ).toHaveCount(0);
+    }
+  };
+  await expectCollection();
+  // The choice belongs to the held transfer: Back by the arrow of the title bar, then Continue to transfer, opens the
+  // same quote again on the collection account (the customer may have paid to it).
+  await transfer.getByRole('button', { name: 'Back' }).click();
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 30_000 });
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  await expectCollection();
   await transfer.getByRole('button', { name: 'Show personal IBAN' }).click();
   await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(frickIban));
 

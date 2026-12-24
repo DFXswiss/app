@@ -513,7 +513,8 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   for a personal IBAN, it asks once again without one and shows a general hint while that answer is no personal IBAN.
   The estimate of `buyPriceEstimate` is asked together with the quote and shows only for the verification
   error that asks for it. The transfer offers only the payment
-  targets the API answers, no collection IBAN of its own. The code of the page loads as
+  targets the API answers, among them the collection account a quote names next to a personal IBAN ("Show collection
+  IBAN", kept over Back and Continue to transfer), no collection IBAN of its own. The code of the page loads as
   soon as `/wallet/buy` is the page, alongside the desk's requests (`WalletBuyPreload` of
   `src/components/home/wallet-trade.tsx`). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
   position has a route or a backend request of its own: both ask the DFX API's buy quote (`PUT /v1/buy/paymentInfos`
@@ -2474,8 +2475,10 @@ When the API refuses a quote that asked for a personal IBAN (400 to 499 except 4
 or none), the wallet buy asks once again without a personal IBAN and shows a general hint that the payment details show
 the IBAN DFX offers instead, as long as that answer is no personal IBAN (`isPersonalIban`
 not `true`); a refusal of that second request reads as above, so it falls back only once. Only `isPersonalIban: true`
-makes a quote without remittance info payable. The transfer shows only the payment targets the API answers (the IBAN of the quote, and the other
-provider's quote); it offers no collection IBAN of its own (REVIEW.md, "The app holds no authority").
+makes a quote without remittance info payable. The transfer shows only the payment targets the API answers (the IBAN of the quote, the
+collection account the quote names next to a personal IBAN, and the other provider's quote): "Show collection IBAN"
+shows that account with the same remittance info, a second click leads back, and the choice stays over Back and
+Continue to transfer; it offers no collection IBAN of its own (REVIEW.md, "The app holds no authority").
 A buy at DFX is not binding: a buy that gets no transfer drops out after the API's waiting days (7,
 `txRequestWaitingExpiryDays`). So no text of the wallet buy calls a step or the confirmation binding or "not binding
 yet": no sentence under "Continue to transfer", "I have transferred" or "Check again".

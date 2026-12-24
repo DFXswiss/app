@@ -2926,7 +2926,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-wallet.spec.ts`: a provisional approval (KYC level 30, no trade approval, the approval set through the API's
   own support endpoint `support/<userDataId>/provisionalApproval`, as `buy.spec.ts` does); a quote confirmed through the
   API before the wallet confirms it (the real 409); a quote made older than the API's waiting days by SQL (the real 400
-  `Transaction request is expired`); and, for the Bank Frick default, an active Bank Frick and a legacy Yapeal row in
+  `Transaction request is expired`), after which "New offer" on step 2 brings a fresh quote of another id whose
+  transfer opens, and that quote, made older too, after Back the main button "New offer" on step 1, with again a fresh
+  quote of another id (the answers recorded, never intercepted); and, for the Bank Frick default, an active Bank Frick and a legacy Yapeal row in
   `virtual_iban` with IBANs invented per run. These rows feed the wallet's choice of the provider
   (`GET /v1/buy/personalIban`) and the quote without a selector, which answers the account's active receiving personal
   IBAN of the currency (DFXswiss/backend `resolveBankInfo`, `getActiveReceivingForUserAndCurrency`): the planted Bank
@@ -2937,7 +2939,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   Frick request with its acknowledgement, the quote to the planted personal IBAN, its transfer with the collection
   account the API names next to that personal IBAN (`collectionAccount` and `collectionPaymentRequest`,
   `resolveCollectionAlternative` of `buy.service.ts`: its IBAN, BIC and bank, the same remittance info and its QR code,
-  never an account of the wallet's own, and back again), and the confirmation of exactly that quote id by the real API
+  never an account of the wallet's own; the choice kept over Back by the arrow of the title bar and Continue to
+  transfer, with the same quote id; and back again), and the confirmation of exactly that quote id by the real API
   for an account in those planted states; it does not prove how an account reaches them, a personal IBAN issued by a
   provider, the provider switch, or a bank transfer. A link whose personal IBAN selector names no known provider
   (PW-TR-017, `walletUnrecognizedProviderCase`, PRF session, an account made ready) is entered by a real navigation to
