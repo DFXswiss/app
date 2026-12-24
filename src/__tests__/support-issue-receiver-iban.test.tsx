@@ -14,6 +14,8 @@ let mockBankAccounts: { iban: string; label?: string }[] | undefined;
 // finds nothing, a file read as 'BASE64') sit in the mock factories below; a test overrides them once.
 const mockLoadSupportIssue = jest.fn<Promise<unknown> | undefined, [string]>();
 let mockSupportIssue: { uid: string } | undefined;
+// whether the support context still loads an issue (useSupportChatContext().isLoading)
+let mockIssueLoading = false;
 const mockToBase64 = jest.fn<Promise<string> | undefined, [File]>();
 /** An IBAN the mocked Utils.formatIban cannot format (returns undefined for it). */
 const UNFORMATTABLE_IBAN = 'XX00UNFORMATTABLE';
@@ -185,7 +187,7 @@ jest.mock('@dfx.swiss/react', () => {
     useSupportChatContext: () => ({
       createSupportIssue: mockCreateSupportIssue,
       loadSupportIssue: (uid: string) => mockLoadSupportIssue(uid) ?? Promise.resolve(undefined),
-      isLoading: false,
+      isLoading: mockIssueLoading,
       supportIssue: mockSupportIssue,
     }),
     useUserContext: () => mockWithAccount(mockUseUserContext()),
@@ -2114,6 +2116,7 @@ describe('SupportIssueScreen submission', () => {
 
   afterEach(() => {
     mockSupportIssue = undefined;
+    mockIssueLoading = false;
   });
 
   function fillNameAndMessage(message = 'Please help.') {
@@ -2169,6 +2172,30 @@ describe('SupportIssueScreen submission', () => {
 
     expect(mockLoadSupportIssue).toHaveBeenCalledWith('O1');
     expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/chat/ISSUE-1' });
+  });
+
+  // The support context keeps the issue it holds while it loads another one (its ticket list, for example): the chat
+  // of an order opens only once the context has finished loading, and then for the issue it loaded.
+  it('opens the chat of an order only after the support context finished loading its issue', () => {
+    mockIssueLoading = true;
+    mockSupportIssue = { uid: 'OLD-ISSUE' };
+    const { router, rerender } = renderScreen('?order=O1');
+
+    expect(mockNavigate).not.toHaveBeenCalledWith({ pathname: expect.stringMatching(/^\/support\/chat\//) });
+
+    mockIssueLoading = false;
+    mockSupportIssue = { uid: 'ISSUE-1' };
+    rerender(<RouterProvider router={router} />);
+
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/chat/ISSUE-1' });
+    expect(mockNavigate).not.toHaveBeenCalledWith({ pathname: '/support/chat/OLD-ISSUE' });
+  });
+
+  it('opens no chat of an issue the support context holds when the screen was opened without an order', () => {
+    mockSupportIssue = { uid: 'ISSUE-1' };
+    renderScreen('');
+
+    expect(mockNavigate).not.toHaveBeenCalledWith({ pathname: expect.stringMatching(/^\/support\/chat\//) });
   });
 
   it('sends a generic issue with the reason Other, the file in base64 and no transaction, then opens its chat', async () => {
