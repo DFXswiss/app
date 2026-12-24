@@ -10,7 +10,8 @@
  * third after one warm-up visit each, as docs/100-ms-inventory.md measured the other pages:
  * - over the wallet's own DFX session (signed in by an earlier support page): the page reads its data only;
  * - the first support page of a fresh page load over the wallet's own DFX session (a reload of the wallet home, then
- *   /wallet/referral, then the list or the form): the code of the support pages is not loaded yet and is requested
+ *   /wallet/referral, shown loaded after its reads GET /v2/user and GET /v2/user/ref over the stored DFX session without
+ *   a sign-in, then the list or the form): the code of the support pages is not loaded yet and is requested
  *   within the visit, so these visits show that the page's data does not wait for its code (the slot of the pages
  *   starts their reads beside that code, src/components/home/wallet-support.tsx); none of them is a warm-up, and none
  *   signs in. Not the chat: its chosen ticket lives in the memory of the page, which a reload empties;
@@ -123,6 +124,8 @@ const ACCOUNT = 'GET /v2/user';
 const TICKET = 'GET /v1/support/issue/:uid';
 const SYNC = 'GET /v1/support/issue/:uid?fromMessageId';
 const SIGN_IN = ['GET /v1/auth/signMessage', 'POST /v1/auth'];
+// The referral page's read of the account's ref data, beside its read of the account (ACCOUNT).
+const REF = 'GET /v2/user/ref';
 const WAITED: Record<SupportPageName, string[]> = { list: [LIST], form: [LIST, ACCOUNT], chat: [TICKET] };
 
 type Trigger = { kind: 'history'; path: string } | { kind: 'button'; text: string };
@@ -496,7 +499,13 @@ test.describe('Passkey wallet support within 100 ms', () => {
       const list = all.filter((call) => call.call !== SYNC);
       expectCalls(label, list, waited);
       if (fresh) {
-        expect(scripts - scriptsBefore, `${label} requested the code of the support pages`).toBeGreaterThan(0);
+        // Every page before it (the wallet home, the referral page) showed loaded first, so a script requested within
+        // the visit is code the support page asked for. The build names its chunks by number and hash only, so the
+        // support pages' own chunk is not told apart from a chunk they import.
+        expect(
+          scripts - scriptsBefore,
+          `${label} requested code of its own after the pages before it loaded`,
+        ).toBeGreaterThan(0);
         const sent = list.map((call) => call.call);
         for (const call of SIGN_IN) expect(sent, `${label} signed in`).not.toContain(call);
       }
@@ -576,11 +585,18 @@ test.describe('Passkey wallet support within 100 ms', () => {
         await expectDesk(page);
         await took('the wallet opens again after a reload');
         if (testSwitch('walletReferral')) {
+          // The page shows only once its two reads over the stored DFX session answered (wallet-referral.tsx), with no
+          // sign-in of its own; its code is in before the support page is visited.
+          await calls.idle();
+          const referred = answers(page, [ACCOUNT, REF]);
           await go(page, '/wallet/referral');
-          await expect(walletPage(page, 'Recommendations').getByRole('status', { name: 'Loading…' })).toHaveCount(0, {
-            timeout: 60_000,
-          });
-          await took('/wallet/referral after a reload');
+          const referral = walletPage(page, 'Recommendations');
+          await expect(referral).toBeVisible({ timeout: 60_000 });
+          await expect(referral.getByRole('status', { name: 'Loading…' })).toHaveCount(0, { timeout: 60_000 });
+          await referred();
+          const read = await took('/wallet/referral after a reload', [ACCOUNT, REF], [ACCOUNT, REF]);
+          const sent = read.map((call) => call.call);
+          for (const call of SIGN_IN) expect(sent, '/wallet/referral used the stored DFX session').not.toContain(call);
         }
         await visit(name, { kind: 'history', path: PATHS[name] }, false, round, true);
       }
