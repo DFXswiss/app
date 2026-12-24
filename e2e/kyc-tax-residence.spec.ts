@@ -357,7 +357,7 @@ test.describe('KYC step TaxResidence', () => {
     });
   }
 
-  // The staff tab ends with the panel of compliance-review-panel.tsx: the six info rows and the check items of the
+  // The staff tab ends with the panel of compliance-review-panel.tsx: the seven info rows and the check items of the
   // account type (38 px and 47 px a row), the decision, the editor and Save. A full-page screenshot of this screen ends
   // at the edge of the viewport, so each case names a viewport that holds the whole panel down to Save, and checks it.
   test('staff review tab of an individual', async ({ page }) => {
@@ -888,6 +888,34 @@ test.describe('KYC step TaxResidence', () => {
     await expect(decidedHint).toBeInViewport({ ratio: 1 });
     await expect(page).toHaveScreenshot('kyc-tax-residence-41-staff-failed.png', { fullPage: true });
   });
+
+  // The account type was changed after the self-certification: the declaration was made as an organization and the
+  // account is personal now. The API evaluates the declaration by the type it was made for, so the tab asks the checks
+  // of an organization, and names both types: "Kontotyp bei Abgabe" and, in red, "Aktueller Kontotyp" in the
+  // Selbstauskunft, and both as info rows above the checks.
+  test('staff review tab of an account whose type changed after the self-certification', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.activeEntity });
+    await installComplianceApi(page, ACTIVE_ENTITY_RESULT, 'Personal', 'TaxResidenceAccountTypeMismatch');
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('row', { name: 'Kontotyp bei Abgabe Organization', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('row', {
+        name: 'Aktueller Kontotyp Personal (weicht vom Kontotyp bei Abgabe ab; die Checks folgen dem Kontotyp bei Abgabe)',
+        exact: true,
+      }),
+    ).toBeVisible();
+    // the checks of an organization, although the account is personal now
+    await expect(
+      page.getByRole('combobox', { name: 'Die Klassifikation (und das Kriterium) der Organisation ist plausibel' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('combobox', { name: 'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein' }),
+    ).toHaveCount(0);
+    await expectWholeStaffPanel(page);
+    await expect(page).toHaveScreenshot('kyc-tax-residence-42-staff-account-type-changed.png', { fullPage: true });
+  });
 });
 
 // --- QUOTE HINT --- //
@@ -1213,12 +1241,12 @@ const SAVE_MOVED = {
 // rows and a third row of tabs; a passive entity its controlling person; a rejection the comment; a refused save the
 // error above the account; a decided step ends with the hint instead of the decision.
 const STAFF_HEIGHT = {
-  individual: 1800,
-  entity: 2000,
-  activeEntity: 1800,
-  rejection: 1900,
-  saveError: 1900,
-  decided: 1600,
+  individual: 1850,
+  entity: 2050,
+  activeEntity: 1850,
+  rejection: 1950,
+  saveError: 1950,
+  decided: 1650,
 };
 
 // the decision of the panel and the comment with the rejection reasons (compliance-review-panel.tsx)

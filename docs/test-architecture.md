@@ -842,8 +842,16 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   SQL on a synthetic account for its declaration cases, so that the customer fills in the real form and the real API
   stores the self-certification; it also writes the account type, the date of birth and an organization row by SQL.
   The form checks no TIN format: its first case sends a TIN out of Austria's format, which the real API refuses with
-  its finding for that row, before it sends the right one. Its quote-gate case writes the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote with
-  `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence". The API reads that
+  its finding for that row, before it sends the right one. Two cases remove a row (a tax residence, a controlling
+  person) through the real form and read the renumbered rest from the stored self-certification; the tax residence
+  case also checks that the finding the API gave for the old row number is gone after the removal. One case completes
+  the form with the keyboard alone (Tab, typing, Space, Enter). The spec finds every control by its role and accessible
+  name. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
+  `/buy`, `/buy/info`, `/sell`, `/sell/info` and `/swap` with
+  `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
+  create the customer's bank account through the API first. The order forms of the Safe have no such case
+  (`test.fixme`): the backend's product switch `custody` is off in every environment file, so no API mounts the
+  custody routes an order of the Safe needs (see the custody entry above). The API reads that
   setting through its settings cache of 5 minutes on every signed-in quote and in the AML check, so after the write
   the case asks `PUT /v1/buy/paymentInfos` of a probe account without the self-certification every 5 seconds, for at
   most 6 minutes, until it answers `TaxResidenceRequired`; after it restores the previous value (or removes the row)
@@ -858,7 +866,9 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   what the API's review job writes for that declaration: the status `ManualReview` and its reason code
   (`EntitySelfCertification` for the organization, `TaxResidenceCountryMismatch` for the individual who declares only
   Austria). Staff then decide through the real tab and the real API, and the cases read the step and the KYC log entry
-  from the database. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step
+  from the database. A further staff case seeds a pending declaration the same way and finds it through the real
+  Pending Reviews overview: the API's own summary (`GET /v1/support/pending-reviews`) names the step, a click on its
+  row asks the items (`GET /v1/support/pending-reviews/items`), and the item of the account opens its review tab. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step
   for an account without a quote, nor that the review job sends a submitted step to `ManualReview`, nor that the API
   mails the customer the rejection (the harness sends no KYC mail).
 - **The full-stack harness writes the TIN settings of four countries at boot.** The API's migration
@@ -870,7 +880,7 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `\d{2}-?\d{3}/?\d{4}` and the description `9 digits (99-999/9999)`; Germany Required and Optional without a format;
   the Netherlands Required and Required with `\d{9}` and `9 digits`. Every case of that spec that declares a country
   depends on them. The browser reads them through front-api's cache of the API's own `/v1/country` answer, which names
-  the TIN settings only from DFXswiss/backend#6927 on: the four cases that depend on the levels check the browser's own
+  the TIN settings only from DFXswiss/backend#6927 on: the cases that depend on the levels check the browser's own
   `/v1/country` answer and fail with that cause on an API without them. A green run does **not** prove that the migration writes these values, nor the settings of any other
   country; they are copied from the migration by hand and change only with this block.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
