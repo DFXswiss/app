@@ -5,7 +5,7 @@ what is planned. The technical reference is `e2e-stack/README.md`, section "Wher
 
 **Exists:** `e2e-stack/test-environments.json`, the list of allowed requests `e2e-stack/allowed-requests.json`, the
 run mode `e2e-stack/playwright.environments.config.ts` with its request guard and log, and the three tests below.
-Every value for `dev`, `stg` and `prd` is `false`: nothing runs against a running system yet.
+`app-start.spec.ts` is switched on for `dev`; every other value for `dev`, `stg` and `prd` is `false`.
 
 ## Purpose
 
