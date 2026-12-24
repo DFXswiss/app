@@ -43,7 +43,7 @@
     "quotes and orders": ["order."],
     "realunit": ["src/components/realunit/"],
     "release gate": [".github/workflows/release-gate-main.yml", "scripts/checks/release-gate"],
-    "safe": ["safe-completion", "safe.", "src/components/safe/"],
+    "safe": ["safe-completion", "safe.", "safe.hook", "src/components/safe/"],
     "sell and swap": ["edit-bank-overlay", "order.dto", "sell.", "swap.", "trade-"],
     "sepa": ["sepa-manual", "sepa."],
     "sitemap": ["sitemap."],
