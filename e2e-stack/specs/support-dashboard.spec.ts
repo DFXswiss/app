@@ -1098,15 +1098,16 @@ test.describe('Support dashboard (staff)', () => {
         .filter({ has: page.getByRole('cell', { name: String(customer.userDataId), exact: true }) })
         .filter({ hasText: `${customerMail.split('@')[0]}@***` });
       await expect(customerRow).toBeVisible({ timeout: 15000 });
-      await customerRow.getByRole('button', { name: 'Template', exact: true }).click();
-
-      await expect(page.getByText('Vorlage auswählen', { exact: true })).toBeVisible({ timeout: 15000 });
-      // The API fills the template for the account (no issue) that the search found.
+      // The API fills the template for the account (no issue) that the search found. The window selects its
+      // first template by itself as it opens and asks once per text, so the wait starts before the click.
       const resolveRequest = page.waitForRequest((request) => {
         if (request.method() !== 'POST' || !request.url().endsWith('/support/template/resolve')) return false;
         const body = request.postDataJSON() as { content?: string; userDataId?: number; issueId?: number };
         return body.content === content && body.userDataId === customer.userDataId && body.issueId === undefined;
       });
+      await customerRow.getByRole('button', { name: 'Template', exact: true }).click();
+
+      await expect(page.getByText('Vorlage auswählen', { exact: true })).toBeVisible({ timeout: 15000 });
       await page.getByPlaceholder('Vorlage suchen...').fill(templateName);
       await page.getByRole('button').filter({ hasText: templateName }).click();
       await resolveRequest;

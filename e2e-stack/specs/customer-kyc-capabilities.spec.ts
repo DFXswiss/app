@@ -8,7 +8,8 @@
  * that the screen shows exactly what the API says.
  */
 
-import { apiGet, expect, gotoWithSession, normPath, openScreen, queryRows, test } from './fixtures';
+import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, queryRows, test } from './fixtures';
+import { apiPut } from './fixtures/api-client';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 
 interface KycDataFacts {
@@ -30,9 +31,16 @@ async function kycFactsOf(jwt: string): Promise<KycDataFacts> {
   return (await res.json()) as KycDataFacts;
 }
 
-/** createUser always sets a mail; this takes it away again for an account that has none. */
+/**
+ * createUser always sets a mail, which completes the account's contact step; this takes the mail away again and opens
+ * that step, as an account without a mail has it. A completed step would let the KYC flow go on past the contact form.
+ */
 async function clearMail(userDataId: number): Promise<void> {
   await queryRows(`UPDATE user_data SET mail = NULL WHERE id = $1`, [userDataId]);
+  await queryRows(
+    `UPDATE kyc_step SET status = 'InProgress', result = NULL WHERE "userDataId" = $1 AND name = 'ContactData'`,
+    [userDataId],
+  );
 }
 
 function pathOf(page: { url(): string }): string {
@@ -60,14 +68,26 @@ test.describe('Customer KYC capabilities', () => {
   });
 
   test('/buy: the sanction notice follows screeningNoticeRequired', async ({ page }) => {
-    test.setTimeout(90000);
+    test.setTimeout(180000);
+    const { jwt: supportJwt } = await loginAs('Support');
     for (const kycLevel of [0, 30] as const) {
-      const user = await createUser({ tag: `kyc-cap-notice-${kycLevel}`, kycLevel, completePersonalData: true });
+      const user = await createUser({
+        tag: `kyc-cap-notice-${kycLevel}`,
+        kycLevel,
+        completePersonalData: true,
+        language: 'EN',
+      });
       const { screeningNoticeRequired } = await capabilitiesOf(user.jwt);
       expect(screeningNoticeRequired, `level ${kycLevel}`).toBe(kycLevel < 30);
 
+      // The notice belongs to the payment details, which the API gives an account of these levels only with the
+      // provisional approval of the support team; without them /buy shows the hint to verify and no notice.
+      await apiPut(`support/${user.userDataId}/provisionalApproval`, { enabled: true }, { jwt: supportJwt });
+
       await openScreen(page, '/buy', user.jwt);
-      await expect(page.getByRole('heading', { name: /You spend/ })).toBeVisible({ timeout: 30000 });
+      await page.goto('/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
+      await page.waitForLoadState('networkidle');
+      await expect(page.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 45000 });
       await expect(page.getByText(SANCTION_NOTICE)).toHaveCount(screeningNoticeRequired === true ? 1 : 0);
     }
   });
