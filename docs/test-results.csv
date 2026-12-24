@@ -81,15 +81,15 @@ pr review bot,2026-12-23T17:45:25Z,118.000,4,pass
 tooling/light checks,2026-12-24T17:41:37Z,84.776,4,pass
 tooling/prd deploy by hand,2026-12-24T20:44:03Z,5.999,4,pass
 tooling/release gate,2026-12-24T17:38:47Z,27.647,4,pass
-visual/account,0,0,0,
-visual/buy and sell,0,0,0,
-visual/compliance,0,0,0,
-visual/financial dashboard,0,0,0,
-visual/layout,0,0,0,
-visual/partner,0,0,0,
-visual/passkey settings,0,0,0,
-visual/passkey sign-in,0,0,0,
-visual/passkey wallet,0,0,0,
+visual/account,2026-12-24T21:04:41Z,131.616,4,fail
+visual/buy and sell,2026-12-24T21:06:53Z,112.973,4,fail
+visual/compliance,2026-12-24T21:08:47Z,142.575,4,fail
+visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail
+visual/layout,2026-12-24T21:13:06Z,140.813,4,fail
+visual/partner,2026-12-24T21:15:27Z,107.705,4,fail
+visual/passkey settings,2026-12-24T21:17:16Z,365.382,4,fail
+visual/passkey sign-in,2026-12-24T21:23:22Z,108.757,4,fail
+visual/passkey wallet,2026-12-24T21:25:11Z,162.568,4,fail
 visual/passkey wallet states,0,0,0,
 visual/payment links,0,0,0,
 visual/realunit,0,0,0,
