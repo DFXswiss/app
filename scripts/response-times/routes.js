@@ -9,6 +9,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 
+// What this reader does not know (a spread, a shorthand, a page given as `Component` or `lazy`) is an error, never a
+// missing page.
+function assertReadable(route) {
+  const unread = route.properties.find(
+    (p) => !ts.isPropertyAssignment(p) || ['Component', 'lazy'].includes(p.name.getText()),
+  );
+  if (unread) throw new Error(`cannot read ${unread.getText()}`);
+}
+
 function property(route, name) {
   return route.properties.find((p) => p.name?.getText() === name)?.initializer;
 }
@@ -18,6 +27,7 @@ function pagesOf(list, parent) {
 
   return list.elements.flatMap((route) => {
     if (!ts.isObjectLiteralExpression(route)) throw new Error(`not a route: ${route.getText()}`);
+    assertReadable(route);
     const own = property(route, 'path');
     if (own && !ts.isStringLiteralLike(own)) throw new Error(`cannot resolve ${own.getText()}`);
 

@@ -1,4 +1,5 @@
 import { spawnSync } from 'child_process';
+import { readdirSync } from 'fs';
 import { join } from 'path';
 
 // The script that renews docs/response-times.csv has its tests beside it (scripts/response-times/*.test.js, node:test):
@@ -6,7 +7,7 @@ import { join } from 'path';
 const SCRIPTS = join(__dirname, '..', '..', 'scripts', 'response-times');
 
 describe('scripts/response-times', () => {
-  it.each(['update.test.js', 'routes.test.js'])(
+  it.each(readdirSync(SCRIPTS).filter((file) => file.endsWith('.test.js')))(
     'passes every case of %s',
     (file) => {
       const result = spawnSync(process.execPath, ['--test', join(SCRIPTS, file)], { encoding: 'utf8' });

@@ -14,8 +14,9 @@
  * A newer record replaces the row, a row without a newer one stays, an endpoint the code adds gets a row, and a row
  * whose endpoint left the code goes. An endpoint without a record keeps its two values empty. Only endpoints the code
  * registers (routes.js) reach the file, so no path a client sent can. Not taken, but counted in the output: a refused
- * or failed request (status 400 and above), which did not do the work of its endpoint, and one that ended `aborted` or
- * was an open `stream`.
+ * or failed request (status 400 and above), which did not do the work of its endpoint, one that ended `aborted` or was
+ * an open `stream`, and a name without a row (a HEAD request, a removed endpoint). How many of the refused, failed and
+ * aborted ones took longer than the bound is a line of its own, so the file never hides them silently.
  */
 
 const fs = require('node:fs');
@@ -30,7 +31,11 @@ const BOUND_MS = 100;
 const MARK = 'response-time ';
 const TIME = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`;
 const ENDPOINT = String.raw`(?:[A-Z]+ )?/[\w/{}.*-]*`;
-const RECORD = new RegExp(`^response-time (${TIME}) (\\d+(?:\\.\\d+)?)ms (\\d{3}) (${ENDPOINT})( aborted| stream)?`);
+// The name ends at a space, at the end of the line or at what a log store puts around it (a quote, an escape), so a path
+// with another character is no record instead of a shorter path.
+const RECORD = new RegExp(
+  `^response-time (${TIME}) (\\d+(?:\\.\\d+)?)ms (\\d{3}) (${ENDPOINT})(?=[\\s"\\\\\\x1b]|$)(?: (aborted|stream))?`,
+);
 const ROW = new RegExp(`^(${ENDPOINT}),(?:(\\d+\\.\\d),(${TIME})|,)$`);
 
 const pathOf = (endpoint) => endpoint.slice(endpoint.indexOf('/'));
@@ -63,7 +68,8 @@ function formatCsv(rows) {
   return `${[HEADER, ...lines].join('\n')}\n`;
 }
 
-// Only the first mark of a line counts: what a client sent (its user agent) can only follow the record in a line.
+// Only the first mark of a line counts: in the line of a request, what a client sent (its user agent) can only follow
+// the record.
 function parseRecords(text) {
   const records = [];
   for (const line of text.split('\n')) {
@@ -73,8 +79,9 @@ function parseRecords(text) {
     records.push({
       measuredAt: match[1],
       ms: Number(match[2]),
-      isComplete: Number(match[3]) < 400 && !match[5],
+      status: Number(match[3]),
       endpoint: match[4],
+      end: match[5] ?? '',
     });
   }
   return records;
@@ -82,13 +89,15 @@ function parseRecords(text) {
 
 function renew(rows, endpoints, records) {
   const next = new Map([...endpoints].sort(byPath).map((e) => [e, rows.get(e) ?? { duration: '', measuredAt: '' }]));
-  const skipped = { incomplete: 0, unknown: 0 };
+  const skipped = { incomplete: 0, slow: 0, unknown: 0 };
 
   for (const record of records) {
     const row = next.get(record.endpoint);
     if (!row) skipped.unknown += 1;
-    else if (!record.isComplete) skipped.incomplete += 1;
-    else if (record.measuredAt > row.measuredAt) {
+    else if (record.status >= 400 || record.end) {
+      skipped.incomplete += 1;
+      if (record.end !== 'stream' && record.ms > BOUND_MS) skipped.slow += 1;
+    } else if (record.measuredAt > row.measuredAt) {
       next.set(record.endpoint, { duration: formatDuration(record.ms), measuredAt: record.measuredAt });
     }
   }
@@ -110,6 +119,7 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
   const records = sources.flatMap((source) => parseRecords(fs.readFileSync(source === '-' ? 0 : source, 'utf8')));
   const { rows, skipped } = renew(parseCsv(before), endpoints, records);
   const after = formatCsv(rows);
+  parseCsv(after); // an endpoint whose name the file cannot hold stops the run
   log(summarize(rows));
 
   if (isCheck) {
@@ -120,8 +130,9 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
   if (records.length) {
     log(
       `${records.length} records read, not taken: ${skipped.incomplete} refused, failed, aborted or streamed, ` +
-        `${skipped.unknown} of no endpoint of the code`,
+        `${skipped.unknown} without a row`,
     );
+    if (skipped.slow) log(`${skipped.slow} refused, failed or aborted requests took longer than ${BOUND_MS} ms`);
   }
   fs.writeFileSync(file, after);
   return 0;

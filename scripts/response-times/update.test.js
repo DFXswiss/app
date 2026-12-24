@@ -98,7 +98,7 @@ describe('renewing the file', () => {
         `response-time ${T1} 1.0ms 200 GET /v1/a/12345`,
         `response-time ${T1} 1.0ms 401 GET /v1/b`,
         `response-time ${T1} 1.0ms 200 GET /v1/b aborted`,
-        `response-time ${T1} 1.0ms 200 GET /v1/b stream`,
+        `response-time ${T1} 900.0ms 200 GET /v1/b stream`,
         `response-time ${T1} 1.0ms 304 POST /v1/b`,
       ].join('\n'),
     });
@@ -106,8 +106,32 @@ describe('renewing the file', () => {
     assert.equal(text, csv('GET /v1/a/{id},,', 'GET /v1/b,,', `POST /v1/b,1.0,${T1}`));
     assert.deepEqual(output, [
       '3 endpoints, 1 measured, 0 over 100 ms',
-      '5 records read, not taken: 3 refused, failed, aborted or streamed, 1 of no endpoint of the code',
+      '5 records read, not taken: 3 refused, failed, aborted or streamed, 1 without a row',
     ]);
+  });
+
+  test('says how many requests it left out were over the bound', () => {
+    const { text, output } = run({
+      input: [
+        `response-time ${T1} 100.1ms 503 GET /v1/b`,
+        `response-time ${T1} 250.0ms 200 GET /v1/b aborted`,
+        `response-time ${T1} 100.0ms 503 GET /v1/b`,
+      ].join('\n'),
+    });
+
+    assert.equal(text, csv('GET /v1/a/{id},,', 'GET /v1/b,,', 'POST /v1/b,,'));
+    assert.equal(output[2], '2 refused, failed or aborted requests took longer than 100 ms');
+  });
+
+  test('stops at an endpoint whose name the file cannot hold, and writes nothing', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-'));
+    const file = path.join(directory, 'response-times.csv');
+    try {
+      assert.throws(() => main([], { file, endpoints: ['GET /v1/{id}(a,b)'], log: () => undefined }), /not a row/);
+      assert.equal(fs.existsSync(file), false);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   test('changes nothing when it runs again', () => {
@@ -148,7 +172,7 @@ describe('--check', () => {
 describe('reading records', () => {
   test('finds a record in a plain line, in a JSON line and in a coloured line', () => {
     const record = `response-time ${T1} 12.345ms 200 GET /v1/a/{id}`;
-    const expected = { measuredAt: T1, ms: 12.345, isComplete: true, endpoint: 'GET /v1/a/{id}' };
+    const expected = { measuredAt: T1, ms: 12.345, status: 200, endpoint: 'GET /v1/a/{id}', end: '' };
     const lines = [
       record,
       `GET /v1/a/7 200 1.5 ms - 12 ${record} req=0f client=app`,
@@ -178,6 +202,8 @@ describe('reading records', () => {
     const lines = [
       'started',
       `response-time ${T1} 1.0ms 404 GET unmatched`,
+      `response-time ${T1} 1.0ms 200 GET /v1/b\u00fc`,
+      `response-time ${T1} 1.0ms 200 GET /v1/b?x=1`,
       'response-time 2026-13-01T00:00:00.000Z 1.0ms 200 GET /v1/b',
     ];
 
