@@ -859,16 +859,27 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the order forms of the Safe (deposit, withdrawal, swap) the same way; they need an API that mounts the custody
   routes (the switch `custody` of the API's configuration file, `src/config/environments/` of DFXswiss/backend), ask
   `GET /v1/custody/account` first and are skipped with that reason when it answers `404` (see the custody entry
-  above). The withdrawal and the swap insert a `custody_balance` row of 500 ZCHF by SQL for the custody user the page
-  created; a green run does **not** prove that a real deposit writes that balance. The API reads the cut-off
+  above). Each of the three checks the API's own answer to the custody order before it follows the hint: `201`, the
+  order `Created`, its quote invalid with `TaxResidenceRequired`. The withdrawal and the swap start from a funded Safe
+  written by SQL for the custody user the page created, as a completed deposit of 500 ZCHF leaves it: a
+  `custody_order` of the type `Deposit` in status `Completed` with `completedAt`, `inputAmount` 500, the asset ZCHF on
+  Ethereum as `inputAsset` and that user, and a `custody_balance` row of 500 for the same user and asset. The API takes
+  the funds an order may spend from the completed orders (`CustodyOrderService.isCoveredByBalance`) and refuses an
+  order they do not cover before it asks the quote; the balance row is the portfolio the Safe shows. Both rows are
+  tracked for cleanup. The harness has no customer route that completes a custody deposit (no bank import, no custody
+  job), so a green run does **not** prove that a real deposit writes that order or that balance. The API reads the
+  cut-off
   setting through its settings cache of 5 minutes on every signed-in quote and in the AML check, so after the write
   the case asks `PUT /v1/buy/paymentInfos` of a probe account without the self-certification every 5 seconds, for at
   most 6 minutes, until it answers `TaxResidenceRequired`; after it restores the previous value (or removes the row)
   it waits, with the same bound, until the probe's quote is no longer refused with it, so no later case of the shard
-  gets the cached cut-off. Its case of an optional
+  gets the cached cut-off. The teardown restores only what the setup captured: when the setup fails before it has read
+  the setting, the teardown leaves the setting and the probe alone, so a value of the shared harness is never removed.
+  Its case of an optional
   TIN sets the TIN level of individuals of Germany (`country."taxTinIndividual"`) to `Optional` by SQL, waits until
   the API's cached country list serves it and front-api's cache of that answer, the browser's source of that list
-  (`/v1/country` is out of `FRONT_API_DB_ROUTES`), serves it too, and writes the earlier value back afterwards. Its
+  (`/v1/country` is out of `FRONT_API_DB_ROUTES`), serves it too, and writes the value it read back afterwards, only
+  when the setup has read it. Its
   staff decision cases (accept an organization's step, reject an individual's step with a reason, the same two
   decisions on an account whose type was changed by SQL after the submission, and the acceptance of an organization's
   step after the account's link to its organization row was removed by SQL, which the API keeps in `ManualReview` with
@@ -880,7 +891,13 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   Austria). Staff then decide through the real tab and the real API, and the cases read the step and the KYC log entry
   from the database. A further staff case seeds a pending declaration the same way and finds it through the real
   Pending Reviews overview: the API's own summary (`GET /v1/support/pending-reviews`) names the step, a click on its
-  row asks the items (`GET /v1/support/pending-reviews/items`), and the item of the account opens its review tab. The
+  row asks the items (`GET /v1/support/pending-reviews/items`), and the item of the account opens its review tab on
+  its own step (`?tab=taxResidence&step=<id of the step>`). Another case gives one account two declarations in
+  `ManualReview` the same way (two submissions through the API's route, each with the review job's write by SQL): each
+  item of the overview opens its own declaration, the rejection of the older one is sent for its step alone and leaves
+  the newer one in `ManualReview`, the newer one then opens from the only item left, and a link that names a step the
+  account does not have says so. A green run does **not** prove that the API itself sends two attempts of one account
+  to review (it does so when a changed date of birth differs from the one several completed attempts declare). The
   spec needs an API with `kycTaxResidence` enabled (the same configuration file) and checks the TIN columns of the
   table `country` before its cases; `e2e-stack/scripts/up.sh` skips its TIN settings, with a log line, on a schema
   without them. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step

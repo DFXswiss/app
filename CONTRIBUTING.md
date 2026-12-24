@@ -979,7 +979,10 @@ cover API data with and without the feature.
     and `/wallet/sell`, and in the order forms of the Safe (`useOrder`).
   - Compliance: the review tab Steuerlicher Wohnsitz with the submitted self-certification shows only for an account
     that has a `TaxResidence` step (`onlyWithStep` in `compliance-review-configs.ts`), also when the URL names the tab;
-    the Pending Reviews overview shows its row only when the API's summary names the step. The step update of a staff
+    the Pending Reviews overview shows its row only when the API's summary names the step. An account can have several
+    self-certifications in review, so an item of that row opens the tab on its own step (`?tab=taxResidence&step=<id>`,
+    `stepFromUrl`): the tab then reviews exactly that step, and says so when the account has no such step; without the
+    parameter it reviews the newest attempt, as every other tab does. The step update of a staff
     decision answers without a body, so the screen reads the step back before it writes the KYC log entry: the entry
     and the tab carry the status the API stored (or `Unconfirmed` when the read-back fails), and the status the clerk
     asked for where it is another one.
