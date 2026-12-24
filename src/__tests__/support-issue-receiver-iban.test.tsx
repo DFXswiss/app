@@ -2289,6 +2289,33 @@ describe('SupportIssueScreen submission', () => {
     expect(request.transaction).toStrictEqual({ uid: undefined, orderUid: 'Q1' });
   });
 
+  // The screen clears the link parameters from the address once it has read them (clearParams, as the real navigation
+  // hook does): the ticket still belongs to the quote of the link, stays a guest ticket and sends its order.
+  it.each(['quote', 'order'])(
+    'keeps the order of a %s link after the screen cleared the link parameters from the address',
+    async (param) => {
+      let router: ReturnType<typeof renderScreen>['router'] | undefined;
+      mockClearParams.mockImplementation(() => void router?.navigate('/support/issue', { replace: true }));
+      router = renderScreen(`?${param}=Q1`).router;
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(mockClearParams).toHaveBeenCalled();
+      expect(router.state.location.search).toBe('');
+      expect(mockUseUserGuard).toHaveBeenLastCalledWith('/login', false);
+
+      chooseDropdownOption(/Select\.\.\./i, /^Other$/i);
+      fillNameAndMessage();
+      await submit();
+
+      expect(mockCreateSupportIssue).toHaveBeenCalledTimes(1);
+      const request = mockCreateSupportIssue.mock.calls[0][0];
+      expect(request.type).toBe(SupportIssueType.TRANSACTION_ISSUE);
+      expect(request.transaction).toStrictEqual({ uid: undefined, orderUid: 'Q1' });
+    },
+  );
+
   it('sends the limit, investment date, fund origin and description of a limit increase request', async () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
     mockUseUserContext.mockReturnValue({
