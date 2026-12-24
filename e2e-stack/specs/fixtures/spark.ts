@@ -256,18 +256,27 @@ export async function expectSparkBalance(page: Page, expected: number, timeout =
   await expect.poll(() => sparkBalance(page), { timeout, intervals: [1_000] }).toBe(expected);
 }
 
-/** Receive -> Lightning: the Lightning view of the receive page. */
+/**
+ * Receive -> the network page with the receive of the Spark session (PasskeySparkReceive). Where wallet-api offers the
+ * network Spark, that is the page Spark, with the Lightning invoice and the Spark address; the page Lightning then shows
+ * only the wallet's Lightning address (sparkMethods and networkSources of passkey-desk.tsx). Without the network Spark
+ * the page Lightning carries the invoice. wallet-api in DEV offers both since DFXswiss/wallet-api#233.
+ */
 export async function openSparkReceive(page: Page): Promise<ReturnType<Page['getByTestId']>> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
-  await page.getByRole('button', { name: 'Lightning', exact: true }).click();
+  const choice = page.getByRole('group', { name: 'Network' });
+  await expect(choice).toBeVisible({ timeout: 30_000 });
+  const spark = choice.getByRole('button', { name: 'Spark', exact: true });
+  const network = (await spark.count()) > 0 ? spark : choice.getByRole('button', { name: 'Lightning', exact: true });
+  await network.click();
   const receive = page.getByTestId('passkey-spark-receive');
   await expect(receive).toBeVisible({ timeout: 30_000 });
   return receive;
 }
 
 /**
- * Receive -> Lightning -> Lightning invoice over `amount` of `unit`, with `description` typed as the visitor types it:
- * the invoice wallet-api answered. Stays there.
+ * Receive -> the Spark session's receive (openSparkReceive) -> Lightning invoice over `amount` of `unit`, with
+ * `description` typed as the visitor types it: the invoice wallet-api answered. Stays there.
  */
 export async function createSparkInvoice(
   page: Page,
@@ -297,7 +306,10 @@ export async function createSparkInvoice(
   return { invoice: (await request.getAttribute('aria-label')) ?? '', receive };
 }
 
-/** Receive -> Lightning -> Spark address: the address wallet-api answered. Stays there. */
+/**
+ * Receive -> the Spark session's receive (openSparkReceive) -> Spark address: the address wallet-api answered. Stays
+ * there.
+ */
 export async function openSparkAddress(page: Page): Promise<string> {
   const receive = await openSparkReceive(page);
   await receive.getByRole('button', { name: 'Spark address', exact: true }).click();

@@ -185,7 +185,7 @@ function passkeySession(): OpenPasskey {
   return { token: 'passkey-token', credentialId: 'AQID', bitcoinNetwork: 'regtest', keys };
 }
 
-// The answers of the two prepare routes, as wallet-api develop computes them (src/__fixtures__/wallet-api-planners.ts):
+// The answers of the two prepare routes, as wallet-api before #204 computed them (src/__fixtures__/wallet-api-planners.ts):
 // every mocked answer is built from the rate asked, the modelled state and the stored fee estimates (the bounds of the
 // rate), and the prepare of the mocked wallet client checks it, and any refusal it throws, against the rate the review
 // really asked (mockCheckedPrepare); an answer or refusal wallet-api cannot give, a rate the app never sends, or a state
@@ -219,7 +219,7 @@ const PARENT_ALONE: Parent = {
 // A replace-by-fee speed-up checked on the device (as in passkey-speed-up.test.tsx): wallet-api's answer at `rate` (10
 // sat/vB unless named) for the live version `live`, wrapped as the wallet package wraps it (`feeRate`: the rate asked).
 function prepared(prepareId: string, live = LIVE_P, rate = 10) {
-  const model: Planner = { api: 'develop', rate, state: { kind: 'replacement', live } };
+  const model: Planner = { api: 'before #204', rate, state: { kind: 'replacement', live } };
   const prepare = wireAnswerOf(model, { prepareId, target: P, txid: TXID, destination: DEST, own: OWN });
   return {
     direction: 'outgoing',
@@ -245,7 +245,7 @@ function prepared(prepareId: string, live = LIVE_P, rate = 10) {
 
 // A child that pays for an incoming payment: wallet-api's answer at 10 sat/vB for PARENT, shown fee 2 369 sats.
 function preparedChild(prepareId: string, rate = 10, parent = PARENT_ALONE) {
-  const model: Planner = { api: 'develop', rate, state: { kind: 'child', parent } };
+  const model: Planner = { api: 'before #204', rate, state: { kind: 'child', parent } };
   const prepare = wireAnswerOf(model, { prepareId, target: parent.txid, txid: TXID, destination: OWN });
   return {
     direction: 'incoming',

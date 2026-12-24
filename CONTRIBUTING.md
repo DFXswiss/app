@@ -1055,8 +1055,10 @@ that repair as a job of its own; an answer to a task's question is no such order
 This does not narrow the job's own work. A call or page the pull request adds or changes is measured in that pull
 request at a volume like production's, and its figures are recorded; a value over the bound goes into the known
 violations of `docs/100-ms-inventory.md` with its cause and does not block the merge, and its repair starts only when it
-is ordered. A bug a review finds in code the pull request touches is reported, and fixed in the pull request or
-deferred as the reviewer decides in writing on it ("Every pull request is self-contained", "Report every bug you find,
+is ordered. While the owner holds the heavy runs, a figure only such a run can deliver may be missing, and the call or
+page is entered as not measured instead (the section "Every page and every API call within 100 ms"). A bug a review
+finds in code the pull request touches is reported, and fixed in the pull request or deferred as the reviewer decides
+in writing on it ("Every pull request is self-contained", "Report every bug you find,
 including pre-existing ones"); only a deferred finding is a side finding. A review lists a side finding that is only
 reported under `Set aside:` with the reason "side finding, documented and reported"; that is
 the reviewer's written deferral, and the side finding is no defect of the pull request.
@@ -2712,14 +2714,26 @@ the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
   only the pull requests of its job" says; it does not rebuild that call or page. This holds also for a call or page
   the pull request itself adds or changes: its value over the bound goes into the known violations with its cause and
   does not block the merge. The repair starts only when it is ordered as a job, and is then a pull request of its own
-  with the figures before and after. A violation is never hidden, never excused, never explained with the noise of a
+  with the figures before and after (a figure only a held heavy run can deliver may be missing under the provisional
+  point below; every figure a permitted run can deliver is supplied). A violation is never hidden, never excused, never explained with the noise of a
   test machine and never answered with a higher bound. Work that needs longer is rebuilt in that ordered repair (an
   index, a figure kept up to date, a result prepared in the background, accept and return, a call to another system
   moved into a job); only the owner exempts a call.
 - **Every review checks it.** A pull request that adds or changes a page or an API call the app makes measures it at
-  a volume like production's (the rows of the tables it reads, as production has them) and records the figures; a
-  measurement on an empty or small database is no proof. A value over the bound is recorded in the known violations
-  of `docs/100-ms-inventory.md` with its cause and does not block the merge.
+  a volume like production's (the rows of the tables it reads, as production has them) and records the figures, or
+  enters it as not measured under the provisional point below; a measurement on an empty or small database is no
+  proof. A value over the bound is recorded in the known violations of `docs/100-ms-inventory.md` with its cause and
+  does not block the merge.
+- **A figure only a held heavy run can deliver (provisional).** As long as the owner holds the heavy runs (the heavy
+  suites of [Tests on demand](#tests-on-demand), among them the Full-stack E2E, and the heavy runs of
+  DFXswiss/backend), a figure that only such a run can deliver may be missing. The pull request then enters the page or
+  call in `docs/100-ms-inventory.md`, section "Not measured while the heavy runs are held", as not measured, with the
+  reason and the run that will deliver the figure; the missing figure does not block the merge and is no defect. Where
+  a permitted run can deliver the figure, the pull request still measures it at a volume like production's, and a
+  measurement on an empty or small database stays no proof. The provision lapses when the owner releases the heavy
+  runs; the entries marked as not measured are then measured. It holds only in this repository and in
+  DFXswiss/backend; agent, wallet-api and front-api keep the rule fully strict. The decision record is section 4 of
+  `docs/100-ms-rule.md`.
 - **No exemption without the owner.** A call that cannot answer within 100 ms by its nature (a held wait, a live
   channel, a whole file) is open until the owner decides on it; `docs/100-ms-inventory.md` lists it.
 

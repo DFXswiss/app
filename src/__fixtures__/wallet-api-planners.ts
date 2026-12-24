@@ -1,11 +1,11 @@
 // The prepare answers of wallet-api's two speed-up routes, as its planners compute them, for the mocked answers of the
 // app's tests, and the guard that checks every mocked answer against them.
 //
-// Two contracts, each a model of its own (`api`): `204`, the planners of DFXswiss/wallet-api#204, which was merged into
-// wallet-api develop on 2026-12-23 (2b29dc0), so it is the current contract (develop at e2f8b71 implements it); and
-// `develop`, the planners of wallet-api develop before #204 (named after the develop commit they were transcribed
-// from), historical, kept because the app still reads such an answer and most of the app's cases were written against
-// it. The model names and the guard's messages keep these two names.
+// Two contracts, each a model of its own (`api`): `develop`, the planners of DFXswiss/wallet-api#204, which was merged
+// into wallet-api develop on 2026-12-23 (2b29dc0), so it is the current contract (develop at e2f8b71 implements it);
+// and `before #204`, the planners of wallet-api develop before that merge, historical, kept because the app still reads
+// such an answer and most of the app's cases were written against it. The guard's messages name the model the same way
+// (`wallet-api develop answers ...`, `wallet-api before #204 refuses ...`).
 //
 // Transcribed from DFXswiss/wallet-api, file by file:
 // - develop before #204, at b1b46a302036eb412998e438fd4561fa9b2e6dc7: src/bitcoin/bitcoin-speed-up.ts
@@ -196,7 +196,7 @@ function ancestorSet(txid: string, ancestors: Map<string, Ancestor>, left?: Set<
 // ---------------------------------------------------------------------------------------------------------------------
 // develop before DFXswiss/wallet-api#204 (historical)
 
-/** packageFeeDeficit of develop: the ancestor sets a miner takes alone at the rate leave; the rest lacks the deficit. */
+/** packageFeeDeficit before #204:the ancestor sets a miner takes alone at the rate leave; the rest lacks the deficit. */
 function packageFeeDeficit(ancestors: Map<string, Ancestor>, childVsize: number, rate: number) {
   if (exceedsLimits(ancestors, childVsize)) throw new Refusal('TooManyUnconfirmedAncestors');
   const all = [...ancestors.values()];
@@ -329,7 +329,7 @@ const refused = (rate: number, run: () => Planned): Planned | Refused => {
 const figuresOnly = (planned: Planned | Refused): Figures | Refused =>
   'refused' in planned ? planned : planned.figures;
 
-function plannedDevelopReplacement(live: Live, rate: number): Planned | Refused {
+function plannedBefore204Replacement(live: Live, rate: number): Planned | Refused {
   return refused(rate, () => {
     const min = ofSteps(stepsOf(rateOf(live.fee, live.vsize)) + 1);
     if (rate < min) throw new Refusal('FeeRateTooLow', min);
@@ -345,9 +345,9 @@ function plannedDevelopReplacement(live: Live, rate: number): Planned | Refused 
   });
 }
 
-/** The answer of develop's prepareSpeedUp at `rate` for `live`, or its refusal. */
-export const developReplacement = (live: Live, rate: number): Figures | Refused =>
-  figuresOnly(plannedDevelopReplacement(live, rate));
+/** The answer of prepareSpeedUp before #204 at `rate` for `live`, or its refusal. */
+export const before204Replacement = (live: Live, rate: number): Figures | Refused =>
+  figuresOnly(plannedBefore204Replacement(live, rate));
 
 /**
  * childInputs: the free outputs of the parent a child spends, as many of the largest as the PSBT bound holds copies of
@@ -359,7 +359,7 @@ function childInputs(parent: Parent): number[] {
   return [...parent.outputs].sort((a, b) => b - a).slice(0, fitting);
 }
 
-function plannedDevelopChild(parent: Parent, rate: number): Planned | Refused {
+function plannedBefore204Child(parent: Parent, rate: number): Planned | Refused {
   return refused(rate, () => {
     const inputs = childInputs(parent);
     const ancestors = mapOf(parent.ancestors);
@@ -389,9 +389,9 @@ function plannedDevelopChild(parent: Parent, rate: number): Planned | Refused {
   });
 }
 
-/** The answer of develop's prepareChildPaysForParent at `rate` for `parent`, or its refusal. */
-export const developChild = (parent: Parent, rate: number): Figures | Refused =>
-  figuresOnly(plannedDevelopChild(parent, rate));
+/** The answer of prepareChildPaysForParent before #204 at `rate` for `parent`, or its refusal. */
+export const before204Child = (parent: Parent, rate: number): Figures | Refused =>
+  figuresOnly(plannedBefore204Child(parent, rate));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // DFXswiss/wallet-api#204 (merged: the contract of wallet-api develop)
@@ -619,8 +619,8 @@ export const child204 = (parent: Parent, rate: number): Figures | Refused => fig
 // The guard of the mocked answers
 
 /**
- * How a mocked answer or refusal came about: the answer of wallet-api `api` (`develop`: before #204; `204`: the current
- * contract of wallet-api develop) at `rate` for the state of
+ * How a mocked answer or refusal came about: the answer of wallet-api `api` (`before #204`: historical; `develop`: the
+ * current contract of wallet-api develop, the planners of #204) at `rate` for the state of
  * a replacement (`live`) or a child (`parent`) and the stored fee estimates (`fees`, {@link ESTIMATES} unless named),
  * with `hypothetical` naming fields a later wallet-api might send and that api does not (left out of the check); a
  * refusal of the route's own guards and states, which the planners do not decide (`state`: the payment, the parent, the
@@ -628,7 +628,7 @@ export const child204 = (parent: Parent, rate: number): Figures | Refused => fig
  * of the app's defensive handling of an answer wallet-api cannot give).
  */
 export type Planner = {
-  api: 'develop' | '204';
+  api: 'before #204' | 'develop';
   rate: number;
   state: { kind: 'replacement'; live: Live } | { kind: 'child'; parent: Parent };
   fees?: Estimates;
@@ -896,11 +896,11 @@ function plannedOf(model: Planner): Planned | Refused {
   if (refusal) return refusal;
   const planned =
     state.kind === 'replacement'
-      ? model.api === 'develop'
-        ? plannedDevelopReplacement(state.live, rate)
+      ? model.api === 'before #204'
+        ? plannedBefore204Replacement(state.live, rate)
         : planned204Replacement(state.live, rate, limits.max)
-      : model.api === 'develop'
-        ? plannedDevelopChild(state.parent, rate)
+      : model.api === 'before #204'
+        ? plannedBefore204Child(state.parent, rate)
         : planned204Child(state.parent, rate);
   return 'refused' in planned ? planned : { ...planned, figures: { ...planned.figures, feeRateLimits: limits } };
 }
