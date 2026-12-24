@@ -845,8 +845,10 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   its finding for that row, before it sends the right one. Two cases remove a row (a tax residence, a controlling
   person) through the real form and read the renumbered rest from the stored self-certification; the tax residence
   case also checks that the finding the API gave for the old row number is gone after the removal. One case completes
-  the form with the keyboard alone (Tab, typing, Space, Enter). The spec finds every control by its role and accessible
-  name. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
+  the form with the keyboard alone (Tab, typing, Space, Enter). The spec finds every control of the tax residence
+  form and of the staff tab by its role and accessible name; it finds the heading that opens the Pending Reviews
+  section by its text, and in the Safe cases the amount field of the order form by its placeholder and the target
+  asset of the swap by the picker's text. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
   `/buy`, `/buy/info`, `/sell`, `/sell/info` and `/swap` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
   create the customer's bank account through the API first. Two further cases do the same on the passkey wallet's own

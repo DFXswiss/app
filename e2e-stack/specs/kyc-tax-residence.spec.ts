@@ -26,7 +26,10 @@
  * that depend on the levels check the browser's own GET /v1/country answer when they open the step (openStep) and name
  * that cause when the settings are missing.
  *
- * Every control is found by its role and accessible name, and one case completes the form with the keyboard alone.
+ * Every control of the tax residence form and of the staff tab is found by its role and accessible name, and one case
+ * completes the form with the keyboard alone. Three controls outside them are found otherwise: the heading that opens
+ * the Pending Reviews section of the staff overview by its text, and in the Safe cases the amount field of the order
+ * form by its placeholder (`0.00`) and the target asset of the swap by the picker's text (`Select...`).
  * The quote gate is checked on /buy, /buy/info, /sell, /sell/info and /swap, on the passkey wallet's own pages
  * /wallet/buy and /wallet/sell (a wallet the case registers with a virtual passkey, as passkey-wallet.spec.ts does; they
  * follow the app switch walletTradePages), and in the order forms of the Safe (deposit, withdrawal, swap). The Safe
