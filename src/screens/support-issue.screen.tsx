@@ -183,7 +183,9 @@ export default function SupportIssueScreen(): JSX.Element {
   const reasons = IssueReasons[selectedType] ?? [];
   const isRequestOnly = selectedTxState === TransactionState.WAITING_FOR_PAYMENT;
 
-  const orderParam = urlParams.get('quote') ?? urlParams.get('order');
+  // The order of a quote link and the transaction of a tx link are read once, on the first render: clearParams drops
+  // them from the URL right after, and the ticket still belongs to them (order UID, guest path, fixed issue type).
+  const [orderParam] = useState(() => urlParams.get('quote') ?? urlParams.get('order'));
   // Latch the guest/quote path on first render. clearParams drops quote/order from the URL
   // before logout finishes, which would otherwise trip the mail gate mid-transition.
   const isQuotePath = useRef(Boolean(orderParam || urlParams.get('tx'))).current;
