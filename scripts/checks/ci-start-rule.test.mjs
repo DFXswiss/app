@@ -1,7 +1,7 @@
 // The CI start rule (CONTRIBUTING.md, "CI start rule"), checked on every workflow under .github/workflows:
-//   1. no CI before Review 1: on a pull request no run takes a runner before a Review 1 comment for its current head
+//   1. no CI before Review 1: on a pull request no run takes a runner before a Review 1 record for its current head
 //      exists; the label `ci` does not lift this, and a new commit voids it;
-//   2. after Review 1 the Hub of agent.dfx.swiss dispatches the light checks (on a draft only with the label `ci`); no
+//   2. after Review 1 the Hub of agent.dfx.swiss dispatches the light checks (draft or not, without the label `ci`); no
 //      workflow of this repository is that gate any more, and the retired workflows (RETIRED_WORKFLOWS) stay gone;
 //   3. the release pull requests develop -> staging and staging -> main of this repository are the only exception: they
 //      keep the light checks (and their control workflow) automatically;
@@ -57,13 +57,11 @@ export const CONTROL = {
 
 // The release gate into main (stage 3 of the A38 test and review protocol, CONTRIBUTING.md "Test and review
 // protocol"): a control workflow `release gate` that sets the commit status `release gate` on the head of the release
-// pull request staging -> main, and one status `release gate / <item>` per heavy suite (its workflow name) and review
-// (no name of the gate - its workflow, jobs and statuses - carries the protocol's code name). The required check
+// pull request staging -> main, and one status `release gate / <item>` per review and list (the test runs, the response times; no name of the gate - its workflow, jobs and statuses - carries the protocol's code name). The required check
 // of main is the status `release gate`, never a job: a skipped job counts as passed, a status that was never set does
 // not, so no job of any workflow is named like one of its statuses. Its pull_request trigger is filtered to main; its job resolve runs only for the
 // release pull request staging -> main, a release record comment on a pull request titled `Release: staging -> main`
-// (also one whose marker an edit removed), a heavy suite started by hand on staging, the sweep, or by hand from the
-// default branch; its job evaluate judges each pull request resolve found. It has no workflow-level concurrency group
+// (also one whose marker an edit removed), the sweep, or by hand from the default branch; its job evaluate judges each pull request resolve found. It has no workflow-level concurrency group
 // (a skipped run of another comment would enter it); evaluate has one job-level group per pull request number without
 // cancel-in-progress, and a run without a number gets a group of its own.
 export const RELEASE_GATE = {
@@ -73,10 +71,20 @@ export const RELEASE_GATE = {
   name: 'release gate',
   context: 'release gate',
 };
-// The text a pending heavy suite's status shows: the command a person runs (an assignment, it starts nothing).
-export const RELEASE_GATE_START_HINT = 'start="gh workflow run ${file} --ref staging"';
-// The item statuses of the release gate besides its heavy suites (each named by its workflow name).
-export const RELEASE_GATE_REVIEW_ITEMS = ['release review', 'Cloudflare security review'];
+// The items of the release gate, each with a status of its own.
+export const RELEASE_GATE_ITEMS = ['test runs', 'release review', 'Cloudflare security review', 'response times'];
+// The calls that judge the two lists.
+export const RELEASE_GATE_LISTS = [
+  'judge_list test-runs scripts/test-runs/check.js',
+  'judge_list response-times scripts/response-times/check.js',
+];
+// The two lines with which the release gate judges the lists: the TypeScript compiler alone, pinned by the hash of the
+// lock file and without install scripts, and the check of the default branch, which starts and measures nothing. No other
+// tool runs there (h).
+export const RELEASE_GATE_TOOL_LINES = [
+  'env -u GH_TOKEN npm ci --prefix "$tool" --ignore-scripts --no-audit --no-fund',
+  'report="$(env -u GH_TOKEN node "${tool}/${script}" --root "$data")" || code=$?',
+];
 export const RELEASE_GATE_BASES = ['main'];
 export const RELEASE_GATE_SWEEP = '4,19,34,49 * * * *';
 export const RELEASE_GATE_EVALUATE_IF = "needs.resolve.outputs.numbers != '' && needs.resolve.outputs.numbers != '[]'";
@@ -91,12 +99,6 @@ export const RELEASE_GATE_JOB_PERMISSIONS = {
   'pull-requests': 'read',
   statuses: 'write',
 };
-// The heavy suites the release gate does not require, each with its reason; it requires every other heavy suite, so a
-// new heavy suite fails this test until the gate requires it or it is listed here.
-export const RELEASE_GATE_NOT_REQUIRED = {
-  'visual-update.yml': 'it renders and commits visual baselines; it tests nothing (Visual regression compares them)',
-};
-
 // Control workflows on pull_request that run only for the release pull requests.
 export const RELEASE_ONLY_CONTROL = ['release-source-branch.yml'];
 
@@ -342,9 +344,8 @@ export const OTHER_BOTS = ['github-actions[bot]', 'renovate[bot]', 'dependabot[b
 // ref would run that ref's file); the sweep; the release pull request staging -> main of this repository; a comment
 // that holds a release record marker, or held one before an edit, on a pull request titled `Release: staging -> main`
 // by an OWNER, MEMBER, COLLABORATOR or CONTRIBUTOR that is no bot, or by the platform App `dfx-agent[bot]` (the job
-// evaluate then checks the pull request and each record through the API); and a heavy suite started by hand on staging
-// of this repository that completed. Every other event skips it, and evaluate with it.
-export const RELEASE_GATE_IF = `(github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && github.head_ref == 'staging') || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.title == 'Release: staging -> main' && (contains(github.event.comment.body, 'A38-RELEASE-RECORD:v1') || contains(github.event.changes.body.from, 'A38-RELEASE-RECORD:v1')) && ${ASSOCIATION('github.event.comment')}) || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.head_repository.full_name == github.repository)`;
+// evaluate then checks the pull request and each record through the API). Every other event skips it, and evaluate with it.
+export const RELEASE_GATE_IF = `(github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && github.head_ref == 'staging') || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.title == 'Release: staging -> main' && (contains(github.event.comment.body, 'A38-RELEASE-RECORD:v1') || contains(github.event.changes.body.from, 'A38-RELEASE-RECORD:v1')) && ${ASSOCIATION('github.event.comment')})`;
 
 // The concurrency group of a light workflow: one group per head branch (dispatch and push runs), a release pull request
 // run keyed by its number (`:` cannot occur in a branch name). Its canceller uses the group of a pushed branch.
@@ -416,7 +417,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'f2023da2b9c1784c652a5daef6271d10b396ebb25cf2cd8c8fed06e76bb37572',
-  'release-gate-main.yml': '5a28d3c8281b7311108a83d543d81f912f61ccb560a9110dca472ee24cd3adaa',
+  'release-gate-main.yml': '75af7e22efd90a972e346ce760509f0b1e48262c5a0fac78db1715d131517a77',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -761,8 +762,7 @@ export const interpolate = (template, context) =>
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Simulated events of an ordinary pull request before Review 1 (every pull request that is not a release pull request,
-// and every comment or review that is no Review 1 comment of an OWNER, MEMBER, COLLABORATOR or CONTRIBUTOR or of the
-// platform App `dfx-agent[bot]`).
+// and every comment or review, whatever its author: Review 1 is a record of the Hub, never a comment).
 
 const REPO = 'DFXswiss/app';
 const SHA = 'a'.repeat(40);
@@ -877,7 +877,8 @@ const PR_ACTIONS = [
 const review1 = (head = SHA, defects = 0) =>
   `EN:\nFirst review with Review session x\n<details>\n<!-- A38-REVIEW:v1 -->\n{"head":"${head}","defects":${defects}}\n<!-- /A38-REVIEW:v1 -->\n</details>`;
 
-// Comments that must start nothing (the comment of an ordinary pull request before Review 1).
+// Comments that must start nothing (the comment of an ordinary pull request before Review 1). `review1` is a comment
+// shaped like a first review; no comment is a Review 1, so it starts nothing either.
 export const ORDINARY_COMMENTS = [
   ...['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR', 'NONE', 'FIRST_TIME_CONTRIBUTOR'].map((association) => ({
     body: 'Looks good, please also check the widget build. ci',
@@ -1137,17 +1138,6 @@ export const ALLOWED_TRIGGERS = {
   'release-gate-main.yml': {
     pull_request: { branches: ['main'], types: ['opened', 'synchronize', 'reopened', 'edited'] },
     issue_comment: { types: ['created', 'edited', 'deleted'] },
-    workflow_run: {
-      workflows: [
-        'Full-stack E2E',
-        'Visual regression',
-        'CodeQL Advanced',
-        'PR Review Bot',
-        'Handbook Build Check',
-        'PR CI',
-      ],
-      types: ['completed'],
-    },
     schedule: [{ cron: '4,19,34,49 * * * *' }],
     workflow_dispatch: true,
   },
@@ -1228,11 +1218,9 @@ export function configProblems(prGuardText, a38Text) {
   return found;
 }
 
-// The binding order on a draft, stated in CONTRIBUTING.md (compared after whitespace normalisation).
+// The rule for a draft, stated in CONTRIBUTING.md (compared after whitespace normalisation): no label `ci` is needed.
 export const DRAFT_ORDER_SENTENCES = [
-  'On a draft, set the label `ci` first and post the Review 1 comment after it: this order is binding.',
-  'The label alone starts nothing, and a Review 1 comment posted before the label starts nothing either.',
-  'If the order was reversed, a person starts the light workflow by hand (below) or posts the Review 1 comment again.',
+  'On a draft the Review 1 record starts the light checks as on any other pull request; the label `ci` is no condition of the gate and starts nothing.',
 ];
 // The fallback for branches from before this rule, stated in CONTRIBUTING.md.
 export const OLD_BRANCH_SENTENCES = [
@@ -1242,21 +1230,21 @@ export const OLD_BRANCH_SENTENCES = [
 ];
 // The remedy for an old branch whose required checks never run, the safe way for a fork, and what runs on comments.
 export const FORK_AND_REMEDY_SENTENCES = [
-  'The remedy, by the owner\'s order for such branches, is to merge `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new `pr.yml`, and its next Review 1 comment starts the light checks.',
+  'The remedy, by the owner\'s order for such branches, is to merge `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new `pr.yml`, and its next Review 1 record starts the light checks.',
   "Never push a fork's head to a branch of this repository and dispatch it: that would run the fork's workflows and scripts with this repository's secrets.",
   'A person with write access takes the change into a branch of this repository by a new commit, and only after a review confirmed that no `.github/` change and no workflow or script change of the fork is taken over unreviewed.',
-  'No workflow of this repository runs on an A38 comment (review declarations, local CI reports, Review 1): the Hub of agent.dfx.swiss reads them without a runner of this repository.',
-  'The JSON of the Review 1 comment is compact, as the review tools write it: `"defects":0`.',
+  'No workflow of this repository runs on a comment of the review process: the Hub of agent.dfx.swiss reads the review records and the `local_ci` record without a runner of this repository.',
+  'The Review 1 record carries its facts in clear, so nothing in this repository parses the JSON of a review.',
   'Every heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch (not of `develop`, `staging` or `main`) or closing its pull request cancels the running heavy run of that branch.',
 ];
 // The exceptions, where the workflows run from, the race cost and the known limits of the cancellers, stated in
 // CONTRIBUTING.md.
 export const RULE_DOC_SENTENCES = [
-  'The Hub of agent.dfx.swiss reads the A38 comments without a runner of this repository: it judges A38 with its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).',
+  'The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).',
   "The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that `auto-release-pr.yaml` opens from this repository's own branches.",
   "**Where the workflows run from.** The light runs the Hub dispatches run from the head branch's files, and the cancellers (`push`, and `pull_request` `closed`) run from the files of the event's commit (the pushed commit, or the closed pull request's last merge commit), not from the default branch; a branch from before this rule therefore has no cancellers of its own.",
   'The former workflows `a38-guard.yml` (`dfx pr guard`), `a38-pr-event.yml` (`a38 pr event`) and `ci-after-review-1.yml` (`ci after review 1`) are removed: the CI start rule test fails when one comes back, when a workflow carries one of their names and when a `workflow_run` lists one.',
-  'The accepted cost of that race is a runner for seconds; the new commit needs its own Review 1 comment.',
+  'The accepted cost of that race is a runner for seconds; the new commit needs its own Review 1 record.',
   'No branch may be named like `develop`, `staging` or `main` in another case (`Develop`, `MAIN`, ...): GitHub would treat it as the release branch in every expression.',
   "No two branches may differ only in case (`fix/A` and `fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy groups, and a push of one would cancel the runs of the other.",
   'Only a closed pull request into `develop` from another branch of this repository is keyed by its head branch (the Hub dispatches only for those).',
@@ -1280,17 +1268,17 @@ export const RULE_DOC_SENTENCES = [
 ];
 // The rule itself (items 1 to 5 and the release exception) and who counts as a poster, stated in CONTRIBUTING.md.
 export const RULE_ITEM_SENTENCES = [
-  "On a pull request no run takes a runner before a Review 1 comment for its **current** head exists on it: no light check, no control or signal workflow (`Release source branch`, notices), no CodeQL, no review bot, nothing of the platform's CI controller.",
+  "On a pull request no run takes a runner before a Review 1 record for its **current** head exists for it: no light check, no control or signal workflow (`Release source branch`, notices), no CodeQL, no review bot, nothing of the platform's CI controller.",
   'The label `ci` does not lift this.',
-  'A new commit voids it until a Review 1 comment names the new head.',
-  'Draft or not, no CI until the Review 1 comment for the head; then only the light checks start automatically.',
-  'A draft additionally needs the label `ci` at that moment.',
+  'A new commit voids it until a Review 1 record names the new head.',
+  'Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically.',
+  'The label `ci` is no condition of the gate.',
   'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent for the work of its authorized task.',
   'A newer commit cancels everything of the older one at once.',
   'The limits of this (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
-  'By the rule of this repository they get no review comments, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',
-  "A bot's association counts for nothing: no bot but `dfx-agent[bot]` posts a Review 1 comment that counts.",
+  'By the rule of this repository they get no review records, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',
+  "A bot's association counts for nothing: no comment counts as a Review 1, whatever its author, also not one of `dfx-agent[bot]`.",
 ];
 export const DOC_SENTENCES = [
   ...RULE_ITEM_SENTENCES,
@@ -1305,14 +1293,14 @@ export const DOC_TOPICS = [
   ['the rule items 1 to 5', RULE_ITEM_SENTENCES.slice(0, 9)],
   ['the release exception', RULE_ITEM_SENTENCES.slice(9, 10)],
   ['the bot rule', RULE_ITEM_SENTENCES.slice(10, 11)],
-  ['the binding draft order', DRAFT_ORDER_SENTENCES],
+  ['the draft rule', DRAFT_ORDER_SENTENCES],
   [
     'branches from before this rule',
     [...OLD_BRANCH_SENTENCES, FORK_AND_REMEDY_SENTENCES[0], ...RULE_DOC_SENTENCES.slice(23, 24)],
   ],
   ['fork pull requests', FORK_AND_REMEDY_SENTENCES.slice(1, 3)],
-  ['the runs on A38 comments before Review 1', FORK_AND_REMEDY_SENTENCES.slice(3, 4)],
-  ['compact Review 1 JSON', FORK_AND_REMEDY_SENTENCES.slice(4, 5)],
+  ['the runs on comments of the review process before Review 1', FORK_AND_REMEDY_SENTENCES.slice(3, 4)],
+  ['the Review 1 record in clear', FORK_AND_REMEDY_SENTENCES.slice(4, 5)],
   ['heavy groups and their cancellers', FORK_AND_REMEDY_SENTENCES.slice(5, 6)],
   ['the Hub and the release pull requests', RULE_DOC_SENTENCES.slice(0, 2)],
   ['where the workflows run from', RULE_DOC_SENTENCES.slice(2, 3)],
@@ -1625,12 +1613,17 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   }
 
   // (h) Control and canceller jobs do control work only: no npm, npx, node, yarn, pnpm, make or Docker in a step, and
-  // only the actions the file uses today.
+  // only the actions the file uses today. The release gate's two exact lines (RELEASE_GATE_TOOL_LINES) are left out.
   for (const [id, job] of jobs) {
     if (![...control, ...cancellerJobs].includes(id)) continue;
     const actions = CONTROL_ACTIONS[name] ?? [];
+    const toolLines = name === RELEASE_GATE.file ? RELEASE_GATE_TOOL_LINES : [];
     for (const step of job.steps ?? []) {
-      if (typeof step.run === 'string' && CONTROL_TOOL.test(step.run)) {
+      const commands = String(step.run ?? '')
+        .split('\n')
+        .filter((line) => !toolLines.includes(line.trim()))
+        .join('\n');
+      if (CONTROL_TOOL.test(commands)) {
         fail('h', `control job ${id} runs a build or test tool in step "${step.name ?? step.run.split('\n')[0]}"`);
       }
       if (typeof step.uses === 'string' && !actions.includes(step.uses.split('@')[0])) {
@@ -1651,16 +1644,7 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       for (const step of job.steps ?? []) {
         if (typeof step.run !== 'string') continue;
         const label = step.name ?? step.run.split('\n')[0];
-        // The release gate names the command a person runs in the text of a pending status; that exact assignment
-        // starts nothing and is the only text left out here.
-        const run =
-          name === RELEASE_GATE.file
-            ? step.run
-                .split('\n')
-                .filter((line) => line.trim() !== RELEASE_GATE_START_HINT)
-                .join('\n')
-            : step.run;
-        if (WORKFLOW_START.test(run)) fail('i', `job ${id} starts a workflow in step "${label}"`);
+        if (WORKFLOW_START.test(step.run)) fail('i', `job ${id} starts a workflow in step "${label}"`);
         if (HEAVY_COMMAND.test(step.run) || runsBrowser(step.run)) {
           fail('i', `job ${id} runs a heavy suite command in step "${label}"`);
         }
@@ -1836,14 +1820,6 @@ const grantsStatuses = (permissions) =>
   permissions === 'write-all' ||
   (typeof permissions === 'object' && permissions !== null && permissions.statuses === 'write');
 
-// The suites the release gate requires: every heavy suite but RELEASE_GATE_NOT_REQUIRED, and the full run of the light
-// workflow (pr.yml by hand without base, run name `PR CI full`), which holds the work the automatic runs leave out by
-// the Default CI budget (CONTRIBUTING.md).
-export const RELEASE_GATE_FULL_RUNS = ['pr.yml'];
-export const releaseGateHeavy = () => [
-  ...Object.keys(HEAVY).filter((file) => !(file in RELEASE_GATE_NOT_REQUIRED)),
-  ...RELEASE_GATE_FULL_RUNS,
-];
 // A run that a pull request or a comment on one starts finishes in under 10 minutes (CONTRIBUTING.md, "Unit tests"):
 // for each of these events, the timeout-minutes of the jobs along every chain of `needs` sum to at most 9. A job without
 // timeout-minutes has GitHub's 360; an expression is taken for that event, and one that gives no number counts as
@@ -1875,23 +1851,16 @@ export function chainMinutes(workflow, event) {
   return Object.fromEntries(Object.keys(jobs).map((id) => [id, longest(id)]));
 }
 
-// Every status context of the release gate: `release gate`, and `release gate / <item>` for each heavy suite it requires
-// (by its workflow name) and each review.
+// Every status context of the release gate: `release gate`, and `release gate / <item>` for each item.
 export const releaseGateContexts = () => [
   RELEASE_GATE.context,
-  ...releaseGateHeavy().map((file) => {
-    const name = fs.existsSync(new URL(file, workflowsDir)) ? parse(readWorkflow(file))?.name : `missing ${file}`;
-    return `${RELEASE_GATE.context} / ${name}`;
-  }),
-  ...RELEASE_GATE_REVIEW_ITEMS.map((item) => `${RELEASE_GATE.context} / ${item}`),
+  ...RELEASE_GATE_ITEMS.map((item) => `${RELEASE_GATE.context} / ${item}`),
 ];
-// The heavy suites a release gate script names (`heavy='a.yml b.yml'`).
-export const scriptHeavy = (run) => (/^heavy='([^']*)'$/m.exec(String(run))?.[1] ?? '').split(/\s+/).filter(Boolean);
 
 // (l) The release gate: no permissions at workflow level and exactly their own on its two jobs; each job one run step
 // with the pinned environment (the recorders come only from the repository variable A38_RELEASE_RECORDERS); evaluate
-// needs resolve and judges its matrix of numbers; it sets exactly the status `release gate`; it requires every
-// heavy suite but the listed ones and is started again by the completion of exactly those.
+// needs resolve and judges its matrix of numbers; it sets exactly the status `release gate`; it judges both
+// lists with the scripts of the default branch.
 function releaseGateProblems(workflow, fail) {
   if (sortedJson(workflow?.permissions) !== '{}')
     fail('l', 'the release gate workflow must have exactly permissions: {}');
@@ -1932,8 +1901,7 @@ function releaseGateProblems(workflow, fail) {
     fail('l', 'the release gate job resolve has exactly one run step and uses no action');
   } else {
     const env = resolveSteps[0].env ?? {};
-    const pr =
-      'github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || inputs.pr';
+    const pr = 'github.event.pull_request.number || github.event.issue.number || inputs.pr';
     if (normalize(env.PR) !== pr) fail('l', `the release gate job resolve reads PR from ${pr}`);
     if (resolveSteps[0].run.includes('${{')) fail('l', 'the release gate scripts have no expression');
   }
@@ -1959,16 +1927,8 @@ function releaseGateProblems(workflow, fail) {
   if (run.includes('${{')) fail('l', 'the release gate script has no expression; every value comes in through env');
   if (!run.includes(`context='${RELEASE_GATE.context}'`))
     fail('l', `the release gate sets the status ${RELEASE_GATE.context}`);
-  const required = releaseGateHeavy();
-  if (sortedJson(scriptHeavy(run)) !== sortedJson(required)) {
-    fail('l', `the release gate must require exactly the heavy suites ${required.join(', ')}`);
-  }
-  // A heavy suite without its file (a name only in HEAVY) has no name, so the list cannot match.
-  const names = required.map((file) =>
-    fs.existsSync(new URL(file, workflowsDir)) ? parse(readWorkflow(file))?.name : `missing ${file}`,
-  );
-  if (sortedJson(triggers(workflow).workflow_run?.workflows ?? []) !== sortedJson(names)) {
-    fail('l', `the release gate must run again on the completion of exactly ${names.join(', ')}`);
+  for (const call of RELEASE_GATE_LISTS) {
+    if (!run.split('\n').includes(call)) fail('l', `the release gate must judge its list with ${call}`);
   }
 }
 
@@ -2500,7 +2460,7 @@ test('(t) every workflow has exactly its allowlisted triggers', () => {
   });
 });
 
-test('CONTRIBUTING.md states the binding draft order and the fallback for old branches', () => {
+test('CONTRIBUTING.md states the draft rule and the fallback for old branches', () => {
   const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
   assert.deepEqual(docProblems(text), []);
 });
@@ -2550,14 +2510,14 @@ for (const [label, date] of [
     });
   }
 }
-test('doc mutation: the reversed order (Review 1 first, then ci) fails (m)', () => {
+test('doc mutation: a draft that needs the label ci again fails (m)', () => {
   const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
-  const reversed = text.replace(
-    'set the label `ci` first and post the Review 1 comment after it',
-    'post the Review 1 comment first and set the label `ci` after it',
+  const labelled = text.replace(
+    'the label `ci` is no condition of\n  the gate and starts nothing',
+    'the label `ci` is a condition of\n  the gate',
   );
-  assert.notEqual(reversed, text);
-  assert.equal(docProblems(reversed).length, 1);
+  assert.notEqual(labelled, text);
+  assert.equal(docProblems(labelled).length, 1);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -3393,13 +3353,19 @@ export const MUTATIONS = [
     ['g', 'z'],
   ],
   [
-    'G06 release gate without a heavy suite',
+    'G06 release gate without the test runs',
     'release-gate-main.yml',
-    "heavy='full-stack-e2e.yml visual.yml ",
-    "heavy='full-stack-e2e.yml ",
+    '          judge_list test-runs scripts/test-runs/check.js\n',
+    '',
     ['l', 'z'],
   ],
-  ['G07 release gate not started again by a heavy suite', 'release-gate-main.yml', ', PR CI]', ']', ['l', 't', 'z']],
+  [
+    'G07 release gate started by a heavy suite',
+    'release-gate-main.yml',
+    '  schedule:\n',
+    '  workflow_run:\n    workflows: [Visual regression]\n    types: [completed]\n  schedule:\n',
+    ['t', 'z'],
+  ],
   [
     'G08 release gate sets another status',
     'release-gate-main.yml',
@@ -3439,7 +3405,7 @@ export const MUTATIONS = [
     'G19 release gate job named like an item status in another case',
     'release-gate-main.yml',
     '    name: Judge the release pull request',
-    '    name: Release Gate / Visual regression',
+    '    name: Release Gate / Test runs',
     ['l', 'z'],
   ],
   [
@@ -3464,10 +3430,10 @@ export const MUTATIONS = [
     ['l', 'z'],
   ],
   [
-    'G24 release gate starts the heavy suite it names in its hint',
+    'G24 release gate starts a heavy suite',
     'release-gate-main.yml',
-    'start="gh workflow run ${file} --ref staging"\n',
-    'start="gh workflow run ${file} --ref staging"\n            gh workflow run "$file" --ref staging\n',
+    '          judge_list test-runs',
+    '          gh workflow run visual.yml --ref staging\n          judge_list test-runs',
     ['i', 'z'],
   ],
   [
@@ -3889,6 +3855,24 @@ test('(h) control jobs run no build or test tool and only their pinned actions',
     ).join('\n'),
     /\(h\) control job create-release-pr runs a build or test tool/,
   );
+  // The release gate runs its two exact lines (the check of a list) and no other tool.
+  const gate = readWorkflow(RELEASE_GATE.file);
+  const lines = gate.split('\n').map((line) => line.trim());
+  for (const line of RELEASE_GATE_TOOL_LINES) assert.equal(lines.filter((l) => l === line).length, 1, line);
+  assert.ok(!rulesOf(problems(RELEASE_GATE.file, gate)).includes('h'));
+  for (const [from, to] of [
+    [' --ignore-scripts', ''],
+    ['node "${tool}/${script}"', 'node "${data}/${script}"'],
+    ['env -u GH_TOKEN npm ci', 'npm ci'],
+    ["context='release gate'", "context='release gate'; npm test"],
+  ]) {
+    assert.ok(gate.includes(from), from);
+    assert.match(
+      problems(RELEASE_GATE.file, gate.replace(from, to)).join('\n'),
+      /\(h\) control job evaluate runs a build or test tool/,
+      to,
+    );
+  }
 });
 
 test('(i) no automatically started job starts a workflow, a heavy suite, services or a container', () => {
@@ -3927,7 +3911,7 @@ const releaseComment = ({ title = 'Release: staging -> main', body = RELEASE_REC
 };
 const releaseGateRuns = (context) => jobRuns(RELEASE_GATE_IF, context);
 
-test('release gate: its job runs for the release pull request into main, a record comment on it, a heavy run on staging and by hand', () => {
+test('release gate: its job runs for the release pull request into main, a record comment on it, the sweep and by hand', () => {
   for (const action of ['opened', 'synchronize', 'reopened', 'edited']) {
     assert.equal(
       releaseGateRuns(
@@ -3941,18 +3925,6 @@ test('release gate: its job runs for the release pull request into main, a recor
     assert.equal(releaseGateRuns(releaseComment({ association })), true, association);
   }
   assert.equal(releaseGateRuns(releaseComment({ association: 'NONE', type: 'Bot', login: 'dfx-agent[bot]' })), true);
-  for (const name of [
-    'Full-stack E2E',
-    'Visual regression',
-    'CodeQL Advanced',
-    'PR Review Bot',
-    'Handbook Build Check',
-  ]) {
-    assert.equal(
-      releaseGateRuns(workflowRunContext({ name, event: 'workflow_dispatch', headBranch: 'staging' })),
-      true,
-    );
-  }
   // A dispatch from the default branch, and the sweep.
   const event = (name, ref) => {
     const context = prContext(name, { base: '', head: '', draft: false, labels: [], fork: false });
@@ -4034,24 +4006,16 @@ test('release gate: every other event skips its job (no runner)', () => {
   }
   assert.equal(releaseGateRuns(releaseComment({ association: 'NONE', type: 'User', login: 'dfx-agent[bot]' })), false);
   assert.equal(releaseGateRuns(releaseComment({ onPullRequest: false })), false);
-  // A heavy run on another branch, from a fork, or not started by hand.
-  const run = (shape) => workflowRunContext({ name: 'Visual regression', event: 'workflow_dispatch', ...shape });
-  assert.equal(releaseGateRuns(run({ headBranch: 'feature' })), false);
-  assert.equal(releaseGateRuns(run({ headBranch: 'develop' })), false);
-  assert.equal(releaseGateRuns(run({ headBranch: 'main' })), false);
-  assert.equal(releaseGateRuns(run({ headBranch: 'staging', fork: true })), false);
+  // No other workflow starts it, not even a heavy run on staging.
   assert.equal(
-    releaseGateRuns(workflowRunContext({ name: 'Visual regression', event: 'push', headBranch: 'staging' })),
+    releaseGateRuns(
+      workflowRunContext({ name: 'Visual regression', event: 'workflow_dispatch', headBranch: 'staging' }),
+    ),
     false,
   );
 });
 
-test('release gate: it requires every heavy suite but the listed ones, and is the only writer of its status', () => {
-  const required = releaseGateHeavy();
-  assert.ok(required.length >= 5, 'the release gate requires the heavy suites');
-  for (const file of Object.keys(RELEASE_GATE_NOT_REQUIRED)) assert.ok(file in HEAVY, `${file} is a heavy suite`);
-  const gate = parse(readWorkflow(RELEASE_GATE.file));
-  assert.deepEqual(scriptHeavy(gate.jobs.evaluate.steps[0].run).sort(), [...required].sort());
+test('release gate: it is the only writer of its statuses, and no job is named like one', () => {
   const files = workflowFiles();
   const writers = files.filter((file) => {
     const workflow = parse(readWorkflow(file));
@@ -4067,8 +4031,7 @@ test('release gate: it requires every heavy suite but the listed ones, and is th
   const unset = files.filter((file) => !('permissions' in (parse(readWorkflow(file)) ?? {})));
   assert.deepEqual(unset, []);
   const contexts = releaseGateContexts().map((context) => context.toLowerCase());
-  assert.equal(contexts.length, required.length + 3);
-  assert.ok(contexts.includes('release gate / visual regression'));
+  assert.ok(contexts.includes('release gate / test runs'));
   const named = files.flatMap((file) =>
     Object.values(parse(readWorkflow(file))?.jobs ?? {})
       .filter((job) =>
@@ -4081,20 +4044,6 @@ test('release gate: it requires every heavy suite but the listed ones, and is th
       .map(() => file),
   );
   assert.deepEqual(named, []);
-});
-
-test('release gate: a new heavy suite fails until the gate requires it', () => {
-  const saved = HEAVY['new-suite.yml'];
-  HEAVY['new-suite.yml'] = 'heavy:new-suite:${{ github.ref_name }}';
-  try {
-    const found = problems(RELEASE_GATE.file, readWorkflow(RELEASE_GATE.file));
-    assert.ok(
-      found.some((line) => /\(l\) the release gate must require exactly the heavy suites/.test(line)),
-      found.join('\n'),
-    );
-  } finally {
-    if (saved === undefined) delete HEAVY['new-suite.yml'];
-  }
 });
 
 test('a run of a pull request or a comment: the timeout-minutes along needs sum to at most 9 (i)', () => {
@@ -4143,8 +4092,8 @@ test('release gate: another workflow with statuses: write or a job named like it
     /\(l\) job x carries the name release gate of a release gate status/,
   );
   assert.match(
-    problems('tool.yml', body('    name: Release gate / CodeQL Advanced\n')).join('\n'),
-    /\(l\) job x carries the name release gate \/ CodeQL Advanced of a release gate status/,
+    problems('tool.yml', body('    name: Release gate / Test runs\n')).join('\n'),
+    /\(l\) job x carries the name release gate \/ test runs of a release gate status/,
   );
   assert.match(
     problems('tool.yml', body('    name: release gate / Cloudflare security review\n')).join('\n'),

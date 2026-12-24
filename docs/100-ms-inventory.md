@@ -6,6 +6,34 @@ A violation stays listed until its repair is merged. A figure that only a held h
 while the owner holds the heavy runs; the page or call is then listed in "Not measured while the heavy runs are held"
 ([100-ms-rule.md](100-ms-rule.md), section 4).
 
+## Last load time of every page
+
+The last measured time of every page is in `docs/response-times.csv`: one row per page, `duration_ms` measured as
+[100-ms-rule.md](100-ms-rule.md), section 2 says, `measured_at` in UTC. The time of `/mail-login` also holds the full
+load of the app at `/account`, where the sign-in ends. Both columns are `0` while no such measurement is recorded: never
+measured and therefore due, not a load of 0 ms. A median or a time without its timestamp is left out. The file is
+renewed from recorded lines, never by hand:
+
+```sh
+node scripts/response-times/update.js requests.log
+```
+
+The script reads lines with a record `response-time <time> <duration>ms <status> <page>`, replaces a row only with a
+newer record (of two of the same millisecond the slower one counts), keeps the other rows, gives a page the code adds a
+row and drops the row of a page the code no longer has. `--check` fails when a page has no row or more than one, a row
+has no page or cannot be read, or the rows are out of order; the light check "Check route ownership" runs it for every
+pull request. A missing or old measurement never fails it. Only a page the code has reaches the file, with its parameters
+as `{name}`, so it holds no identifier. Failed and aborted loads and records with a time that does not exist or is still
+to come are left out and counted in the output, those over 100 ms on a line of their own.
+
+`node scripts/response-times/measure.js` measures a page on a small stack of its own and hands its record to the script
+above ([how](../e2e-stack/README.md#measuring-the-load-time-of-a-page)). That stack holds few rows, so such a time
+shows how fast the page is with little data; it is not the measurement at a volume like production's that
+[100-ms-rule.md](100-ms-rule.md), section 4 asks for. Each value is one single load, and single loads of the same page
+scatter widely (on 2026-12-24 `/pl` took 383.5 and 162.8 ms, `/wallet/tx/{txid}` 62.5 and 298.7 ms), so a row says how
+long the last load took, not how long the page usually takes. Production serves the pages as static files and records
+no page load, so its logs fill no row today.
+
 ## Known violations and calls at the bound
 
 | What                                                                                                              | Figures                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Cause                                                                                                                                                                                                                                                                                                                                                                                                                                  | Repair                                               |
@@ -21,6 +49,7 @@ while the owner holds the heavy runs; the page or call is then listed in "Not me
 | `GET /v1/fiat`, waited for by `/buy` and `/buy/info`                                                              | with every cache refilled in the request: p99 63.2 ms, over the 50 ms of a request a page waits for; 1 of 500 requests over 100 ms (119.1 ms at the backend)                                                                                                                                                                                                                                                                                                                                            | the backend refills its fiat, country and specification caches inside the request                                                                                                                                                                                                                                                                                                                                                      | none yet                                             |
 | `PUT /v1/buy/paymentInfos` (buy quote)                                                                            | over the 50 ms of a request a page waits for: p99 60.8 ms with warm caches, 55.7 ms with the bank cache refilled (the count over 50 ms was not recorded); 2 of 300 requests over 100 ms (173.9 and 171.3 ms), 1 of 100 with the bank cache refilled (107.1 ms)                                                                                                                                                                                                                                          | not found yet: a p99 over 50 ms and three requests over 100 ms in the quote's own work; one of the three waited 81 ms for one COMMIT; none in a read the quote's collection account adds                                                                                                                                                                                                                                               | none yet                                             |
 | Page `/wallet/buy` (passkey wallet, switch walletBuyFlow)                                                         | run 1 (machine load about 50 to 70): the last answer the visit waited for ended after 90.4 to 121.0 ms (median 99.7; the offer itself was not timed in this run), the page's frame 13.3 to 15.3 ms (median 14.0); run 2 (load about 17): offer visible after 65.4 to 81.3 ms (median 78.8), its last answer ended after 61.1 to 67.2 ms, the frame 10.1 to 11.2 ms (median 11.0), the two `PUT /v1/buy/paymentInfos` 50.2 to 58.6 ms as browser durations (browser Resource Timing, front-api included) | the offer waits for two parallel `PUT /v1/buy/paymentInfos` (the quote and its exact price); their own time at the backend is in the row `PUT /v1/buy/paymentInfos` above, p99 60.8 ms, over the 50 ms of a request a page waits for; the browser durations of this row are an upper bound of the server's time and judge no server; at a volume like production's not measured yet (see "Not measured while the heavy runs are held") | none yet                                             |
+| Pages over 100 ms in [response-times.csv](response-times.csv)                                                     | the time in their rows, one load each with the code of the page already there                                                                                                                                                                                                                                                                                                                                                                                                                           | not traced; the database, the backends and the browser of the small stack share one core                                                                                                                                                                                                                                                                                                                                               | none yet                                             |
 
 ## Not measured while the heavy runs are held
 

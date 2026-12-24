@@ -322,20 +322,18 @@ services:
   # below to wallet-api (through wallet-link) and every other request to the DFX API. The browser's localhost:3000
   # forwarder in the tests container and the proxy's port 3000 point here. Built from a checkout of front-api, or
   # E2E_FRONT_API_IMAGE (scripts/up.sh).
-  # Database routes: GET/HEAD /v1/language comes from the API's database (response header `x-front-api: db`), because
-  # front-api's feature dbMasterData is on in its test switch set (FEATURE_ENV test, config/features/test.json in
-  # DFXswiss/front-api, every feature on, for test harnesses only) and FRONT_API_DB_ROUTES lists the path; a path left
-  # out of the list is answered from the cache. front-api reads it as front_api_e2e, a login with SELECT on country and
-  # language only (all front-api needs, front-api's README, Database routes), which scripts/up.sh creates once the API
-  # has built the schema. A request with an empty Authorization header (the app's while no one is signed in) is answered
-  # there; one with a token is forwarded to the API.
-  # /v1/country is out of FRONT_API_DB_ROUTES and answered from the cache (`x-front-api: hit`) until DFXswiss/backend#6927
-  # is merged: since DFXswiss/front-api#103 front-api's country read selects four TIN columns (taxTinIndividual,
-  # taxTinEntity, taxTinFormat, taxTinFormatDescription) that the API's schema gets only with DFXswiss/backend#6927, so
-  # as a database route /v1/country answers 503 `not served` on this stack. Put /v1/country back into the list once that
-  # pull request is merged; until then the suite does not cover the database route of /v1/country. kyc.spec.ts checks
-  # both headers and that each body equals the API's own answer; that case is test.fixme until then (front-api's
-  # offered-routes.json names the same condition).
+  # Database routes: GET/HEAD /v1/country and /v1/language come from the API's database (response header
+  # `x-front-api: db`), because front-api's feature dbMasterData is on in its test switch set (FEATURE_ENV test,
+  # config/features/test.json in DFXswiss/front-api, every feature on, for test harnesses only) and FRONT_API_DB_ROUTES
+  # lists both paths; a path left out of the list is answered from the cache. front-api reads them as front_api_e2e, a
+  # login with SELECT on country and language only (all front-api needs, front-api's README, Database routes), which
+  # scripts/up.sh creates once the API has built the schema. A request with an empty Authorization header (the app's
+  # while no one is signed in) is answered there; one with a token is forwarded to the API.
+  # front-api's country read selects the four TIN columns of the tax self-certification (taxTinIndividual,
+  # taxTinEntity, taxTinFormat, taxTinFormatDescription; DFXswiss/front-api#103), which the API's schema has since
+  # DFXswiss/backend#6927. With an API from before it, /v1/country answers 503 `not served` as a database route: a
+  # switched-on database route never falls back to the cache. kyc.spec.ts checks the header of both paths and that
+  # each body equals the API's own answer.
   # FEATURE_ENV (here and in front-api-stg and front-api-dev) is E2E_FRONT_API_FEATURE_ENV, which scripts/up.sh reads
   # from the image (scripts/front-api-feature-env.sh): `test` when the image ships that set; `loc` for a front-api from
   # before it existed (its `staging` and `main` until its release carries it), which refuses `test` at boot and whose
@@ -350,8 +348,7 @@ services:
       BACKEND_URL: http://api:3000
       WALLET_API_URL: http://wallet-link:3000
       FEATURE_ENV: ${E2E_FRONT_API_FEATURE_ENV:-test}
-      # /v1/country goes back into this list once DFXswiss/backend#6927 is merged (see above).
-      FRONT_API_DB_ROUTES: /v1/language
+      FRONT_API_DB_ROUTES: /v1/country,/v1/language
       SQL_HOST: sql-dfx-api-loc
       SQL_PORT: "5432"
       SQL_DB: dfx
@@ -676,6 +673,11 @@ services:
       # DFX history credentials are sealed to. Its private key is SYNC_DFX_CREDENTIAL_KEY of wallet-sync-dev. A test key
       # pair that scripts/up.sh makes per run and never commits (.env.generated).
       WALLET_DFX_CREDENTIAL_PUBLIC_KEY: ${E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY:-}
+      # The DFX API host whose payment links DEV resolves (wallet-api src/config/lnurl-hosts.ts, `dev`), which `loc` does
+      # not list by itself: a link of https://dev.api.dfx.swiss is looked up at front-api-dev, as the deployed DEV asks
+      # its own API. wallet-api accepts it, wallet-sync-dev resolves it, so both carry the same pair
+      # (specs/spark-lightning.spec.ts, case 8).
+      LNURL_LOCAL_ORIGINS: https://dev.api.dfx.swiss=http://front-api-dev:3000
     depends_on:
       wallet-db-dev:
         condition: service_healthy
@@ -811,6 +813,8 @@ services:
       # opens the sealed credentials with the private key of the test key pair of this run (scripts/up.sh).
       SYNC_DFX_API_URL: http://front-api-dev:3000
       SYNC_DFX_CREDENTIAL_KEY: ${E2E_SYNC_DFX_CREDENTIAL_KEY:-}
+      # As wallet-api-dev: the DFX API of DEV, whose payment links this service looks up.
+      LNURL_LOCAL_ORIGINS: https://dev.api.dfx.swiss=http://front-api-dev:3000
       # Spark and the Lightning address are on in DEV (wallet-api src/config/environments/dev.ts), so the sync service
       # needs its Spark backend. Every deployed DFX server (DEV, STG and PRD) runs Spark on mainnet with the Breez SDK
       # wherever its environment switches Spark on;

@@ -3,8 +3,7 @@
 # over tsconfig.json, with the issues the build's type checker reports. The app build (react-scripts) reports no issue
 # in test files (`__tests__/`, `*.test.*`, `*.spec.*`, `src/setupTests.*`, `src/setupProxy.*`), so neither does this
 # check; every other error fails it, and so does a failure of tsc that names no file (fail closed). The builds
-# themselves run on every push of develop and staging before their deploy, and in the full PR CI run the release gate
-# requires.
+# themselves run on every push of develop and staging before their deploy.
 set -uo pipefail
 
 log=$(mktemp)

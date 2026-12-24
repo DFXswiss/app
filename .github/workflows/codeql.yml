@@ -41,6 +41,10 @@ jobs:
           build-mode: none
 
     steps:
+    # scripts/test-runs/start.js reads this line for the row of the run in docs/test-results.csv.
+    - name: Name the cores of the machine
+      run: 'echo "cpu cores: $(nproc)"'
+
     - name: Checkout repository
       uses: actions/checkout@v4
 

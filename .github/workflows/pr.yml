@@ -3,13 +3,13 @@
 #
 # CI start rule (CONTRIBUTING.md, "CI start rule"): no CI before Review 1.
 # - An ordinary pull request starts nothing here: there is no pull_request trigger for it. Its
-#   light checks start only when the gate of the Hub of agent.dfx.swiss finds a Review 1 comment for
+#   light checks start only when the Hub of agent.dfx.swiss stored the Review 1 record of
 #   its current head and dispatches this workflow on the head branch with the inputs pr, head and base;
-#   a draft also needs the label `ci` for that. A person can dispatch it the same way by hand.
+#   draft or not, without the label `ci`. A person can dispatch it the same way by hand.
 # - Every job fails a dispatch in its first step, before any checkout, when `inputs.head` is no longer
 #   `github.sha` (fail closed; a skipped required check would count as passed), that is when a newer
 #   commit reached the branch between the gate's check and the dispatch. The accepted cost of that
-#   race is a runner for seconds; the new head needs its own Review 1 comment. (The step's
+#   race is a runner for seconds; the new head needs its own Review 1 record. (The step's
 #   pull_request branch is kept as a second line; this workflow has no pull_request trigger.)
 # - Default CI budget (CONTRIBUTING.md, "Default CI budget"): no pull_request trigger and no push of
 #   develop or staging. A push of develop or staging is checked by its deploy workflow (dev.yml,
@@ -20,8 +20,7 @@
 #     (scripts/checks/type-check.sh) and Jest in its scope, no build and no long CI tooling test;
 #   - full (run name `PR CI full`): only a dispatch without base, started by hand: every check, the whole
 #     Jest suite, both builds, the release gate tests and the PRD deploy test. Nothing starts it
-#     automatically. The release gate into main (release-gate-main.yml) requires a successful full run on
-#     exactly the head of the release pull request, like the heavy suites.
+#     automatically.
 #   A push of main tests and builds nothing again. Build and test passes only with evidence
 #   (scripts/checks/release-evidence.sh: a release merge whose tree is the tree of a staging commit whose
 #   release gate passed or that has a successful `PR CI full` run, or a successful `PR CI full` run on the
@@ -279,6 +278,24 @@ jobs:
       # its measured mean runtime; a changed trigger or job condition fails until reviewed (scripts/checks/ci-workflows.mjs).
       - name: Check the CI workflow table
         run: node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/ci-workflows.mjs' scripts/checks/ci-workflows.test.mjs
+
+      # The heavy test runs this pull request touches (CONTRIBUTING.md, "Heavy tests and response times"). A run without
+      # a base and a release have no such step. The base was fetched for the frontend authority boundary above.
+      - name: Check the touched test runs
+        if: inputs.base == 'develop'
+        env:
+          BASE: ${{ inputs.base }}
+        run: node scripts/test-runs/touched.js "refs/remotes/origin/$BASE"
+
+      # Likewise the pages it touches: each has a newer row in docs/response-times.csv than the commit the branch forked
+      # from. It measures nothing.
+      - name: Check the load times of the touched pages
+        if: inputs.base == 'develop'
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          fork="$(git merge-base HEAD "refs/remotes/origin/$BASE")"
+          node scripts/response-times/touched.js --base-ref "$fork"
 
   # Build and test, the required check: the type check and Jest in its scope (light), or the whole Jest suite and
   # build:dev and widget:dev in the same job (full), so the packages are installed once. Measured on GitHub-hosted runners (25 successful PR CI runs and 10 DEV CI/CD runs of
