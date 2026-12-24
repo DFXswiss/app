@@ -58,6 +58,7 @@ function repository(t, runs) {
   write('src/buy.ts', '');
   const definition = {
     commands: { jest: 'jest {files}', e2e: 'stack {files}', visual: 'docker {image} {files}' },
+    topics: { shop: ['shop'] },
     runs,
   };
   write('scripts/test-runs/runs.json', JSON.stringify(definition));
@@ -67,7 +68,7 @@ function repository(t, runs) {
 
 const RUNS = [
   { name: 'visual/home', files: ['home.spec.ts'] },
-  { name: 'e2e/buy', files: ['buy.spec.ts'] },
+  { name: 'e2e/buy', topics: ['shop', 'trade'], files: ['buy.spec.ts'] },
   { name: 'codeql', workflow: '.github/workflows/codeql.yml', command: 'start codeql' },
   { name: 'a', command: 'make a' },
   { name: 'b', command: 'make b' },
@@ -161,7 +162,12 @@ test('names what no run holds, what a run holds in vain, and what two runs hold'
       '- src/gone-*: in a run, but nothing heavy in the code',
     ],
   });
-  assert.deepEqual(problemsOf([{ name: 'A,b', command: 'x' }], ['x']), ['A,b: not a name of a run']);
+  assert.deepEqual(problemsOf([{ name: 'A,b', command: 'x' }], ['x'], {}), ['A,b: not a name of a run']);
+  const runs = [{ name: 'a', topics: ['gone'], command: 'x' }];
+  assert.deepEqual(problemsOf(runs, ['x'], { shop: ['shop'] }), [
+    'gone: a topic without code',
+    'shop: a topic of no run',
+  ]);
 });
 
 test('prints the command that starts each run alone', (t) => {

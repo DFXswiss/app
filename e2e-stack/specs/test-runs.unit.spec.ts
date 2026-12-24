@@ -15,7 +15,7 @@ const SCRIPTS = path.join(__dirname, '../../scripts/test-runs');
 // light-checks.js reads a workflow with the package yaml of the repository root, which the last job of
 // full-stack-e2e.yml does not install; the lint job of the PR workflow has it.
 const hasRootPackages = fs.existsSync(path.join(__dirname, '../../node_modules/yaml'));
-const TESTED = ['list', 'check', 'start', ...(hasRootPackages ? ['light-checks'] : [])];
+const TESTED = ['list', 'check', 'start', 'touched', ...(hasRootPackages ? ['light-checks'] : [])];
 
 test('every heavy test has its run, and every run its row in docs/test-results.csv', () => {
   test.skip(!fs.existsSync(SCRIPTS), 'the tests image holds no scripts/test-runs');

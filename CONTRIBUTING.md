@@ -25,6 +25,9 @@ alone. In this repository:
   `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
   those. A run made in a test VM prints a line `test-run ...`; `--record <file>` enters it here.
+- `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
+  than its base; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
+  run belongs to; code in no topic is only named.
 - `node scripts/test-runs/check.js` judges the list for the release, as `release gate / test runs`; it starts nothing.
   CodeQL and the review bot run on GitHub only: their row reads the newest run of the branch.
 - The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
@@ -1252,10 +1255,10 @@ nothing left to say.
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
 
-| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
-| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                |
+| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table, the touched test runs; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
+| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                                       |
 
 They run on a dispatch for the tip of its branch and on every push to `main`; a push of `develop` or `staging` is
 checked by its deploy workflow, and a release pull request shows the checks of that push run (see
@@ -4184,9 +4187,9 @@ does not meet that rule.
 
 Coverage of the route tree is enforced, not tracked by hand. The suite reads the
 route definitions out of `src/App.tsx` and fails if a route is claimed by no test
-file or by more than one, and — on a full run (`E2E_FULL_RUN=1`, which the
-Full-stack E2E workflow sets over all its shards) — if a route
-was never actually opened by any test. The browser records every navigation it
+file or by more than one, and if a route was never actually opened by any test:
+over all shards of the Full-stack E2E workflow (`E2E_FULL_RUN=1`), and after a
+run of whole spec files for the routes those files claim. The browser records every navigation it
 makes, and the gate compares that recording against the route list, so a claim
 pointing at a file that never visits the route does not satisfy it. Adding a route
 therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
@@ -4201,7 +4204,7 @@ takes as `ci` only with a notice), so a spec file Playwright refuses to load fai
 `Full-stack E2E` before its first test (as `test.use({ channel, launchOptions })` inside a describe group did in run
 49740268281). It also runs the unit tests of the harness's own fixtures (`e2e-stack/specs/*.unit.spec.ts`, for example
 the PDF text reader of the receipt cases), which need no stack, no browser and no page either. The navigation half runs in
-`Full-stack E2E` over the navigations of all shards together. Opening a route
+`Full-stack E2E` over the navigations of all shards together, and after a run of whole spec files over theirs. Opening a route
 satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests).
 
