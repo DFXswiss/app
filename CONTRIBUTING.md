@@ -2953,8 +2953,8 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
     `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.
   - `release gate / response times`: `success` or `failure` with the counts of `scripts/response-times/check.js`
     ([Heavy tests and response times](#heavy-tests-and-response-times)); the whole report is in the log of the run.
-  - `release gate`, the required status: `success` only when every item is `success` (the same conditions as
-    before), `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
+  - `release gate`, the required status: `success` only when every item is `success`,
+    `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
     otherwise, and `error` when a run stops on an error while it judges.
   - `Release gate (main)`, the status the gate set before `release gate`: no setting may require it any more, but a
     `success` of it left on the judged head could still read as a pass. So only when the judged head carries it as
