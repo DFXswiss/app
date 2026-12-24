@@ -1,47 +1,47 @@
 test,last_run,duration_seconds,cpu_cores,result
 build/app,2026-12-24T20:41:04Z,68.670,4,fail
 build/widget,2026-12-24T20:42:36Z,63.305,4,pass
-codeql,0,0,0,
+codeql,2026-12-23T17:47:30Z,1241.000,4,pass
 e2e/account,0,0,0,
-e2e/app shell,0,0,0,
+e2e/app shell,2026-12-24T16:57:18Z,94.233,4,pass
 e2e/buy,0,0,0,
-e2e/compliance,0,0,0,
-e2e/compliance cases,0,0,0,
-e2e/financial dashboard,0,0,0,
-e2e/harness,0,0,0,
-e2e/invoices and sepa,0,0,0,
-e2e/kyc,0,0,0,
-e2e/lightning,0,0,0,
-e2e/navigation,0,0,0,
-e2e/partner,0,0,0,
-e2e/passkey cancel,0,0,0,
-e2e/passkey confirmation,0,0,0,
-e2e/passkey contacts and invitation,0,0,0,
-e2e/passkey fees,0,0,0,
+e2e/compliance,2026-12-24T16:54:17Z,105.874,4,pass
+e2e/compliance cases,2026-12-24T16:59:58Z,69.012,4,pass
+e2e/financial dashboard,2026-12-24T17:20:36Z,42.497,4,pass
+e2e/harness,2026-12-24T17:21:25Z,98.233,4,fail
+e2e/invoices and sepa,2026-12-24T17:00:31Z,35.503,4,pass
+e2e/kyc,2026-12-24T17:08:15Z,84.515,4,pass
+e2e/lightning,2026-12-24T17:24:15Z,708.555,4,fail
+e2e/navigation,2026-12-24T16:57:19Z,92.866,4,pass
+e2e/partner,2026-12-24T16:52:47Z,26.729,4,pass
+e2e/passkey cancel,2026-12-24T17:31:52Z,1013.585,4,pass
+e2e/passkey confirmation,2026-12-24T17:07:44Z,348.458,4,pass
+e2e/passkey contacts and invitation,2026-12-24T16:55:20Z,269.685,4,pass
+e2e/passkey fees,2026-12-24T17:20:39Z,333.732,4,pass
 e2e/passkey fiat values,0,0,0,
-e2e/passkey history,0,0,0,
-e2e/passkey imports,0,0,0,
-e2e/passkey networks,0,0,0,
-e2e/passkey offline,0,0,0,
-e2e/passkey opening,0,0,0,
-e2e/passkey password,0,0,0,
-e2e/passkey protection,0,0,0,
-e2e/passkey reload,0,0,0,
-e2e/passkey reload of each page,0,0,0,
-e2e/passkey several wallets,0,0,0,
-e2e/passkey wallet,0,0,0,
+e2e/passkey history,2026-12-24T16:57:08Z,470.803,4,pass
+e2e/passkey imports,2026-12-24T16:53:18Z,194.724,4,pass
+e2e/passkey networks,2026-12-24T16:56:13Z,309.141,4,pass
+e2e/passkey offline,2026-12-24T16:55:39Z,59.161,4,pass
+e2e/passkey opening,2026-12-24T17:38:36Z,333.919,4,pass
+e2e/passkey password,2026-12-24T16:57:19Z,551.874,4,pass
+e2e/passkey protection,2026-12-24T16:55:53Z,110.759,4,pass
+e2e/passkey reload,2026-12-24T17:04:49Z,251.833,4,pass
+e2e/passkey reload of each page,2026-12-24T16:59:36Z,302.276,4,pass
+e2e/passkey several wallets,2026-12-24T16:58:37Z,189.822,4,pass
+e2e/passkey wallet,2026-12-24T16:57:50Z,895.182,4,pass
 e2e/payment links,0,0,0,
-e2e/realunit,0,0,0,
-e2e/sell and swap,0,0,0,
-e2e/sell from a wallet,0,0,0,
-e2e/sign-in,0,0,0,
-e2e/sign-in with a wallet,0,0,0,
-e2e/staff hardware key,0,0,0,
-e2e/support,0,0,0,
-e2e/transactions,0,0,0,
-e2e/wallet connections,0,0,0,
-e2e/wallet entry points,0,0,0,
-e2e/widget,0,0,0,
+e2e/realunit,2026-12-24T16:58:51Z,162.713,4,pass
+e2e/sell and swap,2026-12-24T16:58:56Z,314.362,4,pass
+e2e/sell from a wallet,2026-12-24T17:00:14Z,16.124,4,pass
+e2e/sign-in,2026-12-24T17:23:25Z,206.989,4,pass
+e2e/sign-in with a wallet,2026-12-24T17:04:45Z,76.095,4,pass
+e2e/staff hardware key,2026-12-24T17:21:52Z,430.567,4,pass
+e2e/support,2026-12-24T16:57:20Z,159.028,4,fail
+e2e/transactions,2026-12-24T16:58:50Z,54.806,4,pass
+e2e/wallet connections,2026-12-24T16:55:16Z,363.135,4,pass
+e2e/wallet entry points,2026-12-24T16:57:07Z,116.157,4,pass
+e2e/widget,2026-12-24T17:05:53Z,38.780,4,pass
 handbook image,2026-12-24T17:39:38Z,11.739,4,pass
 jest/account,2026-12-24T20:44:32Z,6.217,4,pass
 jest/account settings,2026-12-24T20:45:03Z,2.822,4,pass
@@ -77,7 +77,7 @@ jest/tooling,2026-12-24T21:02:11Z,5.128,4,pass
 jest/transactions,2026-12-24T21:02:42Z,3.619,4,pass
 jest/wallet client,2026-12-24T21:03:09Z,6.103,4,pass
 jest/wallet connections,2026-12-24T21:03:38Z,25.984,4,pass
-pr review bot,0,0,0,
+pr review bot,2026-12-23T17:45:25Z,118.000,4,pass
 tooling/light checks,2026-12-24T17:41:37Z,84.776,4,pass
 tooling/prd deploy by hand,2026-12-24T20:44:03Z,5.999,4,pass
 tooling/release gate,2026-12-24T17:38:47Z,27.647,4,pass
