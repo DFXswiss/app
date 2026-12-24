@@ -10,7 +10,7 @@ while the owner holds the heavy runs; the page or call is then listed in "Not me
 
 The last measured time of every page is in `docs/response-times.csv`: one row per page, `duration_ms` measured as
 [100-ms-rule.md](100-ms-rule.md), section 2 says, `measured_at` in UTC. The time of `/mail-login` also holds the full
-load of the app at `/account`, where the sign-in ends. Both are `0` while no such measurement is recorded: never
+load of the app at `/account`, where the sign-in ends. Both columns are `0` while no such measurement is recorded: never
 measured and therefore due, not a load of 0 ms. A median or a time without its timestamp is left out. The file is
 renewed from recorded lines, never by hand:
 
