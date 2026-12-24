@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { JSX } from 'react';
 import { Location, MemoryRouter, MemoryRouterProps, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import KycScreen from '../screens/kyc.screen';
 import { AccountErrorCode } from '../util/account-error-code';
