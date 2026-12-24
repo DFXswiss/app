@@ -5,6 +5,7 @@
 // this repo's test command), as are the app hooks the screen reads its session and layout from.
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { JSX } from 'react';
 import ChatScreen from 'src/screens/chat.screen';
 
 const mockNavigate = jest.fn();
