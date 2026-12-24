@@ -780,8 +780,8 @@ test.describe('KYC step TaxResidence', () => {
     });
   }
 
-  // The KYC log entry refused after the step update succeeded: the decision is saved, so the screen reloads the step,
-  // which the API answers as decided (Completed), and shows the error with the decided step and no second decision.
+  // The KYC log entry refused after the step update succeeded: the screen has read the step back before the log, which
+  // the API answers as decided (Completed), and shows the error with the decided step and no second decision.
   test('staff review tab with a save that fails: log-error', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.saveError });
     await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch', {

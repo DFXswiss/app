@@ -393,7 +393,7 @@ export const reviewTabs: ReviewTabConfig[] = [
     key: 'taxResidence',
     label: 'Steuerlicher Wohnsitz',
     group: 'kyc',
-    // the API hands the step out only while its switch kycTaxResidence is on
+    // shown for every account whose data hold the step, independent of the API's switch for customers
     onlyWithStep: true,
     stepName: 'TaxResidence',
     fileTypes: [],

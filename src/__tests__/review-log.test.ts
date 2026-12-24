@@ -67,6 +67,21 @@ describe('formatReviewLogRecord', () => {
     );
   });
 
+  // the API can store another status than the one a decision asked for, and the stored status can stay unread
+  it.each(['ManualReview', 'Unconfirmed'])(
+    'records the decision as the one asked for and names the stored status %s',
+    (storedStatus) => {
+      expect(
+        formatReviewLogRecord({
+          checks: [],
+          decisionLabel: 'Die Selbstauskunft wird:',
+          decision: 'Akzeptiert',
+          storedStatus,
+        }),
+      ).toBe(`Die Selbstauskunft wird: Akzeptiert (angefragt; gespeicherter Status: ${storedStatus})`);
+    },
+  );
+
   it('names a reason sent as its own text once', () => {
     expect(
       formatReviewLogRecord({

@@ -25,6 +25,9 @@ import { formatReviewLogRecord, ReviewLogRecord } from 'src/util/review-log';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile } from 'src/util/utils';
 
+// Shown and recorded as the status of a step whose update the API took while the stored status could not be read back.
+const UNCONFIRMED_STATUS = 'Unconfirmed';
+
 function findLatestStep(kycSteps: KycStepInfo[], stepName: string): KycStepInfo | undefined {
   return kycSteps.filter((s) => s.name === stepName).sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
 }
@@ -84,8 +87,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // Raised on every load. A load applies its answer only when it is newer than the data shown (appliedLoadRef), so an
   // older answer never replaces a newer one; the error and the end of loading belong to the newest load alone. Two
   // events raise appliedLoadRef to the newest load started so far, so no load started before them applies afterwards:
-  // a saved decision while its account is open (handleSave), as such a load may have read the step before it was
-  // decided, and every account switch (below), as a save of the account left can finish while another account is open,
+  // a step update the API took while its account is open (handleSave), as such a load may have read the step before
+  // the update, and every account switch (below), as a save of the account left can finish while another account is open,
   // where it guards nothing. Both count across accounts and are never reset: an answer of another account is dropped by
   // its route, and a load started before a switch stays at or below the floor the switch set.
   const loadRequestRef = useRef(0);
@@ -105,15 +108,17 @@ export default function ComplianceReviewScreen(): JSX.Element {
   }
   const { containerRef, splitPercent, handleSplitDrag } = useSplitPane();
 
-  const loadData = useCallback(
-    async (options?: { throwOnError?: boolean }): Promise<void> => {
+  // Returns what the API answered for the account of the route, also when the answer is not shown (dropped), and nothing
+  // when no account is open or the load failed without throwing.
+  const loadFresh = useCallback(
+    async (options?: { throwOnError?: boolean }): Promise<ComplianceUserData | undefined> => {
       const id = routeIdRef.current;
       const request = ++loadRequestRef.current;
       const isNewest = (): boolean => routeIdRef.current === id && loadRequestRef.current === request;
       if (!id) {
         setError('No ID provided');
         setIsLoading(false);
-        return;
+        return undefined;
       }
 
       setIsLoading(true);
@@ -130,15 +135,24 @@ export default function ComplianceReviewScreen(): JSX.Element {
         } else {
           dropped = true;
         }
+        return fresh;
       } catch (e: unknown) {
-        if (!isNewest()) return;
+        if (!isNewest()) return undefined;
         setError(e instanceof Error ? e.message : 'Unknown error');
         if (options?.throwOnError) throw e;
+        return undefined;
       } finally {
         if (isNewest() && !dropped) setIsLoading(false);
       }
     },
     [getUserData],
+  );
+
+  const loadData = useCallback(
+    async (options?: { throwOnError?: boolean }): Promise<void> => {
+      await loadFresh(options);
+    },
+    [loadFresh],
   );
 
   useEffect(() => {
@@ -291,90 +305,100 @@ export default function ComplianceReviewScreen(): JSX.Element {
     const isOnSavedAccount = (): boolean => routeIdRef.current === startedOn;
     // the message loadData shows for the same failure
     const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : 'Unknown error');
-    // Once the step update resolved, the open account shows the step decided, whatever the loads do: the status sent
-    // and the comment added to the stored one as KycStep.addComment does, and no load started before applies afterwards
-    // (appliedLoadRef), as it may have read the step undecided. A load started later reads the decided step. When the
-    // update resolves while another account is open, the mark does nothing: the switch away already set the floor, so
-    // no load of this account started before it applies on the return. One
-    // exception, corrected by the reload: the API writes an accepted entity step without an organization as
-    // ManualReview (OrganizationMissing), which the mark shows as the status sent.
-    const markSaved = (): void => {
-      if (!isOnSavedAccount()) return;
-      appliedLoadRef.current = loadRequestRef.current;
-      setData(
-        (current) =>
-          current && {
-            ...current,
-            kycSteps: current.kycSteps.map((s) =>
-              s.id === stepId
-                ? { ...s, status, comment: comment ? [s.comment, comment].filter(Boolean).join(';') : s.comment }
-                : s,
-            ),
-          },
-      );
-    };
+    // the message of a write that failed
+    const writeMessage = (e: unknown): string => (e instanceof Error ? e.message : 'Error saving');
     setIsSaving(true);
     setError(undefined);
-    // What failed after the step update succeeded: the decision is saved then, so the screen reloads the step and the
-    // panel shows it decided instead of offering a second decision (which the API would accept and, for a rejection,
-    // mail the customer again).
-    let failedAfterSave: string | undefined;
     try {
-      await updateKycStep(stepId, { status, comment, result });
-      markSaved();
-
-      const results: KycLogResult[] = [{ table: 'kycStep', column: 'status', value: status }];
-
-      // The tab can also show on a non-organization account that has the step; never write a company AML type there
-      failedAfterSave = 'the AML account type could not be set and no KYC log entry was written';
-      if (effectiveTab === 'operationalActivity' && userDataId && account.userData.accountType === 'Organization') {
-        const step = findLatestStep(account.kycSteps, 'OperationalActivity');
-        const amlAccountType = deriveAmlAccountType(step);
-        if (amlAccountType) {
-          await updateUserData(+userDataId, { amlAccountType });
-          results.push({ table: 'userData', column: 'amlAccountType', value: amlAccountType });
-        }
-      }
-
-      failedAfterSave = 'the KYC log entry failed';
-      if (userDataId) {
-        // a review the step cannot store (readOnlyResult) is recorded here, after the step update succeeded
-        const logComment = review ? formatReviewLogRecord(review) : undefined;
-        await createKycLog(+userDataId, buildKycLogMessage({ description, clerk, results, comment: logComment }));
-      }
-
-      failedAfterSave = undefined;
-      // reload only the account the decision was made on, also when the clerk came back to it (A → B → A)
-      if (isOnSavedAccount()) {
-        // only this reload's own failure is reported (a superseded load throws nothing), and the clerk also learns that
-        // the decision is saved; another error shown meanwhile (a file request) stays as it is
-        try {
-          await loadData({ throwOnError: true });
-        } catch (reloadError: unknown) {
-          if (isSameAccount()) {
-            setError(`The decision was saved, but the data refresh failed: ${errorMessage(reloadError)}`);
-          }
-        }
-      }
-    } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : 'Error saving';
       // the step update was refused: nothing is saved, and the error shows only on the account it was made on
-      if (!failedAfterSave) {
-        if (isSameAccount()) setError(message);
+      try {
+        await updateKycStep(stepId, { status, comment, result });
+      } catch (e: unknown) {
+        if (isSameAccount()) setError(writeMessage(e));
         return;
       }
 
-      // the step is saved: reload the account it was made on while it is open (also after A → B → A), so the panel shows
-      // it decided; the warning is set after the reload and only without a switch, with the reload's own failure only
-      if (!isOnSavedAccount()) return;
-      const warning = `The decision was saved, but ${failedAfterSave}: ${message}`;
-      let reloadFailure: string | undefined;
-      try {
-        await loadData({ throwOnError: true });
-      } catch (reloadError: unknown) {
-        reloadFailure = errorMessage(reloadError);
+      // The step update answers without a body, and the API can store another status than the one sent (an accepted
+      // entity declaration without an organization stays in ManualReview with OrganizationMissing). So the screen reads
+      // the step back and records and shows what the API stored. No load started before the update applies afterwards
+      // (appliedLoadRef), as it may have read the step before the update. When the update resolves while another
+      // account is open, the switch away already set that floor.
+      const floor = loadRequestRef.current;
+      if (isOnSavedAccount()) appliedLoadRef.current = floor;
+
+      // What failed after the step update. The API took the update, so nothing is sent a second time.
+      let failure: string | undefined;
+
+      // The tab can also show on a non-organization account that has the step; never write a company AML type there
+      let amlResult: KycLogResult | undefined;
+      if (effectiveTab === 'operationalActivity' && userDataId && account.userData.accountType === 'Organization') {
+        const amlAccountType = deriveAmlAccountType(findLatestStep(account.kycSteps, 'OperationalActivity'));
+        if (amlAccountType) {
+          try {
+            await updateUserData(+userDataId, { amlAccountType });
+            amlResult = { table: 'userData', column: 'amlAccountType', value: amlAccountType };
+          } catch (e: unknown) {
+            failure = `the AML account type could not be set and no KYC log entry was written: ${writeMessage(e)}`;
+          }
+        }
       }
-      if (isSameAccount()) setError(reloadFailure ? `${warning}. Data refresh failed: ${reloadFailure}` : warning);
+
+      // The read-back: the load of the screen while the account of the decision is open (also after A → B → A), so the
+      // panel shows the stored step, and a plain read of that account, shown nowhere, after the clerk left it.
+      let stored: string | undefined;
+      let readBackFailure: string | undefined;
+      try {
+        const fresh = isOnSavedAccount()
+          ? await loadFresh({ throwOnError: true })
+          : startedOn
+            ? await getUserData(+startedOn)
+            : undefined;
+        stored = fresh?.kycSteps.find((s) => s.id === stepId)?.status;
+      } catch (e: unknown) {
+        readBackFailure = errorMessage(e);
+      }
+
+      // The KYC log entry names the stored status, or that it is unconfirmed, and the status the clerk asked for where
+      // that is another one. A review the step cannot store (readOnlyResult) is recorded here as well.
+      if (userDataId && !failure) {
+        const outcome = stored ?? UNCONFIRMED_STATUS;
+        const results: KycLogResult[] = [{ table: 'kycStep', column: 'status', value: outcome }];
+        if (outcome !== status) results.push({ table: 'kycStep', column: 'requestedStatus', value: status });
+        if (amlResult) results.push(amlResult);
+        const record = review && (outcome === status ? review : { ...review, storedStatus: outcome });
+        const logComment = record ? formatReviewLogRecord(record) : undefined;
+        try {
+          await createKycLog(+userDataId, buildKycLogMessage({ description, clerk, results, comment: logComment }));
+        } catch (e: unknown) {
+          failure = `the KYC log entry failed: ${writeMessage(e)}`;
+        }
+      }
+
+      // Without a read-back the step shows as unconfirmed, never as decided and never open for a second decision (which
+      // the API would accept and, for a rejection, mail the customer again), until a load shows the stored step. A load
+      // started after the update that already applied shows the stored step, so nothing is marked then.
+      if (stored === undefined && isOnSavedAccount() && appliedLoadRef.current === floor) {
+        setData(
+          (current) =>
+            current && {
+              ...current,
+              kycSteps: current.kycSteps.map((s) => (s.id === stepId ? { ...s, status: UNCONFIRMED_STATUS } : s)),
+            },
+        );
+      }
+
+      // the messages show only without a switch; another error shown meanwhile (a file request) stays when there is none
+      if (!isSameAccount()) return;
+      const outcomeNote =
+        stored === undefined
+          ? `The decision ${status} was sent, but the stored status could not be read back${
+              readBackFailure ? `: ${readBackFailure}` : ''
+            }`
+          : stored !== status
+            ? `The decision ${status} was sent, but the API stored the step as ${stored}`
+            : undefined;
+      if (outcomeNote) setError(failure ? `${outcomeNote}. In addition, ${failure}` : outcomeNote);
+      else if (failure) setError(`The decision was saved, but ${failure}`);
     } finally {
       setIsSaving(false);
     }

@@ -136,7 +136,7 @@ describe('PendingReviewsSection', () => {
     expect(mockNavigate).toHaveBeenCalledWith(`compliance/user/7/kyc?tab=${tab}`);
   });
 
-  // The API reports TaxResidence entries only while its switch kycTaxResidence is on; the row follows the data.
+  // The row shows whenever the API's summary holds a TaxResidence entry, independent of the API's switch for customers.
   it.each([
     [[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 3)], 1, 3],
     [[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 0)], 1, 0],

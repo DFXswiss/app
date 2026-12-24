@@ -38,6 +38,7 @@ interface HeaderProps {
 
 interface ReviewProps {
   step?: KycStepInfo;
+  kycSteps: KycStepInfo[];
   files: KycFile[];
   readOnlyResult?: boolean;
   rejectionReasons: RejectionReason[];
@@ -1001,9 +1002,9 @@ describe('save handlers', () => {
     expect(mockGetUserData).toHaveBeenCalledTimes(loads);
   });
 
-  // The decision is saved once the step update succeeded: a failure after it reloads the step, so the panel shows it
-  // decided and offers no second decision, and the error says what is missing.
-  it('reloads the decided step and names the missing log entry when the KYC log fails after the step update', async () => {
+  // The step update answers without a body: the screen reads the step back before it writes the KYC log entry, so the
+  // panel shows the stored step and offers no second decision, and the error says what is missing.
+  it('reads the step back before the log and names the missing log entry when the KYC log fails', async () => {
     mockTabParam = 'nationalityData';
     await renderLoaded(mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] }));
     const loads = mockGetUserData.mock.calls.length;
@@ -1014,13 +1015,18 @@ describe('save handlers', () => {
 
     expect(mockUpdateKycStep).toHaveBeenCalledTimes(1);
     expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
-    expect(mockCreateKycLog.mock.invocationCallOrder[0]).toBeLessThan(mockGetUserData.mock.invocationCallOrder[loads]);
+    expect(mockUpdateKycStep.mock.invocationCallOrder[0]).toBeLessThan(mockGetUserData.mock.invocationCallOrder[loads]);
+    expect(mockGetUserData.mock.invocationCallOrder[loads]).toBeLessThan(mockCreateKycLog.mock.invocationCallOrder[0]);
+    expect(mockCreateKycLog).toHaveBeenCalledWith(
+      42,
+      'Services - Review; Editor: Clerk; result: kycStep-status-Failed',
+    );
     expectError('The decision was saved, but the KYC log entry failed: Internal server error');
     expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
     expect(mockReviewProps?.isSaving).toBe(false);
   });
 
-  it('names the failed reload next to the missing log entry', async () => {
+  it('names the failed read-back next to the missing log entry', async () => {
     mockTabParam = 'nationalityData';
     await renderLoaded(mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] }));
     mockCreateKycLog.mockRejectedValueOnce('log refused');
@@ -1028,10 +1034,14 @@ describe('save handlers', () => {
 
     await invoke(() => mockReviewProps?.onSave(7, 'Completed', 'Clerk', 'Review') ?? Promise.resolve());
 
-    expectError('The decision was saved, but the KYC log entry failed: Error saving. Data refresh failed: load failed');
+    expectError(
+      'The decision Completed was sent, but the stored status could not be read back: load failed. ' +
+        'In addition, the KYC log entry failed: Error saving',
+    );
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Unconfirmed' }));
   });
 
-  it('reloads the decided step when the AML account type fails after the step update', async () => {
+  it('reads the step back when the AML account type fails after the step update', async () => {
     mockTabParam = 'operationalActivity';
     await renderLoaded(
       mockData({
@@ -1041,14 +1051,113 @@ describe('save handlers', () => {
     );
     const loads = mockGetUserData.mock.calls.length;
     mockUpdateUserData.mockRejectedValueOnce(new Error('userData refused'));
+    mockGetUserData.mockResolvedValueOnce(
+      mockData({
+        accountType: 'Organization',
+        kycSteps: [mockStep('OperationalActivity', 'Completed', 7, '{"isOperational":true}')],
+      }),
+    );
 
     await invoke(() => mockReviewProps?.onSave(7, 'Completed', 'Clerk', 'Operational') ?? Promise.resolve());
 
     expect(mockCreateKycLog).not.toHaveBeenCalled();
     expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Completed' }));
     expectError(
       'The decision was saved, but the AML account type could not be set and no KYC log entry was written: userData refused',
     );
+  });
+
+  it('names a non-Error from the AML account type and the stored status next to each other', async () => {
+    mockTabParam = 'operationalActivity';
+    await renderLoaded(
+      mockData({
+        accountType: 'Organization',
+        kycSteps: [mockStep('OperationalActivity', 'ManualReview', 7, '{"isOperational":true}')],
+      }),
+    );
+    mockUpdateUserData.mockRejectedValueOnce('userData refused');
+
+    await invoke(() => mockReviewProps?.onSave(7, 'Completed', 'Clerk', 'Operational') ?? Promise.resolve());
+
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
+    expectError(
+      'The decision Completed was sent, but the API stored the step as ManualReview. In addition, the AML account ' +
+        'type could not be set and no KYC log entry was written: Error saving',
+    );
+  });
+
+  // The API can store another status than the one sent: an accepted step can stay in ManualReview.
+  it('records and shows the status the API stored and the status asked for when they differ', async () => {
+    mockTabParam = 'nationalityData';
+    await renderLoaded(mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] }));
+    mockGetUserData.mockResolvedValueOnce(
+      mockData({ kycSteps: [{ ...mockStep('NationalityData', 'ManualReview', 7), comment: 'OrganizationMissing' }] }),
+    );
+
+    await invoke(() => mockReviewProps?.onSave(7, 'Completed', 'Clerk', 'Review') ?? Promise.resolve());
+
+    expect(mockCreateKycLog.mock.calls).toEqual([
+      [42, 'Services - Review; Editor: Clerk; result: kycStep-status-ManualReview, kycStep-requestedStatus-Completed'],
+    ]);
+    expect(mockReviewProps?.step).toEqual(
+      expect.objectContaining({ status: 'ManualReview', comment: 'OrganizationMissing' }),
+    );
+    expectError('The decision Completed was sent, but the API stored the step as ManualReview');
+    expect(screen.queryByText(/The decision was saved/)).not.toBeInTheDocument();
+  });
+
+  it('records and shows the step as unconfirmed when the read-back fails', async () => {
+    mockTabParam = 'nationalityData';
+    await renderLoaded(
+      mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7), mockStep('Ident', 'ManualReview', 3)] }),
+    );
+    mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
+
+    await invoke(() => mockReviewProps?.onSave(7, 'Completed', 'Clerk', 'Review') ?? Promise.resolve());
+
+    expect(mockCreateKycLog.mock.calls).toEqual([
+      [42, 'Services - Review; Editor: Clerk; result: kycStep-status-Unconfirmed, kycStep-requestedStatus-Completed'],
+    ]);
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Unconfirmed' }));
+    // only the step of the decision is marked
+    expect(mockReviewProps?.kycSteps).toEqual([
+      expect.objectContaining({ id: 7, status: 'Unconfirmed' }),
+      expect.objectContaining({ id: 3, status: 'ManualReview' }),
+    ]);
+    expectError('The decision Completed was sent, but the stored status could not be read back: load failed');
+    expect(screen.queryByText(/The decision was saved/)).not.toBeInTheDocument();
+    expect(mockReviewProps?.isSaving).toBe(false);
+  });
+
+  it('shows the stored step again once a later load reads it', async () => {
+    mockTabParam = 'amlPending';
+    await renderLoaded(mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] }));
+    const reload = mockAmlProps?.onRefUserKycCleared as () => Promise<void>;
+    fireEvent.click(tab('Nationalität'));
+    mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
+    await invoke(() => mockReviewProps?.onSave(7, 'Completed', 'Clerk', 'Review') ?? Promise.resolve());
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Unconfirmed' }));
+
+    mockGetUserData.mockResolvedValueOnce(mockData({ kycSteps: [mockStep('NationalityData', 'Completed', 7)] }));
+    await invoke(reload);
+
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Completed' }));
+  });
+
+  it('records a step the read-back does not hold as unconfirmed and shows the account as it was read', async () => {
+    mockTabParam = 'nationalityData';
+    await renderLoaded(mockData({ kycSteps: [mockStep('NationalityData', 'ManualReview', 7)] }));
+    mockGetUserData.mockResolvedValueOnce(mockData({ kycSteps: [] }));
+
+    await invoke(() => mockReviewProps?.onSave(7, 'Failed', 'Clerk', 'Review') ?? Promise.resolve());
+
+    expect(mockCreateKycLog).toHaveBeenCalledWith(
+      42,
+      'Services - Review; Editor: Clerk; result: kycStep-status-Unconfirmed, kycStep-requestedStatus-Failed',
+    );
+    expect(mockReviewProps?.step).toBeUndefined();
+    expectError('The decision Failed was sent, but the stored status could not be read back');
   });
 });
 
@@ -1143,27 +1252,53 @@ describe('review save across an account change', () => {
     expect(errorShown()).toBe(false);
   });
 
-  it('writes the log of the saved decision but reloads nothing on the new account when the step update resolves after the switch', async () => {
-    const view = await renderReview();
-    const update = deferred<void>();
-    mockUpdateKycStep.mockReturnValueOnce(update.promise);
-    const saving = startSave();
-    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalled());
+  // The log of the account left needs the stored status: the screen reads that account once, shows it nowhere and
+  // loads nothing for the account now open.
+  it.each([
+    [
+      'answers',
+      (read: PendingLoad) => read.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] })),
+      'kycStep-status-Failed',
+    ],
+    [
+      'fails',
+      (read: PendingLoad) => read.reject(new Error('load failed')),
+      'kycStep-status-Unconfirmed, kycStep-requestedStatus-Failed',
+    ],
+  ])(
+    'writes the log of the account left and shows nothing of it when the step update resolves after the switch and the read-back %s',
+    async (_name, settleRead, logged) => {
+      const view = await renderReview();
+      const update = deferred<void>();
+      mockUpdateKycStep.mockReturnValueOnce(update.promise);
+      const saving = startSave();
+      await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalled());
 
-    await openAccount43(view);
-    const loads = mockGetUserData.mock.calls.length;
-    await act(async () => {
-      update.resolve();
-      await saving;
-    });
+      await openAccount43(view);
+      const loads = mockGetUserData.mock.calls.length;
+      const read = deferred<ComplianceUserData>();
+      mockGetUserData.mockReturnValueOnce(read.promise);
+      await act(async () => {
+        update.resolve();
+      });
+      await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
+      expect(mockGetUserData).toHaveBeenLastCalledWith(42);
+      expect(mockCreateKycLog).not.toHaveBeenCalled();
 
-    expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String));
-    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
-    expect(errorShown()).toBe(false);
-    expect(mockReviewProps?.isSaving).toBe(false);
-  });
+      await act(async () => {
+        settleRead(read);
+        await saving;
+      });
 
-  it('shows no error on the new account when the clerk switches during the reload after a failed KYC log', async () => {
+      expect(mockCreateKycLog.mock.calls).toEqual([[42, `Services - Review; Editor: Clerk; result: ${logged}`]]);
+      expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
+      expect(screen.getByText('account-43')).toBeInTheDocument();
+      expect(errorShown()).toBe(false);
+      expect(mockReviewProps?.isSaving).toBe(false);
+    },
+  );
+
+  it('shows no error on the new account when the clerk switches during the read-back and the KYC log fails', async () => {
     const view = await renderReview();
     const loads = mockGetUserData.mock.calls.length;
     mockCreateKycLog.mockRejectedValueOnce(new Error('Internal server error'));
@@ -1178,6 +1313,10 @@ describe('review save across an account change', () => {
       await saving;
     });
 
+    expect(mockCreateKycLog).toHaveBeenCalledWith(
+      42,
+      'Services - Review; Editor: Clerk; result: kycStep-status-Failed',
+    );
     expect(screen.getByText('account-43')).toBeInTheDocument();
     expect(errorShown()).toBe(false);
   });
@@ -1283,36 +1422,38 @@ describe('review save across an account change', () => {
     expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
   });
 
-  it('shows the step decided and says the decision is saved when the reload after a save fails', async () => {
+  it('shows the step unconfirmed, never decided, when the read-back after a save fails', async () => {
     await renderReview();
     mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
 
     await invoke(() => mockReviewProps?.onSave(7, 'Failed', 'Clerk', 'Review') ?? Promise.resolve());
 
-    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Unconfirmed' }));
     expect(
-      screen.getByText('error:The decision was saved, but the data refresh failed: load failed'),
+      screen.getByText('error:The decision Failed was sent, but the stored status could not be read back: load failed'),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/The decision was saved/)).not.toBeInTheDocument();
     expect(mockReviewProps?.isSaving).toBe(false);
   });
 
-  it('shows the step decided when the KYC log and then the reload fail after the step update', async () => {
+  it('shows the step unconfirmed when the read-back and then the KYC log fail after the step update', async () => {
     await renderReview();
     mockCreateKycLog.mockRejectedValueOnce(new Error('Internal server error'));
     mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
 
     await invoke(() => mockReviewProps?.onSave(7, 'Failed', 'Clerk', 'Review') ?? Promise.resolve());
 
-    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Unconfirmed' }));
     expect(
       screen.getByText(
-        'error:The decision was saved, but the KYC log entry failed: Internal server error. Data refresh failed: load failed',
+        'error:The decision Failed was sent, but the stored status could not be read back: load failed. ' +
+          'In addition, the KYC log entry failed: Internal server error',
       ),
     ).toBeInTheDocument();
   });
 
-  // After A -> B -> A the load of the return to A is still pending when the step update resolves: the mark drops its
-  // answer, and no data is shown yet. The screen keeps loading until the save's reload answers, never "No data".
+  // After A -> B -> A the load of the return to A is still pending when the step update resolves: the floor drops its
+  // answer, and no data is shown yet. The screen keeps loading until the save's read-back answers, never "No data".
   it.each([
     ['is written', (log: { resolve: () => void; reject: (reason: unknown) => void }) => log.resolve()],
     ['fails', (log: { resolve: () => void; reject: (reason: unknown) => void }) => log.reject(new Error('log failed'))],
@@ -1338,7 +1479,8 @@ describe('review save across an account change', () => {
     await act(async () => {
       update.resolve();
     });
-    await waitFor(() => expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String)));
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
 
     await act(async () => {
       returnLoad.resolve(undecided());
@@ -1348,17 +1490,22 @@ describe('review save across an account change', () => {
     expect(screen.queryByText('error:No data')).not.toBeInTheDocument();
 
     await act(async () => {
-      settleLog(log);
+      saveReload.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
     });
-    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
-    expect(screen.getByText('loading')).toBeInTheDocument();
-    expect(screen.queryByText('error:No data')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(mockCreateKycLog).toHaveBeenCalledWith(
+        42,
+        'Services - Review; Editor: Clerk; result: kycStep-status-Failed',
+      ),
+    );
+    expect(screen.getByText('account-42')).toBeInTheDocument();
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(mockReviewProps?.isSaving).toBe(true);
 
     await act(async () => {
-      saveReload.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
+      settleLog(log);
       await saving;
     });
-    expect(screen.getByText('account-42')).toBeInTheDocument();
     expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
     expect(mockReviewProps?.isSaving).toBe(false);
     expect(errorShown()).toBe(false);
@@ -1440,19 +1587,59 @@ describe('review save across an account change', () => {
     expect(screen.queryByText(/data refresh failed/i)).not.toBeInTheDocument();
   });
 
-  it('names an unknown error when the reload after a save rejects without an Error', async () => {
+  it('names an unknown error when the read-back after a save rejects without an Error', async () => {
     await renderReview();
     mockGetUserData.mockRejectedValueOnce('refused');
 
     await invoke(() => mockReviewProps?.onSave(7, 'Failed', 'Clerk', 'Review') ?? Promise.resolve());
 
-    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Unconfirmed' }));
     expect(
-      screen.getByText('error:The decision was saved, but the data refresh failed: Unknown error'),
+      screen.getByText(
+        'error:The decision Failed was sent, but the stored status could not be read back: Unknown error',
+      ),
     ).toBeInTheDocument();
   });
 
-  it("shows only the load's own error when the save's reload fails after A -> B -> A", async () => {
+  // A clear row's load, started after the update, answers first and shows the stored step; the save's own read-back
+  // then fails as an overtaken load: the log names the status as unconfirmed, and the step shown stays the one read.
+  it("keeps the step a later load read when the save's overtaken read-back fails", async () => {
+    mockTabParam = 'amlPending';
+    await renderLoaded(undecided());
+    const clearReload = mockAmlProps?.onRefUserKycCleared as () => Promise<void>;
+    fireEvent.click(tab('Nationalität'));
+    const loads = mockGetUserData.mock.calls.length;
+
+    const saveReload = deferred<ComplianceUserData>();
+    const clearLoad = deferred<ComplianceUserData>();
+    mockGetUserData.mockReturnValueOnce(saveReload.promise).mockReturnValueOnce(clearLoad.promise);
+    const saving = startSave();
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1));
+    let clearing!: Promise<void>;
+    act(() => {
+      clearing = clearReload();
+    });
+
+    await act(async () => {
+      clearLoad.resolve(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
+      await clearing;
+    });
+    await act(async () => {
+      saveReload.reject(new Error('load failed'));
+      await saving;
+    });
+
+    expect(mockCreateKycLog).toHaveBeenCalledWith(
+      42,
+      'Services - Review; Editor: Clerk; result: kycStep-status-Unconfirmed, kycStep-requestedStatus-Failed',
+    );
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(
+      screen.getByText('error:The decision Failed was sent, but the stored status could not be read back'),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the step unconfirmed and only the load's own error when the save's read-back fails after A -> B -> A", async () => {
     const view = await renderReview();
     const update = deferred<void>();
     mockUpdateKycStep.mockReturnValueOnce(update.promise);
@@ -1466,9 +1653,9 @@ describe('review save across an account change', () => {
       await saving;
     });
 
-    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Failed' }));
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Unconfirmed' }));
     expect(screen.getByText('error:load failed')).toBeInTheDocument();
-    expect(screen.queryByText(/The decision was saved/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/The decision/)).not.toBeInTheDocument();
     expect(mockReviewProps?.isSaving).toBe(false);
   });
 
@@ -1493,8 +1680,9 @@ describe('review save across an account change', () => {
   });
 
   // A clear row of the AML tab starts a load of A; the clerk saves on another tab and opens B; the save ends entirely
-  // while B is open (no mark, no reload); back on A, the old load answers before the load of the return. The switch
-  // already dropped every load started before it, so the old answer never shows the step undecided with Save enabled.
+  // while B is open (its read-back of A is shown nowhere); back on A, the old load answers before the load of the
+  // return. The switch already dropped every load started before it, so the old answer never shows the step undecided
+  // with Save enabled.
   it('drops a load of A started before the switch when the save ends on B and the clerk returns to A', async () => {
     mockTabParam = 'amlPending';
     const view = await renderLoaded(undecided());
@@ -1517,13 +1705,18 @@ describe('review save across an account change', () => {
     mockGetUserData.mockReturnValueOnce(loadOfB.promise);
     view.rerender(<ComplianceReviewScreen />);
     await waitFor(() => expect(mockGetUserData).toHaveBeenLastCalledWith(43));
-    const loads = mockGetUserData.mock.calls.length;
+    mockGetUserData.mockResolvedValueOnce(mockData({ kycSteps: [mockStep('NationalityData', 'Failed', 7)] }));
     await act(async () => {
       update.resolve();
       await saving;
     });
-    expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String));
-    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
+    expect(mockCreateKycLog).toHaveBeenCalledWith(
+      42,
+      'Services - Review; Editor: Clerk; result: kycStep-status-Failed',
+    );
+    const loads = mockGetUserData.mock.calls.length;
+    expect(mockGetUserData).toHaveBeenLastCalledWith(42);
+    expect(screen.queryByText('account-42')).not.toBeInTheDocument();
 
     const returnLoad = deferred<ComplianceUserData>();
     mockRouteId = '42';
@@ -1557,7 +1750,8 @@ describe('review save across an account change', () => {
     expect(errorShown()).toBe(false);
   });
 
-  it('reloads A and shows no error when the KYC log fails after A -> B -> A', async () => {
+  // the step was read back before the log, and the load of the return to A started after the update: nothing reloads
+  it('shows no error and loads nothing more when the KYC log fails after A -> B -> A', async () => {
     const view = await renderReview();
     const log = deferred<void>();
     mockCreateKycLog.mockReturnValueOnce(log.promise);
@@ -1571,13 +1765,13 @@ describe('review save across an account change', () => {
       await saving;
     });
 
-    expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
-    expect(mockGetUserData).toHaveBeenLastCalledWith(42);
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
     expect(errorShown()).toBe(false);
+    expect(mockReviewProps?.isSaving).toBe(false);
   });
 });
 
-// The API hands the step TaxResidence out only while its switch kycTaxResidence is on; the tab follows the step.
+// The tab shows for every account whose data hold a step TaxResidence, independent of the API's switch for customers.
 describe('tax residence tab (shown only for a user who has the step)', () => {
   const result = JSON.stringify({
     accountType: 'Personal',
@@ -1674,11 +1868,15 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
     rejectionReason: 'TIN nicht plausibel',
     rejectionCode: 'TinNotPlausible',
   };
+  const acceptance: ReviewLogRecord = { checks, decisionLabel: 'Die Selbstauskunft wird:', decision: 'Akzeptiert' };
 
   it('saves a rejection as status and reason code only and logs the checks, the decision and the reason', async () => {
     mockTabParam = 'taxResidence';
     await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
     expect(mockReviewProps?.readOnlyResult).toBe(true);
+    mockGetUserData.mockResolvedValueOnce(
+      mockData({ kycSteps: [{ ...mockStep('TaxResidence', 'Failed', 2, result), comment: 'TinNotPlausible' }] }),
+    );
 
     await invoke(
       () =>
@@ -1703,7 +1901,8 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
     mockTabParam = 'taxResidence';
     await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
 
-    const acceptance: ReviewLogRecord = { checks, decisionLabel: 'Die Selbstauskunft wird:', decision: 'Akzeptiert' };
+    mockGetUserData.mockResolvedValueOnce(mockData({ kycSteps: [mockStep('TaxResidence', 'Completed', 2, result)] }));
+
     await invoke(
       () =>
         mockReviewProps?.onSave(2, 'Completed', 'Clerk', 'TaxResidence', undefined, undefined, acceptance) ??
@@ -1719,6 +1918,78 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
           'Die Selbstauskunft wird: Akzeptiert',
       ],
     ]);
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Completed' }));
+    expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
+  });
+
+  // The API writes an accepted entity declaration whose organization is missing as ManualReview with
+  // OrganizationMissing and answers the step update normally.
+  it('logs and shows ManualReview with OrganizationMissing when the API keeps an accepted declaration in review', async () => {
+    mockTabParam = 'taxResidence';
+    const entity = JSON.stringify({ accountType: 'Organization', confirmed: true });
+    await renderLoaded(
+      mockData({ accountType: 'Organization', kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, entity)] }),
+    );
+    const loads = mockGetUserData.mock.calls.length;
+    mockGetUserData.mockResolvedValueOnce(
+      mockData({
+        accountType: 'Organization',
+        kycSteps: [{ ...mockStep('TaxResidence', 'ManualReview', 2, entity), comment: 'OrganizationMissing' }],
+      }),
+    );
+
+    await invoke(
+      () =>
+        mockReviewProps?.onSave(2, 'Completed', 'Clerk', 'TaxResidence', undefined, undefined, acceptance) ??
+        Promise.resolve(),
+    );
+
+    expect(mockUpdateKycStep).toHaveBeenCalledTimes(1);
+    expect(mockGetUserData.mock.invocationCallOrder[loads]).toBeLessThan(mockCreateKycLog.mock.invocationCallOrder[0]);
+    expect(mockCreateKycLog.mock.calls).toEqual([
+      [
+        42,
+        'Services - TaxResidence; Editor: Clerk; result: kycStep-status-ManualReview, ' +
+          'kycStep-requestedStatus-Completed; comment: ' +
+          'Die angegebenen TINs sind plausibel: Nein | ' +
+          'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein: — | ' +
+          'Die Selbstauskunft wird: Akzeptiert (angefragt; gespeicherter Status: ManualReview)',
+      ],
+    ]);
+    expect(mockReviewProps?.step).toEqual(
+      expect.objectContaining({ status: 'ManualReview', comment: 'OrganizationMissing' }),
+    );
+    expect(screen.getByText('Gründe der manuellen Prüfung').nextElementSibling).toHaveTextContent(
+      /^OrganizationMissing$/,
+    );
+    expectError('The decision Completed was sent, but the API stored the step as ManualReview');
+    expect(screen.queryByText(/The decision was saved/)).not.toBeInTheDocument();
+  });
+
+  it('logs and shows the declaration as unconfirmed when the read-back of an acceptance fails', async () => {
+    mockTabParam = 'taxResidence';
+    await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
+    mockGetUserData.mockRejectedValueOnce(new Error('load failed'));
+
+    await invoke(
+      () =>
+        mockReviewProps?.onSave(2, 'Completed', 'Clerk', 'TaxResidence', undefined, undefined, acceptance) ??
+        Promise.resolve(),
+    );
+
+    expect(mockCreateKycLog.mock.calls).toEqual([
+      [
+        42,
+        'Services - TaxResidence; Editor: Clerk; result: kycStep-status-Unconfirmed, ' +
+          'kycStep-requestedStatus-Completed; comment: ' +
+          'Die angegebenen TINs sind plausibel: Nein | ' +
+          'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein: — | ' +
+          'Die Selbstauskunft wird: Akzeptiert (angefragt; gespeicherter Status: Unconfirmed)',
+      ],
+    ]);
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ status: 'Unconfirmed' }));
+    expectError('The decision Completed was sent, but the stored status could not be read back: load failed');
+    expect(screen.queryByText(/The decision was saved/)).not.toBeInTheDocument();
   });
 
   it('writes no log when the API refuses the step update', async () => {
@@ -2699,6 +2970,38 @@ describe('empty route callbacks', () => {
     expect(reviewProps).toBeDefined();
     await invoke(() => reviewProps.onSave(7, 'Completed', 'Clerk', 'Review'));
     expect(mockCreateKycLog).not.toHaveBeenCalled();
+    expectError('The decision Completed was sent, but the stored status could not be read back');
+  });
+
+  it('reads no account back when a review save started without an account ends after an account was opened', async () => {
+    mockTabParam = 'nationalityData';
+    const view = await renderLoaded();
+    const reviewIndex = mockReviewHistory.length;
+    await changeToEmptyRoute(view);
+    const reviewProps = mockReviewHistory[reviewIndex];
+    let resolveUpdate!: () => void;
+    mockUpdateKycStep.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resolveUpdate = resolve;
+      }),
+    );
+    let saving!: Promise<void>;
+    act(() => {
+      saving = reviewProps.onSave(7, 'Completed', 'Clerk', 'Review');
+    });
+
+    mockRouteId = '42';
+    view.rerender(<ComplianceReviewScreen />);
+    await screen.findByText('account-42');
+    const loads = mockGetUserData.mock.calls.length;
+    await act(async () => {
+      resolveUpdate();
+      await saving;
+    });
+
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
+    expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
   });
 
   it('returns from KYC status and skips AML logs', async () => {
