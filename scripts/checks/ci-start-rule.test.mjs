@@ -12,7 +12,7 @@
 //      request, a release pull request that a newer commit leaves conflicted (GitHub starts no pull_request run then,
 //      so its older run goes on), and a branch from before this rule until develop is merged into it;
 //      deploy workflows keep their serialization.
-// Each workflow is parsed with a YAML parser. The rules (a) to (m), (q), (r), (t), (u) and (z) below fail the light
+// Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t), (u) and (z) below fail the light
 // checks when a change breaks the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
 // request or per ref otherwise), (e) no schedule or workflow_run outside control and no label but `ci`, (f) the triggers
@@ -22,7 +22,8 @@
 // gate's, a canceller's or `if: false`, (k) the same, evaluated: no job condition is true for any simulated event of an
 // ordinary pull request before Review 1, (l) the release gate as pinned, and no skipped or canceller job carries a
 // required check name, (m) CONTRIBUTING.md keeps the pinned sentences of the rule, lists their topics and names no
-// decision date in the rule's sections, (q) every job condition and every light first-step condition is, on its raw
+// decision date in the rule's sections, (n) the jobs of all heavy workflows of one branch take one runner at a time, in
+// order, (q) every job condition and every light first-step condition is, on its raw
 // value, at most exactly one `${{ … }}`, (r) Release source branch is no required check of the lifecycle or A38, (t)
 // every workflow has exactly its allowlisted triggers, none starts on status, check_suite, check_run or merge_group,
 // and no retired workflow comes back, (u) every canceller is ignored by pr-guard.json and excluded by a38.json, (v)
@@ -123,6 +124,12 @@ export const HEAVY = {
   'handbook-check.yaml': 'heavy:handbook-check:${{ github.ref_name }}',
   'full-stack-e2e.yml': 'heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}',
 };
+// The job-level concurrency of every job that takes a runner in a heavy workflow, (n): one group per branch, shared by
+// all of them, in which the jobs wait in order (`queue: max`; the default keeps one waiting job and cancels the others).
+export const heavyRunner = (name) => ({
+  group: `heavy-runner-\${{ ${name === 'full-stack-e2e.yml' ? 'inputs.app || inputs.branch' : 'github.head_ref || github.ref_name'} }}`,
+  queue: 'max',
+});
 
 // The cancellers: on a push of a branch and when a pull request is closed, each enters the concurrency group of its
 // target workflow for that branch and cancels the older run; its only job is skipped by CANCEL_IF, false on both of its
@@ -1547,6 +1554,21 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     }
   }
 
+  // (n) Every job of a heavy workflow that takes a runner is in the shared group of its branch, and a matrix starts one
+  // job at a time. A job that calls another workflow has no group: it would hold the group its called jobs wait for.
+  if (name in HEAVY) {
+    for (const [id, job] of jobs) {
+      if (typeof job.uses === 'string') {
+        if (job.concurrency !== undefined) fail('n', `job ${id} calls a workflow and must have no concurrency group`);
+      } else if (sortedJson(job.concurrency) !== sortedJson(heavyRunner(name))) {
+        fail('n', `job ${id} must have exactly the concurrency ${sortedJson(heavyRunner(name))}`);
+      }
+      if (job.strategy?.matrix !== undefined && job.strategy['max-parallel'] !== 1) {
+        fail('n', `the matrix of job ${id} must have max-parallel: 1`);
+      }
+    }
+  }
+
   // (e) No schedule and no workflow_run outside control, and no label but `ci` in a condition.
   for (const event of ['schedule', 'workflow_run']) {
     if (event in on && control.length === 0) fail('e', `${event} trigger outside the control allowlist`);
@@ -2724,6 +2746,38 @@ export const MUTATIONS = [
     '',
     ['d'],
   ],
+  // (n) At most one runner at a time for the heavy workflows of a branch.
+  [
+    'H16 a heavy job without the shared runner group',
+    'handbook-check.yaml',
+    '    concurrency:\n      group: heavy-runner-${{ github.head_ref || github.ref_name }}\n      queue: max\n',
+    '',
+    ['n'],
+  ],
+  ['H17 a heavy job without queue: max', 'pr-review-bot.yml', '      queue: max\n', '', ['n']],
+  [
+    'H18 a heavy job that cancels the running one',
+    'codeql.yml',
+    '      queue: max\n',
+    '      cancel-in-progress: true\n',
+    ['n'],
+  ],
+  [
+    'H19 a heavy job in a group of its suite',
+    'visual.yml',
+    'group: heavy-runner-',
+    'group: heavy-runner-visual-',
+    ['n'],
+  ],
+  ['H20 a heavy matrix without max-parallel', 'visual-update.yml', '      max-parallel: 1\n', '', ['n']],
+  ['H21 a heavy matrix of two at a time', 'full-stack-e2e.yml', 'max-parallel: 1', 'max-parallel: 2', ['n']],
+  [
+    'H22 full-stack E2E grouped by the branch it is started on',
+    'full-stack-e2e.yml',
+    'heavy-runner-${{ inputs.app || inputs.branch }}',
+    'heavy-runner-${{ github.head_ref || github.ref_name }}',
+    ['n'],
+  ],
   // Bypasses of the fail-closed first step.
   [
     'B01 stale step with continue-on-error',
@@ -3615,6 +3669,29 @@ test('(a) a heavy job on an automatic trigger fails; on workflow_dispatch it pas
       heavy.replace('on:\n  push:\n    branches: [develop]', 'on: [workflow_dispatch, schedule]'),
     ).join('\n'),
     /\(a\) job e2e/,
+  );
+});
+
+test('(n) the jobs of every heavy workflow share one runner group per branch; a job that calls a workflow has none', () => {
+  const groupsOn = (branch) =>
+    Object.keys(HEAVY).flatMap((file) =>
+      Object.values(parse(readWorkflow(file)).jobs).map((job) =>
+        interpolate(job.concurrency.group, {
+          ...dispatchContext(SHA, file === 'full-stack-e2e.yml' ? 'develop' : branch),
+          inputs: { app: branch, branch: 'develop' },
+        }),
+      ),
+    );
+  assert.deepEqual([...new Set(groupsOn('feature/x'))], ['heavy-runner-feature/x']);
+  assert.deepEqual([...new Set(groupsOn('develop'))], ['heavy-runner-develop']);
+
+  const caller = (extra) =>
+    problems('visual.yml', `on:\n  workflow_dispatch:\njobs:\n  call:\n    uses: ./.github/workflows/x.yml\n${extra}`);
+  assert.ok(!rulesOf(caller('')).includes('n'));
+  const { group, queue } = heavyRunner('visual.yml');
+  assert.match(
+    caller(`    concurrency:\n      group: ${group}\n      queue: ${queue}\n`).join('\n'),
+    /\(n\) job call calls a workflow and must have no concurrency group/,
   );
 });
 

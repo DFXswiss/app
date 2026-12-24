@@ -1294,6 +1294,13 @@ into them must not cancel it. A newer run by hand in the same group still cancel
 (start it with the branch name as `app` so that a newer commit cancels it; a run for a pull request number, a tag or a
 SHA is not cancelled by a push).
 
+Every job of a heavy workflow is also in the job-level group `heavy-runner-<branch>` with `queue: max`, which all heavy
+workflows share, and every matrix there has `max-parallel: 1`; the
+[rule in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/images/harness/RULES.md#what-a-pull-request-tests-and-measures)
+says why. The branch is `github.head_ref || github.ref_name`, for the full-stack E2E `inputs.app || inputs.branch`: start
+it with the branch name as `app` for this reason too, because a run for a pull request number, a tag or a SHA waits in a
+group of its own. A job that calls another workflow has no such group: it would hold the group its called jobs wait for.
+
 A canceller (`light-cancel-pr-ci.yml` for the light checks, `heavy-cancel-<suite>.yml` for each heavy suite) runs on a
 push of every branch but `develop`, `staging` and `main` (light: their push runs share the group; heavy: a run of those
 branches starts only by hand) and on a closed pull request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. Only a closed pull
@@ -1437,7 +1444,9 @@ Review 1 record for that head, draft or not, or a light run a person started by 
   missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`,
   or `lifecycle.light_workflows` of `.github/pr-guard.json` is not exactly the light workflows (`.github/workflows/pr.yml`);
 - a heavy suite lacks exactly its group per branch with `cancel-in-progress: true` or its canceller, or a workflow by
-  hand outside the heavy list builds or tests;
+  hand outside the heavy list builds or tests; or a job of a heavy workflow lacks exactly the group
+  `heavy-runner-<branch>` with `queue: max`, a matrix there lacks `max-parallel: 1`, or a job there that calls another
+  workflow has a group;
 - a canceller's group is not exactly the group of its target for a pushed branch and a closed pull request (checked by
   evaluating both for branches, forks and release pull requests), it lacks `cancel-in-progress: true`, its triggers are
   not exactly a push and `pull_request` `closed`, its job is not skipped by exactly that condition (or `if: false`), or
@@ -3162,7 +3171,7 @@ commit the loading page as the baseline.
 
 - **Gate** (project `chromium`): every spec directly under `e2e/` whose own
   source takes a screenshot, except the specs in
-  `e2e/visual/live-backend-specs.json`. Ten shards run side by side, each with
+  `e2e/visual/live-backend-specs.json`. Ten shards run one after another, each with
   `timeout-minutes: 7`, and the summary job `Visual regression` (1 minute)
   passes only when every shard passed. A cancelled shard (timeout or cancelled
   run) is reported as such and still fails the run. The only tolerance is
@@ -4143,7 +4152,7 @@ writes the image cache of that repository. For example, a pull request together
 with the heads of `develop`:
 
 ```
-gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=1816 -f backend=6731
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=<your branch> -f backend=6731
 ```
 
 - `Resolve heads` fixes one commit per repository at the start, and every later
@@ -4153,8 +4162,8 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   the read-only deploy key `E2E_API_CHECKOUT_KEY` and hands it to the shards
   encrypted, because artifacts of this public repository are public; no layer
   of it goes into the GitHub Actions cache. One `Build image <name>` job per
-  public image (frontend, widget, wallet-api, electrs, front-api) runs beside
-  it.
+  public image (frontend, widget, wallet-api, electrs, front-api) builds the
+  others.
 - Each `Shard <n>` brings the stack up, checks through front-api's `/version`
   that the API at the resolved commit answers, and runs its part of the suite.
 - `Full-stack E2E` passes only when every part passed and the route gate

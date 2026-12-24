@@ -76,8 +76,11 @@ concurrency:
   group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}
   cancel-in-progress: true
 
+# Every job below is also in the group `heavy-runner-<branch>`, which all heavy workflows share: one runner at a time per
+# pull request, the others wait in order (CONTRIBUTING.md, "CI start rule").
+
 env:
-  # The number of shards the suite is split into, each on its own runner with its own stack. An estimate from the
+  # The number of shards the suite is split into, one after another, each with its own stack. An estimate from the
   # measured runs, not proven: Playwright's --shard deals whole spec files by test count, not by time, and the 23 dense
   # passkey files (test.use launchOptions, about 24 to 28 s per test in the measured runs) come as one block of about
   # 133 of the about 837 tests at the end. The simulated cut puts at most 39 dense ones into a shard: about 16 to 18
@@ -90,6 +93,9 @@ jobs:
   heads:
     name: Resolve heads
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ inputs.app || inputs.branch }}
+      queue: max
     timeout-minutes: 5
     outputs:
       branch: ${{ steps.heads.outputs.branch }}
@@ -223,6 +229,9 @@ jobs:
     name: Build the API image
     needs: heads
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ inputs.app || inputs.branch }}
+      queue: max
     timeout-minutes: 30
     steps:
       - name: Check out the API
@@ -267,14 +276,18 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  # One job per public image, side by side, so no single job carries the whole build time.
+  # One job per public image, one after another, so no single job carries the whole build time.
   images:
     name: Build image ${{ matrix.image }}
     needs: heads
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ inputs.app || inputs.branch }}
+      queue: max
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - image: frontend
@@ -355,11 +368,15 @@ jobs:
     name: Shard ${{ matrix.shard }}
     needs: [heads, api-image, images]
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ inputs.app || inputs.branch }}
+      queue: max
     # Bringing the stack up takes about 15 minutes of this. Shard 19 of run 51482715129 was still running its tests
     # when 45 minutes ran out, so the time limit was the reason it was cancelled.
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         shard: ${{ fromJSON(needs.heads.outputs.shards) }}
     env:
@@ -487,6 +504,9 @@ jobs:
     needs: [heads, api-image, images, shard]
     if: always()
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ inputs.app || inputs.branch }}
+      queue: max
     timeout-minutes: 10
     steps:
       - name: Stop when the commits were not resolved
