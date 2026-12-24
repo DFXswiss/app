@@ -32,12 +32,13 @@ const BOUND_MS = 100;
 const TIME = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`;
 const ENDPOINT = String.raw`(?:[A-Z]+ )?/[\w/{}.*-]*`;
 // What the server writes in front of a record: nothing, the prefix of Nest's logger or morgan's access line. A record
-// anywhere else in a line is text a client may have sent (a user agent, a body in a trace), so it does not count.
-const BEFORE = String.raw`(?:\[Nest\] [^\[]* LOG \[RequestTime\] |[A-Z]+ \S+ (?:\d{3}|-) (?:[\d.]+|-) ms - (?:\d+|-) )?`;
+// anywhere else in a line is text a client may have sent (a user agent, a body in a trace), so it does not count. What
+// no reader can tell is a line break a client sent and a server wrote raw into a plain-text log; in a JSON line it can.
+const BEFORE = String.raw`(?:\[Nest\] \d+\s+- [\d/.,:\s]+(?:[AP]M\s+)?LOG \[RequestTime\] |[A-Z]+ \S+ (?:\d{3}|-) (?:[\d.]+|-) ms - (?:\d+|-) )?`;
 // The name ends at a space or at the end of the line, so a path with another character is no record instead of a
 // shorter path.
 const RECORD = new RegExp(
-  `^${BEFORE}response-time (${TIME}) (\\d+(?:\\.\\d+)?)ms (\\d{3}) (${ENDPOINT}|[A-Z]+ unmatched)(?=\\s|$)(?: (aborted|stream))?`,
+  `^${BEFORE}response-time (${TIME}) (\\d+(?:\\.\\d+)?)ms (\\d{3}) (${ENDPOINT}|[A-Z-]+ unmatched)(?=\\s|$)(?: (aborted|stream))?`,
 );
 // eslint-disable-next-line no-control-regex -- the colour codes of a terminal
 const COLOUR = /\x1b\[[0-9;]*m/g;

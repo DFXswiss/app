@@ -118,7 +118,7 @@ describe('renewing the file', () => {
         `response-time ${T1} 100.0ms 503 GET /v1/b`,
         `response-time ${T1} 450.0ms 200 HEAD /v1/b`,
         `response-time ${T1} 450.0ms 503 HEAD /v1/b`,
-        `response-time ${T1} 450.0ms 400 POST unmatched`,
+        `response-time ${T1} 450.0ms 400 M-SEARCH unmatched`,
         `response-time ${T1} 900.0ms 200 GET /v1/b stream`,
       ].join('\n'),
     });
@@ -208,6 +208,8 @@ describe('reading records', () => {
       `GET /v1/b 200 1.5 ms - 12 req=0f ua="${forged}"`,
       `[Nest] 1  - 01/01/2026, 12:00:00 AM    WARN [ApiExceptionFilter] 400 ua="${forged}"`,
       `[Nest] 1  - 01/01/2026, 12:00:00 AM     LOG [Trace] body=" LOG [RequestTime] ${forged}"`,
+      `[Nest] 1  - 01/01/2026, 12:00:00 AM    WARN bad path LOG [RequestTime] ${forged}`,
+      `[Nest] 1  - 01/01/2026, 12:00:00 AM     LOG hello LOG [RequestTime] ${forged}`,
       JSON.stringify({ line: `body=${forged}` }),
       JSON.stringify({ line: `body=\n${forged}` }),
       JSON.stringify({ text: forged }),
