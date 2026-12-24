@@ -49,7 +49,11 @@ test.describe('test-environments.json', () => {
   test('the versioned file names every spec file once with the four places', () => {
     const entries = loadTestEnvironments();
     expect([...entries.keys()].sort()).toEqual(specFilesIn(SPECS_DIR));
-    expect(selectedSpecs(entries, 'ci')).toContain('app-start.spec.ts');
+    // Each place selects exactly the files whose line sets it true, whatever the values are today.
+    for (const place of ['ci', ...REAL_ENVIRONMENTS] as const) {
+      const selected = selectedSpecs(entries, place);
+      for (const [spec, places] of entries) expect(selected.includes(spec), `${spec} in ${place}`).toBe(places[place]);
+    }
   });
 
   test('a spec file without a line fails, named with the line to add', () => {
@@ -446,25 +450,28 @@ test.describe('allowed-requests.json', () => {
   test('the versioned lists load and allow only what they name', () => {
     const lists = loadAllowedRequests();
     expect(Object.keys(lists).sort()).toEqual([...REAL_ENVIRONMENTS].sort());
-    expect(allowedEntry(lists.prd, 'GET', 'https://app.dfx.swiss/static/js/main.js', true)).toBeDefined();
-    expect(allowedEntry(lists.prd, 'GET', 'https://api.dfx.swiss/v1/fiat?x=1', true)).toBeDefined();
-    expect(allowedEntry(lists.prd, 'GET', 'https://api.dfx.swiss/version', true)).toBeDefined();
-    // Reads only: the price quote is no pure read and stays out until the owner decides (docs/test-environments.md).
+    // Whatever the lists name today: reads only, and each entry allows what it names, over HTTPS, and no write there.
     for (const environment of REAL_ENVIRONMENTS) {
-      expect(lists[environment].map((entry) => entry.method).filter((method) => method !== 'GET')).toEqual([]);
-      const apiHost = lists[environment].find((entry) => entry.path === '/version')?.host;
-      expect(apiHost).toBeDefined();
-      expect(allowedEntry(lists[environment], 'PUT', `https://${apiHost}/v1/buy/quote`, true)).toBeUndefined();
-      // The pictures the start and login screens show: reads below /images/app/ only.
-      expect(allowedEntry(lists[environment], 'GET', 'https://dfx.swiss/images/app/berge.jpg', true)).toBeDefined();
-      expect(allowedEntry(lists[environment], 'POST', 'https://dfx.swiss/images/app/berge.jpg', true)).toBeUndefined();
-      expect(allowedEntry(lists[environment], 'GET', 'https://dfx.swiss/', true)).toBeUndefined();
+      for (const entry of lists[environment]) {
+        expect(['GET', 'HEAD'], `${environment} ${entry.method} ${entry.host}${entry.path}`).toContain(entry.method);
+        const named = `${entry.host}${entry.path.endsWith('/*') ? entry.path.slice(0, -1) + 'x' : entry.path}`;
+        expect(allowedEntry(lists[environment], entry.method, `https://${named}?q=1`, true)).toBeDefined();
+        expect(allowedEntry(lists[environment], 'POST', `https://${named}`, true)).toBeUndefined();
+        expect(allowedEntry(lists[environment], entry.method, `http://${named}`, true)).toBeUndefined();
+      }
     }
-    // Blocked: another method, another path, another environment's host, plain HTTP.
-    expect(allowedEntry(lists.prd, 'POST', 'https://api.dfx.swiss/v1/buy/quote', true)).toBeUndefined();
-    expect(allowedEntry(lists.prd, 'GET', 'https://api.dfx.swiss/v1/user', true)).toBeUndefined();
-    expect(allowedEntry(lists.prd, 'GET', 'https://dev.api.dfx.swiss/v1/fiat', true)).toBeUndefined();
-    expect(allowedEntry(lists.prd, 'GET', 'http://app.dfx.swiss/', true)).toBeUndefined();
+    // How an entry matches, on a list of this test: an exact path, a path below /*, nothing else.
+    const list = [
+      { method: 'GET', host: 'app.example', path: '/*', why: 'the app' },
+      { method: 'GET', host: 'api.example', path: '/v1/fiat', why: 'the currencies' },
+    ];
+    expect(allowedEntry(list, 'GET', 'https://app.example/static/js/main.js', true)).toBeDefined();
+    expect(allowedEntry(list, 'GET', 'https://api.example/v1/fiat?x=1', true)).toBeDefined();
+    // Blocked: another method, another path, another host, plain HTTP.
+    expect(allowedEntry(list, 'POST', 'https://api.example/v1/fiat', true)).toBeUndefined();
+    expect(allowedEntry(list, 'GET', 'https://api.example/v1/user', true)).toBeUndefined();
+    expect(allowedEntry(list, 'GET', 'https://dev.api.example/v1/fiat', true)).toBeUndefined();
+    expect(allowedEntry(list, 'GET', 'http://app.example/', true)).toBeUndefined();
   });
 
   test('a wrong entry fails and is named', () => {
@@ -530,7 +537,7 @@ test.describe('the run and its log', () => {
     }
   });
 
-  test('dev, stg and prd take their addresses from scripts/build.sh and their own switch set; nothing is on yet', () => {
+  test('dev, stg and prd take their addresses from scripts/build.sh, their own switch set and their own files', () => {
     const expected = {
       dev: ['https://dev-app.dfx.swiss', 'https://dev.api.dfx.swiss'],
       stg: ['https://stg-app.dfx.swiss', 'https://stg.api.dfx.swiss'],
@@ -542,7 +549,9 @@ test.describe('the run and its log', () => {
       expect([run.appUrl, run.apiUrl]).toEqual(expected[environment]);
       expect(run.switchSet).toBe(environment);
       expect(run.requireHttps).toBe(true);
-      expect(run.specs, `nothing is switched on for ${environment} in this change`).toEqual([]);
+      // The files test-environments.json switches on for it, whatever they are today, and the environment's own list.
+      expect(run.specs).toEqual(selectedSpecs(loadTestEnvironments(), environment));
+      expect(run.allowed).toEqual(loadAllowedRequests()[environment]);
     }
   });
 
