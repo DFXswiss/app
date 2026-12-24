@@ -13,12 +13,21 @@
  * Owns no route: every page belongs to the spec file its registry entry names (registry/).
  */
 
-import type { Page } from '@playwright/test';
-import { cleanupCreatedData, createUser, expect, gotoWithSession, loginAs, normPath, test } from './fixtures';
+import type { Page, Request } from '@playwright/test';
+import {
+  cleanupCreatedData,
+  createUser,
+  expect,
+  gotoWithSession,
+  loginAs,
+  normPath,
+  queryRows,
+  test,
+} from './fixtures';
 import pageVisits from './fixtures/page-visits.json';
 
 interface PageVisit {
-  /** `customer`: a new customer with KYC level 30; otherwise the staff role. */
+  /** `customer`: a new customer with KYC level 50, which a bank quote needs; otherwise the staff role. */
   as: 'customer' | 'Admin' | 'Compliance';
   /** The path to open, for a page whose pattern holds a placeholder. */
   path?: string;
@@ -35,10 +44,12 @@ async function sessionOf(as: PageVisit['as']): Promise<string> {
   if (as !== 'customer') return (await loginAs(as)).jwt;
   const user = await createUser({
     tag: 'response-times',
-    kycLevel: 30,
+    kycLevel: 50,
     completePersonalData: true,
     language: 'EN',
   });
+  // Without a limit of its own the account may trade nothing at this level, so no quote would be made (buy.spec.ts).
+  await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
   return user.jwt;
 }
 
@@ -123,14 +134,20 @@ test.describe('Response times', () => {
         name === '/settings' ? ['/account', 'Annual trading volume'] : ['/settings', 'Your Bank Accounts'];
       const content = page.getByText(text, { exact: true }).filter({ visible: true });
       const refused: string[] = [];
+      // Only the requests of the measured visit count, not a late answer to one of the visits before.
+      const measured = new Set<Request>();
+      let isMeasuring = false;
+      page.on('request', (request) => {
+        if (isMeasuring) measured.add(request);
+      });
       page.on('response', (response) => {
         const status = response.status();
-        if (status >= 400) refused.push(`${status} ${response.url()}`);
+        if (status >= 400 && measured.has(response.request())) refused.push(`${status} ${response.url()}`);
       });
       page.on('requestfailed', (request) => {
-        const reason = request.failure()?.errorText;
+        const reason = request.failure()?.errorText ?? 'failed';
         // A request the page itself cancelled is no failure.
-        if (reason !== 'net::ERR_ABORTED') refused.push(`${reason} ${request.url()}`);
+        if (reason !== 'net::ERR_ABORTED' && measured.has(request)) refused.push(`${reason} ${request.url()}`);
       });
 
       await gotoWithSession(page, origin, await sessionOf(as));
@@ -141,7 +158,7 @@ test.describe('Response times', () => {
       await visit(page, origin, originText);
       await expect(content).toHaveCount(0);
 
-      refused.length = 0;
+      isMeasuring = true;
       const elapsed = await visit(page, path, text);
 
       expect(normPath(new URL(page.url()).pathname)).toBe(normPath(path));
