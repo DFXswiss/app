@@ -77,8 +77,8 @@ function visit(node, take) {
   ts.forEachChild(node, (child) => visit(child, take));
 }
 
-// The modules a source file imports for its code, by the local name of what it takes; an import of types only is none,
-// and one without a name (a style sheet) or with `* as` stands under its module.
+// The modules a source file imports for its code, with what it takes of each: the local name and the exported one. An
+// import of types only is none, and one without a name (a style sheet) or with `* as` takes nothing by name.
 function importsOfSource(text) {
   const imports = [];
   for (const statement of parse(text).statements) {
@@ -93,24 +93,33 @@ function importsOfSource(text) {
       statement.isTypeOnly ||
       (!clause?.name && elements?.length && elements.every((element) => element.isTypeOnly));
     if (isTypeOnly) continue;
-    const names = [clause?.name, ...(elements ?? [])].filter(Boolean).map((e) => (e.name ?? e).getText());
+    const names = (elements ?? []).map((e) => [e.name.getText(), (e.propertyName ?? e.name).getText()]);
+    if (clause?.name) names.push([clause.name.getText(), 'default']);
     imports.push({ module: moduleSpecifier.text, names });
   }
   return imports;
 }
 
-// Every page with the modules its route shows: the components without children in its elements (what stands around them
-// is a frame of many pages), imported at the top or by `import()`.
+// Every page with the screens its route shows, each as its module and the exported name: the components without children
+// in its elements (what stands around them is a frame of many pages), imported at the top or by `import()`, which takes
+// the default export or, with `.then((module) => ({ default: module.Name }))`, a named one.
 function screensOfSource(text) {
   const source = parse(text);
-  const modules = new Map(importsOfSource(text).flatMap(({ module, names }) => names.map((name) => [name, module])));
+  const modules = new Map(
+    importsOfSource(text).flatMap(({ module, names }) => names.map(([name, screen]) => [name, { module, screen }])),
+  );
   for (const { name, initializer } of declarationsOf(source)) {
     if (!initializer || name.getText() === 'Routes') continue;
+    const lazy = { module: undefined, screen: 'default' };
     visit(initializer, (node) => {
       if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-        modules.set(name.getText(), node.arguments[0].text);
+        lazy.module = node.arguments[0].text;
+      }
+      if (ts.isPropertyAssignment(node) && node.name.getText() === 'default') {
+        lazy.screen = node.initializer.getText().split('.').pop();
       }
     });
+    if (lazy.module) modules.set(name.getText(), lazy);
   }
 
   const screens = new Map();
@@ -118,8 +127,8 @@ function screensOfSource(text) {
     const own = new Set();
     for (const element of elements) {
       visit(element, (node) => {
-        const module = ts.isJsxSelfClosingElement(node) && modules.get(node.tagName.getText());
-        if (module) own.add(module);
+        const screen = ts.isJsxSelfClosingElement(node) && modules.get(node.tagName.getText());
+        if (screen) own.add(screen);
       });
     }
     if (!own.size) throw new Error(`cannot tell which file ${page} shows`);

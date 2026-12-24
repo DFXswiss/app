@@ -6,8 +6,8 @@
  *
  *   node scripts/response-times/touched.js --base-ref <commit the branch forked from> [--head-ref <commit, HEAD>]
  *
- * Touched is a page that is new, whose route in src/App.tsx shows another file than before, whose own file (the
- * component of its route) changed or whose own file directly imports a changed file. A central file (CENTRAL, one more
+ * Touched is a page that is new, whose route in src/App.tsx shows another screen than before, whose own file (that of
+ * the screen of its route) changed or whose own file directly imports a changed file. A central file (CENTRAL, one more
  * than MAX_SCREENS screens import, or a frame src/App.tsx imports) touches no page; every changed one is only named.
  * Renewed is a row whose time is newer than that of the base and not in the future.
  *
@@ -21,7 +21,9 @@ const { ROOT, ROW, byPath } = require('./update');
 
 const APP = 'src/App.tsx';
 const LIST = 'docs/response-times.csv';
-const CENTRAL = /^src\/(App\.tsx$|(config|contexts|dto|hooks|static|translations|types|util)\/)/;
+// The packages and the build, every file directly below src/ and the folders many pages share.
+const CENTRAL =
+  /^((package(-lock)?\.json|(config-overrides|postcss\.config|tailwind\.config)\.js)$|src\/([^/]+$|(config|contexts|dto|hooks|static|translations|types|util)\/))/;
 const TEST = /(^|\/)__tests__\/|\.test\.tsx?$/;
 const MAX_SCREENS = 3;
 const ENDINGS = ['', '.tsx', '.ts', '.js', '/index.tsx', '/index.ts'];
@@ -42,11 +44,13 @@ function fileOf(files, from, module) {
   return ENDINGS.map((ending) => base + ending).find((file) => files.has(file));
 }
 
-// Every page with its own files.
-function pagesWithFiles({ files, read }) {
+// Every page with its screens: the file and the exported name of each.
+function pagesWithScreens({ files, read }) {
   const pages = new Map();
-  for (const [page, modules] of screensOfSource(read(APP))) {
-    const own = modules.map((module) => fileOf(files, APP, module)).filter(Boolean);
+  for (const [page, screens] of screensOfSource(read(APP))) {
+    const own = screens
+      .map(({ module, screen }) => ({ file: fileOf(files, APP, module), screen }))
+      .filter(({ file }) => file);
     if (!own.length) throw new Error(`the file of ${page} is not in the repository`);
     pages.set(page, own);
   }
@@ -61,8 +65,9 @@ function importsOf({ files, read }, file) {
 
 // The touched pages with the reason of each, and the changed central files with the number of pages that import them.
 function touchedPages(base, head, changed) {
-  const before = pagesWithFiles(base);
-  const pages = pagesWithFiles(head);
+  const before = pagesWithScreens(base);
+  const shown = pagesWithScreens(head);
+  const pages = new Map([...shown].map(([page, screens]) => [page, [...new Set(screens.map(({ file }) => file))]]));
   const used = new Map([...new Set([...pages.values()].flat())].map((file) => [file, importsOf(head, file)]));
   const screensWith = (file) => [...used.values()].filter((imports) => imports.has(file)).length;
   const isCentral = (file) => CENTRAL.test(file) || screensWith(file) > MAX_SCREENS;
@@ -70,12 +75,13 @@ function touchedPages(base, head, changed) {
   const touched = new Map();
   for (const [page, own] of pages) {
     const imported = own.flatMap((file) => [...used.get(file)]);
-    const shown = before.get(page);
-    const other = shown && own.find((file) => !shown.includes(file));
+    const old = before.get(page);
+    const other =
+      old && shown.get(page).find((now) => !old.some((it) => it.file === now.file && it.screen === now.screen));
     const reason =
-      (!shown && 'new page') ||
+      (!old && 'new page') ||
       own.find((file) => changed.has(file)) ||
-      (other && `now shows ${other}`) ||
+      (other && `now shows ${other.screen === 'default' ? '' : `${other.screen} of `}${other.file}`) ||
       imported.find((file) => changed.has(file) && !isCentral(file));
     if (reason) touched.set(page, reason);
   }
