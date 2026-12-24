@@ -689,8 +689,11 @@ test.describe('Passkey wallet support', () => {
     });
     const ticketsRequest = (url: URL) => url.pathname.endsWith('/v1/support/issue');
     let ticketsLost = 0;
+    let ticketsRead = 0;
     await page.route(ticketsRequest, (route) => {
-      if (route.request().method() !== 'GET' || ticketsLost > 0) return route.continue();
+      if (route.request().method() !== 'GET') return route.continue();
+      ticketsRead += 1;
+      if (ticketsLost > 0) return route.continue();
       ticketsLost += 1;
       return route.abort('internetdisconnected');
     });
@@ -701,6 +704,8 @@ test.describe('Passkey wallet support', () => {
     await expect(withoutList.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => ticketsLost, { timeout: 30_000 }).toBe(1);
     await expect(withoutList.getByText(/You already have a ticket about this/)).toHaveCount(0);
+    // The form read the list once, and that read was lost: no answer of the list reached it, so no note can show.
+    expect(ticketsRead, 'the form read the list once').toBe(1);
     await page.unroute(ticketsRequest);
     const withoutNote = `E2E generic without the note ${Date.now()}`;
     await withoutList.getByRole('textbox', { name: 'Your message' }).fill(withoutNote);
@@ -1151,7 +1156,7 @@ test.describe('Passkey wallet support', () => {
     await installPrfAuthenticator(page);
     const signIns: string[] = [];
     page.on('request', (request) => {
-      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/v1/auth'))
         signIns.push((request.postDataJSON() as { address: string }).address);
     });
     const email = testEmail('wallet-support-replace');

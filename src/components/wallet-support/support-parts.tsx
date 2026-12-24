@@ -135,14 +135,14 @@ export function SupportFrame({
   foot?: ReactNode;
   footClassName?: string;
   // Props of the scrolling part (the chat keeps a handle on it).
-  body?: { ref?: Ref<HTMLDivElement>; onScroll?: () => void; className?: string };
+  body?: { ref?: Ref<HTMLDivElement>; onScroll?: () => void };
 }): JSX.Element {
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="wallet-support-frame">
       <div
         ref={body?.ref}
         onScroll={body?.onScroll}
-        className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-5 pb-6 pt-3 ${body?.className ?? ''}`}
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-5 pb-6 pt-3"
       >
         {children}
       </div>

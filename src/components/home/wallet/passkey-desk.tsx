@@ -869,7 +869,8 @@ export default function PasskeyDesk({
     closeSheet();
     setTradeRun(undefined);
     if (!isSupportPage(page)) supportFromSettings = undefined;
-    if (page === 'home' && reopenSettings.current) openSheet('settings');
+    // Only a render past the early return without a passkey (below) has declared openSheet.
+    if (page === 'home' && reopenSettings.current && open) openSheet('settings');
     reopenSettings.current = false;
   }, [page]);
 
@@ -1355,18 +1356,18 @@ export default function PasskeyDesk({
   // form, so a buy always pays out to this wallet and a sell is always paid by it.
   const ownDfx = keys !== undefined && dfxAccount.isOwnSession(keys);
 
-  // A trade page without the wallet's own DFX session signs in on arrival, again when another passkey takes over that
-  // page, and again when the DFX session stops being the wallet's own. A tile click is not repeated for the new
-  // passkey; its own run drops the stale answer. busy is a dependency so a page sign-in that ends while the passkey
-  // has changed gets another turn, deskSend so a page waits out a confirmed wallet payment. busyRef, not busy, is what
-  // startDfx reads: the replacement renders before busy=true does. An own session ends the attempt, so a session that
-  // later stops being the wallet's own on the same page (expired, another account signed in) gets a new sign-in.
   // A support page requests its code on arrival, before the sign-in below starts, so code and sign-in run side by side
   // (the code is requested once; a later support page finds it).
   useEffect(() => {
     if (isSupportPage(page)) supportCode?.();
   }, [page]);
 
+  // A trade page without the wallet's own DFX session signs in on arrival, again when another passkey takes over that
+  // page, and again when the DFX session stops being the wallet's own. A tile click is not repeated for the new
+  // passkey; its own run drops the stale answer. busy is a dependency so a page sign-in that ends while the passkey
+  // has changed gets another turn, deskSend so a page waits out a confirmed wallet payment. busyRef, not busy, is what
+  // startDfx reads: the replacement renders before busy=true does. An own session ends the attempt, so a session that
+  // later stops being the wallet's own on the same page (expired, another account signed in) gets a new sign-in.
   // The referral page and the support pages sign in the same way; they show their content over the wallet's own
   // session whatever walletTradePages is. They pay nothing to or from the wallet's chain, so the network gate of the
   // trade pages does not apply to them.

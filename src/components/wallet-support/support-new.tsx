@@ -158,6 +158,8 @@ function SupportForm({
   // Whether the page is still shown: a ticket that is created after the page was left opens no chat.
   const mounted = useRef(true);
   const fileInput = useRef<HTMLInputElement>(null);
+  // The newest pick of a file: a check that a later pick or a Send overtook drops its result.
+  const pick = useRef(0);
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
 
   // The bar shows the route's title, and Back leaves the page (to the list): the e-mail step before the form gives both
@@ -181,7 +183,9 @@ function SupportForm({
 
   async function pickFile(chosen: File | undefined): Promise<void> {
     if (!chosen) return;
+    const turn = ++pick.current;
     const { accepted } = await supportAttachments([chosen]);
+    if (turn !== pick.current) return;
     setFileError(accepted.length === 0);
     if (accepted.length > 0) setFile(accepted[0]);
   }
@@ -189,6 +193,7 @@ function SupportForm({
   // Send is the only way to send, and it is disabled while a ticket is sent or the message is empty: one ticket per
   // click.
   async function send(): Promise<void> {
+    pick.current += 1;
     setSending(true);
     setSendError(false);
     try {

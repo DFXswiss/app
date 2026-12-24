@@ -91,8 +91,9 @@ function SupportTicketChat({
   // file first). The file name cannot tell that message: the DFX API stores and answers it stamped, and a settle takes
   // the API's name and id into the message.
   const [reading, setReading] = useState<{ ids: Set<number> }>();
-  // The calls of Try again still running (retryMessage resolves once the DFX API answered).
-  const [retrying, setRetrying] = useState(0);
+  // The newest pick of a file: a check that a later pick or a Send overtook drops its result.
+  const pick = useRef(0);
+  const mounted = useRef(false);
   // The messages shown before: a new one from the support is announced to a screen reader.
   const known = useRef<Set<number> | undefined>(undefined);
   // The messages of the ticket as it was loaded. A message of the customer that the DFX API took after that opens a
@@ -108,11 +109,12 @@ function SupportTicketChat({
   // is never left behind unseen. The SDK's submitMessage resolves as soon as it has started the request, before the DFX
   // API answers: the SDK shows the message at once as Sent (a negative id) and settles it later to Received or Failed,
   // so the hold follows that state of the shown ticket. A message with a file shows only once the SDK has read the
-  // file: from Send until then, `reading` holds the page. Try again (retryMessage) resolves only with the answer.
+  // file: from Send until then, `reading` holds the page. Try again holds through the same Sent state: the SDK's
+  // prepareRetry marks the message Sent again at once, before its request starts.
   const onItsWay = (issue?.messages ?? []).some(
     (message) => fromCustomer(message) && message.id < 0 && message.status === SupportMessageStatus.SENT,
   );
-  const holding = onItsWay || reading !== undefined || retrying > 0;
+  const holding = onItsWay || reading !== undefined;
   // While the page reads the file of a Send (text and file still in the input line), the input line waits, as the form
   // does while it sends: a second click cannot send the same message twice.
   const readingFile = reading !== undefined && file !== undefined;
@@ -128,10 +130,12 @@ function SupportTicketChat({
   }
 
   useEffect(() => {
+    mounted.current = true;
     open(reads.take('ticket', () => loadSupportIssue(uid)));
     // New messages are asked for only while this chat is open.
     setSync(true);
     return () => {
+      mounted.current = false;
       setSync(false);
       pageStep?.name(undefined);
       pageStep?.setBusy?.(false);
@@ -145,9 +149,7 @@ function SupportTicketChat({
 
   // Try again of a message not sent: the SDK marks it Sent again and resolves once the DFX API answered.
   function retry(messageId: number): void {
-    setRetrying((count) => count + 1);
-    const done = () => setRetrying((count) => count - 1);
-    retryMessage(messageId).then(done, done);
+    void retryMessage(messageId);
   }
 
   useEffect(() => {
@@ -212,7 +214,9 @@ function SupportTicketChat({
 
   async function pickFile(chosenFile: File | undefined): Promise<void> {
     if (!chosenFile) return;
+    const turn = ++pick.current;
     const { accepted } = await supportAttachments([chosenFile]);
+    if (turn !== pick.current) return;
     setFileError(accepted.length === 0);
     if (accepted.length > 0) setFile(accepted[0]);
   }
@@ -222,6 +226,7 @@ function SupportTicketChat({
   // Send shows only with the chat and is disabled without text or file.
   async function send(): Promise<void> {
     stick.current = true;
+    pick.current += 1;
     setSendError(false);
     setFileError(false);
     if (file) {
@@ -235,6 +240,8 @@ function SupportTicketChat({
         setSendError(true);
         return;
       }
+      // A chat left during the read sends nothing.
+      if (!mounted.current) return;
     }
     void submitMessage(text.trim() ? text : undefined, file ? [file] : []);
     setText('');
@@ -407,11 +414,7 @@ function SupportTicketChat({
   );
 
   return (
-    <SupportFrame
-      foot={composer || undefined}
-      footClassName={SUPPORT_COMPOSER}
-      body={{ ref: scroller, onScroll, className: 'pt-0' }}
-    >
+    <SupportFrame foot={composer || undefined} footClassName={SUPPORT_COMPOSER} body={{ ref: scroller, onScroll }}>
       {body()}
       <p className="sr-only" aria-live="polite">
         {announcement}

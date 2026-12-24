@@ -9,12 +9,13 @@
  * account and the tickets), the messages of the chat. Three kinds of visit, five of each per page, the first and the
  * third after one warm-up visit each, as docs/100-ms-inventory.md measured the other pages:
  * - over the wallet's own DFX session (signed in by an earlier support page): the page reads its data only;
- * - the first support page of a fresh page load over the wallet's own DFX session (a reload of the wallet home, then
- *   /wallet/referral, shown loaded after its reads GET /v2/user and GET /v2/user/ref over the stored DFX session without
- *   a sign-in, then the list or the form): the code of the support pages is not loaded yet and is requested
- *   within the visit, so these visits show that the page's data does not wait for its code (the slot of the pages
- *   starts their reads beside that code, src/components/home/wallet-support.tsx); none of them is a warm-up, and none
- *   signs in. Not the chat: its chosen ticket lives in the memory of the page, which a reload empties;
+ * - the first support page of a fresh page load over the wallet's own DFX session (a reload of the wallet home, then,
+ *   only with walletReferral on, /wallet/referral, shown loaded after its reads GET /v2/user and GET /v2/user/ref over
+ *   the stored DFX session without a sign-in, then the list or the form): the code of the support pages is not loaded
+ *   yet and is requested within the visit, so these visits measure the page with its code still to load (that the slot
+ *   of the pages starts their reads beside that code, src/components/home/wallet-support.tsx, is tested in
+ *   wallet-support-reads.test.tsx); none of them is a warm-up, and none signs in. Not the chat: its chosen ticket lives
+ *   in the memory of the page, which a reload empties;
  * - arriving with the wallet's sign-in: the wallet was just opened with its passkey (Use another passkey ends the
  *   wallet and its DFX session, Log in opens it again, both in the same tab), so the support page first signs in to the
  *   DFX API with the wallet's login address (GET /v1/auth/signMessage, POST /v1/auth) and then reads its data. The rule
@@ -51,7 +52,8 @@
  * Without all six the spec is skipped. The planted support rows belong to one account of their own (createUser),
  * except the measuring account's own tickets; the planted user_data and "user" rows are copies of that account's rows
  * (own kycHash, mail and address, no KYC file, identity document, ref or API key), up to the counts given. Everything
- * planted is removed after the run.
+ * planted is removed after the run. The newest ticket of the measuring account, the one the chat opens, is planted
+ * Completed, so the chat is measured on a closed ticket.
  *
  * Run (the maintainer, with the six figures of production):
  *   E2E_SUPPORT_ISSUE_ROWS=… E2E_SUPPORT_MESSAGE_ROWS=… E2E_SUPPORT_ACCOUNT_TICKETS=… E2E_SUPPORT_TICKET_MESSAGES=… \
@@ -565,8 +567,7 @@ test.describe('Passkey wallet support within 100 ms', () => {
     // reload; the wallet opens again by itself where walletReload and wallet-api's sessionReloadSecret allow it,
     // otherwise with the passkey, and the DFX session stays stored), /wallet/referral then uses that DFX session (where
     // the test switch set has walletReferral on), and the support page opens in-app while the code of the support pages
-    // is not loaded in this page load. Its data must not wait for that code: every one of these visits is measured, none
-    // is a warm-up. The list and the form only: the chat's chosen ticket lives in the memory of the page, which the
+    // is not loaded in this page load. Each visit is measured with that code still to load, none is a warm-up. The list and the form only: the chat's chosen ticket lives in the memory of the page, which the
     // reload empties (the chat then gives way to the list).
     const kept = switchOn('walletReload') && (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL));
     for (let round = 1; round <= VISITS; round++) {

@@ -2969,6 +2969,25 @@ describe('PasskeyDesk', () => {
       expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
     });
 
+    // The wallet home reached while no passkey is open renders before the settings sheet exists: it opens nothing.
+    it('opens no settings on a return to the wallet home while no passkey is open', async () => {
+      open();
+      await renderDesk({ support: mockSupport });
+      await click('Settings');
+      await click(/Contact support/, screen.getByRole('dialog', { name: 'Settings' }));
+      // Back asks to open the settings again, but its navigation does not take place yet.
+      mockNavigate.mockImplementationOnce(() => undefined);
+      await click('Back', page('Support'));
+      expect(pathname()).toBe('/wallet/support');
+      await act(async () => setOpenPasskey(undefined));
+      await browse('/wallet');
+      expect(pathname()).toBe('/wallet');
+      await act(async () => {
+        open();
+      });
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    });
+
     // The 100 ms rule (docs/100-ms-rule.md): the code of a support page is requested beside its DFX sign-in, not after it.
     it('requests the code of the support pages on arrival, before the sign-in has answered', async () => {
       const supportCode = jest.fn();
@@ -3266,6 +3285,8 @@ describe('PasskeyDesk', () => {
         expect(walletSupportEntryOn('development', 'loc')).toBe(false);
         expect(walletSupportEntryOn('production', 'test')).toBe(false);
         expect(walletSupportEntryOn('production', 'prd')).toBe(true);
+        window.__dfxWalletSupportOff = false;
+        expect(walletSupportEntryOn('development', 'loc')).toBe(true);
       } finally {
         delete window.__dfxWalletSupportOff;
       }
@@ -9296,6 +9317,9 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
       await act(async () => settings.resolve(TESTNET));
       expect(screen.queryByTestId('passkey-trade-testnet')).toBeNull();
+      mockOwnSession = true;
+      await browse('/wallet/support/new');
+      expect(screen.getByTestId('support-support-new')).toBeInTheDocument();
       mockConnect.mockClear();
       await browse('/wallet/sell');
       expect(screen.getByTestId('passkey-trade-testnet')).toBeInTheDocument();

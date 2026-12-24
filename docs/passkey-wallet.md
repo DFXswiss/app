@@ -1467,11 +1467,12 @@ die nichts hält, macht der Offline-Ansicht Platz.
 
 - **Liste (`/wallet/support`):** oben **Create ticket** und **Frequently asked questions** (die FAQ von DFX auf
   docs.dfx.swiss in deiner Sprache, in einem neuen Tab), darunter **Your tickets**, das neueste zuerst, mit Art,
-  Erstelldatum und **Open** oder **Completed** (Bilder `passkey-support-list` auf 390×844 und
-  `passkey-support-list-small` auf 320×568). Die Liste wird bei jedem Besuch gelesen: während sie lädt, stehen ruhige
-  Platzhalter (Bild `passkey-support-loading`), ohne Tickets **No tickets yet. …** (Bild `passkey-support-empty`), und
-  lädt sie nicht, **Your tickets could not be loaded.** mit **Try again** (Bild `passkey-support-load-error`). **Back**
-  öffnet die Einstellungen wieder, wenn die Liste aus ihnen geöffnet wurde, sonst führt es zur Wallet.
+  Erstelldatum und **Open** oder **Completed** (auch ein abgebrochenes Ticket zeigt **Completed**; Bilder
+  `passkey-support-list` auf 390×844 und `passkey-support-list-small` auf 320×568). Die Liste wird bei jedem Besuch
+  gelesen: während sie lädt, stehen ruhige Platzhalter (Bild `passkey-support-loading`), ohne Tickets
+  **No tickets yet. …** (Bild `passkey-support-empty`), und lädt sie nicht, **Your tickets could not be loaded.** mit
+  **Try again** (Bild `passkey-support-load-error`). **Back** öffnet die Einstellungen wieder, wenn die Liste aus ihnen
+  geöffnet wurde, sonst führt es zur Wallet.
 - **Neues Ticket (`/wallet/support/new`):** Die Seite liest beim Öffnen das Konto und seine Tickets nebeneinander.
   Lädt das Konto nicht, steht **Your account could not be loaded.** mit **Try again** (Bild
   `passkey-support-account-error`). Was folgt, entscheidet die DFX API in derselben Antwort des Kontos

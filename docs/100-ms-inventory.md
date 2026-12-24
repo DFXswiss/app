@@ -52,15 +52,16 @@ at the production volume the run is given).
 | `POST /v1/support/issue/:uid/message` (a message of the chat)                                   | - (Send)                                                                                                                                              | only the full-stack harness at production volume delivers it, a heavy run the owner holds                                                                                   | `e2e-stack/specs/wallet-support-timing.spec.ts`, at the volume of production the run is given | DFXswiss/app#2180 |
 | `GET /v1/auth/signMessage`, `POST /v1/auth` (the wallet's sign-in)                              | a support page that arrives without the wallet's own DFX session (the first after the wallet opened, or after that session ended), before its content | only the full-stack harness at production volume delivers it, a heavy run the owner holds; at production's rows of `user_data` and `user`, not of the other tables it reads | `e2e-stack/specs/wallet-support-timing.spec.ts`, at the volume of production the run is given | DFXswiss/app#2180 |
 
-The message files of support (`GET /v1/support/issue/:id/message/:messageId/file`), which the chat loads on a click, are
+The message files of support (`GET /v1/support/issue/:uid/message/:messageId/file`), which the chat loads on a click, are
 a whole file in one answer and stay under "Open calls". A support page signs in only when the DFX session is not the
 wallet's own; over that session it reads its data only. The rule binds "a signed-in visitor who opens a page inside the
 app" ([100-ms-rule.md](100-ms-rule.md), section 2): the visitor is signed in to the wallet, and the wallet's sign-in to
 the DFX API is the page's own work, so the spec measures both kinds of visit, each page against 100 ms and each call it
 waits for, the sign-in's two included, against 50 ms. The spec reads every call in the browser (Playwright's request
 timing once the answer ended, through front-api, an upper bound) and checks that every call a step names answered and
-is in its list; the DFX API's own time of each call is in its access line of the same run. A third kind of visit is the first support page of a fresh page load over the wallet's own DFX
-session (a reload, then `/wallet/referral`), while the code of the support pages is not loaded yet: the slot of the
+is in its list; the DFX API's own time of each call is in its access line of the same run. A third kind of visit is
+the first support page of a fresh page load over the wallet's own DFX session (a reload, then `/wallet/referral` where
+the test switch set has `walletReferral` on), while the code of the support pages is not loaded yet: the slot of the
 pages starts their reads beside that code, so the page's data must not wait for it; each of these visits is measured,
 none is a warm-up. The chat has no such visit: its chosen ticket lives in the memory of the page, which a reload empties.
 

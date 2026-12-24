@@ -110,6 +110,7 @@ import {
   type MailCheckResult,
 } from '../components/wallet-support/support-memory';
 import WalletSupportScreen from '../components/wallet-support/wallet-support';
+import * as attachment from '../util/attachment-type';
 import * as utils from '../util/utils';
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00];
@@ -275,6 +276,19 @@ async function choose(input: HTMLElement, files: File[]): Promise<void> {
   });
   // The content check reads the file (FileReader) before the page shows it.
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+}
+
+// The value of a file input, which the browser holds (the path of the chosen file) until the page empties it.
+function fileValue(input: HTMLElement): { value: string } {
+  const held = { value: '' };
+  Object.defineProperty(input, 'value', {
+    configurable: true,
+    get: () => held.value,
+    set: (next: string) => {
+      held.value = String(next);
+    },
+  });
+  return held;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -548,12 +562,17 @@ describe('a new ticket (/wallet/support/new)', () => {
   it.each([
     ['takes a ticket without naming an address', { capabilities: { createSupportTicket: { available: true } } }],
     ['is empty (the SDK answers no account)', undefined],
+    [
+      'misses another prerequisite than the address',
+      { capabilities: { canEditMail: true, createSupportTicket: { available: false, missingPrerequisite: 'Kyc' } } },
+    ],
   ])('fails closed when the answer %s', async (_label, answer) => {
     mockGetUser.mockReset().mockResolvedValue(answer);
     await show('support-new');
     expect(screen.getByRole('alert')).toHaveTextContent('Your account could not be loaded.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: 'Issue type' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'E-mail address' })).not.toBeInTheDocument();
   });
 
   it('offers no e-mail step when the answer does not say the account may set an address', async () => {
@@ -779,19 +798,57 @@ describe('a new ticket (/wallet/support/new)', () => {
 
   it('refuses a file that is no PDF, JPG or PNG, and removes a file', async () => {
     await show('support-new');
+    const picked = fileValue(fileInput());
+    picked.value = 'C:\\fakepath\\x.png';
     await choose(fileInput(), [html()]);
     expect(screen.getByRole('alert')).toHaveTextContent('This file does not work. Please choose a PDF, JPG or PNG.');
     expect(screen.queryByText('x.png')).not.toBeInTheDocument();
+    // The input forgets each choice, so the same file can be chosen again.
+    expect(picked.value).toBe('');
     await choose(fileInput(), []);
     expect(screen.getByRole('alert')).toBeInTheDocument();
+    picked.value = 'C:\\fakepath\\shot.png';
     await choose(fileInput(), [png()]);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(picked.value).toBe('');
     await click('Remove attachment');
     expect(screen.queryByText('shot.png')).not.toBeInTheDocument();
+    expect(picked.value).toBe('');
     // Attach file opens the browser's file choice.
     const opened = jest.spyOn(fileInput() as HTMLInputElement, 'click');
     await click(/Attach file/);
     expect(opened).toHaveBeenCalled();
+  });
+
+  // Only the newest choice of a file counts: the check of an earlier one that answers later is dropped.
+  it('keeps the newest file when the check of an earlier choice answers last', async () => {
+    const firstCheck = deferred<File | undefined>();
+    const check = jest.spyOn(attachment, 'toAttachment').mockImplementationOnce(() => firstCheck.promise);
+    await show('support-new');
+    await choose(fileInput(), [png('first.png')]);
+    await choose(fileInput(), [png('second.png')]);
+    expect(screen.getByText('second.png')).toBeInTheDocument();
+    await act(async () => firstCheck.resolve(png('first.png')));
+    expect(screen.getByText('second.png')).toBeInTheDocument();
+    expect(screen.queryByText('first.png')).not.toBeInTheDocument();
+    check.mockRestore();
+  });
+
+  // A Send drops the choice of a file still checked: its file does not join the form while the ticket is sent.
+  it('drops the file of a choice still checked when Send starts', async () => {
+    const created = deferred<string>();
+    mockSupportChat.createIssue = jest.fn(() => created.promise);
+    const lateCheck = deferred<File | undefined>();
+    const check = jest.spyOn(attachment, 'toAttachment').mockImplementationOnce(() => lateCheck.promise);
+    await show('support-new');
+    await choose(fileInput(), [png('late.png')]);
+    fireEvent.change(textarea(), { target: { value: 'Hello' } });
+    await click('Send');
+    await waitFor(() => expect(mockSupportChat.createIssue).toHaveBeenCalled());
+    expect(mockSupportChat.createIssue.mock.calls[0][0]).not.toHaveProperty('fileName');
+    await act(async () => lateCheck.resolve(png('late.png')));
+    expect(screen.queryByText('late.png')).not.toBeInTheDocument();
+    check.mockRestore();
   });
 
   it('holds the way back while the ticket is sent, and shows the refusal on the form', async () => {
@@ -1362,6 +1419,7 @@ describe('the chat (/wallet/support/ticket)', () => {
     mockChat.supportIssue = ticket({
       messages: [
         { id: 1, message: 'I bought Bitcoin <b>yesterday</b>.', created: new Date(2026, 11, 16, 16, 42) },
+        { id: 6, author: 'Anna', message: 'We look into it.', created: new Date(2026, 11, 16, 17, 0) },
         { id: 2, author: 'Anna', message: 'Your transfer arrived.', created: new Date(2026, 11, 17, 9, 15) },
         { id: 3, author: 'Anna', message: 'The Bitcoin are on their way.', created: new Date(2026, 11, 17, 9, 16) },
         { id: 4, author: 'Customer', message: 'Thank you.', created: new Date(2026, 11, 17, 9, 21) },
@@ -1371,8 +1429,8 @@ describe('the chat (/wallet/support/ticket)', () => {
     await show('support-ticket');
     expect(screen.getByText('Wednesday, December 16')).toBeInTheDocument();
     expect(screen.getByText('Thursday, December 17')).toBeInTheDocument();
-    // The support is named once before its messages.
-    expect(screen.getAllByText('Support')).toHaveLength(1);
+    // The support is named once before its messages of each day.
+    expect(screen.getAllByText('Support')).toHaveLength(2);
     expect(screen.getByText('I bought Bitcoin <b>yesterday</b>.')).toBeInTheDocument();
     expect(document.querySelector('b')).toBeNull();
     const failed = screen.getByRole('alert');
@@ -1492,12 +1550,18 @@ describe('the chat (/wallet/support/ticket)', () => {
     await answer(-2, true);
 
     const input = screen.getByTestId('wallet-support-chat-file');
+    const picked = fileValue(input);
+    picked.value = 'C:\\fakepath\\x.png';
     await choose(input, [html()]);
     expect(screen.getByRole('alert')).toHaveTextContent('This file does not work. Please choose a PDF, JPG or PNG.');
+    // The input forgets each choice, so the same file can be chosen again.
+    expect(picked.value).toBe('');
     await choose(input, []);
+    picked.value = 'C:\\fakepath\\photo.png';
     await choose(input, [png('photo.png')]);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText('photo.png')).toBeInTheDocument();
+    expect(picked.value).toBe('');
     await click('Remove attachment');
     await choose(input, [png('photo.png')]);
     fireEvent.change(composer(), { target: { value: '  ' } });
@@ -1700,6 +1764,13 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'That did not work. Your message is still here, please try again.',
     );
+    // The next Send reads the file and sends it; the alert goes.
+    await click('Send');
+    await waitFor(() => expect(mockChat.submitMessage).toHaveBeenCalledTimes(1));
+    expect(mockChat.submitMessage).toHaveBeenLastCalledWith('See the file', [
+      expect.objectContaining({ name: 'moved.png' }),
+    ]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     unreadable.mockRestore();
   });
 
@@ -1732,6 +1803,82 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(mockChat.submitMessage).toHaveBeenCalledTimes(2);
     expect(mockChat.submitMessage).toHaveBeenLastCalledWith('Next', []);
     read.mockRestore();
+  });
+
+  // Nothing of the support pages is stored on the device: the chosen ticket and its address live in the page memory.
+  it('stores nothing on the device when a ticket is sent and chosen and a message of its chat is sent', async () => {
+    const stored = () =>
+      [window.localStorage, window.sessionStorage].map((store) =>
+        Array.from({ length: store.length }, (_, index) => {
+          const key = store.key(index) as string;
+          return [key, store.getItem(key)];
+        }),
+      );
+    const before = stored();
+    mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-kept');
+    await show('support-new');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: 'Hello' } });
+    await click('Send');
+    await waitFor(() => expect(chosenTicket('account-1')?.uid).toBe('uid-kept'));
+    view.unmount();
+    mockChat.supportIssue = ticket({ uid: 'uid-kept', messages: [] });
+    await show('support-ticket');
+    fireEvent.change(composer(), { target: { value: 'Again' } });
+    await click('Send');
+    await answer(-1, true);
+    view.unmount();
+    expect(stored()).toEqual(before);
+  });
+
+  // A chat left while it reads the file of a Send sends nothing.
+  it('sends nothing when the chat goes while the file of a send is read', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    const fileOfSend = deferred<string | undefined>();
+    const read = jest.spyOn(utils, 'toBase64').mockImplementationOnce(() => fileOfSend.promise);
+    await show('support-ticket');
+    fireEvent.change(composer(), { target: { value: 'See the file' } });
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('photo.png')]);
+    await click('Send');
+    expect(read).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await act(async () => fileOfSend.resolve('data:image/png;base64,'));
+    expect(mockChat.submitMessage).not.toHaveBeenCalled();
+    read.mockRestore();
+  });
+
+  // Only the newest choice of a file counts: the check of an earlier one that answers later is dropped.
+  it('keeps the newest file when the check of an earlier choice answers last', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    const firstCheck = deferred<File | undefined>();
+    const check = jest.spyOn(attachment, 'toAttachment').mockImplementationOnce(() => firstCheck.promise);
+    await show('support-ticket');
+    const input = screen.getByTestId('wallet-support-chat-file');
+    await choose(input, [png('first.png')]);
+    await choose(input, [png('second.png')]);
+    expect(screen.getByText('second.png')).toBeInTheDocument();
+    await act(async () => firstCheck.resolve(png('first.png')));
+    expect(screen.getByText('second.png')).toBeInTheDocument();
+    expect(screen.queryByText('first.png')).not.toBeInTheDocument();
+    check.mockRestore();
+  });
+
+  // A Send drops the choice of a file still checked: its file does not join the input line after the message went.
+  it('drops the file of a choice still checked when Send starts', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    const lateCheck = deferred<File | undefined>();
+    const check = jest.spyOn(attachment, 'toAttachment').mockImplementationOnce(() => lateCheck.promise);
+    await show('support-ticket');
+    await choose(screen.getByTestId('wallet-support-chat-file'), [png('late.png')]);
+    fireEvent.change(composer(), { target: { value: 'Hello' } });
+    await click('Send');
+    expect(mockChat.submitMessage).toHaveBeenLastCalledWith('Hello', []);
+    await act(async () => lateCheck.resolve(png('late.png')));
+    expect(screen.queryByText('late.png')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove attachment' })).not.toBeInTheDocument();
+    check.mockRestore();
   });
 
   // The chat gives the hold back when it goes while a message is on its way, so the page frame never stays held.
@@ -1885,6 +2032,14 @@ describe('the slot the desk frames (components/home/wallet-support.tsx)', () => 
     render(<WalletSupport page="support" actions={given} />);
     expect(await screen.findByRole('heading', { name: 'Your tickets' })).toBeInTheDocument();
     await waitFor(() => expect(mockChat.loadTickets).toHaveBeenCalled());
+  });
+
+  // Only the chat reads a ticket: the list and the form read none, also while a chosen ticket is in the page memory.
+  it.each(['support', 'support-new'] as const)('reads no ticket on %s while a ticket is chosen', async (page) => {
+    chooseTicket('account-1', 'a');
+    await show(page);
+    expect(mockChat.loadTickets).toHaveBeenCalled();
+    expect(mockChat.loadSupportIssue).not.toHaveBeenCalled();
   });
 
   // The wallet requests the code on arrival (walletSupportCode), and the slot then uses that same request.

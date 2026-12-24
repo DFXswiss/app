@@ -40,8 +40,8 @@ import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-she
 import { FeatureFlags } from '../config/feature-flags';
 
 // The cases set the switches they depend on themselves: Security and Help open in place and the FAQ row of Support
-// shows (walletSettingsGroups on, no onSupport: the switch walletSupport off), the imported wallets and the hardware wallets have their rows; the block "with the switch
-// walletSettingsGroups off" tests the other position. Export and the danger zone open in place in both positions.
+// shows (walletSettingsGroups on, no onSupport: the switch walletSupport off), the imported wallets and the hardware
+// wallets have their rows; the block "with the switch walletSettingsGroups off" tests the other position. Export and the danger zone open in place in both positions.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletSettingsGroups = true;
