@@ -9,7 +9,6 @@ import {
   UserProfile,
   Utils,
   useApi,
-  useAuthContext,
   useSessionContext,
   useTransaction,
   useUser,
@@ -43,6 +42,7 @@ import { Modal } from 'src/components/modal';
 import { addressLabel } from 'src/config/labels';
 import { Urls } from 'src/config/urls';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAnchor } from 'src/hooks/anchor.hook';
 import { useUserGuard } from 'src/hooks/guard.hook';
@@ -50,7 +50,7 @@ import { useKycHelper } from 'src/hooks/kyc-helper.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { usePendingHardwareKeySession } from 'src/hooks/pending-hardware-key-session.hook';
-import { customerKycCapabilities, sessionCustomer } from 'src/util/customer-kyc-capability.util';
+import { customerKycCapabilities } from 'src/util/customer-kyc-capability.util';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { downloadPdfFromString, formatSwissDateTimeWithSeconds, sortAddressesByBlockchain, url } from 'src/util/utils';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
@@ -113,10 +113,10 @@ export default function AccountScreen(): JSX.Element {
   const recommendationsRef = useRef<HTMLHeadingElement>(null);
   useAnchor('recommendation', recommendationsRef, !isUserLoading && !isDataLoading);
 
-  // the API decides whether the account may recommend (capability canRecommend of /v2/user), read only from the user
-  // of the current session's account (sessionCustomer)
-  const { session } = useAuthContext();
-  const canRecommend = customerKycCapabilities(sessionCustomer(user, session?.account)).canRecommend;
+  // the API decides whether the account may recommend (capability canRecommend of /v2/user), read only from the user the
+  // current session loaded (SessionUserProvider), never from a user the SDK still holds from another session
+  const { user: sessionUser } = useSessionUser();
+  const canRecommend = customerKycCapabilities(sessionUser).canRecommend;
 
   useUserGuard('/login');
 

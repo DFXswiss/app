@@ -20,13 +20,14 @@ let mockWindow = { width: 400 };
 let mockAppHandling = { canClose: false, isEmbedded: false };
 let mockWallet = { isInitialized: true };
 let mockSession = { isLoggedIn: true };
-// The session's account (useAuthContext); makeUser's users belong to it unless a test names another account.
-const mockAuthSession = { account: 1 };
 let mockUserState: { user?: any; isUserLoading: boolean; userAddresses: any[] } = {
   user: undefined,
   isUserLoading: false,
   userAddresses: [],
 };
+// The user the current session loaded (SessionUserProvider, which has its own tests). By default it is the user the SDK
+// holds; a test that signs another account in on top names that account's own answer here.
+let mockSessionUser: { user?: any } | undefined;
 let mockLastLayoutOptions: { title: string; backButton: boolean; onBack?: () => void } | undefined;
 const mockRootRef = { current: null };
 
@@ -35,7 +36,7 @@ jest.mock('@dfx.swiss/react', () => ({
   KycStepName: { PHONE_CHANGE: 'PhoneChange', ADDRESS_CHANGE: 'AddressChange', NAME_CHANGE: 'NameChange' },
   Utils: { formatAmount: (value?: number) => `${value ?? ''}` },
   useUserContext: () => ({ ...mockUserState, changeAddress: mockChangeAddress }),
-  useAuthContext: () => ({ getAuthToken: () => undefined, session: mockAuthSession }),
+  useAuthContext: () => ({ getAuthToken: () => undefined }),
   useSessionContext: () => mockSession,
   useApi: () => ({ call: mockCall }),
   useUser: () => ({ getRef: mockGetRef, getProfile: mockGetProfile }),
@@ -43,6 +44,16 @@ jest.mock('@dfx.swiss/react', () => ({
     getDetailTransactions: mockGetDetailTransactions,
     getUnassignedTransactions: mockGetUnassignedTransactions,
   }),
+}));
+
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => {
+    const user = mockSessionUser ? mockSessionUser.user : mockUserState.user;
+    return {
+      user,
+      isSettled: mockSession.isLoggedIn && (mockSessionUser !== undefined || !mockUserState.isUserLoading),
+    };
+  },
 }));
 
 jest.mock('@dfx.swiss/react-components', () => {
@@ -288,6 +299,7 @@ beforeEach(() => {
   mockWallet = { isInitialized: true };
   mockSession = { isLoggedIn: true };
   mockUserState = { user: makeUser(), isUserLoading: false, userAddresses: [] };
+  mockSessionUser = undefined;
   mockLastLayoutOptions = undefined;
   mockGetRef.mockResolvedValue(undefined);
   mockGetProfile.mockResolvedValue(undefined);
@@ -501,17 +513,28 @@ describe('layout states', () => {
     expect(screen.queryByText('Recommendations')).toBeNull();
   });
 
-  // A signed-in session that replaced another one keeps the previous account's user in the SDK's user context; its
-  // capabilities decide nothing for the new account.
-  it('does not render recommendations of a user still held from another account', async () => {
+  // A signed-in session that replaced another one keeps the previous account's user in the SDK's user context, and the
+  // SDK loads no new one; the section follows the answer the new session loaded itself, in both directions.
+  it('follows the answer of the session, not a user the SDK still holds from another account', async () => {
     mockUserState = {
-      user: makeUser({ accountId: 2, kyc: { level: 50 }, capabilities: { canRecommend: true } }),
+      user: makeUser({ accountId: 1, kyc: { level: 50 }, capabilities: { canRecommend: true } }),
       isUserLoading: false,
       userAddresses: [],
     };
-    await renderLoaded();
+    mockSessionUser = { user: makeUser({ accountId: 2, kyc: { level: 0 }, capabilities: { canRecommend: false } }) };
+    const view = await renderLoaded();
 
     expect(screen.queryByText('Recommendations')).toBeNull();
+
+    mockUserState = {
+      user: makeUser({ accountId: 1, kyc: { level: 0 }, capabilities: { canRecommend: false } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
+    mockSessionUser = { user: makeUser({ accountId: 2, kyc: { level: 50 }, capabilities: { canRecommend: true } }) };
+    view.rerender(<AccountScreen />);
+
+    expect(screen.getByText('Recommendations')).toBeInTheDocument();
   });
 
   it('renders recommendations whenever the API allows them', async () => {

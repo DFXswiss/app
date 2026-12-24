@@ -15,7 +15,6 @@ import {
   useBankAccountContext,
   useSessionContext,
   useSupportChatContext,
-  useUserContext,
 } from '@dfx.swiss/react';
 import {
   Form,
@@ -37,6 +36,7 @@ import { AddBankAccount } from 'src/components/payment/add-bank-account';
 import { LimitRequestFields } from 'src/components/support-issue/limit-request-fields';
 import { DefaultFileTypes } from 'src/config/file-types';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import useDebounce from 'src/hooks/debounce.hook';
 import { ErrorHint } from '../components/error-hint';
 import { IssueReasonLabels, IssueTypeLabels } from '../config/labels';
@@ -44,12 +44,7 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
-import {
-  customerKycCapabilities,
-  isMissing,
-  MissingPrerequisite,
-  sessionCustomer,
-} from '../util/customer-kyc-capability.util';
+import { customerKycCapabilities, isMissing, MissingPrerequisite } from '../util/customer-kyc-capability.util';
 import { blankedAddress, toBase64 } from '../util/utils';
 import { TransactionList } from './transaction.screen';
 
@@ -137,13 +132,13 @@ export default function SupportIssueScreen(): JSX.Element {
   const { navigate, clearParams } = useNavigation();
   const { rootRef } = useLayoutContext();
   const { translate, translateError, allowedCountries } = useSettingsContext();
-  const { user: heldUser, isUserLoading } = useUserContext();
+  // the user the current session loaded (SessionUserProvider): never a user the SDK still holds from another session,
+  // and settled also when that load failed or found no user, so the screen never waits for an answer nobody fetches
+  const { user, isSettled: isUserSettled } = useSessionUser();
   const { session, getAuthToken } = useAuthContext();
   // the token of the session this render shows; the SDK sends with a new token at once and changes `session` only with
   // the next render, so a form shown with this token is sent only while the SDK still sends with it
   const sessionToken = getAuthToken();
-  // the user of the current session's account only (sessionCustomer); a user held from another account counts as none
-  const user = sessionCustomer(heldUser, session?.account);
   const { isLoggedIn, logout } = useSessionContext();
   const { checkReceiveIban } = useBank();
   const { bankAccounts } = useBankAccountContext();
@@ -229,8 +224,9 @@ export default function SupportIssueScreen(): JSX.Element {
   }
 
   // The API decides both gates of this screen (capabilities of /v2/user); the app only routes to the capture flow of
-  // the prerequisite it names. A capability the API does not send counts as not available (customerKycCapabilities).
-  const capabilities = user ? customerKycCapabilities(user) : undefined;
+  // the prerequisite it names. A capability the API does not send counts as not available (customerKycCapabilities), and
+  // so does every capability of a session whose user load failed or found no user: its form stays closed with the hint.
+  const capabilities = isUserSettled ? customerKycCapabilities(user) : undefined;
   const ticketNeedsMail =
     capabilities !== undefined && isMissing(capabilities.createSupportTicket, MissingPrerequisite.EMAIL);
   const ticketUnavailable =
@@ -238,10 +234,10 @@ export default function SupportIssueScreen(): JSX.Element {
   // Read from the current API answer on every render, so a refused or withdrawn limit request never shows its fields,
   // not even for the render before the effect below leaves or resets the form.
   const limitRequestAvailable = capabilities?.requestLimitIncrease.available === true;
-  const ticketRefused = !isQuotePath && isLoggedIn && !isUserLoading && ticketUnavailable;
+  const ticketRefused = !isQuotePath && isLoggedIn && ticketUnavailable;
 
   // The one answer to "may this form be submitted now" for a ticket of the given type, taken from everything that
-  // decides whether the form is shown: a signed-in session with a loaded user of its own account, the ticket offered
+  // decides whether the form is shown: a signed-in session whose own user answer has arrived, the ticket offered
   // by the API, the mail it asks for, a draft of the session's own account, and for a limit request the limit request
   // offered by the API. A submission also names the account and the token of the render that showed the form
   // (`madeIn`): the account's ticket goes out only while both are still the session's, so it never reaches another
@@ -256,7 +252,6 @@ export default function SupportIssueScreen(): JSX.Element {
     !isIssueLoading &&
     (isQuotePath ||
       (isLoggedIn &&
-        !isUserLoading &&
         capabilities !== undefined &&
         !ticketNeedsMail &&
         capabilities.createSupportTicket.available &&
@@ -310,15 +305,15 @@ export default function SupportIssueScreen(): JSX.Element {
       // no prerequisite named: the limit request is not offered, so a link that selected it opens the empty form
       reset(formDefaultValues);
     }
-  }, [user, selectedType]);
+  }, [user, isUserSettled, selectedType]);
 
   // Only the account's own ticket waits for the mail the API asks for; a ticket about a quote or a transaction goes
   // its own path.
   useEffect(() => {
-    if (!isQuotePath && isLoggedIn && !isUserLoading && ticketNeedsMail) {
+    if (!isQuotePath && isLoggedIn && ticketNeedsMail) {
       navigate('/account/mail', { setRedirect: true });
     }
-  }, [isLoggedIn, isUserLoading, user, navigate, isQuotePath]);
+  }, [isLoggedIn, isUserSettled, user, navigate, isQuotePath]);
 
   useEffect(() => {
     if (orderParam) {

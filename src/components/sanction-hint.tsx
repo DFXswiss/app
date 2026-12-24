@@ -1,17 +1,16 @@
-import { useAuthContext, useUserContext } from '@dfx.swiss/react';
 import { IconColor, StyledInfoText } from '@dfx.swiss/react-components';
 import type { JSX } from 'react';
+import { useSessionUser } from '../contexts/session-user.context';
 import { useSettingsContext } from '../contexts/settings.context';
-import { customerKycCapabilities, sessionCustomer } from '../util/customer-kyc-capability.util';
+import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 
 // The API decides whether the notice applies (capability screeningNoticeRequired of /v2/user), read only from the user
-// of the current session's account (sessionCustomer).
+// the current session loaded (SessionUserProvider), never from a user the SDK still holds from another session.
 export function SanctionHint(): JSX.Element {
   const { translate } = useSettingsContext();
-  const { user } = useUserContext();
-  const { session } = useAuthContext();
+  const { user } = useSessionUser();
 
-  return customerKycCapabilities(sessionCustomer(user, session?.account)).screeningNoticeRequired ? (
+  return customerKycCapabilities(user).screeningNoticeRequired ? (
     <StyledInfoText iconColor={IconColor.BLUE}>
       {translate(
         'screens/kyc',

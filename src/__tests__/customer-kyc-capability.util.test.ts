@@ -3,7 +3,6 @@ import {
   isMissing,
   kycDataFacts,
   MissingPrerequisite,
-  sessionCustomer,
 } from 'src/util/customer-kyc-capability.util';
 
 describe('customerKycCapabilities', () => {
@@ -94,23 +93,6 @@ describe('isMissing', () => {
     expect(isMissing({ available: false, missingPrerequisite: 'Kyc' }, MissingPrerequisite.EMAIL)).toBe(false);
     expect(isMissing({ available: false }, MissingPrerequisite.EMAIL)).toBe(false);
     expect(isMissing({ available: true }, MissingPrerequisite.EMAIL)).toBe(false);
-  });
-});
-
-describe('sessionCustomer', () => {
-  const user = { accountId: 7, capabilities: { createSupportTicket: { available: true } } };
-
-  it('hands out the user of the session account', () => {
-    expect(sessionCustomer(user, 7)).toBe(user);
-  });
-
-  it.each([
-    ['of another account', user, 8],
-    ['for a session without an account', user, undefined],
-    ['without an account id', { capabilities: {} }, 7],
-    ['when there is none', undefined, 7],
-  ])('hands out no user %s', (_, held, sessionAccount) => {
-    expect(sessionCustomer(held, sessionAccount)).toBeUndefined();
   });
 });
 

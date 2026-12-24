@@ -64,6 +64,37 @@ const mockUseSessionContext = jest.fn(() => ({
   logout: jest.fn(),
 }));
 
+// The answer SessionUserProvider hands out (src/contexts/session-user.context.tsx, which has its own tests): the user
+// the current session loaded itself, settled also when that load failed or found no user. Unless a test names the
+// session's own answer (setMockSessionAnswer), it follows the mocked SDK user context as the provider does while the SDK
+// holds the session's user: that user while it belongs to the session's account and is not loading again; no answer
+// yet while the SDK still holds another account's user or the session has no account yet.
+let mockSessionAnswer: { user?: object } | undefined;
+const mockSessionAnswerListeners = new Set<() => void>();
+function setMockSessionAnswer(answer: { user?: object } | undefined) {
+  mockSessionAnswer = answer;
+  mockSessionAnswerListeners.forEach((listener) => listener());
+}
+function mockUseSessionUser(): { user?: object; isSettled: boolean } {
+  // called only while a component renders, after the imports below are loaded
+  const named = useSyncExternalStore(
+    (listener: () => void) => {
+      mockSessionAnswerListeners.add(listener);
+      return () => mockSessionAnswerListeners.delete(listener);
+    },
+    () => mockSessionAnswer,
+  );
+  const { user, isUserLoading } = mockWithAccount(mockUseUserContext());
+  const { isLoggedIn } = mockUseSessionContext();
+  if (named) return { user: named.user, isSettled: isLoggedIn };
+  const own = mockSessionAccount !== undefined && (user === undefined || user.accountId === mockSessionAccount);
+  return { user: isLoggedIn && own ? user : undefined, isSettled: isLoggedIn && own && !isUserLoading };
+}
+
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => mockUseSessionUser(),
+}));
+
 jest.mock('@dfx.swiss/react', () => {
   const SupportIssueType = {
     GENERIC_ISSUE: 'GenericIssue',
@@ -470,6 +501,7 @@ import SupportIssueScreen from 'src/screens/support-issue.screen';
 beforeEach(() => {
   mockSessionAccount = MOCK_USER_ACCOUNT;
   mockAuthToken = MOCK_USER_TOKEN;
+  mockSessionAnswer = undefined;
 });
 
 const ReceiverIbanCheckDelay = 500;
@@ -1377,6 +1409,18 @@ describe('SupportIssueScreen mail gate', () => {
     expect(mockCreateSupportIssue).not.toHaveBeenCalled();
   });
 
+  // A session whose own user load failed or found no user is answered (settled) without a user: its form stays closed
+  // with the hint instead of waiting for an answer nobody fetches.
+  it('keeps the ticket form closed for a session whose user load found no user', () => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    setMockSessionAnswer({ user: undefined });
+    renderScreen('');
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText('A support ticket cannot be created for this account.')).toBeInTheDocument();
+    expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
+  });
+
   it('does not redirect logged-in users without mail to /account/mail on the guest/tx path', () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
     mockUseUserContext.mockReturnValue({
@@ -1856,6 +1900,48 @@ describe('SupportIssueScreen limit increase gate', () => {
 
     await expectEmptyFormSendingOnlyItsOwnValues();
     expect(mockToBase64).not.toHaveBeenCalled();
+  });
+
+  // The SDK keeps the previous account's user when another account signs in on top, and loads no new one; the new
+  // session's own answer (SessionUserProvider) decides the form, which opens empty or shows that account's refusal.
+  async function signInOtherAccountWhileTheSdkKeepsThePreviousUser(changeUser: ReturnType<typeof liveUserContext>) {
+    mockSessionAccount = 2;
+    mockAuthToken = 'token-of-account-2';
+    changeUser(limitUser({ available: true }));
+    await settle();
+    expect(screen.queryByRole('button', { name: /Select\.\.\./i })).not.toBeInTheDocument();
+    expect(screen.queryByText('A support ticket cannot be created for this account.')).not.toBeInTheDocument();
+  }
+
+  it("opens another account's empty form from its own answer while the SDK keeps the previous user", async () => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    renderScreen('');
+    fillGenericIssue();
+    await settle();
+
+    await signInOtherAccountWhileTheSdkKeepsThePreviousUser(changeUser);
+    const next = limitUser({ available: true });
+    act(() => setMockSessionAnswer({ user: { ...next.user, accountId: 2 } }));
+    await settle();
+
+    await expectEmptyFormSendingOnlyItsOwnValues();
+    expect(mockToBase64).not.toHaveBeenCalled();
+  });
+
+  it("shows another account's refusal from its own answer while the SDK keeps the previous user", async () => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    renderScreen('');
+    await settle();
+
+    await signInOtherAccountWhileTheSdkKeepsThePreviousUser(changeUser);
+    const refused = limitUser({ available: false }, { available: false });
+    act(() => setMockSessionAnswer({ user: { ...refused.user, accountId: 2 } }));
+    await settle();
+
+    expect(screen.getByText('A support ticket cannot be created for this account.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Select\.\.\./i })).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('discards the draft and file of a submission refused for an account switch', async () => {
