@@ -52,6 +52,12 @@ test.describe('Shared spec files in the run mode (stand-in of the test stack)', 
   for (const spec of SHARED) {
     test(`${spec} passes in the run mode with the reads of the dev list`, async () => {
       test.setTimeout(180_000);
+      // On a real environment front-api always runs an image built from a full commit, and the spec requires one there.
+      // A stack whose front-api image names no commit (scripts/up.sh outside a git checkout) cannot stand in for that.
+      test.skip(
+        spec === 'shared/front-api-version.spec.ts' && !/^[0-9a-f]{40}$/.test(process.env.E2E_FRONT_API_COMMIT ?? ''),
+        'the stack names no front-api commit (E2E_FRONT_API_COMMIT), which a real environment always has',
+      );
       const { allowed, answered } = standInListOf(loadAllowedRequests().dev, DEV, {
         appHost: app.host,
         apiHost: new URL(STACK_API_URL).host,
