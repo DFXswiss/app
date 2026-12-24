@@ -9,7 +9,7 @@
  * loaded.
  *
  * A case passes whatever the time is: a slow page is written down as slow. It fails, and writes nothing, when the page
- * does not show its content, leads elsewhere or gets a refused or failed answer.
+ * does not show its content, leads elsewhere or gets a refused or failed answer, unless its entry names that.
  *
  * Owns no route: every page belongs to the spec file its registry entry names (registry/).
  */
@@ -34,8 +34,12 @@ interface PageVisit {
   before?: string;
   /** The key in the session storage where the page finds what the page before it left, `found` of the data. */
   found?: string;
+  /** The visit before the measured one, for a page whose work can be done only once: another path with its own text. */
+  first?: { path: string; text: string };
   /** The path at the end, for a page that always leads on to another one. */
   lands?: string;
+  /** The same for a page that leads on by loading the app again: the time counts until that one shows `text`. */
+  loads?: string;
   /**
    * The status of the one refusal the page is there for, such as that of a payment link nobody took yet, or the error of
    * the one request that fails, such as that to the program for the hardware key on the desk.
@@ -57,71 +61,104 @@ const LIMIT_MS = 30_000;
  */
 const LONG_LIVED = ['/v1/wallet/events', '/v1/wallet/spark/sign-requests', '/v1/lnurlp/wait/'];
 
+interface Watched {
+  /** The path to open through the router; without one the document that starts is watched. */
+  path?: string;
+  text: string;
+  keeps?: string;
+}
+
+const watched = (values: Watched) => ({ ...values, longLived: LONG_LIVED, settledMs: SETTLED_MS, limitMs: LIMIT_MS });
+
+/** Runs in the page: gives when the visit started and when its content was there for good, in the time of the clock. */
+function watch({ path, text, keeps, longLived, settledMs, limitMs }: ReturnType<typeof watched>): Promise<number[]> {
+  return new Promise<number[]>((resolve, reject) => {
+    const originalFetch = window.fetch;
+    let waiting = 0;
+    window.fetch = async (...args) => {
+      const url = new URL(args[0] instanceof Request ? args[0].url : args[0], window.location.href);
+      if (longLived.some((it) => (it.endsWith('/') ? url.pathname.startsWith(it) : url.pathname === it)))
+        return originalFetch(...args);
+      waiting += 1;
+      try {
+        const response = await originalFetch(...args);
+        // The answer counts as received once its body is there, not with its headers.
+        await response.clone().arrayBuffer();
+        return response;
+      } finally {
+        waiting -= 1;
+      }
+    };
+
+    const isVisible = (element: Element) => element.getClientRects().length > 0;
+    // The text of the element itself: a heading may hold a button beside it.
+    const ownText = (element: Element) =>
+      Array.from(element.childNodes)
+        .filter((node) => node.nodeType === Node.TEXT_NODE)
+        .map((node) => node.textContent)
+        .join('')
+        .trim();
+    const isShown = () =>
+      Array.from(document.querySelectorAll('body *')).some(
+        (element) => ownText(element) === text && isVisible(element),
+      );
+    const isLoading = () =>
+      Array.from(document.querySelectorAll('[role="status"]:not(:empty), .animate-spin')).some(
+        (element) => isVisible(element) && !(keeps && ownText(element).startsWith(keeps)),
+      );
+
+    const end = (finish: () => void) => {
+      window.fetch = originalFetch;
+      finish();
+    };
+    const start = performance.now();
+    let shownAt = 0;
+    let wasIdle = false;
+    if (path) {
+      window.history.pushState({}, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+
+    const check = () => {
+      const now = performance.now();
+      // An answer is rendered one frame after it arrived at the earliest, so the frame before had to be idle too.
+      const isIdle = waiting === 0;
+      const isReady = isIdle && wasIdle && !isLoading() && isShown();
+      wasIdle = isIdle;
+      if (!isReady) shownAt = 0;
+      else if (!shownAt) shownAt = now;
+
+      if (shownAt && now - shownAt >= settledMs)
+        return end(() => resolve([start, shownAt].map((time) => performance.timeOrigin + time)));
+      if (now - start > limitMs)
+        return end(() => reject(new Error(`${path ?? window.location.pathname} did not show "${text}"`)));
+      requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+  });
+}
+
 /** Opens `path` through the router and gives the milliseconds until its content is there for good. */
-function visit(page: Page, path: string, text: string, keeps?: string): Promise<number> {
-  return page.evaluate(
-    ({ path, text, keeps, longLived, settledMs, limitMs }) =>
-      new Promise<number>((resolve, reject) => {
-        const originalFetch = window.fetch;
-        let waiting = 0;
-        window.fetch = async (...args) => {
-          const url = new URL(args[0] instanceof Request ? args[0].url : args[0], window.location.href);
-          if (longLived.some((start) => url.pathname.startsWith(start))) return originalFetch(...args);
-          waiting += 1;
-          try {
-            const response = await originalFetch(...args);
-            // The answer counts as received once its body is there, not with its headers.
-            await response.clone().arrayBuffer();
-            return response;
-          } finally {
-            waiting -= 1;
-          }
-        };
+async function visit(page: Page, path: string, text: string, keeps?: string): Promise<number> {
+  const [start, shownAt] = await page.evaluate(watch, watched({ path, text, keeps }));
+  return shownAt - start;
+}
 
-        const isVisible = (element: Element) => element.getClientRects().length > 0;
-        // The text of the element itself: a heading may hold a button beside it.
-        const ownText = (element: Element) =>
-          Array.from(element.childNodes)
-            .filter((node) => node.nodeType === Node.TEXT_NODE)
-            .map((node) => node.textContent)
-            .join('')
-            .trim();
-        const isShown = () =>
-          Array.from(document.querySelectorAll('body *')).some(
-            (element) => ownText(element) === text && isVisible(element),
-          );
-        const isLoading = () =>
-          Array.from(document.querySelectorAll('[role="status"]:not(:empty), .animate-spin')).some(
-            (element) => isVisible(element) && !(keeps && ownText(element).startsWith(keeps)),
-          );
-
-        const end = (finish: () => void) => {
-          window.fetch = originalFetch;
-          finish();
-        };
-        const start = performance.now();
-        let shownAt = 0;
-        let wasIdle = false;
-        window.history.pushState({}, '', path);
-        window.dispatchEvent(new PopStateEvent('popstate'));
-
-        const check = () => {
-          const now = performance.now();
-          // An answer is rendered one frame after it arrived at the earliest, so the frame before had to be idle too.
-          const isIdle = waiting === 0;
-          const isReady = isIdle && wasIdle && !isLoading() && isShown();
-          wasIdle = isIdle;
-          if (!isReady) shownAt = 0;
-          else if (!shownAt) shownAt = now;
-
-          if (shownAt && now - shownAt >= settledMs) return end(() => resolve(shownAt - start));
-          if (now - start > limitMs) return end(() => reject(new Error(`${path} did not show "${text}"`)));
-          requestAnimationFrame(check);
-        };
-        requestAnimationFrame(check);
-      }),
-    { path, text, keeps, longLived: LONG_LIVED, settledMs: SETTLED_MS, limitMs: LIMIT_MS },
-  );
+/** The same for a page that ends by loading the app again at `loads`, where `text` shows. */
+async function visitAndLoad(page: Page, path: string, loads: string, text: string, keeps?: string): Promise<number> {
+  await page.addInitScript(`window.watched = (${watch})(${JSON.stringify(watched({ text, keeps }))})`);
+  const start = await page.evaluate((target) => {
+    const now = performance.timeOrigin + performance.now();
+    window.history.pushState({}, '', target);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    return now;
+  }, path);
+  await page.waitForURL((url) => normPath(url.pathname) === normPath(loads), {
+    waitUntil: 'commit',
+    timeout: LIMIT_MS,
+  });
+  const [, shownAt] = await page.evaluate(() => (window as unknown as { watched: Promise<number[]> }).watched);
+  return shownAt - start;
 }
 
 // Both work during the measured time. An option of the worker, so it stands outside the describe block.
@@ -135,12 +172,17 @@ test.describe('Response times', () => {
   });
 
   for (const [name, visited] of VISITS) {
-    const { as, data, path: pattern = name, before, found, lands, refused: expected, text, keeps } = visited;
+    const { as, data, path: pattern = name, before, found, first, loads, refused: expected, text, keeps } = visited;
+    const lands = loads ?? visited.lands;
     test(`response time of ${name}`, async ({ page }) => {
       test.setTimeout(4 * LIMIT_MS);
       const customer = as === 'customer' || data ? await createCustomer() : undefined;
       const values: Record<string, string> = data && customer ? await PAGE_DATA[data](customer) : {};
-      const fill = (part: string) => part.replace(/\{(\w+)\}/g, (_, key) => encodeURIComponent(values[key]));
+      const fill = (part: string) =>
+        part.replace(/\{(\w+)\}/g, (_, key) => {
+          if (values[key] === undefined) throw new Error(`no value for {${key}} of ${name}`);
+          return encodeURIComponent(values[key]);
+        });
       // The wallet fills in the payment it received itself.
       let path = as === 'wallet' ? pattern : fill(pattern);
       // The measured visit starts on another page, which must not show the text already.
@@ -181,12 +223,12 @@ test.describe('Response times', () => {
 
       if (found) await page.evaluate(([key, value]) => sessionStorage.setItem(key, value), [fill(found), values.found]);
       if (before) await visit(page, fill(before), text, keeps);
-      await visit(page, path, text, keeps);
+      await visit(page, first?.path ?? path, first?.text ?? text, keeps);
       await visit(page, origin, originText, originKeeps);
       await expect(content).toHaveCount(0);
 
       isMeasuring = true;
-      const elapsed = await visit(page, path, text, keeps);
+      const elapsed = loads ? await visitAndLoad(page, path, loads, text, keeps) : await visit(page, path, text, keeps);
 
       expect(normPath(new URL(page.url()).pathname)).toBe(normPath(new URL(lands ?? path, page.url()).pathname));
       const unexpected = expected ? refused.filter((answer) => !answer.startsWith(`${expected} `)) : refused;

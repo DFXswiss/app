@@ -252,10 +252,21 @@ describe('the measuring tests', () => {
 
   test('every entry names a page of the router and what fills its placeholders', () => {
     const pages = listEndpoints(ROOT);
+    const read = (file) => fs.readFileSync(path.join(ROOT, 'e2e-stack', 'specs', 'fixtures', file), 'utf8');
+    const roles = /ROLE_WALLET_INDEX = \{([\s\S]*?)\n\}/.exec(read('test-data.ts'))[1];
+    const states = read('page-visit-data.ts').split('PAGE_DATA = {')[1];
+    const people = [
+      'customer',
+      'guest',
+      'wallet',
+      ...Array.from(roles.matchAll(/^ {2}['"]?([\w ]+?)['"]?:/gm), (it) => it[1]),
+    ];
     for (const [name, visit] of Object.entries(JSON.parse(fs.readFileSync(VISITS, 'utf8')))) {
       assert.ok(pages.includes(name), `${name} is no page of the router`);
       assert.ok(visit.text, `${name} has no text`);
-      assert.ok(visit.as, `${name} is opened as nobody`);
+      assert.ok(people.includes(visit.as), `${name} is opened as ${visit.as}`);
+      if (visit.data)
+        assert.match(states, new RegExp(`^ {2}(async )?${visit.data}\\b`, 'm'), `${name} has unknown data`);
       if (name.includes('*')) assert.ok(visit.path, `${name} has no path`);
       // The wallet fills in the payment it received itself.
       if (/{/.test(visit.path ?? name) && visit.as !== 'wallet')

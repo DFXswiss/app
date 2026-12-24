@@ -237,8 +237,9 @@ export async function openPageVisitWallet(page: Page, origin: string, path: stri
   await makeTradeReady(page);
 
   // The app reads the bank accounts when a session starts. After the payment the wallet also asks for a further address.
+  // Waited for only now that the old document is gone: the browser drops the body of an answer to that one.
+  await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet`, { waitUntil: 'commit' });
   const reloaded = nextAccount(page);
-  await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet`);
   const login = page.getByRole('button', { name: 'Log in' });
   await login
     .or(page.getByRole('button', { name: 'Settings' }))
