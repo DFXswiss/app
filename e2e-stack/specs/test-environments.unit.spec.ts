@@ -753,28 +753,6 @@ test.describe('the run mode against a local stand-in', () => {
     for (const line of nodeLines) expect(line).toMatchObject({ outcome: 'blocked', method: null, timing: 'none' });
   });
 
-  test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {
-    const result = await runStandIn({ standIn, specs: { 'internals.check.ts': true } });
-    expect(result.status, result.stderr).toBe(1);
-    // The write through the request fixture's internal fetch never reached the stand-in.
-    expect(standIn.hits.filter((hit) => hit.includes('/v1/bypass/inner-fetch'))).toEqual([]);
-    const error = String(result.lines.find((line) => line.type === 'test')?.error);
-    // The check's own assertions passed (each access threw), and the guard failed the test naming each one.
-    expect(error).not.toContain('expect(');
-    for (const blocked of [
-      'APIRequestContext._innerFetch is not allowed',
-      'APIRequestContext._channel is not allowed',
-      'APIRequestContext.storageState is not allowed',
-      'Page._channel is not allowed',
-      'BrowserContext._connection is not allowed',
-      'BrowserContext.exposeBinding is not allowed',
-      'Browser.browserType is not allowed',
-    ]) {
-      expect(error).toContain(`blocked ${blocked}`);
-    }
-    expect(runLine(result.lines)?.result).toBe('failed');
-  });
-
   test('a spec cannot let service workers back in', async () => {
     const result = await runStandIn({ standIn, specs: { 'service-workers.check.ts': true } });
     expect(result.status, result.stderr).toBe(1);

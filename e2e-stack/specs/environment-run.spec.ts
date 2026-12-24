@@ -13,6 +13,8 @@
  *   for the first byte, download, total), also every hop of an allowed redirect, which the guard follows itself, a
  *   request above 100 ms marked slow, the query token removed; console errors and warnings are logged;
  * - the failed test keeps its screenshot and trace.
+ * And in a child run of specs/environment-checks/internals.check.ts: Playwright's internals (`_innerFetch`,
+ * `_channel`) and unlisted members of the fixtures throw, and the stand-in receives nothing.
  *
  * Needs a browser (Chromium), no stack, no database and no API: it runs in the chromium project with the other specs.
  * Owns no route. What the test plants: nothing.
@@ -137,5 +139,29 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       kept.some((file) => file.endsWith('.png')),
       `a screenshot in ${result.outputDir}`,
     ).toBe(true);
+  });
+
+  test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {
+    test.setTimeout(180_000);
+    standIn.hits.length = 0;
+    const result = await runStandIn({ standIn, specs: { 'internals.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    // The write through the request fixture's internal fetch never reached the stand-in.
+    expect(standIn.hits.filter((hit) => hit.includes('/v1/bypass/inner-fetch'))).toEqual([]);
+    const error = String(result.lines.find((line) => line.type === 'test')?.error);
+    // The check's own assertions passed (each access threw), and the guard failed the test naming each one.
+    expect(error).not.toContain('expect(');
+    for (const blocked of [
+      'APIRequestContext._innerFetch is not allowed',
+      'APIRequestContext._channel is not allowed',
+      'APIRequestContext.storageState is not allowed',
+      'Page._channel is not allowed',
+      'BrowserContext._connection is not allowed',
+      'BrowserContext.exposeBinding is not allowed',
+      'Browser.browserType is not allowed',
+    ]) {
+      expect(error).toContain(`blocked ${blocked}`);
+    }
+    expect(result.lines.find((line) => line.type === 'run')?.result).toBe('failed');
   });
 });
