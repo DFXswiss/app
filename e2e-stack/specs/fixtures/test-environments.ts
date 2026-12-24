@@ -9,9 +9,11 @@
  * e2e-stack/allowed-requests.json names, per environment, the only requests (method, host, path) a run there may
  * send; fixtures/environment.ts blocks every other one before it leaves.
  *
- * The checks here need no stack, no browser and no network: playwright.config.ts runs them when it loads, so the
- * light checks (step `Check route ownership`, which loads that config) fail on a wrong file, and
- * test-environments.unit.spec.ts proves each of them with a failing example.
+ * The checks here need no stack, no browser and no network. A run (playwright.config.ts, playwright.environments.config.ts)
+ * takes a spec file without its line as ci only, with a notice on stderr (loadRunTestEnvironments), and stops on every
+ * other error of the file. The light checks (step `Check route ownership`) also fail on a missing line:
+ * test-environments.unit.spec.ts holds the versioned file to loadTestEnvironments, and proves each check with a failing
+ * example.
  */
 
 import * as fs from 'fs';
@@ -73,8 +75,16 @@ const ENTRY_LINE =
 
 export interface TestEnvironmentsCheck {
   entries: Map<string, SpecPlaces>;
+  /** Every error, also a spec file without its line: what the light check fails on. */
   errors: string[];
+  /** Every error except a spec file without its line: what stops a run (loadRunTestEnvironments). */
+  runErrors: string[];
+  /** The spec files without a line, sorted. */
+  missing: string[];
 }
+
+/** What a run takes for a spec file without its line in test-environments.json: ci only. */
+export const MISSING_LINE_PLACES: Readonly<SpecPlaces> = { ci: true, dev: false, stg: false, prd: false };
 
 /**
  * Checks the text of test-environments.json against the spec files that exist. Every error names the spec file and
@@ -83,19 +93,26 @@ export interface TestEnvironmentsCheck {
 export function checkTestEnvironments(text: string, specFiles: readonly string[]): TestEnvironmentsCheck {
   const entries = new Map<string, SpecPlaces>();
   const errors: string[] = [];
+  const failed = (error: string): TestEnvironmentsCheck => ({
+    entries,
+    errors: [error],
+    runErrors: [error],
+    missing: [],
+  });
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    return { entries, errors: [`${ENVIRONMENTS_LABEL} is no valid JSON: ${(error as Error).message}`] };
+    return failed(`${ENVIRONMENTS_LABEL} is no valid JSON: ${(error as Error).message}`);
   }
   if (!isRecord(parsed)) {
-    return { entries, errors: [`${ENVIRONMENTS_LABEL} must be one object with one entry per spec file`] };
+    return failed(`${ENVIRONMENTS_LABEL} must be one object with one entry per spec file`);
   }
 
-  // One line per spec file, the four places in the order ci, dev, stg, prd; JSON.parse would keep only the last of
-  // two lines with the same name, so they are counted on the text.
+  // One line per spec file, the four places in the order ci, dev, stg, prd, the lines in the order of the file names;
+  // JSON.parse would keep only the last of two lines with the same name, so they are counted on the text.
   const seen = new Map<string, number>();
+  let previous: string | undefined;
   const lines = text.split('\n');
   lines.forEach((line, index) => {
     const trimmed = line.trim();
@@ -111,6 +128,14 @@ export function checkTestEnvironments(text: string, specFiles: readonly string[]
     }
     const name = JSON.parse(match[1]) as string;
     seen.set(name, (seen.get(name) ?? 0) + 1);
+    // The order of specFilesIn (JavaScript's default sort), so a new line has exactly one place.
+    if (previous !== undefined && name < previous) {
+      errors.push(
+        `${ENVIRONMENTS_LABEL} line ${index + 1} ("${name}") comes after "${previous}": keep the lines in the order of` +
+          ' the file names.',
+      );
+    }
+    previous = name;
   });
   for (const [name, count] of seen) {
     if (count > 1) errors.push(`${ENVIRONMENTS_LABEL} names "${name}" ${count} times. Keep one line for it.`);
@@ -147,15 +172,6 @@ export function checkTestEnvironments(text: string, specFiles: readonly string[]
   }
 
   const files = new Set(specFiles);
-  for (const spec of specFiles) {
-    if (!(spec in parsed)) {
-      errors.push(
-        `${ENVIRONMENTS_LABEL} has no line for the spec file e2e-stack/specs/${spec}. Add this line to it, in the` +
-          ` order of the file names (as the last line, without its comma):\n${entryLine(spec)}\n` +
-          '(ci true, dev, stg and prd false; switch a real environment on in a reviewed line of its own.)',
-      );
-    }
-  }
   for (const name of Object.keys(parsed)) {
     if (!files.has(name)) {
       errors.push(
@@ -164,15 +180,67 @@ export function checkTestEnvironments(text: string, specFiles: readonly string[]
       );
     }
   }
-  return { entries, errors };
+  const runErrors = [...errors];
+  const missing = specFiles.filter((spec) => !(spec in parsed)).sort();
+  for (const spec of missing) {
+    errors.push(
+      `${ENVIRONMENTS_LABEL} has no line for the spec file e2e-stack/specs/${spec}. Add this line to it, in the` +
+        ` order of the file names (as the last line, without its comma):\n${entryLine(spec)}\n` +
+        '(ci true, dev, stg and prd false; switch a real environment on in a reviewed line of its own.)',
+    );
+  }
+  return { entries, errors, runErrors, missing };
 }
 
-/** test-environments.json, checked against the spec files of e2e-stack/specs; throws with every error. */
-export function loadTestEnvironments(file = TEST_ENVIRONMENTS_FILE, specsDir = SPECS_DIR): Map<string, SpecPlaces> {
+function readTestEnvironments(file: string, specsDir: string): TestEnvironmentsCheck {
   if (!fs.existsSync(file)) throw new Error(`${ENVIRONMENTS_LABEL} is missing (looked for ${file})`);
-  const { entries, errors } = checkTestEnvironments(fs.readFileSync(file, 'utf8'), specFilesIn(specsDir));
+  return checkTestEnvironments(fs.readFileSync(file, 'utf8'), specFilesIn(specsDir));
+}
+
+/**
+ * test-environments.json, checked strictly against the spec files of e2e-stack/specs; throws with every error, also
+ * for a spec file without its line. The light check holds the versioned file to this (test-environments.unit.spec.ts).
+ */
+export function loadTestEnvironments(file = TEST_ENVIRONMENTS_FILE, specsDir = SPECS_DIR): Map<string, SpecPlaces> {
+  const { entries, errors } = readTestEnvironments(file, specsDir);
   if (errors.length > 0) throw new Error(`${ENVIRONMENTS_LABEL} is not correct:\n- ${errors.join('\n- ')}`);
   return entries;
+}
+
+export interface RunTestEnvironments {
+  /** Every spec file, a file without its line as ci only (MISSING_LINE_PLACES). */
+  entries: Map<string, SpecPlaces>;
+  /** One notice per spec file without its line, naming it and the line to add. */
+  notices: string[];
+}
+
+/**
+ * test-environments.json as a run takes it (playwright.config.ts, playwright.environments.config.ts): a spec file
+ * without its line runs in ci only, never on dev, stg or prd, with a notice naming it; every other error (a line
+ * without its file, a wrong order, a missing or unknown key, a value other than true or false, a duplicate or
+ * malformed line) stops the run, as in loadTestEnvironments.
+ */
+export function loadRunTestEnvironments(file = TEST_ENVIRONMENTS_FILE, specsDir = SPECS_DIR): RunTestEnvironments {
+  const { entries, runErrors, missing } = readTestEnvironments(file, specsDir);
+  if (runErrors.length > 0) throw new Error(`${ENVIRONMENTS_LABEL} is not correct:\n- ${runErrors.join('\n- ')}`);
+  const all = new Map(entries);
+  for (const spec of missing) all.set(spec, { ...MISSING_LINE_PLACES });
+  const sorted = new Map([...all].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  const notices = missing.map(
+    (spec) =>
+      `Notice: ${ENVIRONMENTS_LABEL} has no line for the spec file e2e-stack/specs/${spec}. This run takes it as ci` +
+      ' only (dev, stg and prd off). The light check fails until this line is added, in the order of the file' +
+      ` names:\n${entryLine(spec)}`,
+  );
+  return { entries: sorted, notices };
+}
+
+/** Writes each notice of loadRunTestEnvironments on its own (stderr by default: stdout may carry a JSON-lines log). */
+export function writeNotices(
+  notices: readonly string[],
+  write: (text: string) => void = (text) => process.stderr.write(text),
+): void {
+  for (const notice of notices) write(`${notice}\n`);
 }
 
 /** The spec files switched on for one place, sorted. */
@@ -1051,7 +1119,8 @@ export function resolveEnvironmentRun(env: NodeJS.ProcessEnv): EnvironmentRun {
       apiUrl: addresses.apiUrl,
       switchSet: name,
       specsDir: SPECS_DIR,
-      specs: selectedSpecs(loadTestEnvironments(), name),
+      // A spec file without its line is ci only, so never selected here (playwright.environments.config.ts names it).
+      specs: selectedSpecs(loadRunTestEnvironments().entries, name),
       allowed: loadAllowedRequests()[name],
       requireHttps: true,
       outputDir: path.join(HARNESS_DIR, 'environment-results', name),

@@ -666,9 +666,13 @@ with four places, each `true` or `false`:
   files with `true` for it, the app and API addresses `scripts/build.sh` builds that environment with, and the
   feature switches of its own file (`src/config/features/dev.json`, `stg.json`, `prd.json`).
 
-A new spec file needs its line, else loading the config fails and names the line to add (`"ci": true`, the others
-`false`). Switching a file on for an environment is one reviewed line. Loading the config also refuses a file that is
-`true` for dev, stg or prd (`checkEnvironmentSpecs` in `specs/fixtures/test-environments.ts`) when:
+A new spec file needs its line, in the order of the file names (`"ci": true`, the others `false`): the light check
+(`specs/test-environments.unit.spec.ts`) fails without it and names the line to add. A run (either config) takes a
+file without its line as `ci` only, never dev, stg or prd, and prints a notice on stderr naming it and the line; a
+line without its file, a missing or unknown key, a value other than `true` or `false`, a duplicate or malformed line
+and lines out of order stop every run. Switching a file on for an environment is one reviewed line. Loading the config
+also refuses a file that is `true` for dev, stg or prd (`checkEnvironmentSpecs` in
+`specs/fixtures/test-environments.ts`) when:
 
 - it, or anything it imports, imports a local module outside a fixed list of modules that only read
   (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
