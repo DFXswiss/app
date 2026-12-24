@@ -53,6 +53,12 @@
       "host": "dev.api.dfx.swiss",
       "path": "/v1/auth/invite/config",
       "why": "whether invitations are switched on; the app reads it at start"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/auth/merge",
+      "why": "the read-only preview of an account merge link; an unknown code answers 404 and changes nothing"
     }
   ],
   "stg": [
@@ -109,6 +115,12 @@
       "host": "stg.api.dfx.swiss",
       "path": "/v1/auth/invite/config",
       "why": "whether invitations are switched on; the app reads it at start"
+    },
+    {
+      "method": "GET",
+      "host": "stg.api.dfx.swiss",
+      "path": "/v1/auth/merge",
+      "why": "the read-only preview of an account merge link; an unknown code answers 404 and changes nothing"
     }
   ],
   "prd": [
@@ -165,6 +177,12 @@
       "host": "api.dfx.swiss",
       "path": "/v1/auth/invite/config",
       "why": "whether invitations are switched on; the app reads it at start"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/auth/merge",
+      "why": "the read-only preview of an account merge link; an unknown code answers 404 and changes nothing"
     }
   ]
 }
