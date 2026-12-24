@@ -491,7 +491,8 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `POST /v1/auth` (the new sign-in of I have confirmed, and the wallet's sign-in on the arrival of a support page,
   whose page then says that DFX could not be reached). For the code of the support pages the browser aborts every
   script chunk (`*.chunk.js`) the page requests from the click on Contact support until Try again, as a lost
-  connection would; a green run does not prove which chunk the build puts that code in. For the held way back the
+  connection would, with the app's shell worker blocked (`serviceWorkers: 'block'`): `page.route` does not see what a
+  service worker serves; a green run does not prove which chunk the build puts that code in. For the held way back the
   browser holds one request until the case has checked the waiting page, then lets it go on to the real API unchanged:
   `POST /v1/support/issue` (Send), `PUT /v2/user/mail` (Confirm, also of a password wallet), `POST /v1/auth` (the new
   sign-in of I have confirmed) and `POST /v1/support/issue/:uid/message` (a message of the chat: the SDK's send
@@ -501,6 +502,9 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   (`waitForEvent('filechooser')`), never by setting the hidden input.
   The reload of the chat follows the app switch `walletReload` and the loc wallet-api's `sessionReloadSecret`: with
   both on the wallet opens again by itself, otherwise the case signs in with the passkey; the list follows either way.
+  The case on Testnet runs on the DEV build (`https://dev-app.dfx.swiss`) against wallet-api-dev, whose profile has
+  Expert mode (the loc wallet-api refuses it with 403 `WalletFeatureDisabled`); its DFX API is `api-dev-login` behind
+  `front-api-dev`, on the database of the api service.
   After the merge mail was confirmed, Back and Confirm send the
   address over the session the DFX API now refuses (HTTP 401): the SDK drops that DFX session and the passkey wallet
   locks, as develop's rule says; the case unlocks it with the passkey and sees the form. A green run does not prove

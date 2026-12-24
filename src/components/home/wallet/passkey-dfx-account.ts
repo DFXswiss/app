@@ -133,6 +133,10 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
       undefined,
       undefined,
       replaces,
+      undefined,
+      // A sign-in that replaces a session or renews the wallet's own goes without the session the SDK holds: with it, the
+      // DFX API adds a new address to that session's account (another person's, or the merged one).
+      replaces || renew,
     );
     if (due) invitationCarried.current = true;
   }

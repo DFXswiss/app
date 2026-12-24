@@ -438,7 +438,10 @@ build with the switch off has them; the routes of the support pages follow the s
   `recommendationCode` and the key) when it is sent; one that replaces a live session (the connect flow logs out and
   signs in at once, a mail sign-in or the passkey wallet over another account's session) carries only what this page
   load's own link or widget brought, never what an earlier visit or the signed-in identity stored (`signInParams`,
-  `inviteKeyForSignIn`). After an expiry or a logout, a later sign-in carries none of it. These ends follow the change
+  `inviteKeyForSignIn`). The passkey wallet's sign-in over another account's session, and its renewal after a merge,
+  goes without that session's bearer from the start (`withoutSession`, `src/components/home/wallet/passkey-dfx-account.ts`):
+  with it, the DFX API adds an address it does not know yet to the account of that session. After an expiry or a logout,
+  a later sign-in carries none of it. These ends follow the change
   of the session, not the switches: they also happen while the switches are unknown.
   `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `pendingInvite` in both positions,
   `src/__tests__/connect-invite-switch.test.tsx` through the real connect flow.

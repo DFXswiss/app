@@ -20,8 +20,9 @@
  * the address lost once, a refused file on the form, a second message of the same kind joins the ticket (the DFX API
  * adds it there), the form's read of the tickets lost once (no note, Send still sends), the chat following its end
  * (the support's answer at the end, kept place while the visitor reads further up, the end again on the visitor's own
- * message), the support on Testnet through Expert mode, the code of the support pages lost once (its failure inside
- * the wallet, Try again), the browser offline while a ticket is sent (the form stays with its failure, the list gives
+ * message), the support on Testnet through Expert mode (on the DEV build against wallet-api-dev, whose profile has
+ * Expert mode), the code of the support pages lost once with the shell worker blocked (its failure inside the wallet,
+ * Try again),the browser offline while a ticket is sent (the form stays with its failure, the list gives
  * way to the offline view), the kind chosen with the arrow keys, a
  * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page; the wallet opens
  * again by itself or after the passkey, as walletReload and wallet-api's sessionReloadSecret say), a first address
@@ -64,9 +65,10 @@ import {
 } from './fixtures';
 import { apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
-import { switchExpertModeOn } from './fixtures/expert-mode';
+import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import {
   installPrfAuthenticator,
@@ -75,6 +77,7 @@ import {
   registerWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
+import { resetWalletLink } from './fixtures/wallet-api';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 const MINIMAL_PNG_BASE64 =
@@ -131,6 +134,10 @@ async function walletJwt(page: Page): Promise<string> {
 }
 
 test.describe.configure({ mode: 'serial' });
+
+// The Testnet case runs on the DEV build, which calls dev.api.dfx.swiss and is served on dev-app.dfx.swiss; only this
+// browser resolves them, to tls-edge. A launch option holds for the whole file; every other name resolves as before.
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** The DFX account the wallet's own sign-in opened: the user of its login address. */
 async function walletAccount(page: Page): Promise<{ userDataId: number; address: string }> {
@@ -804,31 +811,37 @@ test.describe('Passkey wallet support', () => {
   // The code of the support pages does not load (the browser aborts the requests of the app's script chunks from the
   // click on Contact support on, as a lost connection would): the page says so inside the wallet, whose bar and Back
   // stay; Try again requests the code again and the list follows.
-  test('the code of the support pages does not load: its failure in the wallet, Try again, the list', async ({
-    page,
-  }) => {
-    test.setTimeout(240_000);
-    await installPrfAuthenticator(page);
-    await openWallet(page);
-    await registerWallet(page, 'E2E support code lost');
-    await page.getByRole('button', { name: 'Settings' }).click();
-    const chunks = /\.chunk\.js(\?|$)/;
-    let lost = 0;
-    await page.route(chunks, (route) => {
-      lost += 1;
-      return route.abort('internetdisconnected');
+  test.describe('without the shell worker', () => {
+    // The app's shell worker (src/service-worker.ts, switch pwaAppShell) fetches the chunks itself, and page.route()
+    // does not see what a service worker serves (Playwright's docs): with the worker blocked, the page requests them.
+    test.use({ serviceWorkers: 'block' });
+
+    test('the code of the support pages does not load: its failure in the wallet, Try again, the list', async ({
+      page,
+    }) => {
+      test.setTimeout(240_000);
+      await installPrfAuthenticator(page);
+      await openWallet(page);
+      await registerWallet(page, 'E2E support code lost');
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const chunks = /\.chunk\.js(\?|$)/;
+      let lost = 0;
+      await page.route(chunks, (route) => {
+        lost += 1;
+        return route.abort('internetdisconnected');
+      });
+      await page.getByRole('button', { name: /Contact support/ }).click();
+      await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
+      const support = walletPage(page, 'Support');
+      await expect(support.getByRole('alert')).toHaveText('The support could not be loaded.', { timeout: 60_000 });
+      expect(lost).toBeGreaterThan(0);
+      await expect(support.getByRole('button', { name: 'Back' })).toBeEnabled();
+      await expect(support.getByRole('heading', { name: 'Your tickets' })).toHaveCount(0);
+      await page.unroute(chunks);
+      await support.getByRole('button', { name: 'Try again' }).click();
+      await expect(support.getByRole('heading', { name: 'Your tickets' })).toBeVisible({ timeout: 60_000 });
+      await expect(support.getByText(/No tickets yet/)).toBeVisible();
     });
-    await page.getByRole('button', { name: /Contact support/ }).click();
-    await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
-    const support = walletPage(page, 'Support');
-    await expect(support.getByRole('alert')).toHaveText('The support could not be loaded.', { timeout: 60_000 });
-    expect(lost).toBeGreaterThan(0);
-    await expect(support.getByRole('button', { name: 'Back' })).toBeEnabled();
-    await expect(support.getByRole('heading', { name: 'Your tickets' })).toHaveCount(0);
-    await page.unroute(chunks);
-    await support.getByRole('button', { name: 'Try again' }).click();
-    await expect(support.getByRole('heading', { name: 'Your tickets' })).toBeVisible({ timeout: 60_000 });
-    await expect(support.getByText(/No tickets yet/)).toBeVisible();
   });
 
   // The browser goes offline (Playwright's setOffline, as passkey-offline.spec.ts does) while a new ticket is sent: the
@@ -1339,35 +1352,21 @@ test.describe('Passkey wallet support', () => {
 
   // The support pages hold DFX account data, not the wallet's chain, so they show in every mode of the wallet: with Expert
   // mode on Testnet (the switch walletExpertMode is on in the test switch set), the support of the settings signs in
-  // with the wallet's login address and shows the list.
+  // with the wallet's login address and shows the list. It runs on the DEV build (https://dev-app.dfx.swiss) against
+  // wallet-api-dev, as passkey-wallet-networks-dev.spec.ts does: the loc wallet-api refuses Expert mode (403
+  // WalletFeatureDisabled). The DEV build's DFX API is api-dev-login behind front-api-dev, on the database of the api
+  // service (compose.yml), so walletAccount reads the account its sign-in opened.
   test('outside Mainnet: in Testnet (Expert mode) the support signs in and shows the list', async ({ page }) => {
     test.skip(!testSwitch('walletExpertMode'), 'the test switch set has walletExpertMode off');
     test.setTimeout(240_000);
+    await resetWalletLink('dev');
     await switchExpertModeOn(page);
+    await allowHostedNames(page);
     await installPrfAuthenticator(page);
-    await openWallet(page);
+    await openWalletAt(page, `https://${HOSTED.dev.appHost}`);
     await registerWallet(page, 'E2E support testnet');
     // Settings › Expert mode › On, Network › Testnet, as a visitor chooses them (each shows once wallet-api stored it).
-    await page.getByRole('button', { name: 'Settings' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Settings' });
-    const expert = sheet.getByRole('group', { name: 'Expert mode' });
-    await expert.scrollIntoViewIfNeeded();
-    await expert.getByRole('button', { name: 'On', exact: true }).click();
-    await expect(expert.getByRole('button', { name: 'On', exact: true })).toHaveAttribute('aria-pressed', 'true', {
-      timeout: 60_000,
-    });
-    const network = sheet.getByRole('group', { name: 'Network' });
-    await network.getByRole('button', { name: 'Testnet', exact: true }).click();
-    await expect(network.getByRole('button', { name: 'Testnet', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-      {
-        timeout: 60_000,
-      },
-    );
-    await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
-    await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1, { timeout: 60_000 });
+    await enterTestnet(page);
 
     await openSupport(page);
     const support = walletPage(page, 'Support');
