@@ -308,9 +308,12 @@ hands out only while its switch `kycTaxResidence` is on (DFXswiss/backend#6927).
 None of these was measured from the app, neither the two pages nor a call through front-api. The full-stack harness
 (`e2e-stack/`) that could measure them is a heavy suite a person starts, and it needs the API of DFXswiss/backend#6927,
 which is not merged. So this pull request shows no figure of its own that these pages and calls hold the bound.
-[100-ms-rule.md](100-ms-rule.md), section 4, lets app and backend document a violation instead of rebuilding it, but
-asks a pull request that adds a page or call for figures showing it holds the bound; this one has none, and a person
-decides whether that blocks the merge.
+[100-ms-rule.md](100-ms-rule.md), section 4: a violation is documented, not rebuilt right away, also for a call or page
+that the pull request itself adds or changes; a value over the bound goes into the known violations of this file with
+its cause and does not block the merge, and its repair starts only when it is ordered. The same section asks a pull
+request that adds a page or a call to measure it at a volume like production's and to record the figures: the
+measurement from the app is still open for the pages and calls of this table, and the figures recorded here are the
+backend's own.
 
 What is known comes from the backend's own inventory (`docs/100-ms-inventory.md` of DFXswiss/backend#6927 at its head
 cc8fea14, "The same calls in the compiled application"), measured at the backend with the compiled API and PostgreSQL 16

@@ -963,9 +963,12 @@ cover API data with and without the feature.
     the harness's wallet-api has.
 - backend `kycTaxResidence` (the KYC step `TaxResidence`, the tax self-certification of the crypto AEOI / CARF,
   DFXswiss/backend#6927). The app has no switch for it and asks the API nothing to learn the switch's state: it follows
-  what the API returns. While the backend's switch is off, the API hands out no step `TaxResidence`, sends no error
-  `TaxResidenceRequired` and reports no such review entries, so the app shows nothing of the feature and sends none
-  of its requests.
+  what the API returns. The customer step and the quote gate are off while the backend's switch `kycTaxResidence` is
+  off; TaxResidence records that exist from a time it was on stay visible to staff through the support endpoints, and
+  staff can still decide them. While the switch is off, the API hands a customer no step `TaxResidence` and sends no
+  error `TaxResidenceRequired`, so the customer sees nothing of the feature and the app sends none of the step's
+  requests; staff see the review tab, and the row of the Pending Reviews overview, for every account whose data the
+  API still returns with such a step.
   - KYC screen: the step `TaxResidence` the API hands out shows its form (tax residences whose TIN follows the level
     the country list gives per person type, `tinRequirement` in `src/util/tax-residence.ts`: Required a TIN, Optional a
     TIN or the tick "no TIN received", which the API sends to manual review, NotIssued neither; the date of birth where
