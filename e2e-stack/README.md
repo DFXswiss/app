@@ -15,14 +15,12 @@ This harness runs the full product in one pass: the frontend, the real DFX API w
 - The API
 - The frontend
 - front-api ([DFXswiss/front-api](https://github.com/DFXswiss/front-api)), the one HTTP entry of the browser:
-  it answers its own routes (version, the public GET cache, and `/v1/language` from the API's database, listed in
-  `FRONT_API_DB_ROUTES` and read with the login `front_api_e2e`, which has `SELECT` on `country` and `language`
-  only and is created by `scripts/up.sh`). `/v1/country` is out of `FRONT_API_DB_ROUTES` and comes from the cache
-  until DFXswiss/backend#6927 is merged: front-api's country read selects the four TIN columns that only that pull
-  request adds to the API's schema, so as a database route it answers `503` here. Until then the suite does not
-  cover the database route of `/v1/country`, and the kyc case that checks both routes is `test.fixme`. Once that
-  pull request is merged, `/v1/country` goes back into the list. front-api forwards
-  `/v1/wallet/*` to wallet-api and every other request to the API
+  it answers its own routes (version, the public GET cache, and `/v1/country` and `/v1/language` from the API's
+  database, listed in `FRONT_API_DB_ROUTES` and read with the login `front_api_e2e`, which has `SELECT` on those
+  two tables only and is created by `scripts/up.sh`). front-api's country read selects the four TIN columns the
+  API's schema has since DFXswiss/backend#6927; with an API from before it, `/v1/country` answers `503` here. The
+  kyc case `/kyc without session loads countries and languages from front-api database routes` checks both routes.
+  front-api forwards `/v1/wallet/*` to wallet-api and every other request to the API
 - wallet-api, the passkey wallet's backend, with its own Postgres (the real migration chain runs there) and
   its sync service (see [wallet-api](#wallet-api) below)
 - A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
@@ -666,8 +664,11 @@ with four places, each `true` or `false`:
   files with `true` for it, the app and API addresses `scripts/build.sh` builds that environment with, and the
   feature switches of its own file (`src/config/features/dev.json`, `stg.json`, `prd.json`).
 
-A new spec file needs its line, else loading the config fails and names the line to add (`"ci": true`, the others
-`false`). Switching a file on for an environment is one reviewed line.
+A new spec file needs its line, in the order of the file names (`"ci": true`, the others `false`): the light check
+(`specs/test-environments.unit.spec.ts`) fails without it and names the line to add. A run (either config) takes a
+file without its line as `ci` only, never dev, stg or prd, and prints a notice on stderr naming it and the line; a
+line without its file, a missing or unknown key, a value other than `true` or `false`, a duplicate or malformed line
+and lines out of order stop every run. Switching a file on for an environment is one reviewed line.
 
 Shared and ci-only files (the rule and why: [docs/test-environments.md](../docs/test-environments.md#shared-and-ci-only-spec-files)):
 the shared files are `specs/shared/*.spec.ts` (`SHARED_DIR`). Loading either config refuses a file outside
