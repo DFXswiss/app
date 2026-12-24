@@ -220,10 +220,10 @@ test('the stand-in for the bank issues an IBAN no bank has, signed, and answers 
   const server = createBank(privateKey);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  const call = async (method, url, body) => {
+  const call = async (method, url, body, write = JSON.stringify) => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}${url}`, {
       method,
-      body: body && JSON.stringify(body),
+      body: body && write(body),
     });
     const text = await response.text();
     assert.equal(response.headers.get('algorithm'), 'rsa-sha512');
@@ -242,6 +242,8 @@ test('the stand-in for the bank issues an IBAN no bank has, signed, and answers 
   assert.deepEqual((await approve(created.vban)).answer, { ...created, state: 'ACTIVE' });
   assert.equal((await approve('other')).status, 404);
   assert.equal((await call('GET', '/accounts/x')).status, 404);
+  assert.equal((await call('POST', '/virtual-ibans', 'no json', String)).status, 400);
+  assert.equal((await call('GET', '/')).status, 200);
 });
 
 test('the IBANs of the stand-in have the right check digits', () => {
