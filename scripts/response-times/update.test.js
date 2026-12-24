@@ -104,6 +104,7 @@ describe('renewing the file', () => {
         `response-time ${T1} 900.0ms 200 GET /v1/b stream`,
         `response-time ${T1} 1.0ms 304 POST /v1/b`,
         `response-time ${T2} 1.0ms 103 POST /v1/b`,
+        `response-time ${T2} 1.0ms 600 POST /v1/b`,
         'response-time 2026-02-30T00:00:00.000Z 1.0ms 200 POST /v1/b',
         'response-time 9999-12-31T23:59:59.999Z 1.0ms 200 POST /v1/b',
       ].join('\n'),
@@ -112,7 +113,7 @@ describe('renewing the file', () => {
     assert.equal(text, csv('GET /v1/a/{id},,', 'GET /v1/b,,', `POST /v1/b,1.0,${T1}`));
     assert.deepEqual(output, [
       '3 endpoints, 1 measured, 0 over 100 ms',
-      '8 records read, not taken: 4 refused, failed, aborted or streamed, 1 without a row, 2 with a time that does not exist or is to come',
+      '9 records read, not taken: 5 refused, failed, aborted or streamed, 1 without a row, 2 with a time that does not exist or is to come',
     ]);
   });
 
@@ -192,7 +193,9 @@ describe('--check', () => {
   });
 
   test('is the only option', () => {
-    assert.throws(() => run({ args: ['--help'] }), /unknown option --help/);
+    for (const option of ['--help', '-h']) {
+      assert.throws(() => run({ args: [option] }), new RegExp(`unknown option ${option}:`));
+    }
   });
 });
 
@@ -222,6 +225,7 @@ describe('reading records', () => {
     const line = `M-SEARCH /v1/b 404 1.5 ms - 12 response-time ${T1} 1.0ms 404 M-SEARCH unmatched req=0f`;
 
     assert.equal(parseRecords(line)[0].endpoint, 'M-SEARCH unmatched');
+    assert.equal(parseRecords(line.replace('unmatched', '/v1/b'))[0].endpoint, 'M-SEARCH /v1/b');
   });
 
   test('takes how a request ended only as a word of its own', () => {

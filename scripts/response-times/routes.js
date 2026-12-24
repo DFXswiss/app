@@ -24,8 +24,9 @@ function property(route, name) {
 
 const pathOf = (segments) => `/${segments.join('/')}`.replace(/:(\w+)/g, '{$1}');
 
-// Collects the path of every page, and in `layouts` that of every route which wraps its children in an element.
-function pagesOf(list, parent, layouts) {
+// Collects the path of every page, in `layouts` that of every route with a path of its own which wraps its children in
+// an element, and in `redirects` that of every route which only sends its visitor on.
+function pagesOf(list, parent, layouts, redirects) {
   if (!ts.isArrayLiteralExpression(list)) throw new Error(`not a list of routes: ${list.getText()}`);
 
   return list.elements.flatMap((route) => {
@@ -38,10 +39,12 @@ function pagesOf(list, parent, layouts) {
     const children = property(route, 'children');
     const element = property(route, 'element');
     if (children) {
-      if (element) layouts.push(pathOf(segments));
-      return pagesOf(children, segments, layouts);
+      if (element && own) layouts.push(pathOf(segments));
+      return pagesOf(children, segments, layouts, redirects);
     }
-    return element ? [pathOf(segments)] : [];
+    if (element) return [pathOf(segments)];
+    if (property(route, 'loader')) redirects.push(pathOf(segments));
+    return [];
   });
 }
 
@@ -54,9 +57,10 @@ function pagesOfSource(text) {
   if (!routes) throw new Error('src/App.tsx declares no Routes');
 
   const layouts = [];
-  const pages = new Set(pagesOf(routes.initializer, [], layouts));
+  const redirects = [];
+  const pages = new Set(pagesOf(routes.initializer, [], layouts, redirects));
   // Opened at its own path, a layout shows its element; without an index route or a route beside it that page has no row.
-  const missing = layouts.find((layout) => !pages.has(layout));
+  const missing = layouts.find((layout) => !pages.has(layout) && !redirects.includes(layout));
   if (missing) throw new Error(`cannot tell whether ${missing} is a page: no route gives its own path`);
   return [...pages];
 }
