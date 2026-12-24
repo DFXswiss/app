@@ -2904,7 +2904,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     page.on('request', (request) => {
       if (!isSignIn(request)) return;
       signIns.push((request.postDataJSON() as { address: string }).address);
-      signInBearers.push(request.headers()['authorization'] !== undefined);
+      // The SDK sends Authorization on every call, empty without a token.
+      signInBearers.push((request.headers()['authorization'] ?? '').startsWith('Bearer '));
     });
     page.on('response', (response) => {
       if (!isSignIn(response.request())) return;

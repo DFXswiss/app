@@ -62,8 +62,9 @@
  *
  * Results: e2e-stack/test-results/<this test>/wallet-support-timing.json in the container (the named volume
  * e2e-test-results, e2e-stack/README.md says how to copy it out; also attached to the HTML report, and printed), with
- * the volume given, the rows planted, every visit with its calls and every other call. Its figures replace "to be
- * measured" in docs/100-ms-inventory.md. The test fails when a visit takes longer than 100 ms, a request a page waits
+ * the volume given, the rows planted, every visit with its calls and every other call. Its figures move the support
+ * pages and their calls out of the section "Not measured while the heavy runs are held" of docs/100-ms-inventory.md,
+ * a value over the bound into its known violations. The test fails when a visit takes longer than 100 ms, a request a page waits
  * for longer than 50 ms (also in a warm-up and an unmeasured arrival at a page), any other request longer than 100 ms (each in the browser, an upper bound), a call fails, or a
  * step lacks a call it names.
  */

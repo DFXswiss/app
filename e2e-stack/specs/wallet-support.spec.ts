@@ -1005,7 +1005,11 @@ test.describe('Passkey wallet support', () => {
     expect(await storedToken()).toBe(otherSession);
 
     // I have confirmed again, and Continue: the wallet signs in again with its login address (replacing the other
-    // session), reads the account, and the form follows.
+    // session), reads the account, and the form follows. The DFX API answers a sign-in from its userCache, which it
+    // keeps for 10 s (auth.service.ts of DFXswiss/backend): within that time after the merge it still gives the
+    // merged account's session, which GET /v2/user refuses, and the wallet locks (the path of the case after this one).
+    // So the case lets that window pass first; the test cannot sign the wallet's login address itself to poll for it.
+    await page.waitForTimeout(11_000);
     await walletPage(page, 'Confirm e-mail').getByRole('button', { name: 'I have confirmed' }).click();
     await expect(replace).toBeVisible({ timeout: 30_000 });
     await replace.getByRole('button', { name: 'Continue', exact: true }).click();

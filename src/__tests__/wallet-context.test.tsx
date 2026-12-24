@@ -768,6 +768,8 @@ describe('WalletContextProvider public API', () => {
         'EN',
         undefined,
         KEY,
+        // a sign-in that replaces no session sends the current one
+        undefined,
       );
       expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
       expect(mockInviteRedeemed).toHaveBeenCalledWith(KEY);
@@ -1068,6 +1070,8 @@ describe('WalletContextProvider public API', () => {
       'EN',
       CHALLENGE,
       // no pending invite
+      undefined,
+      // a sign-in that replaces no session sends the current one
       undefined,
     );
     expect(mockAuthenticate).not.toHaveBeenCalled();
