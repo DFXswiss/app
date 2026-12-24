@@ -615,6 +615,10 @@ export default function PasskeySpeedUp({
     const named = refusedRateBounds(error);
     if (named) limits.current = named;
     if (code !== undefined && SPEED_UP_STALE_CODES.includes(code)) onRefusedRef.current();
+    // The lowest rate wallet-api named for a prepare (at `rate`: the review's own or the confirmation's), as the field
+    // would send it: a later refusal at exactly that rate advises no lower rate (rateRefusal `atMin`).
+    const min = lowestReplacementRate(error);
+    if (rate !== undefined && min !== undefined) namedMin.current = sendableFeeRate(min);
     const failure = submitFailure(error);
     if (failure) {
       if (failure.code === 'submit-unknown' || failure.refusal?.retryable === true) {
@@ -649,7 +653,6 @@ export default function PasskeySpeedUp({
       setStep({ status: 'rate', rate });
       return;
     }
-    const min = lowestReplacementRate(error);
     if (rate !== undefined && bounds !== undefined) {
       // No rate the field accepts is enough: the review ends instead of asking for a rate it would refuse. A refusal
       // that names no lowest rate counts as 0 here.
@@ -724,10 +727,6 @@ export default function PasskeySpeedUp({
       setStep({ status: 'review', prepared, rate });
     } catch (error) {
       if (!mayAsk()) return;
-      // The lowest rate wallet-api named, as the field would send it: a later refusal at exactly that rate advises no
-      // lower rate (rateRefusal `atMin`).
-      const min = lowestReplacementRate(error);
-      if (min !== undefined) namedMin.current = sendableFeeRate(min);
       failed(error, rate);
     }
   }

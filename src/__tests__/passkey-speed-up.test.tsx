@@ -1829,6 +1829,55 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     },
   );
 
+  // The same when the refusal that names `min` answers the confirmation's own prepare: every refusal of a prepare at a
+  // rate passes failed(), which records the named rate. In order: the review prepares P (LIVE_ONE_COIN, 2 sat/vB with
+  // change) at 10 and shows its figures; another device speeds P up, adding the wallet's coin of 1,500 sat and dropping
+  // the change (LIVE_MOVED: 2,500 sat for 178 vB, about 14 sat/vB; the same inputs and amount, a higher fee); Speed up:
+  // the confirmation's own prepare at 10 is refused FeeRateTooLow with `min`, nothing is signed, and the field holds `min`;
+  // Apply at `min` is refused with the code (the wallet's further coin of 1,000 sat cannot pay, one whose previous
+  // transaction fills the PSBT bound does not fit, or P now depends on 25 unconfirmed transactions): its sentence for the
+  // rate wallet-api named, which advises no lower rate.
+  const LIVE_MOVED: Live = { inputs: [41_000, 1_500], amount: 40_000, fee: 2_500, vsize: 178, coins: [] };
+  it.each([
+    ['InsufficientFunds', SPEED_UP_RATE_FUNDS_AT_MIN, { coins: [1_000] }],
+    ['PsbtTooLarge', SPEED_UP_RATE_TOO_LARGE_AT_MIN, { coins: [{ value: 5_000, previousBytes: 600_000 }] }],
+    ['TooManyUnconfirmedAncestors', SPEED_UP_RATE_ANCESTORS_AT_MIN, { ancestors: ancestorChain(25) }],
+  ] as const)(
+    'shows %s at the lowest rate the confirmation’s own prepare was refused with, once it is applied',
+    async (code, text, change) => {
+      const refusedAtConfirmation = refusedAt({ live: LIVE_MOVED });
+      expect(refusedAtConfirmation.code).toBe('FeeRateTooLow');
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ live: LIVE_ONE_COIN }));
+      await renderPage();
+      await openReview();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
+      mockPrepareSpeedUp.mockRejectedValueOnce(refusedAtConfirmation);
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+      expect(mockSign).not.toHaveBeenCalled();
+      // The rate wallet-api named, as the field holds it.
+      const named = (screen.getByLabelText('Fee rate (sat/vB)') as HTMLInputElement).value;
+      expect(Number(named)).toBeGreaterThan(10);
+      const second = refusedAt({ rate: Number(named), live: { ...LIVE_MOVED, ...(change as Partial<Live>) } });
+      expect(second.code).toBe(code);
+      mockPrepareSpeedUp.mockRejectedValueOnce(second);
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await settle();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(3);
+      expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ feeRateSatPerVb: Number(named) }),
+      );
+      const review = screen.getByTestId('passkey-speed-up');
+      expect(within(review).getByText(text.replace('{{rate}}', named))).toBeInTheDocument();
+      expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue(named);
+      expect(within(review).queryByText(/A lower fee rate/)).not.toBeInTheDocument();
+      expect(mockSign).not.toHaveBeenCalled();
+    },
+  );
+
   it('advises no lower rate at the lowest rate named for a rate the customer applied, and does at any other rate', async () => {
     // P sent everything at 2 sat/vB (220 sat for 110 vB); the wallet's further coins change between the prepares as
     // other payments spend them and new ones arrive: a coin of 3,000 sat pays 10 sat/vB; one of 150 sat cannot pay
@@ -8856,9 +8905,10 @@ describe('the review follows the switch and the connection after every await', (
   // Read n started before the click (n <= `supersededUpTo`), so it sets neither the view nor `loaded`: `offered` stays
   // true and the review stays open with su-1. Without the guard the withdrawn answer would set the view (no offer) and
   // the failed one `loaded.read` false (`readAfterClose` false); either makes `offered` false and ends the review.
-  // After the click, the mirror: a live read starts while the review is open (read n + 2, above `supersededUpTo`) and
-  // answers the same; it is newer than the opening answer, so it sets the view or `loaded` and ends the review (the
-  // row's reason, or SPEED_UP_READ_FAILED), which releases su-1.
+  // After the click, the mirror: a live read starts while the review is open (the page's read n + 1, above
+  // `supersededUpTo`; the review's opening read is not one of the page's numbered reads) and answers the same; it is
+  // newer than the opening answer, so it sets the view or `loaded` and ends the review (the row's reason, or
+  // SPEED_UP_READ_FAILED), which releases su-1.
   it.each([
     ['withdraws the offer', 'withdraws'],
     ['fails', 'fails'],

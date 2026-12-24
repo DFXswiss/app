@@ -408,6 +408,30 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     expect(bySome[0]).toMatchObject({ txid: 'e1', pendingLabel: SPEEDING_UP_TITLE });
   });
 
+  // wallet-api syncs each address on its own (`saveAddressSync` of src/sync/bitcoin/bitcoin-store.ts): until the address
+  // that still holds P (`b`) is synced again, one answer lists P and its faster version S (`s`) as unconfirmed together
+  // (`history` of src/bitcoin/chain/chain.store.ts reads every stored row of the addresses). In order: the row of S
+  // takes the payment's state; the row of P is the same payment and no row of its own; another payment (`o`) after it is
+  // merged into its own row; a row in a block stays.
+  it('lists a payment once when the chain view lists its replaced and its faster version as unconfirmed together', () => {
+    setSpeedUp(true);
+    const other = { ...payment('o', 'broadcast'), currentTxid: 'o', replacesTxid: null, replacementKind: null };
+    const rows = [original, speedUp, other];
+    const items = [chainRow('s', true), chainRow('b', true), chainRow('o', true), chainRow('old', false)];
+    const merged = historyWithPayments(
+      items,
+      items.map((tx) => ({ id: tx.txid, txids: [tx.txid as string] })),
+      shownOutgoing(undefined, rows as never),
+      byTxid as never,
+      t,
+      rows as never,
+    );
+    expect(merged.map((row) => row.txid)).toEqual(['s', 'o', 'old']);
+    expect(merged[0]).toMatchObject({ txid: 's', pending: true, pendingLabel: SPEEDING_UP_TITLE });
+    expect(merged[1]).toMatchObject({ txid: 'o', pending: true });
+    expect(merged[2]).toMatchObject({ txid: 'old', pending: false });
+  });
+
   // A second speed-up of the same payment: P (`b`) was sped up to S (`s`), then S to T (`t`). wallet-api's outbox names
   // the payment it speeds up as `replacesTxid` on every speed-up row (`b` for both S and T) and the live version as the
   // payment's `currentTxid` (`t`). The intermediate version S is the same payment wherever the chain sync still lists it.

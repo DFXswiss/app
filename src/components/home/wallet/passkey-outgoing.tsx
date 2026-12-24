@@ -206,7 +206,10 @@ export interface HistoryRowRef {
 // answer names: its live version and its faster versions among `versions`, every outbox row of the account answer) names
 // the payment's state instead of its own; every other payment is a row of its own on top of the list, in the order
 // wallet-api answers them. A row that has ended keeps its own state (a version in a block shows the fee it really paid),
-// and a payment one of whose versions is such a row is no second entry.
+// and a payment one of whose versions is such a row is no second entry. A further pending row that names another
+// version of a payment already named on a row is the same payment and no row of its own: wallet-api syncs each address
+// on its own (`saveAddressSync`), so until the address of the replaced version is synced again, one answer can list
+// that version and its replacement as unconfirmed together.
 export function historyWithPayments(
   items: PasskeyTx[],
   refs: HistoryRowRef[],
@@ -218,17 +221,24 @@ export function historyWithPayments(
   if (payments.length === 0) return items;
   const merged = [...items];
   const own: PasskeyTx[] = [];
+  // The pending rows that are another version of a payment named on an earlier row.
+  const absorbed = new Set<number>();
   for (const payment of payments) {
     const id = pageId(payment);
     const txids = paymentTxids(payment, versions);
     const names = (ref: HistoryRowRef) =>
       (id !== undefined && ref.id === id) || ref.txids.some((txid) => txids.includes(txid));
-    const index = refs.findIndex((ref, i) => merged[i]?.pending === true && names(ref));
+    const pendingNames = (ref: HistoryRowRef, i: number) =>
+      !absorbed.has(i) && merged[i]?.pending === true && names(ref);
+    const index = refs.findIndex(pendingNames);
     if (index >= 0) {
       merged[index] = { ...merged[index], ...saleShape(merged[index], payment, translate), ...paymentState(payment) };
+      refs.forEach((ref, i) => {
+        if (i !== index && pendingNames(ref, i)) absorbed.add(i);
+      });
     } else if (!refs.some(names)) {
       own.push(paymentRow(payment, id, translate));
     }
   }
-  return [...own, ...merged];
+  return [...own, ...merged.filter((_, i) => !absorbed.has(i))];
 }
