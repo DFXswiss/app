@@ -23,6 +23,8 @@ alone. In this repository:
 - The list of the heavy test runs is `docs/test-results.csv`, their definition `scripts/test-runs/runs.json`; change it
   with a heavy spec file or workflow (a Jest file belongs to a run by the beginning of its name), then run
   `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
+- `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
+  those. A run made in a test VM prints a line `test-run ...`; `--record <file>` enters it here.
 - The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
 - `node scripts/response-times/measure.js --list` names the due pages, without `--list` it measures them, and with page
   names only those ([how](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
