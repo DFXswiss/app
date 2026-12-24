@@ -6,12 +6,16 @@
  *
  *   node scripts/response-times/measure.js --list       name the due pages, start nothing
  *   node scripts/response-times/measure.js              measure every due page that has a measuring test
- *   node scripts/response-times/measure.js /buy /sell   measure only these pages (those a change affects, a small group)
+ *   node scripts/response-times/measure.js /buy /sell   measure only these pages, for example those a change touches
  *
  * Due is what check.js calls red: no row, no measurement, unreadable, in the future or older than its limit. The measuring
- * test of a page is its entry in e2e-stack/specs/fixtures/page-visits.json (e2e-stack/specs/response-times.spec.ts). Every
- * page is opened in one filtered run of that spec file; its records go through update.js into the file, so a page
- * whose test did not pass keeps its old row. Nothing is estimated, and nothing starts by a schedule.
+ * test of a page is its entry in e2e-stack/specs/fixtures/page-visits.json (e2e-stack/specs/response-times.spec.ts).
+ *
+ * Every measurement stands alone. Each page gets a run of its own: a fresh stack, its own user and data, and the removal
+ * of the stack with its database at the end, whatever the other pages do. Only the record of that page out of that run
+ * goes through update.js into the file; every other row stays, and a page whose test did not pass keeps its old one. A
+ * machine holds one stack at a time, so e2e-stack/scripts/run.sh lets a second start wait for the first (its lock).
+ * Nothing is estimated, and nothing starts by a schedule.
  *
  * Exit code: 0 every asked page has a new measurement (or none is due), 1 at least one has none, 2 a wrong argument or
  * a file update.js cannot read.
@@ -23,23 +27,22 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { REASONS, judge } = require('./check');
 const { listEndpoints } = require('./routes');
-const { FILE, ROOT, main: update, parseCsv } = require('./update');
+const { FILE, ROOT, main: update, parseCsv, parseRecords } = require('./update');
 
 const VISITS = path.join(ROOT, 'e2e-stack', 'specs', 'fixtures', 'page-visits.json');
 const RUN = path.join(ROOT, 'e2e-stack', 'scripts', 'run.sh');
 const SPEC = 'response-times.spec.ts';
 
-// The arguments of e2e-stack/scripts/run.sh for the tests of these pages and no other: the title of a test ends with
-// the page.
-function runArguments(pages) {
-  const escaped = pages.map((page) => page.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  return [SPEC, '--grep', `response time of (${escaped.join('|')})$`];
+// The arguments of e2e-stack/scripts/run.sh for the test of this page and no other: the title of a test ends with the
+// page.
+function runArguments(page) {
+  return [SPEC, '--grep', `response time of ${page.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`];
 }
 
-// Runs the measuring tests, shows their output and gives it back with the exit code.
-function runTests(pages) {
+// Runs the measuring test of a page, shows its output and gives it back with the exit code.
+function runTest(page) {
   return new Promise((resolve, reject) => {
-    const child = spawn('bash', [RUN, ...runArguments(pages)], {
+    const child = spawn('bash', [RUN, ...runArguments(page)], {
       env: { ...process.env, E2E_MEASURE_PAGES: '1' },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -53,12 +56,16 @@ function runTests(pages) {
   });
 }
 
-// Hands the output of a run to update.js, the only writer of the file.
-function store(output, options) {
+// Hands the records of the page out of its own run to update.js, the only writer of the file. A run without one writes
+// nothing.
+function store(page, output, options) {
+  const lines = output.split('\n').filter((line) => parseRecords(line).some((record) => record.endpoint === page));
+  if (!lines.length) return;
+
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-'));
   try {
     const file = path.join(directory, 'run.log');
-    fs.writeFileSync(file, output);
+    fs.writeFileSync(file, lines.join('\n'));
     update([file], options);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
@@ -71,7 +78,7 @@ async function main(
     file = FILE,
     endpoints = listEndpoints(ROOT),
     visits = JSON.parse(fs.readFileSync(VISITS, 'utf8')),
-    run = runTests,
+    run = runTest,
     log = console.log,
   } = {},
 ) {
@@ -107,24 +114,33 @@ async function main(
   if (isList) return 0;
   if (!measurable.length) return 1;
 
-  let before;
+  // The time in the row of a page now; '' without a row, a measurement or a file.
+  const timeOf = (page) =>
+    fs.existsSync(file) ? (parseCsv(fs.readFileSync(file, 'utf8')).get(page)?.measuredAt ?? '') : '';
   try {
-    before = text === null ? new Map() : parseCsv(text);
+    timeOf(measurable[0]);
   } catch (error) {
     log(`update.js cannot read the file, so nothing is measured: ${error.message}`);
     log('Restore the last version update.js wrote (git), then start again.');
     return 2;
   }
 
-  const { code, output } = await run(measurable);
-  store(output, { file, endpoints, log });
+  const failed = [];
+  let isRunFailed = false;
+  for (const page of measurable) {
+    const before = timeOf(page);
+    const { code, output } = await run(page);
+    store(page, output, { file, endpoints, log });
+    if (timeOf(page) === before) failed.push(page);
+    if (code) {
+      isRunFailed = true;
+      log(`The run of ${page} ended with exit code ${code}.`);
+    }
+  }
 
-  const after = parseCsv(fs.readFileSync(file, 'utf8'));
-  const failed = measurable.filter((page) => after.get(page).measuredAt === (before.get(page)?.measuredAt ?? ''));
   log(`${measurable.length - failed.length} of ${asked.length} pages measured; commit docs/response-times.csv.`);
   if (failed.length) log(['No new measurement, the old row stays:', ...failed.map(describe)].join('\n'));
-  if (code) log(`The test run ended with exit code ${code}.`);
-  return failed.length || others.length || code ? 1 : 0;
+  return failed.length || others.length || isRunFailed ? 1 : 0;
 }
 
 module.exports = { SPEC, VISITS, main, runArguments };

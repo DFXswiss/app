@@ -16,30 +16,37 @@ no deviation from it can be declared or granted.
 
 ## Heavy tests and response times
 
-Heavy tests and measurements run one at a time, never all at once (the owner's concept):
+Heavy tests and measurements run one at a time, never as a whole suite (the owner's rule):
 
-- **Due** is only what the pull request affects, and what has no result, a red one or one older than **74 hours**. Only
-  what is due runs, alone or in a small group. No pull request needs a run of a whole heavy suite; what a release needs
-  is stage 3 of the [Test and review protocol](#test-and-review-protocol).
-- **Each result is written down on its own**, by the script from the output of a real run, never by hand and never
-  estimated. The pull request that affects a page measures it and commits its row; what did not run keeps its old time.
-- **Nothing starts by a schedule.** One command names the pages that are due and measures exactly those on the Docker
-  test stack ([`e2e-stack/README.md`](e2e-stack/README.md)):
+- **A pull request into `develop` covers what it touches.** It runs every touched heavy test, measures every touched
+  page again and commits their results in the same pull request. What it does not touch is not its concern, even when
+  that is old, missing or red.
+- **Touched** is a page when the pull request changes its screen or a file that screen imports directly, one level and
+  no further. Touched is a heavy test when the pull request changes one of its test files or code of the topic the test
+  belongs to; imports across topics do not count. Central files (configuration, contexts, hooks, shared helpers,
+  dependencies) touch nothing by themselves; what they cause elsewhere is caught before `main`.
+- **`staging` -> `main` needs every page measured within the last 72 hours.** The item `release gate / response times`
+  reads `docs/response-times.csv` and the routes in the code at the head and starts nothing. It is red when a page has
+  no row, `0` (never measured), a row that is unreadable or in the future, or one older than 72 hours. A value over 100
+  ms is not red; the report always names it. The limit stands in one place, `scripts/response-times/check.js`, which
+  also judges a checkout by hand: `node scripts/response-times/check.js`. What a release needs of the heavy tests is
+  stage 3 of the [Test and review protocol](#test-and-review-protocol).
+- **Every result comes from its own real run**, through the script, never by hand and never estimated. Each run stands
+  alone: its own start, data and cleanup, no order, and only its own row changes. Runs that share something indivisible
+  wait for each other by themselves ([`e2e-stack/README.md`](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
+- **Where and when.** Touched tests and measurements run before Review 1, one at a time, in a test VM of the platform
+  (`test.run`), never on a GitHub runner. The order: finish the code, run and measure, commit the rows, push, then
+  Review 1 and the light checks on that head.
+- **Nothing starts by a schedule.** What no pull request touched and grew old is added with the command for what is due:
 
   ```sh
   node scripts/response-times/measure.js --list       # name what is due, start nothing
   node scripts/response-times/measure.js              # measure what is due
-  node scripts/response-times/measure.js /buy /sell   # measure the pages the change affects
+  node scripts/response-times/measure.js /buy /sell   # measure the pages the change touches
   ```
 
   Records of a production log go into the file with `node scripts/response-times/update.js <log>`. Nothing sends a
   writing or deleting request to production to measure it.
-
-- **Only the release pull request `staging` -> `main` turns red**, never one into `develop`. The item
-  `release gate / response times` reads `docs/response-times.csv` and the routes in the code at the head and measures
-  nothing. It is red when a page has no row or no measurement, or when one is unreadable, in the future or older than 74
-  hours. A value over 100 ms is not red; the report always names it. The limit stands in one place,
-  `scripts/response-times/check.js`, which also judges a checkout by hand: `node scripts/response-times/check.js`.
 
 ## Complete test coverage is mandatory
 

@@ -2,7 +2,7 @@
 #
 # Before every merge of the release pull request staging -> main, on exactly its head, every heavy suite of this
 # repository has passed, started by hand, a release review and a Cloudflare security review are recorded as passed, and
-# every page has a load time in docs/response-times.csv that is not older than 74 hours.
+# every page has a load time in docs/response-times.csv that is not older than 72 hours.
 # This workflow judges that and sets commit statuses on the head of the release pull request, one per item and one
 # overall, so a person sees each suite's own state there, and no name of the gate (its workflow, jobs and statuses)
 # carries the protocol's code name:
@@ -97,7 +97,7 @@
 #   with issues write leaves no trace in the API, so any pass then counts; and an edit within the same second as the
 #   comment's creation is invisible (updated_at has a resolution of one second);
 # - docs/response-times.csv at that SHA has a readable row with a measurement for every page of the router at that SHA,
-#   none of them in the future or older than the limit (74 hours, held in scripts/response-times/check.js alone). A value
+#   none of them in the future or older than the limit (72 hours, held in scripts/response-times/check.js alone). A value
 #   over 100 ms does not fail the item; the report names it. Time alone turns this item red, on the next judgement: new
 #   measurements reach the head as a commit (CONTRIBUTING.md, "Heavy tests and response times").
 #
@@ -541,7 +541,7 @@ jobs:
           done
 
           # 3. The load times of the pages (docs/response-times.csv at this head): scripts/response-times/check.js judges
-          #    them, measures nothing and holds the limit of 74 hours. The script comes from the default branch, and the
+          #    them, measures nothing and holds the limit of 72 hours. The script comes from the default branch, and the
           #    file and the router (src/App.tsx) of this head reach it as data only. It reads the router with the
           #    TypeScript compiler, installed alone from the lock file of the default branch, which pins its hash, without
           #    install scripts; neither gets the token. The first line of its report is the text of the status, the

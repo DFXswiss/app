@@ -6,7 +6,7 @@
  *
  *   node scripts/response-times/check.js [--root <directory with docs/response-times.csv and src/App.tsx>]
  *
- * Red, per page: no row, a row without a measurement, an unreadable row, a time in the future, a measurement older than
+ * Red, per page: no row, a row with 0 and 0 (never measured), an unreadable row, a time in the future, a measurement older than
  * the limit; red as well: no file, and any other line that cannot be read. A value over the bound of the 100 ms rule is
  * never red here, but the report always names it. A row whose page left the code is only named: update.js removes it.
  *
@@ -19,8 +19,8 @@ const path = require('node:path');
 const { listEndpoints } = require('./routes');
 const { BOUND_MS, HEADER, ROOT, ROW, byPath } = require('./update');
 
-// The one place of the limit: a measurement counts for 74 hours and is red once it is older, without a margin.
-const MAX_AGE_HOURS = 74;
+// The one place of the limit: a measurement counts for 72 hours and is red once it is older, without a margin.
+const MAX_AGE_HOURS = 72;
 const HOUR_MS = 60 * 60 * 1000;
 
 // What the report calls each reason, in the order of the verdict.

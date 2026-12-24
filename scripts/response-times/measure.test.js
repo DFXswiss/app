@@ -15,8 +15,9 @@ const csv = (...rows) => `${['endpoint,duration_ms,measured_at', ...rows].join('
 const ENDPOINTS = ['/a', '/b/{id}', '/c'];
 const VISITED = { '/a': {}, '/b/{id}': {} };
 
-// Runs the command on a file of its own with a stand-in for the test run, which measures the pages of `measured`.
-async function run({ args = [], text, measured = ENDPOINTS, exit = 0, visits = VISITED }) {
+// Runs the command on a file of its own with a stand-in for the test run, which measures its page when `measured` holds
+// it, and prints a record of every page of `foreign` as well.
+async function run({ args = [], text, measured = ENDPOINTS, foreign = [], exit = 0, visits = VISITED }) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-measure-'));
   try {
     const file = path.join(directory, 'response-times.csv');
@@ -28,11 +29,12 @@ async function run({ args = [], text, measured = ENDPOINTS, exit = 0, visits = V
       endpoints: ENDPOINTS,
       visits,
       log: (line) => output.push(line),
-      run: async (pages) => {
-        started.push(pages);
-        const lines = pages
-          .filter((page) => measured.includes(page))
-          .map((page) => `response-time ${new Date().toISOString()} 23.456ms 200 ${page}`);
+      run: async (page) => {
+        started.push(page);
+        const now = new Date().toISOString();
+        const lines = [...(measured.includes(page) ? [page] : []), ...foreign].map(
+          (name) => `response-time ${now} 23.456ms 200 ${name}`,
+        );
         return { code: exit, output: ['Running tests', ...lines, ''].join('\n') };
       },
     });
@@ -60,7 +62,7 @@ describe('what is measured', () => {
     const { code, started, text } = await run({ text: csv(fresh, `/b/{id},2.0,${hoursAgo(75)}`, other) });
 
     assert.equal(code, 0);
-    assert.deepEqual(started, [['/b/{id}']]);
+    assert.deepEqual(started, ['/b/{id}']);
     const rows = text.split('\n');
     assert.equal(rows[1], fresh);
     assert.match(rows[2], /^\/b\/\{id\},23\.5,/);
@@ -71,11 +73,27 @@ describe('what is measured', () => {
     const { code, started } = await run({ args: ['/a'], text: FRESH });
 
     assert.equal(code, 0);
-    assert.deepEqual(started, [['/a']]);
+    assert.deepEqual(started, ['/a']);
+  });
+
+  test('each page in a run of its own, and only the record of that page out of it', async () => {
+    const other = `/c,3.0,${hoursAgo(1)}`;
+    const { code, started, text } = await run({
+      args: ['/a', '/b/{id}'],
+      text: csv('/a,0,0', '/b/{id},0,0', other),
+      measured: ['/a'],
+      foreign: ['/c', '/b/{id}/x'],
+    });
+
+    assert.equal(code, 1);
+    assert.deepEqual(started, ['/a', '/b/{id}']);
+    assert.match(text, /^\/a,23\.5,/m);
+    assert.match(text, /^\/b\/\{id\},0,0$/m);
+    assert.ok(text.includes(`${other}\n`), text);
   });
 
   test('--list names the due pages and starts nothing', async () => {
-    const text = csv('/a,,', '/c,,');
+    const text = csv('/a,0,0', '/c,0,0');
     const result = await run({ args: ['--list'], text });
 
     assert.equal(result.code, 0);
@@ -106,9 +124,9 @@ describe('what is not measured is said', () => {
     const { code, started, text } = await run({ text: csv() });
 
     assert.equal(code, 1);
-    assert.deepEqual(started, [['/a', '/b/{id}']]);
+    assert.deepEqual(started, ['/a', '/b/{id}']);
     assert.match(text, /^\/a,23\.5,/m);
-    assert.match(text, /^\/c,,$/m);
+    assert.match(text, /^\/c,0,0$/m);
   });
 
   test('an unknown page, a page beside --list and a file that cannot be read start nothing', async () => {
@@ -127,15 +145,16 @@ describe('what is not measured is said', () => {
 });
 
 describe('the measuring tests', () => {
-  test('the filter takes the tests of the pages and no other', () => {
-    const [spec, option, pattern] = runArguments(['/a', '/compliance/*']);
+  test('the filter takes the test of the page and no other', () => {
+    const [spec, option, pattern] = runArguments('/a');
+    const [, , wildcard] = runArguments('/compliance/*');
 
     assert.equal(spec, SPEC);
     assert.equal(option, '--grep');
     assert.match('chromium response-times.spec.ts Response times response time of /a', new RegExp(pattern));
-    assert.match('response time of /compliance/*', new RegExp(pattern));
+    assert.match('response time of /compliance/*', new RegExp(wildcard));
     assert.doesNotMatch('response time of /a/b', new RegExp(pattern));
-    assert.doesNotMatch('response time of /compliance/x', new RegExp(pattern));
+    assert.doesNotMatch('response time of /compliance/x', new RegExp(wildcard));
   });
 
   test('every entry names a page of the router, and one with a placeholder the path to open', () => {

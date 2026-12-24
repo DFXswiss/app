@@ -240,7 +240,7 @@ const ROUTER = `export const Routes = [
 const TABLE_TARGET = `repos/${REPO}/contents/docs/response-times.csv?ref=${HEAD}`;
 const table = (...rows) => `${['endpoint,duration_ms,measured_at', ...rows].join('\n')}\n`;
 const MEASURED_ROWS = [`/,12.3,${hoursAgo(1)}`, `/tx/{id},140.2,${hoursAgo(2)}`];
-const MEASURED_TEXT = `All 2 pages measured within 74 h, 1 over 100 ms; valid until ${hoursAgo(2 - 74)}`;
+const MEASURED_TEXT = `All 2 pages measured within 72 h, 1 over 100 ms; valid until ${hoursAgo(2 - 72)}`;
 
 // A world in which the gate passes; each case changes one part.
 export function passingWorld() {
@@ -838,11 +838,11 @@ export const CASES = [
   ...[
     ['no file', null, 'No file docs/response-times.csv: 2 pages not measured'],
     ['a page without a row', table(MEASURED_ROWS[0]), '2 pages: 1 without a row; 0 over 100 ms'],
-    ['a page without a measurement', table(MEASURED_ROWS[0], '/tx/{id},,'), '2 pages: 1 not measured; 0 over 100 ms'],
+    ['a page without a measurement', table(MEASURED_ROWS[0], '/tx/{id},0,0'), '2 pages: 1 not measured; 0 over 100 ms'],
     [
-      'a measurement older than 74 hours',
+      'a measurement older than 72 hours',
       table(MEASURED_ROWS[0], `/tx/{id},140.2,${hoursAgo(75)}`),
-      '2 pages: 1 older than 74 h; 1 over 100 ms',
+      '2 pages: 1 older than 72 h; 1 over 100 ms',
     ],
     [
       'a measurement in the future',

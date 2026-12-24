@@ -37,24 +37,24 @@ describe('the verdict on the file', () => {
     const { code, verdict } = run({ text: csv(A, `/b/{id},45.0,${hoursAgo(2)}`) });
 
     assert.equal(code, 0);
-    assert.equal(verdict, 'All 2 pages measured within 74 h, 0 over 100 ms; valid until 2026-02-03T12:00:00.000Z');
+    assert.equal(verdict, 'All 2 pages measured within 72 h, 0 over 100 ms; valid until 2026-02-03T10:00:00.000Z');
   });
 
-  test('the limit is 74 hours without a margin: exactly 74 hours pass, a millisecond more does not', () => {
-    assert.equal(MAX_AGE_HOURS, 74);
-    const atLimit = NOW - 74 * HOUR_MS;
+  test('the limit is 72 hours without a margin: exactly 72 hours pass, a millisecond more does not', () => {
+    assert.equal(MAX_AGE_HOURS, 72);
+    const atLimit = NOW - 72 * HOUR_MS;
 
     assert.equal(run({ text: csv(A, `/b/{id},45.0,${new Date(atLimit).toISOString()}`) }).code, 0);
     const { code, verdict, report } = run({ text: csv(A, `/b/{id},45.0,${new Date(atLimit - 1).toISOString()}`) });
     assert.equal(code, 1);
-    assert.equal(verdict, '2 pages: 1 older than 74 h; 0 over 100 ms');
-    assert.match(report, /## Pages older than 74 h\n\n- \/b\/\{id\}\n/);
+    assert.equal(verdict, '2 pages: 1 older than 72 h; 0 over 100 ms');
+    assert.match(report, /## Pages older than 72 h\n\n- \/b\/\{id\}\n/);
   });
 
   test('a value over 100 ms is never red, and is named in a green and in a red report', () => {
     const slow = `/b/{id},2345.6,${hoursAgo(2)}`;
     const passed = run({ text: csv(A, slow) });
-    const failed = run({ text: csv('/a,,', slow) });
+    const failed = run({ text: csv('/a,0,0', slow) });
 
     assert.equal(passed.code, 0);
     assert.equal(failed.code, 1);
@@ -66,7 +66,9 @@ describe('the verdict on the file', () => {
 
   for (const [what, rows, reason] of [
     ['a page without a row', [A], 'without a row'],
-    ['a row without a measurement', [A, '/b/{id},,'], 'not measured'],
+    ['a page never measured (0,0)', [A, '/b/{id},0,0'], 'not measured'],
+    ['an empty row', [A, '/b/{id},,'], 'unreadable'],
+    ['a value of 0 without a time', [A, '/b/{id},0.0,0'], 'unreadable'],
     ['a time without a value', [A, `/b/{id},,${hoursAgo(1)}`], 'unreadable'],
     ['a value without a time', [A, '/b/{id},12.0,'], 'unreadable'],
     ['a value that is no number', [A, `/b/{id},fast,${hoursAgo(1)}`], 'unreadable'],
@@ -102,7 +104,7 @@ describe('the verdict on the file', () => {
   });
 
   test('a row whose page left the code is named and not red', () => {
-    const { code, report } = run({ text: csv(A, `/b/{id},45.0,${hoursAgo(1)}`, '/old,,') });
+    const { code, report } = run({ text: csv(A, `/b/{id},45.0,${hoursAgo(1)}`, '/old,0,0') });
 
     assert.equal(code, 0);
     assert.match(report, /## Rows without a page in the code[^\n]*\n\n- \/old/);
@@ -113,7 +115,7 @@ describe('the verdict on the file', () => {
     const router = `export const Routes = [${names.map((name) => `{ path: '${name}', element: <P /> }`).join(', ')}];`;
     const rows = names.map((name, index) => {
       if (index < 100) return undefined;
-      if (index < 200) return `${name},,`;
+      if (index < 200) return `${name},0,0`;
       if (index < 300) return `${name},x,x`;
       return `${name},120.0,${index < 600 ? hoursAgo(-1) : hoursAgo(80)}`;
     });
@@ -121,7 +123,7 @@ describe('the verdict on the file', () => {
 
     assert.equal(
       verdict,
-      '999 pages: 100 without a row, 100 not measured, 100 unreadable, 300 in the future, 399 older than 74 h; ' +
+      '999 pages: 100 without a row, 100 not measured, 100 unreadable, 300 in the future, 399 older than 72 h; ' +
         '699 over 100 ms',
     );
     assert.ok(verdict.length <= 140, String(verdict.length));
