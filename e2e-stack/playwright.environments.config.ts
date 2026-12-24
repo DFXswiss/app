@@ -93,7 +93,11 @@ export default defineConfig({
     // answers a request from its own state and every request passes the guard.
     serviceWorkers: 'block',
     ignoreHTTPSErrors: false,
-    trace: 'retain-on-failure',
+    // No trace: with its recording on, a page on dev stopped answering after a navigation (2 of 201 runs of a test,
+    // none of 223 without it, none of 390 in a plain script with and without a route like the guard's); not proven to be
+    // the cause, but the run does without it, as DFXswiss/agent does. A failure keeps its screenshot, and the request
+    // log names every request with its times.
+    trace: 'off',
     screenshot: 'only-on-failure',
     video: 'off',
   },

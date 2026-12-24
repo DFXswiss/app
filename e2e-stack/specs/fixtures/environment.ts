@@ -278,6 +278,44 @@ async function withLimit<T>(work: Promise<T>, limitMs: number, message: string):
   }
 }
 
+/** The path of the app's error report (reportClientError, src/util/client-error.ts); it is a write and stays blocked. */
+const CLIENT_ERROR_PATH = /\/log\/clientError$/;
+const CLIENT_ERROR_TEXT_LIMIT = 300;
+
+/**
+ * For a blocked error report of the app, what it reports: `; the app reported <type> on <route> (build <version>):
+ * <message>`, so the log says which error stopped the test. Only these four fields, each redacted (redactText, mail
+ * addresses and IBANs taken out) and cut; never the account or the stack. Empty for every other request, and for a body that is no such report.
+ */
+function clientErrorReport(request: Request): string {
+  if (request.method() !== 'POST' || !CLIENT_ERROR_PATH.test(new URL(request.url()).pathname)) return '';
+  let report: Record<string, unknown>;
+  try {
+    report = JSON.parse(request.postData() ?? '') as Record<string, unknown>;
+  } catch {
+    return '; the app reported an error, its body is no JSON';
+  }
+  if (report === null || typeof report !== 'object') return '; the app reported an error, its body is no object';
+  const field = (name: string): string | undefined => {
+    const value = report[name];
+    if (typeof value !== 'string' || !value) return undefined;
+    // A mail address or an IBAN in an error text is personal data: taken out besides what redactText removes.
+    const text = redactText(value)
+      .replace(/[^\s@"'<>]+@[^\s@"'<>]+\.[A-Za-z]{2,}/g, '[removed]')
+      .replace(/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?\b/g, '[removed]');
+    return text.slice(0, CLIENT_ERROR_TEXT_LIMIT);
+  };
+  const type = field('type');
+  const route = field('route');
+  const version = field('version');
+  // The message last: the whole line is redacted once more (TestLog.violation), and a sensitive name cuts everything
+  // after it, so the type, route and build stand before it.
+  return (
+    `; the app reported ${type ?? 'an error'}${route ? ` on ${route}` : ''}${version ? ` (build ${version})` : ''}: ` +
+    `${field('message') ?? '(no message)'}`
+  );
+}
+
 const HOP_HEADERS = ['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'content-encoding', 'host'];
 
 function decode(body: Buffer, encoding: string | undefined): Buffer {
@@ -475,17 +513,9 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       return;
     }
     if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
-      log.add(
-        requestRecord({
-          source: 'browser',
-          method,
-          url,
-          timing: 'none',
-          outcome: 'blocked',
-          reason: blockedReason(run),
-        }),
-      );
-      log.violation(`blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
+      const reason = blockedReason(run) + clientErrorReport(request);
+      log.add(requestRecord({ source: 'browser', method, url, timing: 'none', outcome: 'blocked', reason }));
+      log.violation(`blocked ${method} ${redactUrl(url)}: ${reason}`);
       await route.abort('blockedbyclient').catch(() => undefined);
       return;
     }
@@ -1450,7 +1480,7 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
     if (CURRENT.run) {
       await use(shield(page, CURRENT.run));
       // A blocked request fails the test only when it ends, after Playwright's screenshot of a failure: the screenshot
-      // of the page as the guard left it, kept with the trace.
+      // of the page as the guard left it.
       if (environmentLog && environmentLog.violations.length > 0 && !page.isClosed()) {
         await page.screenshot({ path: testInfo.outputPath('blocked-requests.png') }).catch(() => undefined);
       }

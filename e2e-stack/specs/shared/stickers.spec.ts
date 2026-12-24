@@ -164,7 +164,7 @@ test.describe('Sticker page without a session', () => {
       await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
       const name = page.getByText(route, { exact: true });
       await expect(name).toBeVisible();
-      expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
+      await expect(name).toHaveJSProperty('tagName', 'STRONG');
       await expect(page.getByRole('link', { name: 'Pay here' })).toHaveCount(0);
     },
   );
@@ -185,7 +185,7 @@ test.describe('Sticker page without a session', () => {
       await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
       const name = page.getByText(route, { exact: true });
       await expect(name).toBeVisible();
-      expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
+      await expect(name).toHaveJSProperty('tagName', 'STRONG');
     },
   );
 
