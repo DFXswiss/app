@@ -182,7 +182,10 @@ test.describe('a spec file without its line in test-environments.json', () => {
   const harness = (lines: string[], files: string[]): string => {
     fs.rmSync(specsDir, { recursive: true, force: true });
     fs.mkdirSync(specsDir, { recursive: true });
-    for (const file of files) fs.writeFileSync(path.join(specsDir, file), '');
+    for (const file of files) {
+      fs.mkdirSync(path.dirname(path.join(specsDir, file)), { recursive: true });
+      fs.writeFileSync(path.join(specsDir, file), '');
+    }
     const file = path.join(root, 'test-environments.json');
     fs.writeFileSync(file, FILE_TEXT(lines));
     return file;
@@ -210,12 +213,15 @@ test.describe('a spec file without its line in test-environments.json', () => {
   });
 
   test('a run on dev, stg or prd leaves it off, with the same notice', () => {
+    // Only a file of specs/shared/ may be switched on (checkTestEnvironments).
     const file = harness(
-      ['  "a.spec.ts": { "ci": true, "dev": true, "stg": true, "prd": true }'],
-      ['a.spec.ts', 'new-case.spec.ts'],
+      ['  "shared/a.spec.ts": { "ci": true, "dev": true, "stg": true, "prd": true }'],
+      ['shared/a.spec.ts', 'new-case.spec.ts'],
     );
     const { entries, notices } = loadRunTestEnvironments(file, specsDir);
-    for (const environment of REAL_ENVIRONMENTS) expect(selectedSpecs(entries, environment)).toEqual(['a.spec.ts']);
+    for (const environment of REAL_ENVIRONMENTS) {
+      expect(selectedSpecs(entries, environment)).toEqual(['shared/a.spec.ts']);
+    }
     expect(notices).toEqual([
       expect.stringContaining('e2e-stack/specs/new-case.spec.ts. This run takes it as ci only'),
     ]);
