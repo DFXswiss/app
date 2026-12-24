@@ -2358,7 +2358,7 @@
       "id": "tx-speed-up-incoming-review",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-review",
-      "description": "The review of a child that speeds up an incoming payment, with the hint that the amount need not wait"
+      "description": "The review of a child that speeds up an incoming payment, with the hint that the amount does not have to be sped up to be used and that Send shows whether it can be sent on"
     },
     {
       "id": "tx-speed-up-incoming-rate",

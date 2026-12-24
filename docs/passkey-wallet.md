@@ -426,18 +426,29 @@ beschleunigen, für eine Passkey-Wallet, eine Passwort-Wallet und eine Wallet mi
   (Replace-by-Fee). Empfänger und Betrag bleiben gleich; nur eine der beiden Transaktionen kann bestätigt werden.
 - **Eingehende Zahlung:** Die Wallet sendet den unbestätigten Betrag an sich selbst weiter, mit einer Gebühr, die auch
   die eingehende Zahlung bezahlt (Child Pays for Parent), so dass beide früher bestätigt werden. Die Prüfung sagt dazu:
-  **You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming
-  amounts can be sent directly.** (deutsch: Du musst nicht auf die Bestätigung dieser Zahlung warten. Du kannst den
-  Betrag schon jetzt weitersenden: Unbestätigte Eingänge lassen sich direkt weitersenden.) Der Hinweis steht erst, wenn
-  wallet-api für diese Zahlung ein Weitersenden an die Wallet vorbereitet hat, und von da an in jedem Schritt der
-  Prüfung: Damit ist belegt, dass der Betrag weitergesendet werden kann (wallet-api kennt die unbestätigten Vorgänger und
-  sie liegen in seinen Grenzen). Solange die Prüfung vorbereitet, und wenn wallet-api schon die erste Rate ablehnt,
-  steht er nicht; ebenso nicht, wenn wallet-api die Prüfung beendet, etwa weil es die unbestätigten Vorgänger nicht
-  kennt oder sie über seinen Grenzen liegen: Einen solchen Betrag sendet auch das gewöhnliche Senden noch nicht weiter.
-  Der Hinweis steht zudem nur, solange die neueste Antwort von wallet-api, die die Seite liest (auch bei einem
-  Live-Ereignis während der Prüfung), die Beschleunigung noch anbietet: Hat der Absender die Zahlung ersetzt, ist ihr
-  Betrag schon verwendet oder ist sie bestätigt, verschwindet er; steht die Zahlung gar nicht mehr in der Antwort, sagt
-  die Seite, dass die Transaktion nicht gefunden wird, und die Prüfung schliesst sich wie mit **Keep as it is**.
+  **An unconfirmed incoming amount does not have to be sped up to be used. The wallet can usually send it on while it
+  is unconfirmed, and Send shows whether that is possible right now.** (deutsch: Ein unbestätigter Eingang muss nicht
+  beschleunigt werden, damit du ihn verwenden kannst. Die Wallet kann ihn meist schon unbestätigt weitersenden, und
+  Senden zeigt, ob das gerade möglich ist.) Der Hinweis verspricht kein Weitersenden: Ein vorbereitetes Weitersenden an
+  die Wallet zeigt nur, dass wallet-api die Ausgänge dieser einen Zahlung ausgeben kann. Das gewöhnliche Senden wählt
+  Coins aus der ganzen Wallet (zuerst bestätigte, dann die grössten unbestätigten) und prüft die Grenzen der
+  unbestätigten Vorgänger aller gewählten Coins zusammen; es kann deshalb abgelehnt werden, wo das Weitersenden
+  vorbereitet wird. Ob es gerade geht, sagt **Send**: Es zeigt die Ablehnung von wallet-api, zum Beispiel **This payment
+  would depend on too many unconfirmed payments. Please wait for a confirmation and try again.**, bevor etwas signiert
+  ist. Der Hinweis steht erst, wenn wallet-api in dieser Prüfung ein Weitersenden vorbereitet hat, und von da an in
+  jedem Schritt der Prüfung; solange die Prüfung vorbereitet, und wenn wallet-api schon die erste Rate ablehnt, steht er
+  nicht, ebenso nicht, während die Beschleunigung gesendet wird, und nicht nach einem Einreichen, das fehlschlug oder
+  ohne Antwort blieb.
+
+Die Prüfung gilt nur, solange die neueste Antwort von wallet-api, die die Seite liest (auch bei einem Live-Ereignis
+während der Prüfung), die Beschleunigung anbietet. Bietet sie sie nicht mehr an (der Absender hat die Zahlung ersetzt,
+ihr Betrag ist schon verwendet, eine Version ist bestätigt, `speedUp.possible` ist falsch) oder schlug das Lesen fehl,
+so dass unbekannt ist, ob sie noch angeboten wird, endet eine Prüfung, in der nichts signiert ist: Sie gibt die
+vorbereitete Beschleunigung frei, bereitet nichts mehr vor und bestätigt nichts mehr, und die Seite nennt den Grund der
+Zeile, wo sie einen zeigt, sonst **This transaction cannot be sped up right now. Nothing was sent.** Eine signierte
+Beschleunigung (sie wird gesendet, oder **Try again** nach einem Einreichen) bleibt. Steht die Zahlung gar nicht mehr in
+der Antwort, sagt die Seite, dass die Transaktion nicht gefunden wird, und die Prüfung schliesst sich wie mit **Keep as
+it is**.
 
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
 **Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt

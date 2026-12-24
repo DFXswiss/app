@@ -38,18 +38,21 @@ export const SPEED_UP_BODY_OUTGOING =
   'The wallet sends this payment again with a higher network fee, so that it is confirmed sooner. Recipient and amount stay the same. Only one of the two transactions can be confirmed.';
 export const SPEED_UP_BODY_INCOMING =
   'The wallet sends the incoming amount on to itself with a higher network fee. That fee also pays for the incoming payment, so both are confirmed sooner.';
-// The owner's hint on the incoming review (DFXswiss/app#2016 and DFXswiss/wallet-api#169 made it true). It shows only
-// once wallet-api prepared a child of this incoming payment in this review: that proves the amount can be sent on. The
-// child spends the same outputs as an ordinary send of the whole amount, wallet-api refuses both for an unknown ancestry
-// (the child with AncestryUnknown, the send leaves the outputs out, `withoutUnknownAncestry`) and for the same ancestor
-// limits, and a child leaves at least the dust limit after its fee, while the send at the relay minimum (0.1 sat/vB,
-// which every unconfirmed ancestor already pays) costs no more. Before that (preparing, a first ParentFeeSufficient,
-// which comes before wallet-api looks at the amount, a refusal of the rate, which comes before it reads the payment)
-// nothing proves it, and a refusal that ends the review ends the hint with it. The proof holds only while the newest
-// account answer still offers the speed-up (the review's `offered`): once the parent leaves it, its sender replaced it,
-// it is confirmed, or wallet-api counts its output as spent or reserved, the hint is gone.
+// The hint on the incoming review (DFXswiss/app#2016 and DFXswiss/wallet-api#169: Send spends unconfirmed outputs). A
+// prepared child of this review shows only that wallet-api can spend this payment's outputs in a child: its planner takes
+// the named parent's outputs alone (planChildPaysForParent). An ordinary send selects coins across the wallet (confirmed
+// ones first, then the largest unconfirmed ones) and checks the ancestor limits of all its unconfirmed inputs together
+// (selectWithPackageFee, packageFeeDeficit), so it may be refused with TooManyUnconfirmedAncestors where the child is
+// prepared. Whether an amount can be sent on is wallet-api's answer alone, and the app rebuilds no coin selection: the
+// hint promises no send. It says that the amount does not have to be sped up to be used, that the wallet can usually
+// send it on while it is unconfirmed, and that Send shows whether that is possible right now (Send's prepare shows
+// wallet-api's refusal, PASSKEY_ERROR_UNCONFIRMED_CHAIN among them, before anything is signed). A capability of
+// wallet-api that answers whether an amount can be sent on is a follow-up there. The hint shows from the first prepared
+// child of this review on (before that the review may still end with a refusal of the speed-up), only while the newest
+// account answer still offers the speed-up (the review's `offered`), and neither while the speed-up is being sent nor
+// after a submit that failed or whose outcome is unknown.
 export const SPEED_UP_INCOMING_HINT =
-  'You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming amounts can be sent directly.';
+  'An unconfirmed incoming amount does not have to be sped up to be used. The wallet can usually send it on while it is unconfirmed, and Send shows whether that is possible right now.';
 export const SPEED_UP_PREPARING = 'Preparing the speed-up…';
 export const SPEED_UP_SENDING = 'Sending the speed-up…';
 export const SPEED_UP_SENT = 'The speed-up was sent. Its status is shown on this page.';
@@ -149,6 +152,11 @@ export const SPEED_UP_OFFLINE = 'You are offline. Sending, receiving and changes
 // signed yet: the review ends with this sentence, and nothing it prepared stays reserved (passkey-speed-up-state.ts: what
 // is offered, the review and its requests included, follows the last config read).
 export const SPEED_UP_SWITCHED_OFF = 'Speeding up is not available right now. Nothing was sent.';
+// The newest account answer no longer offers this speed-up (`offered`: a version in a block, a cancellation, wallet-api's
+// `speedUp.possible` false, or a failed read that leaves the capability unknown) while nothing of the review is signed:
+// the review ends, and the page shows this sentence where it shows no reason of the row's own (passkey-tx-detail.tsx).
+// It is true in each of those cases: it says only that the transaction cannot be sped up now and that nothing was sent.
+export const SPEED_UP_NOT_OFFERED_NOW = 'This transaction cannot be sped up right now. Nothing was sent.';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -441,6 +449,9 @@ interface Context {
 // releases the speed-up and signs nothing (its text ends the review). The
 // wallet lock is held from the click to the end of the submit. Keep, leaving the page and a closed review release every
 // prepare. A submit without an outcome keeps the signed speed-up and submits that same one again. Nothing is stored.
+// An action is offered only while wallet-api's newest answer offers the capability (REVIEW.md, "The app holds no
+// authority"): once the page's newest account answer no longer offers this speed-up (`offered`), a review that has
+// signed nothing ends (onWithdrawn), releasing its preview, and nothing of it is prepared or confirmed any more.
 export default function PasskeySpeedUp({
   target,
   send,
@@ -452,6 +463,7 @@ export default function PasskeySpeedUp({
   onSent,
   onRefused,
   onEnded,
+  onWithdrawn,
   sale = false,
   offered = true,
   listed = true,
@@ -471,13 +483,16 @@ export default function PasskeySpeedUp({
   // The review ended with a refusal that no rate and no second try changes: the page shows the sentence in its place
   // (CONTRIBUTING.md, "Navigation: the way back": no Close at the bottom).
   onEnded: (message: string, values?: Record<string, string>) => void;
+  // The newest account answer no longer offers this speed-up (`offered`) while nothing of it is signed: the review ended
+  // and released its preview; the page says why (the row's own reason, or SPEED_UP_NOT_OFFERED_NOW).
+  onWithdrawn: () => void;
   // The payment pays a DFX sale (passkey-sale.ts): the review names no recipient.
   sale?: boolean;
   // Whether the newest account answer the page read still offers this speed-up (passkey-tx-detail.tsx, speedUpOffer):
-  // the transaction is in it, no version of it is in a block, nothing cancels it, and wallet-api says `speedUp.possible`.
-  // A live event or a refresh reads that answer again while the review is open. The incoming hint holds only while it
-  // does (an incoming parent replaced by its sender or its output spent ends it); the review itself stays, and its
-  // confirmation asks wallet-api, which refuses it with the reason (as for a change between two reads).
+  // the transaction is in it, no version of it is in a block, nothing cancels it, wallet-api says `speedUp.possible`,
+  // and the page's last read of it succeeded (after a failed read the capability is unknown). A live event or a refresh
+  // reads that answer again while the review is open. Once it no longer offers it, a review that has signed nothing ends
+  // (onWithdrawn); a signed one (being sent, or Try again after a submit) stays, and the submit's outcome decides.
   offered?: boolean;
   // Whether the newest account answer still lists the transaction (the page shows it, passkey-tx-detail.tsx). Once it
   // does not (a parent that left the mempool and the answer, a payment no longer listed), the page says the transaction
@@ -489,9 +504,8 @@ export default function PasskeySpeedUp({
   const [entryError, setEntryError] = useState(false);
   const [highFeeChecked, setHighFeeChecked] = useState(false);
   const [note, setNote] = useState<Note>();
-  // An incoming payment's hint (SPEED_UP_INCOMING_HINT): a prepared child of this review proves it once, and it is shown
-  // from then on only while the newest account answer still offers the speed-up (`offered`): the parent is still in it
-  // and wallet-api still counts an output of it as unspent and not reserved by another payment (historyWithSpeedUp).
+  // An incoming payment's hint (SPEED_UP_INCOMING_HINT): shown from the first prepared child of this review on, and from
+  // then on only while the newest account answer still offers the speed-up (`offered`).
   const [hintProven, setHintProven] = useState(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -506,17 +520,26 @@ export default function PasskeySpeedUp({
   onRefusedRef.current = onRefused;
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = onEnded;
-  // The newest switch and connection. The switch is read after every await before a request (mayAsk); the connection by
-  // every handler of a click that asks (Apply, Speed up, Try again), whose buttons are disabled offline.
+  const onWithdrawnRef = useRef(onWithdrawn);
+  onWithdrawnRef.current = onWithdrawn;
+  // The newest switch, offer and connection. The switch and the offer are read after every await before a request
+  // (mayAsk), by the handlers of Apply and of the confirmation, and in the confirmation's callback before the passkey
+  // ceremony; the connection by the handlers of Apply and of the confirmation. Their buttons and Try again are disabled
+  // offline.
   const switchRef = useRef(switchOn);
   switchRef.current = switchOn;
+  const offeredRef = useRef(offered);
+  offeredRef.current = offered;
   const onlineRef = useRef(online);
   onlineRef.current = online;
   const alive = useRef(true);
-  // Whether the review may still ask wallet-api: mounted (not left, not closed by Keep) and the switch on.
-  const mayAsk = () => alive.current && switchRef.current;
+  // Whether the review may still ask wallet-api: mounted (not left, not closed by Keep), the switch on and the speed-up
+  // still offered by the newest account answer.
+  const mayAsk = () => alive.current && switchRef.current && offeredRef.current;
   // Set when the confirmation was declined on this device because the switch read off before the signature.
   const declinedOff = useRef(false);
+  // Set when the confirmation was declined on this device because the newest answer no longer offers the speed-up.
+  const declinedWithdrawn = useRef(false);
   const context = useRef<Context | undefined>(undefined);
   // The shown preview, released when it is left, replaced or confirmed. A new prepare starts only from a shown review
   // or an answer, never while another one runs, so an answer is always that of the latest prepare.
@@ -635,14 +658,16 @@ export default function PasskeySpeedUp({
   // Prepares the speed-up at `rate` (one request, for one click) and shows it, with `shownNote` once it is shown. Every
   // refusal goes to `failed`: a FeeRateTooLow puts wallet-api's `min` into the rate field with its sentence, a refusal
   // that only asks to wait shows wallet-api's sentence above the kept field, and the customer applies again. Nothing is
-  // asked once the review was left or closed (Keep), or once the switch reads off, also while the shown preview was
-  // being released; an answer that arrives after that is released, not shown.
+  // asked once the review was left or closed (Keep), once the switch reads off or once the newest account answer no
+  // longer offers the speed-up, also while the shown preview was being released; an answer that arrives after that is
+  // released, not shown.
   async function prepare(rate: number, shownNote?: Note): Promise<void> {
     const ctx = context.current as Context;
     setStep({ status: 'preparing' });
     setNote(undefined);
     await releasePreview();
-    // Left, closed or switched off while the preview was released: no request (the switch's effect ends the review).
+    // Left, closed, switched off or no longer offered while the preview was released: no request (the effects below end
+    // the review).
     if (!mayAsk()) return;
     try {
       const prepared = await sendRef.current.prepareSpeedUp(target, {
@@ -650,7 +675,8 @@ export default function PasskeySpeedUp({
         addresses: ctx.addresses,
       });
       if (!mayAsk()) {
-        // The page was left meanwhile, or the switch reads off: the answer is released, not shown.
+        // The page was left meanwhile, the switch reads off or the speed-up is no longer offered: the answer is
+        // released, not shown.
         await release(prepared.prepare.prepareId);
         return;
       }
@@ -723,14 +749,28 @@ export default function PasskeySpeedUp({
     onCloseRef.current();
   }, [listed, switchOn, step.status]);
 
+  // The newest account answer still lists the transaction but no longer offers this speed-up (`offered`: a version in a
+  // block, a cancellation, `speedUp.possible` false, or a failed read: an unknown capability is not offered, REVIEW.md)
+  // while nothing of this review is being sent: the review ends, the shown preview is released (a prepare on its way is
+  // released when it answers, prepare), and the page says why. A speed-up being confirmed reads the offer once more in
+  // its confirmation callback, before the passkey ceremony or the password prompt (confirm), and is declined there
+  // unsigned. A signed one (being sent, or Try again after a submit) stays: the submit's outcome decides. A switch read
+  // off or an answer without the transaction end or close the review first (the effects above).
+  useEffect(() => {
+    if (offered || !switchOn || !listed || step.status === 'sending' || step.status === 'submit-failed') return;
+    void releasePreview();
+    onWithdrawnRef.current();
+  }, [offered, switchOn, listed, step.status]);
+
   function keep(): void {
     void releasePreview();
     onClose();
   }
 
   function apply(): void {
-    // Apply asks wallet-api: never offline (its button is disabled then) and never with the switch read off.
-    if (!onlineRef.current || !switchRef.current) return;
+    // Apply asks wallet-api: never offline (its button is disabled then), never with the switch read off and never once
+    // the newest answer no longer offers the speed-up.
+    if (!onlineRef.current || !switchRef.current || !offeredRef.current) return;
     // Apply belongs to the rate field, which is shown only with bounds (RateField).
     const rate = applicableCustomFeeRate(entry, fieldBounds() as RateBounds, separator);
     if (rate === undefined) {
@@ -741,8 +781,9 @@ export default function PasskeySpeedUp({
   }
 
   async function confirm(shown: PreparedBitcoinSpeedUp, rate: number): Promise<void> {
-    // The confirmation prepares and submits: never offline (its button is disabled then) and never with the switch off.
-    if (!onlineRef.current || !switchRef.current) return;
+    // The confirmation prepares and submits: never offline (its button is disabled then), never with the switch off and
+    // never once the newest answer no longer offers the speed-up.
+    if (!onlineRef.current || !switchRef.current || !offeredRef.current) return;
     // From the click to the end of the submit no lock wipes the key ring (passkey-guard.ts), as for a payment.
     const hold = holdWalletLock();
     const ctx = context.current as Context;
@@ -750,6 +791,7 @@ export default function PasskeySpeedUp({
     setNote(undefined);
     let changed = false;
     declinedOff.current = false;
+    declinedWithdrawn.current = false;
     try {
       // The shown preview needs no release here: the confirmation's prepare supersedes it at wallet-api, which ends a
       // prepared replacement or child of the same transaction first (endPreparedReplacements, endPreparedChildren). It
@@ -764,6 +806,12 @@ export default function PasskeySpeedUp({
             declinedOff.current = true;
             return false;
           }
+          // The newest account answer no longer offers the speed-up since the click: declined here as well, before the
+          // passkey ceremony or the password prompt, unsigned.
+          if (!offeredRef.current) {
+            declinedWithdrawn.current = true;
+            return false;
+          }
           if (sameSpeedUp(next, shown, ctx.currency)) return true;
           changed = true;
           return false;
@@ -776,6 +824,12 @@ export default function PasskeySpeedUp({
       if (declinedOff.current) {
         // Declined on this device because the switch read off: released by the SDK, nothing signed.
         onEndedRef.current(SPEED_UP_SWITCHED_OFF);
+        return;
+      }
+      if (declinedWithdrawn.current) {
+        // Declined on this device because the speed-up is no longer offered: released by the SDK, nothing signed. The
+        // shown preview is released when the review unmounts.
+        onWithdrawnRef.current();
         return;
       }
       const code = passkeyErrorCode(error);
@@ -804,9 +858,8 @@ export default function PasskeySpeedUp({
   }
 
   async function retry(failure: SubmitFailure): Promise<void> {
-    // Try again submits: never offline (its button is disabled then). The speed-up is signed already, so the switch does
-    // not stop it.
-    if (!onlineRef.current) return;
+    // Try again submits: never offline (its button is disabled then, `disabled={!online}`, from the same render that sets
+    // `onlineRef`, so no click reaches here offline). The speed-up is signed already, so the switch does not stop it.
     const hold = holdWalletLock();
     setStep({ status: 'sending', prepared: failure.prepared, rate: failure.prepared.feeRate });
     try {
@@ -961,6 +1014,7 @@ function SpeedUpFigures({
   rate: number;
   sending: boolean;
   // Whether the newest account answer still offers the speed-up (the review's `offered`): the hint holds only then.
+  // Once it does not, the review ends; Apply and the confirmation ask nothing (`apply`, `confirm`).
   offered: boolean;
   online: boolean;
   entry: string;
@@ -1136,8 +1190,9 @@ function OfflineNote({ t }: { t: Translate }): JSX.Element {
   );
 }
 
-// The rate field of the review: the rate, Apply (a new prepare; disabled while the speed-up is sent and offline),
-// wallet-api's bounds, the refusal of a rate outside them and the hint while the typed rate is not the prepared one.
+// The rate field of the review: the rate, Apply (a new prepare; disabled while the speed-up is sent and offline; once
+// the newest answer no longer offers the speed-up the review ends, and `apply` asks nothing), wallet-api's bounds, the
+// refusal of a rate outside them and the hint while the typed rate is not the prepared one.
 function RateField({
   entry,
   entryError,

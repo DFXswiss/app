@@ -12,7 +12,7 @@
  * chain is the regtest chain of the harness (fixtures/regtest.ts, fixtures/mempool.ts).
  */
 
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
   backToDesk,
@@ -53,7 +53,7 @@ export const TEXT = {
   cancelPayment: 'Cancel payment',
   titleOutgoing: 'Speed up this payment?',
   titleIncoming: 'Speed up this incoming payment?',
-  hint: 'You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming amounts can be sent directly.',
+  hint: 'An unconfirmed incoming amount does not have to be sped up to be used. The wallet can usually send it on while it is unconfirmed, and Send shows whether that is possible right now.',
   sent: 'The speed-up was sent. Its status is shown on this page.',
   mayBeSent: 'The speed-up may have been sent. Try again submits this same speed-up again.',
   notSent: 'The speed-up was not sent. Nothing changed for this transaction.',
@@ -566,11 +566,7 @@ export async function clickSpeedUp(page: Page, shown: Locator): Promise<void> {
   const busyNote = review.getByText(TEXT.busy, { exact: true });
   const nextRateNote = review.getByText(atAnyRate(TEXT.nextRate));
   const field = review.getByLabel('Fee rate (sat/vB)');
-  const prepared = () =>
-    page.waitForResponse(
-      (response) => response.request().method() === 'POST' && SPEED_UP_PREPARE.test(new URL(response.url()).pathname),
-      { timeout: 45_000 },
-    );
+  const prepared = () => nextSpeedUpPrepare(page);
   const apply = async () => {
     await paceForPrepares(page, 1);
     const next = prepared();
@@ -656,39 +652,95 @@ export async function reviewBounds(review: Locator): Promise<{ min: number; max:
 }
 
 /**
- * Waits until the review shows a prepare at `rate` (the field shows it and the apply hint is gone) whose «New fee rate»
- * is `rate` or a step above it, or until the field refuses the typed rate (its `role="alert"` below the field, a rate
- * outside the shown bounds). A refusal of wallet-api at that rate (a `role="status"` note above the field, without
- * figures) is not waited for: the wait then fails after 30 s. «New fee rate» is the rate wallet-api reports for the
- * prepared fee, which is a whole number of satoshis that reaches the requested rate: on wallet-api develop (since
- * DFXswiss/wallet-api#204) the package rate rounded down to 0.1 (`packageFeeRate` of a payment, `feeRate` of a child),
- * which the requested rate on the 0.1 grid bounds from below; before #204 that fee's rate rounded up to 0.1
- * (`feeRateOf(fee, vsize)`; for a child the rate of the child, the parent and its unconfirmed ancestors together). So
- * under both it is never
- * below the requested rate but may be above it.
+ * The rates of a speed-up's prepare as wallet-api answers them (wallet-api src/bitcoin/dto/bitcoin-speed-up.dto.ts):
+ * `currentFeeRate` the rate paid now, `feeRate` the new rate (of a payment its own rate rounded up, of a child the
+ * package rate rounded down), `packageFeeRate` only on the answer of a payment, its package rate rounded down to 0.1.
  */
-export async function expectPreparedAt(review: Locator, rate: number): Promise<void> {
-  await expect(async () => {
-    if (await review.getByRole('alert').isVisible()) return;
-    await expect(review.getByLabel('Fee rate (sat/vB)')).toHaveValue(String(rate), { timeout: 1_000 });
-    await expect(review.getByText(TEXT.applyHint, { exact: true })).toHaveCount(0, { timeout: 1_000 });
-    const shown = rateOfShown(await reviewValue(review, 'New fee rate').textContent({ timeout: 1_000 }));
-    expect(shown).toBeGreaterThanOrEqual(rate);
-  }).toPass({ timeout: 30_000 });
+export interface SpeedUpPrepareAnswer {
+  currentFeeRate: number;
+  feeRate: number;
+  packageFeeRate?: number;
 }
 
 /**
- * Types `rate` into the review, applies it and waits for the new prepare or the field's refusal of a rate outside the
- * shown bounds (expectPreparedAt; a refusal of wallet-api at that rate fails the wait); ticks the high-fee box when the
- * review asks for it.
+ * The page's next prepare of a speed-up (the outgoing or the incoming route, POST). Call it before the click that sends
+ * the prepare, and hand the promise to expectPreparedAt.
  */
-export async function applyReviewRate(review: Locator, rate: number): Promise<void> {
+export function nextSpeedUpPrepare(page: Page): Promise<Response> {
+  return page.waitForResponse(
+    (response) => response.request().method() === 'POST' && SPEED_UP_PREPARE.test(new URL(response.url()).pathname),
+    { timeout: 45_000 },
+  );
+}
+
+/**
+ * A rate as the review writes it in English (passkey-transfer.tsx `feeRateText`, then "{{rate}} sat/vB"): a multiple of
+ * 0.1 with one decimal only when it has one ("2", "2.1"), a finer rate with its own digits.
+ */
+export function shownRateText(rate: number): string {
+  const steps = Math.round(rate * 10);
+  const onGrid = Number.isFinite(rate) && Math.abs(rate * 10 - steps) < 1e-6;
+  const text = onGrid ? `${Math.floor(steps / 10)}${steps % 10 === 0 ? '' : `.${steps % 10}`}` : String(rate);
+  return `${text} sat/vB`;
+}
+
+/**
+ * The rate the review shows as «New fee rate» for `answer` (passkey-speed-up.tsx `newFeeRate`): `packageFeeRate` when it
+ * is a positive finite number, else `feeRate`.
+ */
+export function newRateOf(answer: SpeedUpPrepareAnswer): number {
+  const pkg = answer.packageFeeRate;
+  return typeof pkg === 'number' && Number.isFinite(pkg) && pkg > 0 ? pkg : answer.feeRate;
+}
+
+/**
+ * Waits for the page's own prepare `prepare` (nextSpeedUpPrepare, registered before the click that sent it) and checks
+ * the review against wallet-api's answer: the answer is a success (its body is named otherwise); the field shows `rate`
+ * and the apply hint is gone; «New fee rate» shows exactly the answer's new rate (newRateOf, written as the app writes
+ * it) and «Current fee rate» exactly its `currentFeeRate`; the new rate is not below the requested one (wallet-api
+ * reports the package rate rounded down to 0.1 since DFXswiss/wallet-api#204, which the requested rate on the 0.1 grid
+ * bounds from below). An alert of the review fails the check: a rate the field refuses is checked where a case expects
+ * it, never here. Returns the answer.
+ */
+export async function expectPreparedAt(
+  review: Locator,
+  rate: number,
+  prepare: Promise<Response>,
+): Promise<SpeedUpPrepareAnswer> {
+  const response = await prepare;
+  const body = await response.text();
+  expect(response.ok(), `wallet-api refused the prepare at ${rate} sat/vB: ${response.status()} ${body}`).toBe(true);
+  const answer = JSON.parse(body) as SpeedUpPrepareAnswer;
+  expect(typeof answer.currentFeeRate, `currentFeeRate of the prepare: ${body}`).toBe('number');
+  expect(typeof answer.feeRate, `feeRate of the prepare: ${body}`).toBe('number');
+  const shown = newRateOf(answer);
+  expect(shown, `the new rate of the prepare: ${body}`).toBeGreaterThanOrEqual(rate);
+  await expect(async () => {
+    await expect(review.getByLabel('Fee rate (sat/vB)')).toHaveValue(String(rate), { timeout: 1_000 });
+    await expect(review.getByText(TEXT.applyHint, { exact: true })).toHaveCount(0, { timeout: 1_000 });
+    await expect(reviewValue(review, 'New fee rate')).toHaveText(shownRateText(shown), { timeout: 1_000 });
+    await expect(reviewValue(review, 'Current fee rate')).toHaveText(shownRateText(answer.currentFeeRate), {
+      timeout: 1_000,
+    });
+  }).toPass({ timeout: 30_000 });
+  await expect(review.getByRole('alert')).toHaveCount(0);
+  return answer;
+}
+
+/**
+ * Types `rate` into the review, applies it and checks the page's own prepare against the review (expectPreparedAt; a
+ * refusal of wallet-api at that rate and an alert of the field fail the step); ticks the high-fee box when the review
+ * asks for it. Returns wallet-api's answer.
+ */
+export async function applyReviewRate(review: Locator, rate: number): Promise<SpeedUpPrepareAnswer> {
   await paceForPrepares(review.page());
   await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
+  const prepare = nextSpeedUpPrepare(review.page());
   await review.getByRole('button', { name: 'Apply' }).click();
-  await expectPreparedAt(review, rate);
+  const answer = await expectPreparedAt(review, rate, prepare);
   const highFee = review.getByLabel(TEXT.highFeeConfirm);
   if (await highFee.isVisible()) await highFee.check();
+  return answer;
 }
 
 /** Confirms the shown speed-up and waits for the page's note that it was sent. */

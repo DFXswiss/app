@@ -92,7 +92,7 @@ const ON_CHAIN: readonly WalletBitcoinOutgoing['status'][] = ['queued', 'broadca
 // faster version among the account's outbox rows (`versions`; a speed-up names the payment it speeds up as
 // `replacesTxid`, wallet-api's outbox, also after a second speed-up of the same payment), so an intermediate version the
 // chain still lists, or one in a block before the outbox follows, is the same payment and no second entry.
-function paymentTxids(row: WalletBitcoinOutgoing, versions: readonly WalletBitcoinOutgoing[] = []): string[] {
+function paymentTxids(row: WalletBitcoinOutgoing, versions: readonly WalletBitcoinOutgoing[]): string[] {
   const txids = speedingUp(row) ? [row.txid, row.currentTxid as string] : [row.txid];
   for (const version of versions) {
     if (

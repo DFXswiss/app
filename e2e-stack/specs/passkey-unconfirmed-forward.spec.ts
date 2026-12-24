@@ -24,8 +24,9 @@
  *
  * Not every unconfirmed incoming amount can be sent on: wallet-api leaves an output out of every send while an
  * unconfirmed ancestor's own parents are unknown to its sync service (`withoutUnknownAncestry`), until it confirms, and
- * refuses a chain beyond its ancestor bounds. The speed-up review therefore shows its hint that the amount can be sent
- * on only once a child of the payment was prepared (passkey-speed-up.tsx, SPEED_UP_INCOMING_HINT).
+ * refuses a chain beyond its ancestor bounds for the coins a send selects together. The speed-up review's hint therefore
+ * promises no send: the wallet can usually send such an amount on, and Send shows whether that is possible right now
+ * (passkey-speed-up.tsx, SPEED_UP_INCOMING_HINT).
  *
  * Not covered here: a chain beyond wallet-api's bound of 24 unconfirmed ancestors (422 `TooManyUnconfirmedAncestors`),
  * which passkey-speed-up-incoming.spec.ts covers for the speed-up of an incoming payment, and the sender replacing the

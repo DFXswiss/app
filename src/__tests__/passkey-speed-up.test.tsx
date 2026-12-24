@@ -179,6 +179,7 @@ import PasskeySpeedUp, {
   SPEED_UP_RATE_TOO_SMALL,
   SPEED_UP_MAY_BE_SENT,
   SPEED_UP_NEW_RATE,
+  SPEED_UP_NOT_OFFERED_NOW,
   SPEED_UP_NOT_SENT,
   SPEED_UP_OFFLINE,
   SPEED_UP_PREPARING,
@@ -670,15 +671,21 @@ async function renderPage(id = P) {
 }
 
 // The review on its own, with the send of the mocked wallet client and a spy for each callback of the page. `update`
-// renders it again with another connection or switch position, as the page passes them on (passkey-tx-detail.tsx).
-type ReviewProps = { online: boolean; switchOn: boolean };
+// renders it again with another connection, switch position or offer, as the page passes them on (passkey-tx-detail.tsx).
+type ReviewProps = { online: boolean; switchOn: boolean; offered: boolean; listed: boolean };
 async function renderReview(
   target: BitcoinSpeedUpTarget = { direction: 'outgoing', txid: P },
   initialProps: Partial<ReviewProps> = {},
 ) {
-  const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
+  const callbacks = {
+    onClose: jest.fn(),
+    onSent: jest.fn(),
+    onRefused: jest.fn(),
+    onEnded: jest.fn(),
+    onWithdrawn: jest.fn(),
+  };
   const send = (createWalletClient() as unknown as { bitcoinSend: () => unknown }).bitcoinSend();
-  let props: ReviewProps = { online: true, switchOn: true, ...initialProps };
+  let props: ReviewProps = { online: true, switchOn: true, offered: true, listed: true, ...initialProps };
   const element = () => (
     <PasskeySpeedUp target={target} send={send as never} t={(text) => text} locale="en-US" {...props} {...callbacks} />
   );
@@ -3842,7 +3849,13 @@ describe("the review's callbacks to its page", () => {
     text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key])));
 
   async function renderReview() {
-    const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
+    const callbacks = {
+      onClose: jest.fn(),
+      onSent: jest.fn(),
+      onRefused: jest.fn(),
+      onEnded: jest.fn(),
+      onWithdrawn: jest.fn(),
+    };
     const send = (createWalletClient as unknown as () => { bitcoinSend: () => unknown })().bitcoinSend() as never;
     const view = render(
       <PasskeySpeedUp
@@ -5119,12 +5132,12 @@ describe('the incoming review shows the hint while it is true, and a refusal tha
     noHintShown();
   });
 
-  // The hint follows the newest account answer, not only the prepared child that proved it once: a live event reads that
-  // answer while the review is open (passkey-tx-detail.tsx), and wallet-api's history row of the parent decides
-  // (historyWithSpeedUp: ParentReplaced, then OutputAlreadySpent; ParentConfirmed once it is in a block). Each step in
-  // order: the live read asks the config, then the account (the newest answer); the review renders again without the
-  // hint, and nothing is asked of wallet-api by itself. The review stays with its figures: its confirmation asks wallet-api,
-  // which refuses it with the reason (the refusal tests above).
+  // The review and its hint follow the newest account answer: a live event reads that answer while the review is open
+  // (passkey-tx-detail.tsx), and wallet-api's history row of the parent decides (historyWithSpeedUp: ParentReplaced, then
+  // OutputAlreadySpent; ParentConfirmed once it is in a block). Each step in order: the live read asks the config, then
+  // the account (the newest answer), which no longer offers the speed-up; the review releases cp-1 and ends, without the
+  // hint and without a confirmation (an action is not shown once its capability is withdrawn, REVIEW.md); the page reads
+  // again after the end (config, account). Nothing is asked of wallet-api by itself.
   it.each([
     [
       'says its sender replaced it',
@@ -5147,7 +5160,7 @@ describe('the incoming review shows the hint while it is true, and a refusal tha
       },
       undefined,
     ],
-  ] as const)('takes the hint away when the newest answer %s', async (_case, newestRow, reason) => {
+  ] as const)('ends the review and the hint when the newest answer %s', async (_case, newestRow, reason) => {
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild());
     await renderPage(PARENT);
@@ -5156,19 +5169,117 @@ describe('the incoming review shows the hint while it is true, and a refusal tha
     mockReceiveAccount.mockResolvedValue(account([newestRow], []));
     await act(async () => publishLiveVersion());
     await settle();
+    await settle();
     noHintShown();
-    // The review stays with its figures; the page names wallet-api's reason where it has one.
-    expect(screen.getByTestId('passkey-speed-up')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
-    if (reason !== undefined) expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(reason);
-    expect(mockRelease).not.toHaveBeenCalled();
+    // The review ends (REVIEW.md: a capability the newest answer withdrew is not offered): its preview is released, no
+    // confirmation is left, and the page says why: the row's own reason where it shows one, else the general sentence.
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SPEED_UP_CONFIRM })).not.toBeInTheDocument();
+    if (reason !== undefined) {
+      expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(reason);
+      expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+    } else {
+      expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_NOT_OFFERED_NOW);
+    }
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith('cp-1');
     expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
-    // An answer that offers the speed-up again shows the hint again: the child of this review proved it.
+    expect(mockSign).not.toHaveBeenCalled();
+    // An answer that offers the speed-up again offers Speed up again; nothing is prepared without the click.
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     await act(async () => publishLiveVersion());
     await settle();
-    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    noHintShown();
     expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+  });
+
+  // The same for a payment of the account (a replacement): wallet-api's newest answer says `speedUp.possible` false for
+  // it, in each step of a review that has signed nothing (the figures, the rate step of a refusal, a prepare on its way).
+  // In order: the live read (config, account) offers no speed-up; the review releases what it shows (a prepare on its way
+  // is released when it answers) and ends; the page reads again after the end (config, account).
+  it.each([
+    ['the figures', 'figures'],
+    ['the rate step', 'rate'],
+    ['a prepare on its way', 'preparing'],
+  ] as const)('ends the review of a payment in %s when the newest answer no longer offers it', async (_case, step) => {
+    let answer: (value: unknown) => void = () => undefined;
+    if (step === 'rate') mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('AccountSyncPending'));
+    if (step === 'preparing') mockPrepareSpeedUp.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await renderPage();
+    await openReview();
+    if (step === 'figures') expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
+    if (step === 'rate') expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+    if (step === 'preparing') expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow()], [payment({ speedUp: { possible: false, reason: 'PaymentSpentOnward' } })]),
+    );
+    await act(async () => publishLiveVersion());
+    await settle();
+    await settle();
+    if (step === 'preparing') {
+      await act(async () => answer(prepared()));
+      await settle();
+    }
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD);
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    // What was prepared is released (none in the rate step), and nothing is prepared or signed afterwards.
+    if (step === 'rate') expect(mockRelease).not.toHaveBeenCalled();
+    else expect(mockRelease).toHaveBeenCalledWith('su-1');
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(mockSign).not.toHaveBeenCalled();
+  });
+
+  // A failed background read leaves the capability unknown: the page then hides Speed up and Cancel payment while the
+  // switch reads on («the buttons after a closed review»), and an unknown capability is not offered (REVIEW.md, "The app
+  // holds no authority"), so a review that has signed nothing ends the same way, with the general sentence (the page
+  // still shows the older answer, which names no reason). In order: the live read (config, then the account read fails),
+  // the review releases su-1 and ends, the page reads again after the end (config, account), which succeeds.
+  it('ends a review that has signed nothing when a background read of the account fails', async () => {
+    await renderPage();
+    await openReview();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
+    mockReceiveAccount.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => publishLiveVersion());
+    await settle();
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_NOT_OFFERED_NOW);
+    expect(speedUpEnabled()).toBe(true);
+    expect(mockRelease).toHaveBeenCalledWith('su-1');
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(mockSign).not.toHaveBeenCalled();
+    // The read after the end succeeded: wallet-api offers it again, and only the click prepares.
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+  });
+
+  // A speed-up being sent, or signed and offered Try again, stays when the newest answer no longer offers it: the
+  // submit's outcome decides what follows.
+  it('keeps a signed speed-up, being sent or offered Try again, when the newest answer no longer offers it', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+    mockSign.mockRejectedValueOnce(submitError('submit-unknown', prepared({}, 'su-2')));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByRole('button', { name: SPEED_UP_RETRY })).toBeEnabled();
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow()], [payment({ speedUp: { possible: false, reason: 'PaymentSpentOnward' } })]),
+    );
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPEED_UP_RETRY })).toBeEnabled();
+    mockSubmit.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
+    await settle();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
 
   // A parent that left the answer (its sender replaced it and it left the mempool): the page says the transaction is not
@@ -5458,7 +5569,7 @@ describe('the helpers of the review', () => {
       'The wallet sends the incoming amount on to itself with a higher network fee. That fee also pays for the incoming payment, so both are confirmed sooner.',
     );
     pin(SPEED_UP_INCOMING_HINT).toBe(
-      'You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming amounts can be sent directly.',
+      'An unconfirmed incoming amount does not have to be sped up to be used. The wallet can usually send it on while it is unconfirmed, and Send shows whether that is possible right now.',
     );
     pin(SPEED_UP_PREPARING).toBe('Preparing the speed-up…');
     pin(SPEED_UP_SENDING).toBe('Sending the speed-up…');
@@ -5586,6 +5697,13 @@ describe('the helpers of the review', () => {
     pin(speedUpTexts.SPEED_UP_RATE_FUNDS_AT_MIN).toBe(
       'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet.',
     );
+    pin(speedUpTexts.SPEED_UP_RATE_ANCESTORS).toBe(
+      'At {{rate}} sat/vB the speed-up would depend on too many unconfirmed transactions. A lower fee rate may fit.',
+    );
+    pin(speedUpTexts.SPEED_UP_RATE_ANCESTORS_AT_MIN).toBe(
+      'At {{rate}} sat/vB the speed-up would depend on too many unconfirmed transactions.',
+    );
+    pin(SPEED_UP_NOT_OFFERED_NOW).toBe('This transaction cannot be sped up right now. Nothing was sent.');
     pin(speedUpTexts.SPEED_UP_RATE_MIN).toBe(
       'At {{requested}} sat/vB this speed-up is not possible. The next fee rate to try is {{rate}} sat/vB.',
     );
@@ -5864,6 +5982,7 @@ describe('the helpers of the review', () => {
         onSent={jest.fn()}
         onRefused={jest.fn()}
         onEnded={jest.fn()}
+        onWithdrawn={jest.fn()}
       />,
     );
     await settle();
@@ -7945,7 +8064,13 @@ describe('the sentences the review shows, and the guards of the page around it',
   // The review alone, for a payment, a sale's payment or an incoming payment.
   function review(target: BitcoinSpeedUpTarget, sale = false) {
     const send = (createWalletClient() as unknown as { bitcoinSend: () => unknown }).bitcoinSend();
-    const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
+    const callbacks = {
+      onClose: jest.fn(),
+      onSent: jest.fn(),
+      onRefused: jest.fn(),
+      onEnded: jest.fn(),
+      onWithdrawn: jest.fn(),
+    };
     const view = render(
       <PasskeySpeedUp
         target={target}
@@ -8149,7 +8274,13 @@ describe('the translations of every text of the speed-up', () => {
 describe('the guards of the review: no pause of its own, its rates, its confirmation, its newest render, its release', () => {
   function standalone(target: BitcoinSpeedUpTarget = { direction: 'outgoing', txid: P }) {
     const send = (createWalletClient() as unknown as { bitcoinSend: () => unknown }).bitcoinSend();
-    const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
+    const callbacks = {
+      onClose: jest.fn(),
+      onSent: jest.fn(),
+      onRefused: jest.fn(),
+      onEnded: jest.fn(),
+      onWithdrawn: jest.fn(),
+    };
     const element = (props: Partial<typeof callbacks> & { send?: unknown } = {}) => (
       <PasskeySpeedUp
         target={target}
@@ -8245,6 +8376,7 @@ describe('the guards of the review: no pause of its own, its rates, its confirma
           onSent={jest.fn()}
           onRefused={jest.fn()}
           onEnded={jest.fn()}
+          onWithdrawn={jest.fn()}
         />
       </StrictMode>,
     );
@@ -8455,6 +8587,83 @@ describe('the review follows the switch and the connection after every await', (
     expect(mockSubmit).toHaveBeenCalledTimes(1);
     expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
     expect(onEnded).not.toHaveBeenCalled();
+  });
+
+  // The page's newest account answer no longer offers the speed-up (`offered`, passkey-tx-detail.tsx): a review that has
+  // signed nothing ends once (onWithdrawn) and releases its preview; the page then unmounts it. Should it stay mounted
+  // (here: the spy keeps it), the handlers of Apply and of the confirmation ask nothing.
+  it('ends the figures once when the speed-up is no longer offered, and Apply and the confirmation ask nothing', async () => {
+    const { update, onWithdrawn, onEnded, onClose } = await renderReview();
+    const confirm = () => screen.getByRole('button', { name: SPEED_UP_CONFIRM });
+    await update({ offered: false });
+    expect(onWithdrawn).toHaveBeenCalledTimes(1);
+    expect(onEnded).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith('su-1');
+    // The confirmation's handler, with the shown figures applied: no prepare, no ceremony, no signature.
+    fireEvent.click(confirm());
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(mockGate).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(screen.queryByText(SPEED_UP_SENDING)).not.toBeInTheDocument();
+    // Apply's handler with another valid rate: no prepare.
+    fireEvent.change(field(), { target: { value: '12' } });
+    fireEvent.click(apply());
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(mockGate).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(onWithdrawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the rate step of a wait once when the speed-up is no longer offered, and Apply asks nothing', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('AccountSyncPending'));
+    const { update, onWithdrawn } = await renderReview();
+    expect(field()).toHaveValue('10');
+    await update({ offered: false });
+    expect(onWithdrawn).toHaveBeenCalledTimes(1);
+    expect(mockRelease).not.toHaveBeenCalled();
+    // Apply's handler, should the page keep the review mounted (the spy does): no prepare.
+    fireEvent.click(apply());
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+  });
+
+  // A switch read off ends the review with its own sentence, and an answer without the transaction closes it: neither
+  // ends it a second time as withdrawn.
+  it.each([
+    ['the switch reads off', { switchOn: false }, 'onEnded'],
+    ['the answer no longer lists the transaction', { listed: false }, 'onClose'],
+  ] as const)('leaves the end to its own rule when %s together with the offer', async (_case, change, callback) => {
+    const callbacks = await renderReview();
+    await callbacks.update({ ...change, offered: false });
+    expect(callbacks[callback]).toHaveBeenCalledTimes(1);
+    expect(callbacks.onWithdrawn).not.toHaveBeenCalled();
+  });
+
+  // The last check of the offer on this device is the confirmation callback, before the passkey ceremony (the gate), as
+  // for the switch: an answer that withdraws the speed-up while the confirmation's prepare runs declines it there.
+  it('declines the confirmation before its passkey ceremony when the speed-up is withdrawn while its prepare runs', async () => {
+    const { update, onWithdrawn, onEnded, onSent } = await renderReview();
+    let answer: (value: unknown) => void = () => undefined;
+    mockPrepareSpeedUp.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    // While the confirmation runs, the review is not ended by the answer: the confirmation itself declines.
+    await update({ offered: false });
+    expect(onWithdrawn).not.toHaveBeenCalled();
+    await act(async () => answer(prepared({}, 'su-2')));
+    await settle();
+    expect(mockGate).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledWith('su-2');
+    expect(onWithdrawn).toHaveBeenCalledTimes(1);
+    expect(onEnded).not.toHaveBeenCalled();
+    expect(onSent).not.toHaveBeenCalled();
+    expect(mockHoldRelease).toHaveBeenCalledTimes(1);
   });
 
   it('disables Apply and the confirmation in the figures offline, says why, and asks nothing', async () => {

@@ -43,7 +43,7 @@ import {
   type PasskeySale,
 } from './passkey-sale';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
-import PasskeySpeedUp, { SPEED_UP_SENT } from './passkey-speed-up';
+import PasskeySpeedUp, { SPEED_UP_NOT_OFFERED_NOW, SPEED_UP_SENT } from './passkey-speed-up';
 import {
   CHILD_TEXTS,
   childOf,
@@ -959,9 +959,15 @@ export default function PasskeyTxDetail({
           switchOn={speedUpOn}
           sale={sale !== undefined}
           // The newest answer of this page (a live event or a refresh reads it while the review is open) still offers
-          // this speed-up (the incoming hint holds only then), and still lists the transaction: only an answer that no
-          // longer lists it (the page says it is not found) closes the review; a failed read proves nothing.
-          offered={speedUpOffer?.direction === speedUpTarget.direction && speedUpOffer.txid === speedUpTarget.txid}
+          // this speed-up, read as the Speed up button is (`readAfterClose`): after a failed read the capability is
+          // unknown, and an unknown capability is not offered (REVIEW.md, "The app holds no authority"). A review that
+          // has signed nothing ends once it is not (onWithdrawn below). An answer that no longer lists the transaction
+          // (the page says it is not found) closes the review instead.
+          offered={
+            readAfterClose &&
+            speedUpOffer?.direction === speedUpTarget.direction &&
+            speedUpOffer.txid === speedUpTarget.txid
+          }
           listed={view.status !== 'missing'}
           onRefused={refreshView}
           onClose={() => {
@@ -979,6 +985,14 @@ export default function PasskeyTxDetail({
             setSpeedUpTarget(undefined);
             setRefocus(true);
             setSpeedUpEnd({ text: message, values });
+            setAttempt((n) => n + 1);
+          }}
+          // The newest answer no longer offers the speed-up: where the page shows the row's own reason (speedUpReason)
+          // that sentence says why, else the general one; the page reads wallet-api's answer again, as after any end.
+          onWithdrawn={() => {
+            setSpeedUpTarget(undefined);
+            setRefocus(true);
+            setSpeedUpEnd(speedUpReason ? undefined : { text: SPEED_UP_NOT_OFFERED_NOW });
             setAttempt((n) => n + 1);
           }}
         />

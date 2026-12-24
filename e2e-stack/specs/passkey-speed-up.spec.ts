@@ -32,7 +32,14 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import { ensureConfirmedCoins, inMempool, keepOutOfBlocks, mempoolEntry, spentOutpoints } from './fixtures/mempool';
+import {
+  ensureConfirmedCoins,
+  inMempool,
+  keepOutOfBlocks,
+  mempoolEntry,
+  payAtRate,
+  spentOutpoints,
+} from './fixtures/mempool';
 import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import { expectDesk } from './fixtures/passkey-wallet';
 import { mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
@@ -45,6 +52,8 @@ import {
   createWallet,
   expectPreparedAt,
   ENV,
+  nextSpeedUpPrepare,
+  shownRateText,
   fundConfirmed,
   kindName,
   livePrepares,
@@ -55,6 +64,7 @@ import {
   paceForPrepares,
   paymentRow,
   rateOfShown,
+  receiveAddress,
   reopenOutgoing,
   reviewBounds,
   reviewValue,
@@ -116,9 +126,9 @@ async function applyBelowFloor(review: Locator, rate: number): Promise<number> {
   await expect(review.getByRole('alert')).toHaveCount(0);
   // Nothing is prepared at the floor until the visitor applies it.
   await expect(review.getByText('New fee rate', { exact: true })).toHaveCount(0);
+  const prepare = nextSpeedUpPrepare(review.page());
   await review.getByRole('button', { name: 'Apply' }).click();
-  await expectPreparedAt(review, floor);
-  await expect(review.getByRole('alert')).toHaveCount(0);
+  await expectPreparedAt(review, floor, prepare);
   return floor;
 }
 
@@ -503,13 +513,54 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       // this one prepares again.)
       await paceForPrepares(page, 1);
       await review.getByLabel('Fee rate (sat/vB)').fill(String(bounds.max));
+      const prepare = nextSpeedUpPrepare(page);
       await review.getByRole('button', { name: 'Apply' }).click();
-      await expectPreparedAt(review, bounds.max);
+      await expectPreparedAt(review, bounds.max, prepare);
       const highFee = review.getByLabel(TEXT.highFeeConfirm);
       await expect(highFee).toBeVisible();
       await expect(confirm).toBeDisabled();
       await highFee.check();
       await expect(confirm).toBeEnabled();
+
+      // Keep as it is releases the prepared speed-up: nothing was sent.
+      await review.getByRole('button', { name: TEXT.keep }).click();
+      await expect(review).toHaveCount(0);
+      await waitFor(
+        'the prepared speed-up to be released',
+        () => livePrepares(accountId, txid),
+        (live) => live === 0,
+      );
+      expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
+    });
+
+    test(`${kindName(kind)} wallet: a payment with an unconfirmed ancestor shows the package rate as its new rate`, async ({
+      page,
+    }) => {
+      test.setTimeout(480_000);
+      // A confirmed coin of the funding wallet for the incoming payment, made before anything is left unconfirmed.
+      await ensureConfirmedCoins(2, 1_000_000);
+      const accountId = await createWallet(page, kind, `E2E speed-up ancestor ${kind}`);
+      // The wallet's only coin waits at SLOW: an incoming payment from the funding wallet that is not mined.
+      const parent = await payAtRate(await receiveAddress(page), FUNDING, { feeRate: SLOW });
+      await waitForStored(parent, ['mempool']);
+      await waitForAccountSynced(accountId, 90_000, ENV);
+      // The payment spends that unconfirmed output (the app asks with `includeUnconfirmed`), so it has an unconfirmed
+      // ancestor.
+      const { txid } = await sendAtRate(page, accountId, await receiverAddress(), { btc: PAYMENT_BTC, rate: SLOW });
+      expect((await spentOutpoints(txid)).map((outpoint) => outpoint.txid)).toContain(parent);
+      expect(await inMempool(parent)).toBe(true);
+
+      await openOutgoing(page);
+      const review = await openSpeedUpReview(page, reopenOutgoing);
+      await expect(review.getByRole('heading', { name: TEXT.titleOutgoing })).toBeVisible();
+      // The replacement pays for the parent as well: its own rate (`feeRate`, rounded up) is above the package rate it
+      // reaches (`packageFeeRate`, rounded down), and «New fee rate» shows the package rate, of the same kind as the
+      // current rate (expectPreparedAt checks both rows against the page's own prepare).
+      const answer = await applyReviewRate(review, FASTER);
+      expect(answer.packageFeeRate, `packageFeeRate of the prepare: ${JSON.stringify(answer)}`).toBeDefined();
+      expect(answer.feeRate).toBeGreaterThan(answer.packageFeeRate!);
+      await expect(reviewValue(review, 'New fee rate')).toHaveText(shownRateText(answer.packageFeeRate!));
+      await expect(reviewValue(review, 'New fee rate')).not.toHaveText(shownRateText(answer.feeRate));
 
       // Keep as it is releases the prepared speed-up: nothing was sent.
       await review.getByRole('button', { name: TEXT.keep }).click();

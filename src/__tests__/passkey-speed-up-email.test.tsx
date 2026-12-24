@@ -278,7 +278,13 @@ const translate = (text: string, values?: Record<string, string | number>) =>
 // The review of the page with the send the wallet client builds for `session`, as passkey-tx-detail.tsx hands it to
 // Speed up and Cancel payment alike.
 async function renderReview(session: OpenPasskey, target: BitcoinSpeedUpTarget) {
-  const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
+  const callbacks = {
+    onClose: jest.fn(),
+    onSent: jest.fn(),
+    onRefused: jest.fn(),
+    onEnded: jest.fn(),
+    onWithdrawn: jest.fn(),
+  };
   const send = createWalletClient().bitcoinSend(session, keys);
   render(<PasskeySpeedUp target={target} send={send} t={translate} locale="en-US" online switchOn {...callbacks} />);
   await settle();

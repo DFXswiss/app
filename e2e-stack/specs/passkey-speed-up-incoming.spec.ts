@@ -2,7 +2,8 @@
  * Speed up an unconfirmed incoming payment of the passkey wallet by a child that pays for its parent, against the real
  * wallet-api (wallet-api's switch `bitcoinSpeedUp`, which the app follows, DFXswiss/wallet-api#172): the wallet sends
  * its unconfirmed output to itself with a fee that also pays for the incoming payment, so a miner takes both. The
- * review says that the amount need not wait (the owner's hint); the node then holds parent and child at the chosen
+ * review's hint says that the amount does not have to be sped up to be used and that Send shows whether it can be sent
+ * on right now; the node then holds parent and child at the chosen
  * rate. Each reason wallet-api gives instead in these cases is shown with its sentence: confirmed meanwhile, already sent
  * on, too small, already at the rate, a chain too long, unconfirmed ancestors the wallet does not know, replaced by the
  * sender. Each case runs for a PRF wallet and for a
@@ -169,8 +170,7 @@ async function expectReasonOrRefused(
   } else {
     await expectRefused(page, text, reopen, rate);
   }
-  // Its amount cannot be sent on before it confirms (wallet-api leaves such an output out of every send): no hint says
-  // it can.
+  // No child was prepared in this review, so the hint, which belongs to a prepared child, does not show.
   await expect(page.getByTestId('passkey-speed-up-hint')).toHaveCount(0);
 }
 
@@ -278,7 +278,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
     test(`${kindName(kind)} wallet: an amount already sent on offers no speed-up`, async ({ page }) => {
       test.setTimeout(480_000);
       const { accountId, parent } = await walletWithSlowIncoming(page, kind, `E2E child spent ${kind}`);
-      // The owner sends from the unconfirmed amount (it need not wait): the parent's one output to the wallet is spent, its
+      // The owner sends from the unconfirmed amount (wallet-api allows it here): the parent's one output to the wallet is spent, its
       // rest goes to a change output of the new payment, which is no output of the parent.
       await sendAtRate(page, accountId, await receiverAddress(), { btc: '0.001', rate: 3 });
       await openIncoming(page);
