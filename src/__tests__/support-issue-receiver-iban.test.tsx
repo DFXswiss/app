@@ -2294,9 +2294,10 @@ describe('SupportIssueScreen submission', () => {
   it.each(['quote', 'order'])(
     'keeps the order of a %s link after the screen cleared the link parameters from the address',
     async (param) => {
-      let router: ReturnType<typeof renderScreen>['router'] | undefined;
-      mockClearParams.mockImplementation(() => void router?.navigate('/support/issue', { replace: true }));
-      router = renderScreen(`?${param}=Q1`).router;
+      const rendered: { router?: ReturnType<typeof renderScreen>['router'] } = {};
+      mockClearParams.mockImplementation(() => void rendered.router?.navigate('/support/issue', { replace: true }));
+      const { router } = renderScreen(`?${param}=Q1`);
+      rendered.router = router;
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
