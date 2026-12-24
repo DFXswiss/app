@@ -152,6 +152,8 @@ export default function SupportIssueScreen(): JSX.Element {
   } = useSupportChatContext();
 
   const [isLoading, setIsLoading] = useState(false);
+  // whether the screen's own load of the order's ticket ended (found, not found or failed)
+  const [orderIssueLoaded, setOrderIssueLoaded] = useState(false);
   const [error, setError] = useState<string>();
   const [selectTransaction, setSelectTransaction] = useState(false);
   const [selectedTxState, setSelectedTxState] = useState<TransactionState>();
@@ -323,7 +325,9 @@ export default function SupportIssueScreen(): JSX.Element {
       const issueType = SupportIssueType.TRANSACTION_ISSUE;
       setValue('type', issueType);
 
-      loadSupportIssue(orderParam).catch(() => undefined); // ignore error
+      loadSupportIssue(orderParam)
+        .catch(() => undefined) // ignore error
+        .finally(() => setOrderIssueLoaded(true));
     }
   }, [orderParam]);
 
@@ -331,11 +335,13 @@ export default function SupportIssueScreen(): JSX.Element {
     if ((orderParam || txParam) && isLoggedIn) logout();
   }, [orderParam, txParam, isLoggedIn]);
 
+  // the chat of the order's existing ticket, once the screen's own load of the order ended and the support context is not
+  // loading: the context is app-wide and holds the ticket an earlier chat loaded until then
   useEffect(() => {
-    if (orderParam && !isLoading && existingIssue) {
+    if (orderParam && orderIssueLoaded && !isIssueLoading && existingIssue) {
       startChat(existingIssue.uid);
     }
-  }, [isIssueLoading, existingIssue]);
+  }, [orderIssueLoaded, isIssueLoading, existingIssue]);
 
   useEffect(() => {
     if (selectedTransaction?.uid === selectTxButtonLabel) {

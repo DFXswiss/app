@@ -14,6 +14,8 @@ let mockBankAccounts: { iban: string; label?: string }[] | undefined;
 // finds nothing, a file read as 'BASE64') sit in the mock factories below; a test overrides them once.
 const mockLoadSupportIssue = jest.fn<Promise<unknown> | undefined, [string]>();
 let mockSupportIssue: { uid: string } | undefined;
+// whether the support context still loads an issue (useSupportChatContext().isLoading)
+let mockIssueLoading = false;
 const mockToBase64 = jest.fn<Promise<string> | undefined, [File]>();
 /** An IBAN the mocked Utils.formatIban cannot format (returns undefined for it). */
 const UNFORMATTABLE_IBAN = 'XX00UNFORMATTABLE';
@@ -185,7 +187,7 @@ jest.mock('@dfx.swiss/react', () => {
     useSupportChatContext: () => ({
       createSupportIssue: mockCreateSupportIssue,
       loadSupportIssue: (uid: string) => mockLoadSupportIssue(uid) ?? Promise.resolve(undefined),
-      isLoading: false,
+      isLoading: mockIssueLoading,
       supportIssue: mockSupportIssue,
     }),
     useUserContext: () => mockWithAccount(mockUseUserContext()),
@@ -2114,6 +2116,7 @@ describe('SupportIssueScreen submission', () => {
 
   afterEach(() => {
     mockSupportIssue = undefined;
+    mockIssueLoading = false;
   });
 
   function fillNameAndMessage(message = 'Please help.') {
@@ -2163,12 +2166,52 @@ describe('SupportIssueScreen submission', () => {
     expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
   });
 
-  it('opens the chat of the existing issue of a quote', () => {
+  it('opens the chat of the existing issue of a quote once its load ended', async () => {
     mockSupportIssue = { uid: 'ISSUE-1' };
     renderScreen('?order=O1');
 
     expect(mockLoadSupportIssue).toHaveBeenCalledWith('O1');
+    await flush();
     expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/chat/ISSUE-1' });
+  });
+
+  // The support context is app-wide and keeps the issue an earlier chat loaded: until the screen's own load of the
+  // order ended, that issue is not the order's.
+  it('opens no chat of an issue the support context held before the load of the order ended', async () => {
+    mockLoadSupportIssue.mockImplementationOnce(() => new Promise(() => undefined));
+    mockSupportIssue = { uid: 'OLD-ISSUE' };
+    renderScreen('?order=O1');
+    await flush();
+
+    expect(mockLoadSupportIssue).toHaveBeenCalledWith('O1');
+    expect(mockNavigate).not.toHaveBeenCalledWith({ pathname: expect.stringMatching(/^\/support\/chat\//) });
+  });
+
+  // The support context keeps the issue it holds while it loads another one (its ticket list, for example): the chat
+  // of an order opens only once the context has finished loading, and then for the issue it loaded.
+  it('opens the chat of an order only after the support context finished loading its issue', async () => {
+    mockIssueLoading = true;
+    mockSupportIssue = { uid: 'OLD-ISSUE' };
+    const { router } = renderScreen('?order=O1');
+
+    expect(mockNavigate).not.toHaveBeenCalledWith({ pathname: expect.stringMatching(/^\/support\/chat\//) });
+
+    // the context finished loading: the screen renders again (here through the router, as after clearParams)
+    mockIssueLoading = false;
+    mockSupportIssue = { uid: 'ISSUE-1' };
+    await act(async () => {
+      await router.navigate('/support/issue', { replace: true });
+    });
+
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/chat/ISSUE-1' });
+    expect(mockNavigate).not.toHaveBeenCalledWith({ pathname: '/support/chat/OLD-ISSUE' });
+  });
+
+  it('opens no chat of an issue the support context holds when the screen was opened without an order', () => {
+    mockSupportIssue = { uid: 'ISSUE-1' };
+    renderScreen('');
+
+    expect(mockNavigate).not.toHaveBeenCalledWith({ pathname: expect.stringMatching(/^\/support\/chat\//) });
   });
 
   it('sends a generic issue with the reason Other, the file in base64 and no transaction, then opens its chat', async () => {
