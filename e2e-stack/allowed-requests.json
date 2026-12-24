@@ -51,6 +51,12 @@
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
+      "path": "/v1/paymentLink/recipient",
+      "why": "the public lookup of an invoice recipient by name; an unknown name answers an error and changes nothing"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
       "path": "/v1/auth/invite/config",
       "why": "whether invitations are switched on; the app reads it at start"
     },
@@ -113,6 +119,12 @@
     {
       "method": "GET",
       "host": "stg.api.dfx.swiss",
+      "path": "/v1/paymentLink/recipient",
+      "why": "the public lookup of an invoice recipient by name; an unknown name answers an error and changes nothing"
+    },
+    {
+      "method": "GET",
+      "host": "stg.api.dfx.swiss",
       "path": "/v1/auth/invite/config",
       "why": "whether invitations are switched on; the app reads it at start"
     },
@@ -171,6 +183,12 @@
       "host": "api.dfx.swiss",
       "path": "/v1/setting/infoBanner",
       "why": "the info banner the app loads at start"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/paymentLink/recipient",
+      "why": "the public lookup of an invoice recipient by name; an unknown name answers an error and changes nothing"
     },
     {
       "method": "GET",
