@@ -28,6 +28,7 @@ import {
   ENVIRONMENT_LOG,
   redactText,
   redactUrl,
+  REFUSED_AFTER_TESTS,
   requestRecord,
   resolveEnvironmentRun,
   type EnvironmentRun,
@@ -248,8 +249,32 @@ export default class EnvironmentReporter implements Reporter {
     }
   }
 
-  onStdOut(chunk: string | Buffer): void {
+  onStdOut(chunk: string | Buffer, test?: TestCase): void {
+    const text = chunk.toString();
+    if (!test && text.startsWith(REFUSED_AFTER_TESTS)) {
+      this.takeRefusedAfterTests(text.slice(REFUSED_AFTER_TESTS.length));
+      return;
+    }
     process.stderr.write(chunk);
+  }
+
+  /**
+   * What a worker's guard refused after its last test (fixtures/environment.ts, refusedAfterTests): each request line
+   * into the log, each refusal a problem of the run.
+   */
+  private takeRefusedAfterTests(json: string): void {
+    let parsed: { records?: unknown; violations?: unknown };
+    try {
+      parsed = JSON.parse(json) as { records?: unknown; violations?: unknown };
+    } catch {
+      this.problems.push('requests were refused after the last test, and their lines could not be read');
+      return;
+    }
+    const records = Array.isArray(parsed.records) ? (parsed.records as LogRecord[]) : [];
+    const violations = Array.isArray(parsed.violations) ? parsed.violations : [];
+    for (const record of records) this.emit({ test: null, ...record });
+    for (const violation of violations) this.problems.push(`after the last test: ${redactText(String(violation))}`);
+    if (violations.length === 0) this.problems.push('requests were refused after the last test');
   }
 
   onStdErr(chunk: string | Buffer): void {

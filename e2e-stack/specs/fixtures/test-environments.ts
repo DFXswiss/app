@@ -708,11 +708,13 @@ const REMOVED_IN_URL = encodeURIComponent(REMOVED);
  * A pair whose name holds a sensitive word, anywhere in a text: the name (also inside a longer word, `apiKey`), a
  * closing quote of a quoted key, `=` or `:` with any spaces, and the value: a quoted text, a Bearer or Basic token, or
  * everything up to the next separator. The scan looks only for sensitive names, so no other pair before one (`Error:
- * otp=…`) can hide it.
+ * otp=…`) can hide it. A value never starts with another sensitive pair (`Auth: otp = 123456`): that pair is matched on
+ * its own and loses its value. A quoted value ends at its closing quote, not at an escaped one (`"foo\"secret"`).
  */
 const SENSITIVE_PAIR = new RegExp(
   `(^|[^A-Za-z0-9_-])([A-Za-z0-9_-]*(?:${SENSITIVE_WORDS})[A-Za-z0-9_-]*)(["']?\\s*[=:]\\s*)` +
-    `("[^"\\n]*"|'[^'\\n]*'|(?:Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+|[^&\\s"'<>#,;)}\\]\\[]+)`,
+    `(?![A-Za-z0-9_-]*(?:${SENSITIVE_WORDS})[A-Za-z0-9_-]*["']?\\s*[=:])` +
+    `("(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*'|(?:Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+|[^&\\s"'<>#,;)}\\]\\[]+)`,
   'gi',
 );
 
@@ -780,6 +782,11 @@ function redactUrlSafe(raw: string): string {
 
 /** The name of the attachment that carries the log of one test from fixtures/environment.ts to the reporter. */
 export const ENVIRONMENT_LOG = 'environment-log';
+/**
+ * The start of the one stdout line a worker writes when it ends with requests refused after its last test (a final
+ * afterAll): their request lines and texts, as JSON, for the reporter, which logs them and fails the run.
+ */
+export const REFUSED_AFTER_TESTS = 'environment-refused-after-tests ';
 /** A request that takes longer is marked `slow` in the log; the run does not fail on it. */
 export const SLOW_MS = 100;
 

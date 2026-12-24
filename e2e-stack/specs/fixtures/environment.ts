@@ -61,6 +61,7 @@ import {
   ENVIRONMENT_LOG,
   redactText,
   redactUrl,
+  REFUSED_AFTER_TESTS,
   requestRecord,
   resolveEnvironmentRun,
   type AllowedRequest,
@@ -138,12 +139,15 @@ const NODE_GUARD = CURRENT.run && process.env.TEST_WORKER_INDEX !== undefined ? 
 
 /** The log of the test that runs now in this worker; undefined between tests. */
 let currentLog: TestLog | undefined;
-/** Requests refused while no test ran (at module level): the next test takes them into its log and fails. */
-const refusedOutsideTests: string[] = [];
+/**
+ * Requests refused while no test ran (at module level, in a hook outside a test): the next test takes them into its
+ * log and fails; those after the last test (a final afterAll) the end of the worker reports (refusedAfterTests).
+ */
+const refusedOutsideTests: Array<{ text: string; record?: LogRecord }> = [];
 
-function refuseOutsideTest(text: string): void {
+function refuseOutsideTest(text: string, record?: LogRecord): void {
   if (currentLog) currentLog.violation(text);
-  else refusedOutsideTests.push(redactText(text));
+  else refusedOutsideTests.push({ text: redactText(text), record });
 }
 
 /** Where this run runs: the test stack (`ci`) or a real environment. */
@@ -1131,7 +1135,17 @@ function guardFetch(run: EnvironmentRun): typeof fetch {
     }
     const log = currentLog;
     if (!log) {
-      refuseOutsideTest(`blocked ${method} ${redactUrl(url)}: fetch outside a test`);
+      refuseOutsideTest(
+        `blocked ${method} ${redactUrl(url)}: fetch outside a test`,
+        requestRecord({
+          source: 'fetch',
+          method,
+          url,
+          timing: 'none',
+          outcome: 'blocked',
+          reason: 'fetch outside a test',
+        }),
+      );
       return Promise.reject(new Error(`Blocked ${method} ${redactUrl(url)}: fetch outside a test`));
     }
     // Tracked from its start, so the end of the test waits for its line (TestLog.settle).
@@ -1205,19 +1219,16 @@ function guardWebSocket(run: EnvironmentRun): unknown {
   return class BlockedWebSocket {
     constructor(url: string | URL) {
       const text = `blocked WebSocket ${redactUrl(String(url))}: Node's WebSocket, ${blockedReason(run)}`;
-      if (currentLog) {
-        currentLog.add(
-          requestRecord({
-            source: 'fetch',
-            method: 'GET',
-            url: String(url),
-            timing: 'none',
-            outcome: 'blocked',
-            reason: `Node's WebSocket, ${blockedReason(run)}`,
-          }),
-        );
-      }
-      refuseOutsideTest(text);
+      const record = requestRecord({
+        source: 'fetch',
+        method: 'GET',
+        url: String(url),
+        timing: 'none',
+        outcome: 'blocked',
+        reason: `Node's WebSocket, ${blockedReason(run)}`,
+      });
+      if (currentLog) currentLog.add(record);
+      refuseOutsideTest(text, record);
       throw new Error(text.replace(/^blocked/, 'Blocked'));
     }
   };
@@ -1247,7 +1258,10 @@ async function writeLog(testInfo: TestInfo, run: EnvironmentRun, log: TestLog): 
 
 /** What the Node guard refused (node-guard.cjs), into the log of the test: one blocked line each. */
 function takeNodeRefusals(log: TestLog): void {
-  for (const text of refusedOutsideTests.splice(0, refusedOutsideTests.length)) log.violation(text);
+  for (const refused of refusedOutsideTests.splice(0, refusedOutsideTests.length)) {
+    if (refused.record) log.add(refused.record);
+    log.violation(refused.text);
+  }
   for (const refused of NODE_GUARD?.drain() ?? []) {
     log.add(
       requestRecord({
@@ -1264,8 +1278,31 @@ function takeNodeRefusals(log: TestLog): void {
 }
 
 type EnvironmentFixtures = { environmentLog: TestLog | undefined };
+type EnvironmentWorkerFixtures = { refusedAfterTests: void };
 
-export const test = base.extend<EnvironmentFixtures>({
+export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>({
+  // What was refused after the last test of this worker (a final afterAll runs after the log of every test is
+  // written): one stdout line with its request lines for the reporter, which logs them and fails the run, and an error
+  // of the worker's end, which fails the run as well.
+  refusedAfterTests: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use) => {
+      await use();
+      const run = CURRENT.run;
+      if (!run) return;
+      const log = new TestLog();
+      takeNodeRefusals(log);
+      if (log.violations.length === 0) return;
+      process.stdout.write(
+        `${REFUSED_AFTER_TESTS}${JSON.stringify({ records: log.records, violations: log.violations })}\n`,
+      );
+      throw new Error(
+        `The request guard of ${run.name} stopped requests after the last test:\n- ${log.violations.join('\n- ')}`,
+      );
+    },
+    { scope: 'worker', auto: true },
+  ],
+
   // The worker's Playwright: a browser it launches gets the guard (guardBrowser), a request context too, and nothing
   // else launches or connects a browser. The worker's own browser and request fixtures come from it.
   playwright: [

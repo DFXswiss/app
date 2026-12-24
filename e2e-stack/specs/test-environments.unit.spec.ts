@@ -602,6 +602,10 @@ test.describe('the run and its log', () => {
         'Error: see https://example.test/a?otp=1&lang=en',
         'Error: see https://example.test/a?otp=%5Bremoved%5D&lang=en',
       ],
+      // A sensitive pair after a sensitive prefix, and an escaped quote inside a quoted value.
+      ['Auth: otp = 123456', 'Auth: otp = [removed]'],
+      ['Authentication: token="private value"', 'Authentication: token="[removed]"'],
+      [JSON.stringify({ password: 'foo"secret' }), '{"password":"[removed]"}'],
     ]) {
       expect(redactText(text), text).toBe(redacted);
     }
@@ -932,6 +936,28 @@ test.describe('the run mode against a local stand-in', () => {
     expect(String(result.lines.find((line) => line.type === 'test')?.error)).toContain(
       `unfinished GET ${standIn.url}/v1/delayed: still running 100 ms after the test ended`,
     );
+  });
+
+  test('a request refused in the final afterAll is logged and fails the run, also when the hook catches it', async () => {
+    const result = await runStandIn({ standIn, specs: { 'after-all.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.lines.find((line) => line.type === 'test')).toMatchObject({ result: 'passed' });
+    expect(result.lines.filter((line) => line.type === 'request' && line.source === 'fetch')).toEqual([
+      expect.objectContaining({
+        test: null,
+        method: 'DELETE',
+        url: `${standIn.url}/v1/read`,
+        outcome: 'blocked',
+        reason: 'fetch outside a test',
+      }),
+    ]);
+    const run = runLine(result.lines);
+    expect(run).toMatchObject({ result: 'failed', tests: { passed: 1 } });
+    expect((run?.problems as string[]).join('\n')).toContain(
+      `after the last test: blocked DELETE ${standIn.url}/v1/read: fetch outside a test`,
+    );
+    // The refused request never left.
+    expect(standIn.hits.filter((hit) => hit.startsWith('DELETE '))).toEqual([]);
   });
 
   test('the params of a request are part of the address that is checked and logged', async () => {
