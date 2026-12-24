@@ -751,9 +751,10 @@ export async function applyReviewRate(review: Locator, rate: number): Promise<Sp
 }
 
 /**
- * Clicks the review's Speed up while the review may close by itself: the page's next read of the account (its own
- * timer) may find the transaction no longer offered and end the review before the click lands. Returns `clicked`, or
- * `closed` when the click failed because the review is gone; any other failure of the click is thrown.
+ * Clicks the review's Speed up while the review may close by itself: the page's own refresh timer stops while the
+ * review is open, but a read of the account started by a live event of wallet-api or by the live updates' fallback poll
+ * (passkey-live.ts) may find the transaction no longer offered and end the review before the click lands. Returns
+ * `clicked`, or `closed` when the click failed because the review is gone; any other failure of the click is thrown.
  */
 export async function confirmUnlessClosed(review: Locator): Promise<'clicked' | 'closed'> {
   const confirm = review.getByRole('button', { name: TEXT.speedUp, exact: true });

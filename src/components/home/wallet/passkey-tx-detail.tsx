@@ -45,6 +45,8 @@ import {
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeySpeedUp, {
   SPEED_UP_END_LEAD,
+  SPEED_UP_EXPIRED,
+  SPEED_UP_EXPIRED_NEW,
   SPEED_UP_NOT_OFFERED_NOW,
   SPEED_UP_READ_FAILED,
   SPEED_UP_SENT,
@@ -453,7 +455,7 @@ export default function PasskeyTxDetail({
   // offers Speed up again it is shown below SPEED_UP_END_LEAD, which names it the answer to the last attempt, until the
   // next click (`offeredSince` keeps the lead-in when a later answer withdraws the offer again). SPEED_UP_READ_FAILED
   // reports in the past itself and needs none. A row's reason (speedUpReason) is no end sentence and follows the
-  // newest answer.
+  // newest answer. SPEED_UP_EXPIRED names no button; SPEED_UP_EXPIRED_NEW stands below it only while Speed up is shown.
   const [speedUpEnd, setSpeedUpEnd] = useState<{
     text: string;
     values?: Record<string, string>;
@@ -488,6 +490,13 @@ export default function PasskeyTxDetail({
   const viewId = useRef<string | undefined>(undefined);
   // Whether the last config read asked for opaque links (opaqueTxLinks): the review's opening answer is read with it.
   const opaqueRef = useRef(false);
+  // The page's reads are numbered at their start (`readStarts`). The review's opening answer is newer than every read
+  // that started before the click on Speed up (`openingAfter`, the count at the click): once the page took that answer
+  // (onAccount), such a read ends without effect (`supersededUpTo`), also when it answers later, so an older answer never
+  // replaces the newer one.
+  const readStarts = useRef(0);
+  const openingAfter = useRef(0);
+  const supersededUpTo = useRef(0);
 
   useEffect(() => {
     const session = getOpenPasskey();
@@ -496,6 +505,9 @@ export default function PasskeyTxDetail({
     liveSeen.current = live;
     // A new token, key ring or id re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
+    const started = ++readStarts.current;
+    // Cancelled, or older than the review's opening answer the page took meanwhile: this read sets nothing.
+    const stale = () => cancelled || started <= supersededUpTo.current;
     // The poll while the transaction waits for a block and a live event read in the background.
     const sameId = viewId.current === id;
     viewId.current = id;
@@ -538,17 +550,17 @@ export default function PasskeyTxDetail({
       }
       opaqueRef.current = opaque;
       const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
-      if (cancelled) return;
+      if (stale()) return;
       setView(viewOfAnswer(answer, id, opaque));
     })()
       // Whether this attempt's read succeeded is kept with it (`readAfterClose` above decides what that offers).
       .then(() => {
-        if (!cancelled) setLoaded({ attempt, read: true });
+        if (!stale()) setLoaded({ attempt, read: true });
       })
       .catch(() => {
         // A failed read in the background keeps a shown page; the next one tries again. A page without a shown
         // transaction reports the failure.
-        if (!cancelled) {
+        if (!stale()) {
           setView((current) =>
             quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
           );
@@ -694,6 +706,8 @@ export default function PasskeyTxDetail({
   // the same render, and it is cleared, so it does not come back with a later answer that withdraws the offer again. A
   // sentence of the review's end (`leadIn`) gets its lead-in in the same render and keeps it until the next click.
   const offeredNow = speedUpOffer !== undefined && readAfterClose;
+  // The Speed up button is shown: offered now, no review open and online (nothing can be sent offline).
+  const speedUpShown = offeredNow && !reviewing && online;
   useEffect(() => {
     if (!offeredNow) return;
     setSpeedUpEnd((end) =>
@@ -920,6 +934,12 @@ export default function PasskeyTxDetail({
           >
             {t(speedUpEnd.text, speedUpEnd.values)}
           </p>
+          {/* The expiry names the button that prepares a new speed-up only while that button is shown. */}
+          {speedUpEnd.text === SPEED_UP_EXPIRED && speedUpShown && (
+            <p className="mt-1 text-dfxGray-800" data-testid="passkey-speed-up-end-new">
+              {t(SPEED_UP_EXPIRED_NEW)}
+            </p>
+          )}
         </>
       )}
       {/* Only from an answer read after the last close or send: a reload still on its way offers nothing. */}
@@ -987,7 +1007,7 @@ export default function PasskeyTxDetail({
         </p>
       )}
       {/* Only from an answer read after the last close or send, and only online: nothing can be sent offline. */}
-      {speedUpOffer && !reviewing && readAfterClose && online && (
+      {speedUpShown && (
         <button
           ref={speedUpButton}
           type="button"
@@ -995,6 +1015,7 @@ export default function PasskeyTxDetail({
           onClick={() => {
             setCancelNote(undefined);
             setSpeedUpEnd(undefined);
+            openingAfter.current = readStarts.current;
             setSpeedUpTarget(speedUpOffer);
           }}
         >
@@ -1023,10 +1044,11 @@ export default function PasskeyTxDetail({
           }
           listed={view.status !== 'missing'}
           // The review's opening answer is the page's newest read of this attempt: the page shows it and applies its
-          // own rule to it, so page and review agree before anything is prepared. Withdrawn there, `offered` above ends
-          // the review (onWithdrawn) with the row's reason or SPEED_UP_NOT_OFFERED_NOW; without the transaction,
-          // `listed` closes it.
+          // own rule to it, so page and review agree before anything is prepared. Withdrawn there, the review ends
+          // itself (onWithdrawn) with the row's reason or SPEED_UP_NOT_OFFERED_NOW; without the transaction, `listed`
+          // closes it. A read of the page that started before the click answers nothing after this one.
           onAccount={(account) => {
+            supersededUpTo.current = openingAfter.current;
             const next = viewOfAnswer(account, id, opaqueRef.current);
             setView(next);
             setLoaded({ attempt, read: true });

@@ -59,7 +59,11 @@ export const SPEED_UP_SENT = 'The speed-up was sent. Its status is shown on this
 export const SPEED_UP_MAY_BE_SENT = 'The speed-up may have been sent. Try again submits this same speed-up again.';
 // A refused submit changes nothing about the transaction, whatever state it is in now (it may also have been confirmed).
 export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. Nothing changed for this transaction.';
-export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent. Speed up prepares a new one.';
+// The expiry promises no button: the page adds SPEED_UP_EXPIRED_NEW below it only while it offers Speed up
+// (passkey-tx-detail.tsx), since a later answer may no longer offer it, and nothing is offered offline or while the
+// page reads again.
+export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent.';
+export const SPEED_UP_EXPIRED_NEW = 'Speed up prepares a new one.';
 // Shown with the review prepared again after the confirmation's prepare differed from the shown one in anything
 // sameSpeedUp compares (a figure, but also only the test-value hint or the mark of a price that is not current), or after
 // the device refused it (`speed-up-mismatch`). It names no figure, so it is true in every one of these cases.
@@ -507,8 +511,9 @@ export default function PasskeySpeedUp({
   onWithdrawn: () => void;
   // The review's own opening read of the account (receiveAccount), handed to the page before the first prepare: the
   // page shows that answer and says by its own rule (speedUpOfferOf of passkey-tx-detail.tsx) whether it still offers
-  // this speed-up. No prepare is asked while it does not: the page's newest answer then is that one, and `offered` or
-  // `listed` end or close the review (the effects below), unsigned and with nothing prepared.
+  // this speed-up. While it does not, no prepare is asked and the review ends by itself (onWithdrawn, the effect below),
+  // whatever `offered` still says, or closes when the answer no longer lists the transaction (`listed`), unsigned and
+  // with nothing prepared.
   onAccount: (account: SpeedUpAccount) => boolean;
   // The payment pays a DFX sale (passkey-sale.ts): the review names no recipient.
   sale?: boolean;
@@ -531,6 +536,10 @@ export default function PasskeySpeedUp({
   // An incoming payment's hint (SPEED_UP_INCOMING_HINT): shown from the first prepared child of this review on, and from
   // then on only while the newest account answer still offers the speed-up (`offered`).
   const [hintProven, setHintProven] = useState(false);
+  // Set when the page said that the review's opening answer does not offer this speed-up (onAccount false): the review
+  // then ends as on a withdrawn offer, also when `offered` still reads true (an older answer of the page in the same
+  // render), so it never stays «preparing».
+  const [withdrawnAtOpening, setWithdrawnAtOpening] = useState(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -738,9 +747,12 @@ export default function PasskeySpeedUp({
         currency,
       };
       // The opening answer is the newest one: the page applies its rule to it first. While it does not offer this
-      // speed-up, nothing is prepared; the page's props then end the review (onWithdrawn with the row's reason or
-      // SPEED_UP_NOT_OFFERED_NOW) or close it (the transaction not found), and the step stays «preparing» until then.
-      if (!onAccountRef.current(account)) return;
+      // speed-up, nothing is prepared, and the review ends by itself (the effect of the offer below: onWithdrawn, with
+      // the row's reason or SPEED_UP_NOT_OFFERED_NOW) or closes when the answer no longer lists the transaction.
+      if (!onAccountRef.current(account)) {
+        setWithdrawnAtOpening(true);
+        return;
+      }
       await prepare(sendableFeeRate(fees.rates.fast));
     })().catch((error: unknown) => {
       // A failed opening read (the account, the fees or the currency): nothing was prepared, and the review ends with
@@ -787,12 +799,20 @@ export default function PasskeySpeedUp({
   // released when it answers, prepare), and the page says why. A speed-up being confirmed reads the offer once more in
   // its confirmation callback, before the passkey ceremony or the password prompt (confirm), and is declined there
   // unsigned. A signed one (being sent, or Try again after a submit) stays: the submit's outcome decides. A switch read
-  // off or an answer without the transaction end or close the review first (the effects above).
+  // off or an answer without the transaction end or close the review first (the effects above). An opening answer the
+  // page found not offering this speed-up (withdrawnAtOpening) ends the review the same way, whatever `offered` says.
   useEffect(() => {
-    if (offered || !switchOn || !listed || step.status === 'sending' || step.status === 'submit-failed') return;
+    if (
+      (offered && !withdrawnAtOpening) ||
+      !switchOn ||
+      !listed ||
+      step.status === 'sending' ||
+      step.status === 'submit-failed'
+    )
+      return;
     void releasePreview();
     onWithdrawnRef.current();
-  }, [offered, switchOn, listed, step.status]);
+  }, [offered, withdrawnAtOpening, switchOn, listed, step.status]);
 
   function keep(): void {
     void releasePreview();

@@ -163,6 +163,7 @@ import PasskeySpeedUp, {
   SPEED_UP_CONFIRM,
   SPEED_UP_CURRENT_RATE,
   SPEED_UP_EXPIRED,
+  SPEED_UP_EXPIRED_NEW,
   SPEED_UP_INCOMING_HINT,
   SPEED_UP_KEEP,
   SPEED_UP_RATE_ABOVE_MAX,
@@ -2555,6 +2556,51 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       view.unmount();
     }
   });
+
+  // The expiry of a signed speed-up (PrepareExpired at its submit) says that nothing was sent and promises no button:
+  // "Speed up prepares a new one." stands below it only while the page shows Speed up, so not once the read after the
+  // end no longer offers it, and not offline.
+  it.each([
+    ['offers Speed up again', true],
+    ['no longer offers Speed up', false],
+  ] as const)(
+    'names the button that prepares a new speed-up after an expiry only while it is shown, when the read after the end %s',
+    async (_case, offers) => {
+      await renderPage();
+      await openReview();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+      mockSign.mockRejectedValueOnce(
+        submitError('submit-refused', prepared({}, 'su-2'), {
+          code: 'PrepareExpired',
+          userMessage: 'x',
+          retryable: false,
+          statusCode: 410,
+        }),
+      );
+      if (!offers) {
+        mockReceiveAccount.mockResolvedValue(
+          account([outRow(P, true)], [payment({ status: 'confirmed', speedUp: { possible: false } })]),
+        );
+      }
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      const end = screen.getByTestId('passkey-speed-up-end');
+      expect(end).toHaveTextContent(SPEED_UP_EXPIRED);
+      expect(end).not.toHaveTextContent(SPEED_UP_EXPIRED_NEW);
+      if (offers) {
+        expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+        expect(screen.getByTestId('passkey-speed-up-end-new')).toHaveTextContent(SPEED_UP_EXPIRED_NEW);
+        // Offline the button is not shown, and the sentence that names it goes with it.
+        offline(true);
+        await settle();
+        expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+        expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_EXPIRED);
+      } else {
+        expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+      }
+      expect(screen.queryByTestId('passkey-speed-up-end-new')).not.toBeInTheDocument();
+    },
+  );
 
   it('names a refusal of the prepare and reads the page again when it says the data is old', async () => {
     mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('PaymentAlreadyConfirmed'));
@@ -5675,7 +5721,8 @@ describe('the helpers of the review', () => {
     pin(SPEED_UP_SENT).toBe('The speed-up was sent. Its status is shown on this page.');
     pin(SPEED_UP_MAY_BE_SENT).toBe('The speed-up may have been sent. Try again submits this same speed-up again.');
     pin(SPEED_UP_NOT_SENT).toBe('The speed-up was not sent. Nothing changed for this transaction.');
-    pin(SPEED_UP_EXPIRED).toBe('This speed-up has expired. Nothing was sent. Speed up prepares a new one.');
+    pin(SPEED_UP_EXPIRED).toBe('This speed-up has expired. Nothing was sent.');
+    pin(SPEED_UP_EXPIRED_NEW).toBe('Speed up prepares a new one.');
     pin(SPEED_UP_CHANGED).toBe('The details of the speed-up changed. Check them and confirm again.');
     pin(SPEED_UP_RATE_FUNDS).toBe(
       'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.',
@@ -8764,6 +8811,71 @@ describe('the review follows the switch and the connection after every await', (
     expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
       errorTexts.speedUpErrorMessage(new Error('offline')),
     );
+  });
+
+  // A read of the page that was on its way when Speed up was clicked is older than the review's opening answer, even
+  // when it answers after it: it sets nothing once the page took the opening answer (the page orders its reads by their
+  // start), so the older answer, which still offers the speed-up, neither keeps the review open nor brings Speed up
+  // back. In order: a live read of the page starts and waits; Speed up is clicked; the opening answer (the payment
+  // confirmed) and then the older answer (still offered) arrive in one render; every later read answers confirmed.
+  it('lets no read started before the click overwrite the opening answer, and ends the review before any prepare', async () => {
+    await renderPage();
+    const offering = account([outRow()], [payment()]);
+    const confirmed = account([outRow(P, true)], [payment({ status: 'confirmed', speedUp: { possible: false } })]);
+    let older: (value: unknown) => void = () => undefined;
+    let opening: (value: unknown) => void = () => undefined;
+    mockReceiveAccount.mockImplementationOnce(() => new Promise((resolve) => (older = resolve)));
+    const reads = mockReceiveAccount.mock.calls.length;
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(reads + 1);
+    mockReceiveAccount.mockImplementationOnce(() => new Promise((resolve) => (opening = resolve)));
+    mockReceiveAccount.mockResolvedValue(confirmed);
+    await openReview();
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(reads + 2);
+    expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
+    await act(async () => {
+      opening(confirmed);
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      older(offering);
+    });
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.queryByText(SPEED_UP_PREPARING)).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_NOT_OFFERED_NOW);
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+    expect(mockSpeedUp).not.toHaveBeenCalled();
+  });
+
+  // The review ends by itself once the page says its opening answer does not offer the speed-up, also while the
+  // page's `offered` still reads true (an older answer in the same render): it never stays «preparing».
+  it('ends by itself when its opening answer does not offer the speed-up, whatever `offered` still says', async () => {
+    const onWithdrawn = jest.fn();
+    const onAccount = jest.fn(() => false);
+    const send = (createWalletClient() as unknown as { bitcoinSend: () => unknown }).bitcoinSend();
+    render(
+      <PasskeySpeedUp
+        target={{ direction: 'outgoing', txid: P }}
+        send={send as never}
+        t={(text) => text}
+        locale="en-US"
+        online
+        switchOn
+        offered
+        listed
+        onClose={jest.fn()}
+        onSent={jest.fn()}
+        onRefused={jest.fn()}
+        onEnded={jest.fn()}
+        onWithdrawn={onWithdrawn}
+        onAccount={onAccount}
+      />,
+    );
+    await settle();
+    expect(onAccount).toHaveBeenCalledTimes(1);
+    expect(onWithdrawn).toHaveBeenCalledTimes(1);
+    expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
   });
 
   it('ends the rate step of a wait with the sentence when the switch reads off, and Apply asks nothing', async () => {

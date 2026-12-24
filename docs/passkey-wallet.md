@@ -452,9 +452,10 @@ bleibt. Steht die Zahlung gar nicht mehr in der Antwort, sagt die Seite, dass di
 die Prüfung schliesst sich wie mit **Keep as it is**. Das gilt schon für die Antwort, die die Prüfung beim Öffnen selbst
 liest: Sie ist die neueste, die Seite zeigt sie und prüft sie nach derselben Regel wie ihren Knopf, bevor etwas
 vorbereitet wird. Bietet sie die Beschleunigung nicht mehr an, endet die Prüfung ohne jede Vorbereitung auf demselben
-Weg (der Grund der Zeile oder **This transaction cannot be sped up right now. Nothing was sent.**), und ohne die
-Transaktion schliesst sie sich; schlägt dieses Lesen fehl, endet sie ohne Vorbereitung mit dem Satz von wallet-api zum
-Fehler.
+Weg (der Grund der Zeile oder **This transaction cannot be sped up right now. Nothing was sent.**), auch wenn eine ältere
+Antwort der Seite im selben Moment ankommt, und ohne die Transaktion schliesst sie sich; schlägt dieses Lesen fehl, endet
+sie ohne Vorbereitung mit dem Satz von wallet-api zum Fehler. Ein Lesen der Seite, das vor dem Klick auf **Speed up**
+begann, ändert nach dieser Antwort nichts mehr, auch wenn es später ankommt.
 
 Für jeden Satz, mit dem eine Prüfung endet, gilt dieselbe Regel, damit keiner je falsch dasteht: Ein Satz, der berichtet,
 was geschah (die Ablehnung von wallet-api auf den Klick, das fehlgeschlagene Lesen, nichts gesendet), bleibt bis zum
@@ -467,7 +468,9 @@ späteres Lesen den Knopf wieder zurücknimmt. **The latest state of this transa
 was stopped. Nothing was sent.** berichtet selbst in der Vergangenheit und braucht diese Zeile nicht. Ein Satz, der von
 jetzt spricht (**This transaction cannot be sped up right now. Nothing was sent.** und **Speeding up is not available
 right now. Nothing was sent.**), steht nur, bis die Seite **Speed up** wieder anbietet, und verschwindet dann; der
-Grund der Zeile folgt ohnehin der neuesten Antwort.
+Grund der Zeile folgt ohnehin der neuesten Antwort. Ist eine signierte Beschleunigung beim Einreichen abgelaufen, steht
+**This speed-up has expired. Nothing was sent.**; **Speed up prepares a new one.** steht darunter nur, solange die Seite
+den Knopf zeigt (nicht offline, nicht während sie neu liest und nicht, wenn die neueste Antwort ihn nicht mehr anbietet).
 
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
 **Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt

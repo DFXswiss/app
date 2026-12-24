@@ -2445,11 +2445,7 @@ test.describe('Passkey speed up', () => {
       'passkey-tx-speed-up-submit-refused.png',
       'The speed-up was not sent. Nothing changed for this transaction.',
     ],
-    [
-      'expired',
-      'passkey-tx-speed-up-expired.png',
-      'This speed-up has expired. Nothing was sent. Speed up prepares a new one.',
-    ],
+    ['expired', 'passkey-tx-speed-up-expired.png', 'This speed-up has expired. Nothing was sent.'],
   ] as const) {
     test(`shows a speed-up whose submit ended as ${submit}`, async ({ page }) => {
       await openPayment(page, { speedUp: 'ok', submit });
@@ -2467,6 +2463,16 @@ test.describe('Passkey speed up', () => {
       await end.scrollIntoViewIfNeeded();
       await expect(lead).toBeInViewport({ ratio: 1 });
       await expect(end).toBeInViewport({ ratio: 1 });
+      // The expiry names the button that prepares a new speed-up only while it is shown, as here.
+      const again = page.getByTestId('passkey-speed-up-end-new');
+      if (submit === 'expired') {
+        await expect(again).toHaveText('Speed up prepares a new one.');
+        await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toBeVisible();
+        await again.scrollIntoViewIfNeeded();
+        await expect(again).toBeInViewport({ ratio: 1 });
+      } else {
+        await expect(again).toHaveCount(0);
+      }
       await shot(page, name);
     });
   }
