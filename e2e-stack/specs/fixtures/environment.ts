@@ -50,6 +50,7 @@ import {
   type BrowserContext,
   type Page,
   type Request,
+  type Route,
   type TestInfo,
 } from '@playwright/test';
 import { isolateFromExternalHosts } from './external-hosts';
@@ -164,7 +165,11 @@ export function featureSwitch(name: string): boolean {
 class TestLog {
   readonly records: LogRecord[] = [];
   readonly violations: string[] = [];
-  private readonly pending = new Set<Promise<unknown>>();
+  /** Requests that started and have not written their line yet, with what they are (source, method, address). */
+  private readonly pending = new Map<
+    Promise<unknown>,
+    { source: RequestFields['source']; method: string; url: string }
+  >();
 
   add(record: LogRecord): void {
     this.records.push(record);
@@ -174,16 +179,43 @@ class TestLog {
     this.violations.push(redactText(text));
   }
 
-  track(work: Promise<unknown>): void {
-    const settled = work.catch(() => undefined);
-    this.pending.add(settled);
+  /** Registers a request from its start until its line is written; returns the work unchanged. */
+  track<T>(source: RequestFields['source'], method: string, url: string, work: Promise<T>): Promise<T> {
+    const settled = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.pending.set(settled, { source, method, url });
     void settled.finally(() => this.pending.delete(settled));
+    return work;
   }
 
-  async settle(): Promise<void> {
-    while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
+  /**
+   * Waits, at most `limitMs`, until every request that started has written its line, so a request still running when
+   * the test ended is logged with its outcome. One that is still running then gets a line `unfinished` and fails the
+   * test: the log never passes with a request missing.
+   */
+  async settle(limitMs: number): Promise<void> {
+    const end = Date.now() + limitMs;
+    while (this.pending.size > 0 && Date.now() < end) {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        Promise.allSettled([...this.pending.keys()]),
+        new Promise<void>((resolve) => (timer = setTimeout(resolve, end - Date.now()))),
+      ]);
+      clearTimeout(timer);
+    }
+    for (const [work, { source, method, url }] of this.pending) {
+      this.pending.delete(work);
+      const reason = `still running ${limitMs} ms after the test ended`;
+      this.add(requestRecord({ source, method, url, timing: 'none', outcome: 'unfinished', reason }));
+      this.violation(`unfinished ${method} ${redactUrl(url)}: ${reason}`);
+    }
   }
 }
+
+/** How long the end of a test waits for its requests still running: longer than the guard's own request timeout. */
+const SETTLE_LIMIT_MS = REQUEST_TIMEOUT_MS + 5_000;
 
 function blockedReason(run: EnvironmentRun): string {
   return `not in the allowed requests of ${run.name} (e2e-stack/allowed-requests.json)`;
@@ -377,7 +409,7 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
   guardedContexts.set(context, () => seen.filter((request) => !routed.has(request)));
   contextsOfThisTest.push(context);
 
-  await context.route('**/*', async (route) => {
+  const handle = async (route: Route): Promise<void> => {
     const request = route.request();
     routed.add(request);
     const firstMethod = request.method();
@@ -457,7 +489,11 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       reason = `the browser no longer waited for the answer: ${(error as Error).message}`;
     }
     log.add(hopRecord(method, url, passed, outcome, reason));
-  });
+  };
+  // Each request is tracked from its start, so the end of the test waits for its line (TestLog.settle).
+  await context.route('**/*', (route) =>
+    log.track('browser', route.request().method(), route.request().url(), handle(route)),
+  );
 
   // No WebSocket is on any list: each one is closed before it connects.
   await context.routeWebSocket(/.*/, (socket) => {
@@ -621,6 +657,29 @@ function resolveLikePlaywright(url: string, baseURL: string | undefined): string
   }
 }
 
+/**
+ * The address with the request's `params` as Playwright adds them (APIRequestContext.fetch in playwright-core): a
+ * string or URLSearchParams replaces the query, an object appends each defined value as text. The guard checks and
+ * logs this address.
+ */
+function withParamsLikePlaywright(url: string, params: unknown): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (typeof params === 'string' || params instanceof URLSearchParams) {
+    const encoded = params.toString();
+    if (encoded) parsed.search = encoded;
+  } else if (params !== null && typeof params === 'object') {
+    for (const [name, value] of Object.entries(params as Record<string, unknown>)) {
+      if (value !== undefined) parsed.searchParams.append(name, String(value));
+    }
+  }
+  return parsed.toString();
+}
+
 /** The baseURL of a browser context, which its `request` and every page's `request` use (`_options` of the client). */
 function contextBaseURL(context: BrowserContext): string | undefined {
   return (context as unknown as { _options?: { baseURL?: string } })._options?.baseURL;
@@ -640,13 +699,22 @@ function guardApi(
       if (typeof property !== 'string' || !API_METHODS.includes(property) || typeof value !== 'function') {
         return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
       }
-      return async (urlOrRequest: string | Request, options: Record<string, unknown> = {}) => {
+      return (urlOrRequest: string | Request, options: Record<string, unknown> = {}): Promise<APIResponse> => {
         const rawUrl = typeof urlOrRequest === 'string' ? urlOrRequest : urlOrRequest.url();
-        const url = resolveLikePlaywright(rawUrl, baseURL);
+        const url = withParamsLikePlaywright(resolveLikePlaywright(rawUrl, baseURL), options.params);
         const method =
           property === 'fetch'
-            ? String(options.method ?? (typeof urlOrRequest === 'string' ? 'GET' : urlOrRequest.method())).toUpperCase()
+            ? String(options.method || (typeof urlOrRequest === 'string' ? 'GET' : urlOrRequest.method())).toUpperCase()
             : property.toUpperCase();
+        return log.track(source, method, url, send(urlOrRequest, options, method, url));
+      };
+
+      async function send(
+        urlOrRequest: string | Request,
+        options: Record<string, unknown>,
+        method: string,
+        url: string,
+      ): Promise<APIResponse> {
         if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
           log.add(
             requestRecord({ source, method, url, timing: 'none', outcome: 'blocked', reason: blockedReason(run) }),
@@ -693,7 +761,7 @@ function guardApi(
           );
           throw error;
         }
-      };
+      }
     },
   });
   guardedApis.add(guarded);
@@ -1044,18 +1112,33 @@ function fetchHeaders(input: Parameters<typeof fetch>[0], init?: Parameters<type
  * own, checked when the test sends it. Installed when this file loads, before any spec code runs.
  */
 function guardFetch(run: EnvironmentRun): typeof fetch {
-  return async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-    const url = new URL(
-      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url,
-    ).toString();
-    const method = String(
-      init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET'),
-    ).toUpperCase();
+  return (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
+    let url: string;
+    let method: string;
+    try {
+      url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url).toString();
+      method = String(
+        init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET'),
+      ).toUpperCase();
+    } catch (error) {
+      return Promise.reject(error as Error);
+    }
     const log = currentLog;
     if (!log) {
       refuseOutsideTest(`blocked ${method} ${redactUrl(url)}: fetch outside a test`);
-      throw new Error(`Blocked ${method} ${redactUrl(url)}: fetch outside a test`);
+      return Promise.reject(new Error(`Blocked ${method} ${redactUrl(url)}: fetch outside a test`));
     }
+    // Tracked from its start, so the end of the test waits for its line (TestLog.settle).
+    return log.track('fetch', method, url, send(input, init, log, method, url));
+  };
+
+  async function send(
+    input: Parameters<typeof fetch>[0],
+    init: Parameters<typeof fetch>[1],
+    log: TestLog,
+    method: string,
+    url: string,
+  ): Promise<Response> {
     if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
       log.add(
         requestRecord({ source: 'fetch', method, url, timing: 'none', outcome: 'blocked', reason: blockedReason(run) }),
@@ -1108,7 +1191,7 @@ function guardFetch(run: EnvironmentRun): typeof fetch {
     }
     const empty = [101, 204, 205, 304].includes(passed.status) || method === 'HEAD';
     return new Response(empty ? null : new Uint8Array(passed.body), { status: passed.status, headers });
-  };
+  }
 }
 
 /** Node's WebSocket in a run: on no list, so every one is refused and logged. */
@@ -1214,7 +1297,7 @@ export const test = base.extend<EnvironmentFixtures>({
       takeNodeRefusals(log);
       try {
         await use(log);
-        await log.settle();
+        await log.settle(SETTLE_LIMIT_MS);
       } finally {
         currentLog = undefined;
       }

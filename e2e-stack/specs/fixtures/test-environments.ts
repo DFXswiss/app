@@ -724,21 +724,28 @@ export function redactUrl(raw: string): string {
 /**
  * A free text (an error, a console message, a step title) with addresses, bearer tokens, cookies and JWTs taken out;
  * a pair with a sensitive name anywhere in the text (`?token=…` of a relative address, as Playwright names a step,
- * `token=…`, `"token": "…"`, `token: …` of a console message) loses its value too; a bare number stays (`code: 404`).
+ * `token=…`, `"token": "…"`, `token: …` of a console message) loses its value too, also a number (`otp=123456`); only
+ * an HTTP status code stays (`code: 404`, `status=500`). A Cookie, Set-Cookie or Authorization header loses its whole
+ * value, every pair after the first separator too.
  */
 export function redactText(text: string): string {
   return text
+    .replace(/\b(cookie|set-cookie|authorization)("?\s*[:=]\s*)[^\n]*/gi, `$1$2${REMOVED}`)
     .replace(/https?:\/\/[^\s"'<>)]+/g, (match) => redactUrlSafe(match))
     .replace(
       /(^|[^A-Za-z0-9_-])([A-Za-z0-9_-]+)("?\s*[=:]\s*"?)([^&\s"'<>#,;)}[\]]+)/g,
       (match, before: string, name: string, between: string, value: string) =>
-        SENSITIVE_NAME.test(name) && value !== REMOVED && !/^\d+$/.test(value)
+        SENSITIVE_NAME.test(name) && value !== REMOVED && !isStatusCode(name, value)
           ? `${before}${name}${between}${REMOVED}`
           : match,
     )
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REMOVED}`)
-    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)?/g, REMOVED)
-    .replace(/\b(cookie|set-cookie|authorization)\s*[:=]\s*[^\n;]+/gi, `$1: ${REMOVED}`);
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)?/g, REMOVED);
+}
+
+/** An HTTP status code under a status name (`code: 404`, `statusCode=500`): the one number a sensitive name keeps. */
+function isStatusCode(name: string, value: string): boolean {
+  return /^(status|code|status_?code|http_?code)$/i.test(name) && /^[1-5]\d\d$/.test(value);
 }
 
 function redactUrlSafe(raw: string): string {
@@ -818,7 +825,8 @@ export function requestRecord(fields: RequestFields): LogRecord {
     wait_ms: ms(fields.wait),
     download_ms: ms(fields.download),
     total_ms: total,
-    slow: total === null ? null : total > SLOW_MS,
+    // Compared before rounding: 100.04 ms is above 100 ms although it is logged as 100.
+    slow: total === null ? null : (fields.total as number) > SLOW_MS,
     timing: fields.timing,
     outcome: fields.outcome,
     reason: fields.reason ? redactText(fields.reason) : null,

@@ -18,8 +18,10 @@ import {
   runStandIn,
   STAND_IN_COMMIT,
   STAND_IN_SECRET,
+  standInReads,
   startStandIn,
   type StandIn,
+  type StandInRun,
 } from './fixtures/environment-stand-in';
 import {
   ALLOWED_LOCAL_MODULES,
@@ -37,10 +39,12 @@ import {
   redactText,
   redactUrl,
   REQUEST_KEYS,
+  requestRecord,
   resolveEnvironmentRun,
   selectedSpecs,
   specFilesIn,
   SPECS_DIR,
+  type AllowedRequest,
 } from './fixtures/test-environments';
 
 const FILE_TEXT = (lines: string[]): string => `{\n${lines.join('\n')}\n}\n`;
@@ -565,10 +569,40 @@ test.describe('the run and its log', () => {
     for (const secret of ['abc.def.ghi', 'sid=1', 'otp=99', 'eyJhbGciOiJIUzI1NiJ9']) expect(text).not.toContain(secret);
     // A step title names a relative address.
     expect(redactText('GET "/v1/read?token=abc&lang=en"')).toBe('GET "/v1/read?token=[removed]&lang=en"');
-    // A console message names pairs in free text; a bare number stays.
+    // A console message names pairs in free text; an HTTP status code stays.
     expect(redactText('failed with token=abc, {"apiKey": "k-1"}, session: s1, status code: 404')).toBe(
       'failed with token=[removed], {"apiKey": "[removed]"}, session: [removed], status code: 404',
     );
+  });
+
+  test('a numeric secret and every cookie of a header never reach the log; only a status code stays', () => {
+    // A step title, a test error and a console message: each passes redactText before it is logged.
+    expect(redactText('fill the one-time code otp=123456')).toBe('fill the one-time code otp=[removed]');
+    expect(redactText('Error: login failed {"otp": 123456, "token": 42}')).toBe(
+      'Error: login failed {"otp": [removed], "token": [removed]}',
+    );
+    expect(redactText('password: 987654, code=123456, code=404, status: 500, statusCode: 201')).toBe(
+      'password: [removed], code=[removed], code=404, status: 500, statusCode: 201',
+    );
+    // A Cookie or Set-Cookie header loses its whole value, not only the first pair.
+    expect(redactText('Cookie: first=a; sid=private-value')).toBe('Cookie: [removed]');
+    expect(redactText('Set-Cookie: sid=private-value; Path=/; HttpOnly')).toBe('Set-Cookie: [removed]');
+    expect(redactText('sent {"cookie": "first=a; sid=private-value"}')).not.toContain('private-value');
+  });
+
+  test('slow is decided on the measured time, before it is rounded for the log', () => {
+    const timed = (total: number): Record<string, unknown> =>
+      requestRecord({
+        source: 'request',
+        method: 'GET',
+        url: 'http://127.0.0.1:1/v1/read',
+        total,
+        timing: 'total-only',
+        outcome: 'finished',
+      });
+    expect(timed(99.96)).toMatchObject({ total_ms: 100, slow: false });
+    expect(timed(100)).toMatchObject({ total_ms: 100, slow: false });
+    expect(timed(100.04)).toMatchObject({ total_ms: 100, slow: true });
   });
 
   test('an incomplete test log is named', () => {
@@ -628,6 +662,9 @@ test.describe('the run mode against a local stand-in', () => {
 
   test('a passing run logs the run, each step and each request, without secrets', async () => {
     const result = await runStandIn({ standIn, specs: { 'reads.check.ts': true } });
+    const run = runLine(result.lines);
+    // The problems first: a failure names what failed the run, not only its exit code.
+    expect(run?.problems, result.stderr).toEqual([]);
     expect(result.status, result.stderr).toBe(0);
     expect(
       result.lines.filter((line) => line.type === 'not-json'),
@@ -635,7 +672,6 @@ test.describe('the run mode against a local stand-in', () => {
     ).toEqual([]);
     expect(result.stdout).not.toContain(STAND_IN_SECRET);
 
-    const run = runLine(result.lines);
     expect(run).toMatchObject({
       environment: 'stand-in',
       result: 'passed',
@@ -681,9 +717,84 @@ test.describe('the run mode against a local stand-in', () => {
     expect(requests.filter((line) => line.source === 'fetch')).toEqual([
       expect.objectContaining({ method: 'GET', url: `${standIn.url}/v1/read`, status: 200, outcome: 'finished' }),
     ]);
-    expect(requests.filter((line) => line.source === 'reporter').map((line) => line.url)).toEqual(
-      expect.arrayContaining([`${standIn.url}/version.json`, `${standIn.url}/version`]),
+    // Exactly one line per version GET.
+    expect(
+      requests
+        .filter((line) => line.source === 'reporter')
+        .map((line) => `${String(line.outcome)} ${String(line.status)} ${String(line.url)}`)
+        .sort(),
+    ).toEqual([`finished 200 ${standIn.url}/version`, `finished 200 ${standIn.url}/version.json`]);
+  });
+
+  test('a request still running when the test ends is waited for and logged, so no line is missing', async () => {
+    const result = await runStandIn({ standIn, specs: { 'delayed.check.ts': true } });
+    expect(runLine(result.lines)?.problems, result.stderr).toEqual([]);
+    expect(result.status, result.stderr).toBe(0);
+    const delayed = result.lines.filter((line) => line.type === 'request' && String(line.url).includes('/v1/delayed'));
+    // The stand-in answers 500 ms after the test body ended: the line has the answer.
+    expect(delayed.filter((line) => line.source === 'fetch')).toEqual([
+      expect.objectContaining({ url: `${standIn.url}/v1/delayed`, status: 200, outcome: 'finished' }),
+    ]);
+    expect(delayed.filter((line) => line.source === 'request')).toEqual([
+      expect.objectContaining({ url: `${standIn.url}/v1/delayed?via=request` }),
+    ]);
+  });
+
+  test('a version that cannot be read is logged once per GET and fails the run', async () => {
+    const versions = (host: string): AllowedRequest[] => [
+      { method: 'GET', host, path: '/version.json', why: 'the app version' },
+      { method: 'GET', host, path: '/version', why: 'the API version' },
+    ];
+    const allowed = [
+      ...standInReads(standIn.host),
+      ...versions(standIn.broken.host),
+      ...versions(standIn.unreachable.host),
+    ];
+    const versionLines = (run: StandInRun): string[] =>
+      run.lines
+        .filter((line) => line.type === 'request' && line.source === 'reporter')
+        .map((line) => `${String(line.outcome)} ${String(line.status)} ${String(line.url)}`)
+        .sort();
+    const specs = { 'quiet.check.ts': true };
+
+    // The app answers 200 without JSON, the API answers 503.
+    const broken = standIn.broken.url;
+    const answered = await runStandIn({ standIn, specs, allowed, appUrl: broken, apiUrl: broken });
+    expect(answered.status, answered.stderr).toBe(1);
+    expect(versionLines(answered)).toEqual([`finished 200 ${broken}/version.json`, `finished 503 ${broken}/version`]);
+    const answeredRun = runLine(answered.lines);
+    expect(answeredRun).toMatchObject({ result: 'failed', tests: { passed: 1 }, app_version: null, api_version: null });
+    const answeredProblems = (answeredRun?.problems as string[]).join('\n');
+    expect(answeredProblems).toContain(`no app version: GET ${broken}/version.json answered no JSON`);
+    expect(answeredProblems).toContain(`no API version: GET ${broken}/version answered 503`);
+
+    // Nothing listens at the API's address.
+    const unreachable = standIn.unreachable.url;
+    const failed = await runStandIn({ standIn, specs, allowed, apiUrl: unreachable });
+    expect(failed.status, failed.stderr).toBe(1);
+    expect(versionLines(failed)).toEqual([
+      `failed null ${unreachable}/version`,
+      `finished 200 ${standIn.url}/version.json`,
+    ]);
+    const failedRun = runLine(failed.lines);
+    expect(failedRun).toMatchObject({ result: 'failed', app_version: { commit: STAND_IN_COMMIT }, api_version: null });
+    expect((failedRun?.problems as string[]).join('\n')).toContain(
+      `no API version: GET ${unreachable}/version failed: `,
     );
+  });
+
+  test('the params of a request are part of the address that is checked and logged', async () => {
+    const result = await runStandIn({ standIn, specs: { 'params.check.ts': true } });
+    expect(runLine(result.lines)?.problems, result.stderr).toEqual([]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).not.toContain(STAND_IN_SECRET);
+    expect(
+      result.lines.filter((line) => line.type === 'request' && line.source === 'request').map((line) => line.url),
+    ).toEqual([
+      `${standIn.url}/v1/read?lang=en&page=2`,
+      `${standIn.url}/v1/read?token=%5Bremoved%5D`,
+      `${standIn.url}/v1/read?otp=%5Bremoved%5D`,
+    ]);
   });
 
   test('a request outside the list is blocked before it leaves, and the run fails naming it', async () => {
@@ -692,10 +803,12 @@ test.describe('the run mode against a local stand-in', () => {
     expect(standIn.hits, 'the stand-in never got the write').not.toContain('POST /v1/write');
     expect(standIn.hits).not.toContain('DELETE /v1/write');
     const blocked = result.lines.filter((line) => line.type === 'request' && line.outcome === 'blocked');
-    expect(blocked.map((line) => `${String(line.source)} ${String(line.method)} ${String(line.url)}`)).toEqual([
-      `request POST ${standIn.url}/v1/write`,
-      `fetch DELETE ${standIn.url}/v1/write`,
-    ]);
+    const problemsOf = (lines: Array<Record<string, unknown>>): string =>
+      ((runLine(lines)?.problems as string[] | undefined) ?? []).join('\n');
+    expect(
+      blocked.map((line) => `${String(line.source)} ${String(line.method)} ${String(line.url)}`),
+      problemsOf(result.lines),
+    ).toEqual([`request POST ${standIn.url}/v1/write`, `fetch DELETE ${standIn.url}/v1/write`]);
     const run = runLine(result.lines);
     expect(run?.result).toBe('failed');
     expect((run?.problems as string[]).join('\n')).toContain(`blocked POST ${standIn.url}/v1/write`);
@@ -723,6 +836,7 @@ test.describe('the run mode against a local stand-in', () => {
     const specs = { 'price-quote.spec.ts': true };
 
     const passing = await runStandIn({ standIn, specs, specsDir: SPECS_DIR, allowed: [...reads, quote] });
+    expect(runLine(passing.lines)?.problems, passing.stderr).toEqual([]);
     expect(passing.status, passing.stderr).toBe(0);
     expect(runLine(passing.lines)).toMatchObject({ result: 'passed', tests: { passed: 1 }, problems: [] });
     expect(standIn.hits).toContain('PUT /v1/buy/quote');

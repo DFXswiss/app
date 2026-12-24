@@ -110,9 +110,18 @@ export default class EnvironmentReporter implements Reporter {
     this.versions = this.readVersions();
   }
 
-  /** The app's /version.json and front-api's /version, through the same allowed list as every other request. */
+  /**
+   * The app's /version.json and front-api's /version, through the same allowed list as every other request. Each GET
+   * writes exactly one request line (its transport: blocked, failed, timed out or finished with its status); a
+   * version that could not be read (blocked, no answer, a status other than 2xx, no JSON object) is a problem of the
+   * run, so a run never passes without its versions.
+   */
   private async readVersions(): Promise<Versions> {
-    const read = async (url: string): Promise<unknown> => {
+    const read = async (what: string, url: string): Promise<unknown> => {
+      const missing = (why: string): null => {
+        this.problems.push(`no ${what}: GET ${redactUrl(url)} ${why}`);
+        return null;
+      };
       if (!allowedEntry(this.run.allowed, 'GET', url, this.run.requireHttps)) {
         const reason = `not in the allowed requests of ${this.run.name} (e2e-stack/allowed-requests.json)`;
         this.emit({
@@ -124,24 +133,9 @@ export default class EnvironmentReporter implements Reporter {
       }
       const start = Date.now();
       const t0 = performance.now();
+      let response: { status: number; body: Buffer };
       try {
-        const response = await getOnce(this.guard, url);
-        const body = response.body;
-        this.emit({
-          test: null,
-          ...requestRecord({
-            source: 'reporter',
-            method: 'GET',
-            url,
-            status: response.status,
-            size: body.length,
-            start,
-            total: performance.now() - t0,
-            timing: 'total-only',
-            outcome: 'finished',
-          }),
-        });
-        return response.status >= 200 && response.status < 300 ? (JSON.parse(body.toString('utf8')) as unknown) : null;
+        response = await getOnce(this.guard, url);
       } catch (error) {
         const message = (error as Error).message;
         this.emit({
@@ -156,10 +150,36 @@ export default class EnvironmentReporter implements Reporter {
             reason: message,
           }),
         });
-        return null;
+        return missing(`failed: ${redactText(message)}`);
       }
+      this.emit({
+        test: null,
+        ...requestRecord({
+          source: 'reporter',
+          method: 'GET',
+          url,
+          status: response.status,
+          size: response.body.length,
+          start,
+          total: performance.now() - t0,
+          timing: 'total-only',
+          outcome: 'finished',
+        }),
+      });
+      if (response.status < 200 || response.status >= 300) return missing(`answered ${response.status}`);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(response.body.toString('utf8'));
+      } catch (error) {
+        return missing(`answered no JSON: ${redactText((error as Error).message)}`);
+      }
+      if (parsed === null || typeof parsed !== 'object') return missing('answered no JSON object');
+      return parsed;
     };
-    const [app, api] = await Promise.all([read(`${this.run.appUrl}/version.json`), read(`${this.run.apiUrl}/version`)]);
+    const [app, api] = await Promise.all([
+      read('app version', `${this.run.appUrl}/version.json`),
+      read('API version', `${this.run.apiUrl}/version`),
+    ]);
     const pick = (value: unknown, keys: string[]): unknown => {
       if (value === null || typeof value !== 'object') return null;
       const source = value as Record<string, unknown>;

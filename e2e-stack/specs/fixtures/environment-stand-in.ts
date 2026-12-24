@@ -64,6 +64,10 @@ export interface StandIn {
   hits: string[];
   /** A second server on another port: an address on no list. Its hits prove that nothing reached it. */
   outside: { url: string; hits: string[] };
+  /** A third server whose version addresses are broken: /version.json answers no JSON, /version answers 503. */
+  broken: { url: string; host: string };
+  /** A loopback address where nothing listens (a port that was free when the stand-in started). */
+  unreachable: { url: string; host: string };
   close: () => Promise<void>;
 }
 
@@ -85,6 +89,19 @@ export async function startStandIn(): Promise<StandIn> {
     socket.destroy();
   });
   const outside = `http://127.0.0.1:${await listen(outsideServer)}`;
+  const brokenServer = http.createServer((request, response) => {
+    if (new URL(request.url ?? '/', 'http://broken').pathname === '/version.json') {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<html>no version here</html>');
+    } else {
+      response.writeHead(503, { 'content-type': 'application/json' });
+      response.end('{"message":"unavailable"}');
+    }
+  });
+  const brokenPort = await listen(brokenServer);
+  const closed = http.createServer();
+  const unreachablePort = await listen(closed);
+  await new Promise<void>((resolve) => closed.close(() => resolve()));
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://stand-in');
     hits.push(`${request.method} ${url.pathname}`);
@@ -130,6 +147,7 @@ export async function startStandIn(): Promise<StandIn> {
         });
       });
     } else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), 150);
+    else if (url.pathname === '/v1/delayed') setTimeout(() => json(200, { delayed: true }), 500);
     else if (url.pathname === '/redirect-in') {
       response.writeHead(302, { location: '/v1/read' });
       response.end();
@@ -156,9 +174,12 @@ export async function startStandIn(): Promise<StandIn> {
     host: `127.0.0.1:${port}`,
     hits,
     outside: { url: outside, hits: outsideHits },
+    broken: { url: `http://127.0.0.1:${brokenPort}`, host: `127.0.0.1:${brokenPort}` },
+    unreachable: { url: `http://127.0.0.1:${unreachablePort}`, host: `127.0.0.1:${unreachablePort}` },
     close: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await new Promise<void>((resolve) => outsideServer.close(() => resolve()));
+      await new Promise<void>((resolve) => brokenServer.close(() => resolve()));
     },
   };
 }
@@ -176,6 +197,7 @@ export function standInReads(host: string): AllowedRequest[] {
     { method: 'GET', host, path: '/version', why: 'the API version' },
     { method: 'GET', host, path: '/v1/read', why: 'a read' },
     { method: 'GET', host, path: '/v1/slow', why: 'a read above 100 ms' },
+    { method: 'GET', host, path: '/v1/delayed', why: 'a read that answers after the test ended' },
   ];
 }
 
@@ -197,6 +219,9 @@ export async function runStandIn(options: {
   specsDir?: string;
   allowed?: AllowedRequest[];
   name?: string;
+  /** The app and API addresses of the run (loopback, path /); the stand-in's own address by default. */
+  appUrl?: string;
+  apiUrl?: string;
   env?: Record<string, string | undefined>;
 }): Promise<StandInRun> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-run-'));
@@ -205,8 +230,8 @@ export async function runStandIn(options: {
     config,
     JSON.stringify({
       name: options.name ?? STAND_IN_NAME,
-      appUrl: `${options.standIn.url}/`,
-      apiUrl: `${options.standIn.url}/`,
+      appUrl: `${options.appUrl ?? options.standIn.url}/`,
+      apiUrl: `${options.apiUrl ?? options.standIn.url}/`,
       switchSet: 'test',
       specsDir: options.specsDir ?? CHECKS_DIR,
       specs: options.specs,
