@@ -140,10 +140,11 @@ const NODE_GUARD = CURRENT.run && process.env.TEST_WORKER_INDEX !== undefined ? 
 /** The log of the test that runs now in this worker; undefined between tests. */
 let currentLog: TestLog | undefined;
 /**
- * Requests refused while no test ran (at module level, in a hook outside a test): the next test takes them into its
- * log and fails; those after the last test (a final afterAll) the end of the worker reports (refusedAfterTests).
+ * Requests refused while no test ran (at module level, in a hook outside a test, or through a fixture of a test whose
+ * log is already written): the next test takes them into its log and fails; those after the last test (a final
+ * afterAll) the end of the worker reports (refusedAfterTests).
  */
-const refusedOutsideTests: Array<{ text: string; record?: LogRecord }> = [];
+const refusedOutsideTests: Array<{ text?: string; record?: LogRecord }> = [];
 
 function refuseOutsideTest(text: string, record?: LogRecord): void {
   if (currentLog) currentLog.violation(text);
@@ -175,12 +176,20 @@ class TestLog {
     { source: RequestFields['source']; method: string; url: string }
   >();
 
+  /**
+   * Set when the log of its test is written. A guard that captured this log (a request fixture, a page, a context
+   * used in a later hook) then writes its lines and refusals to the pending refusals instead.
+   */
+  closed = false;
+
   add(record: LogRecord): void {
-    this.records.push(record);
+    if (this.closed) refusedOutsideTests.push({ record });
+    else this.records.push(record);
   }
 
   violation(text: string): void {
-    this.violations.push(redactText(text));
+    if (this.closed) refusedOutsideTests.push({ text: redactText(text) });
+    else this.violations.push(redactText(text));
   }
 
   /** Registers a request from its start until its line is written; returns the work unchanged. */
@@ -1260,7 +1269,7 @@ async function writeLog(testInfo: TestInfo, run: EnvironmentRun, log: TestLog): 
 function takeNodeRefusals(log: TestLog): void {
   for (const refused of refusedOutsideTests.splice(0, refusedOutsideTests.length)) {
     if (refused.record) log.add(refused.record);
-    log.violation(refused.text);
+    if (refused.text !== undefined) log.violation(refused.text);
   }
   for (const refused of NODE_GUARD?.drain() ?? []) {
     log.add(
@@ -1292,10 +1301,11 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
       if (!run) return;
       const log = new TestLog();
       takeNodeRefusals(log);
-      if (log.violations.length === 0) return;
+      if (log.violations.length === 0 && log.records.length === 0) return;
       process.stdout.write(
         `${REFUSED_AFTER_TESTS}${JSON.stringify({ records: log.records, violations: log.violations })}\n`,
       );
+      if (log.violations.length === 0) return;
       throw new Error(
         `The request guard of ${run.name} stopped requests after the last test:\n- ${log.violations.join('\n- ')}`,
       );
@@ -1346,6 +1356,7 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
       }
       logUncheckedRequests(run, log);
       takeNodeRefusals(log);
+      log.closed = true;
       await writeLog(testInfo, run, log);
       if (log.violations.length > 0) {
         throw new Error(`The request guard of ${run.name} stopped requests:\n- ${log.violations.join('\n- ')}`);

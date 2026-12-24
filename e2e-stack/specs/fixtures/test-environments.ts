@@ -705,11 +705,12 @@ export const REMOVED = '[removed]';
 
 /**
  * A sensitive name followed by a separator, anywhere in a free text: a sensitive word (also inside a longer word,
- * `apiKey`, `X-Api-Key`, `auth.token`), the rest of that word, any closing quotes (`"`, `'`, a backtick, `\"`, `%22`) and
- * spaces or tabs, then `=>`, `=` or `:` (also encoded, `%3D`, `%3A`), and the spaces or tabs after it.
+ * `apiKey`, `X-Api-Key`, `auth.token`), the rest of that name, also in brackets (`auth[token]`, `token[]`,
+ * `auth%5Btoken%5D`), any closing quotes (`"`, `'`, a backtick, `\"`, `%22`) and spaces or tabs, then `=>`, `=` or `:`
+ * (also encoded, `%3D`, `%3A`), and the spaces or tabs after it.
  */
 const SENSITIVE_SEPARATOR = new RegExp(
-  `(?:${SENSITIVE_WORDS})[A-Za-z0-9_.-]*(?:\\s|\\\\?["'\`]|%22)*(?:=>|[=:]|%3[AD])[ \\t]*`,
+  `(?:${SENSITIVE_WORDS})(?:[A-Za-z0-9_.\\[\\]-]|%5[BD])*(?:\\s|\\\\?["'\`]|%22)*(?:=>|[=:]|%3[AD])[ \\t]*`,
   'i',
 );
 /** An absolute address inside a free text; before the end of what is kept, it is redacted by name (redactUrl). */

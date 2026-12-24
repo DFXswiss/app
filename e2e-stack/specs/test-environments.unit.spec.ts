@@ -563,6 +563,12 @@ test.describe('the run and its log', () => {
     expect(redactUrl('https://user:pw@app.dfx.swiss/login?session=abc&lang=en&code=1#frag')).toBe(
       'https://app.dfx.swiss/login?session=%5Bremoved%5D&lang=en&code=%5Bremoved%5D',
     );
+    // A parameter name in brackets, also encoded, is sensitive by name too.
+    expect(
+      redactUrl('https://example.test/login?auth[token]=private&auth%5Bkey%5D=private&token[]=private&lang=en'),
+    ).toBe(
+      'https://example.test/login?auth%5Btoken%5D=%5Bremoved%5D&auth%5Bkey%5D=%5Bremoved%5D&token%5B%5D=%5Bremoved%5D&lang=en',
+    );
     const text = redactText(
       'Authorization: Bearer abc.def.ghi cookie=sid=1 at https://api.dfx.swiss/v1/x?otp=99 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOjF9.sig',
     );
@@ -628,6 +634,11 @@ test.describe('the run and its log', () => {
       ['`token`: `abc-secret`', 'abc-secret', '`token`: [removed]'],
       ['%22token%22:%22abc-secret%22', 'abc-secret', '%22token%22:[removed]'],
       ['%22token%22%3A%22abc-secret%22', 'abc-secret', '%22token%22%3A[removed]'],
+      // A name in brackets, also encoded.
+      ['GET /login?auth[token]=private&lang=en', 'private', 'GET /login?auth[token]=[removed]'],
+      ['GET /login?auth%5Btoken%5D=private&lang=en', 'private', 'GET /login?auth%5Btoken%5D=[removed]'],
+      ['GET /login?auth%5btoken%5d=private&lang=en', 'private', 'GET /login?auth%5btoken%5d=[removed]'],
+      ['token[]=private', 'private', 'token[]=[removed]'],
       [
         'Error: stand-in page error otp=123456 token=abc-secret auth: Bearer abc-secret',
         'abc-secret',
@@ -677,8 +688,8 @@ test.describe('the run and its log', () => {
       (word: string) => word.toUpperCase(),
       (word: string) => word[0].toUpperCase() + word.slice(1),
     ];
-    const before = ['', 'x-', 'api', 'user_', 'my.', 'X-Api-'];
-    const after = ['', 's', 'Id', '_value', '-x', '.v'];
+    const before = ['', 'x-', 'api', 'user_', 'my.', 'X-Api-', 'data[', 'data%5B', 'data%5b'];
+    const after = ['', 's', 'Id', '_value', '-x', '.v', ']', '[]', '[v]', '%5D', '%5B%5D', '%5bv%5d'];
     const quotes = ['', '"', "'", '`', '\\"', '%22'];
     const separators = ['=', ':', '=>', '%3A', '%3D'];
     const spaces = ['', ' ', '\t', '  ', ' \t '];
@@ -1057,6 +1068,27 @@ test.describe('the run mode against a local stand-in', () => {
     expect(run).toMatchObject({ result: 'failed', tests: { passed: 1 } });
     expect((run?.problems as string[]).join('\n')).toContain(
       `after the last test: blocked DELETE ${standIn.url}/v1/read: fetch outside a test`,
+    );
+    // The refused request never left.
+    expect(standIn.hits.filter((hit) => hit.startsWith('DELETE '))).toEqual([]);
+  });
+
+  test('a request fixture of a test used in the final afterAll is logged and fails the run', async () => {
+    const result = await runStandIn({ standIn, specs: { 'cleanup.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.lines.find((line) => line.type === 'test')).toMatchObject({ result: 'passed' });
+    expect(result.lines.filter((line) => line.type === 'request' && line.source === 'request')).toEqual([
+      expect.objectContaining({
+        test: null,
+        method: 'DELETE',
+        url: `${standIn.url}/v1/read`,
+        outcome: 'blocked',
+      }),
+    ]);
+    const run = runLine(result.lines);
+    expect(run).toMatchObject({ result: 'failed', tests: { passed: 1 } });
+    expect((run?.problems as string[]).join('\n')).toContain(
+      `after the last test: blocked DELETE ${standIn.url}/v1/read: not in the allowed requests`,
     );
     // The refused request never left.
     expect(standIn.hits.filter((hit) => hit.startsWith('DELETE '))).toEqual([]);

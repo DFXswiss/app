@@ -274,7 +274,8 @@ export default class EnvironmentReporter implements Reporter {
     const violations = Array.isArray(parsed.violations) ? parsed.violations : [];
     for (const record of records) this.emit({ test: null, ...record });
     for (const violation of violations) this.problems.push(`after the last test: ${redactText(String(violation))}`);
-    if (violations.length === 0) this.problems.push('requests were refused after the last test');
+    if (violations.length === 0 && records.length === 0)
+      this.problems.push('requests were refused after the last test');
   }
 
   onStdErr(chunk: string | Buffer): void {
