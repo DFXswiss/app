@@ -177,18 +177,8 @@ jest.mock('@dfx.swiss/react-components', () => {
       label,
     );
 
-  // the confirmation of the declaration, or the tick "no TIN received" of a row whose TIN is optional
-  const StyledCheckboxRow = ({ isChecked, onChange, children }: any) =>
-    React.createElement(
-      'button',
-      {
-        type: 'button',
-        'data-testid': String(children).startsWith('I confirm') ? 'confirm' : 'no-tin',
-        'data-checked': String(Boolean(isChecked)),
-        onClick: () => onChange(!isChecked),
-      },
-      children,
-    );
+  // the icon of the checkbox rows (src/components/checkbox-row.tsx); the checkboxes themselves are the real ones
+  const DfxIcon = ({ icon }: any) => React.createElement('span', { 'data-icon': icon });
 
   const Stack = ({ children }: any) => React.createElement('div', null, children);
 
@@ -198,7 +188,9 @@ jest.mock('@dfx.swiss/react-components', () => {
     StyledDropdown: dropdown(false),
     StyledSearchDropdown: dropdown(false),
     StyledDropdownMultiChoice: dropdown(true),
-    StyledCheckboxRow,
+    DfxIcon,
+    IconVariant: { CHECKBOX_CHECKED: 'checked', CHECKBOX_EMPTY: 'empty' },
+    IconSize: { LG: 'lg' },
     StyledButton,
     StyledVerticalStack: Stack,
     StyledHorizontalStack: Stack,
@@ -323,9 +315,19 @@ async function click(name: string, index = 0) {
 }
 
 const next = () => screen.getByRole('button', { name: 'Next' });
+// the confirmation of the declaration and the tick "no TIN received" of a row whose TIN is optional
+const confirmBox = () =>
+  screen.getByRole('checkbox', { name: /^I confirm that the information in this self-certification/ });
+const NO_TIN_BOX = /I have not received a TIN from this country$/;
+
+async function tickConfirmation() {
+  await act(async () => {
+    fireEvent.click(confirmBox());
+  });
+}
 
 async function confirmAndSubmit() {
-  await pick('confirm');
+  await tickConfirmation();
   await waitFor(() => expect(next()).toBeEnabled());
   await click('Next');
 }
@@ -466,7 +468,7 @@ describe('an individual', () => {
 
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveAttribute('placeholder', '11 digits');
     expect(screen.getByText('Format: 11 digits')).toBeInTheDocument();
-    await pick('confirm');
+    await tickConfirmation();
     expect(next()).toBeDisabled();
 
     await type('taxResidences.0.tin', ' 123 456 789 01 ');
@@ -503,7 +505,7 @@ describe('an individual', () => {
     await openForm();
     await pick('taxResidences.0.country:DE');
     await type('taxResidences.0.tin', '');
-    await pick('confirm');
+    await tickConfirmation();
 
     expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent('error:required');
     expect(next()).toBeDisabled();
@@ -531,7 +533,7 @@ describe('an individual', () => {
     await openForm();
     await pick('taxResidences.0.country:DE');
     await type('taxResidences.0.tin', '12345678901');
-    await pick('confirm');
+    await tickConfirmation();
     await waitFor(() => expect(next()).toBeEnabled());
 
     // the TIN stays filled for Austria: the form shows no format message, the API checks the format on submit
@@ -621,7 +623,7 @@ describe('an individual', () => {
   it('asks the date of birth where the account has none and sends it', async () => {
     await openForm({ accountType: 'Personal', birthdayRequired: true });
     await pick('taxResidences.0.country:CH');
-    await pick('confirm');
+    await tickConfirmation();
 
     await type('birthday', '31.01.1980');
     expect(screen.getByTestId('birthday-error')).toHaveTextContent('error:date_format');
@@ -648,7 +650,7 @@ describe('an optional TIN', () => {
   const TIN_OR_NO_TIN = 'Enter the TIN or confirm that you have not received one.';
   const ORGANIZATION_INFO = { accountType: 'Organization', birthdayRequired: false };
 
-  const noTinBox = (index = 0) => screen.getAllByTestId('no-tin')[index];
+  const noTinBox = (index = 0) => screen.getAllByRole('checkbox', { name: NO_TIN_BOX })[index];
   async function tickNoTin(index = 0) {
     await act(async () => {
       fireEvent.click(noTinBox(index));
@@ -661,8 +663,9 @@ describe('an optional TIN', () => {
 
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveAttribute('placeholder', '9 digits');
     expect(screen.getByText('Format: 9 digits')).toBeInTheDocument();
-    expect(noTinBox()).toHaveTextContent(NO_TIN);
-    expect(noTinBox()).toHaveAttribute('data-checked', 'false');
+    expect(noTinBox()).toHaveAccessibleName(`Tax residence 1: ${NO_TIN}`);
+    expect(screen.getByText(NO_TIN)).toBeInTheDocument();
+    expect(noTinBox()).not.toBeChecked();
     expect(screen.getByText(REVIEW_HINT)).toBeInTheDocument();
 
     await type('taxResidences.0.tin', '123 456 789');
@@ -685,7 +688,7 @@ describe('an optional TIN', () => {
     await openForm();
     await pick('taxResidences.0.country:OP');
     await type('taxResidences.0.tin', '');
-    await pick('confirm');
+    await tickConfirmation();
 
     expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(TIN_OR_NO_TIN);
     expect(next()).toBeDisabled();
@@ -698,7 +701,7 @@ describe('an optional TIN', () => {
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('12345');
 
     await tickNoTin();
-    expect(noTinBox()).toHaveAttribute('data-checked', 'true');
+    expect(noTinBox()).toBeChecked();
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('');
     expect(screen.getByTestId('taxResidences.0.tin')).toBeDisabled();
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveAttribute('placeholder', '');
@@ -712,7 +715,7 @@ describe('an optional TIN', () => {
   it('toggles between the tick and a TIN', async () => {
     await openForm();
     await pick('taxResidences.0.country:OP');
-    await pick('confirm');
+    await tickConfirmation();
 
     await tickNoTin();
     await waitFor(() => expect(next()).toBeEnabled());
@@ -733,12 +736,12 @@ describe('an optional TIN', () => {
     await openForm();
     await pick('taxResidences.0.country:DE');
     expect(screen.getByTestId('taxResidences.0.tin')).toBeInTheDocument();
-    expect(screen.queryByTestId('no-tin')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: NO_TIN_BOX })).not.toBeInTheDocument();
     expect(screen.queryByText(REVIEW_HINT)).not.toBeInTheDocument();
 
     await pick('taxResidences.0.country:CH');
     expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('no-tin')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: NO_TIN_BOX })).not.toBeInTheDocument();
   });
 
   it('follows the country of a row between the three levels', async () => {
@@ -753,11 +756,11 @@ describe('an optional TIN', () => {
     // the tick is kept by another optional country and cleared by a required one
     await tickNoTin();
     await pick('taxResidences.0.country:IO');
-    expect(noTinBox()).toHaveAttribute('data-checked', 'true');
+    expect(noTinBox()).toBeChecked();
     await pick('taxResidences.0.country:DE');
-    expect(screen.queryByTestId('no-tin')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: NO_TIN_BOX })).not.toBeInTheDocument();
     await pick('taxResidences.0.country:OP');
-    expect(noTinBox()).toHaveAttribute('data-checked', 'false');
+    expect(noTinBox()).not.toBeChecked();
 
     // an optional TIN is kept by a required country, which takes it as filled, and back
     await type('taxResidences.0.tin', '123456789');
@@ -773,7 +776,7 @@ describe('an optional TIN', () => {
     expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();
     await pick('taxResidences.0.country:OP');
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('');
-    expect(noTinBox()).toHaveAttribute('data-checked', 'false');
+    expect(noTinBox()).not.toBeChecked();
 
     await pick('taxResidences.0.country:CH');
     await confirmAndSubmit();
@@ -789,10 +792,10 @@ describe('an optional TIN', () => {
 
     // required for individuals: its controlling person in the same country must give the TIN, no tick is offered
     await fillPerson(0, 'EO');
-    expect(screen.getAllByTestId('no-tin')).toHaveLength(1);
+    expect(screen.getAllByRole('checkbox', { name: NO_TIN_BOX })).toHaveLength(1);
     await type('controllingPersons.0.taxResidences.0.tin', '');
     expect(screen.getByTestId('controllingPersons.0.taxResidences.0.tin-error')).toHaveTextContent('error:required');
-    await pick('confirm');
+    await tickConfirmation();
     expect(next()).toBeDisabled();
 
     await type('controllingPersons.0.taxResidences.0.tin', 'P-1');
@@ -807,7 +810,7 @@ describe('an optional TIN', () => {
   it('asks the reverse: the organization must give the TIN, its controlling person may declare none', async () => {
     await openForm(ORGANIZATION_INFO);
     await pick('taxResidences.0.country:IO');
-    expect(screen.queryByTestId('no-tin')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: NO_TIN_BOX })).not.toBeInTheDocument();
     await type('taxResidences.0.tin', 'E-1');
     await pick('entityType:PassiveEntity');
 
@@ -823,7 +826,7 @@ describe('an optional TIN', () => {
   it('asks an individual by the individual setting', async () => {
     await openForm();
     await pick('taxResidences.0.country:EO');
-    expect(screen.queryByTestId('no-tin')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: NO_TIN_BOX })).not.toBeInTheDocument();
     await pick('taxResidences.0.country:IO');
     expect(noTinBox()).toBeInTheDocument();
   });
@@ -868,7 +871,7 @@ describe('an organization', () => {
       expect(screen.getByTestId(`entityCriterion:${criterion}`)).not.toHaveTextContent('undefined');
     }
 
-    await pick('confirm');
+    await tickConfirmation();
     expect(next()).toBeDisabled();
     await pick('entityCriterion:StartUp');
     await waitFor(() => expect(next()).toBeEnabled());
@@ -1144,6 +1147,183 @@ describe('submission', () => {
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   });
 
+  // The API names the row of a finding by its position in the submission. Once the lists change, or the part a finding
+  // names is edited, the finding is gone: the form never names a row that has moved or no longer exists.
+  describe('findings after the form changes', () => {
+    const TIN_FINDING = 'tin does not match the format of Germany (DE): 11 digits';
+    const findings = () => screen.queryAllByRole('listitem').map((f) => f.textContent);
+
+    // Switzerland and Germany with a TIN, refused with a finding for the second row
+    async function refuseSecondRow(extra: string[] = []) {
+      mockSetTaxResidenceData.mockRejectedValueOnce({
+        statusCode: 400,
+        message: [`taxResidences.1.${TIN_FINDING}`, ...extra],
+      });
+      await openForm({ accountType: 'Personal', birthdayRequired: true });
+      await pick('taxResidences.0.country:FR');
+      await type('taxResidences.0.tin', 'F1');
+      await click('Add another country of tax residence');
+      await pick('taxResidences.1.country:DE');
+      await type('taxResidences.1.tin', '123');
+      await type('birthday', '1980-01-31');
+      await confirmAndSubmit();
+      await waitFor(() => expect(findings()).toEqual([`Tax residence 2: ${TIN_FINDING}`, ...extra]));
+    }
+
+    it('drops the findings when the row before the one they name is removed', async () => {
+      await refuseSecondRow();
+
+      await click('Remove', 0);
+      // the refused row is now "Tax residence 1": no finding names a row 2 that no longer exists
+      expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('123');
+      expect(findings()).toEqual([]);
+      expect(screen.queryByText('Please correct the following:')).not.toBeInTheDocument();
+    });
+
+    it('drops the findings when the row they name is removed', async () => {
+      await refuseSecondRow(['birthday is not plausible']);
+
+      await click('Remove', 1);
+      expect(findings()).toEqual([]);
+    });
+
+    it('drops the findings when a row is added', async () => {
+      await refuseSecondRow();
+
+      await click('Add another country of tax residence');
+      expect(findings()).toEqual([]);
+    });
+
+    it('drops only the finding whose field is edited', async () => {
+      await refuseSecondRow(['birthday is not plausible']);
+
+      // an edit of another row: both findings stay
+      await type('taxResidences.0.tin', 'F2');
+      expect(findings()).toEqual([`Tax residence 2: ${TIN_FINDING}`, 'birthday is not plausible']);
+
+      await type('taxResidences.1.tin', '12345678901');
+      expect(findings()).toEqual(['birthday is not plausible']);
+
+      await type('birthday', '1980-02-01');
+      expect(findings()).toEqual([]);
+    });
+
+    it('drops a finding about a whole row when anything in that row is edited', async () => {
+      mockSetTaxResidenceData.mockRejectedValueOnce({
+        statusCode: 400,
+        message: ['taxResidences.0.Germany (DE) is not accepted', '1 general finding'],
+      });
+      await openForm();
+      await pick('taxResidences.0.country:DE');
+      await type('taxResidences.0.tin', '123');
+      await confirmAndSubmit();
+      await waitFor(() =>
+        expect(findings()).toEqual(['Tax residence 1: Germany (DE) is not accepted', '1 general finding']),
+      );
+
+      // a finding that names no field of the form is about the whole form
+      await type('taxResidences.0.tin', '1234');
+      expect(findings()).toEqual([]);
+    });
+
+    // a passive entity whose two controlling persons each declare Switzerland and Germany, refused with a finding for
+    // the second residence of the second person
+    async function refuseNestedRow() {
+      mockSetTaxResidenceData.mockRejectedValueOnce({
+        statusCode: 400,
+        message: [`controllingPersons.1.taxResidences.1.${TIN_FINDING}`, 'controllingPersons.0.address.zip is unknown'],
+      });
+      await openForm({ accountType: 'Organization', birthdayRequired: false });
+      await pick('taxResidences.0.country:CH');
+      await pick('entityType:PassiveEntity');
+      await fillPerson(0);
+      await click('Add another controlling person');
+      await fillPerson(1);
+      for (const p of [0, 1]) {
+        // the residence lists follow the account's own: the account's Add button is the first
+        await click('Add another country of tax residence', p + 1);
+        await pick(`controllingPersons.${p}.taxResidences.1.country:DE`);
+        await type(`controllingPersons.${p}.taxResidences.1.tin`, '123');
+      }
+      await confirmAndSubmit();
+      await waitFor(() =>
+        expect(findings()).toEqual([
+          `Controlling person 2, Tax residence 2: ${TIN_FINDING}`,
+          'Controlling person 1: address.zip is unknown',
+        ]),
+      );
+    }
+
+    it('drops the findings when a residence of a controlling person is removed', async () => {
+      await refuseNestedRow();
+
+      // the Remove buttons in the order of the form: person 1, its two residences, person 2, its two residences
+      await click('Remove', 4);
+      expect(screen.getByTestId('controllingPersons.1.taxResidences.0.tin')).toHaveValue('123');
+      expect(findings()).toEqual([]);
+    });
+
+    it('drops the findings when the controlling person before the one they name is removed', async () => {
+      await refuseNestedRow();
+
+      await click('Remove', 0);
+      expect(screen.queryByText('Controlling person 2')).not.toBeInTheDocument();
+      expect(findings()).toEqual([]);
+    });
+
+    it('drops the finding of a controlling person when that person is edited, and all when the classification changes', async () => {
+      await refuseNestedRow();
+
+      // a finding that names no field of the form's person is about the whole person
+      await type('controllingPersons.0.city', 'Bern');
+      expect(findings()).toEqual([`Controlling person 2, Tax residence 2: ${TIN_FINDING}`]);
+
+      await pick('entityType:ActiveEntity');
+      expect(findings()).toEqual([]);
+    });
+
+    it('shows no finding that arrives for a row removed while the submission was sent', async () => {
+      const update = deferred<unknown>();
+      mockSetTaxResidenceData.mockReturnValueOnce(update.promise);
+      await openForm();
+      await pick('taxResidences.0.country:FR');
+      await type('taxResidences.0.tin', 'F1');
+      await click('Add another country of tax residence');
+      await pick('taxResidences.1.country:DE');
+      await type('taxResidences.1.tin', '123');
+      await confirmAndSubmit();
+
+      await click('Remove', 0);
+      await act(async () => update.reject({ statusCode: 400, message: [`taxResidences.1.${TIN_FINDING}`] }));
+
+      await waitFor(() => expect(next()).toHaveAttribute('data-loading', 'false'));
+      expect(findings()).toEqual([]);
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    });
+
+    it('shows a finding that arrives after another part of the form was edited, and not the one of the edited part', async () => {
+      const update = deferred<unknown>();
+      mockSetTaxResidenceData.mockReturnValueOnce(update.promise);
+      await openForm();
+      await pick('taxResidences.0.country:FR');
+      await type('taxResidences.0.tin', 'F1');
+      await click('Add another country of tax residence');
+      await pick('taxResidences.1.country:DE');
+      await type('taxResidences.1.tin', '123');
+      await confirmAndSubmit();
+
+      await type('taxResidences.0.tin', 'F2');
+      await act(async () =>
+        update.reject({
+          statusCode: 400,
+          message: ['taxResidences.0.tin is unknown in France (FR)', `taxResidences.1.${TIN_FINDING}`],
+        }),
+      );
+
+      await waitFor(() => expect(findings()).toEqual([`Tax residence 2: ${TIN_FINDING}`]));
+    });
+  });
+
   it('shows progress while it sends, also while the screen loads', async () => {
     const update = deferred<unknown>();
     mockSetTaxResidenceData.mockReturnValue(update.promise);
@@ -1194,11 +1374,11 @@ describe('submission', () => {
   it('takes the confirmation back when it is unticked', async () => {
     await openForm();
     await pick('taxResidences.0.country:CH');
-    await pick('confirm');
+    await tickConfirmation();
     await waitFor(() => expect(next()).toBeEnabled());
-    await pick('confirm');
+    await tickConfirmation();
 
-    expect(screen.getByTestId('confirm')).toHaveAttribute('data-checked', 'false');
+    expect(confirmBox()).not.toBeChecked();
     expect(next()).toBeDisabled();
   });
 });

@@ -30,6 +30,7 @@ import {
   checkTin,
   chosenCountryIds,
   criteriaOf,
+  currentFindings,
   emptyControllingPerson,
   emptyResidence,
   emptyTaxResidenceForm,
@@ -40,6 +41,7 @@ import {
   needsCriterion,
   normalizeTin,
   tinRequirement,
+  toShownFindings,
   toTaxResidenceData,
 } from '../util/tax-residence';
 
@@ -502,5 +504,105 @@ describe('findings of the API', () => {
       residence: undefined,
       text: 'birthday is required\nsecond line',
     });
+  });
+});
+
+// The API names a row by its position in the submission, so a finding holds only for the form it was answered for.
+describe('the findings of a submission while the form changes', () => {
+  const person = (lastName: string): ControllingPersonForm => ({
+    ...emptyControllingPerson(),
+    lastName,
+    taxResidences: [
+      { country: CH, tin: '', noTin: false },
+      { country: DE, tin: '1', noTin: false },
+    ],
+  });
+  const submitted = (): TaxResidenceForm => ({
+    taxResidences: [
+      { country: CH, tin: '', noTin: false },
+      { country: DE, tin: '1', noTin: false },
+      { country: FR, tin: 'x', noTin: false },
+    ],
+    entityType: TaxEntityType.PASSIVE_ENTITY,
+    controllingPersons: [person('Lovelace'), person('Hopper')],
+    confirmed: true,
+  });
+  const ROW = 'taxResidences.1.tin must match the format of Germany (DE)';
+  const NESTED = 'controllingPersons.1.taxResidences.1.tin must match the format of Germany (DE)';
+  const PERSON = 'controllingPersons.0.lastName should not be empty';
+  const ADDRESS = 'controllingPersons.1.address.street should not be empty';
+  const FORM = 'birthday must be a valid date';
+  const GENERAL = '2 tax residences are not allowed';
+  const ALL = [ROW, NESTED, PERSON, ADDRESS, FORM, GENERAL];
+  const texts = (shown: { text: string }[]) => shown.map((f) => f.text);
+
+  it('keeps every finding, as the same list, while the form is as it was sent', () => {
+    const shown = toShownFindings(ALL, submitted());
+
+    expect(texts(shown)).toEqual(ALL);
+    expect(currentFindings(shown, submitted())).toBe(shown);
+    expect(currentFindings([], submitted())).toEqual([]);
+  });
+
+  it.each<[string, (form: TaxResidenceForm) => void]>([
+    ['a row before the named one is removed', (form) => form.taxResidences.splice(0, 1)],
+    ['the named row is removed', (form) => form.taxResidences.splice(1, 1)],
+    ['a row is added', (form) => form.taxResidences.push(emptyResidence())],
+    ['a controlling person before the named one is removed', (form) => form.controllingPersons.splice(0, 1)],
+    ['a controlling person is added', (form) => form.controllingPersons.push(emptyControllingPerson())],
+    ['a tax residence of a controlling person is removed', (form) => form.controllingPersons[0].taxResidences.pop()],
+    ['the classification changes', (form) => (form.entityType = TaxEntityType.ACTIVE_ENTITY)],
+    ['the classification is taken back', (form) => (form.entityType = undefined)],
+  ])('shows no finding of the submission once %s', (_case, change) => {
+    const shown = toShownFindings(ALL, submitted());
+    const form = submitted();
+    change(form);
+
+    expect(currentFindings(shown, form)).toEqual([]);
+  });
+
+  it.each<[string, (form: TaxResidenceForm) => void, string[]]>([
+    ['the named TIN', (form) => (form.taxResidences[1].tin = '12345678901'), [ROW, GENERAL]],
+    ['another field of the named row', (form) => (form.taxResidences[1].noTin = true), [GENERAL]],
+    ['another row', (form) => (form.taxResidences[2].tin = 'y'), [GENERAL]],
+    [
+      'the named TIN of a controlling person',
+      (form) => (form.controllingPersons[1].taxResidences[1].tin = '2'),
+      [NESTED, ADDRESS, GENERAL],
+    ],
+    [
+      'the named field of a controlling person',
+      (form) => (form.controllingPersons[0].lastName = 'Byron'),
+      [PERSON, GENERAL],
+    ],
+    // the API's address path names no field of the form: any edit of that person drops it
+    [
+      'a field of the person an address finding names',
+      (form) => (form.controllingPersons[1].city = 'Bern'),
+      [ADDRESS, GENERAL],
+    ],
+    ['the named field of the form', (form) => (form.birthday = '1980-01-31'), [FORM, GENERAL]],
+    // a finding that names no field holds for the whole form as it was sent
+    ['the confirmation', (form) => (form.confirmed = false), [GENERAL]],
+  ])('drops only the findings about %s once it is edited', (_case, change, dropped) => {
+    const shown = toShownFindings(ALL, submitted());
+    const form = submitted();
+    change(form);
+
+    expect(texts(currentFindings(shown, form))).toEqual(ALL.filter((text) => !dropped.includes(text)));
+  });
+
+  it('keeps a finding about a row the submission did not hold until the form changes', () => {
+    const missing = [
+      'taxResidences.7.tin is required',
+      'controllingPersons.5.lastName should not be empty',
+      'controllingPersons.5.taxResidences.0.tin is required',
+    ];
+    const shown = toShownFindings(missing, submitted());
+
+    expect(currentFindings(shown, submitted())).toBe(shown);
+    const form = submitted();
+    form.taxResidences.push(emptyResidence());
+    expect(currentFindings(shown, form)).toEqual([]);
   });
 });

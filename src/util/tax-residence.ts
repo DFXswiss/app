@@ -297,3 +297,66 @@ export function locateFinding(finding: string): FindingLocation {
     text: text.trim(),
   };
 }
+
+// A finding the form shows: the API's message with the state of the submitted form it was given for. The API names
+// rows by their position in the submission, so a finding is true only while the lists have the shape they were sent
+// with (structure) and the part it names holds the value that was sent (scope).
+export interface ShownFinding {
+  text: string;
+  structure: string;
+  scope: string;
+}
+
+// The shape the row numbers of a submission depend on: the classification (it decides whether controlling persons are
+// sent) and the number of rows of every list.
+function formStructure(form: TaxResidenceForm): string {
+  return JSON.stringify([
+    form.entityType ?? null,
+    form.taxResidences.length,
+    form.controllingPersons.map((person) => person.taxResidences.length),
+  ]);
+}
+
+const FormFields = ['taxResidences', 'birthday', 'entityType', 'entityCriterion', 'controllingPersons', 'confirmed'];
+const PersonFields = Object.keys(emptyControllingPerson());
+const ResidenceFields = Object.keys(emptyResidence());
+
+// The value of the part of the form a finding names: the field of the row, person or form its message starts with
+// ("taxResidences.1.tin must …" names the TIN of the second row), or that whole row, person or form when the message
+// names no field of the form (the API's "address.street …" of a controlling person).
+function findingScope(form: TaxResidenceForm, finding: string): string {
+  const { person, residence, text } = locateFinding(finding);
+
+  let part: unknown = form;
+  let fields = FormFields;
+  if (person != null) {
+    part = form.controllingPersons[person - 1];
+    fields = PersonFields;
+  }
+  if (residence != null) {
+    part = (part as { taxResidences?: TaxResidenceRow[] } | undefined)?.taxResidences?.[residence - 1];
+    fields = ResidenceFields;
+  }
+
+  const field = (/^[A-Za-z]+/.exec(text) ?? [])[0];
+  if (field && fields.includes(field)) part = (part as Record<string, unknown> | undefined)?.[field];
+
+  return JSON.stringify(part ?? null);
+}
+
+// The findings the API answered for the submission of `submitted`.
+export function toShownFindings(findings: string[], submitted: TaxResidenceForm): ShownFinding[] {
+  const structure = formStructure(submitted);
+  return findings.map((text) => ({ text, structure, scope: findingScope(submitted, text) }));
+}
+
+// The findings that still hold for the form as it is now: a row or controlling person added or removed, or another
+// classification, moves the positions the API named, so no finding of that submission is shown any more; a finding
+// whose part was edited is dropped as well. Returns the same list when every finding still holds.
+export function currentFindings(shown: ShownFinding[], form: TaxResidenceForm): ShownFinding[] {
+  const structure = formStructure(form);
+  const kept = shown.filter(
+    (finding) => finding.structure === structure && finding.scope === findingScope(form, finding.text),
+  );
+  return kept.length === shown.length ? shown : kept;
+}

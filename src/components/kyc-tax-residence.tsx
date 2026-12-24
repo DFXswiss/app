@@ -19,7 +19,6 @@ import {
   StyledButton,
   StyledButtonColor,
   StyledButtonWidth,
-  StyledCheckboxRow,
   StyledDropdown,
   StyledDropdownMultiChoice,
   StyledHorizontalStack,
@@ -41,6 +40,7 @@ import {
 } from 'react-hook-form';
 import { useSettingsContext } from '../contexts/settings.context';
 import {
+  ShownFinding,
   TaxResidenceForm,
   TaxResidenceFormContext,
   TaxResidenceRow,
@@ -48,6 +48,7 @@ import {
   checkTin,
   chosenCountryIds,
   criteriaOf,
+  currentFindings,
   emptyControllingPerson,
   emptyResidence,
   emptyTaxResidenceForm,
@@ -59,8 +60,10 @@ import {
   normalizeTin,
   TaxTinRequirement,
   tinRequirement,
+  toShownFindings,
   toTaxResidenceData,
 } from '../util/tax-residence';
+import { CheckboxRow } from './checkbox-row';
 import { ErrorHint } from './error-hint';
 
 export interface KycTaxResidenceProps {
@@ -207,6 +210,17 @@ type ResidencePath = 'taxResidences' | `controllingPersons.${number}.taxResidenc
 // reach the fields of a mapped list or of a child component.
 type Bind = (name: string) => { name: string; control: Control<TaxResidenceForm>; rules: unknown; error?: FieldError };
 
+// The accessible name of a control whose visible label repeats in the form (every row has a country and a TIN, every
+// controlling person a name and an address): the row or person it belongs to, then its label.
+function nameIn(context: string, label: string): string {
+  return `${context}: ${label}`;
+}
+
+// The accessible name of a list that opens from a button: its label and what is chosen, as the button shows it.
+function nameWithValue(name: string, value: string): string {
+  return `${name}: ${value}`;
+}
+
 function countryFilter(item: Country, search?: string): boolean {
   return !search || [item.name, item.symbol].some((w) => w.toLowerCase().includes(search.toLowerCase()));
 }
@@ -220,6 +234,7 @@ function countryMatch(item: Country, search?: string): boolean {
 // field, Optional a TIN field or the tick "no TIN received", NotIssued neither.
 function ResidenceList({
   path,
+  context,
   isEntity,
   control,
   bind,
@@ -229,6 +244,8 @@ function ResidenceList({
   getFieldState,
 }: {
   path: ResidencePath;
+  // the controlling person the list belongs to, as the form names it ("Controlling person 2"); none for the account
+  context?: string;
   isEntity: boolean;
   control: Control<TaxResidenceForm>;
   bind: Bind;
@@ -283,13 +300,13 @@ function ResidenceList({
         const country = rows[i]?.country;
         const level = tinRequirement(country, isEntity);
         const noTin = level === TaxTinRequirement.OPTIONAL && !!rows[i]?.noTin;
+        const rowTitle = translate('screens/kyc', 'Tax residence {{number}}', { number: i + 1 });
+        const rowName = context ? `${context}, ${rowTitle}` : rowTitle;
 
         return (
           <StyledVerticalStack key={field.id} gap={2} full>
             <StyledHorizontalStack gap={2} spanAcross>
-              <p className="text-dfxGray-700 text-sm font-semibold text-start ml-3">
-                {translate('screens/kyc', 'Tax residence {{number}}', { number: i + 1 })}
-              </p>
+              <p className="text-dfxGray-700 text-sm font-semibold text-start ml-3">{rowTitle}</p>
               {fields.length > 1 && (
                 <StyledButton
                   type="button"
@@ -305,6 +322,7 @@ function ResidenceList({
               rootRef={rootRef}
               autocomplete="off"
               label={translate('screens/kyc', 'Country of tax residence')}
+              aria-label={nameIn(rowName, translate('screens/kyc', 'Country of tax residence'))}
               placeholder={translate('general/actions', 'Select') + '...'}
               items={countries.filter((c) => !taken.includes(c.id))}
               labelFunc={(item) => item.name}
@@ -319,6 +337,7 @@ function ResidenceList({
                   {...bind(tinPath(i))}
                   autocomplete="off"
                   label={translate('screens/kyc', 'Tax identification number (TIN)')}
+                  aria-label={nameIn(rowName, translate('screens/kyc', 'Tax identification number (TIN)'))}
                   placeholder={noTin ? '' : (country.tinFormatDescription ?? '')}
                   disabled={noTin}
                   full
@@ -331,9 +350,13 @@ function ResidenceList({
                 )}
                 {level === TaxTinRequirement.OPTIONAL && (
                   <>
-                    <StyledCheckboxRow isChecked={noTin} onChange={(checked) => setNoTin(i, checked)}>
+                    <CheckboxRow
+                      checked={noTin}
+                      onChange={(checked) => setNoTin(i, checked)}
+                      name={nameIn(rowName, translate('screens/kyc', 'I have not received a TIN from this country'))}
+                    >
                       {translate('screens/kyc', 'I have not received a TIN from this country')}
-                    </StyledCheckboxRow>
+                    </CheckboxRow>
                     <p className="text-dfxGray-700 text-xs text-start ml-3">
                       {translate('screens/kyc', 'A declaration without a TIN is reviewed by DFX.')}
                     </p>
@@ -379,7 +402,7 @@ function TaxResidenceFormView({
   const [isUpdating, setIsUpdating] = useState(false);
   // the findings of a refused submission (ordinary, correctable answers of the API: shown, never reported), or the
   // error of a submission that failed without findings
-  const [findings, setFindings] = useState<string[]>([]);
+  const [findings, setFindings] = useState<ShownFinding[]>([]);
   const [submitError, setSubmitError] = useState<string>();
 
   const { control, handleSubmit, setValue, getValues, getFieldState, formState, trigger } = useForm<TaxResidenceForm>({
@@ -390,6 +413,13 @@ function TaxResidenceFormView({
   const personList = useFieldArray({ control, name: 'controllingPersons' });
   const form = useWatch({ control }) as TaxResidenceForm;
   const entityType = form.entityType;
+
+  // The API names the rows of a finding by their position in the submission. A finding stays only while that still
+  // holds: once a row or controlling person is added or removed or the classification changes, or the part a finding
+  // names is edited, it is gone, so the form never names a row that has moved or no longer exists.
+  useEffect(() => {
+    setFindings((shown) => currentFindings(shown, form));
+  }, [form]);
 
   // a criterion belongs to one classification, so a new classification starts without one; a passive entity starts
   // with one controlling person
@@ -473,6 +503,7 @@ function TaxResidenceFormView({
   // --- SUBMIT --- //
 
   const isComplete = isTaxResidenceFormComplete(form, context);
+  const selectText = translate('general/actions', 'Select') + '...';
 
   function onSubmit(data: TaxResidenceForm) {
     // a submit with Enter while the button is disabled sends nothing
@@ -485,7 +516,10 @@ function TaxResidenceFormView({
       .then(onDone)
       .catch((error: ApiError) => {
         const list = getApiFindings(error);
-        if (error?.statusCode === 400 && list.length) setFindings(list);
+        // findings are shown for the form as it is now: one about a part the customer has changed since the
+        // submission was sent is not shown
+        if (error?.statusCode === 400 && list.length)
+          setFindings(currentFindings(toShownFindings(list, data), getValues()));
         else setSubmitError(list[0] ?? 'Unknown error');
       })
       .finally(() => setIsUpdating(false));
@@ -542,6 +576,7 @@ function TaxResidenceFormView({
             {...bind('birthday')}
             autocomplete="bday"
             label={translate('screens/kyc', 'Birthday')}
+            aria-label={translate('screens/kyc', 'Birthday')}
             placeholder={translate('screens/kyc', 'YYYY-MM-DD')}
             full
             smallLabel
@@ -554,7 +589,11 @@ function TaxResidenceFormView({
               {...bind('entityType')}
               rootRef={rootRef}
               label={translate('screens/kyc', 'Classification of the organisation')}
-              placeholder={translate('general/actions', 'Select') + '...'}
+              aria-label={nameWithValue(
+                translate('screens/kyc', 'Classification of the organisation'),
+                entityType ? translate('screens/kyc', entityTypeTexts()[entityType].label) : selectText,
+              )}
+              placeholder={selectText}
               items={Object.values(TaxEntityType)}
               labelFunc={(item) => translate('screens/kyc', entityTypeTexts()[item].label)}
               descriptionFunc={(item) => translate('screens/kyc', entityTypeTexts()[item].description)}
@@ -574,7 +613,11 @@ function TaxResidenceFormView({
             {...bind('entityCriterion')}
             rootRef={rootRef}
             label={translate('screens/kyc', 'Criterion the organisation meets')}
-            placeholder={translate('general/actions', 'Select') + '...'}
+            aria-label={nameWithValue(
+              translate('screens/kyc', 'Criterion the organisation meets'),
+              form.entityCriterion ? translate('screens/kyc', criterionTexts()[form.entityCriterion]) : selectText,
+            )}
+            placeholder={selectText}
             items={criteriaOf(entityType)}
             labelFunc={(item) => translate('screens/kyc', criterionTexts()[item])}
             full
@@ -586,13 +629,18 @@ function TaxResidenceFormView({
           <StyledVerticalStack gap={6} full>
             {personList.fields.map((field, p) => {
               const prefix = `controllingPersons.${p}` as const;
+              const personTitle = translate('screens/kyc', 'Controlling person {{number}}', { number: p + 1 });
+              const roles = form.controllingPersons[p]?.roles ?? [];
+              const personField = (name: string, label: string) => ({
+                ...bind(`${prefix}.${name}`),
+                label,
+                'aria-label': nameIn(personTitle, label),
+              });
 
               return (
                 <StyledVerticalStack key={field.id} gap={2} full>
                   <StyledHorizontalStack gap={2} spanAcross>
-                    <p className="text-dfxGray-700 text-xs font-semibold uppercase text-start ml-3">
-                      {translate('screens/kyc', 'Controlling person {{number}}', { number: p + 1 })}
-                    </p>
+                    <p className="text-dfxGray-700 text-xs font-semibold uppercase text-start ml-3">{personTitle}</p>
                     {personList.fields.length > 1 && (
                       <StyledButton
                         type="button"
@@ -605,15 +653,13 @@ function TaxResidenceFormView({
                   </StyledHorizontalStack>
                   <StyledHorizontalStack gap={2}>
                     <StyledInput
-                      {...bind(`${prefix}.firstName`)}
-                      label={translate('screens/kyc', 'First name')}
+                      {...personField('firstName', translate('screens/kyc', 'First name'))}
                       placeholder={translate('screens/kyc', 'John')}
                       full
                       smallLabel
                     />
                     <StyledInput
-                      {...bind(`${prefix}.lastName`)}
-                      label={translate('screens/kyc', 'Last name')}
+                      {...personField('lastName', translate('screens/kyc', 'Last name'))}
                       placeholder={translate('screens/kyc', 'Doe')}
                       full
                       smallLabel
@@ -621,15 +667,13 @@ function TaxResidenceFormView({
                   </StyledHorizontalStack>
                   <StyledHorizontalStack gap={2}>
                     <StyledInput
-                      {...bind(`${prefix}.street`)}
-                      label={translate('screens/kyc', 'Street')}
+                      {...personField('street', translate('screens/kyc', 'Street'))}
                       placeholder={translate('screens/kyc', 'Street')}
                       full
                       smallLabel
                     />
                     <StyledInput
-                      {...bind(`${prefix}.houseNumber`)}
-                      label={translate('screens/kyc', 'House nr.')}
+                      {...personField('houseNumber', translate('screens/kyc', 'House nr.'))}
                       placeholder="xx"
                       small
                       smallLabel
@@ -637,25 +681,22 @@ function TaxResidenceFormView({
                   </StyledHorizontalStack>
                   <StyledHorizontalStack gap={2}>
                     <StyledInput
-                      {...bind(`${prefix}.zip`)}
-                      label={translate('screens/kyc', 'ZIP code')}
+                      {...personField('zip', translate('screens/kyc', 'ZIP code'))}
                       placeholder="12345"
                       small
                       smallLabel
                     />
                     <StyledInput
-                      {...bind(`${prefix}.city`)}
-                      label={translate('screens/kyc', 'City')}
+                      {...personField('city', translate('screens/kyc', 'City'))}
                       placeholder="Berlin"
                       full
                       smallLabel
                     />
                   </StyledHorizontalStack>
                   <StyledSearchDropdown<Country>
-                    {...bind(`${prefix}.country`)}
+                    {...personField('country', translate('screens/kyc', 'Country'))}
                     rootRef={rootRef}
                     autocomplete="off"
-                    label={translate('screens/kyc', 'Country')}
                     placeholder={translate('general/actions', 'Select') + '...'}
                     items={countries}
                     labelFunc={(item) => item.name}
@@ -665,8 +706,7 @@ function TaxResidenceFormView({
                     smallLabel
                   />
                   <StyledInput
-                    {...bind(`${prefix}.birthday`)}
-                    label={translate('screens/kyc', 'Birthday')}
+                    {...personField('birthday', translate('screens/kyc', 'Birthday'))}
                     placeholder={translate('screens/kyc', 'YYYY-MM-DD')}
                     full
                     smallLabel
@@ -675,7 +715,13 @@ function TaxResidenceFormView({
                     {...bind(`${prefix}.roles`)}
                     rootRef={rootRef}
                     label={translate('screens/kyc', 'Role')}
-                    placeholder={translate('general/actions', 'Select') + '...'}
+                    aria-label={nameWithValue(
+                      nameIn(personTitle, translate('screens/kyc', 'Role')),
+                      roles.length
+                        ? roles.map((role) => translate('screens/kyc', roleTexts()[role])).join(', ')
+                        : selectText,
+                    )}
+                    placeholder={selectText}
                     items={Object.values(ControllingPersonRole)}
                     labelFunc={(item) => translate('screens/kyc', roleTexts()[item])}
                     full
@@ -683,6 +729,7 @@ function TaxResidenceFormView({
                   />
                   <ResidenceList
                     path={`${prefix}.taxResidences`}
+                    context={personTitle}
                     isEntity={false}
                     control={control}
                     bind={bind}
@@ -706,12 +753,12 @@ function TaxResidenceFormView({
           </StyledVerticalStack>
         )}
 
-        <StyledCheckboxRow isChecked={form.confirmed} onChange={(checked) => setValue('confirmed', checked)} centered>
+        <CheckboxRow checked={form.confirmed} onChange={(checked) => setValue('confirmed', checked)} centered>
           {translate(
             'screens/kyc',
             'I confirm that the information in this self-certification is correct and complete. I will inform DFX of any change of circumstances that makes it incorrect or incomplete within 30 days and provide an updated self-certification.',
           )}
-        </StyledCheckboxRow>
+        </CheckboxRow>
 
         {findings.length > 0 && (
           <div role="alert" className="w-full flex flex-col gap-1 text-start">
@@ -721,7 +768,7 @@ function TaxResidenceFormView({
             <ul className="list-disc ml-5 flex flex-col gap-1">
               {findings.map((finding, i) => (
                 <li key={i} className="text-dfxRed-100 text-sm">
-                  {findingText(finding)}
+                  {findingText(finding.text)}
                 </li>
               ))}
             </ul>
