@@ -99,59 +99,81 @@ describe('fit-screen', () => {
     }
   });
 
-  // The on-screen keyboard: the frame of the fitted page ends at the visible bottom, so the pinned primary action at its
-  // end stands above the keyboard; it is set again on every change of the visual viewport, and without the keyboard
-  // (and when the screen leaves) the CSS height counts again.
-  it('ends the frame of the fitted page at the visible bottom while the keyboard is open, and frees it after', async () => {
-    const listeners: Record<string, () => void> = {};
-    const viewport = {
-      height: 300,
-      offsetTop: 0,
-      scale: 1,
-      addEventListener: jest.fn((name: string, run: () => void) => (listeners[name] = run)),
-      removeEventListener: jest.fn(),
-    };
-    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
-    const frame = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => {
-      run(0);
-      return 0;
-    });
-    try {
-      const view = render(
-        <main className="passkey-fit-main" data-testid="frame">
-          <FitScreen main={<p>keyboard</p>} actions={<button className="wtk-primary">go</button>} testId="fit" />
-        </main>,
-      );
-      const main = screen.getByTestId('frame');
-      box(main, { top: 40, bottom: 40 + window.innerHeight, right: 300, width: 300, height: window.innerHeight });
-      act(() => listeners.resize());
-      // Visible bottom 300, frame top 40: the frame is 260px high, and the action at its end lies above the keyboard.
-      expect(main.style.height).toBe('260px');
-      expect(40 + parseFloat(main.style.height)).toBeLessThanOrEqual(viewport.offsetTop + viewport.height);
-      expect(main).toContainElement(screen.getByRole('button', { name: 'go' }));
+  // The on-screen keyboard: the frame of the fitted page fills exactly the visible area, its top edge at the visible top
+  // (the title bar and its Back in sight) and its end at the visible bottom (the pinned primary action above the
+  // keyboard); it is set again on every change of the visual viewport, and without the keyboard (and when the screen
+  // leaves) the CSS height and place count again.
+  it.each([
+    // [case, offsetTop of the visual viewport]
+    ['at the top of the window', 0],
+    ['scrolled down, ending above the window bottom', 200],
+    ['scrolled down to the window bottom', window.innerHeight - 300],
+  ])(
+    'puts the frame of the fitted page on the visible area while the keyboard is open (%s), and frees it after',
+    (_, offsetTop) => {
+      const listeners: Record<string, () => void> = {};
+      const viewport = {
+        height: 300,
+        offsetTop,
+        scale: 1,
+        addEventListener: jest.fn((name: string, run: () => void) => (listeners[name] = run)),
+        removeEventListener: jest.fn(),
+      };
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+      const frame = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => {
+        run(0);
+        return 0;
+      });
+      try {
+        const view = render(
+          <main className="passkey-fit-main" data-testid="frame">
+            <FitScreen main={<p>keyboard</p>} actions={<button className="wtk-primary">go</button>} testId="fit" />
+          </main>,
+        );
+        const main = screen.getByTestId('frame');
+        // Where its CSS puts the frame (top 12), plus the move it carries: the measurement must not count its own move.
+        const cssTop = 12;
+        main.getBoundingClientRect = () => {
+          const moved = Number(/translateY\((-?[\d.]+)px\)/.exec(main.style.transform)?.[1] ?? 0);
+          const top = cssTop + moved;
+          const height = main.style.height ? parseFloat(main.style.height) : window.innerHeight;
+          const rect = { x: 0, y: top, top, left: 0, bottom: top + height, right: 300, width: 300, height };
+          return { ...rect, toJSON: () => rect } as DOMRect;
+        };
+        act(() => listeners.resize());
+        // Fitted twice (the render and the change): the move is measured from the CSS place each time.
+        act(() => listeners.scroll());
+        const placed = main.getBoundingClientRect();
+        expect(main.style.transform).toBe(`translateY(${offsetTop - cssTop}px)`);
+        expect(placed.top).toBe(offsetTop);
+        expect(main.style.height).toBe('300px');
+        expect(placed.bottom).toBe(offsetTop + 300);
+        // Never below the window: the document does not scroll.
+        expect(placed.bottom).toBeLessThanOrEqual(window.innerHeight);
+        expect(main).toContainElement(screen.getByRole('button', { name: 'go' }));
 
-      // The keyboard scrolls the visual viewport: the frame follows its bottom.
-      viewport.offsetTop = 20;
-      act(() => listeners.scroll());
-      expect(main.style.height).toBe('280px');
+        // The keyboard closes: the CSS height and place again.
+        viewport.height = window.innerHeight;
+        viewport.offsetTop = 0;
+        act(() => listeners.resize());
+        expect(main.style.height).toBe('');
+        expect(main.style.transform).toBe('');
 
-      // The keyboard closes: the CSS height again.
-      viewport.height = window.innerHeight;
-      viewport.offsetTop = 0;
-      act(() => listeners.resize());
-      expect(main.style.height).toBe('');
-
-      // Open again, then the screen leaves: the frame is freed.
-      viewport.height = 300;
-      act(() => listeners.resize());
-      expect(main.style.height).toBe('260px');
-      view.unmount();
-      expect(main.style.height).toBe('');
-    } finally {
-      frame.mockRestore();
-      delete (window as unknown as { visualViewport?: unknown }).visualViewport;
-    }
-  });
+        // Open again, then the screen leaves: releaseFrame frees the frame.
+        viewport.height = 300;
+        viewport.offsetTop = offsetTop;
+        act(() => listeners.resize());
+        expect(main.style.transform).toBe(`translateY(${offsetTop - cssTop}px)`);
+        expect(main.style.height).toBe('300px');
+        view.unmount();
+        expect(main.style.height).toBe('');
+        expect(main.style.transform).toBe('');
+      } finally {
+        frame.mockRestore();
+        delete (window as unknown as { visualViewport?: unknown }).visualViewport;
+      }
+    },
+  );
 
   // Every finished fit tells its root once (FITTED_EVENT), so what lies over the screen (the open unit menu) measures
   // again after the density step is set.

@@ -11,13 +11,21 @@ const MIN_FIT_TEXT_PX = 14;
 // The parts whose size the screen watches besides its own: the amounts and the units beside them.
 const FIT_WATCHED = '[data-fit-text], .wtk-unit';
 
+// Whether the visible area is smaller than the window (the on-screen keyboard), the condition of visibleTop and
+// visibleBottom: the visual viewport at scale 1 lower than the window.
+function visibleAreaShrunk(): boolean {
+  const viewport = window.visualViewport;
+  return Boolean(viewport && viewport.scale === 1 && Math.round(viewport.height) < window.innerHeight);
+}
+
 // The bottom of the area the customer sees, in layout-viewport coordinates: the visual viewport's offsetTop plus its
 // height where it is smaller than the window (the on-screen keyboard), else the window. Scale other than 1 is pinch zoom
 // and does not clip (as sendStageFrameBox of passkey-transfer.tsx).
 export function visibleBottom(): number {
   const viewport = window.visualViewport;
-  if (viewport && viewport.scale === 1 && Math.round(viewport.height) < window.innerHeight) {
-    return Math.min(window.innerHeight, viewport.offsetTop + viewport.height);
+  if (visibleAreaShrunk()) {
+    const shrunk = viewport as VisualViewport;
+    return Math.min(window.innerHeight, shrunk.offsetTop + shrunk.height);
   }
   return window.innerHeight;
 }
@@ -26,30 +34,35 @@ export function visibleBottom(): number {
 // smaller than the window (the on-screen keyboard scrolled it), else 0 (as visibleBottom).
 export function visibleTop(): number {
   const viewport = window.visualViewport;
-  if (viewport && viewport.scale === 1 && Math.round(viewport.height) < window.innerHeight) {
-    return Math.max(0, viewport.offsetTop);
-  }
+  if (visibleAreaShrunk()) return Math.max(0, (viewport as VisualViewport).offsetTop);
   return 0;
 }
 
 // The frame of the fitted page around the screen (main.passkey-fit-main of the wallet's bank purchase,
-// wallet-transfer.css) ends at the visible bottom while the on-screen keyboard shrinks the visual viewport, so the
-// pinned primary action stays in sight above the keyboard; without it the frame's CSS height counts again (as
+// wallet-transfer.css) fills exactly the visible area while the on-screen keyboard shrinks the visual viewport: its top
+// edge at the visible top (moved there with translateY from where its CSS puts it, measured without that move), so the
+// title bar and its Back stay in sight when the browser scrolls the visual viewport down, and its height down to the
+// visible bottom, so the pinned primary action stays in sight above the keyboard. The move never reaches below the
+// window, so the document does not scroll. Without the keyboard the frame's CSS height and place count again (as
 // bindSendStageFrame of passkey-transfer.tsx does for the send stage). A screen outside that frame changes nothing.
 export function fitFrameToViewport(root: HTMLElement): void {
   const frame = root.closest<HTMLElement>('main.passkey-fit-main');
   if (!frame) return;
-  const bottom = visibleBottom();
-  if (bottom >= window.innerHeight) {
-    frame.style.removeProperty('height');
+  if (!visibleAreaShrunk()) {
+    releaseFrame(root);
     return;
   }
-  frame.style.height = `${Math.max(0, bottom - frame.getBoundingClientRect().top)}px`;
+  frame.style.removeProperty('transform');
+  const top = visibleTop();
+  frame.style.transform = `translateY(${top - frame.getBoundingClientRect().top}px)`;
+  frame.style.height = `${Math.max(0, visibleBottom() - top)}px`;
 }
 
-// The frame's CSS height again, when the screen leaves.
+// The frame's CSS height and place again, when the screen leaves or the keyboard closes.
 export function releaseFrame(root: HTMLElement): void {
-  root.closest<HTMLElement>('main.passkey-fit-main')?.style.removeProperty('height');
+  const frame = root.closest<HTMLElement>('main.passkey-fit-main');
+  frame?.style.removeProperty('height');
+  frame?.style.removeProperty('transform');
 }
 
 // By how many pixels the screen overflows: the page itself, and every shown element of the screen that reaches below
