@@ -44,6 +44,12 @@
     },
     {
       "method": "GET",
+      "host": "explorer-api.walletconnect.com",
+      "path": "/v3/wallets",
+      "why": "the public WalletConnect wallet list the sell and swap screens read on mount (useWalletConnect)"
+    },
+    {
+      "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/setting/infoBanner",
       "why": "the info banner the app loads at start"
@@ -106,6 +112,12 @@
     },
     {
       "method": "GET",
+      "host": "explorer-api.walletconnect.com",
+      "path": "/v3/wallets",
+      "why": "the public WalletConnect wallet list the sell and swap screens read on mount (useWalletConnect)"
+    },
+    {
+      "method": "GET",
       "host": "stg.api.dfx.swiss",
       "path": "/v1/setting/infoBanner",
       "why": "the info banner the app loads at start"
@@ -165,6 +177,12 @@
       "host": "api.dfx.swiss",
       "path": "/v1/asset",
       "why": "the public list of assets"
+    },
+    {
+      "method": "GET",
+      "host": "explorer-api.walletconnect.com",
+      "path": "/v3/wallets",
+      "why": "the public WalletConnect wallet list the sell and swap screens read on mount (useWalletConnect)"
     },
     {
       "method": "GET",
