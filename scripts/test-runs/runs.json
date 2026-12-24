@@ -449,6 +449,7 @@
       ]
     },
     { "name": "e2e/partner", "files": ["partner.spec.ts"] },
+    { "name": "e2e/payment chain", "files": ["buy-payment-chain.spec.ts", "sell-payment-chain.spec.ts"] },
     {
       "name": "e2e/payment links",
       "files": [
