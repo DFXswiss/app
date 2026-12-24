@@ -136,13 +136,15 @@ async function expectOfflineFromMemory(
     if (pathname.includes('/v1/wallet/')) requests.push({ name: `${request.method} ${pathname}`, at: wallTime * 1000 });
   });
   await cdp.send('Network.enable');
+  // A capturing listener runs before the app's own listeners on window (and before the effects they start), so the time
+  // is taken before any code of the app reacts to the event.
   await page.evaluate(() => {
     window.addEventListener(
       'offline',
       () =>
         ((window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt =
           performance.timeOrigin + performance.now()),
-      { once: true },
+      { once: true, capture: true },
     );
   });
   await context.setOffline(true);
