@@ -1129,7 +1129,7 @@ format` (eslint and the checks that take seconds) and `Build and test` (the type
   `gh workflow run pr.yml --ref <branch> -f head=$(git rev-parse origin/<branch>)`. The release gate requires a
   successful full run on exactly the head of the release pull request into `main`, like a heavy suite (see
   [Test and review protocol](#test-and-review-protocol)); before that release the work it holds is required there. A
-  change of the CI tooling (`.github/`, `scripts/`) gets a full run on its branch by hand before its merge.
+  change of the CI tooling (`.github/`, `scripts/`) runs the tests of the files it changes, each on its own.
 - **A push to `main`** tests and builds nothing again: its `Build and test` passes only with evidence
   (`scripts/checks/release-evidence.sh`): a release merge whose tree equals its second parent on `staging`, whose
   newest `release gate` status by GitHub Actions is `success` or which has a successful `PR CI full` run, or a
@@ -4144,6 +4144,14 @@ and feature switch rules still apply.
 | CodeQL                   | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)                   | `gh workflow run codeql.yml --repo DFXswiss/app --ref <your branch>`                                                  |
 | PR Review Bot            | [`.github/workflows/pr-review-bot.yml`](.github/workflows/pr-review-bot.yml)     | `gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <your branch> -f pr_number=<number> -f base_ref=develop` |
 | Handbook image and smoke | [`.github/workflows/handbook-check.yaml`](.github/workflows/handbook-check.yaml) | `gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <your branch>`                                         |
+
+**Every heavy test run has one row in `docs/test-results.csv`**: its name, the time, duration and CPU cores of its last
+real run, and the result; `0,0,0,` means it never ran. `scripts/test-runs/runs.json` is the one definition of the runs,
+each a topic a person or an agent can start alone; `node scripts/test-runs/list.js --commands` prints the command of
+each. A pull request that adds, renames or removes a heavy spec file or workflow changes that definition and runs
+`node scripts/test-runs/list.js`; the light checks fail when the runs, the list and the code differ. The Jest tests are
+cut into runs by the beginning of their file names; a new test file no beginning fits needs one. No row is changed by
+hand.
 
 **Full-stack E2E** runs the four services of the product at their current
 heads. All four repositories have the branches `develop`, `staging` and `main`.
