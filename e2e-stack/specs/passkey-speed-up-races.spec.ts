@@ -23,12 +23,14 @@ import { ensureConfirmedCoins, inMempool, refuseReplacementsOf } from './fixture
 import { mineBlocks, receiverAddress } from './fixtures/regtest';
 import {
   applyReviewRate,
+  confirmUnlessClosed,
   createWallet,
   ENV,
   fact,
   fundConfirmed,
   kindName,
   livePrepares,
+  oneOf,
   openOutgoing,
   openSpeedUpReview,
   outbox,
@@ -79,8 +81,11 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       const review = await openSpeedUpReview(page, reopenOutgoing);
       await applyReviewRate(review, 5);
 
-      // A block holds the payment while the visitor reads the review. Speed up is refused for that reason, nothing is
-      // signed, and the page reads wallet-api again: confirmed, no Speed up.
+      // A block holds the payment while the visitor reads the review. Two orders are possible, and both are right: the
+      // page's own next read of the account no longer offers the speed-up and ends the review before the click
+      // (SPEED_UP_NOT_OFFERED_NOW), or the click comes first and is refused for that reason (wallet-api's confirmed
+      // sentence) or declined on this device by that read (SPEED_UP_NOT_OFFERED_NOW). Nothing is signed either way, and
+      // the page reads wallet-api again: confirmed, no Speed up.
       await mineBlocks(1);
       await outboxRow(
         accountId,
@@ -89,9 +94,14 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       );
       // The confirmation prepares again (wallet-api's prepare window, fixtures/speed-up.ts).
       await paceForPrepares(page);
-      await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
-      // The refusal does not depend on the rate: the review ends and the page shows it in its place (no Close).
-      await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(TEXT.confirmed, { timeout: 60_000 });
+      const order = await confirmUnlessClosed(review);
+      // The review ends and the page shows why in its place (no Close).
+      const end = page.getByTestId('passkey-speed-up-end');
+      if (order === 'clicked') {
+        await expect(end).toHaveText(oneOf(TEXT.confirmed, TEXT.notOfferedNow), { timeout: 60_000 });
+      } else {
+        await expect(end).toHaveText(TEXT.notOfferedNow, { timeout: 60_000 });
+      }
       await expect(review).toHaveCount(0);
       await expect(fact(page, 'Status')).toContainText(/^Confirmed/, { timeout: 60_000 });
       await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);

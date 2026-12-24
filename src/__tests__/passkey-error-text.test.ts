@@ -196,7 +196,7 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
       'OutputAlreadySpent',
       'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
     ],
-    ['OutputBelowCost', 'This incoming amount is too small to pay for a faster confirmation.'],
+    ['OutputBelowCost', 'Too little of this incoming amount would remain after the network fee at this fee rate.'],
     ['OutputNotSpendable', NOT_POSSIBLE],
     ['ParentConfirmed', CONFIRMED],
     [

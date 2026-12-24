@@ -684,6 +684,8 @@ async function renderReview(
     onRefused: jest.fn(),
     onEnded: jest.fn(),
     onWithdrawn: jest.fn(),
+    // The page's rule offers this speed-up in the review's opening answer (passkey-tx-detail.tsx, onAccount).
+    onAccount: jest.fn(() => true),
   };
   const send = (createWalletClient() as unknown as { bitcoinSend: () => unknown }).bitcoinSend();
   let props: ReviewProps = { online: true, switchOn: true, offered: true, listed: true, ...initialProps };
@@ -3856,6 +3858,7 @@ describe("the review's callbacks to its page", () => {
       onRefused: jest.fn(),
       onEnded: jest.fn(),
       onWithdrawn: jest.fn(),
+      onAccount: jest.fn(() => true),
     };
     const send = (createWalletClient as unknown as () => { bitcoinSend: () => unknown })().bitcoinSend() as never;
     const view = render(
@@ -5039,6 +5042,31 @@ describe('the incoming review shows the hint while it is true, and a refusal tha
   const hint = () => screen.getByTestId('passkey-speed-up-hint');
   const noHintShown = () => expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
 
+  // OutputBelowCost also comes while a remainder above zero would stay: wallet-api refuses any output below its dust
+  // limit (bitcoin-speed-up.ts, DUST_THRESHOLD; the model refuses at 294 sat), so the sentence says that too little would
+  // remain, never that the fee would use the amount up. The parent pays the wallet 2,662 sat: at 10 sat/vB the child's fee
+  // (2,369 sat) leaves 293 sat; at 5 sat/vB (1,114 sat) 1,548 sat stay.
+  it('names a remainder above zero but below the dust limit too little, and prepares at a lower rate', async () => {
+    const parent: Parent = { ...PARENT_ALONE, outputs: [2_662] };
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusedAt({ parent }));
+    await renderPage(PARENT);
+    await openReview();
+    expect(screen.getByText(SPEED_UP_RATE_TOO_SMALL.replace('{{rate}}', '10'))).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+    expect(screen.queryByText(SPEED_UP_NEW_RATE)).not.toBeInTheDocument();
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ rate: 5, parent }, 'cp-2'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_NEW_RATE)).toBeInTheDocument();
+    expect(screen.queryByText(SPEED_UP_RATE_TOO_SMALL.replace('{{rate}}', '10'))).not.toBeInTheDocument();
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      { direction: 'incoming', txid: PARENT },
+      expect.objectContaining({ feeRateSatPerVb: 5 }),
+    );
+  });
+
   it('shows the hint from the first prepared child on: not while preparing or at a first refusal, then in every step until it is sent', async () => {
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     let answer: (value: unknown) => void = () => undefined;
@@ -5648,7 +5676,7 @@ describe('the helpers of the review', () => {
     pin(SPEED_UP_MAY_BE_SENT).toBe('The speed-up may have been sent. Try again submits this same speed-up again.');
     pin(SPEED_UP_NOT_SENT).toBe('The speed-up was not sent. Nothing changed for this transaction.');
     pin(SPEED_UP_EXPIRED).toBe('This speed-up has expired. Nothing was sent. Speed up prepares a new one.');
-    pin(SPEED_UP_CHANGED).toBe('The figures of the speed-up changed. Check them and confirm again.');
+    pin(SPEED_UP_CHANGED).toBe('The details of the speed-up changed. Check them and confirm again.');
     pin(SPEED_UP_RATE_FUNDS).toBe(
       'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.',
     );
@@ -5662,7 +5690,7 @@ describe('the helpers of the review', () => {
       'At {{rate}} sat/vB the speed-up would need more coins than fit into one transaction of this wallet.',
     );
     pin(SPEED_UP_RATE_TOO_SMALL).toBe(
-      'At {{rate}} sat/vB the network fee would use up this incoming amount. A lower fee rate, still above the rate it pays already, may speed it up.',
+      'At {{rate}} sat/vB too little of this incoming amount would remain after the network fee. A lower fee rate, still above the rate it pays already, may speed it up.',
     );
     pin(SPEED_UP_ADDITIONAL_FEE).toBe('Additional network fee');
     pin(SPEED_UP_TOTAL_FEE).toBe('New total network fee');
@@ -5778,6 +5806,7 @@ describe('the helpers of the review', () => {
     pin(SPEED_UP_READ_FAILED).toBe(
       'The latest state of this transaction could not be loaded, so the speed-up was stopped. Nothing was sent.',
     );
+    pin(speedUpTexts.SPEED_UP_END_LEAD).toBe('Your last attempt to speed up this transaction ended with this message:');
     pin(speedUpTexts.SPEED_UP_RATE_MIN).toBe(
       'At {{requested}} sat/vB this speed-up is not possible. The next fee rate to try is {{rate}} sat/vB.',
     );
@@ -5831,7 +5860,7 @@ describe('the helpers of the review', () => {
       'Another payment already spends part of this transaction, so it cannot be sped up now.',
     );
     pin(errorTexts.PASSKEY_ERROR_SPEED_UP_TOO_SMALL).toBe(
-      'This incoming amount is too small to pay for a faster confirmation.',
+      'Too little of this incoming amount would remain after the network fee at this fee rate.',
     );
     pin(errorTexts.SPEED_UP_ERROR_TEXTS.TooManyAddresses).toBe(
       'The service cannot follow more addresses for this wallet right now. Please try again later.',
@@ -6057,6 +6086,7 @@ describe('the helpers of the review', () => {
         onRefused={jest.fn()}
         onEnded={jest.fn()}
         onWithdrawn={jest.fn()}
+        onAccount={() => true}
       />,
     );
     await settle();
@@ -6961,6 +6991,72 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(CHILD_PAGE_TITLES[_row]);
       expectState(ownText);
       expectOffers(offers, reason);
+    },
+  );
+
+  // A child C sped up by its faster version E and then cancelled (X): both pages name one transaction of the child side
+  // with its fee. While X waits it competes with E, wallet-api's `currentTxid` of C (cancelledLive of the child's page,
+  // liveChild of the incoming page); after a refusal of X, E waits on as C's speed-up; once X is in a block, C is the
+  // cancelled payment on both pages.
+  it.each([
+    [
+      'waits',
+      false,
+      SPENT,
+      [
+        kid({ currentTxid: E, cancellation: cancellationOf('pending'), ...api('CancelPending', false) }),
+        kidFaster(E),
+        kidCancel('broadcast'),
+      ],
+      [chainOf(X, 2_000, null)],
+      [E, 'Cancelling…', E_FEE],
+    ],
+    [
+      'was refused',
+      false,
+      SPENT,
+      [kid({ currentTxid: E, cancellation: cancellationOf('failed') }), kidFaster(E), kidCancel('rejected')],
+      [chainOf(E, 3_000, null)],
+      [E, 'Unconfirmed', E_FEE],
+    ],
+    [
+      'is in a block',
+      true,
+      PARENT_DONE,
+      [
+        kid({
+          status: 'replaced',
+          currentTxid: X,
+          cancellation: cancellationOf('cancelled'),
+          ...api('PaymentCancelled', false),
+        }),
+        kidFaster(E, { status: 'replaced' }),
+        kidCancel('confirmed'),
+      ],
+      [chainOf(X, 2_000, 121)],
+      [CHILD, 'Cancelled', C_FEE],
+    ],
+  ] as const)(
+    'names the same transaction and fee of a sped-up child on both pages while its cancellation %s',
+    async (_state, confirmed, incomingSpeedUp, outbox, chain, card) => {
+      const value = (label: string) => screen.getAllByText(label)[0].nextSibling?.textContent;
+      const incoming = {
+        txid: PARENT,
+        confirmed,
+        height: confirmed ? 120 : null,
+        time: confirmed ? 1_765_756_800 : null,
+        netAmount: 60_000,
+        fee: null,
+        direction: 'incoming',
+        speedUp: incomingSpeedUp,
+      };
+      mockReceiveAccount.mockResolvedValue(account([incoming, ...chain], [...outbox]));
+      const incomingPage = await renderPage(PARENT);
+      expectCard(card);
+      incomingPage.unmount();
+      await renderPage(CHILD);
+      expect(value('Transaction ID')).toContain(card[0]);
+      expect(value('Network fee')).toBe(card[2]);
     },
   );
 
@@ -8144,6 +8240,7 @@ describe('the sentences the review shows, and the guards of the page around it',
       onRefused: jest.fn(),
       onEnded: jest.fn(),
       onWithdrawn: jest.fn(),
+      onAccount: jest.fn(() => true),
     };
     const view = render(
       <PasskeySpeedUp
@@ -8354,6 +8451,7 @@ describe('the guards of the review: no pause of its own, its rates, its confirma
       onRefused: jest.fn(),
       onEnded: jest.fn(),
       onWithdrawn: jest.fn(),
+      onAccount: jest.fn(() => true),
     };
     const element = (props: Partial<typeof callbacks> & { send?: unknown } = {}) => (
       <PasskeySpeedUp
@@ -8451,6 +8549,7 @@ describe('the guards of the review: no pause of its own, its rates, its confirma
           onRefused={jest.fn()}
           onEnded={jest.fn()}
           onWithdrawn={jest.fn()}
+          onAccount={() => true}
         />
       </StrictMode>,
     );
@@ -8564,17 +8663,107 @@ describe('the review follows the switch and the connection after every await', (
   });
 
   // A refusal of the click reports wallet-api's answer to it, a past event: it stays until the next click, also next to
-  // a Speed up button that the read after the end offers again (the same rule). In order: the prepare is refused with
-  // SpeedUpNotPossible (the review ends with its sentence), the read after the end still offers the speed-up.
-  it('keeps the sentence of a refusal of the click next to the button the next read offers, until the next click', async () => {
+  // a Speed up button that the read after the end offers again, and there below the lead-in that names it the answer to
+  // the last attempt (the rule of the page's end sentences). In order: the prepare is refused with SpeedUpNotPossible
+  // (the review ends with its sentence), the read after the end still offers the speed-up.
+  it('keeps the sentence of a refusal of the click below the lead-in next to the button the next read offers, until the next click', async () => {
     mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('SpeedUpNotPossible'));
     await renderPage();
     await openReview();
     expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end-lead')).toHaveTextContent(speedUpTexts.SPEED_UP_END_LEAD);
     expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
     await openReview();
     expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-end-lead')).not.toBeInTheDocument();
+  });
+
+  // The refusal of the click speaks of the transaction as it was then: here another payment reserved its output
+  // (PaymentSpentOnward), and that reservation is released later. Until a read after the end offers Speed up again the
+  // sentence stands alone (it is true: nothing offers otherwise); once one does, the lead-in names it the answer to the
+  // last attempt, and it keeps the lead-in when a later answer withdraws the offer again, while the row's own reason
+  // follows that newest answer. In order: the review's opening read offers, the prepare is refused, the read after the
+  // end waits; it answers with the offer (the reservation released); a live read answers PaymentSpentOnward on the row.
+  it('names a kept refusal of the click the answer to the last attempt once a later read offers Speed up again', async () => {
+    await renderPage();
+    let answer: (value: unknown) => void = () => undefined;
+    // Every read after the review's opening one waits for this test to answer it.
+    mockReceiveAccount.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    mockReceiveAccount.mockResolvedValueOnce(account([outRow()], [payment()]));
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('PaymentSpentOnward'));
+    await openReview();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD);
+    expect(screen.queryByTestId('passkey-speed-up-end-lead')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    // The reservation was released: the read after the end offers Speed up again.
+    await act(async () => answer(account([outRow()], [payment()])));
+    await settle();
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end-lead')).toHaveTextContent(speedUpTexts.SPEED_UP_END_LEAD);
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD);
+    // A later answer spends the output again: the row's reason follows it, the kept sentence keeps its lead-in.
+    await act(async () => publishLiveVersion());
+    await settle();
+    await act(async () =>
+      answer(account([outRow()], [payment({ speedUp: { possible: false, reason: 'PaymentSpentOnward' } })])),
+    );
+    await settle();
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD);
+    expect(screen.getByTestId('passkey-speed-up-end-lead')).toHaveTextContent(speedUpTexts.SPEED_UP_END_LEAD);
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD);
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+  });
+
+  // The review's own opening read of the account is the newest answer: the page applies its rule to it before the first
+  // prepare (onAccount), and a review whose speed-up that answer no longer offers ends unsigned without any prepare,
+  // through the same end as a withdrawal by a later read (or closes when the answer no longer lists the transaction). A
+  // failed opening read ends it with wallet-api's sentence for the failure, also without any prepare.
+  it.each([
+    [
+      'withdrawn with a reason of the row',
+      () => account([outRow()], [payment({ speedUp: { possible: false, reason: 'PaymentSpentOnward' } })]),
+      { reason: PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD },
+    ],
+    [
+      'confirmed',
+      () => account([outRow(P, true)], [payment({ status: 'confirmed', speedUp: { possible: false } })]),
+      { end: SPEED_UP_NOT_OFFERED_NOW },
+    ],
+    ['without the row', () => account([], []), { heading: TX_NOT_FOUND }],
+  ] as const)(
+    'ends the review before any prepare when its opening answer shows the payment %s',
+    async (_case, answer, shows) => {
+      await renderPage();
+      // The review's opening read and every read after it answer the same.
+      mockReceiveAccount.mockResolvedValue(answer());
+      await openReview();
+      expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+      expect(mockSpeedUp).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+      if ('reason' in shows) {
+        expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(shows.reason);
+        expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+      }
+      if ('end' in shows) expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(shows.end);
+      if ('heading' in shows) expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(shows.heading);
+      expect(screen.queryByTestId('passkey-speed-up-end-lead')).not.toBeInTheDocument();
+    },
+  );
+
+  it('ends the review before any prepare when its opening read fails', async () => {
+    await renderPage();
+    mockReceiveAccount.mockRejectedValueOnce(new Error('offline'));
+    await openReview();
+    expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+    expect(mockSpeedUp).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
+      errorTexts.speedUpErrorMessage(new Error('offline')),
+    );
   });
 
   it('ends the rate step of a wait with the sentence when the switch reads off, and Apply asks nothing', async () => {

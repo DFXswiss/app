@@ -330,8 +330,11 @@ While the owner holds the heavy runs, those figures are missing and their entrie
 measured once the heavy runs are released ([100-ms-rule.md](100-ms-rule.md), section 4). The wallet-api issues stay open under wallet-api's strict rule, and `bitcoinSpeedUp` stays off
 in STG and PRD.
 
-- The two prepare routes: once per click on Speed up, Apply or the confirmation of the speed-up review, outgoing for an
-  outgoing payment, incoming for a child that pays for an incoming payment.
+- The two prepare routes, outgoing for an outgoing payment, incoming for a child that pays for an incoming payment:
+  once per click on the page's Speed up (the review opens; none when its opening account answer no longer offers the
+  speed-up), once per Apply, and on the review's confirmation the SDK's own prepare plus one more only when its details
+  differ from the shown ones or the device refuses it (`speed-up-mismatch`), to show them for a new confirmation. The
+  review never asks again after a refusal that asks to wait.
 - `POST prepare/:prepareId/cancel`: the release of a prepared speed-up the review no longer shows, before the next
   prepare, when the review closes or ends, and after a declined confirmation.
 - `POST prepare/:prepareId/confirm/begin`: the confirmation, before the passkey ceremony, while wallet-api's switch

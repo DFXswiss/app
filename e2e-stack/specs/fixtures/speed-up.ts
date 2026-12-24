@@ -73,7 +73,7 @@ export const TEXT = {
   insufficient: (rate: string) =>
     `At ${rate} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.`,
   tooSmallNote: (rate: string) =>
-    `At ${rate} sat/vB the network fee would use up this incoming amount. A lower fee rate, still above the rate it pays already, may speed it up.`,
+    `At ${rate} sat/vB too little of this incoming amount would remain after the network fee. A lower fee rate, still above the rate it pays already, may speed it up.`,
   ancestry:
     'Not everything about this transaction or the unconfirmed transactions it depends on is known yet, so it cannot be sped up now. Please try again later.',
   // FeeRateTooLow: the rate asked and wallet-api's `min`, which the field then holds for the visitor to apply.
@@ -85,6 +85,8 @@ export const TEXT = {
   applyHint: 'Apply the fee rate to update the payment.',
   testValue: 'Test value at the Bitcoin price',
   confirmed: 'This transaction is already confirmed. It does not need to be sped up.',
+  // The page's end of a review whose speed-up the newest account answer no longer offers (SPEED_UP_NOT_OFFERED_NOW).
+  notOfferedNow: 'This transaction cannot be sped up right now. Nothing was sent.',
   senderReplaced:
     'This transaction was replaced, or is being replaced, by another transaction, or the Bitcoin network dropped it. It cannot be sped up.',
   alreadySpent: 'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
@@ -104,6 +106,11 @@ export function atAnyRate(sentence: (...rates: string[]) => string): RegExp {
   const marks = Array.from({ length: sentence.length }, (_, index) => `\u0000${index}\u0000`);
   const escaped = sentence(...marks).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   return new RegExp(`^${marks.reduce((text, mark) => text.split(mark).join('\\d+(?:\\.\\d)?'), escaped)}$`);
+}
+
+/** A locator pattern for exactly one of `texts` (each taken literally). */
+export function oneOf(...texts: string[]): RegExp {
+  return new RegExp(`^(?:${texts.map((text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|')})$`);
 }
 
 /** wallet-api of DEV's profile has the speed-up on: its config names the feature. */
@@ -743,9 +750,26 @@ export async function applyReviewRate(review: Locator, rate: number): Promise<Sp
   return answer;
 }
 
+/**
+ * Clicks the review's Speed up while the review may close by itself: the page's next read of the account (its own
+ * timer) may find the transaction no longer offered and end the review before the click lands. Returns `clicked`, or
+ * `closed` when the click failed because the review is gone; any other failure of the click is thrown.
+ */
+export async function confirmUnlessClosed(review: Locator): Promise<'clicked' | 'closed'> {
+  const confirm = review.getByRole('button', { name: TEXT.speedUp, exact: true });
+  try {
+    await confirm.click({ timeout: 10_000 });
+    return 'clicked';
+  } catch (error) {
+    if ((await review.count()) === 0) return 'closed';
+    throw error;
+  }
+}
+
 /** Confirms the shown speed-up and waits for the page's note that it was sent. */
 export async function confirmSpeedUp(page: Page, review: Locator): Promise<void> {
-  // The confirmation prepares again (and once more when the figures changed) before it signs.
+  // The confirmation's own prepare (the SDK's), and one more when its details differ from the shown ones or the device
+  // refused it (speed-up-mismatch), before it signs.
   await paceForPrepares(page);
   await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
   await expect(page.getByText(TEXT.sent)).toBeVisible({ timeout: 60_000 });

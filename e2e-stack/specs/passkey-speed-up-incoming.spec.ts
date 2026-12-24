@@ -36,11 +36,14 @@ import {
   atAnyRate,
   clickSpeedUp,
   confirmSpeedUp,
+  confirmUnlessClosed,
   createWallet,
   ENV,
+  fact,
   incomingRow,
   kindName,
   livePrepares,
+  oneOf,
   openIncoming,
   openSpeedUpReview,
   outbox,
@@ -267,11 +270,22 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // wallet-api answers ParentConfirmed once its chain view stores the parent in a block.
       await waitForStored(parent, ['confirmed']);
       expect(await inMempool(parent)).toBe(false);
-      // The confirmation prepares again (wallet-api's prepare window, fixtures/speed-up.ts).
+      // Two orders are possible, and both are right: the page's own next read of the account no longer offers the
+      // speed-up and ends the review before the click (SPEED_UP_NOT_OFFERED_NOW), or the click comes first and is
+      // refused (wallet-api's ParentConfirmed, the confirmed sentence) or declined on this device by that read
+      // (SPEED_UP_NOT_OFFERED_NOW). The confirmation prepares again (wallet-api's prepare window, fixtures/speed-up.ts).
       await paceForPrepares(page);
-      await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
-      await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(TEXT.confirmed, { timeout: 60_000 });
+      const order = await confirmUnlessClosed(review);
+      const end = page.getByTestId('passkey-speed-up-end');
+      if (order === 'clicked') {
+        await expect(end).toHaveText(oneOf(TEXT.confirmed, TEXT.notOfferedNow), { timeout: 60_000 });
+      } else {
+        await expect(end).toHaveText(TEXT.notOfferedNow, { timeout: 60_000 });
+      }
       await expect(review).toHaveCount(0);
+      // Either way the page reads wallet-api again: confirmed, no Speed up, and nothing was sent.
+      await expect(fact(page, 'Status')).toContainText(/^Confirmed/, { timeout: 60_000 });
+      await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
       expect(await outbox(accountId)).toEqual([]);
     });
 
@@ -411,9 +425,9 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // prepares again (wallet-api's prepare window, fixtures/speed-up.ts) and the route refuses it with the same
       // sentence. Either way nothing is prepared or sent.
       await paceForPrepares(page);
-      const confirm = review.getByRole('button', { name: TEXT.speedUp, exact: true });
-      // The review may close between the check and the click: a click that finds no button is no failure here.
-      if (await confirm.isVisible()) await confirm.click({ timeout: 5_000 }).catch(() => undefined);
+      // The review may close before the click (confirmUnlessClosed): only a click that failed because the review is gone
+      // is no failure here.
+      await confirmUnlessClosed(review);
       // The end of the review and the reason of the re-read row may both show (the same sentence): the first one counts.
       const notFound = page.getByRole('heading', { level: 1, name: 'Transaction not found' });
       const sentence = page.getByTestId('passkey-speed-up-end').or(page.getByTestId('passkey-speed-up-reason'));

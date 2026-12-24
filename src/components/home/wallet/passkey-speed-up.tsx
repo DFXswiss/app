@@ -60,7 +60,10 @@ export const SPEED_UP_MAY_BE_SENT = 'The speed-up may have been sent. Try again 
 // A refused submit changes nothing about the transaction, whatever state it is in now (it may also have been confirmed).
 export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. Nothing changed for this transaction.';
 export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent. Speed up prepares a new one.';
-export const SPEED_UP_CHANGED = 'The figures of the speed-up changed. Check them and confirm again.';
+// Shown with the review prepared again after the confirmation's prepare differed from the shown one in anything
+// sameSpeedUp compares (a figure, but also only the test-value hint or the mark of a price that is not current), or after
+// the device refused it (`speed-up-mismatch`). It names no figure, so it is true in every one of these cases.
+export const SPEED_UP_CHANGED = 'The details of the speed-up changed. Check them and confirm again.';
 // What FeeRateTooLow's `min` means: on wallet-api develop (the contract of DFXswiss/wallet-api#204, merged) the first
 // 0.1 step from the rate asked upward that its rate guards do not refuse (lowestAcceptedRate; a lower rate that needs
 // fewer coins may also be accepted: the accepted rates need not be one range); from a wallet-api before #204, which the
@@ -133,9 +136,10 @@ export const SPEED_UP_RATE_ANCESTORS_AT_MIN =
 // rates below the one asked.
 export const SPEED_UP_RATE_ABOVE_MAX =
   'At {{requested}} sat/vB this speed-up is not possible, and the next fee rate to try, {{rate}} sat/vB, is above {{max}} sat/vB, the highest fee rate offered here.';
-// OutputBelowCost of a child: the fee at this rate would leave less than the smallest output; a lower rate costs less.
+// OutputBelowCost of a child: the fee at this rate would leave less than the smallest output wallet-api sends (its dust
+// limit), a remainder above zero included; a lower rate costs less.
 export const SPEED_UP_RATE_TOO_SMALL =
-  'At {{rate}} sat/vB the network fee would use up this incoming amount. A lower fee rate, still above the rate it pays already, may speed it up.';
+  'At {{rate}} sat/vB too little of this incoming amount would remain after the network fee. A lower fee rate, still above the rate it pays already, may speed it up.';
 export const SPEED_UP_CONFIRM = 'Speed up';
 export const SPEED_UP_KEEP = 'Keep as it is';
 export const SPEED_UP_RETRY = 'Try again';
@@ -163,8 +167,15 @@ export const SPEED_UP_NOT_OFFERED_NOW = 'This transaction cannot be sped up righ
 // what happened and stays true when a later read offers Speed up again, so it stays until the next click.
 export const SPEED_UP_READ_FAILED =
   'The latest state of this transaction could not be loaded, so the speed-up was stopped. Nothing was sent.';
+// The line above a sentence the review ended with (onEnded) once the page offers Speed up again: that sentence may speak
+// of the transaction as it was at the click, so it is named the answer to the last attempt (passkey-tx-detail.tsx, the
+// rule of its end sentences).
+export const SPEED_UP_END_LEAD = 'Your last attempt to speed up this transaction ended with this message:';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+// wallet-api's account answer as the review reads it when it opens (BitcoinSend.receiveAccount).
+export type SpeedUpAccount = Awaited<ReturnType<BitcoinSend['receiveAccount']>>;
 
 // The parts of @dfx.swiss/wallet's BitcoinSubmitError this step needs: the speed-up it can submit again.
 type SubmitFailure = {
@@ -470,6 +481,7 @@ export default function PasskeySpeedUp({
   onRefused,
   onEnded,
   onWithdrawn,
+  onAccount,
   sale = false,
   offered = true,
   listed = true,
@@ -493,6 +505,11 @@ export default function PasskeySpeedUp({
   // and released its preview; the page says why (SPEED_UP_READ_FAILED after a failed read, else the row's own reason, or
   // SPEED_UP_NOT_OFFERED_NOW).
   onWithdrawn: () => void;
+  // The review's own opening read of the account (receiveAccount), handed to the page before the first prepare: the
+  // page shows that answer and says by its own rule (speedUpOfferOf of passkey-tx-detail.tsx) whether it still offers
+  // this speed-up. No prepare is asked while it does not: the page's newest answer then is that one, and `offered` or
+  // `listed` end or close the review (the effects below), unsigned and with nothing prepared.
+  onAccount: (account: SpeedUpAccount) => boolean;
   // The payment pays a DFX sale (passkey-sale.ts): the review names no recipient.
   sale?: boolean;
   // Whether the newest account answer the page read still offers this speed-up (passkey-tx-detail.tsx, speedUpOffer):
@@ -529,6 +546,8 @@ export default function PasskeySpeedUp({
   onEndedRef.current = onEnded;
   const onWithdrawnRef = useRef(onWithdrawn);
   onWithdrawnRef.current = onWithdrawn;
+  const onAccountRef = useRef(onAccount);
+  onAccountRef.current = onAccount;
   // The newest switch, offer and connection. The switch and the offer are read after every await before a request
   // (mayAsk), by the handlers of Apply and of the confirmation, and in the confirmation's callback before the passkey
   // ceremony; the connection by the handlers of Apply and of the confirmation. Their buttons and Try again are disabled
@@ -718,8 +737,14 @@ export default function PasskeySpeedUp({
         fees,
         currency,
       };
+      // The opening answer is the newest one: the page applies its rule to it first. While it does not offer this
+      // speed-up, nothing is prepared; the page's props then end the review (onWithdrawn with the row's reason or
+      // SPEED_UP_NOT_OFFERED_NOW) or close it (the transaction not found), and the step stays «preparing» until then.
+      if (!onAccountRef.current(account)) return;
       await prepare(sendableFeeRate(fees.rates.fast));
     })().catch((error: unknown) => {
+      // A failed opening read (the account, the fees or the currency): nothing was prepared, and the review ends with
+      // wallet-api's sentence for the failure (failed without a rate), fail-closed.
       if (alive.current) failed(error);
     });
     return () => {

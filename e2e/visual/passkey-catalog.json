@@ -2328,25 +2328,25 @@
       "id": "tx-speed-up-submit-refused",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-submit-refused",
-      "description": "wallet-api refused the signed speed-up with a final refusal (the node's BroadcastRejected): the review ends, the page says it was not sent"
+      "description": "wallet-api refused the signed speed-up with a final refusal (the node's BroadcastRejected): the review ends, the page says it was not sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
     },
     {
       "id": "tx-speed-up-expired",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-expired",
-      "description": "The prepared speed-up expired before its submit: the review ends, the page says nothing was sent"
+      "description": "The prepared speed-up expired before its submit: the review ends, the page says nothing was sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
     },
     {
       "id": "tx-speed-up-not-confirmed",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-not-confirmed",
-      "description": "The passkey confirmation of the speed-up was cancelled: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+      "description": "The passkey confirmation of the speed-up was cancelled: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike), and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
     },
     {
       "id": "tx-speed-up-confirmation-failed",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-confirmation-failed",
-      "description": "The passkey could not confirm the speed-up: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+      "description": "The passkey could not confirm the speed-up: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike), and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
     },
     {
       "id": "tx-speed-up-error",

@@ -284,6 +284,8 @@ async function renderReview(session: OpenPasskey, target: BitcoinSpeedUpTarget) 
     onRefused: jest.fn(),
     onEnded: jest.fn(),
     onWithdrawn: jest.fn(),
+    // The page's rule offers this speed-up in the review's opening answer (passkey-tx-detail.tsx, onAccount).
+    onAccount: jest.fn(() => true),
   };
   const send = createWalletClient().bitcoinSend(session, keys);
   render(<PasskeySpeedUp target={target} send={send} t={translate} locale="en-US" online switchOn {...callbacks} />);

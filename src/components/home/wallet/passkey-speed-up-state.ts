@@ -349,9 +349,9 @@ export interface ChildView {
 
 // The live version of a child, from the outbox rows and the chain view (`history`). A chain row in a block decides first
 // (wallet-api's outbox may lag behind it): the cancellation's, else the child's or a faster version's (confirmedVersion).
-// Else a cancellation that waits or is done, else a faster version that waits or is in a block (speedUpOf), else the
-// child itself. A refused or unsent faster version leaves the child as it is. Undefined for a child that ended without
-// any of these (replaced by something neither waiting nor in a block).
+// Else a cancellation that waits (with the live faster version it competes with) or is done, else a faster version that
+// waits or is in a block (speedUpOf), else the child itself. A refused or unsent faster version leaves the child as it
+// is. Undefined for a child that ended without any of these (replaced by something neither waiting nor in a block).
 export function liveChild(
   child: WalletBitcoinOutgoing,
   payments: WalletBitcoinOutgoing[],
@@ -362,7 +362,15 @@ export function liveChild(
     return { state: 'cancelled', child, version: child };
   }
   const inBlock = confirmedVersion(child, payments, history);
-  if (!inBlock && cancellation?.state === 'pending') return { state: 'cancelling', child, version: child };
+  if (!inBlock && cancellation?.state === 'pending') {
+    // The cancellation competes with the child's live version, read as the child's own page reads it (cancelledLive of
+    // passkey-tx-detail.tsx): wallet-api's `currentTxid`, a faster version of the child still on its way; else the
+    // child itself. Both pages then name one transaction and its fee.
+    const live = payments.find(
+      (row) => row.txid === child.currentTxid && isSpeedUpRow(row) && OPEN.includes(row.status),
+    );
+    return { state: 'cancelling', child, version: live ?? child };
+  }
   if (!inBlock && cancellation?.state === 'cancelled') return { state: 'cancelled', child, version: child };
   const faster = speedUpOf(child, payments, inBlock);
   if (faster?.state === 'spedUp') return { state: 'confirmed', child, version: faster.replacement };

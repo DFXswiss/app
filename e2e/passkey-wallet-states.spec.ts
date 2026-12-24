@@ -2338,6 +2338,9 @@ test.describe('Passkey speed up', () => {
     await expect(page.getByRole('button', { name: /Received Bitcoin/ })).toHaveCount(2);
   }
 
+  // The line above a sentence the review ended with once Speed up is offered again (SPEED_UP_END_LEAD).
+  const END_LEAD = 'Your last attempt to speed up this transaction ended with this message:';
+
   async function openPayment(page: Page, options: DeskRouteOptions): Promise<void> {
     await openLoadedWallet(page, { config: DESK_CONFIG, account: { outgoing: [sent()] }, ...options });
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
@@ -2456,7 +2459,13 @@ test.describe('Passkey speed up', () => {
       await expect(end).toHaveText(text);
       await expect(review(page)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+      // The read after the end offers Speed up again (the fixture's answer is unchanged): the sentence stands below the
+      // lead-in that names it the answer to the last attempt (passkey-tx-detail.tsx, the rule of its end sentences).
+      const lead = page.getByTestId('passkey-speed-up-end-lead');
+      await expect(lead).toHaveText(END_LEAD);
+      await lead.scrollIntoViewIfNeeded();
       await end.scrollIntoViewIfNeeded();
+      await expect(lead).toBeInViewport({ ratio: 1 });
       await expect(end).toBeInViewport({ ratio: 1 });
       await shot(page, name);
     });
@@ -2482,7 +2491,12 @@ test.describe('Passkey speed up', () => {
       const end = page.getByTestId('passkey-speed-up-end');
       await expect(end).toHaveText(text);
       await expect(review(page)).toHaveCount(0);
+      // As above: Speed up is offered again, and the sentence stands below its lead-in.
+      const lead = page.getByTestId('passkey-speed-up-end-lead');
+      await expect(lead).toHaveText(END_LEAD);
+      await lead.scrollIntoViewIfNeeded();
       await end.scrollIntoViewIfNeeded();
+      await expect(lead).toBeInViewport({ ratio: 1 });
       await expect(end).toBeInViewport({ ratio: 1 });
       await shot(page, name);
     });

@@ -175,7 +175,10 @@ export const PASSKEY_ERROR_SPEED_UP_TOO_LARGE =
 // TooManyUnconfirmedAncestors of a speed-up: the replacement or the child would have too many unconfirmed ancestors.
 export const PASSKEY_ERROR_SPEED_UP_CHAIN =
   'This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.';
-export const PASSKEY_ERROR_SPEED_UP_TOO_SMALL = 'This incoming amount is too small to pay for a faster confirmation.';
+// OutputBelowCost of a child: after the fee at the rate asked, less than wallet-api's smallest output (its dust limit)
+// would remain, a remainder above zero included.
+export const PASSKEY_ERROR_SPEED_UP_TOO_SMALL =
+  'Too little of this incoming amount would remain after the network fee at this fee rate.';
 // ParentFeeSufficient: wallet-api develop (since DFXswiss/wallet-api#204) refuses every rate up to the transaction's
 // current rate rounded up to 0.1 sat/vB, so it may pay slightly less than the rate asked; a wallet-api before #204
 // refused it when the parent and its unconfirmed ancestors already paid the rate asked. Under both rules every lower rate is refused too: the sentence says only

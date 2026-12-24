@@ -449,14 +449,25 @@ steht **The latest state of this transaction could not be loaded, so the speed-u
 sonst nennt die Seite den Grund der Zeile, wo sie einen zeigt, und sonst **This transaction cannot be sped up right
 now. Nothing was sent.** Eine signierte Beschleunigung (sie wird gesendet, oder **Try again** nach einem Einreichen)
 bleibt. Steht die Zahlung gar nicht mehr in der Antwort, sagt die Seite, dass die Transaktion nicht gefunden wird, und
-die Prüfung schliesst sich wie mit **Keep as it is**.
+die Prüfung schliesst sich wie mit **Keep as it is**. Das gilt schon für die Antwort, die die Prüfung beim Öffnen selbst
+liest: Sie ist die neueste, die Seite zeigt sie und prüft sie nach derselben Regel wie ihren Knopf, bevor etwas
+vorbereitet wird. Bietet sie die Beschleunigung nicht mehr an, endet die Prüfung ohne jede Vorbereitung auf demselben
+Weg (der Grund der Zeile oder **This transaction cannot be sped up right now. Nothing was sent.**), und ohne die
+Transaktion schliesst sie sich; schlägt dieses Lesen fehl, endet sie ohne Vorbereitung mit dem Satz von wallet-api zum
+Fehler.
 
 Für jeden Satz, mit dem eine Prüfung endet, gilt dieselbe Regel, damit keiner je falsch dasteht: Ein Satz, der berichtet,
 was geschah (die Ablehnung von wallet-api auf den Klick, das fehlgeschlagene Lesen, nichts gesendet), bleibt bis zum
-nächsten Klick auf **Speed up** oder **Cancel payment**, auch neben einem Knopf **Speed up**, den ein späteres Lesen
-wieder anbietet. Ein Satz, der von jetzt spricht (**This transaction cannot be sped up right now. Nothing was sent.**
-und **Speeding up is not available right now. Nothing was sent.**), steht nur, bis die Seite **Speed up** wieder
-anbietet, und verschwindet dann; der Grund der Zeile folgt ohnehin der neuesten Antwort.
+nächsten Klick auf **Speed up** oder **Cancel payment**. Ein Satz, mit dem die Prüfung auf den Klick endete, kann vom
+Zustand der Transaktion beim Klick sprechen (etwa **Another payment already spends part of this transaction, so it
+cannot be sped up now.**, bis eine Reservierung freigegeben ist); bietet ein Lesen nach dem Ende **Speed up** wieder an,
+steht er deshalb unter **Your last attempt to speed up this transaction ended with this message:** (deutsch: Dein
+letzter Versuch, diese Transaktion zu beschleunigen, endete mit dieser Meldung:), bis zum nächsten Klick, auch wenn ein
+späteres Lesen den Knopf wieder zurücknimmt. **The latest state of this transaction could not be loaded, so the speed-up
+was stopped. Nothing was sent.** berichtet selbst in der Vergangenheit und braucht diese Zeile nicht. Ein Satz, der von
+jetzt spricht (**This transaction cannot be sped up right now. Nothing was sent.** und **Speeding up is not available
+right now. Nothing was sent.**), steht nur, bis die Seite **Speed up** wieder anbietet, und verschwindet dann; der
+Grund der Zeile folgt ohnehin der neuesten Antwort.
 
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
 **Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt
@@ -505,11 +516,13 @@ einer Ablehnung und für die höchste Rate), **Additional network fee**, **New t
 wallet-api genau zu den geprüften Sats passen; sonst steht keiner der beiden Werte. Ist ein Kurs nicht aktuell (`stale`
 der Vorbereitung), steht unter jedem dieser Werte **Prices are not current.**, wie bei **Check the payment** (DFXswiss/app#2106);
 ändert sich das zwischen der gezeigten Vorbereitung und der beim Bestätigen, zeigt die Prüfung es zuerst neu. Bereitet wallet-api beim Bestätigen
-etwas anderes vor als gezeigt (irgendeine der gezeigten Zahlen), zeigt die Prüfung zuerst die neuen Zahlen. Die Rate lässt sich in
+etwas anderes vor als gezeigt (irgendeine der gezeigten Zahlen, aber auch nur der Hinweis zum Testwert oder die Marke
+eines nicht aktuellen Kurses), zeigt die Prüfung zuerst die neuen Angaben. Die Rate lässt sich in
 den angezeigten Grenzen ändern (**Apply** bereitet neu vor); eine hohe Gebühr muss eigens bestätigt werden. **Speed up**
 signiert und sendet (**Sending the speed-up…**): das Gerät signiert nie mehr als die angezeigte Gebühr, und bereitet
-wallet-api inzwischen andere Zahlen vor (auch eine höhere Gebühr), zeigt die Prüfung sie zuerst an (**The figures of the speed-up changed. Check
-them and confirm again.**). Solange wallet-api sein Merkmal `transactionPasskeyConfirmation` eingeschaltet hat,
+wallet-api inzwischen andere Angaben vor (auch eine höhere Gebühr) oder lehnt das Gerät die Vorbereitung ab
+(`speed-up-mismatch`), zeigt die Prüfung die neue Vorbereitung zuerst an (**The details of the speed-up changed. Check
+them and confirm again.**; der Satz nennt keine Zahl und stimmt deshalb auch, wenn sich nur die Marke geändert hat). Solange wallet-api sein Merkmal `transactionPasskeyConfirmation` eingeschaltet hat,
 bestätigst du die Beschleunigung nach **Speed up** und vor dem Signieren mit deinem Passkey, genau wie eine Zahlung oder
 eine Stornierung, bei einer Passwort-Wallet ebenso mit dem Passkey allein; eine Wallet mit E-Mail und Passwort hat keinen
 Passkey und bestätigt mit ihrem Passwort (**Enter the password of your wallet to confirm this payment.**, wie oben). Die
@@ -525,7 +538,7 @@ wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The spe
 submits this same speed-up again.** mit **Try again**, das dieselbe signierte Beschleunigung noch einmal einreicht,
 und **Keep as it is**. Lehnt wallet-api die Beschleunigung bei der gewählten Rate ab und kann eine andere Rate helfen
 (zu wenig bestätigte Coins, zu viele Coins für eine Transaktion, bei einer ausgehenden Zahlung zu viele unbestätigte
-Vorgänger, ein zu kleiner eingehender Betrag, eine Rate unter dem Minimum oder ausserhalb der Grenzen, eine Rate, die
+Vorgänger, zu wenig vom eingehenden Betrag nach der Gebühr, eine Rate unter dem Minimum oder ausserhalb der Grenzen, eine Rate, die
 schon bezahlt ist), bleibt die Prüfung mit dem Feld der Rate offen und
 nennt die Ablehnung für diese Rate, zum Beispiel **At 3 sat/vB the higher network fee cannot be paid from the confirmed
 coins of this wallet. A lower fee rate, still above the current one, may be payable.** Zu viele unbestätigte Vorgänger
@@ -542,8 +555,12 @@ Bittet wallet-api nur zu warten (die Adressen der Wallet sind noch nicht gelesen
 die Gebühren oder eine andere Vorbereitung der Wallet brauchen einen Moment), steht über dem Feld der Rate, das die Rate
 behält, **The data is being updated. Please try again in a minute.** (Adressen, Kette oder Gebühren) oder **Another
 payment of this wallet is being prepared. Please try again in a moment.** (eine andere Vorbereitung der Wallet,
-`SpendLockBusy`), mit **Keep as it is**; **Apply** fragt erneut, ohne die Prüfung neu zu öffnen. Die Prüfung fragt nie
-von selbst noch einmal: jeder Klick ist eine Anfrage (CONTRIBUTING.md, «Where the logic lives»). Bei einer eingehenden
+`SpendLockBusy`), mit **Keep as it is**; **Apply** fragt erneut, ohne die Prüfung neu zu öffnen. Nach einer solchen
+Bitte fragt die Prüfung nie von selbst noch einmal (CONTRIBUTING.md, «Where the logic lives»). Wie oft sie wallet-api
+um eine Vorbereitung bittet, folgt allein den Klicks: eine beim Klick auf **Speed up** der Seite (das Öffnen), eine je
+**Apply**, und beim Bestätigen (**Speed up** der Prüfung) die eigene Vorbereitung des Wallet-Pakets und nur dann eine
+weitere, wenn deren Angaben von den gezeigten abweichen oder das Gerät sie ablehnt (`speed-up-mismatch`); diese zeigt die
+neuen Angaben zur erneuten Bestätigung und ist keine Wiederholung nach einer Bitte zu warten. Bei einer eingehenden
 Zahlung steht der Hinweis, dass der Betrag nicht beschleunigt werden muss, um verwendet zu werden, erst, wenn wallet-api ein Weitersenden vorbereitet hat
 (siehe oben), und nur, solange er wahr ist: nicht mehr, während die Beschleunigung gesendet wird, und nicht nach einem
 Einreichen ohne Antwort oder einem, das sich wiederholen lässt; zahlt die Zahlung die vorgeschlagene Rate schon und
