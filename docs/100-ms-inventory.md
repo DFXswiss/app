@@ -9,8 +9,9 @@ while the owner holds the heavy runs; the page or call is then listed in "Not me
 ## Last load time of every page
 
 The last measured time of every page is in `docs/response-times.csv`: one row per page, `duration_ms` measured as
-[100-ms-rule.md](100-ms-rule.md), section 2 says, `measured_at` in UTC, both empty while no such measurement is
-recorded. A median or a time without its timestamp is left out. The file is renewed from recorded lines, never by hand:
+[100-ms-rule.md](100-ms-rule.md), section 2 says, `measured_at` in UTC. Both are `0` while no such measurement is
+recorded: never measured and therefore due, not a load of 0 ms. A median or a time without its timestamp is left
+out. The file is renewed from recorded lines, never by hand:
 
 ```sh
 node scripts/response-times/update.js requests.log
@@ -18,10 +19,17 @@ node scripts/response-times/update.js requests.log
 
 The script reads lines with a record `response-time <time> <duration>ms <status> <page>`, replaces a row only with a
 newer record (of two of the same millisecond the slower one counts), keeps the other rows, gives a page the code adds a
-row and drops the row of a page the code no longer has; `--check` says whether the file is current. Only a page the code
-has reaches the file, with its parameters as `{name}`, so it holds no identifier. Failed and aborted loads and records
-with a time that does not exist or is still to come are left out and counted in the output, those over 100 ms on a line
-of their own. No run writes such a record of a page load yet, so every row is still empty.
+row and drops the row of a page the code no longer has. `--check` fails when a page has no row or more than one, a row
+has no page or cannot be read, or the rows are out of order; the light check "Check route ownership" runs it for every
+pull request. A missing or old measurement never fails it. Only a page the code has reaches the file, with its parameters
+as `{name}`, so it holds no identifier. Failed and aborted loads and records with a time that does not exist or is still
+to come are left out and counted in the output, those over 100 ms on a line of their own.
+
+`node scripts/response-times/measure.js` measures a page on a small stack of its own and hands its record to the script
+above ([how](../e2e-stack/README.md#measuring-the-load-time-of-a-page)). That stack holds few rows, so such a time
+shows how fast the page is with little data; it is not the measurement at a volume like production's that
+[100-ms-rule.md](100-ms-rule.md), section 4 asks for. Production serves the pages as static files and records no page
+load, so its logs fill no row today.
 
 ## Known violations and calls at the bound
 
@@ -40,6 +48,7 @@ of their own. No run writes such a record of a page load yet, so every row is st
 | `POST /v1/wallet/bitcoin/:blockchain/incoming/:txid/speed-up` (prepare of the passkey wallet's speed-up for a child that pays for an incoming payment, DFXswiss/app#2030) | 180.7 ms once, over the bound: a child of a parent with 24 ancestors of 15,987 bytes, in heavy run 51421961995 of `wallet-api-heavy.yml` on `8011f76`, GitHub-hosted runner, `test/send/bitcoin-speed-up-volume.db-spec.ts` (300,000 rows per table, DFXswiss/wallet-api#257) in the in-band run of the whole sync suite; split not recorded in figures (wallet-api `docs/100-ms-rule.md` at `e2f8b71`, DFXswiss/wallet-api#258)                                                                                                            | not established; the test's output named garbage collection events in the request; missing: repeated runs of the volume test on the CI's runners (at least 15) with the split of each slow request, and a trace | DFXswiss/wallet-api#258                              |
 | `POST /v1/wallet/bitcoin/:blockchain/submit` (the speed-up's submit, DFXswiss/app#2030)                                                                                   | waits up to 5,000 ms; with the wait set to 300 ms and no broadcaster: speed-up 309.0 to 312.0 ms (7.2 to 10.7 ms with the wait set to 0), child 319.1 to 330.9 ms (17.8 to 29.0 ms); wallet-api's volume test on `e32b3b5`, 300,000 rows per table, a work VM of 1 core (DFXswiss/wallet-api#248)                                                                                                                                                                                                                                           | waits inside the request for the broadcaster, up to `DEFAULT_SUBMIT_TIMING.waitMs` (5,000 ms), for every payment                                                                                                | DFXswiss/wallet-api#248                              |
 | `POST /v1/wallet/bitcoin/:blockchain/account`, waited for by `/wallet/tx/:txid` and by the speed-up review when it opens (DFXswiss/app#2030)                              | against the 50 ms of a request a page waits for: 137.1 ms once in 70 runs with `bitcoinSpeedUp` off (`1b24cc7`); with it on 110.5 ms once in 15 runs (`952a801`) and 163.4 ms once in 15 runs (`9381643`); 300,000 rows per table, a work VM of 1 core; on the CI's runners 113.7 ms once with 100 rows x 200 confirmed inputs (heavy run 51421961995 of `wallet-api-heavy.yml` on `8011f76`, GitHub-hosted runner, the volume test's first execution there) (wallet-api `docs/100-ms-rule.md` at `e2f8b71`, DFXswiss/wallet-api#250, #251) | switch off: every request writes `last_requested_at`, so its COMMIT waits for the WAL flush (123.1 ms in the 137.1 ms request); switch on: not established                                                      | DFXswiss/wallet-api#250, DFXswiss/wallet-api#251     |
+| Pages over 100 ms in [response-times.csv](response-times.csv)                                                                                                             | the time in their rows, one load each with the code of the page already there (`/buy` 678.4, `/settings` 806.6)                                                                                                                                                                                                                                                                                                                                                                                                                             | not traced; the database, the backends and the browser of the small stack share one core                                                                                                                        | none yet                                             |
 
 ## Not measured while the heavy runs are held
 

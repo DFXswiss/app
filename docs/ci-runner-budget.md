@@ -53,12 +53,12 @@ builds nothing.
 
 A push to `develop` or `staging` runs no Jest. Its deploy workflow lints and builds, then deploys.
 
-A push to `main` runs no Jest and no build. Its `Build and test` passes only with the evidence of a full run on its
-tree and otherwise fails with the command that starts one by hand.
+A push to `main` runs no Jest and no build. Its `Build and test` passes only when the release gate passed on its tree
+or a full run did, and otherwise fails with the command that starts one by hand.
 
 The full run `PR CI full` is PR CI started by hand without `base`. It runs every light check, the whole Jest suite, both
 builds, the release gate tests and the PRD deploy test. Nothing starts it automatically, so it counts against no
-automatic budget. The release gate into `main` requires a successful full run on the head of the release PR.
+automatic budget.
 
 ## Reading the workflow table
 
@@ -85,7 +85,7 @@ automatic budget. The release gate into `main` requires a successful full run on
   of its head (see [Default CI budget](../CONTRIBUTING.md#default-ci-budget)). A push to `staging` also starts the
   `release gate` run of the release PR into `main`. Updating a release PR alone does not deploy its target branch.
 - The [release gate](../.github/workflows/release-gate-main.yml) judges `staging` → `main`. Its PR events,
-  qualifying comments, scheduled sweep and selected completed workflows are separate from the step
+  qualifying comments, and scheduled sweep are separate from the step
   `Check the release gate` that the full PR CI run (`PR CI full`) runs in `Lint and Markdown format`. Default-branch triggers appear under `develop` even when they evaluate a release into `main`.
 - A dash in a branch column means no automatic runner work for that branch. The six
   [heavy workflows](../CONTRIBUTING.md#tests-on-demand) run on demand. PRD and handbook deployment are disabled

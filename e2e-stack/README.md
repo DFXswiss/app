@@ -649,6 +649,31 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   is on, or switch the route on first (#1689). Use only input the API accepts; where the API serves
   the allowed values, take them from that endpoint instead of a hard-coded value (#1686).
 
+## Measuring the load time of a page
+
+`specs/response-times.spec.ts` measures only for `node scripts/response-times/measure.js` (run it from the repository
+root); in every other run its cases are skipped. `specs/fixtures/page-visits.json` holds one entry per page: `as` (a
+new `customer`, or the staff role that opens the page), `text` (the exact text of an element that page alone shows once
+its content is there) and `path` (the address to open, for a page whose pattern holds a placeholder). A page without an
+entry cannot be measured; the command names it.
+
+`measure.js` does not use the Docker stack but `scripts/page-stack.sh`: Postgres, the DFX API, front-api, the app and
+Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start. Then each page gets a
+stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not meet
+(only the browser stays, in Playwright's cache). The Docker stack is one per machine: a second `scripts/run.sh` waits
+for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh` needs Linux, root, Node.js 24, PostgreSQL 16, the packages of
+this repository and a checkout of the DFX API and of front-api, beside this repository or named by `E2E_API_REPO` and
+`E2E_FRONT_API_REPO`:
+
+```bash
+npm ci --ignore-scripts
+node scripts/response-times/measure.js /buy
+```
+
+The last lines of the output are the records of the run. When the run was made elsewhere (a test VM is deleted
+afterwards), write them to a file and enter them with `node scripts/response-times/update.js <file>`. A page that asks a
+backend the small stack does not have (wallet-api) gets a failed answer, so it is not measured.
+
 ## Where a test runs: ci, dev, stg, prd
 
 Why, when a test may run on dev, stg or prd, and what is planned: [docs/test-environments.md](../docs/test-environments.md).

@@ -268,18 +268,7 @@ test.describe('SEPA + misc e2e', () => {
     expect(status, 'GET /v1/userData must reject a plain User role').toBe(403);
   });
 
-  test('unauthenticated /sepa, /sepa/manual, /blockchain/tx redirect away', async ({ page }) => {
-    for (const target of ['/sepa', '/sepa/manual', '/blockchain/tx'] as const) {
-      await page.goto(target);
-      await page.waitForLoadState('networkidle');
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `unauthenticated visit must go through the root from ${target}`,
-          timeout: 15000,
-        })
-        .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
-    }
-  });
+  // /sepa, /sepa/manual and /blockchain/tx without a session: shared/bank-transfer.spec.ts.
 
   // ---------------------------------------------------------------------------
   // /sepa
@@ -558,73 +547,8 @@ test.describe('SEPA + misc e2e', () => {
   // /stickers
   // ---------------------------------------------------------------------------
 
-  test('/stickers is reachable without authentication', async ({ page }) => {
-    await page.goto('/stickers');
-    await page.waitForLoadState('networkidle');
-
-    expect(normPath(new URL(page.url()).pathname)).toBe('/stickers');
-    await expect(page.getByText('Open CryptoPay Stickers', { exact: true }).first()).toBeVisible({
-      timeout: 15000,
-    });
-    await expect(page.getByText('Route', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('External IDs (comma separated)', { exact: true })).toBeVisible();
-    await expect(page.getByText('Type', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('Mode', { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Download' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Download' })).toBeDisabled();
-  });
-
-  test('/stickers invalid route shows recipient-not-recognized error', async ({ page }) => {
-    await page.goto('/stickers');
-    await page.waitForLoadState('networkidle');
-
-    // Route input: autocomplete="route" becomes HTML name="route".
-    const routeInput = page.locator('input[name="route"]');
-    await routeInput.fill('e2e-unknown-route-does-not-exist');
-    await routeInput.blur();
-
-    // Debounced validation (~500ms) → errorRecipient text with the unknown name.
-    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('e2e-unknown-route-does-not-exist')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Download' })).toBeDisabled();
-  });
-
-  // A shared /stickers?route=… link puts the route into the hint. Tags in it must stay text.
-  test('/stickers unknown route with markup from the link is shown as text', async ({ page }) => {
-    const route = '<link>Pay here</link> <strong>now</strong>';
-    await page.goto(`/stickers?route=${encodeURIComponent(route)}`);
-
-    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
-    const name = page.getByText(route, { exact: true });
-    await expect(name).toBeVisible();
-    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
-    await expect(page.getByRole('link', { name: 'Pay here' })).toHaveCount(0);
-  });
-
-  // i18next placeholders and nesting in the route must not be resolved by the hint's translation.
-  test('/stickers unknown route with i18next placeholders from the link is shown verbatim', async ({ page }) => {
-    const route = '{{supportLink}} $t(general/errors.invoice)';
-    await page.goto(`/stickers?route=${encodeURIComponent(route)}`);
-
-    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
-    const name = page.getByText(route, { exact: true });
-    await expect(name).toBeVisible();
-    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
-  });
-
-  // The page clears ?route=… from its URL by a replace: a push left a second /stickers entry, so the first Back stayed
-  // on the page (navigation rule, CONTRIBUTING.md "Navigation: the way back"). The first Back leads to the root, which
-  // follows rootLoginRedirect: signed out, it goes on to /login, or stays at `/` when the switch is off.
-  test('/stickers?route=…: opened directly, the first Back leads to the root', async ({ page }) => {
-    await page.goto('/stickers?route=e2e-unknown-route-does-not-exist');
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/stickers');
-    await expect.poll(() => new URL(page.url()).search, { timeout: 20000 }).toBe('');
-
-    await page.getByRole('button', { name: 'Back' }).first().click();
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 })
-      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
-  });
+  // /stickers without a session (the page, an unknown route, markup and placeholders from the link, the first Back):
+  // shared/stickers.spec.ts.
 
   test('/stickers valid Lightning payment route validates and enables Download', async ({ page }) => {
     // createPaymentLink inserts a Lightning deposit_route + payment_link (SQL factory).

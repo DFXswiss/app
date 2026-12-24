@@ -20,8 +20,7 @@
 #     (scripts/checks/type-check.sh) and Jest in its scope, no build and no long CI tooling test;
 #   - full (run name `PR CI full`): only a dispatch without base, started by hand: every check, the whole
 #     Jest suite, both builds, the release gate tests and the PRD deploy test. Nothing starts it
-#     automatically. The release gate into main (release-gate-main.yml) requires a successful full run on
-#     exactly the head of the release pull request, like the heavy suites.
+#     automatically.
 #   A push of main tests and builds nothing again. Build and test passes only with evidence
 #   (scripts/checks/release-evidence.sh: a release merge whose tree is the tree of a staging commit whose
 #   release gate passed or that has a successful `PR CI full` run, or a successful `PR CI full` run on the
@@ -279,6 +278,14 @@ jobs:
       # its measured mean runtime; a changed trigger or job condition fails until reviewed (scripts/checks/ci-workflows.mjs).
       - name: Check the CI workflow table
         run: node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/ci-workflows.mjs' scripts/checks/ci-workflows.test.mjs
+
+      # The heavy test runs this pull request touches (CONTRIBUTING.md, "Heavy tests and response times"). A run without
+      # a base and a release have no such step. The base was fetched for the frontend authority boundary above.
+      - name: Check the touched test runs
+        if: inputs.base == 'develop'
+        env:
+          BASE: ${{ inputs.base }}
+        run: node scripts/test-runs/touched.js "refs/remotes/origin/$BASE"
 
   # Build and test, the required check: the type check and Jest in its scope (light), or the whole Jest suite and
   # build:dev and widget:dev in the same job (full), so the packages are installed once. Measured on GitHub-hosted runners (25 successful PR CI runs and 10 DEV CI/CD runs of

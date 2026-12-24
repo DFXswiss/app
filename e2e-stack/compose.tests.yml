@@ -135,6 +135,8 @@ services:
       # over all shards). Tells the coverage gate that every spec was
       # in scope, so it can require each route to have been navigated to and not just claimed.
       E2E_FULL_RUN: ${E2E_FULL_RUN:-}
+      # Set by scripts/run.sh after a run of whole spec files: the coverage gate then requires the routes these files claim.
+      E2E_ROUTES_OF: ${E2E_ROUTES_OF:-}
       # This default MUST stay in sync with EVM_DEPOSIT_SEED in env/api.env (owned by the stack
       # lane) — deposit addresses are derived from this mnemonic here AND inside the API; a
       # mismatch produces addresses/keys that silently disagree deep in a buy/forwarding path.
