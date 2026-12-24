@@ -11,6 +11,7 @@
   "runs": [
     { "name": "build/app", "command": "npm run build:dev" },
     { "name": "build/widget", "command": "npm run widget:dev" },
+    { "name": "tooling/light checks", "command": "node scripts/test-runs/light-checks.js" },
     { "name": "tooling/prd deploy by hand", "command": "bash scripts/deploy-prd-by-hand.test.sh" },
     { "name": "tooling/release gate", "command": "node --test scripts/checks/release-gate.test.mjs" },
 
@@ -22,17 +23,12 @@
     {
       "name": "handbook image",
       "workflow": ".github/workflows/handbook-check.yaml",
-      "command": "gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <branch>"
+      "command": "bash scripts/handbook/image-smoke.sh"
     },
     {
       "name": "pr review bot",
       "workflow": ".github/workflows/pr-review-bot.yml",
       "command": "gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <branch> -f pr_number=<number> -f base_ref=<base>"
-    },
-    {
-      "name": "visual baselines update",
-      "workflow": ".github/workflows/visual-update.yml",
-      "command": "gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>"
     },
 
     {

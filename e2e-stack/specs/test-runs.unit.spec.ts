@@ -12,6 +12,10 @@ import * as path from 'path';
 import { expect, test } from '@playwright/test';
 
 const SCRIPTS = path.join(__dirname, '../../scripts/test-runs');
+// light-checks.js reads a workflow with the package yaml of the repository root, which the last job of
+// full-stack-e2e.yml does not install; the lint job of the PR workflow has it.
+const hasRootPackages = fs.existsSync(path.join(__dirname, '../../node_modules/yaml'));
+const TESTED = ['list', 'check', 'start', ...(hasRootPackages ? ['light-checks'] : [])];
 
 test('every heavy test has its run, and every run its row in docs/test-results.csv', () => {
   test.skip(!fs.existsSync(SCRIPTS), 'the tests image holds no scripts/test-runs');
@@ -23,8 +27,8 @@ test('every heavy test has its run, and every run its row in docs/test-results.c
       '--test-coverage-lines=100',
       '--test-coverage-branches=100',
       '--test-coverage-functions=100',
-      ...['list.js', 'start.js'].map((file) => `--test-coverage-include=${path.join(SCRIPTS, file)}`),
-      ...['list.test.js', 'start.test.js'].map((file) => path.join(SCRIPTS, file)),
+      ...TESTED.map((name) => `--test-coverage-include=${path.join(SCRIPTS, `${name}.js`)}`),
+      ...[...TESTED, 'route-gate'].map((name) => path.join(SCRIPTS, `${name}.test.js`)),
     ],
     { encoding: 'utf8' },
   );

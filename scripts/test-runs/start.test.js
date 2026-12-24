@@ -9,9 +9,8 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { HEADER } = require('./list');
-const { MAX_AGE_HOURS, dueReason, main } = require('./start');
+const { main } = require('./start');
 
-const NOW = Date.parse('2026-12-24T12:00:00Z');
 const START = path.join(__dirname, 'start.js');
 
 // A repository with these runs. `ran` and `prepared` lie outside of it, as every run has a copy of its own.
@@ -31,15 +30,6 @@ function repository(t, runs, { rows = '', prepare = 'true', shared = {} } = {}) 
   const start = (...args) => main(args, { root, log: (line) => lines.push(line) });
   return { root, file, lines, start, list: () => fs.readFileSync(file, 'utf8').split('\n').slice(1, -1) };
 }
-
-test('a row is due when it never ran, is red or is too old', () => {
-  const at = (hours) => new Date(NOW - hours * 3600 * 1000).toISOString().replace('.000', '');
-  assert.equal(dueReason('0,0,0,', NOW), 'never run');
-  assert.equal(dueReason(`${at(1)},1.000,4,fail`, NOW), 'red');
-  assert.equal(dueReason(`${at(1)},1.000,4,`, NOW), 'red');
-  assert.equal(dueReason(`${at(MAX_AGE_HOURS)},1.000,4,pass`, NOW), null);
-  assert.equal(dueReason(`${at(MAX_AGE_HOURS + 1)},1.000,4,pass`, NOW), `older than ${MAX_AGE_HOURS} hours`);
-});
 
 test('without a name it starts exactly the due runs, each in a clean copy that is removed', async (t) => {
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-outside-'));
@@ -80,24 +70,96 @@ test('a run in which no test ran keeps its row', async (t) => {
     t,
     [
       { name: 'e2e/none', files: ['none.spec.ts'] },
-      { name: 'codeql', workflow: 'codeql.yml', command: 'gh workflow run codeql.yml' },
       { name: 'jest/buy', tests: ['buy'] },
     ],
     { shared: { e2e: 'the stack' } },
   );
   fs.writeFileSync(path.join(root, 'e2e.sh'), 'echo "the stack did not start"; exit 1');
-  assert.equal(await start('e2e/none', 'codeql', 'jest/buy'), 2);
-  assert.deepEqual(lines.slice(0, 3), [
+  assert.equal(await start('e2e/none', 'jest/buy'), 2);
+  assert.deepEqual(lines.slice(0, 2), [
     'e2e/none: one at a time on a machine (the stack)',
     'e2e/none: no test ran, its row stays as it is',
-    'codeql: runs only on GitHub (gh workflow run codeql.yml); not started',
   ]);
-  assert.deepEqual(list().slice(0, 2), ['codeql,0,0,0,', 'e2e/none,0,0,0,']);
-  assert.match(list()[2], /^jest\/buy,2.*,pass$/);
+  assert.equal(list()[0], 'e2e/none,0,0,0,');
+  assert.match(list()[1], /^jest\/buy,2.*,pass$/);
 
   const failing = repository(t, [{ name: 'a', command: 'true' }], { prepare: 'false' });
   assert.equal(await failing.start('a'), 2);
   assert.equal(failing.lines[0], 'a: no test ran, its row stays as it is');
+});
+
+test('a run whose test files cannot be read is red', async (t) => {
+  const { root, start, list } = repository(t, [
+    { name: 'e2e/a', files: ['a.spec.ts'] },
+    { name: 'jest/buy', tests: ['buy'] },
+  ]);
+  const script = 'echo "  1 error was not a part of any test, see above for details"; exit 1';
+  fs.writeFileSync(path.join(root, 'e2e.sh'), script);
+  const definition = path.join(root, 'scripts/test-runs/runs.json');
+  const jest = 'echo \\"Test Suites: 1 failed, 1 total\\"; echo \\"Tests:       0 total\\"; exit 1 #';
+  const text = fs.readFileSync(definition, 'utf8');
+  fs.writeFileSync(definition, text.replace('echo \\"Tests:       1 passed, 1 total\\" #', jest));
+  assert.equal(await start('e2e/a', 'jest/buy'), 1);
+  for (const row of list()) assert.match(row, /,fail$/);
+});
+
+test('a copy that cannot be removed loses no result', async (t) => {
+  const { start, list, lines } = repository(t, [{ name: 'a', command: 'pwd' }]);
+  t.mock.method(fs, 'rmSync', () => {
+    throw Object.assign(new Error('denied'), { code: 'EACCES' });
+  });
+  assert.equal(await start('a'), 0);
+  t.mock.restoreAll();
+  assert.match(list()[0], /^a,2.*,pass$/);
+  const [, copy] = /^a: remove (\S+) by hand \(EACCES\)$/.exec(lines[0]);
+  fs.rmSync(copy, { recursive: true });
+});
+
+test('what only GitHub can run is entered from its newest run by hand', async (t) => {
+  const runs = [{ name: 'codeql', workflow: '.github/workflows/codeql.yml', command: 'gh workflow run codeql.yml' }];
+  const { root, start, lines, list } = repository(t, runs);
+  const job = (conclusion, from, to) => ({
+    conclusion,
+    startedAt: `2026-12-24T08:${from}Z`,
+    completedAt: `2026-12-24T08:${to}Z`,
+  });
+  // Stand-ins for git and gh, which answer from files.
+  fs.mkdirSync(path.join(root, 'bin'));
+  const answer = (name, value) => fs.writeFileSync(path.join(root, 'bin', name), value);
+  const gh = `#!/bin/sh
+cd "$(dirname "$0")"
+echo "$*" >> calls
+case "$*" in 'run list'*) cat list ;; *'--log') cat log ;; *) cat jobs ;; esac`;
+  fs.writeFileSync(path.join(root, 'bin/gh'), gh, { mode: 0o755 });
+  fs.writeFileSync(path.join(root, 'bin/git'), '#!/bin/sh\necho topic', { mode: 0o755 });
+  const { PATH } = process.env;
+  process.env.PATH = `${path.join(root, 'bin')}:${PATH}`;
+  t.after(() => (process.env.PATH = PATH));
+
+  const missing = 'codeql: runs only on GitHub; no new result there, start it: gh workflow run codeql.yml';
+  answer('log', 'analyze\tstep\t2026-12-24T08:00:02Z cpu cores: 4\nanalyze\tstep\t2026-12-24T08:00:03Z done\n');
+  answer('jobs', JSON.stringify({ jobs: [job('success', '00:00', '02:00'), job('cancelled', '00:01', '03:00')] }));
+  for (const found of ['[]', '[{ "databaseId": 7, "status": "in_progress" }]', '[{ "databaseId": 7, "status": "completed" }]']) {
+    answer('list', found);
+    assert.equal(await start('codeql'), 2);
+    assert.equal(lines.pop(), missing);
+  }
+  answer('jobs', JSON.stringify({ jobs: [job('success', '00:05', '02:00'), job('success', '00:01', '03:00')] }));
+  assert.equal(await start('codeql'), 0);
+  assert.deepEqual(list(), ['codeql,2026-12-24T08:00:01Z,179.000,4,pass']);
+  assert.match(
+    fs.readFileSync(path.join(root, 'bin/calls'), 'utf8'),
+    /^run list --workflow codeql\.yml --branch topic --event workflow_dispatch --limit 1 /,
+  );
+  // The same run again is no new result, and a run without its cores is none at all.
+  assert.equal(await start('codeql'), 2);
+  assert.equal(lines.at(-1), missing);
+  answer('jobs', JSON.stringify({ jobs: [job('failure', '10:00', '11:00')] }));
+  answer('log', 'analyze\tstep\techo "cpu cores: $(nproc)"\n');
+  assert.equal(await start('codeql'), 2);
+  answer('log', 'analyze\tstep\tcpu cores: 2\n');
+  assert.equal(await start('codeql'), 1);
+  assert.deepEqual(list(), ['codeql,2026-12-24T08:10:00Z,60.000,2,fail']);
 });
 
 test('the wait for the run before is no part of the time', async (t) => {
