@@ -917,6 +917,24 @@ test.describe('KYC step TaxResidence', () => {
     await expectWholeStaffPanel(page);
     await expect(page).toHaveScreenshot('kyc-tax-residence-42-staff-account-type-changed.png', { fullPage: true });
   });
+
+  // An item of the Pending Reviews overview opens the tab on its own step (the query parameter `step`), as an account
+  // can have several self-certifications in review. A link that names a step the account does not have says so: the
+  // tab shows no other attempt in its place, and nothing can be decided.
+  test('staff review tab opened on a step the account does not have', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.stepNotOnAccount });
+    await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch');
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence&step=900099`);
+
+    const hint = page
+      .getByRole('alert')
+      .filter({ hasText: 'Der Step 900099 ist kein TaxResidence-Step dieses Kontos.' });
+    await expect(hint).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toHaveCount(0);
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-43-staff-step-not-on-account.png', { fullPage: true });
+  });
 });
 
 // --- QUOTE HINT --- //
@@ -1258,8 +1276,10 @@ const SAVE_MOVED = {
 // The viewport of each staff case, from the content height of the tab (header table, tab bar, Selbstauskunft, the
 // status, the checks, the decision, the editor and Save, plus about 100 px): an organization has two more header
 // rows and a third row of tabs; a passive entity its controlling person; a rejection the comment; a refused save the
-// error above the account; a decided step ends with the hint instead of the decision.
+// error above the account; a decided step ends with the hint instead of the decision; a link to a step the account does
+// not have ends with its message below the tab bar.
 const STAFF_HEIGHT = {
+  stepNotOnAccount: 1100,
   individual: 1850,
   entity: 2050,
   activeEntity: 1850,

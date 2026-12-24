@@ -5,7 +5,8 @@
  * the self-certification is refused with TaxResidenceRequired, and its hint leads into the step. Staff decide a step in
  * ManualReview on that tab: an acceptance completes it, a rejection with a reason fails it with the reason's code, and
  * the screen reads the step back and writes the stored status and the clerk's checks into a KYC log entry; an accepted
- * entity declaration whose organization is missing stays in ManualReview, and the entry and the tab say so.
+ * entity declaration whose organization is missing stays in ManualReview, and the entry and the tab say so. An item of
+ * the Pending Reviews overview opens the tab on its own step, also when its account has two declarations in review.
  *
  * Needs an API with the step (DFXswiss/backend#6927) and with `kycTaxResidence` enabled; the API reads that switch
  * from the configuration file of its environment (DFXswiss/backend, src/config/environments/). Before its cases the spec
@@ -13,7 +14,8 @@
  * for the feature: it shows the step, the quote
  * hint and the review tab whenever the API hands out the step or sends the error. Starting states written by SQL
  * (docs/test-architecture.md): the open step, the account type and date of birth of the account, the organization row
- * of an organization account, the setting `taxResidenceCutOffDate` of the gate, and for the staff decisions the review
+ * of an organization account, the setting `taxResidenceCutOffDate` of the gate, the funded Safe of the withdrawal and
+ * the swap (a completed custody order of the type Deposit and its balance row), and for the staff decisions the review
  * job's write (status ManualReview with its reason code) on a step the customer submitted through the API's own route,
  * as the harness runs no KYC job. The country settings are the ones
  * the API's migration SeedCountryTaxSettings writes; the harness runs no migrations, so scripts/up.sh writes the same
@@ -323,6 +325,54 @@ async function openReview(page: Page, userDataId: number, answers: [string, 'Ja'
   const staff = await staffSession();
   await gotoWithSession(page, `/compliance/user/${userDataId}/kyc?tab=taxResidence`, staff.jwt);
   return answerChecks(page, answers);
+}
+
+/**
+ * Staff open the Pending Reviews overview and expand its row TaxResidence. Returns the items the API listed for the
+ * row: each is one step in ManualReview (`id`) of an account (`userDataId`).
+ */
+async function openPendingTaxResidence(page: Page, staffJwt: string): Promise<{ id: number; userDataId: number }[]> {
+  // the overview's own summary names the step with its count, which shows the row
+  const summary = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/support/pending-reviews',
+    { timeout: 30000 },
+  );
+  await gotoWithSession(page, '/compliance', staffJwt);
+  const entries = (await (await summary).json()) as { type: string; name: string; manualReview: number }[];
+  const entry = required(
+    entries.find((e) => e.name === 'TaxResidence'),
+    'the TaxResidence entry of GET /v1/support/pending-reviews',
+  );
+  expect(entry.manualReview).toBeGreaterThan(0);
+
+  await page.getByText(/^Pending Reviews \(\d+\)$/).click();
+  const row = page.getByRole('cell', { name: 'TaxResidence', exact: true });
+  await expect(row).toBeVisible({ timeout: 20000 });
+
+  // a click on the row asks the items of the step
+  const items = page.waitForResponse(
+    (response) => {
+      const url = new URL(response.url());
+      return (
+        response.request().method() === 'GET' &&
+        url.pathname === '/v1/support/pending-reviews/items' &&
+        url.search.includes('TaxResidence')
+      );
+    },
+    { timeout: 30000 },
+  );
+  await row.click();
+  const answer = await items;
+  expect(answer.status()).toBe(200);
+  return (await answer.json()) as { id: number; userDataId: number }[];
+}
+
+/** The review screen of the account is open on the tab Steuerlicher Wohnsitz, on the step the item named. */
+async function expectReviewOpenOn(page: Page, userDataId: number, kycStepId: number): Promise<void> {
+  await expect
+    .poll(() => new URL(page.url()).pathname + new URL(page.url()).search, { timeout: 20000 })
+    .toBe(`/compliance/user/${userDataId}/kyc?tab=taxResidence&step=${kycStepId}`);
 }
 
 async function decide(page: Page, decision: 'Akzeptiert' | 'Abgelehnt', reasonLabel?: string): Promise<void> {
@@ -803,59 +853,120 @@ test.describe('KYC step TaxResidence', () => {
   }) => {
     const user = await createUser({ country: 'CH', tag: 'tax-residence-pending' });
     await setPersonalAccount(user.userDataId, '1980-01-31');
-    await submitForManualReview(
+    const kycStepId = await submitForManualReview(
       user.userDataId,
       { taxResidences: [{ country: { id: await countryId('AT') }, tin: AUSTRIAN_TIN }] },
       'TaxResidenceCountryMismatch',
     );
 
     const staff = await staffSession();
-    // the overview's own summary names the step with its count, which shows the row
-    const summary = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/support/pending-reviews',
-      { timeout: 30000 },
-    );
-    await gotoWithSession(page, '/compliance', staff.jwt);
-    const entries = (await (await summary).json()) as { type: string; name: string; manualReview: number }[];
-    const entry = required(
-      entries.find((e) => e.name === 'TaxResidence'),
-      'the TaxResidence entry of GET /v1/support/pending-reviews',
-    );
-    expect(entry.manualReview).toBeGreaterThan(0);
+    const listed = await openPendingTaxResidence(page, staff.jwt);
+    // the API lists the step by its id, with its account
+    expect(listed.filter((item) => item.userDataId === user.userDataId).map((item) => item.id)).toEqual([kycStepId]);
 
-    await page.getByText(/^Pending Reviews \(\d+\)$/).click();
-    const row = page.getByRole('cell', { name: 'TaxResidence', exact: true });
-    await expect(row).toBeVisible({ timeout: 20000 });
-
-    // a click on the row asks the items of the step
-    const items = page.waitForResponse(
-      (response) => {
-        const url = new URL(response.url());
-        return (
-          response.request().method() === 'GET' &&
-          url.pathname === '/v1/support/pending-reviews/items' &&
-          url.search.includes('TaxResidence')
-        );
-      },
-      { timeout: 30000 },
-    );
-    await row.click();
-    const answer = await items;
-    expect(answer.status()).toBe(200);
-    const listed = (await answer.json()) as { userDataId: number; accountType?: string }[];
-    expect(listed.map((item) => item.userDataId)).toContain(user.userDataId);
-
-    // the item of the account opens its tab Steuerlicher Wohnsitz, where the step can be decided
+    // the item opens the tab Steuerlicher Wohnsitz of its account on its own step, where the step can be decided
     const item = page.getByRole('cell', { name: String(user.userDataId), exact: true });
     await expect(item).toBeVisible();
     await item.click();
-    await expect
-      .poll(() => new URL(page.url()).pathname + new URL(page.url()).search, { timeout: 20000 })
-      .toBe(`/compliance/user/${user.userDataId}/kyc?tab=taxResidence`);
+    await expectReviewOpenOn(page, user.userDataId, kycStepId);
     await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(AUSTRIAN_TIN)).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Die Selbstauskunft wird:', exact: true })).toBeVisible();
+  });
+
+  // The API lists every step in review, and one account can have several self-certifications in review at once (a
+  // changed date of birth sends every completed attempt that declares another one to review). Each item of the overview
+  // opens its own step, a decision acts on that step alone, and the other attempt stays in the overview and opens from
+  // its item. Both attempts are submitted through the API's own route; the review job's write is done by SQL.
+  test('staff open each of two pending self-certifications of one account from its own overview item, and a decision of one leaves the other in review', async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    const user = await createUser({ country: 'CH', tag: 'tax-residence-two-pending' });
+    await setPersonalAccount(user.userDataId, '1980-01-31');
+    const austrian = await submitForManualReview(
+      user.userDataId,
+      { taxResidences: [{ country: { id: await countryId('AT') }, tin: AUSTRIAN_TIN }] },
+      'TaxResidenceCountryMismatch',
+    );
+    const dutch = await submitForManualReview(
+      user.userDataId,
+      { taxResidences: [{ country: { id: await countryId('NL') }, tin: DUTCH_TIN }] },
+      'TaxResidenceCountryMismatch',
+    );
+    expect(dutch).not.toBe(austrian);
+    const staff = await staffSession();
+
+    /** The items of the account in the open overview, as the API listed them, and the cell of the item of `stepId`. */
+    async function ownItem(stepId: number, expected: number[]): Promise<Locator> {
+      const own = (await openPendingTaxResidence(page, staff.jwt)).filter(
+        (item) => item.userDataId === user.userDataId,
+      );
+      expect(own.map((item) => item.id).sort((a, b) => a - b)).toEqual([...expected].sort((a, b) => a - b));
+      // the overview shows the items in the order of the answer, each with the id of its account
+      const cells = page.getByRole('cell', { name: String(user.userDataId), exact: true });
+      await expect(cells).toHaveCount(expected.length);
+      return cells.nth(own.findIndex((item) => item.id === stepId));
+    }
+
+    // the item of the older attempt opens the Austrian declaration, not the newer Dutch one
+    await (await ownItem(austrian, [austrian, dutch])).click();
+    await expectReviewOpenOn(page, user.userDataId, austrian);
+    await expect(page.getByText(AUSTRIAN_TIN)).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(DUTCH_TIN)).toHaveCount(0);
+
+    // its decision is sent for its own step alone
+    const checks = await answerChecks(page, [
+      ['Das Land der Wohnsitzadresse (bei Organisationen: des Sitzes) ist als steuerlicher Wohnsitz angegeben', 'Nein'],
+      ['Das bei der Identifikation verifizierte Land ist als steuerlicher Wohnsitz angegeben', 'Nein'],
+      ['Das angegebene Geburtsdatum stimmt mit dem verifizierten überein', 'Ja'],
+      ['Die angegebenen TINs sind plausibel', 'Ja'],
+    ]);
+    const updates: string[] = [];
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (request.method() === 'PUT' && pathname.startsWith('/v1/kyc/admin/step/')) updates.push(pathname);
+    });
+    const reason = 'Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein';
+    await decide(page, 'Abgelehnt', reason);
+    await waitForRow<{ status: string }>(
+      `SELECT status FROM kyc_step WHERE id = $1 AND status = 'Failed'`,
+      [austrian],
+      20000,
+    );
+    await reviewLog(
+      user.userDataId,
+      'Failed',
+      `${checks} | Die Selbstauskunft wird: Abgelehnt | Ablehnungsgrund: ${reason} (TaxResidenceAddressMismatch)`,
+    );
+    expect(updates).toEqual([`/v1/kyc/admin/step/${austrian}`]);
+    expect(await queryOne<{ status: string }>(`SELECT status FROM kyc_step WHERE id = $1`, [dutch])).toEqual({
+      status: 'ManualReview',
+    });
+    // the tab stays on the decided attempt of the link
+    await expect(page.getByText('Steps im Status Manual Review können akzeptiert oder abgelehnt werden.')).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByText(AUSTRIAN_TIN)).toBeVisible();
+    await expect(page.getByText(DUTCH_TIN)).toHaveCount(0);
+
+    // the other attempt is still in the overview, alone, and its item opens it with the decision open
+    await (await ownItem(dutch, [dutch])).click();
+    await expectReviewOpenOn(page, user.userDataId, dutch);
+    await expect(page.getByText(DUTCH_TIN)).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(AUSTRIAN_TIN)).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: 'Die Selbstauskunft wird:', exact: true })).toBeVisible();
+
+    // a link that names a step the account does not have says so and shows neither attempt
+    const missing = dutch + 1_000_000;
+    await gotoWithSession(page, `/compliance/user/${user.userDataId}/kyc?tab=taxResidence&step=${missing}`, staff.jwt);
+    await expect(
+      page.getByRole('alert').filter({ hasText: `Der Step ${missing} ist kein TaxResidence-Step` }),
+    ).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: 'Die Selbstauskunft wird:', exact: true })).toHaveCount(0);
   });
 
   test('staff accept an entity’s self-certification in ManualReview: the step is Completed and the KYC log holds the checks', async ({
@@ -1128,7 +1239,9 @@ test.describe('KYC step TaxResidence', () => {
   });
 
   test.describe('an optional TIN', () => {
-    let previousLevel: string | null = null;
+    // Set once the setup has read the level of Germany, directly before it writes another one. Without it the teardown
+    // writes nothing: the setup changed nothing then. `level` is the value read, which the teardown writes back.
+    let captured: { level: string | null } | undefined;
 
     // Two readers must serve the level before the case: the API, which checks the submission against its country list
     // (a cache of 5 minutes), and the source of the browser's list, front-api (E2E_LOOPBACK_UPSTREAM, where the
@@ -1164,16 +1277,18 @@ test.describe('KYC step TaxResidence', () => {
 
     test.beforeAll(async () => {
       test.setTimeout(10 * 60 * 1000);
-      const row = await queryOne<{ level: string }>(
-        `SELECT "taxTinIndividual" AS level FROM country WHERE symbol = 'DE'`,
+      const row = required(
+        await queryOne<{ level: string | null }>(`SELECT "taxTinIndividual" AS level FROM country WHERE symbol = 'DE'`),
+        'the country DE',
       );
-      previousLevel = row?.level ?? null;
+      captured = { level: row.level };
       await setGermanyIndividualLevel('Optional');
     });
 
     test.afterAll(async () => {
-      if (previousLevel)
-        await queryRows(`UPDATE country SET "taxTinIndividual" = $1 WHERE symbol = 'DE'`, [previousLevel]);
+      // nothing to write back when the setup failed before it read the level
+      if (!captured) return;
+      await queryRows(`UPDATE country SET "taxTinIndividual" = $1 WHERE symbol = 'DE'`, [captured.level]);
     });
 
     test('an individual declares "no TIN received" for a country whose TIN is optional, and staff see it', async ({
@@ -1209,17 +1324,22 @@ test.describe('KYC step TaxResidence', () => {
   });
 
   test.describe('the quote gate', () => {
-    let previousCutOff: string | null = null;
-    let probe: { jwt: string; userDataId: number } | undefined;
-    let probeQuote: Record<string, unknown> = {};
+    // Set once the setup has read the setting and prepared the probe, directly before it writes the cut-off. Without it
+    // the teardown touches neither the setting nor the probe: the setup changed nothing then, and a setting of the
+    // shared harness stays as it is. `previous` is the value read; null says that the setup read that there was no row,
+    // which the teardown removes again.
+    let captured:
+      | { previous: string | null; probe: { jwt: string; userDataId: number }; quote: Record<string, unknown> }
+      | undefined;
 
     // The API reads the setting through its settings cache of 5 minutes, on every signed-in quote and in the AML check,
     // so the gate waits until a probe account's quote is refused before the case, and until the refusal is gone after
     // the restore: no later case of this shard gets TaxResidenceRequired from a cached cut-off.
     async function probeAnswer(): Promise<string> {
+      const { probe, quote } = required(captured, 'the probe of the quote gate');
       let status = 0;
-      const body = await apiPut<{ error?: string; message?: string } | undefined>('buy/paymentInfos', probeQuote, {
-        jwt: (probe as { jwt: string }).jwt,
+      const body = await apiPut<{ error?: string; message?: string } | undefined>('buy/paymentInfos', quote, {
+        jwt: probe.jwt,
         expectOk: false,
         onStatus: (s) => (status = s),
       });
@@ -1230,7 +1350,7 @@ test.describe('KYC step TaxResidence', () => {
     test.beforeAll(async () => {
       test.setTimeout(CUT_OFF_SETTING_WAIT_MS + 60000);
       // a customer who may trade in every other respect and has no self-certification, as the case's customer
-      probe = await createUser({
+      const probe = await createUser({
         tag: 'tax-residence-gate-probe',
         country: 'CH',
         kycLevel: 50,
@@ -1248,10 +1368,10 @@ test.describe('KYC step TaxResidence', () => {
         ),
         'ETH on Ethereum',
       );
-      probeQuote = { currency: { id: chf.id }, asset: { id: eth.id }, amount: 100 };
+      const quote = { currency: { id: chf.id }, asset: { id: eth.id }, amount: 100 };
 
       const row = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = $1`, [CUT_OFF_SETTING]);
-      previousCutOff = row?.value ?? null;
+      captured = { previous: row ? row.value : null, probe, quote };
       // every account created since 2000 needs the self-certification for a buy, sale or swap
       await queryRows(
         `INSERT INTO setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
@@ -1267,10 +1387,12 @@ test.describe('KYC step TaxResidence', () => {
     });
 
     test.afterAll(async () => {
+      // the setup failed before it read the setting: it wrote nothing, so there is nothing to restore and no cached
+      // cut-off to wait out
+      if (!captured) return;
       test.setTimeout(CUT_OFF_SETTING_WAIT_MS + 60000);
-      if (previousCutOff === null) await queryRows(`DELETE FROM setting WHERE key = $1`, [CUT_OFF_SETTING]);
-      else await queryRows(`UPDATE setting SET value = $1 WHERE key = $2`, [previousCutOff, CUT_OFF_SETTING]);
-      if (!probe) return;
+      if (captured.previous === null) await queryRows(`DELETE FROM setting WHERE key = $1`, [CUT_OFF_SETTING]);
+      else await queryRows(`UPDATE setting SET value = $1 WHERE key = $2`, [captured.previous, CUT_OFF_SETTING]);
       await expect
         .poll(probeAnswer, {
           timeout: CUT_OFF_SETTING_WAIT_MS,
@@ -1539,7 +1661,85 @@ test.describe('KYC step TaxResidence', () => {
     // (useOrder). They need an API that mounts the custody routes (the switch `custody` of the API's configuration file,
     // DFXswiss/backend, src/config/environments/): each case asks GET /v1/custody/account first and is skipped, with that
     // reason, when the API answers 404 (account.spec.ts checks what /safe shows then). The Safe creates its custody user
-    // itself when the page opens; a withdrawal and a swap need a balance, which is written by SQL for that user.
+    // itself when the page opens. A withdrawal and a swap need funds of that user, and no customer route of the harness
+    // completes a custody deposit (it runs no bank import and no custody job), so the funded Safe is a starting state
+    // written by SQL (fundSafe).
+    interface SafeOrderAnswer {
+      status: number;
+      orderStatus?: string;
+      error?: string;
+      isValid?: boolean;
+      message?: string;
+    }
+
+    /** Records every answer of the API to the custody orders the page asks: the HTTP status and the quote of the order. */
+    function recordSafeOrders(page: Page): SafeOrderAnswer[] {
+      const answers: SafeOrderAnswer[] = [];
+      page.on('response', (response) => {
+        const { pathname } = new URL(response.url());
+        if (response.request().method() !== 'POST' || !/^\/v1\/custody\/(account\/\d+\/)?order$/.test(pathname)) return;
+        void response
+          .json()
+          .then((body: { status?: string; message?: string; paymentInfo?: { error?: string; isValid?: boolean } }) =>
+            answers.push({
+              status: response.status(),
+              orderStatus: body.status,
+              error: body.paymentInfo?.error,
+              isValid: body.paymentInfo?.isValid,
+              message: body.message,
+            }),
+          )
+          .catch(() => answers.push({ status: response.status(), message: 'no JSON body' }));
+      });
+      return answers;
+    }
+
+    /**
+     * Starting state of a Safe that holds 500 ZCHF, for the custody user the page created. The API takes the funds an
+     * order may spend from the completed orders of the user (CustodyOrderService.isCoveredByBalance: completed inputs
+     * minus completed and reserved outputs of the asset) and refuses an order they do not cover before it asks the
+     * quote; the portfolio the Safe shows comes from custody_balance, which the API writes as the same sum whenever an
+     * order completes (CustodyService.recomputeCustodyBalance). So both rows are written, as a completed deposit leaves
+     * them: a custody order of the type Deposit, Completed with its value date, with the asset and amount received
+     * (the input side; a deposit has no output side) and the custody user, and the balance row of that sum. The order
+     * names no custody account, route or transaction request: the readers of the funds, the balance, the value history
+     * and the order history take none of them from a completed deposit.
+     */
+    async function fundSafe(userDataId: number): Promise<void> {
+      const custodyUser = await waitForRow<{ id: number }>(
+        `SELECT id FROM "user" WHERE "userDataId" = $1 AND role = 'Custody'`,
+        [userDataId],
+        30000,
+      );
+      // the asset the API books ZCHF of the Safe on: the one on its custody chain
+      const zchf = required(
+        await queryOne<{ id: number }>(
+          `SELECT id FROM asset WHERE name = 'ZCHF' AND blockchain = 'Ethereum' AND sellable`,
+        ),
+        'the asset ZCHF on Ethereum, sellable',
+      );
+      const [deposit] = await queryRows<{ id: number }>(
+        `INSERT INTO custody_order
+           (type, status, "completedAt", "inputAmount", "inputAssetId", "userId", created, updated)
+         VALUES ('Deposit', 'Completed', NOW(), 500, $2, $1, NOW(), NOW()) RETURNING id`,
+        [custodyUser.id, zchf.id],
+      );
+      trackRow('custody_order', deposit.id);
+      const [balance] = await queryRows<{ id: number }>(
+        `INSERT INTO custody_balance (balance, "userId", "assetId", created, updated)
+         VALUES (500, $1, $2, NOW(), NOW()) RETURNING id`,
+        [custodyUser.id, zchf.id],
+      );
+      trackRow('custody_balance', balance.id);
+      // the funds the API will check the order against
+      const funds = await queryOne<{ available: string }>(
+        `SELECT COALESCE(SUM("inputAmount"), 0) AS available FROM custody_order
+         WHERE "userId" = $1 AND "inputAssetId" = $2 AND status = 'Completed'`,
+        [custodyUser.id, zchf.id],
+      );
+      expect(Number(funds?.available)).toBe(500);
+    }
+
     const SAFE_ORDERS = [
       { name: 'deposit', button: 'Deposit', amount: '100', balance: false },
       { name: 'withdrawal', button: 'Withdraw', amount: '50', balance: true },
@@ -1568,9 +1768,7 @@ test.describe('KYC step TaxResidence', () => {
         await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]);
         await createBankAccount(user.jwt, { iban: TEST_IBAN });
 
-        const answers = recordAnswers(page, 'POST', (pathname) =>
-          /^\/v1\/custody\/(account\/\d+\/)?order$/.test(pathname),
-        );
+        const answers = recordSafeOrders(page);
         await gotoWithSession(page, '/safe', user.jwt);
         await expect(page.getByText('Total portfolio value', { exact: true })).toBeVisible({ timeout: 30000 });
 
@@ -1583,24 +1781,7 @@ test.describe('KYC step TaxResidence', () => {
           'an asset of Ethereum to swap to',
         ).name;
         if (order.balance) {
-          // the custody user the page created for the account
-          const custodyUser = await waitForRow<{ id: number }>(
-            `SELECT id FROM "user" WHERE "userDataId" = $1 AND role = 'Custody'`,
-            [user.userDataId],
-            30000,
-          );
-          const zchf = required(
-            await queryOne<{ id: number }>(
-              `SELECT id FROM asset WHERE name = 'ZCHF' AND blockchain = 'Ethereum' AND sellable`,
-            ),
-            'the asset ZCHF on Ethereum, sellable',
-          );
-          const [balance] = await queryRows<{ id: number }>(
-            `INSERT INTO custody_balance (balance, "userId", "assetId", created, updated)
-             VALUES (500, $1, $2, NOW(), NOW()) RETURNING id`,
-            [custodyUser.id, zchf.id],
-          );
-          trackRow('custody_balance', balance.id);
+          await fundSafe(user.userDataId);
           await page.reload();
           await expect(page.getByText('Total portfolio value', { exact: true })).toBeVisible({ timeout: 30000 });
         }
@@ -1621,12 +1802,25 @@ test.describe('KYC step TaxResidence', () => {
         }
         await page.getByPlaceholder('0.00').first().fill(order.amount);
 
-        await expect
-          .poll(() => answers, {
-            timeout: 45000,
-            message: `the custody order of the ${order.name} must be answered with ${TAX_RESIDENCE_REQUIRED}`,
-          })
-          .toContain(TAX_RESIDENCE_REQUIRED);
+        // The API takes the order and answers it with the refused quote: created (201), the order itself Created, its
+        // quote invalid with TaxResidenceRequired. A refusal before the quote (400, as for funds that do not cover the
+        // amount) never carries that error, and the case fails with the answers the API gave.
+        let gated: SafeOrderAnswer | undefined;
+        await expect(() => {
+          gated = answers.find((answer) => answer.error === TAX_RESIDENCE_REQUIRED);
+          expect(
+            gated,
+            `the custody order of the ${order.name} must be answered with ${TAX_RESIDENCE_REQUIRED}; ` +
+              `the API answered: ${JSON.stringify(answers)}`,
+          ).toBeDefined();
+        }).toPass({ timeout: 45000 });
+        expect(gated, `the API's answer to the custody order of the ${order.name}`).toEqual({
+          status: 201,
+          orderStatus: 'Created',
+          error: TAX_RESIDENCE_REQUIRED,
+          isValid: false,
+          message: undefined,
+        });
         await expectHintOpensStep(page, user.userDataId);
       });
     }
