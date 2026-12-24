@@ -646,6 +646,7 @@ test.describe('Passkey wallet support', () => {
     await expect(form.getByRole('button', { name: 'Sending…' })).toBeDisabled();
     await expect(form.getByRole('radio', { name: /Generic issue/ })).toBeDisabled();
     await expect(form.getByRole('textbox', { name: 'Your message' })).toBeDisabled();
+    await expect(form.getByRole('button', { name: /Attach file/ })).toBeDisabled();
     create.release();
     await expect(walletPage(page, 'Generic issue').getByText(first)).toBeVisible({ timeout: 30_000 });
     await expect(walletPage(page, 'Generic issue').getByRole('button', { name: 'Back' })).toBeEnabled();

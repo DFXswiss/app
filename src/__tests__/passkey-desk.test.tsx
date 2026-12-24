@@ -3178,6 +3178,22 @@ describe('PasskeyDesk', () => {
       expect(mockSupportCalls).not.toHaveBeenCalled();
     });
 
+    // A page the visitor left while the question waited is not left a second time.
+    it('changes no page when the kept session of another account is answered after the support page was left', async () => {
+      const { DfxReplaceNotConfirmed } = jest.requireMock('../components/home/wallet/passkey-dfx-account');
+      let refuse: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () => new Promise<void>((_resolve, reject) => (refuse = () => reject(new DfxReplaceNotConfirmed()))),
+      );
+      open();
+      await renderDesk({ support: mockSupport }, '/wallet/support/new');
+      await browse('/wallet/receive');
+      const navigations = mockNavigate.mock.calls.length;
+      await act(async () => refuse());
+      expect(mockNavigate).toHaveBeenCalledTimes(navigations);
+      expect(pathname()).toBe('/wallet/receive');
+    });
+
     it('says that a passkey without keys cannot open the support', async () => {
       open(ring(), { keys: undefined });
       await renderDesk({ support: mockSupport }, '/wallet/support');
@@ -3359,6 +3375,20 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk({ referral: referralSlot }, '/wallet/referral');
       expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
+      expect(pathname()).toBe('/wallet');
+      expect(screen.queryByTestId('referral-content')).not.toBeInTheDocument();
+    });
+
+    // Unlike a support page, which leads to the wallet home in place, the referral page returns to the page it was
+    // opened from.
+    it('returns to its parent when the sign-in is not confirmed over another account', async () => {
+      mockConnect.mockRejectedValueOnce(new DfxReplaceNotConfirmed());
+      open();
+      await renderDesk({ referral: referralSlot });
+      await click('Settings');
+      await click(referralRow, screen.getByRole('dialog', { name: 'Settings' }));
+      expect(mockNavigate).toHaveBeenLastCalledWith(-1);
+      expect(mockNavigate).not.toHaveBeenCalledWith('/wallet', { replace: true });
       expect(pathname()).toBe('/wallet');
       expect(screen.queryByTestId('referral-content')).not.toBeInTheDocument();
     });

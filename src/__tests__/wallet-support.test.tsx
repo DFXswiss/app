@@ -7,6 +7,8 @@
 
 // Renders the pages again after the SDK double changed its state, as a state change of the SDK's provider does.
 let mockRefresh: () => void = () => undefined;
+// The language of the settings, English unless a test chooses another one.
+let mockLanguage = 'EN';
 
 const mockChat = {
   tickets: [] as unknown[],
@@ -85,7 +87,7 @@ jest.mock('../config/labels', () => ({
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     locale: 'en-US',
-    language: { symbol: 'EN' },
+    language: { symbol: mockLanguage },
     translate: (namespace: string, text: string, values?: Record<string, string>) =>
       `${namespace === 'screens/support' ? '' : ''}${text.replace(/{{(\w+)}}/g, (_m, key: string) => values?.[key] ?? '')}`,
   }),
@@ -284,6 +286,7 @@ beforeAll(async () => {
 beforeEach(() => {
   forgetChosenTicket();
   endMailCheck();
+  mockLanguage = 'EN';
   onBack.mockReset();
   mockSupportChat.createIssue = jest.fn();
   pending.clear();
@@ -420,6 +423,15 @@ describe('the support list (/wallet/support)', () => {
     expect(faq).toHaveAttribute('rel', 'noopener noreferrer');
     expect(faq).toHaveTextContent('FAQ on docs.dfx.swiss, opens in a new tab');
     expect(heading()).toHaveTextContent('route:support');
+  });
+
+  it('links the FAQ in the language of the settings', async () => {
+    mockLanguage = 'DE';
+    await show('support');
+    expect(screen.getByRole('link', { name: /Frequently asked questions/ })).toHaveAttribute(
+      'href',
+      'https://docs.dfx.swiss/de/faq.html',
+    );
   });
 });
 
@@ -778,6 +790,10 @@ describe('a new ticket (/wallet/support/new)', () => {
     fireEvent.change(textarea(), { target: { value: 'Hello' } });
     await click('Send');
     expect(back()).toBeDisabled();
+    // The whole form waits with it: the kinds, the message and Attach file.
+    for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
+    expect(textarea()).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Attach file/ })).toBeDisabled();
     await act(async () => created.reject(new Error('refused')));
     expect(screen.getByRole('alert')).toHaveTextContent(
       'That did not work. Your message is still here, please try again.',
@@ -960,6 +976,7 @@ describe('a new ticket (/wallet/support/new)', () => {
       await click('Confirm');
       expect(backButton()).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Change' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
       await act(async () => saved.reject({ statusCode: 400, message: 'Invalid' }));
       expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
       expect(backButton()).toBeEnabled();

@@ -1850,7 +1850,7 @@
     "New message from support": "Nuovo messaggio dal supporto",
     "Download file": "Scarica",
     "Download failed": "Download non riuscito",
-    "Load": "Apri",
+    "Load": "Carica",
     "This payment was prepared for an earlier address of this wallet. Nothing was sent. Please start the payment again.": "Questo pagamento è stato preparato per un indirizzo precedente di questo wallet. Non è stato inviato nulla. Avvia di nuovo il pagamento.",
     "The DFX server refused the key of this wallet. Waystone stopped.": "Il server DFX ha rifiutato la chiave di questo wallet. Waystone si è fermato.",
     "The one-time grant is linked to an earlier address of this wallet. No new grant is available.": "La concessione unica è legata a un indirizzo precedente di questo wallet. Non è disponibile una nuova concessione.",
