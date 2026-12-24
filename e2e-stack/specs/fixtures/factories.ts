@@ -12,7 +12,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { apiPost, apiPut } from './api-client';
-import { queryOne, queryRows, withDb } from './db';
+import { queryOne, queryRows, withDb, withSharedDb } from './db';
 import { signatureLogin, testWallet, type TestRole, type TestWallet } from './auth';
 import { proveStaffSession } from './hardware-key-proof';
 import { swapCall } from './paused';
@@ -2189,8 +2189,14 @@ async function deleteRowAndDescendants(
  *
  * Every `test.afterAll` in this suite calls this function and discards the resolved value; the
  * throw is what actually surfaces a failed cleanup to the test runner.
+ *
+ * The walk asks every table that references a row, so it runs on one database connection.
  */
 export async function cleanupCreatedData(): Promise<{ deleted: number; errors: string[] }> {
+  return withSharedDb(deleteCreatedData);
+}
+
+async function deleteCreatedData(): Promise<{ deleted: number; errors: string[] }> {
   const errors: string[] = [];
   const failed: CreatedRef[] = [];
   let deleted = 0;

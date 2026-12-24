@@ -1701,8 +1701,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   here; `src/__tests__/passkey-spark-device-lnurl.test.tsx` covers the sentence). A DFX payment link (OpenCryptoPay)
   scanned from the camera runs with what the harness answers today: while the lookup is off, wallet-api's destination
   check refuses it and nothing is looked up or created; while it is on, the lookup ends without an offer and nothing is
-  signed. A DFX payment link paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice
-  for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
+  signed. The pair runs as `loc`, which lists no DFX host of its own, so `compose.yml` names the DFX API of DEV as a local
+  origin (`LNURL_LOCAL_ORIGINS`); that a deployed wallet-api lists its own host is wallet-api's own unit test. A DFX payment link
+  paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
   Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
@@ -3855,10 +3856,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/customer-kyc-capabilities.spec.ts` sets `user_data.kycLevel` to 0, 10, 20, 30 or 50 through
   `createUser`, which also sets a mail and, from level 30 or with `completePersonalData`, the personal data, and for
   the level-50 accounts writes `user_data.depositLimit` (1,000,000,000, the factory's default for level 50), and its
-  `clearMail` sets `user_data.mail` to `NULL` for the accounts without a mail on `/contact` and `/support/issue`. A
-  green run proves that each screen shows what the real API answers for an account in that state, not that the KYC
-  flow itself raises the level, that a level-50 account gets its deposit limit through a limit request, or that an
-  account can lose its mail through the product.
+  `clearMail` sets `user_data.mail` to `NULL` and the account's `ContactData` row of `kyc_step` back to `InProgress`
+  without a result for the accounts without a mail on `/contact` and `/support/issue`. The notice on `/buy` stands next
+  to the payment details, so its two accounts (level 0 and 30) get the provisional approval through the staff route a
+  support agent uses. A green run proves that each screen shows what the real API answers for an account in that state,
+  not that the KYC flow itself raises the level, that a level-50 account gets its deposit limit through a limit request,
+  that an account can lose its mail through the product, or that a verified quote without the provisional approval shows
+  the notice.
 
 ## Known gaps
 

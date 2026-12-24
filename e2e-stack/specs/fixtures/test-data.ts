@@ -220,13 +220,23 @@ if (TEST_COUNTERPARTY_IBAN === TEST_IBAN) {
 }
 
 /**
+ * The IBAN of `country` (CH or LI) for a BBAN of 17 digits, with its valid check digits: the API draws the payment QR
+ * code of a CHF quote from the IBAN, and the QR library refuses one whose check digits are wrong.
+ */
+export function ibanOf(country: 'CH' | 'LI', bban: string): string {
+  if (!/^\d{17}$/.test(bban)) throw new Error(`a ${country} BBAN has 17 digits, got ${JSON.stringify(bban)}`);
+  // ISO 13616: the country letters as numbers (A = 10), then 00 for the check digits
+  const countryDigits = Array.from(country, (letter) => letter.charCodeAt(0) - 55).join('');
+  const checkDigits = (98n - (BigInt(`${bban}${countryDigits}00`) % 97n)).toString().padStart(2, '0');
+  return `${country}${checkDigits}${bban}`;
+}
+
+/**
  * A fresh synthetic Swiss IBAN with the non-bank clearing number 00000, for a case that approves its bank data:
  * an approved IBAN belongs to one account only, so such a case never uses the shared TEST_IBAN.
  */
 export function syntheticSwissIban(): string {
-  const bban = `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`;
-  const checkDigits = (98n - (BigInt(`${bban}121700`) % 97n)).toString().padStart(2, '0');
-  return `CH${checkDigits}${bban}`;
+  return ibanOf('CH', `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`);
 }
 
 /**

@@ -56,6 +56,12 @@ tests:
   (`e2e-stack/allowed-requests.json`), and an environment is switched on only by
   owner decision in a reviewed pull request; see
   [Test environments](docs/test-environments.md).
+- A new end-to-end test that only reads and needs no test data is written as a
+  **shared** test in `e2e-stack/specs/shared/` from the start, so the same test
+  runs in `ci` and can be switched on for dev, stg and prd; see
+  [Shared and ci-only spec files](docs/test-environments.md#shared-and-ci-only-spec-files).
+  Each shared test names its dashboard group and label; see
+  [Topics of the shared tests](docs/test-environments.md#topics-of-the-shared-tests).
 - **All external providers are fully mocked**: banks, KYC providers such as
   SumSub, screening and compliance services such as Dilisense and Scorechain,
   exchanges, blockchain nodes, pricing, and every other outbound integration.

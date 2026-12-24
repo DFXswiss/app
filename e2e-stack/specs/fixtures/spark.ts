@@ -357,8 +357,11 @@ export async function readSparkOffer(page: Page, timeout = 120_000): Promise<Spa
   // The amount, fee and total come with the prepared send.
   await expect(confirm.first().getByText(/^Network fee$/)).toBeVisible({ timeout });
   const text = flat(await confirm.first().innerText());
+  // The merchant view names the unit in the label too (`Amount (sats)`).
   const pick = (label: string): number =>
-    Number((text.match(new RegExp(`${label} ([0-9][0-9'’,. ]*) sats`)) ?? [])[1]?.replace(/[^0-9]/g, ''));
+    Number(
+      (text.match(new RegExp(`${label}(?: \\(sats\\))? ([0-9][0-9'’,. ]*) sats`)) ?? [])[1]?.replace(/[^0-9]/g, ''),
+    );
   return { amount: pick('Amount'), fee: pick('Network fee'), total: pick('Total'), text };
 }
 
