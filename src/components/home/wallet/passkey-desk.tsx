@@ -2422,19 +2422,8 @@ export default function PasskeyDesk({
     );
   }
 
-  // The Spark session of the open wallet lives around every view of the open wallet, so it survives a change of page
-  // and the offline view: an unmount of the scope ends the session at once (DELETE /v1/wallet/spark/session), which the
-  // offline view must not send. Offline, the package pauses the session itself, and its wallet api sends nothing while
-  // the browser is offline (offlineGuardedApi of wallet-client.ts). With wallet-api's spark family off the scope only
-  // renders the view.
-  const withSpark = (view: JSX.Element): JSX.Element => (
-    <PasskeySparkScope open={open} config={walletConfig} checkRef={sparkCheckRef}>
-      {view}
-    </PasskeySparkScope>
-  );
-
   if (offlineDisplay) {
-    return withSpark(
+    return (
       <>
         <PasskeyOfflineDesk
           display={offlineDisplay}
@@ -2449,9 +2438,16 @@ export default function PasskeyDesk({
         />
         {toastView}
         {replaceView}
-      </>,
+      </>
     );
   }
+  // The Spark session of the open wallet lives around both views, so it survives a change of page; with wallet-api's
+  // spark family off the scope only renders the view.
+  const withSpark = (view: JSX.Element): JSX.Element => (
+    <PasskeySparkScope open={open} config={walletConfig} checkRef={sparkCheckRef}>
+      {view}
+    </PasskeySparkScope>
+  );
 
   if (page !== 'home') {
     const current = page;

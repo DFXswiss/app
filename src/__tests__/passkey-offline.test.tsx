@@ -99,24 +99,6 @@ jest.mock('../components/home/wallet/passkey-opening', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-opening'),
   passkeyOnOpen: () => false,
 }));
-// The Spark scope of the open wallet as it is, counted: its unmount ends the Spark session (DELETE
-// /v1/wallet/spark/session), which the offline view must not cause.
-const mockSparkScopeMounted = jest.fn();
-const mockSparkScopeUnmounted = jest.fn();
-jest.mock('../components/home/wallet/passkey-spark', () => {
-  const actual = jest.requireActual('../components/home/wallet/passkey-spark');
-  const { createElement, useEffect } = jest.requireActual('react');
-  return {
-    ...actual,
-    PasskeySparkScope: (props: Record<string, unknown>) => {
-      useEffect(() => {
-        mockSparkScopeMounted();
-        return () => mockSparkScopeUnmounted();
-      }, []);
-      return createElement(actual.PasskeySparkScope, props);
-    },
-  };
-});
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-reload'),
   keepWalletDisplay: (...args: unknown[]) => mockKeepDisplay(...args),
@@ -694,20 +676,6 @@ describe('PasskeyDesk offline', () => {
     expect(mockKeepDisplay).toHaveBeenLastCalledWith(expect.objectContaining({ token: session.token }), kept?.display);
     expect(JSON.stringify(kept?.display)).not.toContain('wallet-token');
     expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
-  });
-
-  it('keeps the Spark session of the open wallet while it shows the offline view', async () => {
-    open();
-    await renderDesk();
-    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
-    expect(mockSparkScopeMounted).toHaveBeenCalled();
-    const unmounted = mockSparkScopeUnmounted.mock.calls.length;
-
-    setOnline(false);
-    expect(screen.getByTestId('passkey-offline')).toBeInTheDocument();
-    // The scope stays mounted around the offline view, so its unmount does not end the session while offline. That the
-    // session itself sends nothing while offline is the test of offlineGuardedApi (wallet-client.test.ts).
-    expect(mockSparkScopeUnmounted.mock.calls.length).toBe(unmounted);
   });
 
   it('shows the last synced state read-only when the connection drops, and loads again when it is back', async () => {

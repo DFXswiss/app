@@ -209,11 +209,11 @@ export function createWalletApi(): WalletApi {
 }
 
 // The wallet-api of the Spark session (sparkSession): while the browser is offline every call fails here, like a
-// request DfxHttpClient could not send (`statusCode` 0, `Network error: …`), and nothing leaves the device. The
-// session pauses when it sees offline and ends itself at wallet-api on the way (`DELETE /v1/wallet/spark/session`), and
-// its store reads the wallet again every few seconds while the session still runs; both would otherwise send while the
-// offline view is shown (a long poll started before the offline event still returns, so the session sees offline only
-// then). wallet-api ends a session it no longer sees by itself, and online again the session is announced anew.
+// request DfxHttpClient could not send (`statusCode` 0, `Network error: …`), and nothing leaves the device. Going
+// offline shows the desk's offline view, which unmounts the Spark scope; its `disconnect`, like the package's own pause
+// for offline, ends the session at wallet-api (`DELETE /v1/wallet/spark/session`), which the offline view must not send.
+// The end fails here, the package takes that as done, and wallet-api ends a session it no longer sees by itself; online
+// again the scope announces a new session.
 export function offlineGuardedApi(api: WalletApi, online: () => boolean = () => navigator.onLine !== false): WalletApi {
   return new Proxy(api, {
     get(target, property, receiver) {
@@ -1051,7 +1051,7 @@ export function createWalletClient() {
           : undefined;
       return new SparkDeviceSession({
         enabled: config.families.spark === true,
-        // Nothing of the session leaves the device while it is offline (offlineGuardedApi).
+        // No call of the session's wallet api leaves the device while the browser is offline (offlineGuardedApi).
         api: offlineGuardedApi(api),
         token: session.token,
         accountId: session.accountId,

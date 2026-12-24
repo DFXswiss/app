@@ -1504,8 +1504,9 @@ describe('createWalletClient', () => {
       expect(built).toEqual({ spark: true });
     });
 
-    // While the browser is offline nothing of the session leaves the device: not its end (DELETE session, sent when it
-    // pauses for offline) and not the reads of its store. Online, every call reaches the same wallet api.
+    // While the browser is offline no call of the session's wallet api leaves the device, so neither does its end
+    // (DELETE session, sent by `disconnect` when the offline view unmounts the Spark scope, and by the package's pause
+    // for offline). Online, every call reaches the same wallet api.
     it('gives the session the same wallet api, which sends nothing while the browser is offline', async () => {
       const onLine = jest.spyOn(window.navigator, 'onLine', 'get');
       try {
