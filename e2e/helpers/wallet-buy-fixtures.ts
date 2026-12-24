@@ -247,6 +247,11 @@ export function buyQuote(amount: number, currency: QuoteCurrency, overrides: Rec
   return 'paymentRequest' in overrides ? quote : { ...quote, paymentRequest };
 }
 
+// The currencies of GET /v1/fiat where the account's own currency CHF offers no personal IBAN
+// (`personalIbanAvailable: false`) and EUR does: a link's Bank Frick selector does not apply to the CHF the buy starts
+// with, and the notice names EUR, the API's list.
+export const CHF_WITHOUT_PERSONAL_IBAN = [{ ...CHF, personalIbanAvailable: false }, EUR];
+
 /**
  * Answers the DFX API of the wallet's bank purchase. Registered after the wallet's own routes, so it answers first;
  * the wallet's own calls go on to them (`fallback`). Every other DFX API call is recorded and answered 404.
@@ -254,7 +259,7 @@ export function buyQuote(amount: number, currency: QuoteCurrency, overrides: Rec
 export async function installBuyRoutes(
   page: Page,
   scenario: BuyScenario,
-  { kycLevel = 50 }: { kycLevel?: number } = {},
+  { kycLevel = 50, fiat = [CHF, EUR] }: { kycLevel?: number; fiat?: unknown[] } = {},
 ): Promise<string[]> {
   const unexpected: string[] = [];
   let address = '';
@@ -286,7 +291,7 @@ export async function installBuyRoutes(
       return fulfillJson(route, [BTC_REGTEST]);
     }
     if (method === 'GET' && path === '/v1/fiat') {
-      return fulfillJson(route, [CHF, EUR]);
+      return fulfillJson(route, fiat);
     }
     if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
     if (method === 'GET' && path === '/v1/buy/personalIban') {
@@ -441,10 +446,10 @@ async function failConfigAfterRegistration(page: Page): Promise<void> {
 export async function openWalletBuy(
   page: Page,
   scenario: BuyScenario,
-  options: { kycLevel?: number; form?: boolean; search?: string } = {},
+  options: { kycLevel?: number; form?: boolean; search?: string; fiat?: unknown[] } = {},
 ): Promise<string[]> {
-  // The app loads its currencies at the start: the buy offers CHF and EUR.
-  await openDesk(page, 'unlocked', true, {}, [CHF, EUR]);
+  // The app loads its currencies at the start: the buy offers CHF and EUR (`fiat`: the same two with other flags).
+  await openDesk(page, 'unlocked', true, {}, options.fiat ?? [CHF, EUR]);
   if (scenario === 'config-failed') await failConfigAfterRegistration(page);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './visual/fixtures';
-import { openWalletBuy, type BuyScenario } from './helpers/wallet-buy-fixtures';
+import { CHF_WITHOUT_PERSONAL_IBAN, openWalletBuy, type BuyScenario } from './helpers/wallet-buy-fixtures';
 
 /**
  * The passkey wallet's own bank purchase on /wallet/buy (switch walletBuyFlow): the amount, the bank transfer and the
@@ -932,6 +932,35 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
     await shot(page, 'wallet-buy-personal-iban-unverified-390.png');
     await fitsEverywhere(page, 'personal IBAN answer not verified');
+  });
+
+  // The link's selector names Bank Frick (`?personal-iban=Frick`) for the CHF the buy starts with, which GET /v1/fiat
+  // marks `personalIbanAvailable: false` (EUR true): no quote asks for a provider, and the notice names the API's list
+  // (personalIbanMismatchSentence), with "Continue without personal IBAN"; no transfer.
+  test('step 1 when the personal IBAN of the link does not apply to the currency', async ({ page }) => {
+    const providers: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === '/v1/buy/paymentInfos') {
+        const body = (request.postDataJSON() ?? {}) as { personalIbanProvider?: string };
+        providers.push(body.personalIbanProvider ?? 'none');
+      }
+    });
+    await holdLoosest(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletBuy(page, 'ok', { search: '?personal-iban=Frick', fiat: CHF_WITHOUT_PERSONAL_IBAN });
+    const notice = page.getByTestId('wallet-buy-personal-iban');
+    await expect(notice).toContainText(
+      'Your requested personal IBAN is only available for EUR bank transfers, so it was not used for this offer.',
+      { timeout: 30_000 },
+    );
+    await expect(notice).not.toContainText('could not be verified');
+    await expect(notice.getByRole('button', { name: 'Continue without personal IBAN' })).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await expect(page.getByTestId('wallet-buy-transfer')).toHaveCount(0);
+    expect(providers.length).toBeGreaterThan(0);
+    expect(providers.every((provider) => provider === 'none')).toBe(true);
+    await shot(page, 'wallet-buy-personal-iban-mismatch-390.png');
+    await fitsEverywhere(page, 'personal IBAN of the link not applicable to the currency');
   });
 
   // The selector of the link names no known provider (`?personal-iban=unknown`, unsupportedSelector of

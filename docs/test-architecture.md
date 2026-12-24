@@ -2822,7 +2822,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `GET /v2/user` (KYC level 50, or 20 for the unverified case, 10 for the verification case, with the `capabilities`
   `canRequestPersonalIban` and `screeningNoticeRequired` the API derives from that level, which the wallet reads
   instead of the level), one BitcoinRegtest BTC,
-  `GET /v1/fiat`, `GET /v1/asset` (or no answer at all for the case of the catalog that does not come),
+  `GET /v1/fiat` (CHF and EUR with `personalIbanAvailable`, CHF marked `false` for the case of the link's selector that does
+  not apply), `GET /v1/asset` (or no answer at all for the case of the catalog that does not come),
   `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, one Yapeal IBAN for the personal IBAN cases, or no answer
   for the case of the open choice of the provider),
   `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
@@ -2849,10 +2850,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   transfer whose confirmation has an unknown result (its figures, the inputs held, its notice and Continue to transfer), while the offer loads (details closed and open), below the
   minimum (details closed and open), above the maximum, an amount the buy does not take, verification first, trading not
   allowed for a complete account (`TradingNotAllowed`: the app's verification sentence without a button), DFX not
-  reachable, the catalogue that does not come, incomplete bank details, the two notices of the personal IBAN (the Bank
-  Frick answer not verified, the link's provider not recognized; a link's selector for a currency outside the API's list
-  of `GET /v1/fiat`, `personalIbanAvailable`, is checked by `src/__tests__/wallet-buy-flow.test.tsx`, Bank Frick is asked
-  only for the currencies of that list, as on the buy page);
+  reachable, the catalogue that does not come, incomplete bank details, the three notices of the personal IBAN (the
+  link's Bank Frick selector for a currency `GET /v1/fiat` marks `personalIbanAvailable: false`, CHF here with EUR as
+  the API's list the sentence names, no quote asking for a provider; the Bank Frick answer not verified; the link's
+  provider not recognized; Bank Frick is asked only for the currencies of that list, as on the buy page);
   step 2
   as details, as the CHF QR bill and as the EUR GiroCode, of a provisionally approved and unverified account, with the
   personal IBAN and with the legacy Yapeal IBAN (no collection IBAN of the wallet's own), after a refused personal IBAN (asked again

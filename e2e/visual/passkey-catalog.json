@@ -4000,6 +4000,12 @@
       "description": "Step 1 when the answer to the automatic Bank Frick request cannot be verified: the notice and Continue without personal IBAN, no transfer"
     },
     {
+      "id": "wallet-buy-personal-iban-mismatch-390",
+      "source": "src/components/home/wallet-buy/wallet-buy-flow.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-personal-iban-mismatch-390",
+      "description": "Step 1 when the link names a personal IBAN for a currency the API offers none for: the notice that names the API's list of currencies and Continue without personal IBAN, no transfer"
+    },
+    {
       "id": "wallet-buy-personal-iban-unrecognized-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-personal-iban-unrecognized-390",
