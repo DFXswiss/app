@@ -340,13 +340,16 @@ export async function walletBuyCases(
   };
   const buy = walletPage(page, 'Buy');
 
-  // Verification first, explained in the wallet.
+  // Verification first, explained in the wallet, with the figures the visitor sees (expectVerificationFigures).
+  const answers = recordQuoteAnswers(page);
   await openTile();
   const kyc = buy.getByTestId('wallet-buy-kyc');
   await expect(kyc).toBeVisible({ timeout: 60_000 });
   await expect(kyc.getByRole('button')).toHaveCount(0);
   await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
   await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+  await expectVerificationFigures(page, answers.list);
+  answers.stop();
   await buy.getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
   expect(exits, 'the wallet opens no page of the app').toEqual([]);
@@ -392,6 +395,89 @@ export async function walletBuyCases(
     { lateFirstAnswer: true },
   );
   expect(exits, 'the wallet opens no page of the app').toEqual([]);
+}
+
+/** An answer of PUT /v1/buy/paymentInfos or PUT /v1/buy/quote, with what its request asked for, in arrival order. */
+interface QuoteAnswer {
+  path: '/v1/buy/paymentInfos' | '/v1/buy/quote';
+  amount: number;
+  currency?: string;
+  status: number;
+  body: Promise<Record<string, unknown>>;
+}
+
+/** Records every answer of the account's quote and of the public quote (the estimate) until `stop`; none is changed. */
+function recordQuoteAnswers(page: Page): { list: QuoteAnswer[]; stop: () => void } {
+  const list: QuoteAnswer[] = [];
+  const onResponse = (response: Response) => {
+    const request = response.request();
+    const path = new URL(response.url()).pathname;
+    if (request.method() !== 'PUT' || (path !== '/v1/buy/paymentInfos' && path !== '/v1/buy/quote')) return;
+    const asked = (request.postDataJSON() ?? {}) as QuoteRequest;
+    list.push({
+      path,
+      amount: Number(asked.amount),
+      currency: asked.currency?.name,
+      status: response.status(),
+      body: response.json().catch(() => ({})) as Promise<Record<string, unknown>>,
+    });
+  };
+  page.on('response', onResponse);
+  return { list, stop: () => page.off('response', onResponse) };
+}
+
+/**
+ * The figures of the verification notice on step 1, against the real answers the page fetched for the amount and the
+ * currency it shows (recorded, never intercepted), as the visitor sees them:
+ * - with the app switch buyPriceEstimate on (the test switch set, as buy.spec.ts reads it): "You get about", the
+ *   exchange rate and the fees of the details are those of the public quote PUT /v1/buy/quote (the estimate);
+ * - with it off: "You get about" is the amount the answer of PUT /v1/buy/paymentInfos that decided the page names itself
+ *   (its `estimatedAmount`), and stays empty when that answer names none or is a refusal (kycState of
+ *   wallet-buy-quote.hook.ts). The page's run ends with the first answer that is no offer, so the first answer of that
+ *   amount and currency is the one shown.
+ */
+async function expectVerificationFigures(page: Page, answers: QuoteAnswer[]): Promise<void> {
+  const buy = walletPage(page, 'Buy');
+  const amount = Number(await buy.getByRole('textbox', { name: 'You spend' }).inputValue());
+  const unit = await buy.getByTestId('wallet-buy-spend').getByTestId('wallet-trade-unit').getAttribute('aria-label');
+  const currency = (unit ?? '').replace(/, change$/, '');
+  expect(amount, 'the page asks with an amount').toBeGreaterThan(0);
+  const of = (path: QuoteAnswer['path']) =>
+    answers.filter((answer) => answer.path === path && answer.amount === amount && answer.currency === currency);
+  const received = buy.getByTestId('wallet-buy-received');
+
+  if (switchOn('buyPriceEstimate')) {
+    await expect
+      .poll(() => of('/v1/buy/quote').length, { message: 'the page asks the public quote', timeout: 30_000 })
+      .toBeGreaterThan(0);
+    const answer = of('/v1/buy/quote')[0];
+    expect(answer.status, 'PUT /v1/buy/quote answers with a success').toBeGreaterThanOrEqual(200);
+    expect(answer.status, 'PUT /v1/buy/quote answers with a success').toBeLessThan(300);
+    const estimate = (await answer.body) as {
+      estimatedAmount: number;
+      exchangeRate: number;
+      fees: { total: number; dfx: number };
+    };
+    await expect(received).toHaveText(shownCrypto(estimate.estimatedAmount), { timeout: 30_000 });
+    await expect(buy.getByTestId('wallet-trade-rate')).toHaveText(
+      new RegExp(`^1 \\S+ = ${shownFiatPattern(Number(estimate.exchangeRate))} ${currency}$`),
+    );
+    await buy.getByRole('button', { name: /Exchange rate/ }).click();
+    const fees = buy.getByTestId('wallet-trade-fees');
+    await expect(fees).toContainText(`${Number(estimate.fees.dfx)} ${currency}`);
+    await expect(fees).toContainText(`${Number(estimate.fees.total)} ${currency}`);
+    await buy.getByRole('button', { name: /Exchange rate/ }).click();
+    return;
+  }
+
+  const deciding = of('/v1/buy/paymentInfos')[0];
+  expect(deciding, `an answer of PUT /v1/buy/paymentInfos for ${amount} ${currency}`).toBeTruthy();
+  const offer = (await deciding.body) as { estimatedAmount?: unknown };
+  const named =
+    deciding.status >= 200 && deciding.status < 300 && Number.isFinite(offer.estimatedAmount)
+      ? (offer.estimatedAmount as number)
+      : undefined;
+  await expect(received).toHaveText(named === undefined ? '' : shownCrypto(named), { timeout: 30_000 });
 }
 
 /**
@@ -698,7 +784,9 @@ export async function walletRefusedPersonalIbanCase(
  * personalIbanAvailable (personalIbanCurrencies of src/util/personal-iban.ts). The account is made ready (KYC 50) and the
  * session's user carries canRequestPersonalIban, as in PW-TR-020. In the stack CHF carries the flag and AED does not
  * (e2e-stack/scripts/up.sh offers AED on the buy screen without a personal IBAN, as buy.spec.ts reads it):
- * - CHF: every quote request asks for Bank Frick (`personalIbanProvider` Frick);
+ * - CHF: every quote request asks for Bank Frick (`personalIbanProvider` Frick); for a new amount of 120 the case waits
+ *   for both requests (the quote and its exact price, recorded by amount and `exactPrice`) before it changes the
+ *   currency;
  * - AED: no quote request names a provider, and step 1 says before the offer that the personal IBAN is only available
  *   for the flagged currencies, with the main button locked until "Continue without personal IBAN";
  * - after that click the page shows the API's own answer to the quote without a provider: the stack refuses a bank
@@ -740,12 +828,17 @@ export async function walletPersonalIbanCurrenciesCase(
   const buy = walletPage(page, 'Buy');
   await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
 
-  // From here on every quote request, with its currency and provider.
-  const quotes: { currency?: string; provider?: string }[] = [];
+  // From here on every quote request, with its amount, currency, provider and whether it asked for the exact price.
+  const quotes: { amount: number; currency?: string; provider?: string; exactPrice: boolean }[] = [];
   const record = (request: Request) => {
     if (request.method() !== 'PUT' || new URL(request.url()).pathname !== '/v1/buy/paymentInfos') return;
     const body = (request.postDataJSON() ?? {}) as QuoteRequest & { personalIbanProvider?: string };
-    quotes.push({ currency: body.currency?.name, provider: body.personalIbanProvider });
+    quotes.push({
+      amount: Number(body.amount),
+      currency: body.currency?.name,
+      provider: body.personalIbanProvider,
+      exactPrice: body.exactPrice === true,
+    });
   };
   page.on('request', record);
   // The link's selector, reached inside the app (the session and its loaded user stay).
@@ -767,13 +860,19 @@ export async function walletPersonalIbanCurrenciesCase(
   );
   await chooseWalletCurrency(page, 'CHF');
   await chfAnswer;
+  // A new amount: before the currency changes, both CHF requests of 120 are sent (the quote and its exact price), both
+  // asking for Bank Frick, so the switch to AED cannot drop the debounced request of the new amount unseen.
   await buy.getByRole('textbox', { name: 'You spend' }).fill('120');
   await expect
-    .poll(() => quotes.filter((quote) => quote.currency === 'CHF' && quote.provider === 'Frick').length, {
-      message: 'the CHF quote of the new amount asks for Bank Frick',
-      timeout: 60_000,
-    })
-    .toBeGreaterThan(1);
+    .poll(
+      () =>
+        quotes
+          .filter((quote) => quote.currency === 'CHF' && quote.amount === 120 && quote.provider === 'Frick')
+          .map((quote) => quote.exactPrice)
+          .sort(),
+      { message: 'the quote and the exact price of 120 CHF, both asking for Bank Frick', timeout: 60_000 },
+    )
+    .toEqual(expect.arrayContaining([false, true]));
 
   // AED: no provider, and the notice before the offer.
   const aedAnswer = page.waitForResponse(

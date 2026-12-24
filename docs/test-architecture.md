@@ -2899,7 +2899,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/passkey-wallet.spec.ts` (a PRF session) and `e2e-stack/specs/passkey-password-wallet.spec.ts` (a
   password session) share `e2e-stack/specs/fixtures/wallet-buy.ts`. The account the wallet's sign-in opened starts
   without KYC, as a new visitor's: its quote must ask for verification, which proves the notice without a way into the
-  app. Then `makeBuyReady` writes by SQL what no public endpoint sets: KYC level 50, complete personal data and a
+  app. The figures beside that notice are checked against the real answers the page fetched for the amount and the
+  currency it shows (recorded, never intercepted): with the app switch `buyPriceEstimate` on in the test switch set,
+  "You get about", the exchange rate and the fees of the details are those of `PUT /v1/buy/quote`; with it off,
+  "You get about" is the `estimatedAmount` of the answer of `PUT /v1/buy/paymentInfos` that decided the page, and
+  empty when that answer names none or is a refusal. Then `makeBuyReady` writes by SQL what no public endpoint sets: KYC level 50, complete personal data and a
   deposit limit; it adds an IBAN through the API (`TEST_IBAN`, invented per run) and starts the DFX session again with
   a reload and the sign-in of the session kind. Each quote the cases read is the exact-price answer of
   `PUT /v1/buy/paymentInfos` picked by its own request (amount, currency, `exactPrice`), and the confirmed request is
@@ -2965,13 +2969,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   one pair without a provider (the quote and its exact price), both answered, and none after it; the IBAN and
   remittance info of step 2 are those of the exact answer of that pair, the provisional quote, shown with the fallback
   hint. No answer is intercepted. A green run proves the real refusal, the single fallback without a personal IBAN and
-  the hint; it does not prove a refusal of another kind (the wallet falls back from every 4xx alike, which
-  `src/__tests__/wallet-buy-quote.hook.test.tsx` checks).
+  the hint; it does not prove a refusal of another kind (the wallet falls back alike from every 4xx of a quote that
+  asked for a personal IBAN provider, except a `401`, which ends the DFX login first; a quote without a provider does
+  not fall back; `src/__tests__/wallet-buy-quote.hook.test.tsx` checks this).
 - **Bank Frick only for the currencies of the API list.** PW-TR-021 (`walletPersonalIbanCurrenciesCase` of
   `e2e-stack/specs/passkey-wallet.spec.ts`, PRF session, an account made ready with the capability
   `canRequestPersonalIban` loaded) reads `GET /v1/fiat` first: CHF with `personalIbanAvailable` true, AED (sellable
   through `e2e-stack/scripts/up.sh`) with false. The link's selector `?personal-iban=frick`, reached inside the app,
-  then asks for Bank Frick in every CHF quote, also for a new amount, and in no AED quote; for AED step 1 asks before
+  then asks for Bank Frick in every CHF quote, and in no AED quote. Each request is recorded with its amount, currency,
+  provider and `exactPrice`; for a new amount of 120 the case waits for both CHF requests (the quote and its exact
+  price), each asking for Bank Frick, before it changes the currency. For AED step 1 asks before
   the offer to acknowledge the selector with the sentence that names the API's list, and the main button stays off,
   also after the API's answer came. After "Continue without personal IBAN" the page shows that answer, the real `400`
   `PersonalIbanCurrencyNotSupported` with its message. No answer is intercepted. A green run proves that the wallet
