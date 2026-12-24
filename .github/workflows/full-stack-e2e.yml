@@ -327,7 +327,7 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           target: ${{ matrix.target || '' }}
-          # front-api's /version and image label name the commit it is built from (specs/shared/front-api-version.spec.ts).
+          # front-api's /version and image label name the commit it is built from (specs/front-api-version.spec.ts).
           build-args: ${{ matrix.image == 'front-api' && format('GIT_COMMIT={0}', needs.heads.outputs.front_api) || '' }}
           tags: ${{ matrix.tag }}
           outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.image }}.tar
