@@ -9,6 +9,7 @@ import {
   UserProfile,
   Utils,
   useApi,
+  useAuthContext,
   useSessionContext,
   useTransaction,
   useUser,
@@ -49,7 +50,7 @@ import { useKycHelper } from 'src/hooks/kyc-helper.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { usePendingHardwareKeySession } from 'src/hooks/pending-hardware-key-session.hook';
-import { customerKycCapabilities } from 'src/util/customer-kyc-capability.util';
+import { customerKycCapabilities, sessionCustomer } from 'src/util/customer-kyc-capability.util';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { downloadPdfFromString, formatSwissDateTimeWithSeconds, sortAddressesByBlockchain, url } from 'src/util/utils';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
@@ -112,8 +113,10 @@ export default function AccountScreen(): JSX.Element {
   const recommendationsRef = useRef<HTMLHeadingElement>(null);
   useAnchor('recommendation', recommendationsRef, !isUserLoading && !isDataLoading);
 
-  // the API decides whether the account may recommend (capability canRecommend of /v2/user)
-  const canRecommend = customerKycCapabilities(user).canRecommend;
+  // the API decides whether the account may recommend (capability canRecommend of /v2/user), read only from the user
+  // of the current session's account (sessionCustomer)
+  const { session } = useAuthContext();
+  const canRecommend = customerKycCapabilities(sessionCustomer(user, session?.account)).canRecommend;
 
   useUserGuard('/login');
 

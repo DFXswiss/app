@@ -10,6 +10,7 @@ import {
   TransactionState,
   Utils,
   Validations,
+  useAuthContext,
   useBank,
   useBankAccountContext,
   useSessionContext,
@@ -28,7 +29,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
@@ -43,7 +44,12 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
-import { customerKycCapabilities, isMissing, MissingPrerequisite } from '../util/customer-kyc-capability.util';
+import {
+  customerKycCapabilities,
+  isMissing,
+  MissingPrerequisite,
+  sessionCustomer,
+} from '../util/customer-kyc-capability.util';
 import { blankedAddress, toBase64 } from '../util/utils';
 import { TransactionList } from './transaction.screen';
 
@@ -131,7 +137,10 @@ export default function SupportIssueScreen(): JSX.Element {
   const { navigate, clearParams } = useNavigation();
   const { rootRef } = useLayoutContext();
   const { translate, translateError, allowedCountries } = useSettingsContext();
-  const { user, isUserLoading } = useUserContext();
+  const { user: heldUser, isUserLoading } = useUserContext();
+  const { session } = useAuthContext();
+  // the user of the current session's account only (sessionCustomer); a user held from another account counts as none
+  const user = sessionCustomer(heldUser, session?.account);
   const { isLoggedIn, logout } = useSessionContext();
   const { checkReceiveIban } = useBank();
   const { bankAccounts } = useBankAccountContext();
@@ -227,9 +236,10 @@ export default function SupportIssueScreen(): JSX.Element {
   const ticketRefused = !isQuotePath && isLoggedIn && !isUserLoading && ticketUnavailable;
 
   // The one answer to "may this form be submitted now" for a ticket of the given type, taken from everything that
-  // decides whether the form is shown: a signed-in session with a loaded user, the ticket offered by the API, the mail
-  // it asks for, and for a limit request the limit request offered by the API. A ticket about a quote or a transaction
-  // goes its own path and needs no account. The screen adds no rule of its own; the API stays the authority.
+  // decides whether the form is shown: a signed-in session with a loaded user of its own account, the ticket offered
+  // by the API, the mail it asks for, and for a limit request the limit request offered by the API. A ticket about a
+  // quote or a transaction goes its own path and needs no account. The screen adds no rule of its own; the API stays
+  // the authority.
   const formSubmittable = (type: SupportIssueType | undefined): boolean =>
     !isIssueLoading &&
     (isQuotePath ||
@@ -242,12 +252,13 @@ export default function SupportIssueScreen(): JSX.Element {
   const formOpen = formSubmittable(selectedType);
 
   // The same answer for a submission that resumes after an await: it is set while rendering (as buy.screen.tsx sets
-  // customerIdentityRef), so it holds a withdrawal from that render on; the effect sets it again after a remount, and
-  // its cleanup answers no once the screen is left.
+  // customerIdentityRef), so it holds a withdrawal from that render on; the layout effect sets it again after a
+  // remount, and its cleanup answers no as soon as React removes the screen, in the same commit and before any passive
+  // effect, so a file read that ends in between sends nothing.
   const formSubmittableRef = useRef(formSubmittable);
   formSubmittableRef.current = formSubmittable;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     formSubmittableRef.current = formSubmittable;
     return () => {
       formSubmittableRef.current = () => false;

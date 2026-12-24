@@ -20,6 +20,8 @@ let mockWindow = { width: 400 };
 let mockAppHandling = { canClose: false, isEmbedded: false };
 let mockWallet = { isInitialized: true };
 let mockSession = { isLoggedIn: true };
+// The session's account (useAuthContext); makeUser's users belong to it unless a test names another account.
+const mockAuthSession = { account: 1 };
 let mockUserState: { user?: any; isUserLoading: boolean; userAddresses: any[] } = {
   user: undefined,
   isUserLoading: false,
@@ -33,7 +35,7 @@ jest.mock('@dfx.swiss/react', () => ({
   KycStepName: { PHONE_CHANGE: 'PhoneChange', ADDRESS_CHANGE: 'AddressChange', NAME_CHANGE: 'NameChange' },
   Utils: { formatAmount: (value?: number) => `${value ?? ''}` },
   useUserContext: () => ({ ...mockUserState, changeAddress: mockChangeAddress }),
-  useAuthContext: () => ({ getAuthToken: () => undefined }),
+  useAuthContext: () => ({ getAuthToken: () => undefined, session: mockAuthSession }),
   useSessionContext: () => mockSession,
   useApi: () => ({ call: mockCall }),
   useUser: () => ({ getRef: mockGetRef, getProfile: mockGetProfile }),
@@ -247,6 +249,7 @@ const ADDRESS_B = {
 
 function makeUser(overrides: Record<string, unknown> = {}): any {
   return {
+    accountId: 1,
     activeAddress: ADDRESS_A,
     kyc: { level: 49 },
     volumes: VOLUMES,
@@ -493,6 +496,19 @@ describe('layout states', () => {
   // the section (it would refuse the recommendation anyway).
   it('does not render recommendations from the KYC level alone', async () => {
     mockUserState = { user: makeUser({ kyc: { level: 50 } }), isUserLoading: false, userAddresses: [] };
+    await renderLoaded();
+
+    expect(screen.queryByText('Recommendations')).toBeNull();
+  });
+
+  // A signed-in session that replaced another one keeps the previous account's user in the SDK's user context; its
+  // capabilities decide nothing for the new account.
+  it('does not render recommendations of a user still held from another account', async () => {
+    mockUserState = {
+      user: makeUser({ accountId: 2, kyc: { level: 50 }, capabilities: { canRecommend: true } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
     await renderLoaded();
 
     expect(screen.queryByText('Recommendations')).toBeNull();

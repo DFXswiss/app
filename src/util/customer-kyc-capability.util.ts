@@ -51,6 +51,16 @@ export function customerKycCapabilities(user: object | undefined): CustomerKycCa
   };
 }
 
+// The SDK's user context keeps the user of the previous session when a signed-in session replaces another one (see
+// src/contexts/session-user.context.tsx), and its answer names no session. A user answer counts for the current session
+// only while it belongs to the session's account, as buy.screen.tsx binds the customer's data; otherwise there is no
+// user to read capabilities from until the user of this account arrives, so nothing is decided on another account's
+// answer.
+export function sessionCustomer<T extends object>(user: T | undefined, sessionAccount: unknown): T | undefined {
+  const accountId = (user as { accountId?: unknown } | undefined)?.accountId;
+  return typeof sessionAccount === 'number' && accountId === sessionAccount ? user : undefined;
+}
+
 /** True when the action is blocked by exactly this prerequisite. */
 export function isMissing(capability: DiscoverableCapability, prerequisite: MissingPrerequisite): boolean {
   return !capability.available && capability.missingPrerequisite === prerequisite;

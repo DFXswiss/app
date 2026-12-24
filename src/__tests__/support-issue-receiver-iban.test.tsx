@@ -23,9 +23,21 @@ const mockNavigate = jest.fn();
 const mockClearParams = jest.fn();
 const mockTranslate = jest.fn((_ns: string, key: string) => key);
 const mockUseUserContext = jest.fn(() => ({
-  user: undefined as { mail?: string; kyc?: { level: number }; capabilities?: object } | undefined,
+  user: undefined as { accountId?: number; mail?: string; kyc?: { level: number }; capabilities?: object } | undefined,
   isUserLoading: false,
 }));
+// The account of the signed-in session (useAuthContext). The users of these tests belong to account 1 unless they name
+// another accountId (mockWithAccount keeps one object per user, so the screen sees a stable user); a test that signs
+// another account in sets mockSessionAccount.
+const MOCK_USER_ACCOUNT = 1;
+let mockSessionAccount = MOCK_USER_ACCOUNT;
+const mockUsersWithAccount = new WeakMap<object, object>();
+function mockWithAccount<T extends { user?: object }>(context: T): T {
+  const { user } = context;
+  if (user === undefined || 'accountId' in user) return context;
+  if (!mockUsersWithAccount.has(user)) mockUsersWithAccount.set(user, { accountId: MOCK_USER_ACCOUNT, ...user });
+  return { ...context, user: mockUsersWithAccount.get(user) };
+}
 
 // The /v2/user capabilities of the two gates of this screen, as the API sends them.
 const WITH_MAIL = {
@@ -135,6 +147,7 @@ jest.mock('@dfx.swiss/react', () => {
     UserRole: {},
     Utils,
     Validations,
+    useAuthContext: () => ({ session: { account: mockSessionAccount } }),
     useBank: () => ({ checkReceiveIban: mockCheckReceiveIban }),
     useBankAccountContext: () => ({ bankAccounts: mockBankAccounts }),
     useSessionContext: () => mockUseSessionContext(),
@@ -144,7 +157,7 @@ jest.mock('@dfx.swiss/react', () => {
       isLoading: false,
       supportIssue: mockSupportIssue,
     }),
-    useUserContext: () => mockUseUserContext(),
+    useUserContext: () => mockWithAccount(mockUseUserContext()),
   };
 });
 
@@ -446,9 +459,13 @@ jest.mock('src/components/error-hint', () => {
 
 import { ReceiveIbanStatus, SupportIssueReason, SupportIssueType } from '@dfx.swiss/react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useState, useSyncExternalStore, type JSX } from 'react';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import SupportIssueScreen from 'src/screens/support-issue.screen';
+
+beforeEach(() => {
+  mockSessionAccount = MOCK_USER_ACCOUNT;
+});
 
 const ReceiverIbanCheckDelay = 500;
 
@@ -1686,6 +1703,14 @@ describe('SupportIssueScreen limit increase gate', () => {
       withdraw: (changeUser) => changeUser({ user: undefined, isUserLoading: false }),
     },
     {
+      condition: 'another account signs in while the user of the previous one is still held',
+      limitOnly: false,
+      withdraw: (changeUser) => {
+        mockSessionAccount = 2;
+        changeUser(limitUser({ available: true }));
+      },
+    },
+    {
       condition: 'the API withdraws the ticket without a prerequisite',
       limitOnly: false,
       withdraw: (changeUser) => changeUser(limitUser({ available: true }, { available: false })),
@@ -1730,6 +1755,74 @@ describe('SupportIssueScreen limit increase gate', () => {
 
     expect(mockCreateSupportIssue).not.toHaveBeenCalled();
   });
+
+  // The SDK's user context keeps the user of the previous session when another account signs in; its capabilities
+  // open nothing for the new account, and its mail answer sends nobody to /account/mail.
+  it('keeps the account form closed for a user still held from another account', () => {
+    mockSessionAccount = 2;
+    liveUserContext(limitUser({ available: true }, { available: false, missingPrerequisite: 'Email' }));
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+
+    expect(screen.queryByRole('button', { name: /Select\.\.\./i })).not.toBeInTheDocument();
+    expect(mockLimitFieldsRendered).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  // The element that replaces the screen ends the file read in its layout effect: after React removed the screen in
+  // that commit and before the passive effects of that commit run. Its layout effect also takes longer than React's
+  // scheduler frame (5 ms), so the scheduler yields before the passive effects and the continuation of the read runs in
+  // between, as it can in a browser.
+  it.each(kinds)(
+    'sends no $kind whose file read ends after the screen was removed and before its passive effects ran',
+    async ({ fill }) => {
+      liveUserContext(limitUser({ available: true }));
+      let finishRead: (base64: string) => void = () => undefined;
+      mockToBase64.mockImplementationOnce(() => new Promise<string>((resolve) => (finishRead = resolve)));
+      mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+
+      let hide: () => void = () => undefined;
+      function EndRead(): null {
+        useLayoutEffect(() => {
+          finishRead('BASE64');
+          const until = Date.now() + 20;
+          while (Date.now() < until) {
+            // past the scheduler frame
+          }
+        }, []);
+        return null;
+      }
+      function Host(): JSX.Element {
+        const [shown, setShown] = useState(true);
+        hide = () => setShown(false);
+        return shown ? <SupportIssueScreen /> : <EndRead />;
+      }
+      const router = createMemoryRouter([{ path: '/support/issue', element: <Host /> }], {
+        initialEntries: ['/support/issue'],
+      });
+      render(<RouterProvider router={router} />);
+      fill();
+      await settle();
+      await act(async () => {
+        fireEvent.click(getNextButton());
+      });
+      await settle();
+      expect(mockToBase64).toHaveBeenCalled();
+
+      // Outside act, React runs the passive effects of the removal in a task of their own, as in the browser, so the
+      // continuation of the read runs between the commit and those effects.
+      const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      const actEnvironment = environment.IS_REACT_ACT_ENVIRONMENT;
+      environment.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        setTimeout(hide, 0);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      } finally {
+        environment.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+      }
+
+      expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('SupportIssueScreen tx query param', () => {
