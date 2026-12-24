@@ -15,8 +15,8 @@
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
- * Two wallets, A and R, two devices with two accounts. The cases, each from the screen a visitor sees, with the
- * visitor's action, checked on the screen and then in what arrived (the receiver's screen, the third-party server,
+ * Two wallets, A and R, two devices with two accounts; case 3 adds a third for its wrong key. The cases, each from the
+ * screen a visitor sees, with the visitor's action, checked on the screen and then in what arrived (the receiver's screen, the third-party server,
  * wallet-api's rows):
  * 1. receive by a Lightning invoice in sats and one in CHF, which the simulator's faucet pays (the visitor describes
  *    them `faucet`), until the screen says paid by itself; the Lightning balance in sats and CHF and the history;
@@ -54,9 +54,10 @@
 import type { Browser, Locator, Page } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
+import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
 import { allowHostedNames, HOSTED } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
-import { expectDesk, loginWallet } from './fixtures/passkey-wallet';
+import { expectDesk, loginWallet, reloadUntilShown } from './fixtures/passkey-wallet';
 import {
   backToDesk,
   clearCamera,
@@ -95,8 +96,8 @@ import { walletApiFeature } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: sparkBrowserArgs() } });
 
-// The DEV build is a mainnet build, whose destination check refuses the harness's regtest addresses: the well-known
-// BIP-173 example address, which nothing here pays.
+// The DEV build is a mainnet build, whose destination check refuses the harness's regtest addresses: a valid
+// mainnet address, which nothing here pays.
 const MAINNET_ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 
 const SIGNATURE = /^\/v1\/wallet\/spark\/send\/[^/]+\/signature$/;
@@ -155,6 +156,17 @@ async function followFeature(feature: string): Promise<void> {
   const on = await walletApiFeature(feature, SPARK_ENV);
   test.info().annotations.push({ type: 'switch', description: `wallet-api:${feature}=${on ? 'on' : 'off'}` });
   test.skip(!on, `wallet-api in ${SPARK_ENV} has ${feature} off`);
+}
+
+/**
+ * Whether the desk lists the payments in wallet-api's merged history (the app switch walletBusinessHistory and
+ * wallet-api's feature dfxHistory) and not in a Lightning list of its own. Records both positions on the case.
+ */
+async function followMergedHistory(): Promise<boolean> {
+  const appOn = followAppSwitch(BUSINESS_HISTORY_SWITCH);
+  const dfxHistory = await walletApiFeature('dfxHistory', SPARK_ENV);
+  test.info().annotations.push({ type: 'switch', description: `wallet-api:dfxHistory=${dfxHistory ? 'on' : 'off'}` });
+  return appOn && dfxHistory;
 }
 
 test.describe.configure({ mode: 'default' });
@@ -225,11 +237,24 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     // The balance in sats and its value in CHF, as wallet-api holds them.
     await expectSparkBalance(page, 3000 + fiatSats);
     await expect(page.getByTestId('passkey-spark-fiat')).toHaveText(/^CHF [0-9.,'’]+$/, { timeout: 60_000 });
-    // The two payments: stored by the sync service, and listed in the Lightning history of the desk.
+    // The two payments: stored by the sync service, and listed on the desk.
     const stored = await sparkPayments(a.accountId);
     expect(stored.filter((row) => row.direction === 'receive').map((row) => row.amount_sats)).toEqual(
       expect.arrayContaining(['3000', String(fiatSats)]),
     );
+    if (await followMergedHistory()) {
+      // The merged history holds both, in BTC, once the sync service matched them; the desk then has no Lightning list.
+      for (const amount of [3000, fiatSats]) {
+        const row = historyRegion(page)
+          .getByRole('button')
+          .filter({ hasText: 'Received' })
+          .filter({ hasText: `+${btc(amount)} BTC` })
+          .filter({ hasNotText: /Pending|Processing|Unconfirmed/ });
+        await reloadUntilShown(page, row, 180_000);
+      }
+      await expect(page.getByTestId('passkey-spark-history')).toHaveCount(0);
+      return;
+    }
     const history = page.getByTestId('passkey-spark-history');
     await expect(history.getByTestId('passkey-spark-payment')).toHaveCount(2, { timeout: 120_000 });
     const listed = flat(await history.innerText());

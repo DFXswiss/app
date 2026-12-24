@@ -436,8 +436,8 @@ with `E2E_WALLET_NETWORK_PROFILE`, and removes the stack and the images at the e
 ### Lightning and Spark on the Spark simulator
 
 `specs/spark-lightning.spec.ts` runs Lightning and Spark of the passkey wallet on the DEV pair, whose sync service runs
-wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://localhost:3003`, two wallets, the camera
-of Chromium playing a QR code rendered as an image, and play money from the simulator's faucet (an invoice the visitor
+wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://localhost:3003`, two wallets
+(and a third for the wrong key of the passkey confirmation), the camera of Chromium playing a QR code rendered as an image, and play money from the simulator's faucet (an invoice the visitor
 describes `faucet`). The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
 route of the browser (`specs/fixtures/third-party.ts`), as the harness answers every external host. The spec is part of
 the default project, so every run of the suite runs it; alone:

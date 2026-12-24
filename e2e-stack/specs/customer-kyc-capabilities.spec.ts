@@ -8,8 +8,7 @@
  * that the screen shows exactly what the API says.
  */
 
-import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, queryRows, test } from './fixtures';
-import { apiPut } from './fixtures/api-client';
+import { apiGet, apiPut, expect, gotoWithSession, loginAs, normPath, openScreen, queryRows, test } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 
 interface KycDataFacts {

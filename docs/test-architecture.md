@@ -1702,8 +1702,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   scanned from the camera runs with what the harness answers today: while the lookup is off, wallet-api's destination
   check refuses it and nothing is looked up or created; while it is on, the lookup ends without an offer and nothing is
   signed. The pair runs as `loc`, which lists no DFX host of its own, so `compose.yml` names the DFX API of DEV as a local
-  origin (`LNURL_LOCAL_ORIGINS`); that a deployed wallet-api lists its own host is wallet-api's own unit test. A DFX payment link paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice
-  for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
+  origin (`LNURL_LOCAL_ORIGINS`); that a deployed wallet-api lists its own host is wallet-api's own unit test. A DFX payment link
+  paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
   Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
