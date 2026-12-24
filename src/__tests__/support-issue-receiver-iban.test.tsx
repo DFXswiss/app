@@ -408,6 +408,22 @@ jest.mock('src/components/support-issue/limit-request-fields', () => ({
             React.createElement('button', { type: 'button', onClick: () => onChange(`${name}-value`) }, `Set ${name}`),
         }),
       ),
+      // the file upload of the real limit fields, which the screen reads before it sends the request
+      React.createElement(Controller, {
+        key: 'file',
+        control,
+        name: 'file',
+        rules: rules?.file,
+        render: ({ field: { onChange } }: any) =>
+          React.createElement(
+            'button',
+            {
+              type: 'button',
+              onClick: () => onChange(new File(['%PDF'], 'proof.pdf', { type: 'application/pdf' })),
+            },
+            'Set file',
+          ),
+      }),
     );
   },
 }));
@@ -429,7 +445,7 @@ jest.mock('src/components/error-hint', () => {
 });
 
 import { ReceiveIbanStatus, SupportIssueReason, SupportIssueType } from '@dfx.swiss/react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import SupportIssueScreen from 'src/screens/support-issue.screen';
@@ -1567,6 +1583,81 @@ describe('SupportIssueScreen limit increase gate', () => {
     expect(mockLimitFieldsRendered).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Set limit' })).not.toBeInTheDocument();
     expect(mockNavigate.mock.calls.some(([to]) => to === '/kyc')).toBe(toKyc);
+  });
+
+  async function settle() {
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+  }
+
+  // Fills the limit request with a file and submits it while the file read waits; returns the call that ends the read.
+  async function submitLimitRequestWithPendingFileRead(): Promise<() => Promise<void>> {
+    let finishRead: (base64: string) => void = () => undefined;
+    mockToBase64.mockImplementationOnce(() => new Promise<string>((resolve) => (finishRead = resolve)));
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+
+    renderScreen('');
+    chooseDropdownOption(/Select\.\.\./i, /^Limit increase request$/i);
+    for (const field of ['limit', 'investmentDate', 'fundOrigin', 'file']) {
+      fireEvent.click(screen.getByRole('button', { name: `Set ${field}` }));
+    }
+    await settle();
+    await act(async () => {
+      fireEvent.click(getNextButton());
+    });
+    await settle();
+    expect(mockToBase64).toHaveBeenCalled();
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+
+    return async () => {
+      await act(async () => {
+        finishRead('BASE64');
+      });
+      await settle();
+    };
+  }
+
+  it('sends a limit increase request with its file once the file is read while the API still allows it', async () => {
+    liveUserContext(limitUser({ available: true }));
+    const finishRead = await submitLimitRequestWithPendingFileRead();
+
+    await finishRead();
+
+    expect(mockCreateSupportIssue).toHaveBeenCalledTimes(1);
+    expect(mockCreateSupportIssue.mock.calls[0][0]).toMatchObject({
+      type: SupportIssueType.LIMIT_REQUEST,
+      file: 'BASE64',
+      fileName: 'proof.pdf',
+      limitRequest: { limit: 'limit-value', investmentDate: 'investmentDate-value', fundOrigin: 'fundOrigin-value' },
+    });
+  });
+
+  it.each([
+    ['for the missing KYC', { available: false, missingPrerequisite: 'Kyc' }, true],
+    ['without a prerequisite', { available: false }, false],
+  ])(
+    'sends no limit increase request whose file is still being read when the API withdraws it %s',
+    async (_, withdrawn, toKyc) => {
+      const changeUser = liveUserContext(limitUser({ available: true }));
+      const finishRead = await submitLimitRequestWithPendingFileRead();
+
+      changeUser(limitUser(withdrawn));
+      await finishRead();
+
+      expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+      expect(mockNavigate.mock.calls.some(([to]) => to === '/kyc')).toBe(toKyc);
+    },
+  );
+
+  it('sends no limit increase request whose file is still being read when the screen is left', async () => {
+    liveUserContext(limitUser({ available: true }));
+    const finishRead = await submitLimitRequestWithPendingFileRead();
+
+    cleanup();
+    await finishRead();
+
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
   });
 });
 

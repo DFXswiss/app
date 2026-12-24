@@ -224,6 +224,16 @@ export default function SupportIssueScreen(): JSX.Element {
   // Read from the current API answer on every render, so a refused or withdrawn limit request never shows its fields,
   // not even for the render before the effect below leaves or resets the form.
   const limitRequestAvailable = capabilities?.requestLimitIncrease.available === true;
+  // The same answer for a submission that resumes after reading its file: it is false once the API withdraws the limit
+  // request, the account is gone or the screen is left, so such a submission sends no limit request.
+  const limitRequestAvailableRef = useRef(limitRequestAvailable);
+
+  useEffect(() => {
+    limitRequestAvailableRef.current = limitRequestAvailable;
+    return () => {
+      limitRequestAvailableRef.current = false;
+    };
+  }, [limitRequestAvailable]);
 
   useEffect(() => {
     const limitIncrease = capabilities?.requestLimitIncrease;
@@ -368,6 +378,9 @@ export default function SupportIssueScreen(): JSX.Element {
           fundOriginText: data.message,
         };
       }
+
+      // checked after the file was read: the API may have withdrawn the limit request meanwhile
+      if (data.type === SupportIssueType.LIMIT_REQUEST && !limitRequestAvailableRef.current) return;
 
       await createSupportIssue(request, data.file)
         .then((response) => startChat(response))
