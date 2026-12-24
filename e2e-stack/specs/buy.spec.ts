@@ -9,6 +9,7 @@ import type { Locator, Page, Request, Response } from '@playwright/test';
 import {
   expect,
   gotoWithSession,
+  ibanOf,
   loginAs,
   openScreen,
   queryOne,
@@ -1406,7 +1407,11 @@ test.describe('Buy flow', () => {
     test.setTimeout(90000);
     const user = await createUser({ tag: 'buy-collection', kycLevel: 50, completePersonalData: true });
     await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
-    await seedPersonalIban(user.userDataId, 'Bank Frick', `LI21088110${String(user.userDataId).padStart(11, '0')}`);
+    await seedPersonalIban(
+      user.userDataId,
+      'Bank Frick',
+      ibanOf('LI', `088110${String(user.userDataId).padStart(11, '0')}`),
+    );
     const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
 
     await openScreen(page, '/buy', user.jwt);
@@ -1467,7 +1472,11 @@ test.describe('Buy flow', () => {
     for (const kycLevel of [50, 30] as const) {
       const user = await createUser({ tag: `buy-piban-cap${kycLevel}`, kycLevel, completePersonalData: true });
       await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
-      await seedPersonalIban(user.userDataId, 'Yapeal', `CH9300762${String(user.userDataId).padStart(12, '0')}`);
+      await seedPersonalIban(
+        user.userDataId,
+        'Yapeal',
+        ibanOf('CH', `00762${String(user.userDataId).padStart(12, '0')}`),
+      );
       const { capabilities } = await apiGet<{ capabilities?: { canRequestPersonalIban?: unknown } }>('user', {
         jwt: user.jwt,
         version: 'v2',

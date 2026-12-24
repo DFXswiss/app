@@ -986,6 +986,8 @@ test.describe.configure({ mode: 'serial' });
 
 test.describe('Sell + Swap e2e', () => {
   test.afterAll(async () => {
+    // The longest file of the suite: its cleanup has more accounts to walk than the default 60 s leave time for.
+    test.setTimeout(180_000);
     await cleanupCreatedData();
   });
 
