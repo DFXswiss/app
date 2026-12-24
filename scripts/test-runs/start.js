@@ -135,6 +135,7 @@ async function startRun(run, { commands, prepare, shared }, { root, log }) {
 }
 
 // The line of the newest run a person started on GitHub for the branch checked out here, or null when none has ended.
+// Its time is the sum of its jobs: they run one after another, and jobs of other suites may run in between.
 // Without a branch (a detached head) there is none either: `gh` would take an empty name for every branch.
 function readRun(run, root) {
   const read = (program, ...args) => execFileSync(program, args, { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 28 });
@@ -152,9 +153,9 @@ function readRun(run, root) {
   const cores = CORES.exec(read('gh', 'run', 'view', id, '--log'));
   if (!cores) return null;
   const start = Math.min(...jobs.map((job) => Date.parse(job.startedAt)));
-  const end = Math.max(...jobs.map((job) => Date.parse(job.completedAt)));
+  const time = jobs.reduce((sum, job) => sum + Date.parse(job.completedAt) - Date.parse(job.startedAt), 0);
   const isPassed = jobs.every(({ conclusion }) => conclusion === 'success');
-  return lineOf(run, new Date(start), (end - start) / 1000, cores[1], isPassed);
+  return lineOf(run, new Date(start), time / 1000, cores[1], isPassed);
 }
 
 // The same where git or gh is missing, not signed in or without an answer: a reason to go on, not to stop.
