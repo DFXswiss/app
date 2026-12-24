@@ -1,0 +1,704 @@
+{
+  "commands": {
+    "jest": "CI=true npm test -- --runTestsByPath {files}",
+    "e2e": "npm run e2e:stack -- {files}",
+    "visual": "docker run --rm --ipc=host --platform linux/arm64 -e CI=true -v \"$PWD\":/work -v /work/node_modules -w /work {image} bash -c 'npm ci --ignore-scripts --no-audit --no-fund && npx playwright test --project=chromium --update-snapshots=none {files}'"
+  },
+  "runs": [
+    { "name": "build/app", "command": "npm run build:dev" },
+    { "name": "build/widget", "command": "npm run widget:dev" },
+    { "name": "tooling/prd deploy by hand", "command": "bash scripts/deploy-prd-by-hand.test.sh" },
+    { "name": "tooling/release gate", "command": "node --test scripts/checks/release-gate.test.mjs" },
+
+    {
+      "name": "codeql",
+      "workflow": ".github/workflows/codeql.yml",
+      "command": "gh workflow run codeql.yml --repo DFXswiss/app --ref <branch>"
+    },
+    {
+      "name": "handbook image",
+      "workflow": ".github/workflows/handbook-check.yaml",
+      "command": "gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <branch>"
+    },
+    {
+      "name": "pr review bot",
+      "workflow": ".github/workflows/pr-review-bot.yml",
+      "command": "gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <branch> -f pr_number=<number> -f base_ref=<base>"
+    },
+    {
+      "name": "visual baselines update",
+      "workflow": ".github/workflows/visual-update.yml",
+      "command": "gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>"
+    },
+
+    {
+      "name": "jest/account",
+      "tests": [
+        "account-",
+        "add-bank-account",
+        "address-switch",
+        "already-verified-link",
+        "bank-account",
+        "country",
+        "deleted-address",
+        "edit-mail-return",
+        "limit-request",
+        "mail-",
+        "merged-account",
+        "monthly-limit",
+        "onboarding-fee",
+        "optional-mails",
+        "organization-edit",
+        "reactivate-account",
+        "special-code-confirmation",
+        "submit-reason",
+        "tfa"
+      ]
+    },
+    { "name": "jest/account settings", "tests": ["settings-"] },
+    {
+      "name": "jest/app shell",
+      "tests": [
+        "Main",
+        "app-",
+        "boot-",
+        "index",
+        "install",
+        "language-gate",
+        "launch-url",
+        "offline-start",
+        "polling",
+        "root-route",
+        "safe-storage",
+        "service-",
+        "session-",
+        "storage-block-flag",
+        "store.hook",
+        "stored-session",
+        "wallet-html",
+        "wallet-ungated"
+      ]
+    },
+    {
+      "name": "jest/buy",
+      "tests": [
+        "buy-",
+        "cointracking",
+        "custody-assets",
+        "exchange-rate",
+        "fiat-balance",
+        "payment-info-buy",
+        "personal-iban",
+        "promo-",
+        "receiving-address",
+        "sitemap-personal-iban",
+        "test-network",
+        "test-simulation",
+        "virtual-iban"
+      ]
+    },
+    {
+      "name": "jest/compliance",
+      "tests": [
+        "aml-check-panel",
+        "assign-transaction",
+        "bank-data-panel",
+        "bank-tx",
+        "buy-limit-panel",
+        "call-queue",
+        "chargeback",
+        "compliance",
+        "name-check",
+        "payouts-panel",
+        "pending-reviews",
+        "prize-wallet",
+        "quick-links",
+        "recall",
+        "recommendation",
+        "ref-user-kyc",
+        "referral-relations",
+        "risk-status",
+        "sanction",
+        "scorechain",
+        "staff-",
+        "used-ref",
+        "user-data",
+        "vip-partner"
+      ]
+    },
+    {
+      "name": "jest/components",
+      "tests": [
+        "actionable-list",
+        "anchor.hook",
+        "attachment-type",
+        "change.hook",
+        "chart",
+        "clipboard",
+        "confirm-dialog",
+        "confirmation-overlay",
+        "copyable-address",
+        "countdown",
+        "debounce",
+        "file-preview-panel",
+        "guarded-api",
+        "info-panel",
+        "labels",
+        "local-date-time",
+        "modal",
+        "overlay-contract",
+        "qr-code",
+        "react19-callback-ref",
+        "resize-observer",
+        "retried-load",
+        "safe-file-preview",
+        "safe.hook",
+        "sdk-api",
+        "semicolon-csv",
+        "single-flight",
+        "split-pane",
+        "stack",
+        "utils",
+        "validation-rules"
+      ]
+    },
+    {
+      "name": "jest/errors",
+      "tests": [
+        "abort-error",
+        "api-error",
+        "client-error",
+        "csp-report",
+        "error-",
+        "known-rejections",
+        "report-displayed-error",
+        "translated-error"
+      ]
+    },
+    { "name": "jest/financial dashboard", "tests": ["dashboard"] },
+    { "name": "jest/kyc", "tests": ["customer-kyc", "kyc-"] },
+    {
+      "name": "jest/navigation and layout",
+      "tests": [
+        "app-widget",
+        "back-navigation",
+        "home-screen",
+        "iframe",
+        "info-banner",
+        "layout",
+        "link.screen",
+        "navigation",
+        "return-target",
+        "web-component",
+        "widget-session"
+      ]
+    },
+    { "name": "jest/partner", "tests": ["partner"] },
+    { "name": "jest/passkey business", "tests": ["passkey-business", "passkey-dfx", "passkey-sale"] },
+    { "name": "jest/passkey desk", "tests": ["passkey-desk"] },
+    {
+      "name": "jest/passkey fees",
+      "tests": [
+        "passkey-cancel",
+        "passkey-custom-fee",
+        "passkey-fee",
+        "passkey-spendable",
+        "passkey-tx-breakdown",
+        "passkey-ultra"
+      ]
+    },
+    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-spark"] },
+    {
+      "name": "jest/passkey networks",
+      "tests": [
+        "passkey-hardware",
+        "passkey-network",
+        "passkey-onchain-icon",
+        "passkey-testnet",
+        "passkey-wallet-networks",
+        "passkey-waystone"
+      ]
+    },
+    { "name": "jest/passkey password", "tests": ["passkey-confirm-password", "passkey-password"] },
+    {
+      "name": "jest/passkey send",
+      "tests": [
+        "passkey-bitcoin",
+        "passkey-confirm-host",
+        "passkey-lnurl",
+        "passkey-outgoing",
+        "passkey-payment",
+        "passkey-qr-decoder",
+        "passkey-recipient",
+        "passkey-scan",
+        "passkey-send",
+        "passkey-submit",
+        "passkey-transaction-gate",
+        "passkey-transfer"
+      ]
+    },
+    {
+      "name": "jest/passkey settings",
+      "tests": [
+        "passkey-email",
+        "passkey-error-text",
+        "passkey-exit",
+        "passkey-help-links",
+        "passkey-home",
+        "passkey-imports",
+        "passkey-settings",
+        "passkey-sheet"
+      ]
+    },
+    {
+      "name": "jest/passkey sign-in",
+      "tests": [
+        "connect-passkey",
+        "passkey-guard",
+        "passkey-last-credential",
+        "passkey-lock",
+        "passkey-login",
+        "passkey-opening",
+        "passkey-reload",
+        "passkey-replace-session",
+        "passkey-session",
+        "passkey-welcome"
+      ]
+    },
+    {
+      "name": "jest/passkey values",
+      "tests": [
+        "passkey-asset-list",
+        "passkey-balance",
+        "passkey-chart",
+        "passkey-fiat",
+        "passkey-portfolio",
+        "passkey-price"
+      ]
+    },
+    {
+      "name": "jest/passkey wallet",
+      "tests": [
+        "passkey-bytes",
+        "passkey-cache",
+        "passkey-copy",
+        "passkey-live",
+        "passkey-offline",
+        "passkey-pull-refresh",
+        "passkey-tx-detail",
+        "passkey-wallet"
+      ]
+    },
+    {
+      "name": "jest/payment links",
+      "tests": [
+        "lightning-address-link",
+        "link-preview",
+        "lnurl",
+        "maplibre",
+        "open-crypto-pay",
+        "payment-link",
+        "payment-qr",
+        "payment-recipient",
+        "payment-routes",
+        "spar-place-map"
+      ]
+    },
+    {
+      "name": "jest/quotes and orders",
+      "tests": ["missing-asset", "order-", "quote-", "token-picker", "unknown-recipient"]
+    },
+    { "name": "jest/realunit", "tests": ["realunit"] },
+    {
+      "name": "jest/sell and swap",
+      "tests": ["eip5792", "payment-info-sell", "refund", "route-deposit", "sell-", "sepa-manual", "swap-", "tx-helper"]
+    },
+    {
+      "name": "jest/sign-in",
+      "tests": [
+        "connect-invite",
+        "connect-mail",
+        "invite",
+        "login-",
+        "mail-login",
+        "pending-invite",
+        "sign-in-challenge",
+        "url-login"
+      ]
+    },
+    { "name": "jest/staff hardware key", "tests": ["admin-hardware-keys", "hardware-key", "pending-hardware-key"] },
+    { "name": "jest/styles and translations", "tests": ["css-layer-order", "tailwind", "translation"] },
+    {
+      "name": "jest/support",
+      "tests": [
+        "chat-screen",
+        "message-composer",
+        "note-",
+        "support",
+        "template-",
+        "ticket-note",
+        "transaction-document-error"
+      ]
+    },
+    {
+      "name": "jest/tooling",
+      "tests": [
+        "config-overrides",
+        "feature-",
+        "file-transform",
+        "response-times",
+        "security-",
+        "waystone-hard-cut",
+        "waystone-package-pins"
+      ]
+    },
+    { "name": "jest/transactions", "tests": ["transaction-"] },
+    {
+      "name": "jest/wallet client",
+      "tests": [
+        "wallet-client",
+        "wallet-entry",
+        "wallet-event-stream",
+        "wallet-new-entry",
+        "wallet-no-main",
+        "wallet-referral",
+        "wallet-trade",
+        "waystone-wallet"
+      ]
+    },
+    {
+      "name": "jest/wallet connections",
+      "tests": [
+        "agent-wallet",
+        "connect-",
+        "evm",
+        "hardware-",
+        "injected",
+        "metamask",
+        "open-signature",
+        "pending-wallet-request",
+        "safe-account",
+        "solana",
+        "trezor",
+        "tron",
+        "user-rejection",
+        "wagmi",
+        "wallet-connect",
+        "wallet-context",
+        "wallet-login",
+        "wallet-switch-error",
+        "wallet.context",
+        "web3"
+      ]
+    },
+
+    {
+      "name": "e2e/account",
+      "files": [
+        "account.spec.ts",
+        "customer-kyc-capabilities.spec.ts",
+        "shared/account-signed-out.spec.ts",
+        "url-params-account.spec.ts"
+      ]
+    },
+    {
+      "name": "e2e/app shell",
+      "files": ["offline-start.spec.ts", "pwa-main-app.spec.ts", "pwa-shell.spec.ts", "pwa-update.spec.ts"]
+    },
+    {
+      "name": "e2e/buy",
+      "files": [
+        "buy.spec.ts",
+        "price-quote.spec.ts",
+        "shared/bank-transfer.spec.ts",
+        "shared/buy-payment-result.spec.ts",
+        "shared/buy-signed-out.spec.ts"
+      ]
+    },
+    { "name": "e2e/compliance", "files": ["compliance.spec.ts"] },
+    { "name": "e2e/compliance cases", "files": ["compliance-cases.spec.ts"] },
+    { "name": "e2e/financial dashboard", "files": ["dashboard-financial.spec.ts"] },
+    {
+      "name": "e2e/harness",
+      "files": ["environment-run.spec.ts", "factories.spec.ts", "shared-run-mode.spec.ts"]
+    },
+    { "name": "e2e/invoices and sepa", "files": ["sepa-misc.spec.ts", "shared/invoices.spec.ts"] },
+    { "name": "e2e/kyc", "files": ["kyc-continue-race.spec.ts", "kyc.spec.ts"] },
+    {
+      "name": "e2e/lightning",
+      "files": ["pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
+    },
+    {
+      "name": "e2e/navigation",
+      "files": [
+        "cross-cutting.spec.ts",
+        "screen-sync.spec.ts",
+        "shared/app-start.spec.ts",
+        "shared/front-api-version.spec.ts",
+        "shared/start-page.spec.ts",
+        "smoke.spec.ts"
+      ]
+    },
+    { "name": "e2e/partner", "files": ["partner.spec.ts"] },
+    {
+      "name": "e2e/payment links",
+      "files": [
+        "payment-links.spec.ts",
+        "shared/payment-link-pages.spec.ts",
+        "shared/point-of-sale.spec.ts",
+        "shared/stickers.spec.ts"
+      ]
+    },
+    { "name": "e2e/realunit", "files": ["realunit.spec.ts"] },
+    { "name": "e2e/sell and swap", "files": ["sell-swap.spec.ts"] },
+    {
+      "name": "e2e/sell from a wallet",
+      "files": [
+        "sell-wallet-aml.spec.ts",
+        "shared/sell-signed-out.spec.ts",
+        "shared/sell-wallet-partners.spec.ts",
+        "shared/swap-signed-out.spec.ts"
+      ]
+    },
+    { "name": "e2e/sign-in", "files": ["auth.spec.ts"] },
+    {
+      "name": "e2e/sign-in with a wallet",
+      "files": [
+        "shared/email-links.spec.ts",
+        "shared/login.spec.ts",
+        "wallet-login-metrics.spec.ts",
+        "wallet-login.spec.ts"
+      ]
+    },
+    { "name": "e2e/staff hardware key", "files": ["hardware-key.spec.ts"] },
+    {
+      "name": "e2e/support",
+      "files": ["support-dashboard.spec.ts", "support-debug.spec.ts", "support.spec.ts"]
+    },
+    { "name": "e2e/transactions", "files": ["fiat-balance.spec.ts", "transactions.spec.ts"] },
+    {
+      "name": "e2e/wallet connections",
+      "files": ["hardware-wallet.spec.ts", "trezor-suite.spec.ts", "wallet-connect.spec.ts"]
+    },
+    { "name": "e2e/wallet entry points", "files": ["wallet-entry-points.spec.ts"] },
+    { "name": "e2e/widget", "files": ["widget.spec.ts"] },
+
+    {
+      "name": "e2e/passkey cancel",
+      "files": ["passkey-cancel-cases.spec.ts", "passkey-cancel-fee-limit.spec.ts", "passkey-cancel.spec.ts"]
+    },
+    {
+      "name": "e2e/passkey confirmation",
+      "files": ["passkey-transaction-confirmation.spec.ts"]
+    },
+    {
+      "name": "e2e/passkey contacts and invitation",
+      "files": [
+        "passkey-email.spec.ts",
+        "passkey-invitation.spec.ts",
+        "passkey-referral.spec.ts",
+        "passkey-send-scan.spec.ts"
+      ]
+    },
+    {
+      "name": "e2e/passkey fees",
+      "files": [
+        "passkey-btc-amount.spec.ts",
+        "passkey-custom-fee-cases.spec.ts",
+        "passkey-custom-fee-entry.spec.ts",
+        "passkey-custom-fee.spec.ts"
+      ]
+    },
+    {
+      "name": "e2e/passkey fiat values",
+      "files": [
+        "passkey-fiat-balances.spec.ts",
+        "passkey-fiat-values-bound.spec.ts",
+        "passkey-fiat-values-cases.spec.ts",
+        "passkey-fiat-values.spec.ts",
+        "passkey-portfolio.spec.ts"
+      ]
+    },
+    {
+      "name": "e2e/passkey history",
+      "files": [
+        "passkey-business-history-cases.spec.ts",
+        "passkey-business-history.spec.ts",
+        "passkey-tx-links.spec.ts"
+      ]
+    },
+    {
+      "name": "e2e/passkey imports",
+      "files": ["passkey-imports-password.spec.ts", "passkey-imports.spec.ts"]
+    },
+    {
+      "name": "e2e/passkey networks",
+      "files": [
+        "passkey-wallet-hosted.spec.ts",
+        "passkey-wallet-networks-dev.spec.ts",
+        "passkey-wallet-networks.spec.ts",
+        "passkey-waystone-registration.spec.ts"
+      ]
+    },
+    {
+      "name": "e2e/passkey offline",
+      "files": [
+        "passkey-offline-kept.spec.ts",
+        "passkey-offline-password.spec.ts",
+        "passkey-offline-read-only.spec.ts",
+        "passkey-offline.spec.ts"
+      ]
+    },
+    { "name": "e2e/passkey opening", "files": ["passkey-open-bfcache.spec.ts", "passkey-open.spec.ts"] },
+    {
+      "name": "e2e/passkey password",
+      "files": [
+        "passkey-password-functions.spec.ts",
+        "passkey-password-manager.spec.ts",
+        "passkey-password-once.spec.ts",
+        "passkey-password-wallet.spec.ts"
+      ]
+    },
+    {
+      "name": "e2e/passkey protection",
+      "files": [
+        "passkey-exit.spec.ts",
+        "passkey-last-passkey.spec.ts",
+        "passkey-spark-identity-proof.spec.ts",
+        "passkey-wallet-block.spec.ts",
+        "passkey-wallet-lock.spec.ts"
+      ]
+    },
+    {
+      "name": "e2e/passkey reload",
+      "files": ["passkey-load-reload-pages.spec.ts", "passkey-reload.spec.ts"]
+    },
+    { "name": "e2e/passkey reload of each page", "files": ["passkey-reload-pages.spec.ts"] },
+    {
+      "name": "e2e/passkey several wallets",
+      "files": ["passkey-wallets-recognition.spec.ts", "passkey-wallets-scan.spec.ts", "passkey-wallets.spec.ts"]
+    },
+    { "name": "e2e/passkey wallet", "files": ["passkey-wallet.spec.ts"] },
+
+    {
+      "name": "visual/account",
+      "files": [
+        "account-merge.spec.ts",
+        "connect-address-switch.spec.ts",
+        "country-field-hints.spec.ts",
+        "deleted-address.spec.ts",
+        "link-merged-redirect.spec.ts",
+        "settings-danger-zone.spec.ts",
+        "settings-optional-mails.spec.ts",
+        "settings-verification-call.spec.ts",
+        "special-code-confirmation.spec.ts",
+        "tfa-merged-redirect.spec.ts"
+      ]
+    },
+    {
+      "name": "visual/buy and sell",
+      "files": [
+        "fiat-balance.spec.ts",
+        "guest-tx-action-secret.spec.ts",
+        "link-prefill.spec.ts",
+        "sell-address-check.spec.ts",
+        "sell-info.spec.ts",
+        "sell-kyc0-link.spec.ts",
+        "standalone-trade-design.spec.ts",
+        "transaction-invoice.spec.ts",
+        "wallet-sell-bank-account-dialog.spec.ts",
+        "wallet-trade-unavailable.spec.ts"
+      ]
+    },
+    {
+      "name": "visual/compliance",
+      "files": [
+        "assign-transaction.spec.ts",
+        "compliance-account-merge.spec.ts",
+        "compliance-bank-tx-unassigned.spec.ts",
+        "compliance-call-queue-list.spec.ts",
+        "compliance-call-queue-outcome.spec.ts",
+        "compliance-chargeback-dialog.spec.ts",
+        "compliance-review-kyc-status.spec.ts",
+        "compliance-tag-list.spec.ts"
+      ]
+    },
+    {
+      "name": "visual/financial dashboard",
+      "files": ["dashboard-financial-kundengelder.spec.ts", "dashboard-financial-log-validity.spec.ts"]
+    },
+    {
+      "name": "visual/layout",
+      "files": [
+        "embedded-title.spec.ts",
+        "info-banner-layout.spec.ts",
+        "known-rejections.spec.ts",
+        "navigation-menu.spec.ts",
+        "service-notice-banner.spec.ts",
+        "sitemap.spec.ts"
+      ]
+    },
+    {
+      "name": "visual/partner",
+      "files": [
+        "partner-customer-overview.spec.ts",
+        "partner-onboarding-fee-login-return.spec.ts",
+        "partner-wallet-selection.spec.ts"
+      ]
+    },
+    {
+      "name": "visual/passkey settings",
+      "files": ["passkey-email.spec.ts", "passkey-expert-mode.spec.ts", "passkey-imports.spec.ts"]
+    },
+    {
+      "name": "visual/passkey sign-in",
+      "files": ["passkey-login.spec.ts", "passkey-new-entry.spec.ts", "wallet-entry.spec.ts"]
+    },
+    {
+      "name": "visual/passkey wallet",
+      "files": [
+        "passkey-offline.spec.ts",
+        "passkey-pull-refresh.spec.ts",
+        "passkey-wallet.spec.ts",
+        "wallet-cancel.spec.ts"
+      ]
+    },
+    { "name": "visual/passkey wallet states", "files": ["passkey-wallet-states.spec.ts"] },
+    {
+      "name": "visual/payment links",
+      "files": [
+        "merchant-page.spec.ts",
+        "payment-link-assign.spec.ts",
+        "payment-link-in-app-wallet.spec.ts",
+        "payment-routes-deposit.spec.ts"
+      ]
+    },
+    {
+      "name": "visual/realunit",
+      "files": [
+        "realunit-compliance.spec.ts",
+        "realunit-dashboard.spec.ts",
+        "realunit-quotes.spec.ts",
+        "realunit-referral.spec.ts",
+        "realunit-support.spec.ts"
+      ]
+    },
+    {
+      "name": "visual/sign-in",
+      "files": [
+        "cli-signature-format.spec.ts",
+        "home-wallet-tile.spec.ts",
+        "kyc-link-prompts.spec.ts",
+        "kyc-wallet-mismatch.spec.ts",
+        "login-wallets.spec.ts",
+        "root-redirect.spec.ts",
+        "trezor-connect.spec.ts"
+      ]
+    },
+    { "name": "visual/staff hardware key", "files": ["staff-hardware-key.spec.ts"] },
+    {
+      "name": "visual/support",
+      "files": ["support-debug.spec.ts", "support-issue-ticket-closed.spec.ts", "support-message-origin.spec.ts"]
+    }
+  ]
+}

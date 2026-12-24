@@ -114,6 +114,7 @@ sets `"ci": true` (`playwright test --list` over every project, with the two syn
 file Playwright refuses to load fails there too, and the same run checks that file itself (a line for every spec file,
 the four places `ci`, `dev`, `stg` and `prd` each `true` or `false`; a run outside the light check takes a file
 without its line as `ci` only, with a notice; `e2e-stack/README.md`, "Where a test runs").
+It also checks that every page has exactly one row in `docs/response-times.csv` and that no row is left over.
 Whether each claimed route was opened is checked in `Full-stack E2E`.
 
 That gate is the pattern the reality declaration follows: **measure the run, do not trust the

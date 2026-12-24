@@ -17,9 +17,12 @@ no deviation from it can be declared or granted.
 ## Heavy tests and response times
 
 What a pull request and a release need of them says the
-[rule in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/images/harness/RULES.md#a-pull-request-runs-only-the-tests-it-affects)
+[rule in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/images/harness/RULES.md#what-a-pull-request-tests-and-measures)
 alone. In this repository:
 
+- The list of the heavy test runs is `docs/test-results.csv`, their definition `scripts/test-runs/runs.json`; change it
+  with a heavy spec file or workflow (a Jest file belongs to a run by the beginning of its name), then run
+  `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
 - The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
 - `node scripts/response-times/measure.js --list` names the due pages, without `--list` it measures them, and with page
   names only those ([how](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
