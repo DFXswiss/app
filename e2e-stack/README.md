@@ -259,10 +259,10 @@ imports it. The sell's payout is the payment order the API's fiat-output jobs se
 itself, and the case only reads it (`GET /v1/bank/frick/loc/paymentOrders`) until it is `BOOKED`, then waits for the
 API to import the debit and complete the sale.
 
-Until DFXswiss/backend#7162 (the stand-in) and DFXswiss/backend#7168 (its three loc switches) are merged, the API image
-must be built from the test-only branch that carries both: start the Full-stack E2E workflow with the input
-`backend=e2e/buy-sell-chain-combined` (locally: build `E2E_API_IMAGE` from that branch). With an API image without the
-stand-in or the switches, both cases fail at the bank step.
+The stand-in (DFXswiss/backend#7162) and its three loc switches (DFXswiss/backend#7168) are merged into the backend's
+`develop`, so the API image the Full-stack E2E workflow builds from backend `develop` by default carries both (locally:
+build `E2E_API_IMAGE` from backend `develop`). With an API image without the stand-in or the switches, both cases fail at
+the bank step.
 
 ## wallet-api
 

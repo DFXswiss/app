@@ -3932,8 +3932,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   has a time limit sized to the job runs of its step (`e2e-stack/specs/fixtures/payment-chain.ts`: 20.5 minutes for the
   buy, 24.5 for the sell, each with the 2.5 minutes of the Admin session's clearance and the 3 minutes of the wait for
   a fresh network fee), so a slower chain is not proven either. The cases need an API
-  image with the stand-in and the three loc switches of DFXswiss/backend#7168: until both are merged, the Full-stack
-  E2E workflow runs with the input `backend=e2e/buy-sell-chain-combined`.
+  image with the stand-in of DFXswiss/backend#7162 and the three loc switches of DFXswiss/backend#7168; both are merged
+  into the backend's `develop`, which the Full-stack E2E workflow builds by default.
 - **The customer KYC gate cases write the KYC level and remove the mail by SQL.**
   `e2e-stack/specs/customer-kyc-capabilities.spec.ts` sets `user_data.kycLevel` to 0, 10, 20, 30 or 50 through
   `createUser`, which also sets a mail and, from level 30 or with `completePersonalData`, the personal data, and for
