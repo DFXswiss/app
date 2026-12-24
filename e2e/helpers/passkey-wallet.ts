@@ -831,7 +831,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       return fulfillJson(route, options.prepareError, Number(options.prepareError.statusCode));
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
-      const prepared = {
+      const prepared: Record<string, unknown> = {
         ...preparedPayment(request.postData()),
         ...(options.prepareExpired ? { expiresAt: '2020-01-01T00:00:00.000Z' } : {}),
       };

@@ -262,7 +262,7 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare')) {
       if (state.prepare === 'insufficient') return fulfillJson(route, refusal(400, 'InsufficientFunds'), 400);
-      const prepared = {
+      const prepared: Record<string, unknown> = {
         ...importPrepared(request.postData()),
         ...(state.prepare === 'expired' ? { expiresAt: '2020-01-01T00:00:00.000Z' } : {}),
       };
