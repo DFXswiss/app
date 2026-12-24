@@ -51,6 +51,7 @@ jest.mock('../contexts/settings.context', () => ({
 import { ApiException } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import {
+  CANCEL_CHANGED,
   CANCEL_CONFIRM,
   CANCEL_EXPIRED,
   CANCEL_KEEP,
@@ -555,6 +556,33 @@ describe('Cancel payment on the transaction page', () => {
       expect(mockSubmit).not.toHaveBeenCalled();
     },
   );
+
+  // @dfx.swiss/wallet 2.0.0-beta.10 (DFXswiss/packages#405) re-checks the prepared cancellation after the review and
+  // right before the signature, and runs the app's check after the passkey ceremony: each refusal signed nothing and
+  // released the prepared cancellation. The page names it in the words of the cancellation, never in the words of a
+  // payment (which is sent and still waits) and never with the general sentence.
+  it.each<[string, string]>([
+    ['prepare-expired', CANCEL_EXPIRED],
+    ['prepare-changed', CANCEL_CHANGED],
+    ['sign-check-refused', CANCEL_NOT_SENT],
+  ])('answers the refusal %s of the device before the signature in the words of the cancellation', async (code, text) => {
+    mockSend.mockRejectedValueOnce(Object.assign(new Error(`internal detail of ${code}`), { code }));
+    await renderPage();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(PASSKEY_ERROR_FALLBACK);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Please start it again');
+    expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('says of a cancellation that changed after its review that nothing was sent and how to start again', () => {
+    expect(CANCEL_CHANGED).toBe(
+      'This cancellation no longer matches what you confirmed. Nothing was sent. Cancel payment prepares a new one.',
+    );
+  });
 
   it.each<[string, Record<string, unknown>, string]>([
     ['PrepareExpired', { statusCode: 410, code: 'PrepareExpired', retryable: false }, CANCEL_EXPIRED],
@@ -1092,6 +1120,7 @@ describe('the texts of Cancel payment', () => {
       CANCEL_MAY_BE_SENT,
       CANCEL_NOT_SENT,
       CANCEL_EXPIRED,
+      CANCEL_CHANGED,
       CANCEL_CONFIRM,
       CANCEL_KEEP,
       CANCEL_RETRY,
