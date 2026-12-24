@@ -33,32 +33,47 @@ test.use({
 });
 
 /**
- * Waits until no request of `page` is out and none started or ended for a second (at most 30 s): a request still out
- * when the visitor leaves keeps the page out of the back/forward cache.
+ * Requests that stay out as long as the wallet is open: wallet-api's event stream and the Spark session's long poll for
+ * sign requests (held up to 25 s and started again at once). They are left out of `trackLoads`, else the open wallet
+ * would never be quiet.
  */
-async function quietNetwork(page: Page): Promise<void> {
+const LONG_LIVED = [/\/v1\/wallet\/events$/, /\/v1\/wallet\/spark\/sign-requests$/];
+
+/**
+ * Counts the requests of `page` from now on (start it before the wallet opens, so no load escapes it); `quiet()` then
+ * waits until none of the counted ones is out and none started or ended for a second (at most 30 s). Run 51482715129
+ * found the PRF case loaded again instead of restored; whether a load still out was the reason is not confirmed, so the
+ * case leaves only once the opening's loads are done and names the browser's reasons if the page still is not restored.
+ */
+function trackLoads(page: Page): { quiet: () => Promise<void> } {
   const out = new Set<Request>();
   let changed = Date.now();
+  const counted = (request: Request): boolean => !LONG_LIVED.some((path) => path.test(new URL(request.url()).pathname));
   const start = (request: Request): void => {
+    if (!counted(request)) return;
     out.add(request);
     changed = Date.now();
   };
   const end = (request: Request): void => {
-    out.delete(request);
+    if (!out.delete(request)) return;
     changed = Date.now();
   };
   page.on('request', start);
   page.on('requestfinished', end);
   page.on('requestfailed', end);
-  try {
-    await expect
-      .poll(() => out.size === 0 && Date.now() - changed >= 1_000, { timeout: 30_000, intervals: [250] })
-      .toBe(true);
-  } finally {
-    page.off('request', start);
-    page.off('requestfinished', end);
-    page.off('requestfailed', end);
-  }
+  return {
+    quiet: async () => {
+      try {
+        await expect
+          .poll(() => out.size === 0 && Date.now() - changed >= 1_000, { timeout: 30_000, intervals: [250] })
+          .toBe(true);
+      } finally {
+        page.off('request', start);
+        page.off('requestfinished', end);
+        page.off('requestfailed', end);
+      }
+    },
+  };
 }
 
 /** Why the browser did not restore the page from the back/forward cache, as its navigation entry names it. */
@@ -90,11 +105,11 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
           (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache = event.persisted;
         });
       });
+      const loads = trackLoads(page);
       const { accountId } = await openNewWallet(page, kind, 'E2E open bfcache');
       await page.evaluate(() => ((window as unknown as { __e2eDocument?: string }).__e2eDocument = 'before Back'));
-      // Chromium keeps no page whose request is still out when it is left (the desk's loads after the opening, the
-      // Spark session's first reads): the visitor leaves once the open wallet is quiet.
-      await quietNetwork(page);
+      // The visitor leaves once the opening's loads are done (see trackLoads).
+      await loads.quiet();
       const signIns = countPasskeySignIns(page);
       await page.goto('https://example.org/');
       await page.goBack({ waitUntil: 'commit' });
