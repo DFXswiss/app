@@ -123,21 +123,33 @@ async function expectOfflineFromMemory(
   context: BrowserContext,
   whileOffline?: () => Promise<void>,
 ): Promise<void> {
-  // Counted from the moment the offline view shows: until the page has the browser's offline event, a load it started
-  // (the desk's refresh after Reload data, for example) is no request of the offline view.
-  const sent: string[] = [];
+  // Counted from the page's own offline event on, which covers every reaction of the app to going offline (a retry, a
+  // poll, a reconnect) and the Send click. A load the page started before that event (the desk's refresh after Reload
+  // data, for example) is no request of the offline view. The browser runs on the same host as this test, so the page's
+  // clock and the time a request is seen here compare directly; a request is seen here only after the page sent it.
+  const requests: { name: string; at: number }[] = [];
   const count = (request: Request) => {
     const { pathname } = new URL(request.url());
-    if (pathname.includes('/v1/wallet/')) sent.push(`${request.method()} ${pathname}`);
+    if (pathname.includes('/v1/wallet/')) requests.push({ name: `${request.method()} ${pathname}`, at: Date.now() });
   };
+  page.on('request', count);
+  await page.evaluate(() => {
+    window.addEventListener(
+      'offline',
+      () => ((window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt = Date.now()),
+      { once: true },
+    );
+  });
   await context.setOffline(true);
   const notice = page.getByTestId('passkey-offline');
   await expect(notice).toBeVisible({ timeout: 30_000 });
   await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
-  page.on('request', count);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   expect(new URL(page.url()).pathname).toBe('/wallet');
-  expect(sent, `requests to wallet-api while the offline view shows: ${sent.join(', ')}`).toEqual([]);
+  const offlineAt = await page.evaluate(() => (window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt);
+  if (offlineAt === undefined) throw new Error('the page got no offline event');
+  const sent = requests.filter((request) => request.at >= offlineAt).map((request) => request.name);
+  expect(sent, `requests to wallet-api since the page went offline: ${sent.join(', ')}`).toEqual([]);
   if (whileOffline) await whileOffline();
   page.off('request', count);
   await context.setOffline(false);

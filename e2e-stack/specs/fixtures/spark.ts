@@ -275,7 +275,7 @@ export async function openSparkReceive(page: Page): Promise<ReturnType<Page['get
 }
 
 /**
- * Receive -> Lightning -> Lightning invoice over `amount` of `unit`, with `description` typed as the visitor types it:
+ * Receive -> the Spark session's receive (openSparkReceive) -> Lightning invoice over `amount` of `unit`, with `description` typed as the visitor types it:
  * the invoice wallet-api answered. Stays there.
  */
 export async function createSparkInvoice(
@@ -306,7 +306,10 @@ export async function createSparkInvoice(
   return { invoice: (await request.getAttribute('aria-label')) ?? '', receive };
 }
 
-/** Receive -> Lightning -> Spark address: the address wallet-api answered. Stays there. */
+/**
+ * Receive -> the Spark session's receive (openSparkReceive) -> Spark address: the address wallet-api answered. Stays
+ * there.
+ */
 export async function openSparkAddress(page: Page): Promise<string> {
   const receive = await openSparkReceive(page);
   await receive.getByRole('button', { name: 'Spark address', exact: true }).click();

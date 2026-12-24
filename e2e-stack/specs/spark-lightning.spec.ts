@@ -631,7 +631,8 @@ async function expectOwnLightningAddressQr(page: Page): Promise<void> {
   const until = Date.now() + 180_000;
   while (Date.now() < until) {
     // Receive, then the network Lightning of the choice (as depositAddress of fixtures/expert-mode.ts does); the
-    // Lightning page of the network choice is LightningDeposit, not the Spark family panel of openSparkReceive.
+    // Lightning page of the network choice is LightningDeposit, not the Spark page of the session's receive that
+    // openSparkReceive opens where wallet-api offers the network Spark.
     await page
       .getByRole('navigation', { name: 'Actions' })
       .getByRole('button', { name: 'Receive', exact: true })
