@@ -190,16 +190,19 @@ describe('quote error actions', () => {
 });
 
 describe('IBAN switch', () => {
-  it('has nothing to switch to without a collection IBAN or another provider', () => {
+  // The collection account as the API names it in the quote (getOfferableCollectionAccount).
+  const account = { iban: 'LI00', bic: 'BFRILI22', bank: 'Bank Frick', sepaInstant: false, paymentRequest: 'bank://' };
+
+  it('has nothing to switch to without a collection account or another provider', () => {
     expect(nextIbanSwitchTarget(undefined, false, undefined)).toBeUndefined();
   });
 
   it('cycles personal, collection and provider', () => {
     const onSwitch = jest.fn();
     const provider = { target: 'Yapeal' as never, onSwitch };
-    expect(nextIbanSwitchTarget('LI00', false, undefined)).toEqual({ kind: 'collection' });
-    expect(nextIbanSwitchTarget('LI00', true, undefined)).toEqual({ kind: 'personal' });
-    expect(nextIbanSwitchTarget('LI00', true, provider)).toEqual({ kind: 'provider', provider: 'Yapeal', onSwitch });
+    expect(nextIbanSwitchTarget(account, false, undefined)).toEqual({ kind: 'collection' });
+    expect(nextIbanSwitchTarget(account, true, undefined)).toEqual({ kind: 'personal' });
+    expect(nextIbanSwitchTarget(account, true, provider)).toEqual({ kind: 'provider', provider: 'Yapeal', onSwitch });
     expect(nextIbanSwitchTarget(undefined, true, provider)).toEqual({ kind: 'provider', provider: 'Yapeal', onSwitch });
 
     const show = jest.fn();

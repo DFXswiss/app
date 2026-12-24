@@ -178,6 +178,7 @@ describe('exactFeatureFlags', () => {
     // Every switch of FEATURE_FLAG_NAMES with a synthetic value, so a new switch needs no change here.
     const config = syntheticFlags((index) => index % 3 === 0);
 
+    expect(Object.keys(config)).toContain('walletPasskeyTilePrompt');
     expect(exactFeatureFlags(config)).toBe(config);
   });
 });
@@ -188,6 +189,8 @@ describe('checkedFeatureFlags', () => {
     const flags = checkedFeatureFlags('test', config);
 
     expect(flags).toEqual(syntheticFlags((index) => index % 2 === 1));
+    expect(Object.keys(flags)).toContain('walletPasskeyTilePrompt');
+    expect(flags.walletPasskeyTilePrompt).toBe(config.walletPasskeyTilePrompt);
     expect(flags).not.toBe(config);
   });
 

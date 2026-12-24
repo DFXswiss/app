@@ -484,7 +484,7 @@ test('main fails when the debt list cannot be read or has the wrong shape', () =
   withRepo(files, undefined, (root) => {
     const out = collect();
     assert.equal(main({ root, log: out.log, error: out.error }), 1);
-    assert.match(out.lines.error[1], new RegExp(`${DEBT_FILE.replace(/\./g, '\\.')} cannot be read`));
+    assert.ok(out.lines.error[1].includes(`${DEBT_FILE} cannot be read`), out.lines.error[1]);
   });
   withRepo(files, '{"debt": {"a.ts": {"no-such-rule": {}}}}', (root) => {
     const out = collect();

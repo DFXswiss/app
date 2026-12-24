@@ -17,7 +17,8 @@ export interface PersonalIbanRequestInput {
   // The currency the request is for (the live one, or the debounced one of a request that is about to start).
   currencyName: string | undefined;
   paymentMethod: FiatPaymentMethod | undefined;
-  activeFiatNames: string[] | undefined;
+  // The currencies GET /v1/fiat marks personalIbanAvailable (personalIbanCurrencies); undefined until the list loaded.
+  personalIbanCurrencies: string[] | undefined;
   // The account's personal IBAN rows (for the Yapeal alternative of the currency).
   activePersonalIbans: VirtualIban[] | undefined;
   providerOverride: PersonalIbanProvider | undefined;
@@ -28,25 +29,11 @@ export interface PersonalIbanRequestInput {
   automaticFrickSuppressed: boolean;
   isUserLoading: boolean;
   userLoadTimedOut: boolean;
-  kycAllowsFrick: boolean;
+  // The capability canRequestPersonalIban of /v2/user (canRequestPersonalIban).
+  personalIbanAllowed: boolean;
   personalIbanRowsSettled: boolean;
   hasAuthenticatedCustomer: boolean;
   isWalletInitialized: boolean;
-  // false: no check of the currency in the browser (the wallet's own buy: the API decides, a refusal falls back). The
-  // app's buy page keeps the check (absent: true).
-  currencyCheck?: boolean;
-}
-
-// Whether a personal IBAN may be asked for this currency and payment method: by the table of Bank Frick currencies,
-// or, without the check, for every currency by bank transfer.
-function personalIbanAllowed(
-  currencyCheck: boolean | undefined,
-  currencyName: string | undefined,
-  paymentMethod: FiatPaymentMethod | undefined,
-  activeFiatNames: string[] | undefined,
-): boolean {
-  if (currencyCheck === false) return currencyName !== undefined && paymentMethod === FiatPaymentMethod.BANK;
-  return isPersonalIbanApplicable(currencyName, paymentMethod, activeFiatNames);
 }
 
 export interface PersonalIbanRequestPlan {
@@ -69,8 +56,10 @@ export interface PersonalIbanRequestPlan {
 }
 
 // Which provider a quote asks for and whether it must wait. Decision tree: an explicit switch choice wins; an explicit
-// selector of the link is used as it is; an existing Yapeal holder with KYC level 50 or more gets Bank Frick by default
-// (unless that default failed once); otherwise no selector, and the API uses the existing Yapeal row.
+// selector of the link is used as it is; an existing Yapeal holder the API allows a personal IBAN
+// (canRequestPersonalIban) gets Bank Frick by default (unless that default failed once); otherwise no selector, and the
+// API uses the existing Yapeal row. Only a currency of the API's list (personalIbanCurrencies) by bank transfer is
+// eligible.
 export function planPersonalIbanRequest(input: PersonalIbanRequestInput): PersonalIbanRequestPlan {
   const hasRequestedSelector = input.requestedPersonalIban !== undefined;
   const hasYapealAlternative = getYapealAlternative(input.activePersonalIbans, input.currencyName) !== undefined;
@@ -80,15 +69,10 @@ export function planPersonalIbanRequest(input: PersonalIbanRequestInput): Person
     personalIban: input.effectivePersonalIban,
     hasYapealAlternative,
     isUserLoading: input.isUserLoading,
-    kycAllowsFrick: input.kycAllowsFrick,
+    personalIbanAllowed: input.personalIbanAllowed,
     automaticFrickSuppressed: input.automaticFrickSuppressed,
   });
-  const eligible = personalIbanAllowed(
-    input.currencyCheck,
-    input.currencyName,
-    input.paymentMethod,
-    input.activeFiatNames,
-  );
+  const eligible = isPersonalIbanApplicable(input.currencyName, input.paymentMethod, input.personalIbanCurrencies);
   const requestProvider = eligible ? effectiveProvider : undefined;
   const unsupportedSelector = isUnrecognizedPersonalIbanSelector(input.personalIbanSelector);
   return {
@@ -109,7 +93,7 @@ export function planPersonalIbanRequest(input: PersonalIbanRequestInput): Person
       !hasRequestedSelector &&
       !input.automaticFrickSuppressed &&
       ((input.isUserLoading && !input.userLoadTimedOut) ||
-        (!input.isUserLoading && input.kycAllowsFrick && !input.personalIbanRowsSettled)),
+        (!input.isUserLoading && input.personalIbanAllowed && !input.personalIbanRowsSettled)),
     personalIbanErrorApplies: (eligible && requestProvider !== undefined) || unsupportedSelector,
   };
 }
@@ -132,21 +116,18 @@ export function readPersonalIbanAnswer(
     sentProvider,
     personalIbanSelector,
     paymentMethod,
-    activeFiatNames,
+    personalIbanCurrencies,
     continueWithout,
     hasYapealAlternative,
-    kycAllowsFrick,
-    currencyCheck,
+    personalIbanAllowed,
   }: {
     sentProvider: PersonalIbanProvider | undefined;
     personalIbanSelector: string | undefined;
     paymentMethod: FiatPaymentMethod | undefined;
-    activeFiatNames: string[] | undefined;
+    personalIbanCurrencies: string[] | undefined;
     continueWithout: boolean;
     hasYapealAlternative: boolean;
-    kycAllowsFrick: boolean;
-    // As in PersonalIbanRequestInput: false asks no acknowledgement for the currency of the answer.
-    currencyCheck?: boolean;
+    personalIbanAllowed: boolean;
   },
 ): PersonalIbanAnswer {
   const verifiedFrick =
@@ -162,7 +143,7 @@ export function readPersonalIbanAnswer(
     !continueWithout &&
     ((personalIbanSelector !== undefined &&
       paymentMethod !== undefined &&
-      !personalIbanAllowed(currencyCheck, info.currency.name, paymentMethod, activeFiatNames)) ||
+      !isPersonalIbanApplicable(info.currency.name, paymentMethod, personalIbanCurrencies)) ||
       verificationFailed);
   const switchTarget =
     verifiedFrick && hasYapealAlternative
@@ -170,7 +151,7 @@ export function readPersonalIbanAnswer(
       : info != null &&
           isVerifiedYapealPersonalIbanResponse(info) &&
           sentProvider !== PersonalIbanProvider.FRICK &&
-          kycAllowsFrick
+          personalIbanAllowed
         ? PersonalIbanProvider.FRICK
         : undefined;
   return { verifiedFrick, verifiedYapeal, verificationFailed, needsAcknowledgement, switchTarget };

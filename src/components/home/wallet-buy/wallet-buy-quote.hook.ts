@@ -25,6 +25,7 @@ import { BuyEstimate, isEstimateQuoteError, useBuyEstimate } from '../../../hook
 import useDebounce from '../../../hooks/debounce.hook';
 import { usePersonalIbanRows } from '../../../hooks/personal-iban-rows.hook';
 import { usePersonalIbanSelection } from '../../../hooks/personal-iban.hook';
+import { personalIbanCurrencies } from '../../../util/personal-iban';
 import { planPersonalIbanRequest, readPersonalIbanAnswer } from '../../../util/personal-iban-choice';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
 import { hasCapability } from './wallet-buy-capabilities';
@@ -181,6 +182,9 @@ export interface WalletBuyQuote {
   // Personal IBAN.
   needsPersonalIbanAcknowledgement: boolean;
   personalIbanVerificationFailed: boolean;
+  // The currencies GET /v1/fiat marks personalIbanAvailable (undefined until the list loaded): the only ones Bank Frick
+  // is asked for, and the ones the sentence of an inapplicable selector names.
+  personalIbanCurrencies: string[] | undefined;
   // The notice of the name screening, as the API asks for it (screeningNoticeRequired of the session's user, none after
   // the wait for it ran out).
   screeningNotice: boolean;
@@ -337,7 +341,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     }
   };
 
-  const activeFiatNames = fiatCurrencies == null ? undefined : fiatCurrencies.map((item) => item.name);
+  // The currencies GET /v1/fiat marks personalIbanAvailable, as on the app's buy page: Bank Frick is asked only for
+  // these; undefined until the list loaded.
+  const personalIbanCurrencyNames = personalIbanCurrencies(fiatCurrencies);
   const scope = `${customerIdentity}|${requestedPersonalIban}|${currency?.name}`;
   const choices: PersonalIbanChoices = choicesState.scope === scope ? choicesState : { scope };
   const updateChoices = (change: Omit<PersonalIbanChoices, 'scope'>) =>
@@ -360,7 +366,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   }, [hasAuthenticatedCustomer, sessionUserSettled, sessionKey]);
   // Whether the account may hold a Bank Frick personal IBAN, as the API says (capabilities.canRequestPersonalIban of
   // the current session's user); without that answer, and after its wait ran out, no Bank Frick choice.
-  const kycAllowsFrick = !sessionUserTimedOut && hasCapability(sessionUser, 'canRequestPersonalIban');
+  const personalIbanAllowed = !sessionUserTimedOut && hasCapability(sessionUser, 'canRequestPersonalIban');
   // The notice of the name screening, decided the same way (capabilities.screeningNoticeRequired): the transfer reads
   // only this.
   const screeningNotice = !sessionUserTimedOut && hasCapability(sessionUser, 'screeningNoticeRequired');
@@ -368,7 +374,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const plan = planPersonalIbanRequest({
     currencyName: currency?.name,
     paymentMethod: FiatPaymentMethod.BANK,
-    activeFiatNames,
+    personalIbanCurrencies: personalIbanCurrencyNames,
     activePersonalIbans,
     providerOverride: choices.providerOverride,
     requestedPersonalIban,
@@ -377,18 +383,15 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     automaticFrickSuppressed: choices.automaticFrickSuppressed === true,
     isUserLoading: isActiveUserLoading,
     userLoadTimedOut,
-    kycAllowsFrick,
+    personalIbanAllowed,
     personalIbanRowsSettled,
     hasAuthenticatedCustomer,
     isWalletInitialized,
-    // No check of the currency in the browser (REVIEW.md, "The app holds no authority"; owner decision of 2026-12-23):
-    // the API decides, and its refusal falls back once without a personal IBAN.
-    currencyCheck: false,
   });
   // Bank Frick only with the API's capability, on every way it is chosen (the account's default, the link's selector, a
   // switch): without it (also while it loads or is missing) the quote asks for no personal IBAN and the page says so,
   // as after a refusal. The shared plan stays as the app's buy page uses it.
-  const frickWithoutCapability = plan.requestProvider === PersonalIbanProvider.FRICK && !kycAllowsFrick;
+  const frickWithoutCapability = plan.requestProvider === PersonalIbanProvider.FRICK && !personalIbanAllowed;
   const requestProvider = frickWithoutCapability ? undefined : plan.requestProvider;
   // Whether the automatic Bank Frick default may still apply: the account's user, its capability or its personal IBAN
   // rows have not answered yet (and the wait for the user has not run out). The quote does not wait for them (REVIEW.md,
@@ -406,7 +409,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const providerPending =
     (automaticFrickOpen &&
       !userLoadTimedOut &&
-      (isActiveUserLoading || sessionUserOpen || (kycAllowsFrick && !personalIbanRowsSettled))) ||
+      (isActiveUserLoading || sessionUserOpen || (personalIbanAllowed && !personalIbanRowsSettled))) ||
     (plan.requestProvider === PersonalIbanProvider.FRICK && sessionUserOpen);
 
   const parsed = parseBuyAmount(amount);
@@ -655,11 +658,10 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     sentProvider: state.kind === 'quote' ? state.provider : undefined,
     personalIbanSelector,
     paymentMethod: FiatPaymentMethod.BANK,
-    activeFiatNames,
+    personalIbanCurrencies: personalIbanCurrencyNames,
     continueWithout: choices.continueWithout === true,
     hasYapealAlternative: plan.hasYapealAlternative,
-    kycAllowsFrick,
-    currencyCheck: false,
+    personalIbanAllowed,
   });
 
   // How an answer of the API to a confirmation reads, in time or late.
@@ -756,6 +758,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     retry: () => setRetryToken((token) => token + 1),
     needsPersonalIbanAcknowledgement: answer.needsAcknowledgement,
     personalIbanVerificationFailed: answer.verificationFailed,
+    personalIbanCurrencies: personalIbanCurrencyNames,
     screeningNotice,
     // The note of Bank Frick without the capability only once that is decided (not while the session's user loads).
     personalIbanFallbackHint: choices.personalIbanFallbackHint === true || (frickWithoutCapability && !providerPending),

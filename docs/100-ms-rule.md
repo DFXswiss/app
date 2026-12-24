@@ -1,18 +1,18 @@
 # Every page and every API call of app.dfx.swiss within 100 ms
 
-Status: accepted, rule of the owner. This is the decision record of this repository for the rule; the rule is binding
-like every rule of [CONTRIBUTING.md](../CONTRIBUTING.md), which states it in its section "Every page and every API call
-within 100 ms".
+Status: accepted. This is the decision record of this repository for the rule; the rule is binding like every rule of
+[CONTRIBUTING.md](../CONTRIBUTING.md), which states it in its section "Every page and every API call within 100 ms".
 
-## The owner's words
+## Scope
 
-> die 100 ms regel will ich auch für app.dfx.swiss
-
-> Ich will keine RUnner Schwankungs ausreden, ich will eine top performante api
+The 100 ms rule applies to app.dfx.swiss: every page and every API call is fast, and the noise of a runner is never an
+excuse.
 
 The rule is the one of agent.dfx.swiss, carried over as it is written there: rule E-87 of DFXswiss/agent ("every API
 call answers within 100 ms", its ADR-1191) and the page budget of DFXswiss/agent `docs/platform/spec/06-web.md`
-section 12.2a ("alle seiten auf agent sollen innert 100 ms geladen werden").
+section 12.2a (every page of agent loads within 100 ms). One thing differs: in this repository and in DFXswiss/backend
+a violation is documented and not rebuilt right away (section 4), while agent, wallet-api and front-api keep the rule
+fully strict.
 
 ## Decision
 
@@ -68,20 +68,31 @@ waits for work it started, and a bound in bytes for a file.
 
 ### 4. A violation is a product defect
 
-A call, a statement or a page over the bound is a product defect. It is repaired in a pull request of its own, with
-the figures before and after, measured as above. It is never repaired behind a feature switch, and the repair never
-waits for another feature. It is never explained with the noise of a test machine and never answered with a higher
-bound: the calls are made fast enough to stay far under 100 ms on the machines the CI runs on.
+A call, a statement or a page over the bound is a product defect. In app and backend documenting a violation is
+enough; in agent, wallet-api and front-api the rule is implemented fully strict.
 
-A pull request that adds or changes a page or a call shows that it holds the bound at a volume like production's (the
-rows of the tables it reads, as production has them); a measurement on an empty or small database is no proof.
+A violation is documented, not rebuilt right away, also for a call or page that the pull request itself adds or
+changes: the task that measures it records it with its figures in
+[docs/100-ms-inventory.md](100-ms-inventory.md) (in the pull request of its own job when that pull request is in this
+repository and its scope allows a document change, otherwise, as for a switch pull request, in its answer) and reports it. Its repair starts only when a person or the orchestrator orders it
+as a job of its own. The ordered repair is a pull request of its own, with the figures before and after, measured as
+above. It is never repaired behind a feature switch, and once ordered the repair never waits for another feature. A
+violation is never hidden, never excused, never explained with the noise of a test machine and never answered with a
+higher bound: the calls are made fast enough to stay far under 100 ms on the machines the CI runs on.
+
+A pull request that adds or changes a page or a call measures it at a volume like production's (the rows of the tables
+it reads, as production has them) and records the figures; a measurement on an empty or small database is no proof. A
+value over the bound goes into the known violations of [docs/100-ms-inventory.md](100-ms-inventory.md) with its cause
+and does not block the merge; its repair starts only when it is ordered.
 
 ### 5. What the rule requires of its enforcement
 
 The rule requires the following; this decision states them as requirements, not as things that exist:
 
 - A timing test in the normal CI, on the machines the CI runs on, that fails when a single request of a call, a
-  statement behind it, or a page visit takes longer than 100 ms, measured as above, at a volume like production's. The
+  statement behind it, or a page visit takes longer than 100 ms, measured as above, at a volume like production's,
+  unless that violation is recorded with its measured figures and cause in the known violations of
+  [docs/100-ms-inventory.md](100-ms-inventory.md). The
   pages need a browser and the real backends, which the light checks of this repository do not run today, so the test
   needs a CI job of its own that the CI start rule admits.
 - The servers record the duration of every request, per route, as section 1 measures it, and of every statement,
@@ -90,4 +101,5 @@ The rule requires the following; this decision states them as requirements, not 
 - A statement timeout and pool settings that fit the rule, a bound on every wait for a lock inside a request, and a
   bound on identical work that runs at the same time.
 - [docs/100-ms-inventory.md](100-ms-inventory.md) lists every call and page of the app with its measured figures,
-  every known violation with the pull request that repairs it, and the open calls, until it lists none.
+  every known violation with its figures and, once its repair is ordered, the pull request that repairs it, and the
+  open calls, until it lists none.

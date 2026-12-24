@@ -168,6 +168,7 @@ function quoteOf(overrides: Record<string, unknown>) {
     retry: jest.fn(),
     needsPersonalIbanAcknowledgement: false,
     personalIbanVerificationFailed: false,
+    personalIbanCurrencies: ['CHF', 'EUR'],
     screeningNotice: false,
     personalIbanFallbackHint: false,
     personalIbanFallbacks: 0,
@@ -529,9 +530,9 @@ describe('WalletBuyFlow', () => {
     expect(primary()).toBeDisabled();
   });
 
-  // The only acknowledgement left is an answer of the API that could not be verified: the wallet checks no currency of
-  // Bank Frick itself, so no notice names the currencies of Bank Frick.
-  it('asks to acknowledge a personal IBAN answer that could not be verified, never a currency', () => {
+  // As on the app's buy page: an answer of the API that could not be verified, or a link's selector for a currency
+  // outside the API's list (GET /v1/fiat, personalIbanAvailable), whose sentence names that list.
+  it('asks to acknowledge a personal IBAN answer that could not be verified', () => {
     const value = quote({ needsPersonalIbanAcknowledgement: true, personalIbanVerificationFailed: true });
     show(value);
     expect(screen.getByTestId('wallet-buy-personal-iban')).toHaveTextContent('could not be verified');
@@ -539,6 +540,18 @@ describe('WalletBuyFlow', () => {
     expect(primary()).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Continue without personal IBAN' }));
     expect(value.continueWithoutPersonalIban).toHaveBeenCalled();
+  });
+
+  it.each([
+    [['EUR', 'CHF'], 'only available for EUR and CHF bank transfers'],
+    [['CHF', 'EUR', 'SEK'], 'only available for CHF, EUR, SEK bank transfers'],
+    [[], 'is currently not available'],
+  ])('asks to acknowledge a selector for a currency outside the API list %p', (currencies, sentence) => {
+    const value = quote({ needsPersonalIbanAcknowledgement: true, personalIbanCurrencies: currencies });
+    show(value);
+    expect(screen.getByTestId('wallet-buy-personal-iban')).toHaveTextContent(sentence);
+    expect(screen.getByTestId('wallet-buy-personal-iban')).not.toHaveTextContent('could not be verified');
+    expect(primary()).toBeDisabled();
   });
 
   it('shows the bank transfer of step 2 and confirms the purchase', async () => {

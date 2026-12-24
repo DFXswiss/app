@@ -98,9 +98,10 @@ import {
   useWalletBuyQuote,
 } from '../components/home/wallet-buy/wallet-buy-quote.hook';
 
-const CHF = { name: 'CHF', sellable: true };
-const EUR = { name: 'EUR', sellable: true };
-const USD = { name: 'USD', sellable: false };
+// As GET /v1/fiat answers them: CHF and EUR offer a personal IBAN (personalIbanAvailable), USD does not.
+const CHF = { name: 'CHF', sellable: true, personalIbanAvailable: true };
+const EUR = { name: 'EUR', sellable: true, personalIbanAvailable: true };
+const USD = { name: 'USD', sellable: false, personalIbanAvailable: false };
 const BTC = { name: 'BTC', uniqueName: 'BitcoinRegtest/BTC', category: 'Public' };
 const PRIVATE = { name: 'P', uniqueName: 'BitcoinRegtest/P', category: 'Private' };
 const ETH = { name: 'ETH', uniqueName: 'BitcoinRegtest/ETH', category: 'Public' };
@@ -1565,30 +1566,64 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.personalIbanVerificationFailed).toBe(true);
   });
 
-  // The wallet checks no currency of Bank Frick itself (REVIEW.md, "The app holds no authority"): with the API's
-  // capability it asks Bank Frick in any currency, by the link, the account's default and a switch. The API decides; its
-  // refusal falls back once without a personal IBAN, with the hint.
-  const GBP = { name: 'GBP', sellable: true };
-  function gbpOnly() {
-    mockBuyCurrencies = [GBP];
-    mockFiatCurrencies = [CHF, EUR, GBP];
+  // Bank Frick only for a currency GET /v1/fiat marks personalIbanAvailable: true, as on the app's buy page (the shared
+  // personal-iban-choice.ts): by the link, the account's default and a switch. A currency marked false and one without
+  // the flag ask for no personal IBAN. If the API still refuses, the buy falls back once without one, with the hint.
+  const LISTED = { name: 'SEK', sellable: true, personalIbanAvailable: true };
+  const DECLINED = { name: 'GBP', sellable: true, personalIbanAvailable: false };
+  const UNFLAGGED = { name: 'NOK', sellable: true };
+  function only(currency: { name: string }) {
+    mockBuyCurrencies = [currency];
+    mockFiatCurrencies = [CHF, EUR, LISTED, DECLINED, UNFLAGGED];
   }
 
-  it('asks Bank Frick in a currency the wallet knows no Bank Frick IBAN for, and falls back on its refusal', async () => {
-    gbpOnly();
+  it('asks Bank Frick for a currency of the API list, and falls back once on its refusal', async () => {
+    only(LISTED);
     frickLink(true);
-    mockReceiveFor.mockRejectedValueOnce(apiError('Personal IBAN not available for GBP', 400));
+    mockReceiveFor.mockRejectedValueOnce(apiError('Personal IBAN not available for SEK', 400));
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
+    expect(result.current.personalIbanCurrencies).toEqual(['CHF', 'EUR', 'SEK']);
     expect(mockReceiveFor).toHaveBeenNthCalledWith(
       1,
-      expect.objectContaining({ currency: GBP, personalIbanProvider: 'Frick' }),
+      expect.objectContaining({ currency: LISTED, personalIbanProvider: 'Frick' }),
     );
     await settle();
     expect(withoutProvider(mockReceiveFor.mock.calls.slice(2))).toBe(true);
     expect(result.current.personalIbanFallbackHint).toBe(true);
     expect(result.current.needsPersonalIbanAcknowledgement).toBe(false);
     expect(result.current.state).toMatchObject({ kind: 'quote', final: true, provider: undefined });
+  });
+
+  it.each([
+    ['marked false', DECLINED],
+    ['without the flag', UNFLAGGED],
+  ])('asks no Bank Frick for a currency %s, and asks to acknowledge the link', async (_, currency) => {
+    only(currency);
+    frickLink(true);
+    mockReceiveFor.mockImplementation((data: { exactPrice?: boolean; amount: number }) =>
+      Promise.resolve(quoteOf({ amount: data.amount, currency, exactPrice: data.exactPrice === true })),
+    );
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    await settle();
+    expect(withoutProvider(mockReceiveFor.mock.calls)).toBe(true);
+    expect(result.current.personalIbanFallbackHint).toBe(false);
+    expect(result.current.needsPersonalIbanAcknowledgement).toBe(true);
+    expect(result.current.personalIbanVerificationFailed).toBe(false);
+  });
+
+  it('asks no Bank Frick while the list of GET /v1/fiat has not loaded', async () => {
+    only(LISTED);
+    mockFiatCurrencies = null;
+    mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
+    mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    act(() => result.current.switchProvider('Frick' as never));
+    await settle();
+    expect(result.current.personalIbanCurrencies).toBeUndefined();
+    expect(withoutProvider(mockReceiveFor.mock.calls)).toBe(true);
   });
 
   it.each([
@@ -1599,7 +1634,7 @@ describe('useWalletBuyQuote', () => {
         mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
         // The default applies to a holder of a Yapeal IBAN of the currency.
         mockRows = {
-          activePersonalIbans: [{ ...YAPEAL_ROW, currency: 'GBP' }],
+          activePersonalIbans: [{ ...YAPEAL_ROW, currency: 'SEK' }],
           personalIbanRowsSettled: true,
           userLoadTimedOut: false,
         };
@@ -1614,8 +1649,8 @@ describe('useWalletBuyQuote', () => {
       },
       'Frick',
     ],
-  ])('asks Bank Frick in any currency by %s', async (_, arrange, switchTo) => {
-    gbpOnly();
+  ])('asks Bank Frick for a currency of the API list by %s', async (_, arrange, switchTo) => {
+    only(LISTED);
     arrange();
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
@@ -1625,7 +1660,7 @@ describe('useWalletBuyQuote', () => {
       await settle();
     }
     expect(mockReceiveFor).toHaveBeenLastCalledWith(
-      expect.objectContaining({ currency: GBP, personalIbanProvider: 'Frick', exactPrice: true }),
+      expect.objectContaining({ currency: LISTED, personalIbanProvider: 'Frick', exactPrice: true }),
     );
     expect(result.current.personalIbanFallbackHint).toBe(false);
   });

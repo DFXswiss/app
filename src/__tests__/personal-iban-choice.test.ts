@@ -1,4 +1,5 @@
 import { FiatPaymentMethod, PersonalIbanProvider } from '@dfx.swiss/react';
+import { personalIbanCurrencies } from '../util/personal-iban';
 import {
   planPersonalIbanRequest,
   readPersonalIbanAnswer,
@@ -11,7 +12,7 @@ function input(overrides: Partial<PersonalIbanRequestInput> = {}): PersonalIbanR
   return {
     currencyName: 'CHF',
     paymentMethod: FiatPaymentMethod.BANK,
-    activeFiatNames: ['CHF', 'EUR'],
+    personalIbanCurrencies: ['CHF', 'EUR'],
     activePersonalIbans: [],
     providerOverride: undefined,
     requestedPersonalIban: undefined,
@@ -20,7 +21,7 @@ function input(overrides: Partial<PersonalIbanRequestInput> = {}): PersonalIbanR
     automaticFrickSuppressed: false,
     isUserLoading: false,
     userLoadTimedOut: false,
-    kycAllowsFrick: false,
+    personalIbanAllowed: false,
     personalIbanRowsSettled: true,
     hasAuthenticatedCustomer: true,
     isWalletInitialized: true,
@@ -42,8 +43,10 @@ describe('planPersonalIbanRequest', () => {
     });
   });
 
-  it('gives an existing Yapeal holder with KYC 50 Bank Frick by default, unless that failed once', () => {
-    const plan = planPersonalIbanRequest(input({ activePersonalIbans: [YAPEAL_CHF as never], kycAllowsFrick: true }));
+  it('gives an existing Yapeal holder the API allows a personal IBAN Bank Frick by default, unless that failed once', () => {
+    const plan = planPersonalIbanRequest(
+      input({ activePersonalIbans: [YAPEAL_CHF as never], personalIbanAllowed: true }),
+    );
     expect(plan).toMatchObject({
       effectiveProvider: PersonalIbanProvider.FRICK,
       requestProvider: PersonalIbanProvider.FRICK,
@@ -52,7 +55,11 @@ describe('planPersonalIbanRequest', () => {
     });
     expect(
       planPersonalIbanRequest(
-        input({ activePersonalIbans: [YAPEAL_CHF as never], kycAllowsFrick: true, automaticFrickSuppressed: true }),
+        input({
+          activePersonalIbans: [YAPEAL_CHF as never],
+          personalIbanAllowed: true,
+          automaticFrickSuppressed: true,
+        }),
       ).requestProvider,
     ).toBeUndefined();
   });
@@ -73,48 +80,37 @@ describe('planPersonalIbanRequest', () => {
     ).toBeUndefined();
   });
 
-  // The wallet's own buy checks no currency (currencyCheck false, REVIEW.md "The app holds no authority"): the provider
-  // goes out in any currency of a bank transfer, and the API decides; the app's buy page keeps its check (absent).
-  it('asks for the provider in any currency of a bank transfer without the currency check', () => {
-    const gbp = planPersonalIbanRequest(
-      input({ currencyName: 'GBP', providerOverride: PersonalIbanProvider.FRICK, currencyCheck: false }),
-    );
-    expect(gbp).toMatchObject({ eligible: true, requestProvider: PersonalIbanProvider.FRICK });
-    // Unknown active currencies do not hold it back either.
-    expect(
+  // Both buy screens (the app's buy page and the wallet's own buy) ask Bank Frick only for a currency GET /v1/fiat marks
+  // personalIbanAvailable: true (personalIbanCurrencies); one marked false, one without the flag and a list that has
+  // not loaded ask for no provider.
+  it('asks Bank Frick only for a currency of the API list', () => {
+    const currencies = personalIbanCurrencies([
+      { name: 'CHF', personalIbanAvailable: true },
+      { name: 'EUR', personalIbanAvailable: false },
+      { name: 'GBP' },
+    ]);
+    const frick = (currencyName: string, list: string[] | undefined) =>
       planPersonalIbanRequest(
-        input({
-          currencyName: 'GBP',
-          activeFiatNames: undefined,
-          providerOverride: PersonalIbanProvider.FRICK,
-          currencyCheck: false,
-        }),
-      ).requestProvider,
-    ).toBe(PersonalIbanProvider.FRICK);
-    // Still no provider without a currency or for another payment method.
-    expect(
-      planPersonalIbanRequest(
-        input({ currencyName: undefined, providerOverride: PersonalIbanProvider.FRICK, currencyCheck: false }),
-      ).requestProvider,
-    ).toBeUndefined();
-    expect(
-      planPersonalIbanRequest(
-        input({ paymentMethod: undefined, providerOverride: PersonalIbanProvider.FRICK, currencyCheck: false }),
-      ).requestProvider,
-    ).toBeUndefined();
-    // An answer in such a currency is no mismatch to acknowledge; with the check (the app's buy page) it is.
+        input({ currencyName, personalIbanCurrencies: list, providerOverride: PersonalIbanProvider.FRICK }),
+      );
+    expect(currencies).toEqual(['CHF']);
+    expect(frick('CHF', currencies)).toMatchObject({ eligible: true, requestProvider: PersonalIbanProvider.FRICK });
+    expect(frick('EUR', currencies)).toMatchObject({ eligible: false, requestProvider: undefined });
+    expect(frick('GBP', currencies)).toMatchObject({ eligible: false, requestProvider: undefined });
+    expect(frick('CHF', undefined)).toMatchObject({ eligible: false, requestProvider: undefined });
+
+    // An answer in a currency outside the list, for a selector of the link, is a mismatch to acknowledge.
     const options = {
       sentProvider: undefined,
       personalIbanSelector: 'Frick',
       paymentMethod: FiatPaymentMethod.BANK,
-      activeFiatNames: ['CHF', 'EUR'],
+      personalIbanCurrencies: currencies,
       continueWithout: false,
       hasYapealAlternative: false,
-      kycAllowsFrick: true,
+      personalIbanAllowed: true,
     };
-    const gbpAnswer = { id: 1, iban: 'GB00', currency: { name: 'GBP' } } as never;
-    expect(readPersonalIbanAnswer(gbpAnswer, { ...options, currencyCheck: false }).needsAcknowledgement).toBe(false);
-    expect(readPersonalIbanAnswer(gbpAnswer, options).needsAcknowledgement).toBe(true);
+    expect(readPersonalIbanAnswer({ currency: { name: 'GBP' } } as never, options).needsAcknowledgement).toBe(true);
+    expect(readPersonalIbanAnswer({ currency: { name: 'CHF' } } as never, options).needsAcknowledgement).toBe(false);
   });
 
   it('waits for the customer of an explicit selector and refuses an unknown one', () => {
@@ -141,32 +137,36 @@ describe('planPersonalIbanRequest', () => {
   it('waits for the rows only where they decide the automatic default', () => {
     expect(planPersonalIbanRequest(input({ isUserLoading: true })).waitForRows).toBe(true);
     expect(planPersonalIbanRequest(input({ isUserLoading: true, userLoadTimedOut: true })).waitForRows).toBe(false);
-    expect(planPersonalIbanRequest(input({ kycAllowsFrick: true, personalIbanRowsSettled: false })).waitForRows).toBe(
-      true,
-    );
+    expect(
+      planPersonalIbanRequest(input({ personalIbanAllowed: true, personalIbanRowsSettled: false })).waitForRows,
+    ).toBe(true);
     expect(planPersonalIbanRequest(input({ personalIbanRowsSettled: false })).waitForRows).toBe(false);
     expect(
       planPersonalIbanRequest(
-        input({ kycAllowsFrick: true, personalIbanRowsSettled: false, hasAuthenticatedCustomer: false }),
+        input({ personalIbanAllowed: true, personalIbanRowsSettled: false, hasAuthenticatedCustomer: false }),
       ).waitForRows,
     ).toBe(false);
     expect(
       planPersonalIbanRequest(
-        input({ kycAllowsFrick: true, personalIbanRowsSettled: false, providerOverride: PersonalIbanProvider.FRICK }),
+        input({
+          personalIbanAllowed: true,
+          personalIbanRowsSettled: false,
+          providerOverride: PersonalIbanProvider.FRICK,
+        }),
       ).waitForRows,
     ).toBe(false);
     expect(
       planPersonalIbanRequest(
-        input({ kycAllowsFrick: true, personalIbanRowsSettled: false, requestedPersonalIban: 'x' }),
+        input({ personalIbanAllowed: true, personalIbanRowsSettled: false, requestedPersonalIban: 'x' }),
       ).waitForRows,
     ).toBe(false);
     expect(
       planPersonalIbanRequest(
-        input({ kycAllowsFrick: true, personalIbanRowsSettled: false, automaticFrickSuppressed: true }),
+        input({ personalIbanAllowed: true, personalIbanRowsSettled: false, automaticFrickSuppressed: true }),
       ).waitForRows,
     ).toBe(false);
     expect(
-      planPersonalIbanRequest(input({ kycAllowsFrick: true, personalIbanRowsSettled: false, currencyName: 'GBP' }))
+      planPersonalIbanRequest(input({ personalIbanAllowed: true, personalIbanRowsSettled: false, currencyName: 'GBP' }))
         .waitForRows,
     ).toBe(false);
   });
@@ -177,10 +177,10 @@ describe('readPersonalIbanAnswer', () => {
     sentProvider: undefined,
     personalIbanSelector: undefined,
     paymentMethod: FiatPaymentMethod.BANK,
-    activeFiatNames: ['CHF', 'EUR'],
+    personalIbanCurrencies: ['CHF', 'EUR'],
     continueWithout: false,
     hasYapealAlternative: false,
-    kycAllowsFrick: false,
+    personalIbanAllowed: false,
   };
   const frick = { currency: { name: 'CHF' }, isPersonalIban: true, bank: 'Bank Frick', name: 'DFX AG' } as never;
   const yapeal = { currency: { name: 'CHF' }, isPersonalIban: true, bank: 'Yapeal' } as never;
@@ -204,14 +204,14 @@ describe('readPersonalIbanAnswer', () => {
       undefined,
     );
     expect(
-      readPersonalIbanAnswer(yapeal, { ...base, sentProvider: PersonalIbanProvider.YAPEAL, kycAllowsFrick: true }),
+      readPersonalIbanAnswer(yapeal, { ...base, sentProvider: PersonalIbanProvider.YAPEAL, personalIbanAllowed: true }),
     ).toMatchObject({ verifiedYapeal: true, switchTarget: PersonalIbanProvider.FRICK });
-    expect(readPersonalIbanAnswer(yapeal, { ...base, kycAllowsFrick: true }).switchTarget).toBe(
+    expect(readPersonalIbanAnswer(yapeal, { ...base, personalIbanAllowed: true }).switchTarget).toBe(
       PersonalIbanProvider.FRICK,
     );
     expect(readPersonalIbanAnswer(yapeal, base).switchTarget).toBeUndefined();
     expect(
-      readPersonalIbanAnswer(yapeal, { ...base, sentProvider: PersonalIbanProvider.FRICK, kycAllowsFrick: true }),
+      readPersonalIbanAnswer(yapeal, { ...base, sentProvider: PersonalIbanProvider.FRICK, personalIbanAllowed: true }),
     ).toMatchObject({ verificationFailed: true, needsAcknowledgement: true, switchTarget: undefined });
   });
 

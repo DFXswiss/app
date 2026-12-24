@@ -35,6 +35,7 @@
   "walletPullToRefresh": false,
   "walletAssetIcons": false,
   "walletOnchainIcon": false,
+  "walletPasskeyTilePrompt": false,
   "rootLoginRedirect": true,
   "walletLoginResilience": false,
   "walletLoginMetrics": false,

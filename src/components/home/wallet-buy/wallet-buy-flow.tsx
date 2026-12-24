@@ -11,6 +11,7 @@ import {
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { personalIbanMismatchSentence } from '../../../util/personal-iban';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
 import { ibanSwitchLabelKey, type IbanSwitchTarget } from '../../payment/payment-info-buy';
 import { QrBasic } from '../../payment/qr-code';
@@ -449,6 +450,8 @@ function BuyForm({
     />
   );
 
+  // The currencies the API offers a personal IBAN for (GET /v1/fiat, personalIbanAvailable), as on the app's buy page.
+  const personalIbanCurrencyNames = quote.personalIbanCurrencies;
   let side: ReactNode = rate;
   let primary: { label: string; onClick?: () => void; disabled?: boolean } = {
     label: t('Continue to transfer'),
@@ -535,12 +538,16 @@ function BuyForm({
         testId="wallet-buy-personal-iban"
       >
         <span>
-          {/* The wallet checks no currency of Bank Frick itself (the API decides): the only acknowledgement left is an
-              answer of the API that could not be verified. */}
-          {translate(
-            'screens/payment',
-            'The personal IBAN response could not be verified for this offer. You can continue with the standard payment details, or cancel.',
-          )}
+          {/* As on the app's buy page: an answer of the API that could not be verified, or a selector of the link for a
+              currency GET /v1/fiat does not mark personalIbanAvailable (the sentence names the API's list). */}
+          {quote.personalIbanVerificationFailed
+            ? translate(
+                'screens/payment',
+                'The personal IBAN response could not be verified for this offer. You can continue with the standard payment details, or cancel.',
+              )
+            : translate('screens/payment', personalIbanMismatchSentence(personalIbanCurrencyNames), {
+                currencies: (personalIbanCurrencyNames ?? []).join(', '),
+              })}
         </span>
       </TradeNotice>
     );
@@ -742,9 +749,9 @@ function BuyTransfer({
 
   const provisional = isProvisionalApproval(buy);
   // The IBAN of the quote as the API answered it (a held quote always carries one, bankDetailsComplete). The wallet
-  // offers no payment target of its own, such as a collection IBAN from a table in the browser (REVIEW.md, "The app
-  // holds no authority"; owner decision of 2026-12-23): the only switch is the other provider, whose quote the API
-  // answers itself.
+  // offers no payment target of its own (REVIEW.md, "The app holds no authority"): the only switch is the other
+  // provider, whose quote the API answers itself; the collection account of the quote (collectionAccount, read by
+  // getOfferableCollectionAccount) is offered on the app's buy page (payment-info-buy.tsx), not here.
   const shownIban = buy.iban as string;
   // The other provider is offered for the held quote only (the live answer it was read from is that quote).
   const switchTarget =

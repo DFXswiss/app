@@ -17,7 +17,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useMatch, useSearchParams } from 'react-router-dom';
 import { Api } from 'src/config/api';
 import { CloseType, useAppHandlingContext } from 'src/contexts/app-handling.context';
 import {
@@ -32,6 +32,7 @@ import {
 import { usePolling } from 'src/hooks/polling';
 import { useSessionStore } from 'src/hooks/session-store.hook';
 import { ApiErrorCode, hasApiErrorCode } from 'src/util/api-error';
+import { lightningAddressOfLink } from 'src/util/lightning-address-link';
 import { Lnurl } from 'src/util/lnurl';
 import { InvalidPaymentLink, isDfxPaymentUrl } from 'src/util/payment-link-origin';
 import { mapWalletErrorMessage } from 'src/util/pending-wallet-request';
@@ -108,6 +109,7 @@ async function fetchPaymentStandards(): Promise<PaymentStandard[]> {
 
 interface PaymentLinkInterface {
   error: string | undefined;
+  lightningAddress: string | undefined;
   merchant: string | undefined;
   merchantInfo: PaymentLinkMerchantInfo | undefined;
   payRequest: PaymentLinkPayRequest | PaymentLinkPayTerminal | undefined;
@@ -165,6 +167,15 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   const [showAssets, setShowAssets] = useState<boolean>(false);
   const [showMap, setShowMap] = useState<boolean>(false);
   const [urlParams, setUrlParams] = useSearchParams();
+  // A `?lightning=` link of a passkey wallet's own Lightning address (the QR code of its Receive screen), read once per
+  // mount like the rest of the URL: the page shows the address and loads no payment link (lightning-address-link.ts).
+  // The merchant page keeps its precedence, and /pl/assign (the child route of this provider) handles the link as before;
+  // the router itself decides whether it shows that route (useMatch on the router's location), so case, trailing slashes
+  // and percent-encoding follow the router.
+  const isAssignRoute = !!useMatch('/pl/assign');
+  const [lightningAddress] = useState(() =>
+    urlParams.get('merchant') || isAssignRoute ? undefined : lightningAddressOfLink(urlParams.get('lightning')),
+  );
   const [apiPaymentStandards, setApiPaymentStandards] = useState<Record<string, PaymentStandard>>({});
   const [paymentStandards, setPaymentStandards] = useState<PaymentStandard[]>();
   const [payRequest, setPayRequest] = useState<PaymentLinkPayTerminal | PaymentLinkPayRequest>();
@@ -229,6 +240,9 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   const callbackUrl = useRef<string | undefined>(undefined);
 
   useEffect(() => {
+    // the address page offers no payment standard
+    if (lightningAddress) return;
+
     fetchPaymentStandards()
       .then((standards) => {
         const standardsMap = Object.fromEntries(standards.map((standard) => [standard.id, standard]));
@@ -291,6 +305,10 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       setSessionApiUrl(undefined);
       return;
     }
+
+    // The address page sends no request (also none to the address domain), writes nothing to the session store and
+    // does not show a payment link kept there instead of the address.
+    if (lightningAddress) return;
 
     let apiUrl: string | undefined = sessionApiUrl.current;
     if (lightningUrlParam) {
@@ -697,6 +715,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   const context = useMemo(
     () => ({
       error,
+      lightningAddress,
       merchant,
       merchantInfo,
       payRequest,
@@ -726,6 +745,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     }),
     [
       error,
+      lightningAddress,
       merchant,
       merchantInfo,
       payRequest,
