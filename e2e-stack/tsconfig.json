@@ -15,5 +15,5 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["specs/**/*.ts", "playwright.config.ts"]
+  "include": ["specs/**/*.ts", "playwright.config.ts", "playwright.environments.config.ts"]
 }
