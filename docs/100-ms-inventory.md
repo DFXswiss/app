@@ -315,9 +315,9 @@ request that adds a page or a call to measure it at a volume like production's a
 measurement from the app is still open for the pages and calls of this table, and the figures recorded here are the
 backend's own.
 
-Owner decision of 24 December 2026 for DFXswiss/app and DFXswiss/backend: as long as the heavy runs are held, a 100 ms
-figure that only such a run can deliver may be missing; it is entered here as not measured, with the reason and the run
-that delivers it, and does not block the merge. For every page and call of this table:
+As long as the heavy runs are held, a 100 ms figure that only such a run can deliver may be missing; it is entered here
+as not measured, with the reason and the run that delivers it, and does not block the merge. For every page and call of
+this table:
 
 - Reason: the figure is the time at front-api and in the browser of the full-stack harness with the real backends at a
   volume like production's ([100-ms-rule.md](100-ms-rule.md), section 1), and that harness is a heavy suite; the
