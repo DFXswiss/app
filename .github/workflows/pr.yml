@@ -182,6 +182,15 @@ jobs:
             node scripts/checks/frontend-authority.mjs
           fi
 
+      # Only the run of a pull request (the gate's dispatch): the pages it touches have a newer row in
+      # docs/response-times.csv than the commit it forked from. It measures nothing (CONTRIBUTING.md, "Heavy tests and
+      # response times"). The step above fetched the base with its history.
+      - name: Check the load times of the touched pages
+        if: inputs.base != ''
+        env:
+          BASE: ${{ inputs.base }}
+        run: node scripts/response-times/touched.js --base-ref "$(git merge-base HEAD "refs/remotes/origin/$BASE")"
+
       # The review bot (pr-review-bot.yml) builds its comment with pr-review-bot-comment.mjs and
       # reports high and critical npm audit findings with npm-audit-report.mjs, minus the accepted
       # exceptions of .github/npm-audit-exceptions.json. See CONTRIBUTING.md, "npm audit findings".

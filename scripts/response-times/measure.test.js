@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { describe, test } = require('node:test');
-const { SPEC, VISITS, main, runArguments } = require('./measure');
+const { SPEC, VISITS, main, prepareStack, runArguments } = require('./measure');
 const { listEndpoints } = require('./routes');
 const { ROOT } = require('./update');
 
@@ -24,20 +24,26 @@ async function run({ args = [], text, measured = ENDPOINTS, foreign = [], exit =
     fs.writeFileSync(file, text);
     const started = [];
     const output = [];
+    const stacks = [];
+    const runPage = async (page) => {
+      started.push(page);
+      const now = new Date().toISOString();
+      const lines = [...(measured.includes(page) ? [page] : []), ...foreign].map(
+        (name) => `response-time ${now} 23.456ms 200 ${name}`,
+      );
+      return { code: exit, output: ['Running tests', ...lines, ''].join('\n') };
+    };
     const code = await main(args, {
       file,
       endpoints: ENDPOINTS,
       visits,
       log: (line) => output.push(line),
-      run: async (page) => {
-        started.push(page);
-        const now = new Date().toISOString();
-        const lines = [...(measured.includes(page) ? [page] : []), ...foreign].map(
-          (name) => `response-time ${now} 23.456ms 200 ${name}`,
-        );
-        return { code: exit, output: ['Running tests', ...lines, ''].join('\n') };
+      prepare: async () => {
+        stacks.push('built');
+        return { run: runPage, remove: () => stacks.push('removed') };
       },
     });
+    assert.deepEqual(stacks, started.length ? ['built', 'removed'] : []);
     return { code, started, output: output.join('\n'), text: fs.readFileSync(file, 'utf8') };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
@@ -59,9 +65,11 @@ describe('what is measured', () => {
   test('exactly the due page, whose row alone changes', async () => {
     const fresh = `/a,1.0,${hoursAgo(1)}`;
     const other = `/c,3.0,${hoursAgo(1)}`;
-    const { code, started, text } = await run({ text: csv(fresh, `/b/{id},2.0,${hoursAgo(75)}`, other) });
+    const { code, started, output, text } = await run({ text: csv(fresh, `/b/{id},2.0,${hoursAgo(75)}`, other) });
 
     assert.equal(code, 0);
+    // The record at the end, for update.js in another checkout.
+    assert.match(output, /\nresponse-time \S+ 23\.456ms 200 \/b\/\{id\}$/);
     assert.deepEqual(started, ['/b/{id}']);
     const rows = text.split('\n');
     assert.equal(rows[1], fresh);
@@ -151,13 +159,50 @@ describe('what is not measured is said', () => {
   });
 });
 
+describe('the stack', () => {
+  // A stand-in for page-stack.sh: it notes what it was asked and ends with the code of its first argument.
+  function standIn(t, codes) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-stack-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const stack = path.join(directory, 'stack.sh');
+    const calls = path.join(directory, 'calls');
+    const cases = Object.entries(codes).map(([name, code]) => `${name}) exit ${code} ;;`);
+    fs.writeFileSync(
+      stack,
+      `echo "$E2E_MEASURE_PAGES $*" >> '${calls}'\necho "output of $1"\ncase $1 in ${cases.join(' ')} esac\n`,
+    );
+    return { stack, calls: () => fs.readFileSync(calls, 'utf8').trim().split('\n') };
+  }
+
+  test('is built once, runs each page on that build and is removed', async (t) => {
+    const { stack, calls } = standIn(t, { run: 3 });
+    const { run: runPage, remove } = await prepareStack(stack);
+    const result = await runPage('/a');
+    const [prepared, ran] = calls();
+    const directory = prepared.split(' ')[2];
+
+    assert.deepEqual(result, { code: 3, output: 'output of run\n' });
+    assert.equal(prepared, `1 prepare ${directory}`);
+    assert.equal(ran, `1 run ${directory} ${runArguments('/a').join(' ')}`);
+    assert.ok(fs.existsSync(directory));
+    remove();
+    assert.ok(!fs.existsSync(directory));
+  });
+
+  test('that cannot be built measures nothing and leaves nothing', async (t) => {
+    const { stack, calls } = standIn(t, { prepare: 1 });
+
+    await assert.rejects(prepareStack(stack), /was not built \(exit code 1\)/);
+    assert.ok(!fs.existsSync(calls()[0].split(' ')[2]));
+  });
+});
+
 describe('the measuring tests', () => {
   test('the filter takes the test of the page and no other', () => {
-    const [spec, option, pattern] = runArguments('/a');
-    const [, , wildcard] = runArguments('/compliance/*');
+    const [spec, project, option, pattern] = runArguments('/a');
+    const wildcard = runArguments('/compliance/*').pop();
 
-    assert.equal(spec, SPEC);
-    assert.equal(option, '--grep');
+    assert.deepEqual([spec, project, option], [SPEC, '--project=chromium', '--grep']);
     assert.match('chromium response-times.spec.ts Response times response time of /a', new RegExp(pattern));
     assert.match('response time of /compliance/*', new RegExp(wildcard));
     assert.doesNotMatch('response time of /a/b', new RegExp(pattern));

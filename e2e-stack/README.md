@@ -654,10 +654,20 @@ new `customer`, or the staff role that opens the page), `text` (the exact text o
 its content is there) and `path` (the address to open, for a page whose pattern holds a placeholder). A page without an
 entry cannot be measured; the command names it.
 
-`measure.js` starts `scripts/run.sh` once per page, each time with a fresh stack that is removed afterwards. A machine
-holds one stack at a time, so `run.sh` takes a lock
-(`/tmp/dfx-e2e-stack.lock`): a second start waits until the first one has removed its stack. Without `flock` (macOS) it
-only warns.
+`measure.js` does not use the Docker stack but `scripts/page-stack.sh`: Postgres, the DFX API, front-api, the app and
+Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start. Then each page gets a
+stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not meet.
+The script needs Linux, root, Node.js 24, PostgreSQL 16, the packages of this repository and a checkout of the DFX
+API and of front-api, beside this repository or named by `E2E_API_REPO` and `E2E_FRONT_API_REPO`:
+
+```bash
+npm ci --ignore-scripts
+node scripts/response-times/measure.js /buy
+```
+
+The last lines of the output are the records of the run. When the run was made elsewhere (a test VM is deleted
+afterwards), write them to a file and enter them with `node scripts/response-times/update.js <file>`. A page that asks a
+backend the small stack does not have (wallet-api) gets a failed answer, so it is not measured.
 
 ## Where a test runs: ci, dev, stg, prd
 

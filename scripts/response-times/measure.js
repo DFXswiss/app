@@ -2,17 +2,20 @@
 
 /*
  * The one command for the measurements of docs/response-times.csv: it names the pages that are due and measures exactly
- * those, on the Docker test stack (e2e-stack/), never on production.
+ * those, on a test stack of its own (e2e-stack/scripts/page-stack.sh, which says what it needs), never on production.
  *
  *   node scripts/response-times/measure.js --list       name the due pages, start nothing
  *   node scripts/response-times/measure.js              measure every due page that has a measuring test
  *   node scripts/response-times/measure.js /buy /sell   measure only these pages, for example those a change touches
  *
+ * Measured in a test VM, the last lines of the output are the records: written to a file, `update.js <file>` enters them
+ * into the checkout.
+ *
  * Due is what check.js calls red: no row, no measurement, unreadable, in the future or older than its limit. The measuring
  * test of a page is its entry in e2e-stack/specs/fixtures/page-visits.json (e2e-stack/specs/response-times.spec.ts).
  *
- * Each page gets a run of its own with a fresh stack, and only the record of that page out of that run goes through
- * update.js into the file. e2e-stack/scripts/run.sh lets a second start wait for the first (its lock).
+ * The app and its backends are built once per start, into a directory that is removed at the end. Each page gets a run of
+ * its own with a fresh stack, and only the record of that page out of that run goes through update.js into the file.
  *
  * Exit code: 0 every asked page has a new measurement (or none is due), 1 at least one has none, 2 a wrong argument or
  * a file update.js cannot read.
@@ -27,19 +30,18 @@ const { listEndpoints } = require('./routes');
 const { FILE, ROOT, main: update, parseCsv, parseRecords } = require('./update');
 
 const VISITS = path.join(ROOT, 'e2e-stack', 'specs', 'fixtures', 'page-visits.json');
-const RUN = path.join(ROOT, 'e2e-stack', 'scripts', 'run.sh');
+const STACK = path.join(ROOT, 'e2e-stack', 'scripts', 'page-stack.sh');
 const SPEC = 'response-times.spec.ts';
 
-// The arguments of e2e-stack/scripts/run.sh for the test of this page and no other: the title of a test ends with the
-// page.
+// The arguments of Playwright for the test of this page and no other: the title of a test ends with the page.
 function runArguments(page) {
-  return [SPEC, '--grep', `response time of ${page.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`];
+  return [SPEC, '--project=chromium', '--grep', `response time of ${page.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`];
 }
 
-// Runs the measuring test of a page, shows its output and gives it back with the exit code.
-function runTest(page) {
+// Runs a command, shows its output and gives it back with the exit code.
+function execute(command, args) {
   return new Promise((resolve, reject) => {
-    const child = spawn('bash', [RUN, ...runArguments(page)], {
+    const child = spawn(command, args, {
       env: { ...process.env, E2E_MEASURE_PAGES: '1' },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -53,11 +55,23 @@ function runTest(page) {
   });
 }
 
-// Hands the records of the page out of its own run to update.js, the only writer of the file. A run without one writes
-// nothing.
+// Builds the stack once and gives what runs the test of a page on a fresh one, and what removes the build.
+async function prepareStack(stack = STACK) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'page-stack-build-'));
+  const remove = () => fs.rmSync(directory, { recursive: true, force: true });
+  const { code } = await execute('bash', [stack, 'prepare', directory]);
+  if (code) {
+    remove();
+    throw new Error(`the stack was not built (exit code ${code}), nothing is measured`);
+  }
+  return { run: (page) => execute('bash', [stack, 'run', directory, ...runArguments(page)]), remove };
+}
+
+// Hands the records of the page out of its own run to update.js, the only writer of the file, and gives them back. A run
+// without one writes nothing.
 function store(page, output, options) {
   const lines = output.split('\n').filter((line) => parseRecords(line).some((record) => record.endpoint === page));
-  if (!lines.length) return;
+  if (!lines.length) return lines;
 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-'));
   try {
@@ -67,6 +81,7 @@ function store(page, output, options) {
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+  return lines;
 }
 
 async function main(
@@ -75,7 +90,7 @@ async function main(
     file = FILE,
     endpoints = listEndpoints(ROOT),
     visits = JSON.parse(fs.readFileSync(VISITS, 'utf8')),
-    run = runTest,
+    prepare = prepareStack,
     log = console.log,
   } = {},
 ) {
@@ -123,25 +138,32 @@ async function main(
   }
 
   const failed = [];
+  const records = [];
   let isRunFailed = false;
-  for (const page of measurable) {
-    const before = timeOf(page);
-    const { code, output } = await run(page);
-    store(page, output, { file, endpoints, log });
-    if (timeOf(page) === before) failed.push(page);
-    if (code) {
-      isRunFailed = true;
-      log(`The run of ${page} ended with exit code ${code}.`);
+  const { run, remove } = await prepare();
+  try {
+    for (const page of measurable) {
+      const before = timeOf(page);
+      const { code, output } = await run(page);
+      records.push(...store(page, output, { file, endpoints, log }));
+      if (timeOf(page) === before) failed.push(page);
+      if (code) {
+        isRunFailed = true;
+        log(`The run of ${page} ended with exit code ${code}.`);
+      }
     }
+  } finally {
+    remove();
   }
 
   const measured = measurable.length - failed.length;
   log(`${measured} of ${asked.length} pages measured${measured ? '; commit docs/response-times.csv' : ''}.`);
   if (failed.length) log(['No new measurement, the old row stays:', ...failed.map(describe)].join('\n'));
+  records.forEach((record) => log(record));
   return failed.length || others.length || isRunFailed ? 1 : 0;
 }
 
-module.exports = { SPEC, VISITS, main, runArguments };
+module.exports = { SPEC, VISITS, main, prepareStack, runArguments };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(

@@ -6,7 +6,7 @@ endpoint,duration_ms,measured_at
 /account/mail,0,0
 /admin/hardware-keys,0,0
 /blockchain/tx,0,0
-/buy,0,0
+/buy,676.5,2026-12-24T18:00:58.866Z
 /buy/failure,0,0
 /buy/info,0,0
 /buy/personal-iban,0,0
@@ -93,7 +93,7 @@ endpoint,duration_ms,measured_at
 /sell/info,0,0
 /sepa,0,0
 /sepa/manual,0,0
-/settings,0,0
+/settings,107.8,2026-12-24T17:59:51.778Z
 /sitemap,0,0
 /staff-kyc-required,0,0
 /stickers,0,0

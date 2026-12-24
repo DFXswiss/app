@@ -28,7 +28,8 @@ alone. In this repository:
 - The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
 - `node scripts/response-times/measure.js --list` names the due pages, without `--list` it measures them, and with page
   names only those ([how](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
-- `node scripts/response-times/check.js` judges the list for the release, as `release gate / response times`.
+- `node scripts/response-times/check.js` judges the list for the release, as `release gate / response times`, and
+  `node scripts/response-times/touched.js --base-ref <commit>` the pages a pull request touches, in its light checks.
 
 ## Complete test coverage is mandatory
 

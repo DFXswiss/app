@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# The small stack that measures the load time of one page (scripts/response-times/measure.js): the backends such a page
+# asks - Postgres, the DFX API and front-api -, the app and a browser, started without Docker, so it fits a test VM of
+# one core and 2 GiB. The large stack (up.sh) is for the tests.
+#
+#   page-stack.sh prepare <directory>              build the app and the two backends into an empty directory
+#   page-stack.sh run <directory> <arguments>...   one stack of its own, `playwright test <arguments>`, then nothing left
+#
+# Every run has its own network without a way out, its own processes, its own database and its own files, so it needs
+# no other run, leaves nothing behind and does not meet a second one on the same machine. It needs Linux, root, Node.js
+# 24, PostgreSQL 16 and the checkouts up.sh takes (E2E_API_REPO, E2E_FRONT_API_REPO).
+set -euo pipefail
+
+STACK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_DIR="$(cd "$STACK_DIR/.." && pwd)"
+PG_BIN="${PG_BIN:-/usr/lib/postgresql/16/bin}"
+
+fail() {
+  echo "page-stack: $*" >&2
+  exit 1
+}
+
+# A checkout without what a build makes anew and without the images of the app's visual tests.
+copy() {
+  mkdir "$2"
+  tar -C "$1" --exclude=./.git --exclude=./e2e --exclude=node_modules --exclude=./build --exclude=./dist -cf - . | tar -C "$2" -xf -
+}
+
+# With a cache of its own: from a filled one npm unpacks everything at once and takes more memory than a test VM has.
+install_packages() {
+  npm ci --ignore-scripts --no-audit --no-fund --loglevel=error --cache "$PWD/.npm-cache"
+  rm -rf .npm-cache
+}
+
+prepare() {
+  local dir=$1 api_repo front_api_repo
+  # Relative to this repository, as in up.sh.
+  api_repo="$(cd "$REPO_DIR" && realpath -m "${E2E_API_REPO:-../api}")"
+  front_api_repo="$(cd "$REPO_DIR" && realpath -m "${E2E_FRONT_API_REPO:-../front-api}")"
+  [[ -d "$REPO_DIR/node_modules" ]] || fail "install the packages of this repository first: npm ci --ignore-scripts"
+  [[ -f "$api_repo/package.json" ]] || fail "set E2E_API_REPO to a checkout of the DFX API (looked for $api_repo)"
+  [[ -f "$front_api_repo/package.json" ]] || fail "set E2E_FRONT_API_REPO to a checkout of front-api (looked for $front_api_repo)"
+
+  echo "page-stack: building the DFX API"
+  copy "$api_repo" "$dir/api"
+  (cd "$dir/api" && install_packages && node "$STACK_DIR/scripts/page-stack-api-build.js" .)
+
+  echo "page-stack: building front-api"
+  copy "$front_api_repo" "$dir/front-api"
+  (cd "$dir/front-api" && install_packages && npm run --silent build)
+
+  # The values of images/frontend/Dockerfile, with the installed packages of this checkout: a second copy of them does
+  # not fit the disk of a test VM.
+  echo "page-stack: building the app"
+  copy "$REPO_DIR" "$dir/app"
+  (
+    cd "$dir/app"
+    ln -s "$REPO_DIR/node_modules" node_modules
+    export REACT_APP_API_URL=http://localhost:3000 REACT_APP_PUBLIC_URL=http://frontend.e2e.test
+    export REACT_APP_BUILD_ID=e2e-stack REACT_APP_FEATURE_ENV=test CI=false
+    node scripts/generate-version.js
+    GENERATE_SOURCEMAP=false DISABLE_ESLINT_PLUGIN=true NODE_OPTIONS=--max-old-space-size=1100 \
+      npx react-app-rewired build --config-overrides e2e-stack/scripts/page-stack-app-build.js
+    cd e2e-stack
+    install_packages
+    npx playwright install chromium
+  )
+}
+
+wait_for() {
+  local what=$1 url=$2 pid=$3
+  for _ in $(seq 300); do
+    if node -e "fetch('$url').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"; then return; fi
+    kill -0 "$pid" 2> /dev/null || break
+    sleep 1
+  done
+  tail -n 50 "$RUN_DIR/$what.log" | cut -c 1-300 >&2
+  fail "$what did not start"
+}
+
+sql() {
+  "$PG_BIN/psql" -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U sa -d dfx
+}
+
+start_api() {
+  local webhook_key
+  webhook_key="$(node -e "
+    const { privateKey } = require('crypto').generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    process.stdout.write(privateKey.export({ type: 'pkcs8', format: 'pem' }).trim().replace(/\n/g, '<br>'));")"
+  # env/api.env as Docker reads it: the value is everything behind the first `=`, without a shell in between.
+  mapfile -t api_env < <(grep -E '^[A-Z_0-9]+=' "$STACK_DIR/env/api.env")
+  (
+    cd "$DIR/api"
+    # NODE_PATH: the API imports by `src/...`, which page-stack-api-build.js leaves as it is.
+    exec env "${api_env[@]}" PORT=3100 UV_THREADPOOL_SIZE=64 PAYMENT_WEBHOOK_PRIVATE_KEY="$webhook_key" \
+      NODE_PATH="$DIR/api/dist" node --max-old-space-size=640 dist/src/main > "$RUN_DIR/api.log" 2>&1
+  ) &
+  API_PID=$!
+  wait_for api http://127.0.0.1:3100/version "$API_PID"
+}
+
+# Runs as process 1 of its own network, mounts and processes: whatever is still up at its end ends with it.
+run_sealed() {
+  shift
+  DIR=$1 RUN_DIR=$2
+  shift 2
+  ip link set lo up
+  printf '127.0.0.1 localhost sql-dfx-api-loc frontend.e2e.test\n' > "$RUN_DIR/hosts"
+  mount --bind "$RUN_DIR/hosts" /etc/hosts
+
+  echo "page-stack: starting the stack"
+  install -d -o postgres "$RUN_DIR/pg"
+  runuser -u postgres -- "$PG_BIN/initdb" -D "$RUN_DIR/pg" -U sa --auth=trust -E UTF8 --locale=C.UTF-8 > "$RUN_DIR/db.log"
+  runuser -u postgres -- "$PG_BIN/pg_ctl" -D "$RUN_DIR/pg" -w -l "$RUN_DIR/pg/db.log" \
+    -o "-c unix_socket_directories= -c listen_addresses=127.0.0.1" start > "$RUN_DIR/db.log"
+  "$PG_BIN/createdb" -h 127.0.0.1 -U sa dfx
+
+  # The API makes the schema at its first start and reads the rows of up.sh into memory only at the next one.
+  start_api
+  sed -n "/<<'SQL'/,/^SQL\$/p" "$STACK_DIR/scripts/up.sh" | grep -v 'SQL' | sql
+  kill "$API_PID"
+  wait "$API_PID" || true
+  start_api
+
+  (
+    cd "$DIR/front-api"
+    exec env PORT=3000 BIND=127.0.0.1 BACKEND_URL=http://127.0.0.1:3100 WALLET_API_URL=http://127.0.0.1:3999 \
+      FEATURE_ENV=test FRONT_API_DB_ROUTES=/v1/country,/v1/language SQL_HOST=sql-dfx-api-loc SQL_PORT=5432 SQL_DB=dfx \
+      SQL_USERNAME=front_api_e2e SQL_PASSWORD=front_api_e2e UPSTREAM_CHECK_INTERVAL_MS=1000 \
+      node dist/main.js > "$RUN_DIR/front-api.log" 2>&1
+  ) &
+  wait_for front-api http://127.0.0.1:3000/v1/asset $!
+  node "$STACK_DIR/scripts/page-stack-frontend.js" "$DIR/app/build" > "$RUN_DIR/frontend.log" 2>&1 &
+  wait_for frontend http://frontend.e2e.test/ $!
+
+  echo "page-stack: measuring"
+  cd "$DIR/app/e2e-stack"
+  local variables
+  variables="$(grep -E '^(EVM_DEPOSIT_SEED|PII_ENCRYPTION_KEYS)=' "$STACK_DIR/env/api.env" | sed 's/^/E2E_/')"
+  mapfile -t test_env <<< "$variables"
+  # The two synthetic IBANs of a run, made as images/playwright/entrypoint.sh makes them.
+  local ibans
+  ibans="$(sed -n "/<<'NODE'/,/^NODE\$/p" "$STACK_DIR/images/playwright/entrypoint.sh" | sed '1d;$d' | node -)"
+  env "${test_env[@]}" TEST_IBAN="${ibans% *}" TEST_COUNTERPARTY_IBAN="${ibans#* }" E2E_API_URL=http://127.0.0.1:3100 E2E_FRONTEND_URL=http://frontend.e2e.test \
+    npx playwright test --reporter=list --output="$RUN_DIR/results" "$@"
+}
+
+case "${1:-} $#" in
+  'prepare 2')
+    [[ -d "$2" && -z "$(ls -A "$2")" ]] || fail "not an empty directory: $2"
+    prepare "$(realpath "$2")"
+    ;;
+  'run '*)
+    [[ $# -gt 2 && -d "$2/app/build" ]] || fail "run <directory made by prepare> <arguments of playwright test>"
+    dir="$(realpath "$2")"
+    shift 2
+    run_dir="$(mktemp -d "${TMPDIR:-/tmp}/page-stack-XXXXXX")"
+    trap 'rm -rf "$run_dir"' EXIT
+    chmod 755 "$run_dir"
+    unshare --net --mount --pid --fork --kill-child --mount-proc \
+      bash "${BASH_SOURCE[0]}" sealed "$dir" "$run_dir" "$@"
+    ;;
+  'sealed '*) run_sealed "$@" ;;
+  *) fail 'usage: page-stack.sh prepare <directory> | run <directory> <arguments of playwright test>' ;;
+esac
