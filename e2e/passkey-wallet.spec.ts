@@ -408,8 +408,7 @@ test.describe('Passkey wallet', () => {
       if (language !== 'English') {
         await openSettings(page);
         const dialog = page.getByRole('dialog');
-        const languages = dialog.getByRole('group', { name: 'Language' });
-        const choice = languages.getByRole('button', { name: language, exact: true });
+        const choice = dialog.getByRole('button', { name: language, exact: true });
         await choice.click();
         await expect(choice).toHaveAttribute('aria-pressed', 'true');
         await waitForGlassRest(page);

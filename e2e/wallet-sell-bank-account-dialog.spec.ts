@@ -223,8 +223,9 @@ test.describe('wallet sell: add-bank-account dialog', () => {
       // The pixels first: they fail on their own when the sell form shows through or the close control is gone.
       await expect(page).toHaveScreenshot(`wallet-sell-bank-account-dialog-${viewport}.png`);
       await expect(dialog.getByRole('heading', { name: 'Select payment account' })).toBeVisible();
-      // Nothing of the sell form shows through the surface.
-      await expect(dialog).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      // The dialog is opaque in both designs: the glass ground or white.
+      const glass = await dialog.evaluate((node) => Boolean(node.closest('.dfx-wallet-glass')));
+      await expect(dialog).toHaveCSS('background-color', glass ? 'rgb(242, 242, 247)' : 'rgb(255, 255, 255)');
       const close = dialog.getByRole('button', { name: 'Close' });
       await expect(close).toBeVisible();
 
