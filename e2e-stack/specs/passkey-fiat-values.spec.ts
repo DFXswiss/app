@@ -31,6 +31,7 @@ import {
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
+import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   outgoingTransactions,
@@ -99,15 +100,16 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     await payTo(address, 200_000);
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
-    // 200 000 sats at 72 514.31 CHF/BTC.
-    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }), 180_000);
+    // 200 000 sats at 72 514.31 CHF/BTC, on the coin's row (fundedCoinRow: the total of DEV's profile counts the
+    // account's Spark wallet, not the regtest coin).
+    await reloadUntilShown(page, fundedCoinRow(page, 200_000), 180_000);
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(accountId, 90_000, ENV);
 
     // walletBtcAmount (test.json): the amount step opens in BTC. It asks the value route for the whole sats
     // of the typed BTC and shows its answer with the test-value mark; in sats the value is the same.
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
     const amountFiat = amount.getByTestId('passkey-amount-fiat');
     await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });

@@ -1132,6 +1132,68 @@ describe('createWalletClient', () => {
       expect(mockApiLogout).not.toHaveBeenCalled();
     });
 
+    // Review 2 of #2296, defect 2: a password ring is held to what a PRF sign-in gets. The seed check comes first and
+    // registers nothing (every family narrowed off); a failure there, or a seed mismatch at any step, wipes and locks.
+    // A failure of the registration after it (a Spark identity proof wallet-api refuses, say) is what the package
+    // returns as `addressSyncError` for a PRF sign-in: the wallet opens and the desk's own sync tries again and shows
+    // the error (passkey-desk.tsx).
+    describe('a failed registration after the seed check, as for a PRF sign-in', () => {
+      type WalletClient = ReturnType<typeof createWalletClient>;
+      const SEED_CHECK = { bitcoin: false, spark: false, evm: false };
+      const refused = () => Object.assign(new Error('refused'), { code: 'spark-identity-challenge-invalid' });
+
+      it.each([
+        [
+          'opened with its password',
+          (client: WalletClient) => client.unlockWithPassword(locked, 'correct horse', true),
+        ],
+        [
+          'created with a password',
+          (client: WalletClient) => client.createPasswordWallet(locked, 'correct horse', true),
+        ],
+        ['opened from this device', (client: WalletClient) => client.unlockFromDevice(locked)],
+      ])('opens a password wallet %s and keeps its ring', async (_label, open) => {
+        const opened = ring();
+        mockPasswordWallet.unlock.mockResolvedValueOnce(opened);
+        mockPasswordWallet.create.mockResolvedValueOnce(opened);
+        mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(opened);
+        mockAuth.syncAddresses.mockResolvedValueOnce([]).mockRejectedValueOnce(refused());
+        const client = createWalletClient();
+
+        await expect(open(client)).resolves.toMatchObject({ ...locked, keys: opened, password: mockPasswordWallet });
+        expect(mockAuth.syncAddresses.mock.calls).toEqual([
+          ['wallet-token', opened, SEED_CHECK, locked.accountId],
+          ['wallet-token', opened, undefined, locked.accountId],
+        ]);
+        expect(opened.wipe).not.toHaveBeenCalled();
+        expect(mockPasswordWallet.lock).not.toHaveBeenCalled();
+        expect(mockApiLogout).not.toHaveBeenCalled();
+      });
+
+      it('still wipes and locks when the seed check cannot run or finds another seed', async () => {
+        const client = createWalletClient();
+        const unreachable = new Error('offline');
+        const first = ring();
+        mockPasswordWallet.unlock.mockResolvedValueOnce(first);
+        mockAuth.syncAddresses.mockRejectedValueOnce(unreachable);
+        await expect(client.unlockWithPassword(locked, 'correct horse', true)).rejects.toBe(unreachable);
+        expect(mockAuth.syncAddresses).toHaveBeenCalledTimes(1);
+        expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', first, SEED_CHECK, locked.accountId);
+        expect(first.wipe).toHaveBeenCalledTimes(1);
+
+        // A stored address of another seed that shows only at the registration (it came in between) still locks.
+        const second = ring();
+        mockPasswordWallet.unlock.mockResolvedValueOnce(second);
+        mockAuth.syncAddresses
+          .mockResolvedValueOnce([])
+          .mockRejectedValueOnce(Object.assign(new Error('foreign'), { code: 'seed-mismatch' }));
+        await expect(client.unlockWithPassword(locked, 'correct horse', true)).rejects.toThrow('seed mismatch');
+        expect(second.wipe).toHaveBeenCalledTimes(1);
+        expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(2);
+        expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
+      });
+    });
+
     it('changes the password with the passkey step-up of the wallet package', async () => {
       mockAuth.seedPasswordAssertion.mockResolvedValue({ id: 'assertion' });
       mockPasswordWallet.changePassword.mockImplementation(
@@ -1431,7 +1493,7 @@ describe('createWalletClient', () => {
       expect(mockSparkCreated).toHaveBeenCalledTimes(1);
       expect(mockSparkCreated).toHaveBeenCalledWith({
         enabled: true,
-        api: mockWalletApiCreated.mock.calls[0][1],
+        api: expect.anything(),
         token: 'wallet-token',
         accountId: 'account-1',
         network: 'regtest',
@@ -1440,6 +1502,35 @@ describe('createWalletClient', () => {
         sendRecords: mockDeviceStore,
       });
       expect(built).toEqual({ spark: true });
+    });
+
+    // While the browser is offline no call of the session's wallet api leaves the device, so neither does its end
+    // (DELETE session, sent by `disconnect` when the offline view unmounts the Spark scope, and by the package's pause
+    // for offline). Online, every call reaches the same wallet api.
+    it('gives the session the same wallet api, which sends nothing while the browser is offline', async () => {
+      const onLine = jest.spyOn(window.navigator, 'onLine', 'get');
+      try {
+        const client = createWalletClient();
+        client.sparkSession(unlocked, { families: { spark: true }, sparkNetwork: 'regtest' });
+        const api = (mockSparkCreated.mock.calls[0][0] as { api: { walletSeed: (token: string) => Promise<unknown> } })
+          .api;
+        const instance = mockWalletApiCreated.mock.calls[0][1] as unknown as { walletSeed: unknown };
+        expect(api.walletSeed).not.toBe(instance.walletSeed);
+
+        mockWalletSeed.mockResolvedValue('seed');
+        onLine.mockReturnValue(true);
+        await expect(api.walletSeed('wallet-token')).resolves.toBe('seed');
+        expect(mockWalletSeed).toHaveBeenCalledTimes(1);
+        expect(mockWalletSeed).toHaveBeenCalledWith('wallet-token');
+
+        onLine.mockReturnValue(false);
+        await expect(api.walletSeed('wallet-token')).rejects.toEqual(
+          expect.objectContaining({ statusCode: 0, message: expect.stringMatching(/^Network error/) }),
+        );
+        expect(mockWalletSeed).toHaveBeenCalledTimes(1);
+      } finally {
+        onLine.mockRestore();
+      }
     });
 
     // wallet-api's transactionPasskeyConfirmation of a Lightning send: the session gets the package's confirmer of the
@@ -1629,7 +1720,7 @@ describe('createWalletClient', () => {
       expect(mockSparkNetworkOf).toHaveBeenCalledWith(config, { env: 'stg' });
       expect(mockSparkCreated).toHaveBeenCalledWith({
         enabled: true,
-        api: mockWalletApiCreated.mock.calls[0][1],
+        api: expect.anything(),
         token: 'wallet-token',
         accountId: 'account-1',
         network: 'regtest',

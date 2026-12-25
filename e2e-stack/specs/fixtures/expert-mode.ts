@@ -92,7 +92,8 @@ export async function historyRows(
 /**
  * The deposit address of a network, as the one Receive flow shows it: the desk's Receive, the network choice where the
  * mode offers several networks (with one, the page opens it at once without a choice), the deposit view (its card
- * names the address that its QR code, Copy and Share carry), then back to the desk.
+ * names the address that Copy and Share carry and its QR code holds; for a Lightning address the QR code holds the https
+ * payment link `https://<app host>/pl?lightning=LNURL1…` instead), then back to the desk.
  */
 export async function depositAddress(page: Page, network: string): Promise<string> {
   await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Receive', exact: true }).click();

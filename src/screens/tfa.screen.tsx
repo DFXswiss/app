@@ -25,6 +25,7 @@ import QRCode from 'react-qr-code';
 import { useLocation } from 'react-router-dom';
 import { BadgeType } from 'src/util/app-store-badges';
 import { useMergedAccount } from 'src/hooks/merged-account.hook';
+import { AccountErrorCode } from 'src/util/account-error-code';
 import { AppStoreBadge } from '../components/app-store-badge';
 import { ErrorHint } from '../components/error-hint';
 import { useSettingsContext } from '../contexts/settings.context';
@@ -80,7 +81,7 @@ export default function TfaScreen(): JSX.Element {
         .catch((error: ApiError) => {
           if (cancelled) return;
           if (handleMergedError(error)) return;
-          if (error.message !== '2FA already set up') {
+          if (error.code !== AccountErrorCode.TFA_ALREADY_SET_UP) {
             setError(error.message ?? 'Unknown error');
           }
         })

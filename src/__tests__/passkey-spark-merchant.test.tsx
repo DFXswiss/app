@@ -127,13 +127,13 @@ describe('PasskeySparkMerchantConfirm', () => {
     // The sats are the headline and the first rows; the fiat amount of the bound text follows them.
     expect(Array.from(document.querySelectorAll('dt')).map((term) => term.textContent)).toEqual([
       'Amount (sats)',
-      'Fee',
+      'Network fee',
       'Total',
       SPARK_MERCHANT_FIAT,
       'Server',
     ]);
     expect(row('Amount (sats)')).toHaveTextContent('21000 sats');
-    expect(row('Fee')).toHaveTextContent('12 sats');
+    expect(row('Network fee')).toHaveTextContent('12 sats');
     expect(row('Total')).toHaveTextContent('21012 sats');
     expect(row('Server')).toHaveTextContent('dev.api.dfx.swiss');
     expect(screen.getByText('21012 sats', { selector: 'p' })).toBeInTheDocument();
@@ -152,7 +152,7 @@ describe('PasskeySparkMerchantConfirm', () => {
   it('cannot be confirmed while the figures are not complete, and shows none of them', () => {
     show({}, false);
     expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
-    expect(screen.queryByText('Fee', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Network fee', { selector: 'dt' })).not.toBeInTheDocument();
     expect(screen.queryByText('Total', { selector: 'dt' })).not.toBeInTheDocument();
     expect(screen.queryByText('21012 sats', { selector: 'p' })).not.toBeInTheDocument();
   });
@@ -226,7 +226,7 @@ describe('SparkMerchantStatus', () => {
     expect(screen.getByTestId('passkey-spark-merchant-paying')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Paying Café Paradeplatz - CHF 15.00…');
     expect(row(SPARK_MERCHANT_FIAT)).toHaveTextContent(/CHF\s15\.00/);
-    expect(screen.queryByText('Fee', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Network fee', { selector: 'dt' })).not.toBeInTheDocument();
   });
 
   it('says to whom it was paid, with what wallet-api stored', () => {
@@ -234,10 +234,10 @@ describe('SparkMerchantStatus', () => {
     expect(screen.getByTestId('passkey-spark-merchant-paid')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Paid to Café Paradeplatz - CHF 15.00');
     expect(row('Amount (sats)')).toHaveTextContent('21000 sats');
-    expect(row('Fee')).toHaveTextContent('12 sats');
+    expect(row('Network fee')).toHaveTextContent('12 sats');
     expect(Array.from(document.querySelectorAll('dt')).map((term) => term.textContent)).toEqual([
       'Amount (sats)',
-      'Fee',
+      'Network fee',
       SPARK_MERCHANT_FIAT,
     ]);
   });

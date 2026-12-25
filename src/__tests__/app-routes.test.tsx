@@ -447,12 +447,14 @@ describe('App routes', () => {
       expect(gated).not.toContain('hardware-key/add');
     });
 
-    it('asks only Admin for the proof on the admin page, the one role its guard admits', () => {
+    // the admin area (canOpenAdminArea) is open to Admin and SuperAdmin, and the endpoints of the page need a proven
+    // session of either
+    it('asks Admin and SuperAdmin for the proof on the admin page, the roles the admin area admits', () => {
       const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
       const gate = element.props.children as JSX.Element;
 
       expect(gate.type).toBe(HardwareKeyGate);
-      expect(gate.props.proofFor).toEqual(['Admin']);
+      expect(gate.props.proofFor).toEqual(['Admin', 'SuperAdmin']);
     });
 
     // React Router renders sibling routes without a key: the gate of /admin/hardware-keys has the same type as the

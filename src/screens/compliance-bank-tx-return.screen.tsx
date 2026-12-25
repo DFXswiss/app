@@ -8,12 +8,13 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation, useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { RefundCreditorFields } from 'src/components/refund/refund-creditor-fields';
 import { RefundDataTable } from 'src/components/refund/refund-data-table';
+import { SubmitReason } from 'src/components/submit-reason';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { ChargebackBlockReason } from 'src/dto/chargeback.dto';
@@ -21,6 +22,7 @@ import { TransactionRefundData, useCompliance } from 'src/hooks/compliance.hook'
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { apiRejectionCode } from 'src/util/known-rejections';
 import { isPendingChargebackNavState, mapRefundApiError, PendingChargebackNavState } from 'src/util/refund-error';
 import { ZipValidation } from 'src/util/validation-rules';
 
@@ -34,14 +36,17 @@ interface FormData {
   creditorCountry: Country;
 }
 
-function formatError(e: unknown, translate: (ns: string, key: string) => string): string {
+interface ScreenError {
+  message: string;
+  code?: string; // the API's code, so ErrorHint shows the hint of a known refusal (e.g. BIC_NOT_ALLOWED)
+}
+
+function formatError(e: unknown, translate: (ns: string, key: string) => string): ScreenError {
   const raw = e instanceof Error ? e.message : 'Unknown error';
   const mapped = mapRefundApiError(raw);
   // Prefer translated compliance copy when we rewrote the message; fall back to raw API text.
-  if (mapped !== raw.trim()) {
-    return translate('screens/compliance', mapped);
-  }
-  return raw;
+  const message = mapped !== raw.trim() ? translate('screens/compliance', mapped) : raw;
+  return { message, code: apiRejectionCode(e) };
 }
 
 export default function ComplianceBankTxReturnScreen(): JSX.Element {
@@ -64,14 +69,14 @@ export default function ComplianceBankTxReturnScreen(): JSX.Element {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<ScreenError>();
   const [refundData, setRefundData] = useState<TransactionRefundData>();
   const [success, setSuccess] = useState(false);
 
   const {
     control,
     handleSubmit,
-    formState: { isValid, errors },
+    formState: { errors, isSubmitted },
     setValue,
   } = useForm<FormData>({ mode: 'onTouched' });
 
@@ -175,7 +180,7 @@ export default function ComplianceBankTxReturnScreen(): JSX.Element {
   if (!refundData) {
     return (
       <StyledVerticalStack gap={6} full center>
-        {error && <ErrorHint message={error} />}
+        {error && <ErrorHint message={error.message} code={error.code} />}
         <StyledButton label={translate('general/actions', 'Back')} onClick={goBack} width={StyledButtonWidth.MD} />
       </StyledVerticalStack>
     );
@@ -256,17 +261,17 @@ export default function ComplianceBankTxReturnScreen(): JSX.Element {
 
           {error && (
             <div>
-              <ErrorHint message={error} />
+              <ErrorHint message={error.message} code={error.code} />
             </div>
           )}
 
+          <SubmitReason isSubmitted={isSubmitted} errors={errors} />
           <StyledButton
             className="dfx-wallet-danger"
             type="submit"
             label={translate('general/actions', 'Confirm refund')}
             onClick={handleSubmit(onSubmit)}
             width={StyledButtonWidth.FULL}
-            disabled={!isValid}
             isLoading={isSubmitting}
           />
 

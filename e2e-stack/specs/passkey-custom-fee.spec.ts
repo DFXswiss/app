@@ -30,6 +30,7 @@ import {
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
+import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import {
   bitcoinRpc,
   blockCount,
@@ -80,13 +81,14 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await payTo(address, 200_000);
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
-    // 200 000 sats at 72 514.31 CHF/BTC.
-    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }), 180_000);
+    // 200 000 sats at 72 514.31 CHF/BTC, on the coin's row (fundedCoinRow: the total of DEV's profile counts the
+    // account's Spark wallet, not the regtest coin).
+    await reloadUntilShown(page, fundedCoinRow(page, 200_000), 180_000);
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(accountId, 90_000, ENV);
 
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     // test.json has walletBtcAmount on: the amount step opens in BTC, and the review shows the BTC typed.
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();

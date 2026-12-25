@@ -16,6 +16,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { ADDRESS_COPIED, COPY_REFUSED_TILE, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
 import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
+import { Lnurl } from '../../../util/lnurl';
 import {
   amountSats,
   amountText,
@@ -64,7 +65,14 @@ import {
 import PasskeySheet from './passkey-sheet';
 import { LightningBackContext } from './passkey-send-back';
 import { useSendPageStep } from './passkey-wallet-page';
-import { formatFiatValue, reviewFiat, useFiatValue, type PrepareFiat, type SendFiat } from './passkey-fiat-value';
+import {
+  formatFiatValue,
+  PRICES_NOT_CURRENT,
+  reviewFiat,
+  useFiatValue,
+  type PrepareFiat,
+  type SendFiat,
+} from './passkey-fiat-value';
 import { TEST_VALUE_HINT } from './passkey-wallet-card';
 import {
   entrySats,
@@ -969,7 +977,7 @@ export function PasskeyReceivePanel({
   );
 }
 
-// The chips of a choice on the Receive and Send pages: the chosen one filled, the others outlined.
+// The chips of a choice on the Receive page: the chosen one filled, the others outlined.
 export const CHOICE_ON = 'min-h-[44px] rounded-full bg-dfxBlue-800 px-4 py-2 text-sm text-white';
 export const CHOICE_OFF =
   'min-h-[44px] rounded-full border border-dfxGray-500 bg-white px-4 py-2 text-sm text-dfxBlue-800';
@@ -1003,7 +1011,9 @@ export function useReceiveMain(
 }
 
 // The deposit card of the Receive page, the same for every network: the QR code of exactly the text that Copy and Share
-// hand over, that text below it (an address in groups of four, a Lightning address `name@domain` whole), and the tiles
+// hand over (for a Lightning address `name@domain` the https payment link of its LNURL instead,
+// `https://<app host>/pl?lightning=LNURL1…`, as Lnurl.addressToPaymentLink builds it: a phone camera opens the page,
+// a Lightning wallet reads the parameter), that text below it (an address in groups of four, a Lightning address whole), and the tiles
 // Copy, Share (where the browser shares) and, where the network has one, Bank purchase. `notice` stands between the card
 // and the tiles. Another text is not on the clipboard: the feedback of the text copied before goes before it paints.
 // `lead` stands first, above the card (the Spark family's invoice or Spark address).
@@ -1034,7 +1044,7 @@ export function ReceiveDeposit({
       {shown !== undefined ? (
         <div className="passkey-receive-card" data-testid="passkey-receive-card">
           <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-            {shown !== '' ? <QrBasic data={shown} frame={false} /> : null}
+            {shown !== '' ? <QrBasic data={whole ? Lnurl.addressToPaymentLink(shown) : shown} frame={false} /> : null}
           </div>
           {whole ? (
             <p
@@ -2267,13 +2277,19 @@ export function PasskeySendPanel({
       : undefined,
   );
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
-  // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it.
-  const fiatLine = (value: string, testValue: boolean, className: string, testId: string) => (
+  // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it, and a value whose price is
+  // not current (wallet-api's `stale`) the mark the portfolio chart shows for such prices (DFXswiss/app#2106).
+  const fiatLine = (value: string, testValue: boolean, className: string, testId: string, stale: boolean) => (
     <p className={`${className} text-sm leading-[1.43] tabular-nums text-dfxGray-800`} data-testid={testId}>
       {formatFiatValue(value, (fiat as SendFiat).currency, locale)}
       {testValue ? (
         <span className="block" data-testid={`${testId}-test`}>
           {t(TEST_VALUE_HINT)}
+        </span>
+      ) : null}
+      {stale ? (
+        <span className="block" data-testid={`${testId}-stale`}>
+          {t(PRICES_NOT_CURRENT)}
         </span>
       ) : null}
     </p>
@@ -2727,7 +2743,11 @@ export function PasskeySendPanel({
         headingId={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
         title={t('Payment sent')}
         amount={shownAmount(review.amount)}
-        extra={doneFiat ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat') : null}
+        extra={
+          doneFiat
+            ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat', doneFiat.stale)
+            : null
+        }
         notice={
           result.alreadySubmitted ? (
             <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
@@ -2809,6 +2829,14 @@ export function PasskeySendPanel({
                 >
                   {formatFiatValue(shownFiat.fee, (fiat as SendFiat).currency, locale)}
                 </span>
+                {shownFiat.stale ? (
+                  <span
+                    className="text-sm font-normal leading-[1.43] text-dfxGray-800"
+                    data-testid="passkey-review-fee-fiat-stale"
+                  >
+                    {t(PRICES_NOT_CURRENT)}
+                  </span>
+                ) : null}
               </span>
             ) : (
               <span key="fee">{`${review.fee} ${t('sats')}`}</span>
@@ -2927,7 +2955,9 @@ export function PasskeySendPanel({
                 tight={customPending}
                 value={shownAmount(review.amount)}
                 extra={
-                  shownFiat ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat') : null
+                  shownFiat
+                    ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat', shownFiat.stale)
+                    : null
                 }
               />
             ) : null}
@@ -3270,7 +3300,7 @@ export function PasskeySendPanel({
             </p>
           ) : null}
           {amountFiat !== undefined
-            ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat')
+            ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat', amountFiat.stale)
             : null}
           {enteredBtc !== undefined ? (
             <p
@@ -3283,6 +3313,13 @@ export function PasskeySendPanel({
                   {t(TEST_VALUE_HINT)}
                 </span>
               ) : null}
+            </p>
+          ) : null}
+          {/* The BTC of a fiat entry and the balance in that currency come from the price of one bitcoin: a price
+              that is not current (wallet-api's `stale`) carries the mark of the other values (DFXswiss/app#2106). */}
+          {fiatPrice?.stale ? (
+            <p className="text-center text-sm leading-[1.43] text-dfxGray-800" data-testid="passkey-amount-price-stale">
+              {t(PRICES_NOT_CURRENT)}
             </p>
           ) : null}
           {amountFromCode && !sendMax ? (
