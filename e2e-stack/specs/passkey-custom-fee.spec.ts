@@ -5,8 +5,8 @@
  * inside them. The device is a Chromium virtual authenticator with the PRF extension; the chain is the regtest chain of
  * the harness.
  *
- * The case runs on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
+ * The case runs on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), the one wallet-api of the harness with
  * `customFeeRate` on (DFXswiss/wallet-api#136); its loc environment, which the loc app of this stack uses, keeps it off
  * and has no switch to turn it on. test.json has walletBtcAmount on too, so the amount is typed in BTC.
  *
@@ -30,6 +30,7 @@ import {
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
+import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import {
   bitcoinRpc,
   blockCount,
@@ -49,11 +50,11 @@ import {
   walletApiFeature,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `customFeeRate` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `customFeeRate` on. */
+const ENV = 'locdev';
 
 test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
   test.beforeEach(async () => {
@@ -80,13 +81,14 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await payTo(address, 200_000);
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
-    // 200 000 sats at 72 514.31 CHF/BTC.
-    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }), 180_000);
+    // 200 000 sats at 72 514.31 CHF/BTC, on the coin's row (fundedCoinRow: the total of DEV's profile counts the
+    // account's Spark wallet, not the regtest coin).
+    await reloadUntilShown(page, fundedCoinRow(page, 200_000), 180_000);
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(accountId, 90_000, ENV);
 
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     // test.json has walletBtcAmount on: the amount step opens in BTC, and the review shows the BTC typed.
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();

@@ -177,6 +177,14 @@ export async function waitForPlatform(page: Page): Promise<void> {
   );
 }
 
+// The wallet's own login card: /wallet opened directly, as a link or the home Wallet tile does. With the switch
+// walletPasskeyTilePrompt as the test switch set holds it, the Passkey tile of /login has the wallet open the passkey
+// prompt instead (product owner order of 2026-12-17); the cases of that way in are in passkey-login.spec.ts, "the
+// Passkey tile of /login".
+export async function openWalletLogin(page: Page, query = ''): Promise<void> {
+  await page.goto(`/wallet?feature=Passkey&lang=en${query}`);
+}
+
 export const DESK_CHALLENGE = {
   challengeId: '11111111-1111-4111-8111-111111111111',
   challenge: deskBase64Url(Array.from({ length: 32 }, (_, index) => index + 1)),
@@ -186,7 +194,20 @@ export const DESK_CHALLENGE = {
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
 // wallet-api's feature portfolioHistory on, as the portfolio routes answer (portfolioRoute).
-const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false }, features: { portfolioHistory: true } };
+const BITCOIN_ONLY = {
+  networks: {
+    Bitcoin: true,
+    BitcoinMutinynet: true,
+    BitcoinTestnet4: true,
+    BitcoinRegtest: true,
+    Spark: true,
+    Lightning: true,
+    Ethereum: true,
+    Waystone: true,
+  },
+  families: { bitcoin: true, evm: false, spark: false },
+  features: { portfolioHistory: true },
+};
 
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
@@ -302,14 +323,19 @@ function deskAccountAnswer(raw: string | null): Record<string, unknown> {
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
 // `features`: the wallet features wallet-api names as on in its config (for example `emailPasswordLogin`); none by
 // default, as in wallet-api's answer without them.
-async function installDeskRoutes(page: Page, features?: Record<string, boolean>): Promise<void> {
+// `families`: the families wallet-api names instead of Bitcoin only (with `sparkNetwork` for the spark family).
+async function installDeskRoutes(
+  page: Page,
+  features?: Record<string, boolean>,
+  families?: { families: Record<string, boolean>; sparkNetwork?: string },
+): Promise<void> {
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
     if (method === 'GET' && path.endsWith('/wallet/config')) {
-      return fulfillJson(route, features ? { ...BITCOIN_ONLY, features } : BITCOIN_ONLY);
+      return fulfillJson(route, { ...BITCOIN_ONLY, ...(families ?? {}), ...(features ? { features } : {}) });
     }
     const portfolio = portfolioRoute(url, method);
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
@@ -397,15 +423,76 @@ export async function openDesk(
   page: Page,
   mode: 'unlocked' | 'locked',
   dismissFirstGet = false,
-  options: { borderless?: boolean; languages?: DeskLanguage[]; features?: Record<string, boolean> } = {},
+  options: {
+    borderless?: boolean;
+    languages?: DeskLanguage[];
+    features?: Record<string, boolean>;
+    families?: { families: Record<string, boolean>; sparkNetwork?: string };
+  } = {},
 ): Promise<void> {
   await installDeskAuthenticator(page, mode !== 'locked', dismissFirstGet);
   await installLoginRoutes(page, options.languages);
-  await installDeskRoutes(page, options.features);
-  await page.goto(`/login?feature=Passkey&lang=en${options.borderless ? '&borderless=1' : ''}`);
+  await installDeskRoutes(page, options.features, options.families);
+  // The login card of the wallet with its Log in, which the cases press themselves (openWalletLogin).
+  await openWalletLogin(page, options.borderless ? '&borderless=1' : '');
+  await waitForPlatform(page);
+}
+
+const PROMPTS_KEY = 'e2e.passkeyPrompts';
+
+// Counts every passkey prompt (navigator.credentials.get) of the tab, across reloads (sessionStorage), and notes every
+// login card of the wallet that was ever added to the page, also one that showed for a moment only. Added after the
+// authenticator, so it wraps that one.
+async function watchPasskeyPrompts(page: Page): Promise<void> {
+  await page.addInitScript((key) => {
+    const credentials = navigator.credentials;
+    const get = credentials.get.bind(credentials);
+    credentials.get = ((options?: CredentialRequestOptions) => {
+      sessionStorage.setItem(key, String(Number(sessionStorage.getItem(key) ?? '0') + 1));
+      return get(options);
+    }) as CredentialsContainer['get'];
+    const card = '[data-testid="passkey-login-card"]';
+    new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (node instanceof Element && (node.matches(card) || node.querySelector(card) != null)) {
+            (window as unknown as { __loginCardShown?: boolean }).__loginCardShown = true;
+          }
+        });
+      }
+    }).observe(document, { childList: true, subtree: true });
+  }, PROMPTS_KEY);
+}
+
+export async function passkeyPromptsOfTab(page: Page): Promise<number> {
+  return page.evaluate((key) => Number(sessionStorage.getItem(key) ?? '0'), PROMPTS_KEY);
+}
+
+// Whether a login card of the wallet was added to this document at any moment since it loaded.
+export async function loginCardShown(page: Page): Promise<boolean> {
+  return page.evaluate(() => (window as unknown as { __loginCardShown?: boolean }).__loginCardShown === true);
+}
+
+// The way in of the Passkey tile of /login with walletPasskeyTilePrompt (product owner order of 2026-12-17): the click
+// opens /wallet, which opens the passkey prompt without its login card and Log in. `held`: the prompt stays open (no
+// answer of the device).
+// The in-page authenticator proves no real user activation, no Safari and no Touch ID.
+export async function openDeskFromTile(page: Page, mode: 'unlocked' | 'held', dismissFirstGet = false): Promise<void> {
+  if (mode === 'held') {
+    await stubPasskeyPlatform(page, true);
+    await page.addInitScript(() => {
+      navigator.credentials.get = (() => new Promise(() => undefined)) as CredentialsContainer['get'];
+    });
+  } else {
+    await installDeskAuthenticator(page, true, dismissFirstGet);
+  }
+  await watchPasskeyPrompts(page);
+  await installLoginRoutes(page);
+  // after the login routes: the route added last answers first
+  await installDeskRoutes(page);
+  await page.goto('/login?feature=Passkey&lang=en');
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
   await page.locator('[data-dfx-tile="login-with-passkey"]').click();
-  await waitForPlatform(page);
 }
 
 // Bitcoin only: one Regtest row with the device's receive address after discovery (index 1, since

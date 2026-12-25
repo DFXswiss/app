@@ -1,4 +1,4 @@
-import { AmlReason, CallQueue, CheckStatus, useAuthContext } from '@dfx.swiss/react';
+import { AmlReason, CallQueue, CheckStatus } from '@dfx.swiss/react';
 import { useState } from 'react';
 import type { ComplianceUserData, TransactionInfo } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
@@ -8,7 +8,8 @@ import { MONTHLY_LIMIT_CLEAR_LABEL, MonthlyLimitClearRow } from './monthly-limit
 import { REF_USER_KYC_CLEAR_LABEL, RefUserKycClearRow } from './ref-user-kyc-clear-row';
 import { SCORECHAIN_CLEAR_LABEL, ScorechainClearRow } from './scorechain-clear-row';
 import { StaffIdentityBlock } from './staff-identity';
-import { canManuallySetAmlPass } from 'src/util/aml-pass.util';
+import { useSessionUser } from 'src/contexts/session-user.context';
+import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 import { canResetBuyCryptoAmlForReview, hasBuyCryptoReviewResetEligibleState } from 'src/util/buy-crypto-reset.util';
 import { hasBuyFiatReviewResetEligibleState } from 'src/util/buy-fiat-reset.util';
 import { statusBadge } from 'src/util/compliance-helpers';
@@ -85,8 +86,9 @@ function TransactionEntry({
   onScorechainCleared?: () => Promise<void>;
 }): JSX.Element {
   const { navigate } = useNavigation();
-  const { session } = useAuthContext();
-  const allowPass = canManuallySetAmlPass(session?.role);
+  // The API decides whether the session may set a manual Pass (capabilities of the session's user).
+  const { user: staffUser } = useSessionUser();
+  const allowPass = staffSessionCapabilities(staffUser).canManuallySetAmlPass;
   const amlCheckOptions = AML_CHECK_OPTIONS.filter((opt) => opt !== CheckStatus.PASS || allowPass);
   const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
   const [amlCheck, setAmlCheck] = useState<string>(tx.amlCheck);

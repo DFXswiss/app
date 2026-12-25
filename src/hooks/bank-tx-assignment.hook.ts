@@ -18,6 +18,16 @@ export interface UnassignedBankTx {
   // Account of the suggested route, or the account holding the sender IBAN when no route is unambiguous.
   buyCandidateUserDataId?: number;
   buyCandidateReason?: BuyCandidateReason;
+  // The active buy routes of buyCandidateUserDataId (empty without a suggested account). The API sends the field only
+  // while its route picker is on (DFXswiss/backend switch bankTxRoutePicker); without it the form keeps the manual id.
+  buyCandidateRoutes?: BuyCandidateRoute[];
+}
+
+export interface BuyCandidateRoute {
+  id: number;
+  assetName?: string;
+  blockchain?: string;
+  bankUsage: string;
 }
 
 // Why the API suggests a buy route or an account (DFXswiss/backend, BuyCandidateReason): the reference carries the
@@ -52,12 +62,39 @@ export const AssignableBankTxTypes = [
   'ExtraordinaryExpenses',
 ];
 
+// One manually entered bank transaction as the API takes it (CreateManualBankTxDto of DFXswiss/backend): the server
+// validates the fields and builds the camt.053 statement from them.
+export interface CreateManualBankTxDto {
+  bookingDate: string;
+  valueDate: string;
+  amount: string;
+  currency: string;
+  direction: 'CRDT' | 'DBIT';
+  accountIban: string;
+  accountOwner: string;
+  accountBank: string;
+  name: string;
+  street?: string;
+  houseNumber?: string;
+  zip?: string;
+  city?: string;
+  country?: string; // ISO alpha-2 symbol
+  iban: string;
+  remittanceInfo: string;
+}
+
 export function useBankTxAssignment(): {
   getUnassignedBankTx: () => Promise<UnassignedBankTx[]>;
   assignBankTx: (id: number, dto: AssignBankTxDto) => Promise<void>;
   assignBankTxToBuy: (id: number, buyId: number) => Promise<void>;
+  createManualBankTx: (dto: CreateManualBankTxDto) => Promise<void>;
 } {
   const { call } = useGuardedApi();
+
+  // The Admin entry of one bank transaction no statement delivered; the API answers without a body.
+  async function createManualBankTx(dto: CreateManualBankTxDto): Promise<void> {
+    return call<void>({ url: 'bankTx/manual', method: 'POST', data: dto });
+  }
 
   // The staff assignment (Support, Compliance, Admin): only a buy route, only for an unassigned credit.
   async function assignBankTxToBuy(id: number, buyId: number): Promise<void> {
@@ -85,6 +122,7 @@ export function useBankTxAssignment(): {
       getUnassignedBankTx,
       assignBankTx,
       assignBankTxToBuy,
+      createManualBankTx,
     }),
     [call],
   );

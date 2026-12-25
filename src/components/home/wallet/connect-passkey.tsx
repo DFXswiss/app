@@ -6,7 +6,7 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import PasskeyDesk, { PasskeyOfflineDesk, type WalletTradeSlot } from './passkey-desk';
+import PasskeyDesk, { PasskeyOfflineDesk, type WalletReferralSlot, type WalletTradeSlot } from './passkey-desk';
 import {
   dropWalletDisplay,
   getWalletDisplay,
@@ -16,6 +16,7 @@ import {
   useWalletDisplay,
 } from './passkey-offline';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
+import { asksPasskeyLogin, passkeyTilePromptOn } from './passkey-login-start';
 import PasskeyBusinessDetail from './passkey-business-detail';
 import PasskeyEmailStep, {
   lastEmailAccountOfTab,
@@ -33,6 +34,7 @@ import PasskeyPassword, {
   passkeyPasswordRateLimited,
 } from './passkey-password';
 import PasskeyTxDetail from './passkey-tx-detail';
+import { PasskeyMainnetOnly } from './passkey-network-receive';
 import { usePasskeyLiveUpdates } from './passkey-live';
 import type { ReceiveFamily, SendPayment } from './passkey-transfer';
 import {
@@ -45,6 +47,7 @@ import type { PasskeyHistory } from './passkey-wallet-history';
 import {
   passkeyDismissed,
   passkeyMessage,
+  passkeyNetworkRefused,
   passkeyOsTooOld,
   passkeyPlatformView,
   passkeyPrfUnsupported,
@@ -61,6 +64,7 @@ import {
   PASSKEY_IN_APP_IOS,
   PASSKEY_LINK_COPIED,
   PASSKEY_LOGIN_HEADING,
+  PASSKEY_NETWORK_REFUSED,
   PASSKEY_OPEN_BROWSER,
   PASSKEY_PLATFORM_BLOCK,
   PASSKEY_PREPARING,
@@ -180,6 +184,14 @@ function refusedRestore(error: unknown): boolean {
   return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
+// A prompt without the click's user activation: the browser's NotAllowedError (also an ordinary dismissal of the
+// prompt, which the browser does not tell apart), or the user-activation check of @dfx.swiss/wallet
+// (UserActivationMissingError, a WalletError whose `code` is 'user-activation-missing').
+function tilePromptRefused(error: unknown): boolean {
+  const record = error as { name?: unknown; code?: unknown } | null;
+  return record?.name === 'NotAllowedError' || record?.code === 'user-activation-missing';
+}
+
 function endUnlessKept(session: OpenPasskey): void {
   if (!keptSessions.has(session.token)) endWalletSession(session);
 }
@@ -230,6 +242,15 @@ function copyPageUrl(invite?: string): Promise<boolean> {
   return writeClipboard(pageUrl(invite));
 }
 
+// Runs `onShow` after the commit that shows it: the start of the requested passkey prompt from the place of the login
+// card. Its effect runs before the effects of ConnectPasskey itself (children first).
+function StartOnShow({ onShow }: { onShow: () => void }): null {
+  useEffect(() => {
+    onShow();
+  }, []);
+  return null;
+}
+
 const FLOW_TITLE = 'text-center text-lg font-bold leading-[1.3] text-dfxBlue-800';
 const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 
@@ -239,10 +260,16 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // `invitation`: the page came through an invitation link that the passkey wallet still has to carry; `invite`: the
 // invitation the page came with, for a link to another browser (both read by the caller, outside the wallet folder).
 // `trade`: the DFX buy and sell form of /wallet/buy and /wallet/sell, handed on to the desk (see WalletTradeSlot).
+// `referral`: the referral link and invitations of /wallet/referral, handed on the same way (see WalletReferralSlot).
 export default function ConnectPasskey(
-  props: ConnectProps & { invitation?: boolean; invite?: string; trade?: WalletTradeSlot },
+  props: ConnectProps & {
+    invitation?: boolean;
+    invite?: string;
+    trade?: WalletTradeSlot;
+    referral?: WalletReferralSlot;
+  },
 ): JSX.Element {
-  const { onCancel, scrollRef, invitation, invite, trade, loginReturn } = props;
+  const { onCancel, scrollRef, invitation, invite, trade, referral, loginReturn } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -283,6 +310,30 @@ export default function ConnectPasskey(
   useEffect(() => {
     if (paymentTxid !== undefined && paymentTxid !== txid) setPaymentTxid(undefined);
   }, [paymentTxid, txid]);
+  // The Passkey tile of /login asked for the passkey sign-in (passkey-login-start.ts, switch
+  // walletPasskeyTilePrompt). Read once when this screen mounts, on /wallet only, and taken out of the history entry by
+  // the effect of its first render, as the payment hand-off above. That render still waits for the platform check, so
+  // the request is gone before any prompt can start. This order rests on `report` starting undefined (useState below)
+  // and being set only when the asynchronous checkPasskeyPlatform resolves (its effect below); a platform report that
+  // were known synchronously or cached at the first render would break it. A later reload, Back or Forward and every
+  // new start of this screen (Cancel) find none. Where the login card would show, the prompt opens instead
+  // (loginCardStart below). With an e-mail account of this tab there is no prompt: its e-mail step shows when
+  // wallet-api offers the e-mail sign-in (owner decision of 2026-12-15), otherwise the login card.
+  // This screen has a second automatic start, `loginReturn` (autoLoginRef below, before the open wallet): the Passkey
+  // tile of /login for a fresh target of a page that asked for a sign-in, on /login itself. The two stay apart because
+  // they end differently: this request ends at the first settled view that is not the login card, while
+  // `loginReturn` waits through such views (an e-mail step until the visitor leaves it for the passkey). They exclude
+  // each other: this request is read on /wallet only, `loginReturn` comes only outside the wallet pages
+  // (home.screen.tsx), and its start stays off while this request was read, so at most one prompt opens by itself.
+  // The request is read only while the switch is on (passkeyTilePromptOn, the accessor the sender uses as well), so
+  // with it off this screen behaves exactly as without the switch, also for a history entry that carries a request.
+  const loginStartAsked = useRef(
+    passkeyTilePromptOn() && location.pathname === WALLET_ROOT && asksPasskeyLogin(location.state),
+  );
+  const [loginStart, setLoginStart] = useState(() => loginStartAsked.current && lastEmailAccountOfTab() === undefined);
+  useEffect(() => {
+    if (loginStartAsked.current) navigate(WALLET_ROOT, { replace: true, state: null });
+  }, []);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   // While the wallet is open (unlocked), its screens follow wallet-api's events (switch walletLiveUpdates).
   usePasskeyLiveUpdates(open?.token);
@@ -393,6 +444,22 @@ export default function ConnectPasskey(
     };
   }, []);
 
+  // The client of the passkey ceremony that runs now (login, authenticate, register), until that run() ends. Cancel and
+  // the removal of the screen give it up through it, so its navigator.credentials call ends and the next one can start.
+  const ceremonyClientRef = useRef<ReturnType<typeof createWalletClient> | undefined>(undefined);
+
+  function ceremonyClient(): ReturnType<typeof createWalletClient> {
+    const client = createWalletClient();
+    ceremonyClientRef.current = client;
+    return client;
+  }
+
+  function giveUpCeremony(): void {
+    const client = ceremonyClientRef.current;
+    ceremonyClientRef.current = undefined;
+    client?.cancelCeremony();
+  }
+
   // Every removal marks the running ceremony abandoned during the commit that removes this component.
   // The header back button unmounts the screen and does not call cancel(). A passive effect is too late:
   // the wallet-api answer can settle before it.
@@ -404,6 +471,8 @@ export default function ConnectPasskey(
     return () => {
       unmountedRef.current = true;
       abandonedRef.current = true;
+      // The browser's Back during a prompt removes the screen without Cancel; give the prompt up all the same.
+      giveUpCeremony();
       leavePasswordStep(step);
     };
   }, []);
@@ -646,7 +715,20 @@ export default function ConnectPasskey(
     setView(restView());
   }
 
-  function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown): void {
+  function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown, fromTile: boolean): void {
+    // The prompt the Passkey tile of /login asked for opens without a click on this page, and the click's user
+    // activation may be gone by then (the move to /wallet, the wallet's code, the platform check, a restore, the
+    // challenge). Two refusals follow from that: @dfx.swiss/wallet checks navigator.userActivation itself before the
+    // prompt and throws its UserActivationMissingError (`code` 'user-activation-missing', in every browser with that
+    // API), and a browser may refuse the prompt with NotAllowedError without showing anything (Safari);
+    // NotAllowedError is also a dismissal. The visitor may never have seen a prompt, so the sign-in card with its own
+    // Log in shows, as on /wallet without the request, instead of the choice or the error card. The request is used up
+    // already: no second prompt opens by itself. Only this start; a Log in, loginReturn and every other error keep the
+    // views below.
+    if (fromTile && nextEntry === 'login' && tilePromptRefused(caught)) {
+      setView('idle');
+      return;
+    }
     // A failed e-mail step stays on its step with the reason: wrong address or password, too many attempts (with the
     // time wallet-api names), an address with an account, the feature off at wallet-api, the network.
     if (isEmailEntry(nextEntry)) {
@@ -706,6 +788,12 @@ export default function ConnectPasskey(
       setView('error');
       return;
     }
+    // The wallet package failed the sign-in closed: wallet-api names a Spark network this device refuses.
+    if (passkeyNetworkRefused(caught)) {
+      setSheetError(PASSKEY_NETWORK_REFUSED);
+      setView('error');
+      return;
+    }
     // A known code (wallet-api unreachable, too many attempts, …) names what happened; anything else shows the
     // general sentence of the wallet, never the raw message. The unknown-passkey and wallet-name texts belong to their own card
     // and field above, so they do not stand here for another ceremony.
@@ -731,6 +819,7 @@ export default function ConnectPasskey(
     nextEntry: CeremonyEntry,
     action: (initialSession: OpenPasskey | undefined, step: number) => Promise<SheetView | undefined>,
     restore = false,
+    fromTile = false,
   ): Promise<void> {
     if (busyRef.current) return;
     if (!restore) startedHereRef.current = true;
@@ -757,6 +846,8 @@ export default function ConnectPasskey(
         return;
       }
       claim.held = true;
+      // Cancel or the removal of the screen during the claim: no ceremony starts; the claim goes back below.
+      if (abandonedRef.current) return;
       const next = await action(initialSession, step);
       // The password step of a password account keeps the claim until its session opens the wallet or ends.
       if (lockedSessionRef.current) {
@@ -785,11 +876,13 @@ export default function ConnectPasskey(
         setView('welcome');
         return;
       }
-      applyCeremonyError(nextEntry, caught);
+      applyCeremonyError(nextEntry, caught, fromTile);
     } finally {
       // The ceremony ends its claim; with no wallet open and no other ceremony running, another tab may open it.
       if (claim.held) releaseWalletTab();
       if (restoreClaimRef.current === claim) restoreClaimRef.current = undefined;
+      // An ended ceremony is not given up later.
+      ceremonyClientRef.current = undefined;
       busyRef.current = false;
       if (!unmountedRef.current) setBusy(false);
     }
@@ -946,15 +1039,50 @@ export default function ConnectPasskey(
             ? 'locked'
             : undefined;
 
-  function startLogin(): void {
-    void run('login', async (initialSession, step) =>
-      remember(await createWalletClient().login(), initialSession, step),
+  function startLogin(fromTile = false): void {
+    void run(
+      'login',
+      async (initialSession, step) => remember(await ceremonyClient().login(), initialSession, step),
+      false,
+      fromTile,
     );
   }
 
+  // The requested passkey prompt (loginStart above) starts once, from the place of the login card: only once the
+  // restore of a kept session and the platform check are over and no other view of the sign-in shows. Starting it
+  // consumes the request, so after a dismissed, cancelled or failed prompt no second one opens by itself, also not on a
+  // later return to the login card (a second call in the same commit, as under StrictMode, finds the ceremony running:
+  // run()). The first settled view that is not the login card (the open wallet, the offline view, the password or
+  // e-mail step, the error card of a failed restore, another tab, a platform the wallet cannot use) ends the request
+  // without a prompt, so a later return to the login card (Back, Cancel of the password step) opens none either. The
+  // login card's place starts it in its own effect (StartOnShow), which runs before this one. It checks neither `busy`
+  // nor `restoring` itself: it mounts only where the render reaches `if (loginStart)`, and the render returns earlier
+  // for a running ceremony or restore (a restore runs through run(), so `if (busy)` covers it) and for the views above
+  // the login card; that order is its guard. A restore that found nothing may leave one render with `busy` already
+  // false and `restoring` still true; the prompt may start then, which is right, since the login card would show next.
+  function loginCardStart(): void {
+    setLoginStart(false);
+    startLogin(true);
+  }
+  const platformPending = passkeyPlatformView(report) === 'pending';
+  const offlineShown = offlineDisplay !== undefined && !busy;
+  const passwordShown = !busy && (view === 'password-set' || view === 'password-unlock');
+  useEffect(() => {
+    if (!loginStart) return;
+    // The open wallet, the offline view of the kept wallet and the password step of a kept session render before the
+    // platform check is in (the render below returns them first), so they end the request at once: a lock, a sign-out
+    // or Cancel of the password step while the check still runs then leaves the login card, never the tile's prompt.
+    if (open || offlineShown || passwordShown) {
+      setLoginStart(false);
+      return;
+    }
+    if (busy || restoring || platformPending) return;
+    setLoginStart(false);
+  }, [loginStart, busy, restoring, platformPending, open, offlineShown, passwordShown]);
+
   function startAuthenticate(): void {
     void run('authenticate', async (initialSession, step) =>
-      remember(await createWalletClient().login(), initialSession, step),
+      remember(await ceremonyClient().login(), initialSession, step),
     );
   }
 
@@ -1014,7 +1142,7 @@ export default function ConnectPasskey(
     // With the switch passwordWallet, a passkey without PRF registers a password account instead of failing; the
     // password step then sets up its seed. A PRF passkey stays password-free.
     void run('register', async (initialSession, step) =>
-      remember(await createWalletClient().register(name, FeatureFlags.passwordWallet), initialSession, step, true),
+      remember(await ceremonyClient().register(name, FeatureFlags.passwordWallet), initialSession, step, true),
     );
   }
 
@@ -1092,10 +1220,12 @@ export default function ConnectPasskey(
     setCopied(false);
   }
 
-  // Close and Cancel abandon the ceremony while this screen is still mounted. The parent may keep it
-  // mounted after onCancel. The layout cleanup above covers every path that removes the component.
+  // Close and Cancel abandon the ceremony while this screen is still mounted, and give its passkey prompt up
+  // (giveUpCeremony): its rejection then shows no error and no choice. The parent may keep it mounted after onCancel.
+  // The layout cleanup above covers every path that removes the component.
   function cancel(): void {
     abandonedRef.current = true;
+    giveUpCeremony();
     onCancel();
   }
 
@@ -1143,7 +1273,8 @@ export default function ConnectPasskey(
     return { label: translate('general/actions', 'Back'), onClick: backToLoginCard };
   }
 
-  function preparing(ceremony = true): JSX.Element {
+  // `onShow`: runs once when this view takes the place of the login card (the requested passkey prompt).
+  function preparing(ceremony = true, onShow?: () => void): JSX.Element {
     const preparingText = translate('screens/home', PASSKEY_PREPARING);
     return (
       <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)} back={ceremony ? undefined : backToDfx()}>
@@ -1163,6 +1294,7 @@ export default function ConnectPasskey(
               </span>
             </span>
           </p>
+          {onShow ? <StartOnShow onShow={onShow} /> : null}
         </div>
       </PasskeyFlowFrame>
     );
@@ -1176,7 +1308,9 @@ export default function ConnectPasskey(
   // decision of 2026-12-15): the prompt waits until the person leaves that step for the passkey, also while
   // wallet-api's answer on the e-mail sign-in is still out. A dismissed or failed prompt ends on its usual card, whose
   // buttons start it again.
-  const autoLoginRef = useRef(loginReturn !== undefined);
+  // It is the second automatic start of this screen beside the request of the Passkey tile on /wallet (loginStart,
+  // see there why both stay); it stays off when that request was read, so the two never both open a prompt.
+  const autoLoginRef = useRef(loginReturn !== undefined && !loginStartAsked.current);
   useEffect(() => {
     if (!autoLoginRef.current || open || busy || restoring || passwordBusy || view !== 'idle') return;
     if (passkeyPlatformView(report) !== 'ready' || offlineDisplay) return;
@@ -1213,13 +1347,21 @@ export default function ConnectPasskey(
         onUnknown={() => navigate(WALLET_ROOT, { replace: true })}
       />
     );
+    // Switch walletExpertMode: a transaction of Mainnet never shows on Testnet (passkey-network-receive.tsx).
     return (
       <StyledVerticalStack gap={2} center full>
-        {payment || paymentTxid === txid ? (
-          bitcoinPage
-        ) : (
-          <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />
-        )}
+        <PasskeyMainnetOnly
+          token={open.token}
+          network={open.bitcoinNetwork}
+          read={() => createWalletClient().walletSettings(open)}
+          onLeave={() => navigate(WALLET_ROOT, { replace: true })}
+        >
+          {payment || paymentTxid === txid ? (
+            bitcoinPage
+          ) : (
+            <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />
+          )}
+        </PasskeyMainnetOnly>
       </StyledVerticalStack>
     );
   }
@@ -1239,6 +1381,7 @@ export default function ConnectPasskey(
           invitation={invitation}
           returnTo={onWalletPage ? undefined : loginReturn}
           trade={trade}
+          referral={referral}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
         />
@@ -1535,6 +1678,11 @@ export default function ConnectPasskey(
       </PasskeyFlowFrame>
     );
   }
+
+  // The Passkey tile of /login asked for the prompt: the preparing view takes the place of the login card, which does
+  // not render meanwhile, and the effect of this view starts the prompt (loginCardStart). Its guard against a running
+  // ceremony or restore is the order of this render: `if (busy)` returns above, before this line is reached.
+  if (loginStart) return preparing(true, loginCardStart);
 
   // Switch walletLoginCreate: the login card also offers a new wallet, so a visitor without a passkey never has to start
   // with a passkey prompt that cannot succeed (#2225). The card is the same for every account type (PRF, password and

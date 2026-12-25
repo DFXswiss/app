@@ -46,6 +46,38 @@ export const HOSTED: Readonly<Record<HostedEnv, HostedSite>> = Object.freeze({
 const TLS_EDGE = 'tls-edge';
 
 /**
+ * The app pages the tests open on http://localhost: the STG and DEV builds (`HOSTED`, Bitcoin mainnet, as deployed),
+ * and the isolated loc builds on DEV's and STG's wallet-api profile (`locdev`, `locstg`, compose.yml frontend-locdev and
+ * frontend-locstg): the app built for a local API, so it runs BitcoinRegtest, against a wallet-api with DEV's or STG's
+ * switches. The onchain cases that fund or
+ * pay on the sandbox's regtest chain run there, since no chain of the sandbox serves Bitcoin mainnet (owner decision
+ * of 2026-12-20: no hosted Regtest).
+ */
+export type BuildPage = HostedEnv | 'locdev' | 'locstg';
+
+type PageForwarders = {
+  readonly localPort: number;
+  readonly frontend: string;
+  /** The local API port the build calls and the front-api behind it, for a build of a local API. */
+  readonly api?: { readonly port: number; readonly host: string; readonly hostPort: number };
+};
+
+const PAGES: Readonly<Record<BuildPage, PageForwarders>> = Object.freeze({
+  stg: { localPort: HOSTED.stg.localPort, frontend: HOSTED.stg.frontend },
+  dev: { localPort: HOSTED.dev.localPort, frontend: HOSTED.dev.frontend },
+  locdev: {
+    localPort: 3005,
+    frontend: 'frontend-locdev',
+    api: { port: 3015, host: 'front-api-locdev', hostPort: 3000 },
+  },
+  locstg: {
+    localPort: 3006,
+    frontend: 'frontend-locstg',
+    api: { port: 3016, host: 'front-api-locstg', hostPort: 3000 },
+  },
+});
+
+/**
  * The URL of a page request to a hosted API name on the front-api tls-edge passes it to, for a request this process
  * sends itself (`route.fetch`): only the browser resolves the hosted names (HOSTED_RESOLVER_ARGS), this process does not.
  * Send it with `hostedApiHeaders`, the headers tls-edge adds.
@@ -60,6 +92,17 @@ export function hostedApiUrl(pageUrl: string): string {
 /** The headers of a page request to a hosted API name as tls-edge passes them to its front-api. */
 export function hostedApiHeaders(request: Request): Record<string, string> {
   return { ...request.headers(), host: new URL(request.url()).host, 'x-forwarded-proto': 'https' };
+}
+
+/**
+ * The options of `route.fetch` for a page request to the API of a build: a hosted API name goes to its front-api
+ * (`hostedApiUrl`, `hostedApiHeaders`); the local API of an isolated loc build (http://localhost:3015 or :3016) is
+ * reachable from this process as it is, so nothing changes.
+ */
+export function pageApiFetch(request: Request): { url?: string; headers?: Record<string, string> } {
+  const host = new URL(request.url()).hostname;
+  if (!Object.values(HOSTED).some((site) => site.apiHost === host)) return {};
+  return { url: hostedApiUrl(request.url()), headers: hostedApiHeaders(request) };
 }
 
 /** The four hosted names: the two app hosts and the two API hosts. */
@@ -99,17 +142,11 @@ function portOpen(port: number): Promise<boolean> {
   });
 }
 
-/**
- * Serves the build of `env` on http://localhost:<localPort>. It is the production build of scripts/build.sh, not the
- * development server of `npm run start:stg` or `start:dev` (port 3001, loc.json): the relying party depends only on
- * the page host, and 3001 is the loc app's port in this stack.
- */
-export async function ensureLocalBuildPage(env: HostedEnv): Promise<string> {
-  const { localPort, frontend } = HOSTED[env];
-  const origin = `http://localhost:${localPort}`;
-  if (await portOpen(localPort)) return origin;
+/** Forwards 127.0.0.1:<port> to <host>:<hostPort> once; a port that already listens is kept. */
+async function forward(port: number, host: string, hostPort: number, what: string): Promise<void> {
+  if (await portOpen(port)) return;
   await new Promise<void>((resolve, reject) => {
-    const child = spawn('socat', [`TCP-LISTEN:${localPort},bind=127.0.0.1,fork,reuseaddr`, `TCP:${frontend}:80`], {
+    const child = spawn('socat', [`TCP-LISTEN:${port},bind=127.0.0.1,fork,reuseaddr`, `TCP:${host}:${hostPort}`], {
       stdio: 'ignore',
       detached: true,
     });
@@ -120,10 +157,23 @@ export async function ensureLocalBuildPage(env: HostedEnv): Promise<string> {
     });
   });
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    if (await portOpen(localPort)) return origin;
+    if (await portOpen(port)) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  throw new Error(`The page forwarder of the ${env} build is not listening on 127.0.0.1:${localPort}`);
+  throw new Error(`The forwarder of ${what} is not listening on 127.0.0.1:${port}`);
+}
+
+/**
+ * Serves the build of `env` on http://localhost:<localPort>. It is the production build of scripts/build.sh, not the
+ * development server of `npm run start:stg` or `start:dev` (port 3001, loc.json): the relying party depends only on
+ * the page host, and 3001 is the loc app's port in this stack. The isolated loc build (`locdev`) also gets its local
+ * API port (http://localhost:3015, its front-api).
+ */
+export async function ensureLocalBuildPage(env: BuildPage): Promise<string> {
+  const { localPort, frontend, api } = PAGES[env];
+  if (api) await forward(api.port, api.host, api.hostPort, `the API of the ${env} build`);
+  await forward(localPort, frontend, 80, `the page of the ${env} build`);
+  return `http://localhost:${localPort}`;
 }
 
 /** Opens `/wallet` on `origin` and waits for the passkey login form. */

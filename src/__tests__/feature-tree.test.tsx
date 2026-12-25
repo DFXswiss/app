@@ -396,7 +396,21 @@ describe('FeatureTree', () => {
     );
   });
 
-  it('makes the login-with-passkey tile a link to /wallet like the other entries of the passkey wallet', () => {
+  it('gates the login-with-agent tile with its app picture to the test hosts or the agent feature', () => {
+    const login = FeatureTree.find((page) => page.id === 'login');
+    const agent = login?.tiles.find((tile) => tile.id === 'login-with-agent');
+    expect(agent).toEqual({
+      id: 'login-with-agent',
+      title: 'AI agent',
+      img: '/images/wallets/ai-agent.svg',
+      feature: 'agent',
+      openOnTestNetwork: true,
+      wallet: { type: WalletType.CLI_ETH, blockchain: Blockchain.ETHEREUM, agentLogin: true },
+      blockchains: [Blockchain.ETHEREUM],
+    });
+  });
+
+  it('gives the login-with-passkey tile the link /wallet and no wallet of its own', () => {
     const login = FeatureTree.find((page) => page.id === 'login');
     const passkey = login?.tiles.find((tile) => tile.id === 'login-with-passkey');
     expect(passkey).toEqual({
@@ -407,7 +421,8 @@ describe('FeatureTree', () => {
       walletType: WalletType.PASSKEY,
       blockchains: [Blockchain.BITCOIN],
     });
-    // No wallet of its own: the tile opens no sign-in in place on /login.
+    // No wallet of its own: without a fresh sign-in target the tile is a link to /wallet; with one, handleNext of
+    // home.screen.tsx signs in on /login through the passkey wallet (#2183), not through a wallet of this entry.
     expect(passkey && 'wallet' in passkey).toBe(false);
   });
 
@@ -524,6 +539,21 @@ describe('useFeatureTree', () => {
     const remote = page.tiles.filter((tile) => tile.img.startsWith('https://'));
     expect(remote.length).toBeGreaterThan(0);
     for (const tile of remote) expect(tile.img.endsWith('_en.jpg')).toBe(true);
+  });
+
+  it('keeps the agent tile with its own picture only on a test host or with the agent feature', () => {
+    const ids = () => {
+      const { result, unmount } = renderHook(() => useFeatureTree());
+      const tiles = definedPage(result.current.getPage('login')).tiles;
+      unmount();
+      return tiles;
+    };
+    expect(ids().map((tile) => tile.id)).not.toContain('login-with-agent');
+    mockState.testNetwork = true;
+    expect(ids().find((tile) => tile.id === 'login-with-agent')?.img).toBe('/images/wallets/ai-agent.svg');
+    mockState.testNetwork = false;
+    mockState.enabled = new Set(['agent']);
+    expect(ids().find((tile) => tile.id === 'login-with-agent')?.img).toBe('/images/wallets/ai-agent.svg');
   });
 
   it('builds login image URLs with known language symbols and falls back to EN', () => {

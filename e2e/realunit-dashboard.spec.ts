@@ -1,4 +1,5 @@
 import { test, expect, Page, Route } from './visual/fixtures';
+import { staffCapabilitiesForRole } from './helpers/staff-capabilities';
 import { realunitStaffCapabilities } from './visual/realunit-staff';
 
 /**
@@ -372,7 +373,7 @@ async function installDashboardRoutes(page: Page): Promise<void> {
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'English', symbol: 'EN' },
-        capabilities: realunitStaffCapabilities('Admin'),
+        capabilities: { ...staffCapabilitiesForRole('Admin'), ...realunitStaffCapabilities('Admin') },
       });
     }
     await route.continue();

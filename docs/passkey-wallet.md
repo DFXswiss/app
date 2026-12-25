@@ -4,6 +4,32 @@
 
 Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
 
+Mit dem Schalter `walletPasskeyTilePrompt` (sein Wert je Umgebung steht in `src/config/features/`) öffnet die Wallet
+nach dem Klick auf **Passkey** die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein Passwortmanager) selbst,
+ohne weiteren Klick auf **Log in**. Dahinter steht **Preparing your login…** mit **Cancel**; nach deiner Bestätigung
+geht es weiter wie nach **Log in**: Die Wallet ist offen; bei einem Konto mit Passwort öffnet sie der auf dem Gerät
+gemerkte Schlüssel („Keep the wallet unlocked on this device“), sonst folgt zuerst sein Passwortschritt.
+Keine Abfrage öffnet sich von selbst, wenn die Wallet in diesem Tab schon offen ist oder sich beim
+Laden von selbst öffnet, wenn sie nach dem Passwort fragt, offline ihren letzten Stand zeigt, ihre Fehlerkarte zeigt,
+weil sich die behaltene Sitzung beim Laden nicht wiederherstellen liess, in einem anderen Tab offen ist, dieser Browser
+oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und Passwort offen hatte
+(dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade nicht angeboten
+wird). In zwei Fällen zeigt die Wallet danach ihre Anmeldekarte mit **Log in**, nicht die Auswahl **Do
+you already have a DFX wallet?** und keine Fehlerkarte: wenn der Browser die Abfrage mit `NotAllowedError` zurückweist
+(du lehnst sie ab, oder Safari blockiert sie), und wenn die Wallet meldet, dass dein Klick zu lange zurückliegt
+(`user-activation-missing`; sie prüft das selbst in jedem Browser, der es meldet). Bei einem anderen Abbruch (etwa
+`AbortError`) erscheint wie nach **Log in** die Auswahl; scheitert die Abfrage (etwa ohne Verbindung oder mit einem
+unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder die Karte zum unbekannten Passkey. Mit
+**Cancel** zeigt die Wallet ihre Anmeldekarte. Eine zweite Abfrage öffnet sich in keinem dieser Fälle von selbst, auch
+nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im Browser, sobald die Wallet-Seite geladen war. Ohne den
+Schalter, und über `/wallet`, die Wallet-Kachel der Startseite oder den Menüpunkt Wallet, zeigt die Wallet ihre
+Anmeldekarte mit **Log in**, ebenso über **DFX Bitcoin Wallet** der Wallet-Auswahl, solange kein frisches Ziel wartet
+(siehe nächster Satz). Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur
+`/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, melden dich **Passkey**
+und **DFX Bitcoin Wallet** der Wallet-Auswahl direkt in `/login` an, mit oder ohne den Schalter: Die Passkey-Abfrage
+öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten
+sich beide wie ohne Ziel.
+
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
 einem neuen Tab, in einem geschlossenen und wieder geöffneten Tab oder Browser (auch mit wiederhergestellten Tabs), beim
@@ -89,6 +115,11 @@ Zeigt die Anmeldung eine Fehlerkarte, wählst du **Try again** für einen neuen 
 für eine neue Wallet (Schalter `walletCreateOnError`, sein Wert je Umgebung steht in `src/config/features/`): Das führt in denselben
 Willkommensschritt wie auf der Wahl, und **Back** bringt dich zur Fehlerkarte zurück. Nach einem fehlgeschlagenen Erstellen fehlt diese zweite Schaltfläche, weil **Try again** die Wallet
 dort schon mit dem gewählten Namen erneut erstellt.
+
+Nennt wallet-api ein Spark-Netz, das diese App nicht annimmt (einen unbekannten Wert oder das Testnetz in Production),
+bricht die Anmeldung ab, statt ohne Lightning weiterzumachen: Es steht **The wallet service runs on a network this app
+does not accept. The wallet was not opened.** mit **Try again**. Die Wallet wurde dann nicht geöffnet, und nichts
+wurde abgeleitet, gelesen oder registriert. Das gilt auch, solange Lightning ausgeschaltet ist.
 
 Wenn DFX zu einem Passkey keine Wallet findet, kannst du die Anmeldung wiederholen oder eine neue Wallet erstellen.
 
@@ -223,6 +254,10 @@ Transaktionsverlauf. Einen eigenen Adressbereich gibt es nicht: Nur ein Vermöge
 die Wallet eine Adresse hat, lässt sich aufklappen. Tippst du auf ihn, erscheint darunter diese Adresse mit dem
 Kopiersymbol (**Copy address**); ein zweiter Tipp klappt sie wieder zu. Guthaben in Euro oder Franken und
 Vermögenswerte auf anderen Netzwerken klappen nicht auf.
+Name und Wert einer Zeile teilen sich ihre Breite auf jedem Bildschirm ab 320 px, auch mit den längeren deutschen
+Texten: Der Name wird nie schmaler als sein längstes Wort und läuft nie in den Wert, der Wert bekommt den Rest bis zu
+seiner ganzen Breite, sodass Betrag und Einheit auf einer Zeile bleiben, wo sie passen. Erst dann bricht der Wert in
+seiner eigenen Spalte um (ein Satz wie „… is not available for this wallet right now.“ an seinen Leerzeichen).
 Mit dem Schalter `walletAssetIcons` (Werte je Umgebung in `src/config/features/`) zeigt jede Zeile links das Symbol
 des Vermögenswerts, etwa das Bitcoin-Symbol. Das Netzwerk steht nur noch darunter, wenn es etwas anderes sagt als der
 Name (zum Beispiel **Testnet4**). In der aufgeklappten Bitcoin-Zeile steht das Bitcoin-Symbol statt des
@@ -486,6 +521,104 @@ Dieselbe Empfangsseite mit Teilen bei 390×667 und 390×560:
 
 ![Empfangsseite bei 390×560 mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-h560-chromium-linux.png)
 
+## Lightning (Spark) empfangen
+
+Lightning gibt es nur, wenn wallet-api die Familie `spark` in seiner Konfiguration eingeschaltet hat
+(`GET /v1/wallet/config`); die App hat dafür keinen eigenen Schalter. Ist sie aus, zeigt die Wallet nichts davon, baut
+keine Spark-Sitzung auf, schickt keine Anfrage an `/v1/wallet/spark/*` und lädt das Signiermodul nicht.
+
+Ist sie an, öffnet die Wallet nach dem Entsperren eine Spark-Sitzung und schliesst sie beim Sperren, beim Abmelden
+und beim Verlassen der Wallet. Das Gerät signiert nur; Guthaben, Rechnungen und die Spark-Adresse kommen von
+wallet-api, im Netz, das wallet-api nennt (`sparkNetwork`). Auf der Startseite steht unter den Aktionen die Zeile
+**Lightning (Spark)** mit dem Guthaben in Sats und darunter **Updated** mit dem Zeitpunkt, zu dem wallet-api das
+Guthaben zuletzt synchronisiert hat. Solange wallet-api noch kein Guthaben nennt, steht dort **Syncing…**; schlägt
+das Lesen fehl, **The Lightning balance could not be updated.** neben dem letzten bekannten Guthaben. Unter den Sats
+steht der Wert des Guthabens in der Anzeigewährung der Wallet (CHF, EUR oder USD), so wie wallet-api ihn nennt
+(`balance.fiat` des Pakets, Entscheid vom 11.12.2026): Die App rechnet nichts selbst um und zeigt den Wert nur, wenn
+wallet-api für diese Währung einen nennt, sonst nichts. Fehlt wallet-api der Kurs einer der drei Währungen (`stale`),
+steht unter dem Wert **Not every price is current.**
+
+Läuft die Sitzung nicht, sagt dieselbe Zeile, warum: **Connecting to Lightning…** beim Start, **Lightning is paused
+while this page is in the background or offline.**, **Lightning is not reachable right now. Trying again…**, und nach
+einem endgültigen Stopp **Lightning is switched off.** (wallet-api hat die Familie ausgeschaltet), **The wallet is
+locked. Open it again to use Lightning.**, **Your wallet session has ended. Open the wallet again to use Lightning.**,
+**Lightning of this wallet is open in another account. Close it there first.** oder, für jeden anderen Grund,
+**Lightning could not be started for this wallet.**
+
+Lightning-Zahlungen sind Überweisungen an den Spark-Dienstleister (SSP), und das Gerät signiert sie nur an den SSP,
+den das Paket für das Netz fest eingebaut hat. Ebenso hat das Paket die Spark-Operatoren je Netz fest eingebaut, und
+das Gerät verschlüsselt Schlüsselanteile nur an sie. Die Wallet übernimmt weder SSP noch Operatoren von einem Server.
+Nennt wallet-api ein Netz (`sparkNetwork` in `GET /v1/wallet/config`; ohne das Feld Mainnet), das das Paket nicht
+kennt oder in diesem Build nicht zulässt, baut die Wallet keine Spark-Sitzung auf, schickt nichts und zeigt
+**Lightning could not be started for this wallet.**
+
+Ohne Expertenmodus steht auf **Receive** neben Bitcoin die Wahl **Lightning**. Mit dem Schalter `walletExpertMode` (auf
+DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
+unter der Wahl **Spark**. Das Gerät leitet dafür nie eine Spark-Adresse aus dem Schlüsselbund ab. Das visuelle Gate
+und der Harness zeigen die Wallet mit dem Schalter aus (`e2e/visual/fixtures.ts`,
+`e2e-stack/specs/fixtures/expert-mode.ts`); ihre Lightning-Fälle gehen über Receive ohne Expertenmodus, und die Wahl
+**Spark** der Netzseite zeigt `e2e/passkey-expert-mode.spec.ts`. Die Ansicht bietet **Lightning invoice** und **Spark
+address**:
+
+- **Lightning invoice**: Betrag in Sats und Beschreibung sind freiwillig. **Create invoice** bleibt deaktiviert,
+  solange der Betrag keine ganze Zahl ist; ob ein Betrag empfangen werden kann, entscheidet wallet-api. Hat wallet-api
+  einen Preis der Anzeigewährung (`GET /v1/wallet/prices`), steht über dem Feld die Wahl **sats** oder die Währung
+  (wie beim Senden); ein Betrag in der Währung geht so, wie er getippt ist, als `amountFiat` an wallet-api, die ihn mit
+  ihrem aktuellen Preis einmal in Sats umrechnet. Das Gerät zeigt die Rechnung nur, wenn die Antwort den getippten
+  Betrag, einen Preis dieser Währung und dazu passende Sats nennt und die Rechnung genau diese Sats verlangt; die
+  Rechnung zeigt dann die Sats, den Betrag und **1 BTC = …**. Die App rechnet nichts um. Während
+  wallet-api die Rechnung erstellt, steht **Creating the invoice…**, danach der QR-Code der Rechnung mit Betrag,
+  Beschreibung, **Copy**, **Share** (wenn der Browser teilen kann) und **New invoice**. Lehnt wallet-api ab, steht
+  **The invoice could not be created** mit dem Satz von wallet-api (`userMessage`); **Try again** fragt dieselbe
+  Rechnung noch einmal an und fehlt, wenn wallet-api die Ablehnung endgültig nennt (`retryable: false`); **Back**
+  führt zum Formular zurück. Unter dem QR-Code steht **Expires** mit dem Ablauf der Rechnung aus der Antwort von
+  wallet-api (`invoiceExpiresAt`); die App liest die Rechnung nicht selbst aus. Das Paket liest die Rechnung bei
+  wallet-api nach, solange sie auf der Seite steht: Hat wallet-api ihre Zahlung gespeichert (`paid`), steht **Payment
+  received** mit Betrag, Beschreibung und **Received** mit dem Zeitpunkt der Zahlung; ist sie unbezahlt abgelaufen
+  (`expired`), steht **This invoice has expired.** In beiden Fällen bietet die Seite die Rechnung nicht mehr an,
+  weder als QR-Code noch zum Kopieren oder Teilen, nur **New invoice**.
+- **Spark address**: Die Wahl fragt wallet-api nach der Spark-Adresse (**Loading the Spark address…**) und zeigt sie
+  als QR-Code mit **Copy** und **Share**. Das Gerät leitet keine Spark-Adresse mehr selbst ab; unter **Addresses**
+  der aufgeklappten Wallet steht deshalb keine Lightning-Zeile.
+
+Über beiden steht die Zeile **Lightning (Spark)** mit dem Guthaben. Die Wallet liest es alle 15 Sekunden neu: eine
+eingegangene Zahlung zeigt sich dort, sobald wallet-api sie im Guthaben führt; eine Zahlung an die Spark-Adresse
+zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Läuft die Sitzung nicht, zeigt die Wahl
+**Lightning** nur diese Zeile mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung und Lightning».
+
+### Lightning-Zahlungen im Verlauf
+
+Zeigt **History** den zusammengeführten Verlauf von wallet-api (`GET /v1/wallet/history`, Schalter
+`walletBusinessHistory`), stehen die Lightning- und Spark-Zahlungen darin, in derselben Liste wie Käufe, Verkäufe und
+Bitcoin-Transaktionen, zeitlich geordnet von wallet-api: als **Received** oder **Sent** mit dem Betrag in BTC
+(`Spark:BTC`). Ihre Detailseite zeigt dazu **Payment** (**Lightning** oder **Spark**), **Description**, **Lightning
+invoice** und **Spark address**, soweit wallet-api sie nennt (`spark` der Antwort); eine fehlgeschlagene Zahlung zeigt
+keinen Betrag. Die App führt nichts zusammen. Der eigene Abschnitt **Lightning payments** steht dann nicht da.
+
+Zeigt **History** den Bitcoin-Verlauf (der zusammengeführte Verlauf ist aus oder nicht erreichbar), stehen empfangene
+und gesendete Lightning-Zahlungen unter dieser Liste im eigenen Abschnitt **Lightning payments** (Entscheid vom
+14.12.2026). Die Liste kommt allein von wallet-api
+(`GET /v1/wallet/spark/payments`, gelesen vom Wallet-Paket: `payments` und `loadMorePayments()`), neueste zuerst; die
+App zeigt jeden Eintrag so, wie wallet-api ihn nennt, leitet nichts ab, sortiert und mischt nichts und hält im Browser
+nichts fest. Deshalb ist es ein eigener Abschnitt: Eine gemeinsame, zeitlich geordnete Liste mit den
+Bitcoin-Einträgen müsste die App selbst zusammenführen, und diese Logik gehört zu wallet-api.
+
+Jeder Eintrag zeigt die Richtung (**Received** oder **Sent**), die Gegenseite (die Beschreibung der Rechnung, sonst
+die gekürzte Rechnung oder Spark-Adresse), die Zeit, den Status (**Pending**, **Completed** oder **Failed**), den
+Betrag und die Gebühr in Sats. Ein Eintrag öffnet seine Detailansicht **Lightning payment** mit Status, Betrag,
+Gebühr, Datum, Art (Lightning oder Spark), Beschreibung und der ganzen Rechnung oder Spark-Adresse, die **Copy
+invoice** bzw. **Copy address** kopiert; was wallet-api nicht nennt, fehlt. Die Ansicht zeigt den Eintrag der Liste,
+wie er gerade ist: Aus **Pending** wird **Completed**, sobald wallet-api das meldet.
+
+Vor der ersten Antwort steht **Loading the Lightning payments…**, ohne Zahlungen **No Lightning payments yet.** Schlägt
+das Lesen fehl, steht **The Lightning payments could not be updated.** mit **Try again** über den zuletzt gelesenen
+Einträgen. Kann wallet-api ältere Zahlungen haben, lädt **Show more** die nächste Seite (**Loading…**, solange sie
+lädt). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; die Zeile **Lightning
+(Spark)** nennt dann den Grund. Die Bilder heissen `passkey-spark-history-*`.
+
+Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-receive-*` unter «Passkey-Wallet: alle Zustände»)
+entstehen mit einer festen Spark-Sitzung des Handbuchs, nicht mit einer Sitzung des Geräts.
+
 ## Bitcoin senden oder auf das Bankkonto verkaufen
 
 Wähle **Send**. Die Seite öffnet direkt die Kamera mit dem Hinweis **Point the camera at a Bitcoin QR code**.
@@ -573,6 +706,152 @@ gibt es nicht.
 
 ![Blatt Enter address auf dem Telefon mit eingetragener Adresse und aktivem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-manual-chromium-linux.png)
 
+### Zielprüfung und Lightning
+
+Meldet wallet-api in seiner Konfiguration den Schalter `features.destinationCheck` (sein Wert je Umgebung steht in
+der Konfiguration von wallet-api), nimmt die Sendeseite den gescannten, eingefügten oder eingegebenen Text nicht mehr
+unbesehen: Sie schickt ihn an
+`POST /v1/wallet/destination` und zeigt solange **Checking the destination…**; **Paste** und **Enter** sind dann
+deaktiviert. Die App liest dabei weder ein Präfix noch eine Rechnung oder eine BIP-21-Adresse aus; die Antwort von
+wallet-api entscheidet den Weg. Ist die Prüfung aus, bleibt alles wie oben beschrieben, und die Seite schickt keine
+Anfrage an diese Route.
+
+- Lehnt wallet-api den Text ab (nicht erkannt, nicht unterstützt, anderes Netz, abgelaufen, zu viele Anfragen), steht
+  auf der Kameraseite **This destination cannot be used** mit dem Satz von wallet-api (`userMessage`); einen Code
+  zeigt die Seite nie. Die Kamera startet wieder.
+- Nennt wallet-api eine Bitcoin-Adresse, läuft das Senden wie oben, mit der Adresse in der Form von wallet-api
+  (`normalized`). Nennt die Antwort einen Betrag (ein BIP-21-Betrag), steht er im Betragsfeld, darunter **The amount
+  comes from the scanned or pasted code.**, bis du den Betrag änderst. Kann die Wallet auch Lightning bezahlen, steht
+  unter der Adresse **Bitcoin (on-chain)** mit **This payment goes to the Bitcoin network, not over Lightning.**, damit
+  niemand eine Bitcoin-Zahlung für eine Lightning-Zahlung hält; eine Wallet ohne Lightning zahlt ohnehin nur so.
+- Hat ein BIP-21-Link einen `lightning=`-Teil, den die Wallet nicht bezahlt (abgelaufene Rechnung, anderes Netz, ein
+  Server, der nicht auf der Liste steht, ein nicht unterstützter oder nicht lesbarer Teil), nennt wallet-api die
+  Bitcoin-Adresse des Links als Ersatz (`fallback` mit dem Grund, Entscheid G1 vom 17.12.2026). Die Wallet zahlt dann
+  nie stillschweigend on-chain: Statt **Bitcoin (on-chain)** steht beim Betrag **On-chain, not Lightning** mit dem
+  Grund (etwa **The Lightning invoice of this code has expired.**) und **This payment goes to the Bitcoin address of the
+  code, on-chain. Check the on-chain network fee before you confirm.**; die Prüfung zeigt die On-Chain-Netzwerkgebühr
+  und noch einmal **On-chain, not Lightning** mit dem Grund. Einen Grund, den die App nicht kennt, zeigt sie als
+  **The wallet cannot pay the Lightning part of this code.**
+
+![Betrag einer Ersatzzahlung an die Bitcoin-Adresse eines Codes, mit «On-chain, not Lightning» und dem Grund](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-fallback-amount-chromium-linux.png)
+
+![Prüfung derselben Zahlung mit Netzwerkgebühr und dem Hinweis «On-chain, not Lightning»](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-fallback-review-chromium-linux.png)
+
+- Nennt wallet-api eine Lightning-Rechnung oder eine Spark-Adresse, öffnet sich die Lightning-Zahlung. Dasselbe gilt
+  für ein LNURL-pay, eine Lightning-Adresse, einen OpenCryptoPay-Zahlungslink und einen BIP-21-Link mit
+  `lightning=` (Rechnung, LNURL oder Lightning-Adresse; wallet-api nennt dann zuerst Lightning, sonst die Bitcoin-Adresse
+  des Links), sobald wallet-api sie erkennt (nur, solange wallet-api ihren Lookup `walletLookups.lnurl` eingeschaltet hat). Sie braucht
+  die Familie `spark` von wallet-api und eine laufende Spark-Sitzung; sonst steht **This destination
+  cannot be paid from this wallet.**, und die App versucht nichts.
+
+Können beide Familien bezahlt werden, nennen die Texte der Kameraseite kein Netz mehr: **Point the camera at a QR
+code**, im Blatt **Enter address** das Feld **Address or invoice** ohne den Hinweis auf das Bitcoin-Präfix, und bei
+leerer Zwischenablage **Nothing to paste**.
+
+Die Lightning-Zahlung zeigt zuerst **Payment** (Lightning invoice oder Spark address), **To**, bei einer Rechnung
+mit Betrag den Betrag in Sats und **Expires** mit dem Ablauf aus der Antwort von wallet-api. Eine Rechnung ohne
+Betrag und eine Spark-Adresse fragen nach dem Betrag: in Sats oder, solange wallet-api einen Preis der
+Anzeigewährung nennt (`GET /v1/wallet/prices`), in CHF, EUR oder USD. Einen Betrag in der Anzeigewährung schickt die
+App so, wie du ihn eingibst (`amountFiat`); wallet-api rechnet um, die App rundet und rechnet nichts. Eine Rechnung
+mit Betrag fragt nach nichts. Eine Obergrenze gibst du nicht ein: Gebühr und Gesamtbetrag stehen in der
+vorbereiteten Zahlung, bevor du bestätigst.
+
+Steht eine Rechnung ohne Betrag oder eine Spark-Adresse in einem Code, der einen Betrag nennt (BIP-21), meldet
+wallet-api diesen Betrag mit der Herkunft `uri` (Entscheid vom 11.12.2026). Die Seite zeigt ihn dann als **Amount**
+mit dem Satz **The amount comes from the scanned or pasted code.**, fragt nach keinem Betrag, und bezahlt wird dieser
+Betrag; in der vorbereiteten Zahlung bestätigst du ihn mit Gebühr und Gesamtbetrag. Nennt der Code einen anderen
+Betrag als die Rechnung selbst, steht der Hinweis **The code names another amount (… sats). The amount of the invoice
+is paid.**, und bezahlt wird der Betrag der Rechnung.
+
+Solange Lightning an ist, läuft die Zielprüfung über die Spark-Sitzung der Wallet (dieselbe Route von wallet-api),
+und **Continue** lässt das Wallet-Paket genau diese Antwort bezahlen (`sendDestination`): Welcher Betrag mitgeht, der
+der Rechnung, der des Codes oder der eingegebene, entscheidet das Paket aus der Antwort von wallet-api, nicht die App.
+
+Danach steht **Preparing the payment…**, dann die vorbereitete Zahlung: der Gesamtbetrag gross, darunter **Amount**,
+**Network fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1 BTC** mit
+dem Kurs und Zeitpunkt von wallet-api, **Expires** und **Offer valid until**. Nennt die vorbereitete Zahlung Betrag,
+Gebühr oder Gesamtbetrag nicht, bleibt **Confirm and send** deaktiviert, und es steht **This payment cannot be
+confirmed: its amount, fee or total is missing.** **Confirm and send** lässt das Gerät genau die gezeigten Sats
+signieren und nichts darüber, **Refresh the offer** holt ein aktuelles Angebot, **Back** lehnt ab und führt zur Kamera
+zurück. Ist ein Angebot abgelaufen, erneuert das Paket es selbst und fragt nur dann noch einmal, wenn sich Betrag
+oder Gebühr geändert haben; dann steht **The amount or the fee has changed. Please check the payment again.**
+Während das Gerät signiert und die Zahlung verfolgt wird, steht **Sending…**
+
+Unter der vorbereiteten Zahlung steht **This fee is binding: if the payment would cost more after you confirm,
+nothing is sent.** Die gezeigte Gebühr ist verbindlich (Entscheid Q5 vom 14.12.2026): Das Paket signiert nur genau
+Betrag und Gebühr, die du bestätigt hast.
+
+Eine Lightning-Wallet hält ihre Sats in Leaves fester Werte. Passen sie nicht zu Betrag und Gebühr, tauscht die
+Wallet zuerst Leaves mit dem Dienstleister, der denselben Wert in den Beträgen zurückschickt, die die Zahlung braucht.
+Die vorbereitete Zahlung zeigt diesen Tausch vor der Bestätigung: **Exchanged first** mit dem Wert in Sats (und, solange
+der Schalter `walletFiatValues` an ist und wallet-api einen Wert nennt, in der Anzeigewährung, berechnet von wallet-api),
+darunter **Before this payment, … sats of your Lightning balance are exchanged with the service provider, …** und die
+Grenze **At most 1,000,000 sats can be exchanged for one payment. A payment that needs more cannot be made; try a
+smaller amount.** Mit deiner Bestätigung vertraust du dem Dienstleister diesen Wert an; Gesamtbetrag und Gebühr
+bleiben die der Zahlung. Nach **Confirm and send** läuft der Tausch, und es steht **Exchanging sats with the service
+provider…**; das Paket nach dem Tausch signiert das Gerät ohne zweite Frage, wenn Betrag und Gebühr die bestätigten
+sind. Bräuchte die Zahlung einen Tausch über 1’000’000 Sats (Entscheid vom 15.12.2026), lehnt das Gerät sie ab, bevor
+du gefragt wirst, und es steht **This payment cannot be made right now: the wallet would have to exchange more than
+1,000,000 sats with the service provider in one step. Try a smaller amount.** Dieselbe Zahlung bräuchte denselben
+Tausch wieder, darum fehlt **Try again**; **Back** führt zum Betrag zurück. Ist das Paket nach dem Tausch nicht die
+bestätigte Zahlung, wird nichts signiert: **The payment no longer matches what you confirmed. Nothing was sent. Please
+start the payment again.** mit **Show the new offer**.
+
+Am Ende steht der Status von wallet-api: **Payment sent** für eine bezahlte Zahlung; **The payment failed. Nothing
+was sent.**, **The payment was refused. Nothing was sent.** oder **The payment expired. Nothing was sent.** mit **New
+payment**; oder **The result of this payment is not known yet. Do not pay it again.** mit **Check again**, solange
+wallet-api den Ausgang nicht kennt oder die Zahlung noch unterwegs ist. In diesem Fall bietet die Seite keine neue
+Zahlung an. Endet eine Zahlung ohne Zahlung mit einem Code von wallet-api, steht unter dem Status sein Satz, nie der
+Code: für den Tausch über der Grenze (`swap-cap`) der Satz der Grenze oben; **The exchange with the service provider
+was larger than this payment needs. …** (`swap-not-minimal`); **The payment no longer matches what you confirmed. …**
+(`swap-changed`); **After the exchange with the service provider your balance still did not fit this payment. …**
+(`swap-incomplete`); **The exchange with the service provider was interrupted. The payment was not sent. Your balance
+may show less until the next update.** (`swap-interrupted`); **Your wallet could not check what it was asked to sign.
+…** (`sign-context`); **The prepared payment does not match your request. Nothing was signed.** (`package-value`);
+**Your wallet refused a signature it does not give. …** (`signer-refused`, aus den Ablehnungen `never-signed`,
+`renew-context` und `renew-job` des Signers von wallet-api); **This amount is too large to send in one payment. …**
+(`leaf-limit`, `answer-too-large`). Scheitert die Anfrage selbst, steht **The payment could not be completed** mit dem Satz von wallet-api;
+**Try again** wiederholt dieselbe Zahlung mit derselben Anfragekennung und fehlt, wenn wallet-api die Ablehnung
+endgültig nennt. Ist zu einer Rechnung schon eine Zahlung unterwegs, führt **Show the payment that is on its way**
+zu ihr, statt noch einmal zu bezahlen.
+
+Welche Lightning-Zahlungen noch nicht zu Ende sind, sagt allein wallet-api (Entscheid vom 11.12.2026): Die Wallet
+liest die Liste der offenen Zahlungen des Kontos (`GET /v1/wallet/spark/sends`) beim Start der Spark-Sitzung und mit
+jeder Aktualisierung; nach einem Neuladen, in einem anderen Tab und auf einem anderen Gerät steht dasselbe. Auf dem
+Gerät hält die App dazu nur, was das Wallet-Paket von einer hier begonnenen Zahlung festhält (IndexedDB `dfx-wallet`,
+`spark-send-records:<Identität>`): was gescannt oder eingegeben wurde, Ziel und bestätigter Betrag, die letzte
+Aktivität und, sobald dieses Gerät ein Paket signiert hat, wann und für welche Zahlung (CONTRIBUTING.md, «The device
+never stores wallet data», Punkt 4). Nur mit diesem Datensatz lässt sich eine Zahlung hier fortsetzen. Er geht, wenn die
+Zahlung zu Ende, abgelehnt oder zurückgewiesen ist, beim Abmelden, bei «Use another passkey», wenn der Passkey gesperrt
+wird, und spätestens sieben Tage nach der letzten Aktivität. Nennt die Liste eine offene Zahlung,
+steht auf der Startseite unter der Zeile **Lightning (Spark)** und auf der Kameraseite von **Send** der Hinweis
+**A Lightning payment is unfinished** mit **Show**. **Show** öffnet **Unfinished Lightning payments** mit einer Karte
+je Zahlung (Ziel, Betrag wie eingegeben, Beginn) und genau dem, was das Wallet-Paket für diese Zeile vorsieht:
+
+- Eine signierte Zahlung: **This payment is on its way. It is only checked, never paid again.** mit **Check this
+  payment**. Sie wird nur gelesen, nie erneut signiert, erneuert, abgelehnt oder bezahlt.
+- Eine noch nicht signierte Zahlung mit Anfragekennung: **This payment was started but not confirmed yet.** mit
+  **Continue this payment**. Sie wird mit derselben Anfragekennung wieder aufgenommen, sodass wallet-api dieselbe
+  Zahlung beantwortet und nie eine zweite anlegt, und du bestätigst Betrag, Gebühr und Gesamtbetrag erneut.
+- Eine noch nicht signierte Zahlung, zu der dieses Gerät keinen Datensatz hält (auf einem anderen Gerät oder in einem
+  gelöschten Browserprofil begonnen, oder ohne Anfragekennung): **This payment cannot be continued here: this device
+  does not hold the code it was started with. Decline it, or scan the code again to pay.** mit **Decline this payment**
+  und **Scan the code again**.
+- Eine Zahlung, von der dieses Gerät schon ein Paket signiert hat, die wallet-api aber noch als nicht signiert nennt:
+  **This device already signed this payment, and it may still complete. Do not pay it again. Scan the code again only
+  if you want to make a new payment: the earlier one may still complete as well.** Sie wird nie erneut signiert.
+- Eine noch nicht signierte Zahlung, deren Netz wallet-api nicht (mehr) anbietet (`networks`: eine Spark-Adresse
+  braucht `Spark`, jede andere Zahlung `Lightning`; auch in einer Liste, die vor dem Umschalten gelesen wurde): **Spark
+  is not available for this wallet right now.** bzw. **Lightning is not available for this wallet right now.** ohne
+  **Continue this payment**; **Decline this payment** bleibt bei einer vorbereiteten Zahlung. Dasselbe gilt am Ende
+  einer Zahlung, die offen blieb: ohne ihr Netz steht derselbe Satz mit **Check again**. wallet-api lehnt Signatur, Erneuerung und
+  Bestätigung einer solchen Zahlung ohnehin ab (403).
+
+**Decline this payment** steht nur bei einer vorbereiteten, nicht signierten Zahlung: wallet-api lehnt nur eine
+vorbereitete ab, eine erst angefragte nicht. Lehnt wallet-api das Ablehnen ab oder lässt sich die Liste nicht lesen,
+steht **The unfinished payments could not be updated.** über den zuletzt gelesenen Zeilen. Ist keine Zahlung mehr
+offen, steht **No Lightning payment is unfinished.**
+
 ### Betrag
 
 **Back** in der Kopfzeile führt zur Kamera zurück, nicht zur Startseite. Die Zeile **To** zeigt die kurze
@@ -639,15 +918,23 @@ Betrag in BTC genau umgerechnet, wie oben); welche Beträge wallet-api
 bewertet (etwa höchstens 21 Millionen BTC), entscheidet wallet-api. Eine Antwort zu einem älteren Betrag zeigt sie
 nicht. Die Zeile steht zentriert unter dem Feld, der Testwert-Hinweis darunter. Bei leerem oder ungültigem Betrag,
 mit **Send everything** und wenn wallet-api keinen Wert liefert (Funktion aus, kein Kurs, Ablehnung, Fehler), steht
-dort nichts, auch keine Fehlermeldung. Ein veralteter Kurs
-(`stale`) wird nicht eigens markiert: das Zeichen **≈** zeigt, dass der Wert nur ungefähr ist, und bezahlt wird in
-Sats. Ohne den Schalter sieht der Schritt aus wie oben, und die App fragt wallet-api nach keinem Wert.
+dort nichts, auch keine Fehlermeldung. Ist der gespeicherte Kurs älter als die Frist von wallet-api (60 Sekunden),
+antwortet wallet-api mit `stale`; dann steht unter dem Wert derselbe Hinweis wie im Kursverlauf der Wallet-Karte:
+**Prices are not current.** (DFXswiss/app#2106). Bezahlt wird trotzdem in Sats. Ohne den Schalter sieht der Schritt
+aus wie oben, und die App fragt wallet-api nach keinem Wert.
+
+Mit dem Schalter `walletFiatAmount` lässt sich der Betrag auch in CHF, EUR oder USD eingeben; die App rechnet ihn mit
+dem Kurs eines ganzen Bitcoins von derselben Route einmal in ganze Sats um und zeigt darunter die BTC, die sie sendet,
+und das Guthaben in dieser Währung (**Available ≈ CHF …**). Hat wallet-api diesen Kurs als `stale` beantwortet, steht
+unter den BTC derselbe Hinweis **Prices are not current.**, auch bei leerem Feld über dem Guthaben.
 
 Die App nennt wallet-api dabei die Blockchain der Wallet (dieselbe wie für Gebühren und Vorbereitung). Antwortet
 wallet-api mit `testValue` (Münzen eines Testnetzes, `BitcoinTestnet4` oder `BitcoinRegtest`, zum Bitcoin-Kurs
 bewertet), steht unter dem Wert derselbe Hinweis wie auf der Wallet-Karte: **Test value at the Bitcoin price**. Das
 gilt auch für **Check the payment** und **Payment sent** (`testValue` in `fiat` der Vorbereitung). Ob ein Wert ein
-Testwert ist, entscheidet wallet-api, nicht die App nach dem Namen der Blockchain.
+Testwert ist, entscheidet wallet-api, nicht die App nach dem Namen der Blockchain. Ebenso trägt `stale` in `fiat` der
+Vorbereitung (der älteste der verwendeten Kurse) den Hinweis **Prices are not current.** auf **Check the payment**
+unter den Werten von Betrag und Gebühr und auf **Payment sent** unter dem Wert des Betrags.
 
 ![Betragsseite mit dem Wert in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-amount-fiat-chromium-linux.png)
 
@@ -829,9 +1116,11 @@ payments**. Nach einer fehlgeschlagenen Zahlung lädt die Startseite die Kontoan
 ### Zahlungsbestätigung
 
 **Payment sent**, der Betrag in Sats (mit dem Schalter `walletBtcAmount` in der Einheit, die du beim Betrag gewählt
-hast, wie auf der Prüfung), **To** mit der kurzen Adresse, **Status** **Waiting for confirmation**,
-**Transaction** mit der kurzen Kennung und dem Kopier-Symbol, in derselben grauen Gruppe wie die Fakten der
-Zahlungsprüfung. Das Symbol heisst für Screenreader **Copy transaction ID**. Nach dem Kopieren wird es vier Sekunden
+hast, wie auf der Prüfung), **To** mit der ganzen Adresse in Vierergruppen, **Status** **Waiting for confirmation**,
+**Transaction** mit der ganzen Kennung und dem Kopier-Symbol, in derselben grauen Gruppe wie die Fakten der
+Zahlungsprüfung. Adresse und Kennung werden nie gekürzt: sie brechen in ihrer Spalte um, die Adresse zwischen den
+Gruppen, die Kennung an jeder Stelle. Jedes Netz zeigt sein Ergebnis so (auch Waystone im Testnet des Expertenmodus,
+dort mit dem Namen des Netzes über dem Haken, mit dem Abstand zum oberen Rand, den sonst die Kopfzeile gibt). Das Symbol heisst für Screenreader **Copy transaction ID**. Nach dem Kopieren wird es vier Sekunden
 lang zum Haken, und eine Zeile unter der Gruppe sagt **Transaction ID copied**, sichtbar und für Screenreader; lehnt
 der Browser das Kopieren ab, sagt sie **Clipboard is not available.** **Done** führt zur Wallet-Startseite zurück.
 
@@ -842,9 +1131,9 @@ der Browser das Kopieren ab, sagt sie **Clipboard is not available.** **Done** f
 Die Kopfzeile mit **Back** ist auf diesem Schritt nicht da. War die Zahlung schon
 abgeschickt, bleibt der Satz **This payment was already submitted.**
 
-![Desktop mit Payment sent, kurzer Kennung und Done](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-done-chromium-linux.png)
+![Desktop mit Payment sent, ganzer Kennung und Done](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-done-chromium-linux.png)
 
-![Telefon mit Payment sent, kurzer Kennung und Done](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-chromium-linux.png)
+![Telefon mit Payment sent, ganzer Kennung und Done](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-chromium-linux.png)
 
 ![Payment sent bei 390×667](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h667-chromium-linux.png)
 
@@ -862,76 +1151,113 @@ Passkey-Wallet nicht bezahlt.
 
 ## Waystone (nur DEV)
 
-Waystone ist ein Netzwerk der Wallet selbst, nur auf DEV (auf dev-app.dfx.swiss selbst, mit dem DEV-Build oder dem
-Test-Build, den der Full-Stack-Harness dort gegen wallet-api von DEV ausliefert), nie lokal, auf STG oder in Produktion,
-und nur, solange der Schalter `waystoneRegtest` von wallet-api an ist. So hat es der Owner am
-2026-12-18 entschieden: kein eigenes Experiment und keine Offline-Demo mehr, sondern das gemeinsame Netz von
-waystone.info als normales Netzwerk der Wallet. Die frühere Seite /wallet/waystone mit dem Eintrag **Experiments** in den
-Einstellungen, ihrem P2MR-Experiment, der Live-Wallet mit Wegwerf-Schlüsseln und der Offline-Demo gibt es nicht mehr;
-die Adresse antwortet wie jede unbekannte Seite.
+Die Wallet zeigt Waystone in der gemeinsamen Anlagenliste von Testnet und die Transaktionen im gemeinsamen
+Verlauf mit Links zu waystone.info. **Receive** und **Send** verwenden dieselben Seiten wie die anderen Netze.
+Ist Waystone das einzige aktive Netz des angezeigten Modus, öffnet Receive Waystone direkt ohne Netzwahl. Send zeigt
+nie eine Netzwahl: auf Testnet öffnet es Waystone, wo wallet-api Waystone anbietet; bietet wallet-api auf Testnet nur
+andere Netze an, sagt es, dass Waystone nicht verfügbar ist. Bietet wallet-api im Modus gar kein Netz an, oder nennt
+ein Link (`?network=`) ein Netz, das wallet-api im Modus nicht anbietet, zeigt Send stattdessen den allgemeinen Hinweis
+(`NoChoice` in `PasskeyNetworkSend`): dass kein Netz verfügbar ist, oder dass das verlinkte Netz nicht verfügbar ist.
+Bietet wallet-api insgesamt nur Waystone an, öffnet sich Testnet auch bei ausgeschaltetem Expertenmodus und
+bei gespeicherter Mainnet-Einstellung. Die gespeicherte Einstellung bleibt erhalten.
 
-Auf der Startseite steht unter den Guthaben ein Abschnitt **Waystone**. Er liest zuerst das Konto bei wallet-api. Erst
-wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registriert er die feste Waystone-Adresse der Wallet und
-zeigt den Namen **Official public test network of waystone.info** (deutsch **Offizielles öffentliches Testnetz von
-waystone.info**). Vorher heisst er nur **Waystone**; in jedem anderen Modus, ohne Modus und ohne Internet zeigt die
-Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
+Massgeblich ist `networks.Waystone` in `GET /v1/wallet/config`. Für den Betrieb auf dev-app.dfx.swiss braucht
+Waystone ausserdem die bestehende Freigabe `waystoneRegtest` der API und den passenden Host. Die Schalter
+für `BitcoinRegtest` und `BitcoinMutinynet` sind unabhängig davon. Auf Mainnet liest die Wallet keine
+Waystone-Daten. Die frühere Offline-Demo und die separate Seite `/wallet/waystone` sind entfallen.
 
-- **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneSharedWallet` von
-  `@dfx.swiss/wallet`, DFXswiss/packages#387). Sie bleibt nach Navigation, Neuladen und Wiederherstellung gleich. Die
-  App sieht keinen Schlüssel, und es gibt keinen Rückfall auf Wegwerf-Schlüssel und keine Schlüsselwahl.
-- **Registrierung:** bei jeder Registrierung, Anmeldung, Entsperrung und jedem Neuladen. Ein neues Konto bekommt von
-  wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224). Die Wallet zeigt nur
-  ihren Zustand (**Starting test coins**) und zählt sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch
-  eine frühere Wegwerf-Adresse, wird zuerst die feste Adresse registriert; eine feste Adresse ersetzt wallet-api nie.
-  Führt wallet-api für das Konto schon eine andere feste Adresse (409 `WaystoneStableAddressLocked`), hört Waystone mit
-  diesem Satz auf, statt endlos „Try again“ anzubieten. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
+Auf Testnet steht Waystone als Zeile **Waystone** in der einen Anlagenliste. Sie liest zuerst das Konto bei wallet-api.
+Erst wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registriert die Wallet ihre feste Waystone-Adresse
+und die Zeile ist bereit (Guthaben, aufklappbar zur Adresse mit Copy); in jedem anderen Modus, ohne Modus, gesperrt und
+ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waystone-Text.
+
+- **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneTripleWallet` von
+  `@dfx.swiss/wallet`, DFXswiss/packages#392): drei Schlüssel, secp256k1, P-521 und SHRINCS (zustandslos), in einem
+  einzigen P2MR-Blatt (Schlüsselversion 0xa7), und jede Zahlung trägt alle drei Signaturen (DFX-Testnetz v2). Das
+  Paket erzeugt die Schlüssel beim Öffnen, was einen Moment dauern kann; solange lädt die Zeile, und wer
+  die Sitzung vorher verlässt oder sperrt, bricht die Erzeugung ab, ohne dass eine Adresse oder ein Guthaben einer
+  anderen Sitzung erscheint. Die Adresse bleibt nach Navigation, Neuladen und Wiederherstellung gleich. Die App sieht
+  keinen Schlüssel und rechnet keine Kryptografie selbst. Es gibt nur diese eine Identität: keine Schlüsselwahl, keine
+  Einstellung, keinen Rückfall auf die frühere Ein-Schlüssel-Identität (`WaystoneSharedWallet`) oder auf
+  Wegwerf-Schlüssel.
+- **Harter Schnitt (Owner-Entscheid vom 2026-12-20, nur DEV):** Für alle Konten, neue wie bestehende, gilt nur noch die
+  Dreifach-Identität. Coins auf einer früheren Adresse bleiben dort; die Wallet migriert und sammelt sie nicht ein und
+  zeigt sie nicht mehr an. Guthaben, Coins und Empfangenes gelten nur für die Dreifach-Adresse; die Zahlungsliste des
+  Kontos bleibt, wie wallet-api sie führt (DFXswiss/wallet-api#231, README „Triple key“). Ein früherer Schlüssel oder
+  eine frühere Empfangsadresse wird nie angeboten.
+- **Registrierung:** jedes Mal, wenn eine Ansicht von Testnet mit Waystone öffnet (die Startseite auf Testnet, die
+  Einzahlungsansicht oder die Send-Schritte von Waystone), in einer entsperrten Sitzung, auch nach Anmeldung,
+  Entsperrung und Neuladen. Ein neues Konto bekommt von
+  wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224); ein Konto, das schon eine
+  Startgutschrift hatte, bekommt keine zweite. Die Wallet zeigt nur ihren Zustand (**Starting test coins**) und zählt
+  sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch eine frühere Adresse (eine Wegwerf-Adresse oder
+  die frühere feste Ein-Schlüssel-Adresse), wird zuerst die Dreifach-Adresse registriert, und wallet-api ersetzt die
+  frühere einmal damit (DFXswiss/wallet-api#231). Führt wallet-api für das Konto eine andere feste Adresse, die es nicht
+  ersetzt (409 `WaystoneStableAddressLocked`), hört Waystone mit diesem Satz auf, statt endlos „Try again“ anzubieten.
+  Lehnt das Paket den Schlüsseltyp ab oder lehnt wallet-api den Schlüssel der Wallet ab (`WaystoneKeyTypeRetired`,
+  `WaystoneStableAddressRequired`), hört Waystone ebenfalls auf; eine andere Identität gibt es nicht. Eine
+  Startgutschrift, die wallet-api als die einer früheren Adresse nennt (`welcomeGrant.retired`, unabhängig von ihrem
+  Status), zeigt der Verlauf nur als Zeile mit dem Satz, dass die einmalige Startgutschrift zu einer früheren Adresse gehört und es
+  keine neue gibt, ohne Status, Betrag und Link: Sie ist kein Eingang der Dreifach-Adresse und zählt nie zum Guthaben. Eine
+  Startgutschrift, die wallet-api nicht senden konnte (`failed`), hat nichts bezahlt: Der Verlauf zeigt sie als Fehler
+  mit dem Fehlersymbol statt des Empfangssymbols und dem roten Satz, dass die Start-Test-Coins nicht gesendet werden
+  konnten (als Meldung für Screenreader), ohne Betrag, ohne Vorzeichen, ohne Grün und ohne Link. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
   schon beim ersten Öffnen, bleibt der Hinweis mit **Try again** stehen, und die Wallet führt den ganzen Start (Lesen,
   Registrierung derselben Adresse, Lesen) von selbst erneut aus, solange die Seite sichtbar ist und nicht vor der
   Wartezeit, die wallet-api nennt: nach 15 s, 30 s, 1 min, 2 min und danach alle 5 min, damit die Registrierungen das
   Schreibbudget von wallet-api für Zahlungen nicht aufbrauchen; **Try again** tut dasselbe sofort. Dabei wird nur gelesen und
   registriert, nie etwas vorbereitet, signiert oder gesendet. Ist Waystone bereit, liest die Wallet das Konto alle paar
-  Sekunden. Die Prüfung einer direkt geöffneten Receive- oder Send-Seite versucht es weiterhin höchstens einige Male.
+  Sekunden.
   Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
-- **Guthaben und Verlauf:** Das Guthaben ist die Summe der Coins (bestätigt, darunter der noch nicht bestätigte Teil).
-  Dazu kommen die Coins, die empfangenen Beträge (**Received**, auch nach dem Ausgeben) und die eigenen Zahlungen mit
-  ihrem Status. Links gehen nur zum Explorer https://waystone.info/.
-- **Empfangen und Senden:** **Receive** zeigt QR-Code, Adresse, **Copy** und **Share**. **Send** nimmt den Empfänger
-  getippt, eingefügt oder gescannt, dann den Betrag. Das Paket prüft die vorbereitete Zahlung, die Wallet zeigt sie
-  mit Betrag, Netzwerkgebühr, Summe, Wechselgeld und Transaktions-ID, und **Confirm and send** bestätigt sie mit der
+- **Guthaben und Verlauf:** Das Guthaben der Zeile ist die Summe der Coins (bestätigt, darunter der noch nicht
+  bestätigte Teil). Der gemeinsame Verlauf zeigt die Startgutschrift mit ihrem Zustand, die empfangenen Beträge
+  (**Received**, auch nach dem Ausgeben) und die eigenen Zahlungen mit ihrem Status. Links gehen nur zum Explorer
+  https://waystone.info/.
+- **Empfangen und Senden:** **Receive** führt über die Wahl der Netze zur Einzahlungsansicht jedes Netzes mit
+  QR-Code, Adresse, **Copy** und **Share**. **Send** zeigt keine Wahl, sondern gleich die Schritte von Waystone auf
+  der Seite selbst: der Empfänger getippt, eingefügt oder gescannt, dann der Betrag. Ab dem Betrag steht der Hinweis
+  nicht mehr da, und solange die Zahlung geprüft oder bestätigt wird, hält die Seite ihren Weg zurück an.
+  Das Paket prüft die vorbereitete Zahlung, die Wallet zeigt sie im Aufbau jeder Prüfung (wie Bitcoin) mit Betrag,
+  Netzwerkgebühr, Summe, Wechselgeld und Transaktions-ID, und **Confirm and send** bestätigt sie mit der
   gewohnten Zahlungsbestätigung (Passkey, beim E-Mail-Konto das Passwort) für `BitcoinRegtest`, bevor etwas signiert
   wird. Die Ausnahme für Wegwerf-Schlüssel gilt hier nicht. Wird die Prüfung abgebrochen oder nicht bestätigt, wird
   nichts gesendet; die Coins der vorbereiteten Zahlung bleiben bei wallet-api aber bis zu 10 Minuten reserviert (so
   lange gilt eine Vorbereitung), und die Wallet sagt das. Eine gesendete Zahlung belegt ihre Coins, bis ihr Block da
-  ist; eine neue Zahlung, die keine freien Coins findet, nennt beide Fälle. Lässt die Zahlungsbestätigung eine Zahlung
+  ist; eine neue Zahlung, die keine freien Coins findet, nennt beide Fälle. Eine Zahlung, die vor dem Wechsel auf die
+  Dreifach-Adresse vorbereitet wurde (409 `WaystonePrepareStale`), wird nicht signiert; die Wallet sagt, dass nichts
+  gesendet wurde und die Zahlung neu zu starten ist. Die Netzwerkgebühr legt wallet-api fest (die genaue Grösse der
+  signierten Transaktion); das Paket prüft sie vor der Bestätigung. Lässt die Zahlungsbestätigung eine Zahlung
   ohne Bestätigung durch, die das Paket mit dem beim Öffnen geladenen Stand doch verlangt (die Einstellung hat sich
   geändert), wird nichts gesendet: Die Wallet vergisst den gemerkten Stand und liest die Konfiguration von wallet-api
   neu; sobald wallet-api sie geliefert hat, öffnet sie Waystone für dieselbe Sitzung an Ort und Stelle damit neu, und
-  das offene Fenster bleibt mit dem Hinweis stehen. Scheitert das Lesen, bleibt alles, wie es ist, und die nächste
+  die offenen Schritte bleiben mit dem Hinweis stehen. Einmal angezeigt, bleiben die Schritte (Prüfung, laufende
+  Bestätigung, Ergebnis) stehen, auch wenn ein Lesen dazwischen das Netz als nicht erreichbar meldet. Scheitert das Lesen, bleibt alles, wie es ist, und die nächste
   Zahlung fragt erneut. Die Zahlung wird nicht von selbst wiederholt, der Nutzer sendet sie erneut.
 - **Abnahme:** `e2e-stack/specs/waystone-dev.acceptance.ts` prüft das alles mit zwei echten Wallets auf DEV, nur
-  auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“).
-- **Von den normalen Seiten aus:** Auf **Receive** und **Send** der Wallet steht neben Bitcoin **Waystone**, sobald
-  Waystone für diese Sitzung im gemeinsamen Modus geprüft ist, und nur mit Internet. Hat die Startseite das noch nicht
-  getan (die Seite direkt geöffnet oder neu geladen), prüft die Seite es selbst; scheitert das vorübergehend, versucht
-  sie es nach 5, 15 und 45 Sekunden noch höchstens dreimal, für jede Sitzung neu gezählt, und hört beim Verlassen der
-  Seite auf. Es öffnet dasselbe Waystone-Fenster auf der Seite selbst; Schliessen führt auf die Seite zurück.
+  auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“). Sie liest jede
+  Startgutschrift und jede Zahlung zusätzlich aus der API des öffentlichen Explorers und prüft dort, dass jeder Input in
+  beide Richtungen und bei zwei Inputs genau den Dreifach-Witness trägt (Signatur 5973 Bytes mit SIGHASH_ALL, Skript mit
+  Schlüsselversion 0xa7, Kontrollblock `c3`, von der Adresse festgelegt), dass die Gebühr auf der Kette der geprüften
+  Gebühr entspricht und dass jede Adresse genau eine Startgutschrift hat, auch nach dem Neuladen.
 - **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
 
-Die App pinnt `@dfx.swiss/wallet` 1.2.0-beta.7; `WaystoneSharedWallet` kam mit 1.2.0-beta.6 (DFXswiss/packages#387),
-und nimmt die Klasse und ihre Typen über den benannten Import.
+Die App pinnt die veröffentlichte Version von `@dfx.swiss/wallet` mit `WaystoneTripleWallet` (DFXswiss/packages#392,
+siehe `src/__tests__/waystone-package-pins.test.ts`) und nimmt die Klasse und ihre Typen über den benannten Import.
 
 **Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung auf den DEV-Host
-nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-waystone.spec.ts` öffnet die Seite deshalb
-unter `https://dev-app.dfx.swiss` und beantwortet jede Anfrage an diesen Host im Test aus dem eigenen Dev-Server des
-Gates (`e2e/helpers/passkey-waystone.ts`, `serveDevHost`): Die App läuft mit ihrem Test-Build unter dem DEV-Hostnamen,
-die Prüfung bleibt unverändert, und keine Anfrage erreicht eine bereitgestellte Umgebung. Die Antworten von wallet-api
-baut der Test aus der Adresse, die das Gerät registriert; eine Zahlung prüft und signiert das Paket auf dem Gerät.
-Dafür importiert der Test-Helper `@dfx.swiss/waystone` (P2MR-Baum, Adresse und Transaktion, wie wallet-api sie baut):
-eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in `package.json` führt. Sie
-gilt nur für Testcode, der an Stelle von wallet-api antwortet, nicht für die App; das Paket kommt als Abhängigkeit von
-`@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog
-`e2e/visual/passkey-catalog.json` führt jeden der 33 Zustände mit seiner Baseline (sieben des Abschnitts, die Fenster
-und die Netzwahl je auf Desktop und Telefon), das Handbuch die Gruppe «Passkey-Wallet: Waystone (nur DEV)».
+nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-expert-mode.spec.ts` öffnet die Seite für
+Waystone deshalb unter `https://dev-app.dfx.swiss` und beantwortet jede Anfrage an diesen Host im Test aus dem eigenen
+Dev-Server des Gates (`e2e/helpers/passkey-waystone.ts`, `serveDevHost`): Die App läuft mit ihrem Test-Build unter dem
+DEV-Hostnamen, die Prüfung bleibt unverändert, und keine Anfrage erreicht eine bereitgestellte Umgebung. Die Antworten
+von wallet-api baut der Test aus der Adresse, die das Gerät registriert; eine Zahlung prüft und signiert das Paket auf
+dem Gerät. Dafür importiert der Test-Helper `@dfx.swiss/waystone` (Dreifach-Blatt, Adresse und Transaktion, wie
+wallet-api sie baut): eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in
+`package.json` führt. Sie gilt nur für Testcode, der an Stelle von wallet-api antwortet, nicht für die App; das Paket
+kommt als Abhängigkeit von `@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog
+`e2e/visual/passkey-catalog.json` führt die Zustände des Expertenmodus (Startseite von Testnet mit der Waystone-Zeile,
+aufgeklappt, Verlauf, Wahl auf Receive, Einzahlungsansicht, Senden, Prüfung und Ergebnis) mit ihren Baselines, das
+Handbuch die Gruppe «Passkey-Wallet: Expertenmodus mit Mainnet und Testnet». Die Abschnitt-, Fenster- und
+Netzwahl-Zustände der früheren `e2e/passkey-waystone.spec.ts` gibt es mit DFXswiss/app#2315 nicht mehr.
 
 CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die
 Live-Wallet mit Wegwerf-Schlüsseln, den Absatz zu Waystone in der Wallet-Client-Regel (Seite, Demo, fünf Aufrufe mit
@@ -1035,6 +1361,204 @@ wieder die Passkey-Anmeldung mit **The passkey wallet was revoked.**
 Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sichtbar.
 
 ![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-linux.png)
+
+### Passkey-Bestätigung einer Lightning-Zahlung
+
+Meldet wallet-api in seiner Konfiguration `features.transactionPasskeyConfirmation`, verlangt es für jede Zahlung den
+Passkey: für Bitcoin mit dem `TransactionConfirmer` des Pakets wie bisher (unverändert), und für Lightning ebenso. Die
+App hat dafür keinen eigenen Schalter und keine eigene Einstellung. Ist die Funktion aus, fragt die Wallet nichts, und
+die Seite ruft keine Bestätigungsroute auf.
+
+Bei einer Lightning-Zahlung steht auf der Prüfseite **Your passkey is asked when you confirm.** Der Klick auf **Confirm
+and send** öffnet die Passkey-Abfrage des Browsers sofort, ohne dass vorher etwas abgewartet wird; die Challenge hat
+wallet-api vorher an Ziel, Betrag, Gebühr und Anfragekennung dieser Zahlung gebunden. Währenddessen steht **Confirm
+with your passkey…** (Stufe `verifying` des Pakets), danach **Sending…** wallet-api prüft die Antwort und gibt die
+Signatur der Zahlung erst danach frei; das Gerät signiert vorher nichts. Gibt die Abfrage nichts her, ist nichts
+signiert, und das Paket schliesst die Zahlung bei wallet-api; die Seite zeigt **The passkey was not confirmed** mit
+**The passkey was not confirmed. Nothing was sent.**, und **Try again** beginnt dieselbe Zahlung mit derselben
+Anfragekennung neu. Lehnt wallet-api die Antwort ab (ein anderer Passkey, eine abgelaufene oder schon verwendete
+Challenge), steht **Your passkey could not be verified. Nothing was sent or changed. Please try again with the passkey
+of this wallet.** Wurde die Funktion eingeschaltet, während eine Zahlung schon vorbereitet war, schliesst wallet-api
+diese Zahlung, ohne dass etwas gesendet wird; die Wallet bereitet sie einmal neu vor und zeigt **Nothing was sent yet.
+Confirm this payment with your passkey.** Ein Konto mit E-Mail und Passwort hat keinen Passkey: Es bestätigt eine
+Lightning-Zahlung wie eine Bitcoin-Zahlung mit seinem Wallet-Passwort, das das Gerät prüft; ein falsches Passwort wird
+mit dem Hinweis noch einmal abgefragt. Ein solches Konto liest nie von einem Passkey: Auf der Prüfseite und hinter der
+offenen Passwortabfrage steht **Enter the password of your wallet to confirm this payment.**, und verlangt wallet-api
+die Bestätigung neu, steht **Please confirm this payment. Nothing was sent.** Auch die Sätze eines Fehlers, die sonst
+den Passkey nennen, liest es in den Worten seiner Passwortbestätigung.
+
+Verlässt **Back** im Kopf eine Lightning-Zahlung, die du schon bestätigt hast, und gibst du einen anderen Code ein, wird
+diese frühere Zahlung nicht geschlossen, sondern bis zu ihrem Ende verfolgt (**The earlier payment is on its way.**).
+Wie sie endete, zeigt die Ansicht des neuen Codes vor dessen Zahlung mit **Continue** und **Back**, auch wenn sie schon
+endete, bevor die Ansicht sie unterwegs sah: **The earlier payment was sent.** mit Betrag und Gebühr, nicht bezahlt mit
+dem Grund, noch nicht bekannt oder fehlgeschlagen mit dem Satz des Fehlers. Hat wallet-api sie geschlossen, weil sie
+eine neue Bestätigung braucht, startet die Ansicht des anderen Codes sie nie neu und zeigt **The earlier payment was
+not sent: it needs a new confirmation. Scan its code again to pay it.** Als gesehen gilt ein solches Ende erst, wenn
+du es mit **Continue** oder **Back** verlassen hast.
+
+Hat sich die Gebühr einer Lightning-Zahlung nach deiner Bestätigung erhöht, wird nichts signiert: Es steht **The fee
+changed. Nothing was sent. Check the new offer.** mit **Show the new offer**. Ist ein Betrag für eine einzelne
+Lightning-Zahlung zu gross, steht **This amount is too large to send in one payment. Enter a smaller amount.**; kann
+eine eingehende Zahlung noch nicht gutgeschrieben werden, steht bei der Lightning-Zeile **An incoming payment is too
+large to be added to your balance right now.**, oder, solange wallet-api dem Gerät die Daten der Leaves noch nicht
+übergeben konnte (`claim-sign-context`), **An incoming payment could not be added to your balance yet. It is added
+with a later update.** Lehnt das Gerät ab, was es signieren soll, weil es die Anfrage nicht selbst nachbauen oder
+lesen kann, steht **Your wallet could not check what it was asked to sign. Nothing was signed. Please try again.**;
+ohne deine gültige Bestätigung des Angebots **This payment is not confirmed by you. Nothing was sent. Please try again.**; und
+für eine Lightning-Empfangsanfrage, die nicht die eigene der Wallet ist, **This payment request is not your wallet's
+own. Do not use it. Please create a new one.**
+
+### Empfehlungen
+
+Mit dem Schalter `walletReferral` (Werte je Umgebung in `src/config/features/`) steht direkt unter der Passkey-Kachel,
+vor **Display** und ohne Gruppentitel, die Zeile **Recommendations** mit **Referral link and invitations**, für
+Passkey-, Passwort- und E-Mail-Konten gleich. Sie öffnet die Wallet-Seite `/wallet/referral`, das Empfehlungssystem der
+Kontoseite `/account` in der Wallet: dieselben Felder, Wörter, Links und Anfragen an die DFX API. Die Seite meldet sich
+wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an (bei der DFX-Sitzung eines anderen Kontos fragt
+sie zuerst) und zeigt ihre Daten erst, wenn die DFX-Sitzung zur offenen Wallet gehört. Anders als Kaufen und Verkaufen
+bewegt sie keine Coins: Sie meldet sich mit dem Schalter `walletExpertMode` auf Mainnet und Testnet gleich an, auch
+während der Modus gelesen wird und auf der Testkette einer gehosteten Umgebung.
+
+Oben steht **Referral** mit dem Ref-Code und Kopieren des Referral-Links, der Provision und den aufklappbaren
+Statistiken, dann die ausstehenden Anfragen mit **Confirm** und **Reject**, dann der Knopf **Create Invitation** und
+darunter **Your Invitations** mit dem Status jeder Einladung als Farbfeld; eine Einladung klappt mit E-Mail, Code, Link
+und Ablaufdatum auf. Der Knopf steht über den Einladungen, damit er auch bei vielen Einladungen ohne Scrollen erreichbar
+bleibt. **Create Invitation** öffnet ein Fenster mit Name und freiwilliger E-Mail; es hat keinen Abbrechen-Knopf und
+schliesst mit dem X oben links, mit Escape oder einem Tipp neben das Fenster, ausser während die Einladung erstellt
+wird: dann bleibt es offen, damit eine Ablehnung darin erscheint. Eine Ablehnung der DFX API steht darin,
+bei einem «Confirm» oder «Reject» bei der Anfrage: eine bekannte übersetzt, jede andere so, wie die DFX API sie sendet.
+Nach einer neuen Einladung steht sie in der Liste, und der Fokus liegt wieder auf dem Knopf. Hat das
+Konto noch keinen Ref-Code und KYC-Stufe 50 nicht erreicht, steht nur der Hinweis, dass Einladungen und Referral-Link
+nach der Verifizierung kommen. Lädt etwas nicht, steht **DFX could not be reached** mit **Try again**. **Back** führt
+zur Wallet zurück, wie bei DFX Ultra. Auf dem Telefon hält die Titelleiste in jedem Zustand der Seite Abstand zum
+oberen Rand, wie die Banküberweisung beim Kauf. Die Seite speichert nichts auf dem Gerät.
+
+![Empfehlungen in der Wallet auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-referral-page-chromium-linux.png)
+
+## Expertenmodus: Mainnet und Testnet
+
+Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Display**
+die Wahl **Expert mode** (deutsch **Expertenmodus**) mit **Off** und **On**. Nur solange der Expertenmodus an ist,
+folgt darunter **Network** mit **Mainnet** und **Testnet**. Ohne Expertenmodus wählt das Konto Mainnet; wer ihn
+ausschaltet, wählt wieder Mainnet, und die Netzwahl verschwindet. Gezeigt wird der gewählte Modus, ausser wallet-api
+bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
+
+- **Gespeichert beim Konto, nicht auf dem Gerät:** Beides liest die Wallet mit `GET /v1/wallet/settings` und speichert
+  es mit `POST /v1/wallet/settings` (Felder `expertMode` und `networkMode`, DFXswiss/wallet-api#232). Jede Wahl schickt
+  nur das eine geänderte Feld, nie die ganzen Einstellungen, damit die Währung und eine gleichzeitige Änderung erhalten
+  bleiben. Eine Wahl gilt erst als getroffen, wenn wallet-api sie gespeichert hat; bis dahin warten die Schaltflächen.
+  Nach dem Neuladen und auf einem anderen Gerät liest die Wallet den Modus erneut. Antwortet wallet-api ohne das Feld
+  `expertMode` (ein älteres wallet-api vor #232, das nur die Währung kennt und ein Speichern ohne Währung mit 400
+  `CurrencyInvalid` ablehnt), mit 403 `WalletFeatureDisabled` (Schalter `walletSettings` aus) oder 404 (kein
+  Einstellungsweg), oder speichert es die Felder nicht, bleibt der Expertenmodus aus und die Einstellungen erklären
+  den Grund. Bei `NetworkModeRequiresExpertMode` zeigt die Wallet an, dass der Expertenmodus ausgeschaltet wurde.
+  Bei 429 `WalletSettingsRateLimited` bittet sie um eine Minute Geduld. Bei anderen Lesefehlern liest **Try again**
+  nur den Modus erneut und behält die gewählte Währung bei. In allen Fällen bleibt Mainnet die Vorgabe, soweit
+  dort Netze verfügbar sind. Während die Wallet den Modus lädt, zeigt sie noch keine Daten eines Netzes.
+- **Netze je Modus:** Mainnet kann **Bitcoin Onchain**, **Spark** und **Lightning** (die Lightning-Adresse der Wallet)
+  enthalten, Testnet **Bitcoin Testnet (Mutinynet)** und **Waystone**, je als gleichwertige Wahl in dieser Reihenfolge;
+  welche davon angeboten werden, sagt wallet-api (nächster Punkt). Was eine Umgebung nicht anbieten kann, zeigt denselben Zustand **… is not
+  available for this wallet right now.**, nie ein anderes Netz an seiner Stelle. **Spark** und **Lightning** zeigen auf Receive den Lightning-Empfang von
+  wallet-api (Abschnitt Lightning (Spark) empfangen) über die eine Spark-Sitzung, die beide Netze bedient: eine
+  **Lightning invoice** nur, wo wallet-api das Netz `Lightning` anbietet, die **Spark address** nur, wo es `Spark`
+  anbietet; bietet es nur eines davon an, zeigt die Seite diese eine Art ohne Wahl (die Spark-Adresse wird dann gleich
+  angefragt), und ohne `Spark` bietet die Seite von Lightning die Rechnung neben der Lightning-Adresse an. Das Gerät
+  leitet keine Spark-Adresse aus dem Schlüsselbund ab: sie kommt aus der Empfangsantwort von wallet-api. Regtest gibt
+  es nur in Builds, die nie
+  ausgeliefert werden (lokale Entwicklung und Jest `loc`, die Test-Builds `test`), dort mit seinem Namen **Bitcoin
+  Regtest**; eine Testkette eines ausgelieferten Builds erscheint nie unter dem Namen von Mainnet, auch nicht auf der
+  Startseite: dort steht dann nur, dass Bitcoin Onchain nicht verfügbar ist, ohne Summe, Diagramm, Anlagen und Verlauf. Seit
+  den DFX-Paketen mit Mutinynet (DFXswiss/packages#393) nutzt Bitcoin Onchain auf DEV, STG und PRD die Bitcoin-Hauptkette.
+  **Bitcoin Testnet (Mutinynet)** ist derselbe Seed auf
+  Mutinynet (ein Schwester-Schlüsselbund, den das Sperren der Wallet mitlöscht): die Wallet meldet seine
+  Bitcoin-Adressen bei wallet-api an und liest das Konto auf `BitcoinMutinynet`. Bietet wallet-api Mutinynet nicht an
+  (404 `EsploraNotConfigured`, 403 `WalletFamilyDisabled`) oder ist die Wallet gesperrt, ist es nicht verfügbar.
+- **Welche Netze angeboten werden, entscheidet allein wallet-api:** `GET /v1/wallet/config` nennt in `networks` jedes
+  Netz der Registry mit seinem Bezeichner (`Bitcoin`, `BitcoinMutinynet`, `BitcoinTestnet4`, `BitcoinRegtest`, `Spark`,
+  `Lightning`, `Ethereum`, `Waystone`) und seinem wirksamen Zustand; die App liest ihn nur mit den Prüfungen von
+  `@dfx.swiss/core` (`walletNetworkAvailability`, `isWalletNetworkEnabled`, DFXswiss/packages#398), und
+  `@dfx.swiss/wallet` meldet bei wallet-api Adressen nur für die Netze an, deren Eintrag `true` ist, sobald die Antwort
+  `networks` enthält; ohne Tabelle (eine wallet-api vor DFXswiss/wallet-api#233) meldet das Paket wie zuvor nach
+  `families` an, und die App bietet trotzdem kein Netz an. Die App hat dafür keinen Schalter, keine Liste und keinen Vorgabewert: ein fehlender, ungültiger, unbekannter oder falscher Eintrag gibt
+  keinen Zugang, und eine wallet-api ohne `networks` bietet kein Netz an. Bitcoin Onchain gilt mit dem Eintrag der Kette,
+  auf der die Sitzung läuft (`Bitcoin`, auf einer Regtest-Sitzung `BitcoinRegtest`), Spark und Lightning je mit ihrem
+  eigenen Eintrag, die EVM-Adresse mit `Ethereum`, Waystone mit `Waystone` (zusätzlich zu `waystoneRegtest` und dem
+  DEV-Host). `families` und `features` behalten ihre Bedeutung: ein Netz braucht seinen Eintrag zusätzlich. Ein Netz,
+  das nicht angeboten wird, hat keine Wahl, keine Zeile, kein Guthaben, keinen Verlauf, kein Linkziel und keine Anfrage
+  (kein Konto von Bitcoin beim Start und bei jedem Neuladen, kein Mutinynet-Konto, kein Waystone-Konto, keine
+  Transaktionsseite). Bleibt einem Modus genau ein Netz, zeigt Receive keine Wahl, sondern gleich dessen gewöhnliche
+  Ansicht (Send zeigt nie eine Wahl, siehe unten); ohne Netz sagen beide **No network is available for this wallet right now.** Bietet nur der
+  andere Modus Netze an, zeigt die Wallet diesen, auch einem Konto ohne Expertenmodus; der gespeicherte Modus des
+  Kontos bleibt dabei unverändert, und bieten beide Modi Netze an, gilt er. Ein Link (`?network=`, die
+  Bitcoin-Adressseiten) auf ein Netz, das nicht angeboten wird, sagt, dass es nicht verfügbar ist, und öffnet nie ein
+  anderes Netz an seiner Stelle. Der Schalter `walletExpertMode` entscheidet nur, ob das Konto in den Einstellungen
+  einen Modus wählen kann: auch ohne ihn zeigt die Wallet ein einziges angebotenes Netz sofort und ohne Wahl (etwa nur
+  Waystone, nur Lightning ohne Spark), und Receive und Send sind die Netzseiten, sobald wallet-api dem gezeigten Modus
+  höchstens ein Netz lässt oder Testnet zeigt. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen
+  oder einem Live-Ereignis, verschwinden das Bitcoin-Konto, seine Zahlungen, sein Saldo-Diagramm und der Verlauf; die
+  Seiten für Kaufen und Verkaufen mit der Bank sagen, dass Bitcoin Onchain nicht verfügbar ist. Summe und Diagramm des
+  Portfolios bleiben, wie wallet-api sie für seine wirksamen Netze antwortet (DFXswiss/wallet-api#233: nur deren
+  Bestände und ihre Summe, keine Punkte des Diagramms, solange ein Bestand zurückgehalten wird), und die Anlagenliste
+  zeigt nur Zeilen der angebotenen Netze. Schlägt das Lesen von `GET /v1/wallet/config` fehl, öffnen Receive, Send und
+  die Seiten für Kaufen und Verkaufen kein Netz, sondern sagen **This wallet could not be loaded. Please try again.** mit
+  **Try again**, das die Daten der Wallet neu lädt wie «Reload data». Lehnt wallet-api eine Anfrage an ein abgeschaltetes
+  Netz mit 403 `WalletNetworkDisabled` ab (etwa, weil es nach der letzten Antwort abgeschaltet wurde), gilt das Netz als
+  nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
+  verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
+- **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
+  **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
+  Kennzeichnung eigener Art.
+- **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der angebotenen Netze des Modus (bei einem
+  einzigen Netz gleich dessen Ansicht, ohne Wahl), danach dieselbe Ansicht für
+  jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den
+  **Copy** und **Share** weitergeben (bei einer Lightning-Adresse stattdessen der https-Zahlungslink ihrer LNURL,
+  `https://<App-Host>/pl?lightning=LNURL1…`, während Text, Copy und Share die Adresse selbst behalten), dieser Text
+  (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück), Copy, Share und der Weg zurück oben links. Ein
+  Lightning-Wallet liest aus diesem Link den Parameter `lightning`; eine gewöhnliche Handykamera öffnet die Seite `/pl`,
+  die dann die Adresse `name@domain` zeigt, mit **Open in a Lightning wallet** (die URI `lightning:` der LNURL),
+  **Copy address** und dem Satz, die Adresse in einem Lightning-Wallet zu öffnen oder einzufügen, wo der Betrag
+  eingegeben wird. Das gilt nur, wenn die LNURL genau `https://<Adress-Domain>/.well-known/lnurlp/<Name>` ergibt: https,
+  genau die Lightning-Adress-Domain dieses Builds (`LIGHTNING_ADDRESS_DOMAINS` von `@dfx.swiss/wallet` für die
+  Umgebung des Seiten-Hosts, dieselbe Quelle wie Receive; `dfx.swiss` auf PRD, `dev.dfx.swiss` auf DEV), ohne Port,
+  Zugangsdaten, Query oder Fragment, und ein Name aus 16 Hex-Zeichen wie bei einer registrierten Adresse. Die Seite
+  fragt die Adress-Domain nichts, prüft nicht, ob die Adresse existiert, lädt keinen Zahlungslink und schreibt nichts in
+  den Sitzungsspeicher der Zahlungslinks; ein dort gespeicherter älterer Zahlungslink erscheint nicht an ihrer Stelle.
+  Jeder andere fremde oder fehlerhafte Link und jeder solche Link auf einem Build ohne Adress-Domain (STG, lokal) endet
+  wie bisher in «Invalid payment link», ohne geladen zu werden (`isDfxPaymentUrl` bleibt unverändert). Betrag,
+  Rechnung und Bezahlen aus dem DFX-Wallet gibt es auf dieser Seite nicht. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
+  gleich aus. Mainnet bietet zusätzlich **Bank purchase**, wo wallet-api Bitcoin Onchain anbietet (nicht auf einer
+  Testkette eines ausgelieferten Builds), Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
+  aber nur, wenn wallet-api es im gezeigten Modus anbietet; sonst sagt die Seite, dass es nicht verfügbar ist. **Send**
+  zeigt keine Wahl, sondern das Netz, das im Modus sendet: auf Mainnet Bitcoin Onchain mit seinem Sendefenster (bietet
+  wallet-api Bitcoin Onchain nicht an, steht **Bitcoin Onchain is not available for this wallet right now.**), das auch eine Lightning-Rechnung, einen Zahlungscode oder eine Spark-Adresse annimmt und über die
+  Spark-Sitzung bezahlt, solange wallet-api die Familie `spark` und das Netz des Ziels anbietet (eine Spark-Adresse
+  braucht `Spark`, eine Rechnung, LNURL oder Lightning-Adresse `Lightning`; sonst sagt die Seite, dass dieses Netz
+  nicht verfügbar ist, und bezahlt nichts); auf Testnet zeigt Waystone seine Schritte auf der Seite selbst, mit
+  derselben Prüfung und demselben Ergebnis wie Bitcoin. Ein Link zu einem Netz, das wallet-api im Modus nicht anbietet,
+  sagt, dass es nicht verfügbar ist; ein Link zu einem angebotenen Netz öffnet dasselbe Feld.
+- **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet dieselbe Anlagenliste und denselben Verlauf wie Mainnet,
+  mit einer Zeile je angebotenem Netz, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit
+  ihrer Adresse zum Aufklappen; während ihr Konto gelesen wird, die Ladezeile; schlägt das Lesen fehl, steht der Satz
+  mit **Try again** auf einer eigenen Zeile unter dem Namen), und einen Hinweis auf Testnet; keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
+  zeigt sie auf Testnet nicht die gespeicherte Mainnet-Ansicht. Receive und Send entstehen für jeden Modus und jede
+  Sitzung neu, eine späte Antwort nach einem Wechsel wird verworfen, und während eine Zahlung gesendet wird, lässt sich
+  der Modus nicht ändern. Kaufen und Verkaufen mit der Bank (`/wallet/buy`, `/wallet/sell`) gehören zu Mainnet: auf
+  Testnet sagt die Seite das und meldet sich bei DFX nicht an. Eine Transaktionsseite (`/wallet/tx/…`) zeigt eine
+  Transaktion von Mainnet nur auf Mainnet; auf Testnet führt sie zur Startseite, und ein direkter Link liest den Modus
+  zuerst. Receive und Send sind die beiden Knöpfe der Startseite, für jedes Netz.
+
+Ist der Schalter aus, gibt es keine Wahl in den Einstellungen. Bietet wallet-api auf Mainnet mehrere Netze an, zeigt
+die Empfangsseite die verfügbaren Familien. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.
+Auf Receive entscheidet die Anzahl der dort aktiven Netze über die Anzeige: bei mehreren gibt es eine Auswahl, bei
+einem öffnet sich dieses Netz direkt, bei keinem erscheint ein Hinweis auf die fehlende Verfügbarkeit. Send zeigt keine
+Auswahl, sondern das Netz, das im Modus sendet (Mainnet Bitcoin Onchain, Testnet Waystone), oder den Hinweis, dass es
+nicht verfügbar ist; ohne aktives Netz denselben Hinweis wie Receive. Ohne Expertenmodus und ohne Link, wo wallet-api
+auf Mainnet mehrere Netze, aber nicht Bitcoin Onchain anbietet, zeigt Send wie bisher **Sending is not available for
+this wallet yet.**
+`window.__dfxWalletExpertModeOff` schaltet den Schalter zur Laufzeit aus, nie ein, und wird nur in einem
+Entwicklungs-Build und einem Build des Test-Schaltersatzes (`test.json`) gelesen: Die Specs des visuellen Gates zeigen
+die Wallet so wie ein Build mit dem Schalter aus (`e2e/visual/fixtures.ts`), `e2e/passkey-expert-mode.spec.ts` hebt das
+auf und zeigt den Expertenmodus.
 
 ## Abbildungen
 

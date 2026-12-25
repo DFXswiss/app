@@ -15,6 +15,7 @@ import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/custody-assets';
 import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
 import { PasskeyGlyph } from 'src/components/home/wallet/passkey-glyph';
+import { PASSKEY_LOGIN_START, passkeyTilePromptOn } from 'src/components/home/wallet/passkey-login-start';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { WalletChoice } from 'src/components/home/wallet/passkey-wallet-choice';
 import { isWalletNewPath, isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
@@ -23,6 +24,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Service } from '../App';
 import { FeatureFlags } from '../config/feature-flags';
 import { ConnectWrapper } from '../components/home/connect-wrapper';
+import { agentLoginAllowed } from '../components/home/agent-environment';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { supportsBlockchain, useWalletContext, WalletType } from '../contexts/wallet.context';
@@ -91,14 +93,18 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
   return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
 }
 
-// The passkey login tile of /login: a link to /wallet. In the sign-in card it shows the passkey icon in the same field
-// as the signs of its neighbours; the older layout without the card keeps its picture (TileComponent).
+// The passkey login tile of /login (handleNext): for a fresh target of LOGIN_RETURN_PATHS (passkeyLoginReturn) it
+// signs in here with loginReturn; otherwise, also with an expired target, it is a link to /wallet, which with the
+// switch walletPasskeyTilePrompt it asks to open the passkey prompt itself. In the sign-in card it shows the passkey
+// icon in the same field as the signs of its neighbours; the older layout without the card keeps its picture
+// (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
 
 const AuthTileLabelOverrides: Record<string, string> = {
   'login-with-crypto-wallet': 'Crypto wallet',
   'login-with-mail': 'Email',
   'login-with-passkey': 'Passkey',
+  'login-with-agent': 'AI agent',
   'dfx-wallet': 'DFX Bitcoin Wallet',
   'dfx-passkey-wallet': 'DFX Bitcoin Wallet',
   metamask: 'MetaMask or Rabby',
@@ -117,6 +123,7 @@ const AuthTileLabelOverrides: Record<string, string> = {
 };
 
 const WalletChoiceLogos: Record<string, readonly string[]> = {
+  'login-with-agent': ['/images/wallets/ai-agent.svg'],
   metamask: ['/images/wallets/metamask.svg', '/images/wallets/rabby.svg'],
   'phantom-sol': ['/images/wallets/phantom.svg'],
   'trust-sol': ['/images/wallets/trust-wallet.svg'],
@@ -270,7 +277,13 @@ function HomeScreenContent(): JSX.Element {
       connectToRef.current = wallet;
       setConnectTo(wallet);
     } else if (tile.link) {
-      navigate(tile.link);
+      // Without a fresh sign-in target of LOGIN_RETURN_PATHS (that case is the branch above, for this tile and for
+      // DFX Bitcoin Wallet of the wallet selection; an expired one lands here), only the Passkey tile of /login, and
+      // only with the switch walletPasskeyTilePrompt, hands /wallet the request of its passkey prompt
+      // (passkey-login-start.ts). The other links into the wallet (home Wallet tile, DFX Bitcoin Wallet of the
+      // wallet selection), and this tile with the switch off, open /wallet without it, as before.
+      if (tile.id === PASSKEY_LOGIN_TILE && passkeyTilePromptOn()) navigate(tile.link, { state: PASSKEY_LOGIN_START });
+      else navigate(tile.link);
     } else if (tile.next) {
       if (tile.next.options) setOptions(tile.next.options);
       const page = { page: tile.next.page, allowedTiles: tile.next.tiles };
@@ -316,12 +329,18 @@ function HomeScreenContent(): JSX.Element {
 
   function start() {
     // The page of LOGIN_RETURN_PATHS that sent the visitor to sign in opens directly, in place of the sign-in in the
-    // history and without the start page in between; its target is consumed here.
-    const loginReturn = loginReturnPath(redirectPath);
-    if (loginReturn) {
+    // history and without the start page in between, while the target is fresh (passkeyLoginReturn: at most 30
+    // minutes); its target is consumed here. A stale target is dropped, and the sign-in continues as a plain one.
+    // Freshness is read before the target is cleared: clearing it also removes the stored target.
+    const waiting = loginReturnPath(redirectPath);
+    const fresh = passkeyLoginReturn();
+    const target = waiting === undefined ? redirectPath : undefined;
+    if (waiting !== undefined) {
       setRedirectPath(undefined);
-      navigate(loginReturn, { replace: true });
-      return;
+      if (waiting === fresh) {
+        navigate(waiting, { replace: true });
+        return;
+      }
     }
 
     switch (specialMode) {
@@ -332,7 +351,7 @@ function HomeScreenContent(): JSX.Element {
         navigate('/');
 
       default:
-        const path = loginTarget(redirectPath, pathname) ?? (session?.address ? '/account' : undefined);
+        const path = loginTarget(target, pathname) ?? (session?.address ? '/account' : undefined);
         path && navigate(path);
         break;
     }
@@ -350,7 +369,16 @@ function HomeScreenContent(): JSX.Element {
   const hasBackButton =
     (canClose && !isEmbedded) || connectTo != null || (currentPageId != null && currentPageId !== appParams.mode);
 
+  const allowAgentLogin =
+    FeatureFlags.agentWalletLogin &&
+    // DEV only: a Staging or Production build never shows the agent login, whatever its switch says.
+    agentLoginAllowed() &&
+    currentPage?.id === 'login' &&
+    !framed &&
+    !canClose &&
+    (specialMode === SpecialMode.LOGIN || !specialMode);
   const visibleTiles = (currentPage?.tiles ?? [])
+    .filter((tile) => tile.id !== 'login-with-agent' || allowAgentLogin)
     // A tile that links to the open route would only reload it (e.g. Wallet on /wallet).
     .filter((tile) => tile.link !== pathname)
     // In a frame of another site the passkey entries (Wallet, DFX Wallet, passkey login) are hidden.
@@ -396,25 +424,27 @@ function HomeScreenContent(): JSX.Element {
   // login over and count a second attempt (#2225, login metrics).
   const keepsWalletLogin = FeatureFlags.walletLoginResilience && connectTo?.type === WalletType.META_MASK;
 
-  const connectContent = connectTo ? (
-    <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
-      <ConnectWrapper
-        // On a wallet page Cancel remounts the wallet at its start; elsewhere the key stays the same.
-        key={walletOnly ? `wallet-${walletStart}-${newEntryRef.current.arrivals}` : undefined}
-        rootRef={rootRef}
-        wallet={connectTo.type}
-        blockchain={selectedBlockchain}
-        isConnect={specialMode === SpecialMode.CONNECT}
-        loginReturn={!walletOnly && connectTo.type === WalletType.PASSKEY ? passkeyLoginReturn() : undefined}
-        onLogin={() => setLoginSuccessful(true)}
-        onCancel={() => (walletOnly ? restartWallet() : setConnectTo(undefined))}
-        // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.
-        onSwitch={(type) => {
-          if (!walletOnly) setConnectTo((current) => ({ ...current, type }));
-        }}
-      />
-    </Suspense>
-  ) : undefined;
+  const connectContent =
+    connectTo && (!connectTo.agentLogin || allowAgentLogin) ? (
+      <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
+        <ConnectWrapper
+          // On a wallet page Cancel remounts the wallet at its start; elsewhere the key stays the same.
+          key={walletOnly ? `wallet-${walletStart}-${newEntryRef.current.arrivals}` : undefined}
+          rootRef={rootRef}
+          wallet={connectTo.type}
+          agentLogin={connectTo.agentLogin}
+          blockchain={selectedBlockchain}
+          isConnect={specialMode === SpecialMode.CONNECT}
+          loginReturn={!walletOnly && connectTo.type === WalletType.PASSKEY ? passkeyLoginReturn() : undefined}
+          onLogin={() => setLoginSuccessful(true)}
+          onCancel={() => (walletOnly ? restartWallet() : setConnectTo(undefined))}
+          // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.
+          onSwitch={(type) => {
+            if (!walletOnly) setConnectTo((current) => ({ ...current, type, agentLogin: undefined }));
+          }}
+        />
+      </Suspense>
+    ) : undefined;
 
   useLayoutOptions({
     noHeader: openWallet,
