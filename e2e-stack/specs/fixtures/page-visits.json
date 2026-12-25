@@ -556,7 +556,8 @@
   },
   "/wallet/buy": {
     "as": "wallet",
-    "text": "Payment Information"
+    "text": "Exchange rate",
+    "keeps": "0"
   },
   "/wallet/fiat-balance": {
     "as": "customer",
