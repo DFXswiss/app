@@ -1,7 +1,7 @@
 test,last_run,duration_seconds,cpu_cores,result
 build/app,2026-12-24T20:41:04Z,68.670,4,fail
 build/widget,2026-12-24T20:42:36Z,63.305,4,pass
-codeql,2026-12-23T17:47:30Z,1241.000,4,pass
+codeql,2026-12-24T21:51:43Z,162.000,4,pass
 e2e/account,2026-12-24T16:58:50Z,92.171,4,pass
 e2e/app shell,2026-12-25T04:05:15Z,504.505,18,fail
 e2e/buy,2026-12-25T04:13:41Z,513.827,18,pass
@@ -11,7 +11,7 @@ e2e/financial dashboard,2026-12-24T17:20:36Z,42.497,4,pass
 e2e/harness,2026-12-24T17:21:25Z,98.233,4,fail
 e2e/invoices and sepa,2026-12-24T17:00:31Z,35.503,4,pass
 e2e/kyc,2026-12-24T17:08:15Z,84.515,4,pass
-e2e/lightning,2026-12-24T17:24:15Z,708.555,4,fail
+e2e/lightning,2026-12-24T21:24:13Z,1513.635,16,pass
 e2e/navigation,2026-12-24T16:57:19Z,92.866,4,pass
 e2e/partner,2026-12-24T16:52:47Z,26.729,4,pass
 e2e/passkey cancel,2026-12-24T17:31:52Z,1013.585,4,pass
@@ -37,7 +37,7 @@ e2e/sell from a wallet,2026-12-25T01:07:52Z,653.806,18,pass
 e2e/sign-in,2026-12-24T17:23:25Z,206.989,4,pass
 e2e/sign-in with a wallet,2026-12-25T01:18:51Z,776.237,18,pass
 e2e/staff hardware key,2026-12-24T17:21:52Z,430.567,4,pass
-e2e/support,2026-12-24T16:57:20Z,159.028,4,fail
+e2e/support,2026-12-24T21:49:26Z,607.975,16,pass
 e2e/transactions,2026-12-24T16:58:50Z,54.806,4,pass
 e2e/wallet connections,2026-12-25T01:32:17Z,1214.075,18,pass
 e2e/wallet entry points,2026-12-25T01:52:41Z,798.926,18,pass
@@ -77,7 +77,7 @@ jest/tooling,2026-12-24T23:41:13Z,35.447,18,pass
 jest/transactions,2026-12-24T21:02:42Z,3.619,4,pass
 jest/wallet client,2026-12-24T23:46:56Z,9.224,18,pass
 jest/wallet connections,2026-12-24T23:54:21Z,29.704,18,pass
-pr review bot,2026-12-23T17:45:25Z,118.000,4,pass
+pr review bot,2026-12-24T21:54:48Z,115.000,4,pass
 tooling/light checks,2026-12-24T17:41:37Z,84.776,4,pass
 tooling/prd deploy by hand,2026-12-24T20:44:03Z,5.999,4,pass
 tooling/release gate,2026-12-24T17:38:47Z,27.647,4,pass

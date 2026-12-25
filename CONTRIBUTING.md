@@ -1326,6 +1326,16 @@ into them must not cancel it. A newer run by hand in the same group still cancel
 (start it with the branch name as `app` so that a newer commit cancels it; a run for a pull request number, a tag or a
 SHA is not cancelled by a push).
 
+Every job of a heavy workflow is also in the job-level group `heavy-runner-<branch>` with `queue: max`, which all heavy
+workflows share, and every matrix there has `max-parallel: 1`; the
+[rule in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/images/harness/RULES.md#what-a-pull-request-tests-and-measures)
+says why. The branch is `github.head_ref || github.ref_name`, for the full-stack E2E the input `app`, else `branch`; for a
+pull request number or the SHA of a branch's tip, `Resolve heads` finds the branch for the jobs after it and waits itself
+in a group of the input. A run for a tag or another SHA has a group of its own. A job that calls another workflow has no
+such group: it would hold the group its called jobs wait for. The full run of PR CI (a dispatch without `base`) is heavy
+too: its two jobs are in the group `heavy-runner-<branch>` as well. In every other run of PR CI each job has a group of
+its own (`light-<run id>-<job>`), so the light checks run side by side.
+
 A canceller (`light-cancel-pr-ci.yml` for the light checks, `heavy-cancel-<suite>.yml` for each heavy suite) runs on a
 push of every branch but `develop`, `staging` and `main` (light: their push runs share the group; heavy: a run of those
 branches starts only by hand) and on a closed pull request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. Only a closed pull
@@ -1353,9 +1363,10 @@ run once the conflict is resolved.
 
 No group key can collide with a branch: the keys of a pull request are `pr:<number>` (`light-pr-ci-pr:<number>`,
 `heavy:<suite>:pr:<number>`), and a git branch name can never contain `:`, so no push or dispatch on a branch enters
-such a group. The heavy groups separate the suite and the branch with `:` for the same reason. The one input-based key
-is the full-stack E2E's (`inputs.app`, else `inputs.branch`): a run for a pull request number such as `1872` shares the
-group of a branch named `1872`. Group names compare case-insensitively, so branches that differ only in case share
+such a group. The heavy groups separate the suite and the branch with `:` for the same reason. The input-based keys are
+the full-stack E2E's (`inputs.app`, else `inputs.branch`), in its group `heavy:full-stack-e2e:` and in the group
+`heavy-runner-` of its job `Resolve heads`: a run for a pull request number such as `1872` shares both groups of a
+branch named `1872`. Group names compare case-insensitively, so branches that differ only in case share
 their groups; that is why such branch names are not allowed (**Branch names** above).
 
 **What still runs before Review 1:** no check, build, test or signal run of a pull request. No workflow of this
@@ -1469,7 +1480,10 @@ Review 1 record for that head, draft or not, or a light run a person started by 
   missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`,
   or `lifecycle.light_workflows` of `.github/pr-guard.json` is not exactly the light workflows (`.github/workflows/pr.yml`);
 - a heavy suite lacks exactly its group per branch with `cancel-in-progress: true` or its canceller, or a workflow by
-  hand outside the heavy list builds or tests;
+  hand outside the heavy list builds or tests; or a job of a heavy workflow lacks exactly the group
+  `heavy-runner-<branch>` with `queue: max`, a matrix there lacks `max-parallel: 1`, or a job there that calls another
+  workflow has a group; or a job of PR CI lacks exactly the group that is `heavy-runner-<branch>` in the full run and
+  its own in every other run;
 - a canceller's group is not exactly the group of its target for a pushed branch and a closed pull request (checked by
   evaluating both for branches, forks and release pull requests), it lacks `cancel-in-progress: true`, its triggers are
   not exactly a push and `pull_request` `closed`, its job is not skipped by exactly that condition (or `if: false`), or
@@ -3121,8 +3135,8 @@ release gate: `resolve` 2 and `evaluate` 7; `scripts/checks/ci-start-rule.test.m
 sums `timeout-minutes` along every chain of `needs` of a workflow a pull
 request or a comment starts). PR CI
 is two jobs, `Lint and Markdown format` and `Build and test` (9 each; `Build and test` 15 in the full run by hand,
-whose whole Jest suite and two builds run in sequence), each with one install; both are required
-checks, so there is no summary job. The heavy
+whose whole Jest suite and two builds run in sequence and whose two jobs run one after the other), each with one
+install; both are required checks, so there is no summary job. The heavy
 suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows of
 DEV and STG lint and build in one job `Lint and build` (9), then the deploy job publishes both builds (3; on STG it
 also runs the smoke test, which waits at most 75 seconds). `prd.yml` keeps lint and test, the app build and the widget
@@ -3223,7 +3237,7 @@ commit the loading page as the baseline.
 
 - **Gate** (project `chromium`): every spec directly under `e2e/` whose own
   source takes a screenshot, except the specs in
-  `e2e/visual/live-backend-specs.json`. Ten shards run side by side, each with
+  `e2e/visual/live-backend-specs.json`. Ten shards run one after another, each with
   `timeout-minutes: 7`, and the summary job `Visual regression` (1 minute)
   passes only when every shard passed. A cancelled shard (timeout or cancelled
   run) is reported as such and still fails the run. The only tolerance is
@@ -4204,7 +4218,7 @@ writes the image cache of that repository. For example, a pull request together
 with the heads of `develop`:
 
 ```
-gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=1816 -f backend=6731
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=<your branch> -f backend=6731
 ```
 
 - `Resolve heads` fixes one commit per repository at the start, and every later
@@ -4214,8 +4228,8 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   the read-only deploy key `E2E_API_CHECKOUT_KEY` and hands it to the shards
   encrypted, because artifacts of this public repository are public; no layer
   of it goes into the GitHub Actions cache. One `Build image <name>` job per
-  public image (frontend, widget, wallet-api, electrs, front-api) runs beside
-  it.
+  public image (frontend, widget, wallet-api, electrs, front-api) builds the
+  others.
 - Each `Shard <n>` brings the stack up, checks through front-api's `/version`
   that the API at the resolved commit answers, and runs its part of the suite.
 - `Full-stack E2E` passes only when every part passed and the route gate
