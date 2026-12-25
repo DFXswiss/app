@@ -3,7 +3,7 @@ build/app,2026-12-24T20:41:04Z,68.670,4,fail
 build/widget,2026-12-24T20:42:36Z,63.305,4,pass
 codeql,2026-12-24T21:51:43Z,162.000,4,pass
 e2e/account,2026-12-24T16:58:50Z,92.171,4,pass
-e2e/app shell,2026-12-25T04:05:15Z,504.505,18,fail
+e2e/app shell,2026-12-25T09:07:01Z,764.889,18,pass
 e2e/buy,2026-12-25T04:13:41Z,513.827,18,pass
 e2e/compliance,2026-12-24T16:54:17Z,105.874,4,pass
 e2e/compliance cases,2026-12-24T16:59:58Z,69.012,4,pass
