@@ -99,7 +99,9 @@ topic, above) and step, each console error or warning, and each request on its o
 size and its times (connection, first byte, download, total). A request above 100 ms is marked; a time nobody measured is `null`.
 Tokens, cookies, authorization headers and sensitive query values are removed first. An incomplete log fails the run,
 and so does a version that cannot be read; a test waits for its requests still running before its log is written. A
-failed test keeps its screenshot and trace. A run with nothing switched on says so and ends with exit code 3, no
+failed test keeps its screenshot; no trace is recorded (with its recording on, a page on dev stopped answering after a
+navigation). A blocked error report of the app (POST /v1/log/clientError) stays blocked, and its line names what the
+app reported: type, message, route and build, redacted, never the account or the stack. A run with nothing switched on says so and ends with exit code 3, no
 pass.
 
 ## The first three tests

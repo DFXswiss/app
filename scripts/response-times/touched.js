@@ -9,13 +9,15 @@
  * Touched is a page that is new, whose route in src/App.tsx shows another screen than before, whose own file (that of
  * the screen of its route) changed or whose own file directly imports a changed file. A central file (CENTRAL, one more
  * than MAX_SCREENS screens import, or a frame src/App.tsx imports) touches no page; every changed one is only named.
- * Renewed is a row whose time is newer than that of the base and not in the future.
+ * Renewed is a row whose time is newer than that of the base and not in the future. An ignored row
+ * (scripts/test-runs/list.js) is named and holds nothing back; a wrong `ignored_until` is red.
  *
  * Exit code: 0 every touched page is renewed (or none is touched), 1 at least one is not, 2 not judged.
  */
 
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
+const { IGNORE_PROBLEMS, ignoreState } = require('../test-runs/list');
 const { importsOfSource, screensOfSource } = require('./routes');
 const { ROOT, ROW, byPath } = require('./update');
 
@@ -93,28 +95,39 @@ function touchedPages(base, head, changed) {
   return { central: new Map(named.map((file) => [file, pagesWith(file)])), touched };
 }
 
-// The time of each measured row; a line that is no row counts as no measurement.
-function timesOf({ files, read }) {
+// Each row by its page: `duration` and `time` ('' when never measured) and `until`. A line that is no row counts as none.
+function rowsOf({ files, read }) {
   if (!files.has(LIST)) return new Map();
   const rows = read(LIST)
     .split('\n')
     .map((line) => ROW.exec(line));
-  return new Map(rows.filter((row) => row?.[3]).map((row) => [row[1], row[3]]));
+  return new Map(
+    rows.filter(Boolean).map(([, page, duration = '', time = '', until = '']) => [page, { duration, time, until }]),
+  );
 }
 
-function judge(root, baseRef, headRef) {
+function judge(root, baseRef, headRef, now = Date.now()) {
   const base = readCommit(root, baseRef);
   const head = readCommit(root, headRef);
   const names = git(root, 'diff', '-z', '--no-renames', '--name-only', base.commit, head.commit);
   const { central, touched } = touchedPages(base, head, new Set(names.split('\0')));
-  const [old, now] = [timesOf(base), timesOf(head)];
-  const today = new Date().toISOString();
-  const isRenewed = (page) => (now.get(page) ?? '') > (old.get(page) ?? '') && now.get(page) <= today;
-  const due = [...touched.keys()].filter((page) => !isRenewed(page)).sort(byPath);
-  return { central, due, touched };
+  const [before, after] = [rowsOf(base), rowsOf(head)];
+  const today = new Date(now).toISOString();
+  const timeIn = (rows, page) => rows.get(page)?.time ?? '';
+  const isRenewed = (page) => timeIn(after, page) > timeIn(before, page) && timeIn(after, page) <= today;
+  const stateOf = (page) => ignoreState(after.get(page)?.until, now);
+  const pages = [...touched.keys()].sort(byPath);
+  // Each due page with what is wrong with its `ignored_until`, if anything.
+  const due = new Map(
+    pages
+      .filter((page) => stateOf(page) !== 'ignored' && (stateOf(page) || !isRenewed(page)))
+      .map((page) => [page, IGNORE_PROBLEMS[stateOf(page)] ?? '']),
+  );
+  const ignored = new Map(pages.filter((page) => stateOf(page) === 'ignored').map((page) => [page, after.get(page)]));
+  return { central, due, ignored, touched };
 }
 
-function main(args, { root = ROOT, log = console.log } = {}) {
+function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
   const options = Object.fromEntries([[args[0], args[1]], ...(args.length > 2 ? [[args[2], args[3]]] : [])]);
   const { '--base-ref': base, '--head-ref': head = 'HEAD', ...others } = options;
   if (!base || !head || Object.keys(others).length || ![2, 4].includes(args.length)) {
@@ -124,19 +137,24 @@ function main(args, { root = ROOT, log = console.log } = {}) {
 
   let result;
   try {
-    result = judge(root, base, head);
+    result = judge(root, base, head, now);
   } catch (error) {
     log(`Not judged: ${error.message}`);
     return 2;
   }
 
-  const { central, due, touched } = result;
-  log(`${touched.size} pages touched, ${due.length} of them without a newer time in ${LIST}`);
-  for (const page of due) log(`- ${page} (${touched.get(page)})`);
+  const { central, due, ignored, touched } = result;
+  log(`${touched.size} pages touched, ${due.size} of them without a newer time in ${LIST}, ${ignored.size} ignored`);
+  for (const [page, problem] of due) log(`- ${page} (${touched.get(page)})${problem && `: ${problem}`}`);
+  for (const [page, { duration, time, until }] of ignored) {
+    log(`- ${page}: ignored until ${until}, ${time ? `${duration} ms on ${time}` : 'not measured'}`);
+  }
   if (central.size) log('Central files, which touch no page (only named):');
   for (const [file, count] of central) log(`- ${file} (${count} pages import it)`);
-  if (!due.length) return 0;
-  log(`Measure them and commit the file: node scripts/response-times/measure.js ${due.map((p) => `'${p}'`).join(' ')}`);
+  if (!due.size) return 0;
+  log(
+    `Measure them and commit the file: node scripts/response-times/measure.js ${[...due.keys()].map((p) => `'${p}'`).join(' ')}`,
+  );
   return 1;
 }
 
