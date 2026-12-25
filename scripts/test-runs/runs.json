@@ -575,7 +575,7 @@
     {
       "name": "e2e/support",
       "topics": ["support", "notes"],
-      "files": ["support-dashboard.spec.ts", "support-debug.spec.ts", "support.spec.ts"]
+      "files": ["support-dashboard.spec.ts", "support-debug.spec.ts", "support-statistics.spec.ts", "support.spec.ts"]
     },
     {
       "name": "e2e/transactions",

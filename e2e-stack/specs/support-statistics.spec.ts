@@ -3,12 +3,14 @@
  * (DFXswiss/backend support-issue-statistics.ts, trend buckets by the Zurich calendar on PostgreSQL) and the screen
  * shows the periods it names, the total and the trend, and asks again when the clerk switches the period.
  *
- * Seeds tickets of today through the real API, so today's Zurich bucket holds them in every period, and checks the
+ * Seeds tickets of today through the real API and files them under the Support department (the Support role counts
+ * only that department), so today's Zurich bucket holds them in every period, and checks the
  * screen against the statistics answer the page itself received.
  */
 
 import type { Locator, Page, Response } from '@playwright/test';
 import { expect, loginAs, openScreen, test } from './fixtures';
+import { apiPut } from './fixtures/api-client';
 import { cleanupCreatedData, createSupportIssue, createUser } from './fixtures/factories';
 
 interface StatisticsAnswer {
@@ -79,17 +81,21 @@ test.describe('Support dashboard statistics (staff)', () => {
   test('/support/dashboard statistics tab shows the periods, the total and the trend and switches the period', async ({
     page,
   }) => {
-    const customer = await createUser({ tag: 'supstats-cust', language: 'EN' });
+    const { jwt } = await loginAs('Support');
     for (const n of [1, 2]) {
-      await createSupportIssue(customer.jwt, {
+      // One customer per ticket: the API joins a second ticket of the same customer, type and reason to the first.
+      const customer = await createUser({ tag: `supstats-cust-${n}`, language: 'EN' });
+      const { supportIssueId } = await createSupportIssue(customer.jwt, {
         tag: `supstats-seed-${n}`,
         type: 'GenericIssue',
         name: `Statistics seed ${n}`,
         message: `Customer message ${n} for the statistics test`,
       });
+      // A customer's new ticket has no department, and the Support role's statistics count only the Support
+      // department: the clerk files it there through the API, as the dashboard does.
+      await apiPut(`support/issue/${supportIssueId}`, { department: 'Support' }, { jwt });
     }
 
-    const { jwt } = await loginAs('Support');
     await openScreen(page, '/support/dashboard', jwt);
     await expect(page.getByRole('heading', { name: 'Your support overview' })).toBeVisible();
 
