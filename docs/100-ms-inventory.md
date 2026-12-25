@@ -18,6 +18,9 @@ renewed from recorded lines, never by hand:
 node scripts/response-times/update.js requests.log
 ```
 
+The last column `ignored_until` is empty, or the time until which the row holds nothing back; only the script sets it
+([CONTRIBUTING.md](../CONTRIBUTING.md#heavy-tests-and-response-times)).
+
 The script reads lines with a record `response-time <time> <duration>ms <status> <page>`, replaces a row only with a
 newer record (of two of the same millisecond the slower one counts), keeps the other rows, gives a page the code adds a
 row and drops the row of a page the code no longer has. `--check` fails when a page has no row or more than one, a row

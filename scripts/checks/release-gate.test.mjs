@@ -130,14 +130,15 @@ const ROUTER = `export const Routes = [
 `;
 const atHead = (file) => `repos/${REPO}/contents/${file}?ref=${HEAD}`;
 const RUNS = JSON.stringify({ runs: [{ name: 'codeql' }, { name: 'jest/buy' }] });
-const testList = (...rows) => `${['test,last_run,duration_seconds,cpu_cores,result', ...rows].join('\n')}\n`;
+const testList = (...rows) =>
+  `${['test,last_run,duration_seconds,cpu_cores,result,ignored_until', ...rows].join('\n')}\n`;
 const ranAt = (hours) => `${hoursAgo(hours).slice(0, 19)}Z`;
 const RAN_ROWS = [`codeql,${ranAt(1)},61.500,4,pass`, `jest/buy,${ranAt(2)},12.000,4,pass`];
-const RAN_TEXT = `All 2 test runs passed within 72 h; valid until ${ranAt(2 - 72).replace('Z', '.000Z')}`;
+const RAN_TEXT = `All 2 test runs passed within 72 h, 0 ignored; valid until ${ranAt(2 - 72).replace('Z', '.000Z')}`;
 const TABLE_TARGET = `repos/${REPO}/contents/docs/response-times.csv?ref=${HEAD}`;
-const table = (...rows) => `${['endpoint,duration_ms,measured_at', ...rows].join('\n')}\n`;
+const table = (...rows) => `${['endpoint,duration_ms,measured_at,ignored_until', ...rows].join('\n')}\n`;
 const MEASURED_ROWS = [`/,12.3,${hoursAgo(1)}`, `/tx/{id},140.2,${hoursAgo(2)}`];
-const MEASURED_TEXT = `All 2 pages measured within 72 h, 1 over 100 ms; valid until ${hoursAgo(2 - 72)}`;
+const MEASURED_TEXT = `All 2 pages measured within 72 h, 1 over 100 ms, 0 ignored; valid until ${hoursAgo(2 - 72)}`;
 
 // A world in which the gate passes; each case changes one part.
 export function passingWorld() {
@@ -368,13 +369,21 @@ export const CASES = [
   ...[
     ['no list', (w) => (w.tests = null), 'No file docs/test-results.csv: 2 test runs without a result'],
     ['no runs', (w) => (w.runs = null), 'No file scripts/test-runs/runs.json: no test run is known'],
-    ['a run without a row', (w) => (w.tests = testList(RAN_ROWS[0])), '2 test runs: 1 without a row'],
-    ['a run that never ran', (w) => (w.tests = testList(RAN_ROWS[0], 'jest/buy,0,0,0,')), '2 test runs: 1 never run'],
-    ['a red run', (w) => (w.tests = testList(RAN_ROWS[0], RAN_ROWS[1].replace('pass', 'fail'))), '2 test runs: 1 red'],
+    ['a run without a row', (w) => (w.tests = testList(RAN_ROWS[0])), '2 test runs: 1 without a row, 0 ignored'],
+    [
+      'a run that never ran',
+      (w) => (w.tests = testList(RAN_ROWS[0], 'jest/buy,0,0,0,')),
+      '2 test runs: 1 never run, 0 ignored',
+    ],
+    [
+      'a red run',
+      (w) => (w.tests = testList(RAN_ROWS[0], RAN_ROWS[1].replace('pass', 'fail'))),
+      '2 test runs: 1 red, 0 ignored',
+    ],
     [
       'a run older than 72 hours',
       (w) => (w.tests = testList(RAN_ROWS[0], `jest/buy,${ranAt(73)},12.000,4,pass`)),
-      '2 test runs: 1 older than 72 h',
+      '2 test runs: 1 older than 72 h, 0 ignored',
     ],
   ].map(([what, edit, description]) => ({
     name: `the test runs with ${what} fail`,
@@ -383,6 +392,27 @@ export const CASES = [
     description: 'failed: test runs',
     items: [status('failure', description, itemContext(TEST_RUNS))],
   })),
+  {
+    name: 'ignored rows of both lists hold nothing back, and the statuses name them and end with the first of them',
+    world: change((w) => {
+      const until = `${hoursAgo(-1).slice(0, 19)}Z`;
+      w.tests = testList(RAN_ROWS[0], `jest/buy,${ranAt(200)},12.000,4,fail,${until}`);
+      w.table = table(MEASURED_ROWS[0], `/tx/{id},0,0,${until}`);
+    }),
+    final: 'success',
+    items: [
+      status(
+        'success',
+        `1 of 2 test runs passed within 72 h, 1 ignored; valid until ${ranAt(-1).replace('Z', '.000Z')}`,
+        itemContext(TEST_RUNS),
+      ),
+      status(
+        'success',
+        `1 of 2 pages measured within 72 h, 0 over 100 ms, 1 ignored; valid until ${ranAt(-1).replace('Z', '.000Z')}`,
+        itemContext(RESPONSE_TIMES),
+      ),
+    ],
+  },
   ...['scripts/test-runs/runs.json', 'docs/test-results.csv'].map((file) => ({
     name: `an error reading ${file} sets the status error and fails, never no file`,
     world: change((w) => w.fail.push(atHead(file))),
@@ -400,19 +430,27 @@ export const CASES = [
   // The response times: scripts/response-times/check.test.js holds the rules; here what the gate makes of them.
   ...[
     ['no file', null, 'No file docs/response-times.csv: 2 pages not measured'],
-    ['a page without a row', table(MEASURED_ROWS[0]), '2 pages: 1 without a row; 0 over 100 ms'],
-    ['a page without a measurement', table(MEASURED_ROWS[0], '/tx/{id},0,0'), '2 pages: 1 not measured; 0 over 100 ms'],
+    ['a page without a row', table(MEASURED_ROWS[0]), '2 pages: 1 without a row; 0 over 100 ms, 0 ignored'],
+    [
+      'a page without a measurement',
+      table(MEASURED_ROWS[0], '/tx/{id},0,0'),
+      '2 pages: 1 not measured; 0 over 100 ms, 0 ignored',
+    ],
     [
       'a measurement older than 72 hours',
       table(MEASURED_ROWS[0], `/tx/{id},140.2,${hoursAgo(75)}`),
-      '2 pages: 1 older than 72 h; 1 over 100 ms',
+      '2 pages: 1 older than 72 h; 1 over 100 ms, 0 ignored',
     ],
     [
       'a measurement in the future',
       table(MEASURED_ROWS[0], `/tx/{id},20.0,${hoursAgo(-24)}`),
-      '2 pages: 1 in the future; 0 over 100 ms',
+      '2 pages: 1 in the future; 0 over 100 ms, 0 ignored',
     ],
-    ['an unreadable row', table(MEASURED_ROWS[0], '/tx/{id},fast,yesterday'), '2 pages: 1 unreadable; 0 over 100 ms'],
+    [
+      'an unreadable row',
+      table(MEASURED_ROWS[0], '/tx/{id},fast,yesterday'),
+      '2 pages: 1 unreadable; 0 over 100 ms, 0 ignored',
+    ],
   ].map(([what, text, description]) => ({
     name: `the response times with ${what} fail`,
     world: change((w) => (w.table = text)),
@@ -424,7 +462,7 @@ export const CASES = [
     name: 'a page the router of the head adds fails until it is measured',
     world: change((w) => (w.router = ROUTER.replace('];', "  { path: '/new', element: <New /> },\n];"))),
     final: 'failure',
-    items: [status('failure', '3 pages: 1 without a row; 1 over 100 ms', itemContext(RESPONSE_TIMES))],
+    items: [status('failure', '3 pages: 1 without a row; 1 over 100 ms, 0 ignored', itemContext(RESPONSE_TIMES))],
   },
   {
     name: 'an error reading the response times sets the status error and fails, never no file',
