@@ -76,8 +76,12 @@ concurrency:
   group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}
   cancel-in-progress: true
 
+# Every job below is also in the group `heavy-runner-<branch>`, which all heavy workflows share: one runner at a time per
+# pull request, the others wait in order (CONTRIBUTING.md, "CI start rule"). "Resolve heads" takes the branch from the
+# inputs; the later jobs take the one it found for a pull request number or a commit SHA.
+
 env:
-  # The number of shards the suite is split into, each on its own runner with its own stack. An estimate from the
+  # The number of shards the suite is split into, one after another, each with its own stack. An estimate from the
   # measured runs, not proven: Playwright's --shard deals whole spec files by test count, not by time, and the 23 dense
   # passkey files (test.use launchOptions, about 24 to 28 s per test in the measured runs) come as one block of about
   # 133 of the about 837 tests at the end. The simulated cut puts at most 39 dense ones into a shard: about 16 to 18
@@ -100,10 +104,14 @@ jobs:
   heads:
     name: Resolve heads
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ inputs.app || inputs.branch }}
+      queue: max
     timeout-minutes: 5
     outputs:
       branch: ${{ steps.heads.outputs.branch }}
       app: ${{ steps.heads.outputs.app }}
+      app_branch: ${{ steps.heads.outputs.app_branch }}
       api: ${{ steps.heads.outputs.api }}
       wallet_api: ${{ steps.heads.outputs.wallet_api }}
       front_api: ${{ steps.heads.outputs.front_api }}
@@ -217,10 +225,20 @@ jobs:
             --arg wallet_api "$(origin wallet-api "$WALLET_API")" --arg front_api "$(origin front-api "$FRONT_API")" \
             '{app: $app, api: $api, wallet_api: $wallet_api, front_api: $front_api}')"
 
+          # The branch behind the input app, for the group of the later jobs; empty for a SHA that is no branch's tip.
+          app_branch="${APP#refs/heads/}"
+          if [[ "$APP" =~ ^[0-9a-f]{40}$ ]]; then
+            app_branch="$(git ls-remote --heads https://github.com/DFXswiss/app.git \
+              | awk -v s="$APP" '$1 == s && !n++ { sub("refs/heads/", "", $2); print $2 }')"
+          elif [[ "$APP" =~ ^#?([1-9][0-9]*)$ ]]; then
+            app_branch="$(gh api "repos/DFXswiss/app/pulls/${BASH_REMATCH[1]}" --jq '.head.ref')"
+          fi
+
           shards="$(seq -s, 1 "$SHARDS")"
           {
             echo "branch=$BRANCH"
             echo "app=$app"
+            echo "app_branch=$app_branch"
             echo "api=$api"
             echo "wallet_api=$wallet_api"
             echo "front_api=$front_api"
@@ -233,6 +251,9 @@ jobs:
     name: Build the API image
     needs: heads
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ needs.heads.outputs.app_branch || inputs.app || inputs.branch }}
+      queue: max
     timeout-minutes: 30
     steps:
       - name: Check out the API
@@ -273,18 +294,23 @@ jobs:
         with:
           name: e2e-api-image
           path: out/api-image.enc
-          retention-days: 1
+          # Three days for every image: the shards run one after another and may first wait for other heavy suites.
+          retention-days: 3
           compression-level: 0
           if-no-files-found: error
 
-  # One job per public image, side by side, so no single job carries the whole build time.
+  # One job per public image, one after another, so no single job carries the whole build time.
   images:
     name: Build image ${{ matrix.image }}
     needs: heads
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ needs.heads.outputs.app_branch || inputs.app || inputs.branch }}
+      queue: max
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - image: frontend
@@ -357,7 +383,7 @@ jobs:
         with:
           name: e2e-image-${{ matrix.image }}
           path: out/${{ matrix.image }}.tar.zst
-          retention-days: 1
+          retention-days: 3
           compression-level: 0
           if-no-files-found: error
 
@@ -365,12 +391,16 @@ jobs:
     name: Shard ${{ matrix.shard }}
     needs: [heads, api-image, images]
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ needs.heads.outputs.app_branch || inputs.app || inputs.branch }}
+      queue: max
     # Bringing the stack up takes about 15 minutes of this. Shard 19 of run 51482715129 was still running its tests
     # when 45 minutes ran out, so the time limit was the reason it was cancelled. The shard that holds the payment
     # chain's sell case also fits (see SHARDS above).
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         shard: ${{ fromJSON(needs.heads.outputs.shards) }}
     env:
@@ -498,6 +528,9 @@ jobs:
     needs: [heads, api-image, images, shard]
     if: always()
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ needs.heads.outputs.app_branch || inputs.app || inputs.branch }}
+      queue: max
     timeout-minutes: 10
     steps:
       - name: Stop when the commits were not resolved

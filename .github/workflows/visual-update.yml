@@ -32,8 +32,8 @@
 # It moves the branch only from the exact commit the shards rendered (expectedHeadOid). The visual
 # regression runs on demand: `gh workflow run visual.yml --ref <branch>` compares the new head.
 #
-# Every job has a limit below 9 minutes; `resolve` (1) runs beside `render` (7), and `commit` (2)
-# follows both, so the longest chain is 9 minutes of runtime (runner queue time on top).
+# Every job has a limit below 9 minutes: `resolve` (1), each shard of `render` (7) and `commit` (2). They
+# run one after another; `commit` follows all of them.
 
 name: Visual baselines update
 
@@ -52,12 +52,18 @@ concurrency:
   group: heavy:visual-update:${{ github.ref_name }}
   cancel-in-progress: true
 
+# Every job below is also in the group `heavy-runner-<branch>`, which all heavy workflows share: one runner at a time per
+# pull request, the others wait in order (CONTRIBUTING.md, "CI start rule").
+
 jobs:
   # The branch and the exact commit to render and to write to, from the event itself; nothing of the
   # branch runs here. The commit job writes only to this branch and only from this commit.
   resolve:
     name: Resolve the branch
     runs-on: ubuntu-latest
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
     timeout-minutes: 1
     outputs:
       branch: ${{ steps.resolve.outputs.branch }}
@@ -85,13 +91,16 @@ jobs:
           fi
           { echo "branch=$branch"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
 
-  # Runs side by side with `resolve` (same event fields, same refusal), so the longest chain of jobs is
-  # render 7 + commit 2. Install and dev server take most of every job on the 4-core arm runner; eighteen
-  # shards keep the tests of each short (the commit job reads SHARDS below). Twelve shards no longer fit:
-  # with the wallet 1.x packages, render shard 4/12 ran out of its 7 minutes three times in a row.
+  # Does not need the result of `resolve` (same event fields, same refusal). Install and dev server take
+  # most of every job on the 4-core arm runner; eighteen shards keep the tests of each short (the commit
+  # job reads SHARDS below). Twelve shards no longer fit: with the wallet 1.x packages, render shard 4/12
+  # ran out of its 7 minutes three times in a row.
   render:
     name: Render shard ${{ matrix.shard }}/18
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
     timeout-minutes: 7
     container:
       # The same image as visual.yml; scripts/checks/visual-image.mjs keeps both on one digest.
@@ -99,6 +108,7 @@ jobs:
       options: --ipc=host
     strategy:
       fail-fast: true
+      max-parallel: 1
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     steps:
@@ -175,6 +185,9 @@ jobs:
     name: Commit the baselines
     needs: [resolve, render]
     runs-on: ubuntu-latest
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
     timeout-minutes: 2
     permissions:
       contents: write
