@@ -18,8 +18,9 @@ import type { Page, Request } from '@playwright/test';
 import { expect, test } from '../fixtures/environment';
 import { normPath } from '../fixtures/routes';
 
-// The request tracking and waitForNetworkQuiet of payment-links.spec.ts, copied unchanged: a spec of a real environment
-// may import only the reviewed fixture modules (fixtures/test-environments.ts, ALLOWED_LOCAL_MODULES).
+// The request tracking and waitForNetworkQuiet of payment-links.spec.ts, copied: a spec of a real environment may import
+// only the reviewed fixture modules (fixtures/test-environments.ts, ALLOWED_LOCAL_MODULES). Here waitForNetworkQuiet
+// has a limit and names the requests still open.
 
 /**
  * The long polls of a pending payment: the API holds each up to 60 s until the payment changes
@@ -30,7 +31,8 @@ import { normPath } from '../fixtures/routes';
 const LONG_POLLS = ['/lnurlp/wait/', '/paymentLink/payment/wait'];
 
 interface PageRequests {
-  open: Set<Request>;
+  /** The open requests, each with the time it started. */
+  open: Map<Request, number>;
   /** When the last of these requests started or ended. */
   lastChange: number;
 }
@@ -39,11 +41,11 @@ const pageRequests = new WeakMap<Page, PageRequests>();
 
 /** Follows the requests of the page from its first one on, apart from the long polls. */
 function trackRequests(page: Page): void {
-  const requests: PageRequests = { open: new Set(), lastChange: Date.now() };
+  const requests: PageRequests = { open: new Map(), lastChange: Date.now() };
   const isLongPoll = (request: Request) => LONG_POLLS.some((path) => request.url().includes(path));
   page.on('request', (request) => {
     if (isLongPoll(request)) return;
-    requests.open.add(request);
+    requests.open.set(request, Date.now());
     requests.lastChange = Date.now();
   });
   const settle = (request: Request) => {
@@ -56,16 +58,33 @@ function trackRequests(page: Page): void {
 
 test.beforeEach(({ page }) => trackRequests(page));
 
+/** How long a page may take to become quiet before the test fails, naming what is still open. */
+const QUIET_LIMIT_MS = 20000;
+
 /**
- * `networkidle` without the long polls: the page has loaded, and for 500 ms no other request was
- * open, started or ended. A page this file did not track waits for `networkidle` itself.
+ * `networkidle` without the long polls, and with a limit: the page has loaded, and for 500 ms no other request was
+ * open, started or ended. A page that is not quiet within QUIET_LIMIT_MS fails the test with each request still open,
+ * its address without the query and how long it has waited; Playwright's own networkidle has no limit and names none.
  */
 async function waitForNetworkQuiet(page: Page): Promise<void> {
   const requests = pageRequests.get(page);
-  if (!requests) return page.waitForLoadState('networkidle');
+  if (!requests) throw new Error('waitForNetworkQuiet: the requests of this page are not tracked (trackRequests)');
 
-  await page.waitForLoadState('load');
+  const end = Date.now() + QUIET_LIMIT_MS;
+  await page.waitForLoadState('load', { timeout: QUIET_LIMIT_MS });
   while (requests.open.size > 0 || Date.now() - requests.lastChange < 500) {
+    if (Date.now() > end) {
+      const now = Date.now();
+      const open = [...requests.open].map(([request, start]) => {
+        const url = new URL(request.url());
+        return `${request.method()} ${url.origin}${url.pathname} (no answer after ${now - start} ms)`;
+      });
+      throw new Error(
+        `The page did not become quiet within ${QUIET_LIMIT_MS} ms: ${
+          open.length > 0 ? `still open ${open.join(', ')}` : 'no request open, but new ones kept starting'
+        }`,
+      );
+    }
     await page.waitForTimeout(100);
   }
 }
@@ -86,7 +105,9 @@ test.describe('Point of sale without a link', () => {
     },
     async ({ page }) => {
       await page.goto('/pl/pos');
-      await page.waitForLoadState('networkidle');
+      // The checks below prove an absence, so the page must have finished loading first: every request ended (with a
+      // limit and the open requests named, waitForNetworkQuiet), not only the first content shown.
+      await waitForNetworkQuiet(page);
       // Real "no link" behaviour: PaymentLinkPosContext's init effect returns immediately when
       // `!lightning`, so isLoading never clears and no POS content ever mounts -- stays stuck on
       // whatever the screen renders for `!payRequest || isLoading` (a loading placeholder with no

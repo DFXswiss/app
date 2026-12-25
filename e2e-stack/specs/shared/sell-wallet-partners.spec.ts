@@ -15,7 +15,27 @@
  * What the test plants: nothing. No login, no database, no test data.
  */
 
+import type { Page } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
+
+/**
+ * The visible tiles of the page are exactly `expected` (in any order), polled with a limit: a tile whose picture is
+ * still loading has no size yet and is not `:visible`, so a list read once right after the first tile showed can miss
+ * one (seen on dev for "ledger" and "dfx-passkey-wallet").
+ */
+async function expectVisibleTiles(page: Page, expected: string[], message: string): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        (
+          await page
+            .locator('[data-dfx-tile]:visible')
+            .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''))
+        ).sort(),
+      { message, timeout: 15000 },
+    )
+    .toEqual([...expected].sort());
+}
 
 test.describe('Partner sell wallet lists', () => {
   test(
@@ -30,7 +50,10 @@ test.describe('Partner sell wallet lists', () => {
       test.setTimeout(90000);
 
       await page.goto('/?mode=bitcoinonly&lang=en');
-      await page.waitForLoadState('networkidle');
+      // Ready when the sell tile shows and the app has read the address (it takes `lang` out after its start,
+      // src/contexts/app-handling.context.tsx), so the partner mode is applied before the tile is tapped.
+      await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible({ timeout: 15000 });
+      await expect.poll(() => new URL(page.url()).searchParams.has('lang'), { timeout: 15000 }).toBe(false);
       await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
       // bitcoinonly-sell has a single Bitcoin tile, so the app descends into its wallet list, which offers the DFX
@@ -40,17 +63,11 @@ test.describe('Partner sell wallet lists', () => {
       // and the app descends into the hardware-wallet selection right away (as in the kevinsoell case below).
       if (featureSwitch('walletEntryPoints')) {
         await expect(page.locator('[data-dfx-tile="hw-wallet"]')).toBeVisible({ timeout: 15000 });
-        const walletTileIds = await page
-          .locator('[data-dfx-tile]:visible')
-          .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
-        expect(walletTileIds.sort()).toEqual(['dfx-passkey-wallet', 'hw-wallet']);
+        await expectVisibleTiles(page, ['dfx-passkey-wallet', 'hw-wallet'], 'the bitcoinonly sell wallet list');
         await page.locator('[data-dfx-tile="hw-wallet"]').click();
       }
       await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
-      const hardwareTileIds = await page
-        .locator('[data-dfx-tile]:visible')
-        .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
-      expect(hardwareTileIds.sort()).toEqual(['bitbox', 'ledger', 'trezor']);
+      await expectVisibleTiles(page, ['bitbox', 'ledger', 'trezor'], 'the hardware-wallet list');
       await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
     },
   );
@@ -67,7 +84,9 @@ test.describe('Partner sell wallet lists', () => {
       test.setTimeout(90000);
 
       await page.goto('/?mode=kevinsoell&lang=en');
-      await page.waitForLoadState('networkidle');
+      // Ready as in the case above: the sell tile shows and the app has read the address.
+      await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible({ timeout: 15000 });
+      await expect.poll(() => new URL(page.url()).searchParams.has('lang'), { timeout: 15000 }).toBe(false);
       await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
       // kevinsoell-sell also offers an ERC20 tile, so Bitcoin has to be selected explicitly.
@@ -78,10 +97,7 @@ test.describe('Partner sell wallet lists', () => {
       // so the app descends one step further into the hardware-wallet selection right away.
       await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
       // The hardware-wallet list is exactly these three tiles.
-      const hardwareTileIds = await page
-        .locator('[data-dfx-tile]:visible')
-        .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
-      expect(hardwareTileIds.sort()).toEqual(['bitbox', 'ledger', 'trezor']);
+      await expectVisibleTiles(page, ['bitbox', 'ledger', 'trezor'], 'the hardware-wallet list');
       await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
     },
   );

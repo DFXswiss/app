@@ -49,6 +49,19 @@ const page = (outside: string): string => `<!doctype html>
     const ten = await fetch('/redirect-n/10').then((r) => r.status, () => 'blocked');
     const eleven = await fetch('/redirect-n/11').then((r) => r.status, () => 'blocked');
     const write = await fetch('/v1/write', { method: 'POST', body: '{}' }).then((r) => r.status, () => 'blocked');
+    // An error report as the app sends it (reportClientError): blocked, and the log names what it reports.
+    const report = await fetch('/v1/log/clientError', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'stand-in failure for someone@example.com token=${STAND_IN_SECRET}',
+        type: 'StandInError',
+        stack: 'stand-in stack line',
+        route: '/swap',
+        version: 'stand-in-build',
+        accountId: 4242,
+      }),
+    }).then((r) => r.status, () => 'blocked');
     const outside = await fetch('${outside}/elsewhere').then((r) => r.status, () => 'blocked');
     let worker = 'none';
     // serviceWorkers 'block' answers register() without registering anything, so count what is really registered.
@@ -62,7 +75,7 @@ const page = (outside: string): string => `<!doctype html>
       ws.onerror = () => { socket = 'closed'; resolve(); };
       setTimeout(resolve, 3000);
     });
-    document.getElementById('state').textContent = JSON.stringify({ read, slow, ten, eleven, write, outside, worker, socket });
+    document.getElementById('state').textContent = JSON.stringify({ read, slow, ten, eleven, write, report, outside, worker, socket });
   })();
 </script>
 </body></html>`;
@@ -327,7 +340,7 @@ export interface StandInRun {
   stderr: string;
   /** The JSON lines of stdout; a line that is no JSON is kept as { type: 'not-json', text }. */
   lines: Array<Record<string, unknown>>;
-  /** Where the run kept the screenshot and trace of a failed test (a new temporary directory per run). */
+  /** Where the run kept the screenshot of a failed test (a new temporary directory per run). */
   outputDir: string;
 }
 
