@@ -1079,6 +1079,7 @@ test.describe('Passkey wallet support', () => {
     await expect(link.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30_000 });
     await link.close();
     await waitForRow(`SELECT id FROM user_data WHERE id = $1 AND status = 'Merged'`, [walletAccountId], 20000);
+    const mergedAt = Date.now();
 
     // Back to the check of the address, and Confirm: the refused session locks the wallet.
     await merge.getByRole('button', { name: 'Back' }).click();
@@ -1088,7 +1089,9 @@ test.describe('Passkey wallet support', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(MAIL_FAILED)).toHaveCount(0);
 
-    // The passkey opens the wallet again on the same page, which signs in and shows the form.
+    // The passkey opens the wallet again on the same page, which signs in and shows the form. Its sign-in waits out the
+    // rest of the DFX API's sign-in cache after the merge, as the case before this one does (its comment says why).
+    await page.waitForTimeout(Math.max(0, 11_000 - (Date.now() - mergedAt)));
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page).toHaveURL(/\/wallet\/support\/new(\?|$)/, { timeout: 60_000 });
     const form = walletPage(page, 'Create ticket');

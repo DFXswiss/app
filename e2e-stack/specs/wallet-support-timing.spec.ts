@@ -53,7 +53,7 @@
  * except the measuring account's own tickets; the planted user_data and "user" rows are copies of that account's rows
  * (own kycHash, mail and address, no KYC file, identity document, ref or API key), up to the counts given. Everything
  * planted is removed after the run. The newest ticket of the measuring account, the one the chat opens, is planted
- * Completed, so the chat is measured on a closed ticket.
+ * Completed, so the chat is measured on a closed ticket in the first kind of visit.
  *
  * Run (the maintainer, with the six figures of production):
  *   E2E_SUPPORT_ISSUE_ROWS=… E2E_SUPPORT_MESSAGE_ROWS=… E2E_SUPPORT_ACCOUNT_TICKETS=… E2E_SUPPORT_TICKET_MESSAGES=… \

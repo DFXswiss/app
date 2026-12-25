@@ -1486,7 +1486,9 @@ die nichts hält, macht der Offline-Ansicht Platz.
   Zusammenführungs-Mail und **I have confirmed** (Bild `passkey-support-mail-merge`), vor der Bestätigung **Your e-mail
   address is not confirmed yet. …** (Bild `passkey-support-mail-unconfirmed`), und kann die DFX API die Konten nicht
   zusammenführen, **This address belongs to another DFX account. Please use another address.** (Bild
-  `passkey-support-mail-taken`). **Back** führt vom Adressfeld zur Liste und von jedem späteren Schritt zum Schritt
+  `passkey-support-mail-taken`). Innerhalb von etwa 10 s nach der Bestätigung der Zusammenführung gibt die DFX API
+  (ihr Cache der Anmeldung) **I have confirmed** noch die Sitzung des zusammengeführten Kontos: die Wallet sperrt
+  dann, und nach dem Passkey folgt das Formular. **Back** führt vom Adressfeld zur Liste und von jedem späteren Schritt zum Schritt
   davor. Danach das Formular: die Art (**Generic issue**, **Bug report**, **KYC issue**) als eine Auswahl, **Your
   message** (höchstens 4000 Zeichen) mit dem Hinweis, nie die 12 Wörter zu schreiben, und **Attach file** für ein PDF,
   JPG oder PNG (Bilder `passkey-support-new`, `passkey-support-new-small` und ausgefüllt `passkey-support-filled`). Hat
