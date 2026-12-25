@@ -50,7 +50,7 @@ export async function requestMailLogin(email: string, redirectUri?: string): Pro
 }
 
 /**
- * Reads the one-time login code for `email` from the `notification` table and returns the session JWT.
+ * Reads the one-time login code for `email` from the `notification` table.
  *
  * The OTP is NOT in a dedicated column and is NOT in the in-process mailKeyList Map.
  * signInByMail embeds the OTP into loginUrl = .../mail-login?otp=<uuid>, then notificationService.sendMail
@@ -66,7 +66,7 @@ export async function requestMailLogin(email: string, redirectUri?: string): Pro
  * way to obtain the same URL. The DB path below is used because it does not depend on log scraping
  * or container log access.
  */
-export async function completeMailLogin(email: string): Promise<string> {
+export async function mailLoginCode(email: string): Promise<string> {
   const baseline = loginBaselineByEmail.get(email) ?? 0;
   const row = await waitForRow<{ data: string }>(
     `SELECT n.data
@@ -83,12 +83,12 @@ export async function completeMailLogin(email: string): Promise<string> {
   try {
     parsed = JSON.parse(data) as typeof parsed;
   } catch (e) {
-    throw new Error(`completeMailLogin: failed to JSON.parse notification.data: ${e}`);
+    throw new Error(`mailLoginCode: failed to JSON.parse notification.data: ${e}`);
   }
 
   const texts = parsed.texts;
   if (!Array.isArray(texts)) {
-    throw new Error('completeMailLogin: notification.data.texts is not an array');
+    throw new Error('mailLoginCode: notification.data.texts is not an array');
   }
 
   let otp: string | null = null;
@@ -106,9 +106,14 @@ export async function completeMailLogin(email: string): Promise<string> {
   }
 
   if (!otp) {
-    throw new Error(`completeMailLogin: could not extract otp from notification.data.texts for mail ${email}`);
+    throw new Error(`mailLoginCode: could not extract otp from notification.data.texts for mail ${email}`);
   }
+  return otp;
+}
 
+/** Follows the link of the login mail to `email` (mailLoginCode) and returns the session JWT. */
+export async function completeMailLogin(email: string): Promise<string> {
+  const otp = await mailLoginCode(email);
   const redirectRes = await fetch(`${apiBase()}/v1/auth/mail/redirect?code=${encodeURIComponent(otp)}`);
   if (!redirectRes.ok) {
     const text = await redirectRes.text();

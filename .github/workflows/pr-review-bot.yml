@@ -1,6 +1,5 @@
 name: PR Review Bot
-# The run name says which pull request and base the run reviewed: the release gate into main (release-gate-main.yml)
-# counts only a run named `PR Review Bot #<release pull request> into main`.
+# The run name says which pull request and base the run reviewed.
 run-name: 'PR Review Bot #${{ inputs.pr_number }} into ${{ inputs.base_ref }}'
 
 # A heavy suite under the CI start rule (CONTRIBUTING.md, "CI start rule"): it starts only by hand,
@@ -26,6 +25,9 @@ concurrency:
   group: heavy:pr-review-bot:${{ github.ref_name }}
   cancel-in-progress: true
 
+# Every job below is also in the group `heavy-runner-<branch>`, which all heavy workflows share: one runner at a time per
+# pull request, the others wait in order (CONTRIBUTING.md, "CI start rule").
+
 # Least privilege by default. The job needs pull-requests: write only to post its comment; a
 # pull request from a fork gets a read-only token anyway and skips that step. No secrets are used.
 permissions:
@@ -34,6 +36,9 @@ permissions:
 jobs:
   review:
     runs-on: ubuntu-latest
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
     timeout-minutes: 9
     permissions:
       contents: read
@@ -42,6 +47,10 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
       BASE_REF: ${{ github.base_ref || inputs.base_ref }}
     steps:
+      # scripts/test-runs/start.js reads this line for the row of the run in docs/test-results.csv.
+      - name: Name the cores of the machine
+        run: 'echo "cpu cores: $(nproc)"'
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

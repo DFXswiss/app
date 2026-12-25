@@ -13,7 +13,7 @@
  *   exchange rate (0.5 % slack for the rounding of the estimated amount) and at most twice it (fees are below half
  *   of a 100 CHF buy).
  *
- * ci only. It cannot be switched on for dev, stg or prd until the owner decides: PUT /v1/buy/quote is public, but it
+ * It may not be switched on for dev, stg or prd until the owner decides: PUT /v1/buy/quote is public, but it
  * is no pure read: it can start a background price refresh on the API that stores the price and, rarely, sends a
  * monitoring mail (docs/test-environments.md, "When a test may run on dev, stg or prd"). allowed-requests.json allows
  * reads only for dev, stg and prd, so the request guard would stop the quote there.
