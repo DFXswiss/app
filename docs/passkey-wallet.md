@@ -1286,6 +1286,10 @@ Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Kaufen bzw. Verkaufe
 Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into this wallet is not available yet.** bzw.
 **Selling from this wallet is not available yet.**
 
+Für **Buy** gilt dieser Abschnitt, solange der Schalter `walletBuyFlow` aus ist. Ist er an, ist /wallet/buy der eigene
+Ablauf der Wallet, beschrieben unter [Buy mit dem Schalter walletBuyFlow](#buy-mit-dem-schalter-walletbuyflow). Seine
+Stellung je Umgebung steht in `src/config/features/`.
+
 - **Buy** bietet nur die Assets der Blockchain des Wallet-Netzes an (Bitcoin; auf einem Regtest-Host Bitcoin Regtest). Die
   Wallet meldet sich mit ihrer eigenen
   DFX-Anmeldeadresse bei DFX an; an diese Adresse zahlt DFX den Kauf aus. Es gibt keine Adressauswahl und keine
@@ -1301,11 +1305,59 @@ Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into thi
   nach dem Verlassen und erneuten Öffnen der Seite, solange die Wallet offen bleibt. **Close** auf dem Abschluss führt
   zurück zur Wallet-Startseite.
 
+### Buy mit dem Schalter walletBuyFlow
+
+Mit `walletBuyFlow` an ist /wallet/buy nicht das Formular der App, sondern ein eigener Ablauf in zwei Schritten und
+einer Bestätigung (`src/components/home/wallet-buy/`). Er öffnet keine Seite der App: kein KYC, kein Profil, kein
+Support. Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
+
+- **Schritt 1, der Betrag:** der Betrag in einer der Währungen, die die DFX API für den Kauf anbietet (Auswahl unter
+  dem Betrag, zum Beispiel CHF, EUR und GBP), darunter die geschätzte Menge
+  Bitcoin und die Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. **Continue to
+  transfer** ist erst frei, wenn das Angebot gültig ist. Unter dem Minimum oder über dem Maximum nennt die Seite die
+  Grenze. Braucht der Kauf eine Identifizierung, Personendaten, ein höheres Limit oder Ähnliches, erklärt ein Hinweis
+  das ohne Knopf, und **Continue to transfer** bleibt gesperrt. Antwortet DFX auf eine Anfrage nach einem Angebot nicht
+  innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**. Die eine Ausnahme ist die Schätzung,
+  die ein Angebot zeigt, das erst nach einer Identifizierung möglich ist: kommt sie nicht innert dieser Frist, bleibt der
+  Hinweis zur Identifizierung ohne Kurs und Gebühren stehen, ohne **DFX could not be reached**. Ohne Betrag steht in der
+  Kurszeile **Enter an amount**, und **Continue to transfer** bleibt gesperrt.
+- **Schritt 2, die Überweisung:** Betrag, Verwendungszweck, IBAN und BIC und der Empfänger in fünf Zeilen (Name,
+  Strasse und Nummer, Postleitzahl, Ort, Land), jede Zeile einzeln kopierbar. Die Zeile **Remittance info** und der
+  Hinweis **The remittance info is important.** stehen nur, wenn das Angebot einen Verwendungszweck nennt. Eine
+  Überweisung auf eine persönliche IBAN kann ohne Verwendungszweck kommen, weil die IBAN die Zahlung selbst zuordnet;
+  dann fehlt diese Zeile, und der Hinweis sagt, dass für diese IBAN kein Verwendungszweck nötig ist (**This IBAN is
+  unique to this asset, no remittance info is required.**). Ohne Verwendungszweck zahlbar ist ein Angebot nur, wenn die
+  API es ausdrücklich als persönliche IBAN kennzeichnet. Hat das Konto die Berechtigung der API für Bank Frick, fragt
+  der Kauf Bank Frick nur in den Währungen an, für die `GET /v1/fiat` `personalIbanAvailable` meldet, wie die Kaufseite
+  der App (`personalIbanCurrencies`). Lehnt die API das trotzdem ab, fragt der Kauf einmal ohne persönliche IBAN; der Hinweis **Your personal IBAN cannot be used for this purchase
+  right now** steht nur, wenn diese Antwort keine persönliche IBAN ist. Statt
+  der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR und jede andere Währung) mit dem Betrag, so wie die DFX API
+  ihn zum Angebot liefert. **I have
+  transferred** bestätigt den Kauf. Kommt darauf keine eindeutige Antwort (keine Antwort in der Frist, die Antwort eines
+  Gateways oder die Antwort der API, dass sie nichts geändert hat), steht dort **Result unknown** mit **Check again**, bis
+  DFX für dieses Angebot eindeutig antwortet. Bis dahin zeigt Schritt 1 nach Zurück genau diese Überweisung: ihren
+  Betrag, ihre Währung, ihr Asset und ihre Kurszeile, die Eingaben gesperrt, dazu den Hinweis **The result of your
+  confirmation is not known yet. Continue to check it on the transfer.** und als einzigen Knopf **Continue to
+  transfer**, der diese Überweisung mit derselben IBAN wieder öffnet. Ein neues Angebot, sein Fehler oder eine Grenze
+  erscheinen in dieser Zeit nicht; einen neuen Kauf beginnt erst, wer die Seite mit dem Pfeil oben links verlässt.
+  Kommt die Antwort auf eine Bestätigung erst nach der Frist, zählt sie trotzdem: eine Bestätigung führt zu **Purchase
+  confirmed** bzw. **Purchase confirmed before**, auf Schritt 2 wie auf Schritt 1 nach Zurück; ein nicht mehr gültiges
+  Angebot zeigt auf Schritt 2 seinen Hinweis mit **New offer** und gibt auf Schritt 1 den gewöhnlichen Schritt 1 frei.
+  Läuft gerade **Check again**, wartet die Seite dessen Ende ab und zeigt dann die zuerst eingegangene eindeutige
+  Antwort; **To the wallet** erscheint nie, solange eine Bestätigung läuft. Ein Angebot mit eindeutigem Ergebnis öffnet
+  nie wieder eine Überweisung.
+- **Bestätigung:** **Purchase confirmed** (der Auftrag wartet auf den Zahlungseingang) bzw. **Purchase confirmed
+  before**.
+
+Der Ablauf scrollt nicht. Nur wo selbst die dichteste Darstellung nicht passt, scrollt der Inhaltsbereich, bei jeder
+Fenstergrösse und Ausrichtung; Kopfzeile und Hauptknopf bleiben sichtbar, die Seite selbst scrollt nie.
+
 Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die Passkey-Wallet mit
 ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem
 Entsperren selbst bei DFX an und bleibt auf derselben Adresse; bis dahin steht dort **Connecting to your DFX account…**.
 Schlägt die Anmeldung fehl, zeigt die Seite **DFX could not be reached** mit **Your wallet is fine. Try again in a
-moment.** und **Try again**. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
+moment.** und **Try again**. Konnte die Wallet ihre Konfiguration nicht laden, steht im selben Rahmen **This wallet
+could not be loaded. Please try again.** mit **Try again** als Hauptknopf. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
 **Back** ist gesperrt; danach meldet sie sich von selbst an.
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben

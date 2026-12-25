@@ -1357,7 +1357,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
 - **`e2e/passkey-wallet.spec.ts`: DFX account sign-in is not exercised.**
   Receive opens the QR page at `/wallet/receive` and Send opens the camera at `/wallet/send`. There is no choice list and no `/wallet/pay` route. `Bank purchase` and `To bank` are pressed. While `**/v1/**` outside `/wallet/` and every `**/v2/**` never answer, the page stays on Receive or Send and the button stays disabled. When those routes answer 400 `PasskeyInvalid`, the same pages show `DFX could not be reached` with `Your wallet is fine. Try again in a moment.` The error shots assert `DFX sign-in failed.` is absent. The shots never reach `/buy`, `/sell`, `/wallet/buy` or `/wallet/sell`. So the `LoginAutoSigner` sign-in (BIP-137 P2WPKH) of the passkey Bitcoin login address to the DFX API never runs in a browser. A green run does not prove that the backend accepts the `bcrt1` address or its signature, or that the SDK accepts the login text the backend sends. It does not prove that the buy or sell page opens, or a reload on an unlocked subpage followed by a real unlock. `e2e/wallet-entry.spec.ts` is not this declaration.
 - **`e2e/passkey-wallet.spec.ts`: send and receive baselines.**
-  Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame only (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture); the forms inside are the app's buy and sell screens with their own baselines.
+  Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture). The form inside `/wallet/sell` is the app's sell screen with its own baselines; the form inside `/wallet/buy` is the wallet's own bank purchase while the switch `walletBuyFlow` is on (its baselines and fixtures: "The wallet buy flow visuals answer the DFX API themselves" below) and the app's buy screen while it is off.
 - **`e2e/passkey-wallet-states.spec.ts`: wallet-api fixtures (`e2e/helpers/passkey-wallet.ts`).**
   The states spec uses its own copy of the wallet-api fixtures: a Bitcoin-only config that, unlike the config of
   `e2e/helpers/passkey-spec.ts` above (which names no feature), switches wallet-api's `transactionPasskeyConfirmation`
@@ -2837,6 +2837,167 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test. A green run proves how `/wallet/sell` and
   `/wallet/buy` render their notice instead of the form. It does not prove what the real API reports for a chain;
   the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
+- **The wallet buy flow visuals answer the DFX API themselves.** `e2e/wallet-buy-flow.spec.ts` opens the fixture
+  wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
+  `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above (for the
+  two sign-in cases its signature request without an answer, or a `503`),
+  `GET /v2/user` (KYC level 50, or 20 for the unverified case, 10 for the verification case, with the `capabilities`
+  `canRequestPersonalIban` and `screeningNoticeRequired` the API derives from that level, which the wallet reads
+  instead of the level), one BitcoinRegtest BTC,
+  `GET /v1/fiat` (CHF and EUR with `personalIbanAvailable`, CHF marked `false` for the case of the link's selector that does
+  not apply), `GET /v1/asset` (or no answer at all for the case of the catalog that does not come),
+  `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, one Yapeal IBAN for the personal IBAN cases, or no answer
+  for the case of the open choice of the provider),
+  `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (`AmountTooLow` below 10,
+  `AmountTooHigh` above 50 000, or `KycRequired`, `TradingNotAllowed`, a provisional approval, a personal Bank Frick or Yapeal IBAN, a
+  personal Bank Frick IBAN with the collection account and its payment request next to it, the
+  collection account for the automatic Bank Frick request, a `400` with the code `KycRequired` for the Bank Frick
+  request of the case of the refused personal IBAN and the collection account for its request without a provider, a
+  quote without an IBAN, a `503`, a `401`, or no answer at all; without an answer within the quote deadline
+  `QUOTE_TIMEOUT_MS` of 30 s the page says DFX could not be reached and offers to try again, which the spec drives with
+  Playwright's clock; the one exception is the estimate below, whose deadline leaves the verification notice without a
+  price), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
+  already confirmed with the code `TRANSACTION_REQUEST_ALREADY_CONFIRMED`, `400` expired, `503` `TRANSACTIONS_PAUSED` of a paused buy, or no answer) and
+  `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
+  `404`. The payment request is built from the final fields of the fixture's quote (its IBAN, BIC, remittance info,
+  empty for a personal IBAN without one, and currency), as the DFX API builds it, and only for a valid quote or a
+  provisional approval: for CHF an SVG of the Swiss QR code of its SPC text, drawn by the fixture with the app's own QR
+  encoder (`qr.js`), for every other currency a GiroCode text with that currency in its amount line. The sizes are
+  measured, and a screenshot at 390×844 is taken, for exactly these states: the DFX sign-in of `/wallet/buy` while it
+  waits and when it fails; the wallet's config read that failed (`GET /v1/wallet/config` with `500` after the
+  registration: the sentence and Try again in the buy's fitted screen); step 1 without an amount, with an offer (details
+  closed, open, and open in EUR), with an offer while the choice of the provider is open (the account's personal IBAN
+  rows without an answer: price and rate, Continue to transfer off; Playwright's clock stops the page's time once it
+  shows, so neither the rows' own limit of 10 s nor that of the session's user passes, and every size checks the open
+  state), with the held
+  transfer whose confirmation has an unknown result (its figures, the inputs held, its notice and Continue to transfer), while the offer loads (details closed and open), below the
+  minimum (details closed and open), above the maximum, an amount the buy does not take, verification first, trading not
+  allowed for a complete account (`TradingNotAllowed`: the app's verification sentence without a button), DFX not
+  reachable, the catalogue that does not come, incomplete bank details, the three notices of the personal IBAN (the
+  link's Bank Frick selector for a currency `GET /v1/fiat` marks `personalIbanAvailable: false`, CHF here with EUR as
+  the API's list the sentence names, no quote asking for a provider; the Bank Frick answer not verified; the link's
+  provider not recognized; Bank Frick is asked only for the currencies of that list, as on the buy page);
+  step 2
+  as details, as the CHF QR bill and as the EUR GiroCode, of a provisionally approved and unverified account, with the
+  personal IBAN and with the legacy Yapeal IBAN (no collection IBAN of the wallet's own), with the collection account the
+  quote names next to a personal Bank Frick IBAN (`collectionAccount` with a placeholder IBAN of zeros and its own
+  payment request, `wallet-buy-transfer-collection-390`), after a refused personal IBAN (asked again
+  without one, the collection account, with the hint that the payment details show the IBAN DFX offers), while the switched provider answers, after a
+  failed confirmation, after a confirmation that meets a paused buy (the API's message, no unknown result), when Check
+  again meets the same pause while the result of an earlier attempt stays unknown, with the result unknown, and of an
+  offer no longer valid; the confirmation and the purchase confirmed before. Some of them also have a screenshot at
+  320×568 or held across at 844×390. The exceptions: the refused DFX login (`401`) has a single screenshot and no size
+  check, because the app locks the wallet and shows its login card instead of the buy; the two deadline cases (the quote
+  without an answer, the switched provider without an answer) check their notice and button only, without a screenshot;
+  the deadline of the estimate has no visual case at all: after it the verification notice stays without a price and
+  never says DFX could not be reached, which `src/__tests__/wallet-buy-quote.hook.test.tsx` checks. A green run proves
+  that each of these states fits the ten sizes of `SIZES`
+  without scrolling (320×568 to 1440×900), with one exception: step 2 with the unknown
+  result of an earlier attempt next to the message of a paused buy may scroll its content area on 320×568, 667×375 and
+  844×390 (`PAUSED_UNKNOWN_MAY_SCROLL_SIZES`), so for that state a green run on those three sizes proves the emergency
+  scroll below, not the fit; that on the sizes of
+  `MAY_SCROLL_SIZES` (568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360, 480×360, 568×321 and
+  640×360) everything either fits or only the content area scrolls, where even the compact step does
+  not fit (the limit is measured, not a fixed height), the document does not, nothing is
+  cut off, every element can be reached and the title bar and the main button stay in sight, that in the QR view the
+  amount and its currency show on every size, that nothing sticks out of the window, no amount is cut off, and how the screens look. It
+  does not prove a quote, a fee, a QR bill or bank details of the real API, nor that the confirmation sets the order to
+  waiting for the payment; a `401` of the fixture shows only that the app locks the wallet. The real tests are the buy
+  cases of `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-password-wallet.spec.ts` below; no
+  real bank transfer is part of either.
+- **The full-stack wallet buy plants the starting state of a purchase.** The buy cases of
+  `e2e-stack/specs/passkey-wallet.spec.ts` (a PRF session) and `e2e-stack/specs/passkey-password-wallet.spec.ts` (a
+  password session) share `e2e-stack/specs/fixtures/wallet-buy.ts`. The account the wallet's sign-in opened starts
+  without KYC, as a new visitor's: its quote must ask for verification, which proves the notice without a way into the
+  app. The figures beside that notice are checked against the real answers the page fetched for the amount and the
+  currency it shows (recorded, never intercepted): with the app switch `buyPriceEstimate` on in the test switch set,
+  "You get about", the exchange rate and the fees of the details are those of `PUT /v1/buy/quote`; with it off,
+  "You get about" is the `estimatedAmount` of the answer of `PUT /v1/buy/paymentInfos` that decided the page, and
+  empty when that answer names none or is a refusal. Then `makeBuyReady` writes by SQL what no public endpoint sets: KYC level 50, complete personal data and a
+  deposit limit; it adds an IBAN through the API (`TEST_IBAN`, invented per run) and starts the DFX session again with
+  a reload and the sign-in of the session kind. Each quote the cases read is the exact-price answer of
+  `PUT /v1/buy/paymentInfos` picked by its own request (amount, currency, `exactPrice`), and the confirmed request is
+  checked on the quote's own route (`routeId`), never as the newest buy of the user. In the CHF case every copy button
+  of the transfer is pressed and the browser's clipboard (permissions `clipboard-read` and `clipboard-write` of the
+  page's origin) read back against the API's answer. Its confirmation carries the one intervention of these cases: the
+  first `PUT /v1/buy/paymentInfos/<id>/confirm` goes to the real API unchanged (`route.fetch`), only its answer is held
+  past the wallet's deadline (`CONFIRM_TIMEOUT_MS`, 20 s), so the wallet shows the result as unknown; "Check again" then
+  confirms the same quote id, and the real API answers `409` with the code `TRANSACTION_REQUEST_ALREADY_CONFIRMED`
+  (the wallet reads the code, not the text). This proves
+  that the wallet reads a late answer as unknown, offers no second transfer, checks the same quote again and takes the
+  API's real 409 as confirmed before, and that the first request did confirm the quote (`WaitingForPayment` on its own
+  route). The first answer, released only after that, changes nothing: the first definite answer of a quote stays. It
+  does not prove a slow API or a lost network answer as such: the delay is made in the browser, after the API answered.
+  How the page treats late answers otherwise (step 1 after Back shows the held transfer with its inputs held until a
+  definite answer comes; a late success leads to the confirmation from there too; a late answer during "Check again"
+  waits for that attempt to end; the busy state stays with the attempt that set it and ends with the page) is checked
+  by `src/__tests__/wallet-buy-flow.test.tsx`, on the late answers `src/__tests__/wallet-buy-quote.hook.test.tsx`
+  proves the hook gives, not here. Further planted starting states of
+  `passkey-wallet.spec.ts`: a provisional approval (KYC level 30, no trade approval, the approval set through the API's
+  own support endpoint `support/<userDataId>/provisionalApproval`, as `buy.spec.ts` does); a quote confirmed through the
+  API before the wallet confirms it (the real 409); a quote made older than the API's waiting days by SQL (the real 400
+  `Transaction request is expired`), after which "New offer" on step 2 brings a fresh quote of another id whose
+  transfer opens, and that quote, made older too, after Back the main button "New offer" on step 1, with again a fresh
+  quote of another id (the answers recorded, never intercepted); and, for the Bank Frick default, an active Bank Frick and a legacy Yapeal row in
+  `virtual_iban` with IBANs invented per run. These rows feed the wallet's choice of the provider
+  (`GET /v1/buy/personalIban`) and the quote without a selector, which answers the account's active receiving personal
+  IBAN of the currency (DFXswiss/backend `resolveBankInfo`, `getActiveReceivingForUserAndCurrency`): the planted Bank
+  Frick IBAN. Only the Frick request does not read them: the stack has no Bank Frick service, so the API answers it with
+  its collection account (`getOrCreateFrickForUser`, `frickVibanProvider.isAvailable()`, then
+  `collectionAccountOrThrow`), which the wallet does not take as Bank Frick and asks to acknowledge; the switch to the
+  legacy Yapeal IBAN on step 2 therefore does not run in the stack. A green run proves quotes, fees, QR codes, the Bank
+  Frick request with its acknowledgement, the quote to the planted personal IBAN, its transfer with the collection
+  account the API names next to that personal IBAN (`collectionAccount` and `collectionPaymentRequest`,
+  `resolveCollectionAlternative` of `buy.service.ts`: its IBAN, BIC and bank, the same remittance info and its QR code,
+  never an account of the wallet's own; the choice kept over Back by the arrow of the title bar and Continue to
+  transfer, with the same quote id; and back again), and the confirmation of exactly that quote id by the real API
+  for an account in those planted states; it does not prove how an account reaches them, a personal IBAN issued by a
+  provider, the provider switch, or a bank transfer. A link whose personal IBAN selector names no known provider
+  (PW-TR-017, `walletUnrecognizedProviderCase`, PRF session, an account made ready) is entered by a real navigation to
+  `/wallet/buy?personal-iban=unknown` and the wallet's unlock with the passkey, no `pushState`. The quote requests are
+  recorded from before the address is entered until the answer to the click on "Continue without personal IBAN": no
+  quote is sent before that click, the first one after it carries no provider, and none carries the provider
+  `unknown`; the wallet shows that the provider is not recognized, and the transfer of the real answer shows its IBAN
+  and remittance info. No answer is intercepted. A green run proves the notice, the absence of a quote for the unknown
+  selector and the real quote without a selector after it; it does not prove a link opened from another app.
+- **An offline wallet keeps the held transfer.** PW-TR-018 (`walletOfflineHeldTransferCase` of
+  `e2e-stack/specs/passkey-wallet.spec.ts`, PRF session, an account made ready) takes the browser offline
+  (`context.setOffline`) while step 2 holds a real quote: the page keeps the transfer with its IBAN and remittance info
+  instead of the offline view, and once online again the confirmation of exactly that quote id reaches the real API,
+  whose transaction request then waits for the payment. A green run proves that the held transfer survives a lost
+  connection; it does not prove a transfer of money.
+- **A paused buy during the confirmation.** PW-TR-019 (`walletPausedConfirmationCase`, in its own serial file
+  `e2e-stack/specs/passkey-wallet-buy-paused.spec.ts`) sets the API's `disabledProcess` setting to `Buy` after step 2
+  holds a real quote, waits until the API answers its quotes with `503` `TRANSACTIONS_PAUSED`, and confirms: the wallet
+  shows the API's message as a failure, not an unknown result. Its `finally` restores the setting and waits until the
+  API answers a quote with a success (2xx) again, so no other buy runs while the pause holds. A green run proves the answer of the real API to a
+  paused buy and the wallet's message; it does not prove a pause that ends during the confirmation.
+- **A refused personal IBAN.** PW-TR-020 (`walletRefusedPersonalIbanCase` of `e2e-stack/specs/passkey-wallet.spec.ts`,
+  PRF session) makes the account ready, so the session's user carries the capability `canRequestPersonalIban`, then
+  lowers its KYC to 30 by SQL and sets a provisional approval through the API's support endpoint, without a new
+  sign-in. The link's selector `?personal-iban=Frick`, reached inside the app, asks for Bank Frick; the stack issues no
+  Frick vIBAN and refuses the account below KYC 50 with `400` and the code `KycRequired` (`collectionAccountOrThrow` of
+  `buy.service.ts` in DFXswiss/backend). The quote requests are recorded in the order the page sends them, from the
+  link on (the tile's own quote answered before): first the Bank Frick request(s), each `400` `KycRequired`, then exactly
+  one pair without a provider (the quote and its exact price), both answered, and none after it; the IBAN and
+  remittance info of step 2 are those of the exact answer of that pair, the provisional quote, shown with the fallback
+  hint. No answer is intercepted. A green run proves the real refusal, the single fallback without a personal IBAN and
+  the hint; it does not prove a refusal of another kind (the wallet falls back alike from every 4xx of a quote that
+  asked for a personal IBAN provider, except a `401`, which ends the DFX login first; a quote without a provider does
+  not fall back; `src/__tests__/wallet-buy-quote.hook.test.tsx` checks this).
+- **Bank Frick only for the currencies of the API list.** PW-TR-021 (`walletPersonalIbanCurrenciesCase` of
+  `e2e-stack/specs/passkey-wallet.spec.ts`, PRF session, an account made ready with the capability
+  `canRequestPersonalIban` loaded) reads `GET /v1/fiat` first: CHF with `personalIbanAvailable` true, AED (sellable
+  through `e2e-stack/scripts/up.sh`) with false. The link's selector `?personal-iban=frick`, reached inside the app,
+  then asks for Bank Frick in every CHF quote, and in no AED quote. Each request is recorded with its amount, currency,
+  provider and `exactPrice`; for a new amount of 120 the case waits for both CHF requests (the quote and its exact
+  price), each asking for Bank Frick, before it changes the currency. For AED step 1 asks before
+  the offer to acknowledge the selector with the sentence that names the API's list, and the main button stays off,
+  also after the API's answer came. After "Continue without personal IBAN" the page shows that answer, the real `400`
+  `PersonalIbanCurrencyNotSupported` with its message. No answer is intercepted. A green run proves that the wallet
+  follows the API's flag per currency, the acknowledgement before the offer and the API's refusal after it; it does not
+  prove a currency without the flag that the API pays out to, nor the list a retry fetched
+  (`src/__tests__/wallet-buy-quote.hook.test.tsx` checks it).
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

@@ -517,9 +517,18 @@ function portfolioAnswer(currency: string, total: number | null = 1200) {
 }
 
 // The form of a trade page reports its hold of the wallet through onBusy, and ends it when it unmounts, as the sell
-// screen does.
-function TradeForm({ kind, onBusy }: { kind: 'buy' | 'sell'; onBusy: (busy: boolean) => void }): JSX.Element {
+// screen does; a held transfer of the wallet's own bank purchase through onHolding, ended the same way.
+function TradeForm({
+  kind,
+  onBusy,
+  onHolding,
+}: {
+  kind: 'buy' | 'sell';
+  onBusy: (busy: boolean) => void;
+  onHolding: (holding: boolean) => void;
+}): JSX.Element {
   useEffect(() => () => onBusy(false), [onBusy]);
+  useEffect(() => () => onHolding(false), [onHolding]);
   return (
     <div data-testid={`trade-${kind}`}>
       <button type="button" onClick={() => onBusy(true)}>
@@ -528,12 +537,21 @@ function TradeForm({ kind, onBusy }: { kind: 'buy' | 'sell'; onBusy: (busy: bool
       <button type="button" onClick={() => onBusy(false)}>
         End payment
       </button>
+      <button type="button" onClick={() => onHolding(true)}>
+        Hold transfer
+      </button>
+      <button type="button" onClick={() => onHolding(false)}>
+        End transfer
+      </button>
     </div>
   );
 }
 
-function trade(kind: 'buy' | 'sell', actions: { onBusy: (busy: boolean) => void }): JSX.Element {
-  return <TradeForm kind={kind} onBusy={actions.onBusy} />;
+function trade(
+  kind: 'buy' | 'sell',
+  actions: { onBusy: (busy: boolean) => void; onHolding: (holding: boolean) => void },
+): JSX.Element {
+  return <TradeForm kind={kind} onBusy={actions.onBusy} onHolding={actions.onHolding} />;
 }
 
 async function renderDesk(path = '/wallet') {
@@ -1299,6 +1317,34 @@ describe('PasskeyDesk offline', () => {
     setOnline(false);
     expect(screen.getByTestId('trade-buy')).toBeInTheDocument();
     expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+  });
+
+  // The wallet's own bank purchase holds a transfer (onHolding): offline, its page stays in place of the offline view
+  // (the transfer in sight and copyable); without a held transfer the offline view comes as before. Holding blocks
+  // nothing else: Back of the page stays free.
+  it('keeps the bank purchase page offline while it holds a transfer, and only then', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk('/wallet/buy');
+    await click('Hold transfer');
+    setOnline(false);
+    expect(screen.getByTestId('trade-buy')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+
+    // The hold ends: the offline view comes.
+    await click('End transfer');
+    expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());
+    expect(screen.queryByTestId('trade-buy')).not.toBeInTheDocument();
+  });
+
+  it('shows the offline view on the bank purchase page without a held transfer', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk('/wallet/buy');
+    setOnline(false);
+    expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());
+    expect(screen.queryByTestId('trade-buy')).not.toBeInTheDocument();
   });
 
   async function navigateTo(path: string): Promise<void> {

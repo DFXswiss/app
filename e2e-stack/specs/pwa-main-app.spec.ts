@@ -53,7 +53,7 @@ test.describe.configure({ mode: 'serial' });
 const MENU_BUTTON = 'button[aria-controls="dfx-navigation-menu"]';
 const API_ORIGIN = 'http://localhost:3000';
 // The partner site of the frame case, served by the test process itself.
-const PARTNER_PORT = 3005;
+const PARTNER_PORT = 3007;
 
 interface Answer {
   url: string;

@@ -1,6 +1,11 @@
 import { Blockchain } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { lazy, Suspense, type JSX } from 'react';
+import { lazy, Suspense, useEffect, type JSX } from 'react';
+import { useInRouterContext, useLocation } from 'react-router-dom';
+import { walletBuyFlowOn } from '../../config/feature-flags';
+import type { WalletTradeFrame } from './wallet/passkey-desk';
+import { walletPage } from './wallet/passkey-wallet-routes';
+import { FitScreen } from './wallet-trade-kit/fit-screen';
 
 // The DFX buy and sell forms on the passkey wallet's own pages /wallet/buy and /wallet/sell. They run on the DFX API
 // (the buy and sell exception of the wallet client rule, CONTRIBUTING.md), so they live outside the wallet folder:
@@ -19,23 +24,84 @@ export type WalletTradeKind = 'buy' | 'sell';
 
 const BuyScreen = lazy(() => import('../../screens/buy.screen'));
 const SellScreen = lazy(() => import('../../screens/sell.screen'));
+// The wallet's own two-step bank purchase (switch walletBuyFlow).
+// The loader of its code, one for the page and its preload (webpack loads the chunk once).
+export const walletBuyFlowCode = { load: () => import('./wallet-buy/wallet-buy-flow') };
+const WalletBuyFlow = lazy(() => walletBuyFlowCode.load());
+
+// Loads the code of the wallet's own bank purchase as soon as /wallet/buy with it is the page, alongside the desk's
+// requests instead of after them (REVIEW.md, "Every page and every API call within 100 ms": no page requests its code
+// after its data). The page itself takes the same module when it renders.
+// Rendered next to the passkey wallet (connect-wrapper.tsx); outside a router (no page to follow) it does nothing.
+export function WalletBuyPreload(): JSX.Element | null {
+  return useInRouterContext() ? <WalletBuyPreloadOnPage /> : null;
+}
+
+function WalletBuyPreloadOnPage(): null {
+  const { pathname } = useLocation();
+  // The wallet's own reading of the path (case-insensitive, trailing slash), the same the desk opens its page with.
+  const buyPage = walletPage(pathname) === 'buy' && walletTradeFits('buy');
+  useEffect(() => {
+    if (buyPage) void walletBuyFlowCode.load().catch(() => undefined);
+  }, [buyPage]);
+  return null;
+}
+
+// The one predicate of the fitted bank purchase: /wallet/buy while it is the wallet's own two steps (walletBuyFlowOn:
+// switches walletTradePages and walletBuyFlow). The desk's fitted page (WalletTradeFitSlot of passkey-desk.tsx, handed
+// in by connect-wrapper.tsx) and the frame of its sign-in states below both follow it.
+export function walletTradeFits(page: string): boolean {
+  return page === 'buy' && walletBuyFlowOn();
+}
+
+// The frame of the sign-in states of a trade page (waiting, failed, locked; WalletTradeFrameSlot of passkey-desk.tsx).
+// The fitted bank purchase (walletTradeFits) fills the screen and never scrolls (passkey-fit-main), so its sign-in
+// states stand in the FitScreen of the buy: the content on top as before, Try again pinned as the main button at the
+// bottom. Any other page keeps the states as the wallet shows them (undefined).
+export function walletTradeFrame(page: WalletTradeKind | 'referral', frame: WalletTradeFrame): JSX.Element | undefined {
+  if (!walletTradeFits(page)) return undefined;
+  const { content, action, testId } = frame;
+  return (
+    <FitScreen
+      top
+      testId={testId}
+      main={content}
+      actions={
+        action ? (
+          <button type="button" className="wtk-primary" disabled={action.disabled} onClick={action.onClick}>
+            {action.label}
+          </button>
+        ) : null
+      }
+    />
+  );
+}
 
 export function WalletTrade({
   kind,
   blockchain,
   onDone,
   onBusy,
+  onHolding,
 }: {
   kind: WalletTradeKind;
   // The DFX chain name the wallet names for its network.
   blockchain: string;
   onDone: () => void;
   onBusy: (busy: boolean) => void;
+  // The wallet's own bank purchase holds a transfer (WalletTradeActions of passkey-desk.tsx).
+  onHolding: (holding: boolean) => void;
 }): JSX.Element {
   const wallet: WalletTradeMode = { blockchain: blockchain as Blockchain, onDone, onBusy };
   return (
     <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
-      {kind === 'buy' ? <BuyScreen wallet={wallet} /> : <SellScreen wallet={wallet} />}
+      {kind === 'sell' ? (
+        <SellScreen wallet={wallet} />
+      ) : walletBuyFlowOn() ? (
+        <WalletBuyFlow blockchain={wallet.blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />
+      ) : (
+        <BuyScreen wallet={wallet} />
+      )}
     </Suspense>
   );
 }

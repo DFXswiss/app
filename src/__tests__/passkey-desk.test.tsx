@@ -285,6 +285,7 @@ import PasskeyDesk, {
   ADDRESS_REUSE_HINT,
   enabledFamilies,
   followPortfolio,
+  type WalletTradeFrameSlot,
 } from '../components/home/wallet/passkey-desk';
 import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
@@ -3562,6 +3563,7 @@ describe('PasskeyDesk', () => {
       blockchain: 'BitcoinRegtest',
       onDone: expect.any(Function),
       onBusy: expect.any(Function),
+      onHolding: expect.any(Function),
     });
     expect(screen.queryByTestId('receive-panel')).not.toBeInTheDocument();
     // Opened from Receive: Back walks history back to the QR page.
@@ -3759,6 +3761,113 @@ describe('PasskeyDesk', () => {
     expect(pathname()).toBe('/wallet');
     expect(mockNavigate).not.toHaveBeenCalledWith('/sell');
     expect(mockNavigate).not.toHaveBeenCalledWith('/sell', expect.anything());
+  });
+
+  describe('switch walletBuyFlow', () => {
+    const original = FeatureFlags.walletBuyFlow;
+
+    afterEach(() => {
+      FeatureFlags.walletBuyFlow = original;
+    });
+
+    // Which page is fitted is the predicate the slot hands in (fitsTrade, walletTradeFits of wallet-trade.tsx, which
+    // checks walletTradePages and walletBuyFlow); the desk asks it for the page it shows.
+    it('fits the page the trade slot names, and only that one', async () => {
+      const fitsTrade = jest.fn((page: string) => page === 'buy');
+      open();
+      await renderDesk({ fitsTrade }, '/wallet/buy');
+      expect(fitsTrade).toHaveBeenLastCalledWith('buy');
+      expect(page('Buy').closest('main')).toHaveClass('passkey-fit-main');
+      expect(page('Buy').closest('main')).not.toHaveClass('pb-10');
+      // Back of the buy page is the round button with its ring.
+      expect(page('Buy').querySelector('button[data-ring]')).toHaveClass('rounded-full', 'h-10', 'w-10');
+      await browse('/wallet/sell');
+      expect(fitsTrade).toHaveBeenLastCalledWith('sell');
+      expect(page('Sell').closest('main')).not.toHaveClass('passkey-fit-main');
+    });
+
+    // Both switches of the predicate on (walletTradePages by the file's beforeEach): without the slot nothing is fitted.
+    it('fits no page without the predicate of the slot', async () => {
+      FeatureFlags.walletTradePages = true;
+      FeatureFlags.walletBuyFlow = true;
+      open();
+      await renderDesk({ fitsTrade: undefined }, '/wallet/buy');
+      expect(page('Buy').closest('main')).not.toHaveClass('passkey-fit-main');
+    });
+
+    // The DFX sign-in states of a trade page (waiting, failed with Try again, locked) go through the frame slot
+    // (tradeFrame, WalletTradeFrameSlot), which comes from outside the wallet folder (walletTradeFrame of
+    // wallet-trade.tsx, whose own test checks that it is the FitScreen of the buy). A page the slot does not frame shows
+    // them as they are.
+    it('hands the sign-in states of a trade page to the frame slot, and shows them as they are where it frames none', async () => {
+      const tradeFrame = jest.fn<ReturnType<WalletTradeFrameSlot>, Parameters<WalletTradeFrameSlot>>((kind, frame) =>
+        kind === 'buy' ? (
+          <div data-testid="trade-frame" data-frame-id={frame.testId}>
+            {frame.content}
+            {frame.action ? (
+              <button type="button" disabled={frame.action.disabled} onClick={frame.action.onClick}>
+                {frame.action.label}
+              </button>
+            ) : null}
+          </div>
+        ) : undefined,
+      );
+      mockOwnSession = false;
+      let fail: (error: Error) => void = () => undefined;
+      mockConnect.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+      open();
+      await renderDesk({ tradeFrame }, '/wallet/buy');
+      await act(async () => undefined);
+
+      // Waiting: the status inside the frame.
+      expect(tradeFrame).toHaveBeenLastCalledWith('buy', {
+        content: expect.anything(),
+        testId: 'passkey-trade-pending-fit',
+      });
+      const framed = () => within(page('Buy')).getByTestId('trade-frame');
+      expect(framed()).toHaveAttribute('data-frame-id', 'passkey-trade-pending-fit');
+      expect(within(framed()).getByTestId('passkey-trade-pending')).toHaveTextContent(
+        'Connecting to your DFX account…',
+      );
+
+      // Failed: the notice inside the frame and Try again as its action, which signs in once more.
+      await act(async () => fail(new Error('Signature rejected')));
+      expect(tradeFrame).toHaveBeenLastCalledWith('buy', {
+        content: expect.anything(),
+        action: { label: 'Try again', disabled: false, onClick: expect.any(Function) },
+        testId: 'passkey-trade-dfx',
+      });
+      expect(framed()).toHaveAttribute('data-frame-id', 'passkey-trade-dfx');
+      expect(within(framed()).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      expect(screen.queryByTestId('passkey-trade-dfx')).not.toBeInTheDocument();
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      mockConnect.mockImplementationOnce(() => new Promise<void>(() => undefined));
+      await click('Try again', framed());
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+
+      // Locked: the note inside the frame, without an action.
+      act(() => setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined }));
+      // The locked ring reads the config again; the note shows once its answer is there.
+      expect(await within(page('Buy')).findByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
+      expect(tradeFrame).toHaveBeenLastCalledWith('buy', { content: expect.anything() });
+      expect(within(framed()).getByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
+
+      // Sell: the slot frames nothing, the note shows as it is.
+      await browse('/wallet/sell');
+      expect(tradeFrame).toHaveBeenLastCalledWith('sell', { content: expect.anything() });
+      expect(screen.queryByTestId('trade-frame')).not.toBeInTheDocument();
+      expect(within(page('Sell')).getByTestId('passkey-trade-locked')).toHaveTextContent(
+        'Open your passkey wallet first.',
+      );
+    });
+
+    it('frames the bank purchase as before when the predicate names no page', async () => {
+      open();
+      await renderDesk({ fitsTrade: () => false }, '/wallet/buy');
+      expect(page('Buy').closest('main')).not.toHaveClass('passkey-fit-main');
+      expect(page('Buy').closest('main')).toHaveClass('pb-10');
+      expect(page('Buy').querySelector('button[data-ring]')).toBeNull();
+    });
   });
 
   it('signs a trade page reached directly in on unlock and keeps it in place', async () => {
@@ -9589,6 +9698,91 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.getByTestId(shown)).toBeInTheDocument();
       expect(mockTradeCalls).not.toHaveBeenCalled();
       expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    // The fitted bank purchase (walletBuyFlow) never scrolls: a failed config read stands in its frame like its sign-in
+    // states (tradeFrame, WalletTradeFrameSlot), the sentence on top and Try again as the main button.
+    it('frames a failed config read of the bank purchase like its sign-in states, Try again as its action', async () => {
+      const tradeFrame = jest.fn<ReturnType<WalletTradeFrameSlot>, Parameters<WalletTradeFrameSlot>>((kind, frame) =>
+        kind === 'buy' ? (
+          <div data-testid="trade-frame" data-frame-id={frame.testId}>
+            {frame.content}
+            {frame.action ? (
+              <button type="button" disabled={frame.action.disabled} onClick={frame.action.onClick}>
+                {frame.action.label}
+              </button>
+            ) : null}
+          </div>
+        ) : undefined,
+      );
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      offer(...DEV);
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ tradeFrame }, '/wallet/buy');
+      await act(async () => undefined);
+      expect(tradeFrame).toHaveBeenLastCalledWith('buy', {
+        content: expect.anything(),
+        action: { label: 'Try again', disabled: false, onClick: expect.any(Function) },
+        testId: 'passkey-config-failed',
+      });
+      const framed = screen.getByTestId('trade-frame');
+      expect(framed).toHaveAttribute('data-frame-id', 'passkey-config-failed');
+      expect(framed).toHaveTextContent('This wallet could not be loaded. Please try again.');
+      // Not the unframed view with its own small button.
+      expect(screen.queryByTestId('passkey-config-failed')).toBeNull();
+      expect(mockTradeCalls).not.toHaveBeenCalled();
+      const reads = mockGetConfig.mock.calls.length;
+      await act(async () => {
+        fireEvent.click(within(framed).getByRole('button', { name: 'Try again' }));
+      });
+      await waitFor(() => expect(mockGetConfig.mock.calls.length).toBeGreaterThan(reads));
+      await waitFor(() => expect(screen.queryByText('This wallet could not be loaded. Please try again.')).toBeNull());
+    });
+
+    // The frame is the message of the failed config read: no toast of the desk stands over it (the first load's, or that
+    // of a Try again that fails again), where it would cover the main button on a small window. A page without the frame
+    // keeps the toast.
+    it('shows no toast over the framed failed config read, and keeps it on a page without the frame', async () => {
+      const toast = () => screen.queryAllByRole('status').find((element) => element.classList.contains('fixed'));
+      const tradeFrame = jest.fn<ReturnType<WalletTradeFrameSlot>, Parameters<WalletTradeFrameSlot>>((kind, frame) =>
+        kind === 'buy' ? (
+          <div data-testid="trade-frame" data-frame-id={frame.testId}>
+            {frame.content}
+            {frame.action ? (
+              <button type="button" disabled={frame.action.disabled} onClick={frame.action.onClick}>
+                {frame.action.label}
+              </button>
+            ) : null}
+          </div>
+        ) : undefined,
+      );
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      offer(...DEV);
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      const { unmount } = await renderDesk({ tradeFrame }, '/wallet/buy');
+      await act(async () => undefined);
+      const framed = screen.getByTestId('trade-frame');
+      expect(framed).toHaveAttribute('data-frame-id', 'passkey-config-failed');
+      expect(toast()).toBeUndefined();
+      // Try again fails again: still the frame, still no toast over it.
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      await act(async () => {
+        fireEvent.click(within(framed).getByRole('button', { name: 'Try again' }));
+      });
+      await act(async () => undefined);
+      expect(screen.getByTestId('trade-frame')).toHaveAttribute('data-frame-id', 'passkey-config-failed');
+      expect(toast()).toBeUndefined();
+      unmount();
+
+      // Counter-check: the same failure on a page without the frame (Receive) shows the toast.
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ tradeFrame }, '/wallet/receive');
+      await act(async () => undefined);
+      expect(screen.getByTestId('passkey-config-failed')).toBeInTheDocument();
+      expect(toast()).toBeDefined();
     });
 
     it('a refused account read (AccountRateLimited): Receive says the receive address is not known yet, no address; new data shows it', async () => {

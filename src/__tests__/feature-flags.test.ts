@@ -11,7 +11,13 @@ import {
   FeatureEnvironment,
   featureEnvironment,
   FeatureFlags,
+  type FeatureFlagSet,
 } from 'src/config/feature-flags';
+
+// A complete switch set built from FEATURE_FLAG_NAMES, each value chosen by its position.
+function syntheticFlags(value: (index: number) => boolean): FeatureFlagSet {
+  return Object.fromEntries(FEATURE_FLAG_NAMES.map((name, index) => [name, value(index)])) as FeatureFlagSet;
+}
 
 const ROOT = join(__dirname, '..', '..');
 const FEATURES_DIR = join(ROOT, 'src', 'config', 'features');
@@ -169,148 +175,22 @@ describe('featureEnvironment', () => {
 // the file on, and checkedFeatureFlags below refuses such a file.
 describe('exactFeatureFlags', () => {
   it('returns the configuration it checks', () => {
-    const config = {
-      serviceNotice: true,
-      passwordWallet: false,
-      walletManagement: false,
-      walletBusinessHistory: false,
-      debugQuery: false,
-      pwaAppShell: false,
-      ultra: false,
-      walletExit: false,
-      hardwareWallets: false,
-      walletCreateOnError: true,
-      walletReload: true,
-      walletPasskeyOnOpen: false,
-      realunitCustomerExport: false,
-      walletTradePages: false,
-      walletFiatValues: true,
-      walletCustomFee: false,
-      walletUltraFee: true,
-      walletBtcAmount: true,
-      walletFiatAmount: false,
-      languageFromAccount: false,
-      walletBitcoinCancel: false,
-      walletDataCentral: true,
-      walletSeedImport: false,
-      walletOfflineView: true,
-      walletOpaqueTxIds: true,
-      lastPasskeyWarning: false,
-      optionalMails: true,
-      complianceCustomerBankData: true,
-      walletEntryPoints: false,
-      walletLiveUpdates: false,
-      buyPriceEstimate: true,
-      walletPullToRefresh: true,
-      walletAssetIcons: false,
-      walletOnchainIcon: false,
-      walletSettingsGroups: true,
-      walletPasskeyTilePrompt: true,
-      rootLoginRedirect: false,
-    };
+    // Every switch of FEATURE_FLAG_NAMES with a synthetic value, so a new switch needs no change here.
+    const config = syntheticFlags((index) => index % 3 === 0);
 
+    expect(Object.keys(config)).toContain('walletPasskeyTilePrompt');
     expect(exactFeatureFlags(config)).toBe(config);
   });
 });
 
 describe('checkedFeatureFlags', () => {
   it('returns a copy of a complete configuration', () => {
-    const config = {
-      serviceNotice: false,
-      passwordWallet: true,
-      walletManagement: true,
-      walletBusinessHistory: true,
-      debugQuery: false,
-      pwaAppShell: true,
-      ultra: true,
-      walletExit: true,
-      hardwareWallets: true,
-      walletCreateOnError: false,
-      walletReload: true,
-      walletPasskeyOnOpen: true,
-      realunitCustomerExport: true,
-      walletTradePages: true,
-      walletFiatValues: false,
-      walletCustomFee: true,
-      walletUltraFee: false,
-      walletBtcAmount: false,
-      walletFiatAmount: true,
-      languageFromAccount: true,
-      walletBitcoinCancel: true,
-      walletDataCentral: false,
-      walletSeedImport: true,
-      walletOfflineView: false,
-      walletOpaqueTxIds: false,
-      lastPasskeyWarning: true,
-      optionalMails: true,
-      complianceCustomerBankData: false,
-      walletEntryPoints: true,
-      walletLiveUpdates: true,
-      buyPriceEstimate: false,
-      walletPullToRefresh: false,
-      walletAssetIcons: true,
-      walletOnchainIcon: true,
-      walletSettingsGroups: false,
-      walletPasskeyTilePrompt: false,
-      rootLoginRedirect: true,
-      walletLoginResilience: true,
-      walletLoginMetrics: false,
-      walletNewEntry: true,
-      agentWalletLogin: false,
-      walletLoginCreate: false,
-      walletExpertMode: false,
-      walletReferral: true,
-      complianceBankDataReReview: false,
-    };
+    const config = syntheticFlags((index) => index % 2 === 1);
     const flags = checkedFeatureFlags('test', config);
 
-    expect(flags).toEqual({
-      serviceNotice: false,
-      passwordWallet: true,
-      walletManagement: true,
-      walletBusinessHistory: true,
-      debugQuery: false,
-      pwaAppShell: true,
-      ultra: true,
-      walletExit: true,
-      hardwareWallets: true,
-      walletCreateOnError: false,
-      walletReload: true,
-      walletPasskeyOnOpen: true,
-      realunitCustomerExport: true,
-      walletTradePages: true,
-      walletFiatValues: false,
-      walletCustomFee: true,
-      walletUltraFee: false,
-      walletBtcAmount: false,
-      walletFiatAmount: true,
-      languageFromAccount: true,
-      walletBitcoinCancel: true,
-      walletDataCentral: false,
-      walletSeedImport: true,
-      walletOfflineView: false,
-      walletOpaqueTxIds: false,
-      lastPasskeyWarning: true,
-      optionalMails: true,
-      complianceCustomerBankData: false,
-      walletEntryPoints: true,
-      walletLiveUpdates: true,
-      buyPriceEstimate: false,
-      walletPullToRefresh: false,
-      walletAssetIcons: true,
-      walletOnchainIcon: true,
-      walletSettingsGroups: false,
-      walletPasskeyTilePrompt: false,
-      rootLoginRedirect: true,
-      walletLoginResilience: true,
-      walletLoginMetrics: false,
-      walletNewEntry: true,
-      agentWalletLogin: false,
-      walletLoginCreate: false,
-      walletExpertMode: false,
-      walletReferral: true,
-      complianceBankDataReReview: false,
-    });
+    expect(flags).toEqual(syntheticFlags((index) => index % 2 === 1));
+    expect(Object.keys(flags)).toContain('walletPasskeyTilePrompt');
+    expect(flags.walletPasskeyTilePrompt).toBe(config.walletPasskeyTilePrompt);
     expect(flags).not.toBe(config);
   });
 

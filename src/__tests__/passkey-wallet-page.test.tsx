@@ -79,6 +79,33 @@ describe('PasskeyWalletPage', () => {
     expect(document.title).toBe('DFX Services');
   });
 
+  it('gives Back of the buy page a ring: round, 40px, navy at 28 %, no fill; focus and disabled stay visible', () => {
+    const onBack = jest.fn();
+    const view = render(<PasskeyWalletPage title="Buy" fit ringBack onBack={onBack} />);
+    const back = screen.getByRole('button', { name: 't:Back' });
+    expect(back).toHaveAttribute('data-ring', 'true');
+    expect(back).toHaveClass(
+      'h-10',
+      'w-10',
+      'rounded-full',
+      'bg-transparent',
+      'shadow-[inset_0_0_0_1.5px_rgba(7,36,64,0.28)]',
+      'focus-visible:outline',
+      'focus-visible:outline-2',
+      'disabled:opacity-40',
+    );
+    expect(back.querySelector('svg path')).toHaveAttribute('d', 'M15 6l-6 6 6 6');
+    fireEvent.click(back);
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    // Without ringBack the arrow stays as it was.
+    view.rerender(<PasskeyWalletPage title="Buy" fit onBack={onBack} />);
+    const plain = screen.getByRole('button', { name: 't:Back' });
+    expect(plain).not.toHaveAttribute('data-ring');
+    expect(plain).toHaveClass('h-11', 'w-11', 'rounded-[12px]');
+    expect(plain).not.toHaveClass('rounded-full');
+  });
+
   it('disables Back while a step holds the page (a running payment of a network that sends on the page)', () => {
     const onBack = jest.fn();
     render(

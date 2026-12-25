@@ -218,13 +218,33 @@ const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
 export type TradePage = 'buy' | 'sell';
 // blockchain: the DFX chain of the open wallet's network (BitcoinRegtest on a regtest wallet), so the form offers that
 // chain's assets and quotes that chain's deposit address. onDone: the order is complete, back to the wallet. onBusy:
-// the form runs a payment; the page holds its Back.
+// the form runs a payment; the page holds its Back. onHolding: the form holds a transfer the customer may have paid
+// already (the wallet's own bank purchase, from step 2 on); the page then stays in place of the offline view, and holds
+// nothing else.
 export interface WalletTradeActions {
   blockchain: PasskeyBitcoinBlockchain;
   onDone: () => void;
   onBusy: (busy: boolean) => void;
+  onHolding: (holding: boolean) => void;
 }
 export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => JSX.Element;
+
+// The frame of the sign-in states of a trade page (waiting, failed with Try again, locked), handed in from outside the
+// wallet folder like the form (`tradeFrame`, wallet-trade.tsx): the wallet's own bank purchase (switch walletBuyFlow)
+// frames them like its own screen, the content on top and Try again pinned as the main button at the bottom. It answers
+// undefined for a page it does not frame; the wallet then shows the states as they are.
+// `testId` names the framed state as a whole.
+export interface WalletTradeFrame {
+  content: JSX.Element;
+  action?: { label: string; disabled: boolean; onClick: () => void };
+  testId?: string;
+}
+export type WalletTradeFrameSlot = (page: TradePage | 'referral', frame: WalletTradeFrame) => JSX.Element | undefined;
+
+// Whether a wallet page is the wallet's own bank purchase that fills the screen and never scrolls (passkey-fit-main),
+// handed in from outside the wallet folder with the frame (`fitsTrade`, walletTradeFits of wallet-trade.tsx), so the
+// page and the frame of its sign-in states follow one predicate. Without it no page is fitted.
+export type WalletTradeFitSlot = (page: string) => boolean;
 
 // /wallet/referral (switch walletReferral): the DFX referral link and invitations of the account page, framed like the
 // trade forms and handed in from outside the wallet folder (`referral`), because they are data of the DFX account on
@@ -387,6 +407,10 @@ export interface PasskeyDeskProps {
   returnTo?: string;
   // The DFX buy or sell form of /wallet/buy and /wallet/sell (connect-wrapper.tsx). Without it those pages stay empty.
   trade?: WalletTradeSlot;
+  // The frame of the sign-in states of /wallet/buy and /wallet/sell (connect-wrapper.tsx). Without it they show as they are.
+  tradeFrame?: WalletTradeFrameSlot;
+  // Which page is the fitted bank purchase (connect-wrapper.tsx). Without it no page is fitted.
+  fitsTrade?: WalletTradeFitSlot;
   // The referral link and invitations of /wallet/referral (connect-wrapper.tsx). Without it that page stays empty.
   referral?: WalletReferralSlot;
   onCancel: () => void;
@@ -523,6 +547,8 @@ export default function PasskeyDesk({
   receiveError,
   send: handbookSend,
   trade,
+  tradeFrame,
+  fitsTrade,
   referral,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
@@ -650,7 +676,7 @@ export default function PasskeyDesk({
   const sheetOrigin = useRef<HTMLElement | null>(null);
   const sheetGeneration = useRef(0);
   // The sheet generation whose passkey list may still change the last-passkey warning; cleared by a refusal.
-  const revokeList = useRef<number>();
+  const revokeList = useRef<number | undefined>(undefined);
   const wordsGeneration = useRef(0);
   const wordsKeys = useRef<KeyRing | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -668,6 +694,8 @@ export default function PasskeyDesk({
   const pageAttempt = useRef<string | undefined>(undefined);
   // The buy or sell form of a trade page runs a payment (reported by the form through onBusy).
   const [tradeBusy, setTradeBusy] = useState(false);
+  // The trade form holds a transfer (onHolding of WalletTradeActions): its page stays in place of the offline view.
+  const [tradeHolding, setTradeHolding] = useState(false);
   // The trade page whose form held the wallet during this visit of it: it shows that payment's result until it is left.
   const [tradeRun, setTradeRun] = useState<WalletPage>();
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
@@ -1640,12 +1668,14 @@ export default function PasskeyDesk({
   // away. The same holds for a sell payment of this session whose submission got no answer (kept by the sell page in
   // the session, also after that page was left): while the browser is online the send pages lead to it (To bank, which
   // needs the network), and the sell page submits it again, until it is sent or refused for good. A trade page whose
-  // form held the wallet during this visit keeps showing that payment's result. Without a synced state the desk shows
-  // as before.
+  // form held the wallet during this visit keeps showing that payment's result. The wallet's own bank purchase that holds
+  // a transfer (tradeHolding: its bank details are open, the customer may have paid already) keeps its page too, so the
+  // transfer stays in sight and can be copied, and back online the same quote is confirmed. Without a synced state the
+  // desk shows as before.
   const sendPage = page === 'send' || page === 'send-address';
   const keptSell = open !== undefined && keptSellPayment(open) !== undefined;
   const sendOutcomeShown = sendPage && (sendProgress !== undefined || (keptSell && online));
-  const tradeOutcomeShown = tradeRun === page || (page === 'sell' && keptSell);
+  const tradeOutcomeShown = tradeRun === page || (page === 'sell' && keptSell) || (page === 'buy' && tradeHolding);
   const offlineDisplay =
     open &&
     FeatureFlags.walletOfflineView &&
@@ -2067,22 +2097,27 @@ export default function PasskeyDesk({
           blockchain: bitcoinBlockchain(open.bitcoinNetwork),
           onDone: () => navigate(WALLET_PATHS.home),
           onBusy: setTradeBusy,
+          onHolding: setTradeHolding,
         })
       ) : (
         <></>
       );
     }
+    // The sign-in states of a trade page in the frame of the page (tradeFrame, see WalletTradeFrameSlot): the wallet's
+    // own bank purchase frames them like its screen; any other page, or no frame, shows them as they are.
+    const framed = (frame: WalletTradeFrame) => tradeFrame?.(current, frame);
     // A passkey without keys cannot sign in to DFX: the page says so instead of waiting.
     if (!open || !canUseKeys(open)) {
-      return (
+      const locked = (
         <p role="alert" className="px-4 pt-4 text-dfxRed-150" data-testid="passkey-trade-locked">
           {t(PASSKEY_LOCKED)}
         </p>
       );
+      return framed({ content: locked }) ?? locked;
     }
     const failed = !dfxPending && noteKind === 'dfx' && note !== undefined;
     if (!failed) {
-      return (
+      const pending = (
         <div
           role="status"
           className="grid justify-items-center gap-3 pt-8 text-center"
@@ -2092,15 +2127,25 @@ export default function PasskeyDesk({
           <p className="text-base leading-[1.5] text-dfxGray-800">{t(DFX_CONNECTING)}</p>
         </div>
       );
+      return framed({ content: pending, testId: 'passkey-trade-pending-fit' }) ?? pending;
     }
+    const notice = (
+      <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
+        <strong className="mb-1 block text-base font-semibold leading-[24px]">{t('DFX could not be reached')}</strong>
+        <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
+          {t('Your wallet is fine. Try again in a moment.')}
+        </p>
+      </div>
+    );
+    const retry = framed({
+      content: notice,
+      action: { label: t('Try again'), disabled: busy || submissionPending, onClick: () => startDfx(current, 'page') },
+      testId: 'passkey-trade-dfx',
+    });
+    if (retry) return retry;
     return (
       <div className="grid gap-4 px-4 pt-4" data-testid="passkey-trade-dfx">
-        <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
-          <strong className="mb-1 block text-base font-semibold leading-[24px]">{t('DFX could not be reached')}</strong>
-          <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
-            {t('Your wallet is fine. Try again in a moment.')}
-          </p>
-        </div>
+        {notice}
         <button
           type="button"
           disabled={busy || submissionPending}
@@ -2167,6 +2212,10 @@ export default function PasskeyDesk({
   // The config read of this session failed: nothing loads by itself any more, so the page says so and offers Try again
   // (the reload of Reload data), instead of the loading state without end. Nothing of a network opens on a guess.
   const configFailedNow = configFailed !== undefined && configFailed === open?.token && families === undefined;
+  // Set while this render frames the failed config read in the fitted bank purchase (subpage, framedFailure): the frame
+  // is then the message, and no toast of the desk shows over it (the first load's, or that of a Try again that fails
+  // again), which would cover its main button on a small window.
+  let configFailureFramed = false;
   const configFailedView = (
     <div
       role="status"
@@ -2265,7 +2314,26 @@ export default function PasskeyDesk({
       // Before a config answer (also after a failed read), a payment of this session that a trade page holds or kept
       // keeps its page (as offline): it was started on an offered chain, and its result or its resubmission must stay
       // reachable. Once a config answer says that Bitcoin Onchain is not offered, the page says so, held payment or not.
-      if (families === undefined && !tradeBusy && !tradeOutcomeShown) return waitingView;
+      if (families === undefined && !tradeBusy && !tradeOutcomeShown) {
+        // A failed config read of the fitted bank purchase stands in its frame like its failed sign-in (tradeFrame, see
+        // WalletTradeFrameSlot): the same notice box and text class as "DFX could not be reached" on top, without a
+        // padding of its own, and Try again as the main button at the bottom.
+        const framedFailure = configFailedNow
+          ? tradeFrame?.(current, {
+              content: (
+                <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
+                  <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
+                    {t('This wallet could not be loaded. Please try again.')}
+                  </p>
+                </div>
+              ),
+              action: { label: t('Try again'), disabled: busy || refreshing, onClick: refreshHome },
+              testId: 'passkey-config-failed',
+            })
+          : undefined;
+        if (framedFailure) configFailureFramed = true;
+        return framedFailure ?? waitingView;
+      }
       if (hostedChain || (families !== undefined && !bitcoinOn)) {
         return (
           <p role="status" data-testid="passkey-trade-unavailable" className="px-4 pt-4 text-base text-dfxGray-800">
@@ -2457,13 +2525,18 @@ export default function PasskeyDesk({
     const sendBusy = isTradePage(current)
       ? submissionPending || tradeBusy
       : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
+    // The wallet's own bank purchase fills the screen and never scrolls: whether a page is that one is the predicate of
+    // the trade slot (fitsTrade, see WalletTradeFitSlot), the same the frame of its sign-in states follows.
+    const tradeFit = fitsTrade?.(current) === true;
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
     const pageFont = current === 'referral' ? ' passkey-page-top [font-family:var(--passkey-font)]' : '';
+    // Rendered before the toast below, so it knows whether the failed config read stands in the frame.
+    const content = subpage(current);
     return withSpark(
       <main
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
-          receiveStage ? 'passkey-receive-main' : 'mx-auto w-full max-w-[560px] pb-10'
+          receiveStage ? 'passkey-receive-main' : tradeFit ? 'passkey-fit-main' : 'mx-auto w-full max-w-[560px] pb-10'
         }${pageFont}`}
       >
         <PasskeyWalletPage
@@ -2471,12 +2544,13 @@ export default function PasskeyDesk({
           title={t(WALLET_TITLES[current])}
           heading={receiveStage ? t('Receive') : undefined}
           busy={busy || sendBusy}
-          fit={receiveStage}
+          fit={receiveStage || tradeFit}
+          ringBack={tradeFit}
           onBack={() => leavePage(current)}
         >
-          {subpage(current)}
+          {content}
         </PasskeyWalletPage>
-        {toastView}
+        {configFailureFramed ? null : toastView}
         {replaceView}
       </main>,
     );

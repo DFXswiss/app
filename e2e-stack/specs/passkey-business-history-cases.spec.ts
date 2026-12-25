@@ -12,8 +12,9 @@
  *   alternate upstream, whileWalletApiDevUnlinked) answers the link with 503 DfxLinkNotConfigured: the app revokes the
  *   grant the DFX API issued (DELETE /v1/historyGrant/:id) and shows no error; the buy page stays usable.
  * - The receipt of a chain entry: a payment the wallet sent, its entry page and its chain receipt.
- * - A DFX business entry: the visitor's buy order on the wallet's own buy page (Payment Information, then "Click here
- *   once you have issued the transfer") is a waiting transaction of the DFX account; after the link, wallet-api's sync
+ * - A DFX business entry: the visitor's buy order on the wallet's own buy page (with the app switch walletBuyFlow the
+ *   wallet's two steps and "I have transferred", fixtures/wallet-buy.ts; without it Payment Information, then "Click
+ *   here once you have issued the transfer") is a waiting transaction of the DFX account; after the link, wallet-api's sync
  *   service reads it with the grant and the merged history shows it as «Bought», with its entry page and its receipt.
  *   The wallet's own buy page needs the app switch walletTradePages (followTradePages); while it is off the DFX login of
  *   a buy hands off to the app's earlier /buy after the same link step, which the case proves, and the order placed there
@@ -103,6 +104,7 @@ import { passwordWalletOn } from './fixtures/password-wallet';
 import { pdfText, pdfTexts } from './fixtures/pdf-text';
 import { blockCount, mineBlocks, receiverAddress } from './fixtures/regtest';
 import { TEST_IBAN } from './fixtures/test-data';
+import { quoteInWallet, transferAndConfirm } from './fixtures/wallet-buy';
 import {
   outgoingTransactions,
   resetWalletLink,
@@ -331,23 +333,35 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     // The visitor's order: the quote, then the confirmation of the transfer. The reloaded Receive page asks for the
     // family again while Spark is on as well; Bank purchase buys to the Bitcoin address.
     await bitcoinReceiveAddress(walletPage(page, 'Receive'));
-    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+    // The DEV build's switch walletBuyFlow decides the buy page: the wallet's own two steps (fixtures/wallet-buy.ts, as
+    // passkey-wallet.spec.ts buys), or the earlier form with its payment information.
+    const openTile = () =>
+      walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
     const buy = walletPage(page, 'Buy');
-    await expect(buy.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });
-    const confirmed = page.waitForResponse(
-      (response) =>
-        /\/v1\/buy\/paymentInfos\/\d+\/confirm$/.test(new URL(response.url()).pathname) &&
-        response.request().method() === 'PUT',
-      { timeout: 30_000 },
-    );
-    await buy.getByRole('button', { name: 'Click here once you have issued the transfer' }).click();
-    expect((await confirmed).ok()).toBe(true);
-    // Finish closes into the desk, which loads its history: by then the link steps of both DFX logins are over.
+    let leave: () => Promise<void>;
+    if (followAppSwitch('walletBuyFlow')) {
+      const offer = await quoteInWallet(page, { open: openTile });
+      await transferAndConfirm(page, offer, address);
+      leave = () => buy.getByRole('button', { name: 'To the wallet' }).click();
+    } else {
+      await openTile();
+      await expect(buy.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });
+      const confirmed = page.waitForResponse(
+        (response) =>
+          /\/v1\/buy\/paymentInfos\/\d+\/confirm$/.test(new URL(response.url()).pathname) &&
+          response.request().method() === 'PUT',
+        { timeout: 30_000 },
+      );
+      await buy.getByRole('button', { name: 'Click here once you have issued the transfer' }).click();
+      expect((await confirmed).ok()).toBe(true);
+      leave = () => buy.getByRole('button', { name: 'Finish' }).click();
+    }
+    // Leaving closes into the desk, which loads its history: by then the link steps of both DFX logins are over.
     const historyLoaded = page.waitForResponse(
       (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/wallet/history',
       { timeout: 60_000 },
     );
-    await buy.getByRole('button', { name: 'Finish' }).click();
+    await leave();
     await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
     await expectDesk(page);
     expect((await historyLoaded).status()).toBe(200);

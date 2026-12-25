@@ -30,6 +30,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletPasskeyOnOpen', // passkey wallet: every opening of the app or website asks for the passkey; only a reload of the same tab keeps it open
   'realunitCustomerExport', // RealUnit dashboard: the customer export for HubSpot on /realunit/compliance; off means no panel
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
+  'walletBuyFlow', // with walletTradePages: /wallet/buy is the wallet's own two-step bank purchase; off means the app's buy form in the page
   'walletFiatValues', // passkey wallet send flow: values in the display currency from wallet-api (its feature fiatValues)
   'walletCustomFee', // passkey wallet "Check the payment": a fourth fee option Custom with a sat/vB field (wallet-api customFeeRate)
   'walletUltraFee', // passkey wallet "Check the payment": Ultra (wallet-api nextBlock), Fast preselected, no Slow, a warning for a high custom fee
@@ -121,3 +122,10 @@ export const FeatureFlags: FeatureFlagSet = checkedFeatureFlags(
   FEATURE_ENVIRONMENT,
   FEATURE_CONFIG[FEATURE_ENVIRONMENT],
 );
+
+// /wallet/buy is the wallet's own two-step bank purchase: walletBuyFlow counts only with walletTradePages, without
+// which the wallet hands the purchase off to /buy. The one predicate for the fitted page (passkey-desk.tsx), the frame
+// of its sign-in states and its form (wallet-trade.tsx).
+export function walletBuyFlowOn(): boolean {
+  return FeatureFlags.walletTradePages && FeatureFlags.walletBuyFlow;
+}
