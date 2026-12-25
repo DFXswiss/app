@@ -6,6 +6,9 @@
  *
  *   node scripts/test-runs/check.js [--root <directory with docs/test-results.csv and scripts/test-runs/runs.json>]
  *
+ * A row with a valid `ignored_until` (list.js) holds nothing back, whether red, old or never run; it is counted in the
+ * verdict and named in the report, and the verdict is valid no longer than it. One that is broken stays red.
+ *
  * Red are the runs of REASONS, no file and any other line that cannot be read. A row whose run is gone is only named.
  *
  * The first line of the output is the verdict in one sentence made of counts only (the release gate posts it as its
@@ -14,10 +17,23 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { DEFINITION, HEADER, LIST, ROOT, ROW } = require('./list');
+const {
+  DEFINITION,
+  HEADER,
+  IGNORE_PROBLEMS,
+  LIST,
+  OLD_HEADER,
+  ROOT,
+  ROW,
+  ignoreState,
+  resultOf,
+  untilOf,
+} = require('./list');
 
 const MAX_AGE_HOURS = 72;
 const HOUR_MS = 60 * 60 * 1000;
+// What GitHub keeps of a status text.
+const MAX_VERDICT = 140;
 
 // What the report calls each reason, in the order of the verdict.
 const REASONS = {
@@ -26,20 +42,25 @@ const REASONS = {
   red: 'red',
   unreadable: 'unreadable',
   future: 'in the future',
+  ignore: 'wrongly ignored',
   old: `older than ${MAX_AGE_HOURS} h`,
 };
 
 // A name comes from a file of the judged commit, so the report shows only the characters a name can have.
 const printable = (name) => name.replace(/[^\w/ -]/g, '?');
 
-// The reason why the values of a row (what follows the name) do not count, '' when they do.
+// The reason why the values of a row (what follows the name) do not count, '' when they do or are ignored.
 function reasonOf(values, now) {
   if (values === undefined) return 'missing';
   const [time, , , result] = values.split(',');
-  if (time === '0') return 'never';
   const at = Date.parse(time);
-  if (Number.isNaN(at) || new Date(at).toISOString() !== time.replace('Z', '.000Z')) return 'unreadable';
-  if (at > now) return 'future';
+  if (time !== '0') {
+    if (Number.isNaN(at) || new Date(at).toISOString() !== time.replace('Z', '.000Z')) return 'unreadable';
+    if (at > now) return 'future';
+  }
+  const state = ignoreState(untilOf(values), now);
+  if (state) return state === 'ignored' ? '' : 'ignore';
+  if (time === '0') return 'never';
   if (result !== 'pass') return 'red';
   return now - at > MAX_AGE_HOURS * HOUR_MS ? 'old' : '';
 }
@@ -48,13 +69,13 @@ function reasonOf(values, now) {
 function readRows(text) {
   const rows = new Map();
   const [header, ...lines] = text.split('\n');
-  const strayLines = header === HEADER ? [] : [1];
+  const strayLines = [HEADER, OLD_HEADER].includes(header) ? [] : [1];
   // Without its line break the last row may be cut off.
   const cutLine = lines.pop();
   lines.forEach((line, index) => {
-    const [, name, values] = ROW.exec(line) ?? [];
+    const [, name, values, until = ''] = ROW.exec(line) ?? [];
     if (!name || rows.has(name)) strayLines.push(index + 2);
-    else rows.set(name, values);
+    else rows.set(name, `${values},${until}`);
   });
   if (cutLine) strayLines.push(lines.length + 2);
   return { rows, strayLines };
@@ -64,41 +85,70 @@ function readRows(text) {
 function judge(text, names, now = Date.now()) {
   const { rows, strayLines } = text === null ? { rows: new Map(), strayLines: [] } : readRows(text);
   const due = new Map(names.map((name) => [name, reasonOf(rows.get(name), now)]).filter(([, reason]) => reason));
+  const ignored = new Map(
+    names
+      .filter((name) => !due.has(name) && ignoreState(untilOf(rows.get(name)), now))
+      .map((name) => [name, rows.get(name)]),
+  );
+  const wrong = new Map(
+    [...due]
+      .filter(([, reason]) => reason === 'ignore')
+      .map(([name]) => [name, IGNORE_PROBLEMS[ignoreState(untilOf(rows.get(name)), now)]]),
+  );
   const isPassed = text !== null && !due.size && !strayLines.length;
-  const times = isPassed ? names.map((name) => Date.parse(rows.get(name).split(',')[0])) : [];
+  // An ignored row holds until its end, every other one until its result is too old.
+  const endOf = (name) =>
+    ignored.has(name)
+      ? Date.parse(untilOf(ignored.get(name)))
+      : Date.parse(rows.get(name).split(',')[0]) + MAX_AGE_HOURS * HOUR_MS;
   return {
     due,
     gone: [...rows.keys()].filter((name) => !names.includes(name)),
     hasFile: text !== null,
+    ignored,
     isPassed,
     names,
     strayLines,
-    validUntil: isPassed ? new Date(Math.min(...times) + MAX_AGE_HOURS * HOUR_MS).toISOString() : '',
+    validUntil: isPassed ? new Date(Math.min(...names.map(endOf))).toISOString() : '',
+    wrong,
   };
 }
 
-function verdictOf({ due, hasFile, isPassed, names, strayLines, validUntil }) {
-  if (isPassed) return `All ${names.length} test runs passed within ${MAX_AGE_HOURS} h; valid until ${validUntil}`;
+function verdictOf({ due, hasFile, ignored, isPassed, names, strayLines, validUntil }) {
+  const passed = ignored.size ? `${names.length - ignored.size} of` : 'All';
+  if (isPassed)
+    return (
+      `${passed} ${names.length} test runs passed within ${MAX_AGE_HOURS} h, ${ignored.size} ignored; ` +
+      `valid until ${validUntil}`
+    );
   if (!hasFile) return `No file ${LIST}: ${names.length} test runs without a result`;
 
   const counts = Object.entries(REASONS)
     .map(([reason, label]) => [[...due.values()].filter((r) => r === reason).length, label])
     .filter(([count]) => count)
     .map(([count, label]) => `${count} ${label}`);
-  if (strayLines.length) counts.push(`${strayLines.length} unreadable lines`);
-  return `${names.length} test runs: ${counts.join(', ')}`;
+  const others = [...(strayLines.length ? [`${strayLines.length} unreadable lines`] : []), `${ignored.size} ignored`];
+  const textOf = (parts) => `${names.length} test runs: ${[...parts, ...others].join(', ')}`;
+  const verdict = textOf(counts);
+  return verdict.length > MAX_VERDICT ? textOf([`${due.size} not passed`]) : verdict;
 }
 
 function reportOf(result) {
-  const { due, gone, isPassed, strayLines } = result;
+  const { due, gone, ignored, isPassed, strayLines, wrong } = result;
   const section = (title, items) => (items.length ? ['', `## ${title}`, '', ...items.map((item) => `- ${item}`)] : []);
   return [
     verdictOf(result),
     ...Object.entries(REASONS).flatMap(([reason, label]) =>
       section(
         `Test runs ${label}`,
-        [...due].filter(([, r]) => r === reason).map(([name]) => printable(name)),
+        [...due]
+          .filter(([, r]) => r === reason)
+          .map(([name]) => (wrong.has(name) ? `${printable(name)}: ${wrong.get(name)}` : printable(name))),
       ),
+    ),
+    ...section(
+      'Test runs ignored',
+      [...ignored].map(([name, values]) => `${printable(name)}: ignored until ${untilOf(values)}, ${resultOf(values)}`),
     ),
     ...section(
       'Unreadable lines',

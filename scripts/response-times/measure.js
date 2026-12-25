@@ -11,7 +11,8 @@
  * Measured in a test VM, the last lines of the output are the records: written to a file, `update.js <file>` enters them
  * into the checkout.
  *
- * Due is what check.js calls red: no row, no measurement, unreadable, in the future or older than its limit. The measuring
+ * Due is what check.js calls red: no row, no measurement, unreadable, in the future or older than its limit; an
+ * ignored row is not due, and a wrong `ignored_until` is for update.js to correct. The measuring
  * test of a page is its entry in e2e-stack/specs/fixtures/page-visits.json (e2e-stack/specs/response-times.spec.ts).
  *
  * The app and its backends are built once per start, into a directory that is removed at the end. Each page gets a run of
@@ -136,8 +137,13 @@ async function main(
   }
 
   const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-  const { due } = judge(text, endpoints);
-  const asked = names.length ? names : [...due.keys()];
+  const { due, ignored } = judge(text, endpoints);
+  const asked = names.length ? names : [...due.keys()].filter((page) => due.get(page) !== 'ignore');
+  if (ignored.length) {
+    log(
+      [`${ignored.length} pages ignored:`, ...ignored.map(({ page, until }) => `- ${page} until ${until}`)].join('\n'),
+    );
+  }
   if (!asked.length) {
     log('Nothing is due.');
     return 0;

@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { MAX_AGE_HOURS, main, reasonOf } = require('./check');
-const { DEFINITION, HEADER, LIST, loadDefinition, ROOT } = require('./list');
+const { DEFINITION, HEADER, LIST, OLD_HEADER, loadDefinition, ROOT } = require('./list');
 
 const NOW = Date.parse('2026-12-24T12:00:00Z');
 const at = (hours) => new Date(NOW - Math.round(hours * 3600) * 1000).toISOString().replace('.000', '');
@@ -53,7 +53,7 @@ test('a row counts only green, readable and at most 72 hours old', () => {
 test('passes when every row counts, and names the end of the oldest one', (t) => {
   assert.deepEqual(judge(t, rows(`a,${passed(1)}`, `jest/b c,${passed(71)}`)), {
     code: 0,
-    lines: ['All 2 test runs passed within 72 h; valid until 2026-12-24T13:00:00.000Z'],
+    lines: ['All 2 test runs passed within 72 h, 0 ignored; valid until 2026-12-24T13:00:00.000Z'],
   });
 });
 
@@ -74,19 +74,25 @@ test('one row that does not count is red, by its reason', (t) => {
   for (const [label, values] of Object.entries(cases)) {
     const { code, lines } = judge(t, rows(`a,${passed(1)}`, `jest/b c,${values}`));
     assert.equal(code, 1, label);
-    assert.deepEqual(lines.slice(0, 5), [`2 test runs: 1 ${label}`, '', `## Test runs ${label}`, '', '- jest/b c']);
+    assert.deepEqual(lines.slice(0, 5), [
+      `2 test runs: 1 ${label}, 0 ignored`,
+      '',
+      `## Test runs ${label}`,
+      '',
+      '- jest/b c',
+    ]);
   }
 });
 
 test('a missing row, a line that is no row and a list that is cut off are red', (t) => {
   const good = [`a,${passed(1)}`, `jest/b c,${passed(1)}`];
-  assert.equal(judge(t, rows(good[0])).lines[0], '2 test runs: 1 without a row');
-  assert.equal(judge(t, rows(...good, good[0])).lines[0], '2 test runs: 1 unreadable lines');
-  assert.equal(judge(t, rows(...good, '')).lines[0], '2 test runs: 1 unreadable lines');
+  assert.equal(judge(t, rows(good[0])).lines[0], '2 test runs: 1 without a row, 0 ignored');
+  assert.equal(judge(t, rows(...good, good[0])).lines[0], '2 test runs: 1 unreadable lines, 0 ignored');
+  assert.equal(judge(t, rows(...good, '')).lines[0], '2 test runs: 1 unreadable lines, 0 ignored');
   assert.ok(judge(t, rows(...good).replace('test,', 'x,')).lines.includes('- line 1'));
   const cut = judge(t, rows(...good).slice(0, -1));
   assert.equal(cut.code, 1);
-  assert.equal(cut.lines[0], '2 test runs: 1 without a row, 1 unreadable lines');
+  assert.equal(cut.lines[0], '2 test runs: 1 without a row, 1 unreadable lines, 0 ignored');
   assert.ok(cut.lines.includes('- line 3'));
   assert.deepEqual(judge(t, null).lines[0], 'No file docs/test-results.csv: 2 test runs without a result');
   assert.equal(judge(t, null).code, 1);
@@ -106,8 +112,94 @@ test('started as a program it judges the list of the repository and refuses an u
     spawnSync(process.execPath, [path.join(__dirname, 'check.js'), ...args], { encoding: 'utf8' });
   const { status, stdout } = start();
   assert.ok(status === 0 || status === 1);
-  assert.match(stdout, new RegExp(`^(All )?${loadDefinition(ROOT).runs.length} test runs`));
+  assert.match(stdout, new RegExp(`^(All |\\d+ of )?${loadDefinition(ROOT).runs.length} test runs`));
   for (const args of [['--all'], ['--root'], ['--root', ROOT, 'x'], ['--list', ROOT]]) {
     assert.equal(start(...args).status, 2);
   }
+});
+
+const UNTIL = '2027-01-10T00:00:00Z';
+
+test('an ignored row holds nothing back whatever its result, and is named with it', (t) => {
+  for (const [values, result] of [
+    ['0,0,0,', 'never run'],
+    [`${at(1)},1.000,4,fail`, `fail on ${at(1)}`],
+    [`${at(1)},1.000,4,`, `no result on ${at(1)}`],
+    [passed(200), `pass on ${at(200)}`],
+  ]) {
+    assert.deepEqual(judge(t, rows(`a,${passed(0)},`, `jest/b c,${values},${UNTIL}`)), {
+      code: 0,
+      lines: [
+        '1 of 2 test runs passed within 72 h, 1 ignored; valid until 2026-12-27T12:00:00.000Z',
+        '',
+        '## Test runs ignored',
+        '',
+        `- jest/b c: ignored until ${UNTIL}, ${result}`,
+      ],
+    });
+  }
+});
+
+test('a green verdict ends with the first ignored row, also when every row is ignored', (t) => {
+  const early = '2026-12-24T13:00:00Z';
+  const some = judge(t, rows(`a,${passed(0)},`, `jest/b c,${passed(0)},${early}`));
+  assert.match(some.lines[0], /^1 of 2 .* 1 ignored; valid until 2026-12-24T13:00:00\.000Z$/);
+  const all = judge(t, rows(`a,0,0,0,,${UNTIL}`, `jest/b c,0,0,0,,${early}`));
+  assert.match(all.lines[0], /^0 of 2 .* 2 ignored; valid until 2026-12-24T13:00:00\.000Z$/);
+});
+
+test('exactly 30 days are ignored, more or no time is red even beside a green result, an expired row counts', (t) => {
+  const until = (time, values = passed(1)) => judge(t, rows(`a,${passed(1)},`, `jest/b c,${values},${time}`));
+  const red = '0,0,0,';
+  assert.equal(until('2027-01-23T12:00:00Z', red).code, 0);
+  for (const [time, reason] of [
+    ['2027-01-23T12:00:01Z', 'ignored_until is more than 30 days ahead'],
+    ['soon', 'ignored_until is no UTC time like 2027-01-10T00:00:00Z'],
+  ]) {
+    const { code, lines } = until(time);
+    assert.equal(code, 1);
+    assert.deepEqual(lines.slice(0, 5), [
+      '2 test runs: 1 wrongly ignored, 0 ignored',
+      '',
+      '## Test runs wrongly ignored',
+      '',
+      `- jest/b c: ${reason}`,
+    ]);
+  }
+  assert.equal(until('2026-12-24T12:00:00Z').lines[0].slice(0, 5), 'All 2');
+  assert.equal(until('2026-12-24T12:00:00Z', red).lines[0], '2 test runs: 1 never run, 0 ignored');
+});
+
+test('a broken row stays red although it is ignored', (t) => {
+  for (const [values, label] of [
+    [passed(-1), 'in the future'],
+    ['2026-02-30T08:00:00Z,1.000,4,pass', 'unreadable'],
+  ]) {
+    const { lines } = judge(t, rows(`a,${passed(1)},`, `jest/b c,${values},${UNTIL}`));
+    assert.equal(lines[0], `2 test runs: 1 ${label}, 0 ignored`);
+  }
+});
+
+test('a list from before the column is read as before', (t) => {
+  const text = rows(`a,${passed(1)}`, `jest/b c,${passed(1)}`).replace(HEADER, OLD_HEADER);
+  assert.match(judge(t, text).lines[0], /^All 2 test runs passed within 72 h, 0 ignored;/);
+});
+
+test('a verdict with too many counts for a commit status becomes a short one', (t) => {
+  const names = Array.from({ length: 999 }, (_, index) => `r${index}`);
+  const values = [
+    undefined,
+    '0,0,0,,',
+    `${at(1)},1.000,4,fail,`,
+    `${passed(-1)},`,
+    `${passed(1)},soon`,
+    `${passed(99)},`,
+  ];
+  const lines = names.map((name, index) => values[index % 6] && `${name},${values[index % 6]}`).filter(Boolean);
+  const { lines: report } = judge(
+    t,
+    rows(...lines, 'x'),
+    names.map((name) => ({ name })),
+  );
+  assert.equal(report[0], '999 test runs: 999 not passed, 1 unreadable lines, 0 ignored');
 });

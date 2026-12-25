@@ -6,6 +6,9 @@
  *
  *   node scripts/response-times/check.js [--root <directory with docs/response-times.csv and src/App.tsx>]
  *
+ * A row with a valid `ignored_until` (scripts/test-runs/list.js) holds nothing back, whether old or never measured; it is
+ * counted in the verdict and named in the report, and the verdict is valid no longer than it. A broken row stays red.
+ *
  * Red are the pages of REASONS, no file and any other line that cannot be read. A value over BOUND_MS and a row whose
  * page left the code are only named.
  *
@@ -15,11 +18,14 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { IGNORE_PROBLEMS, ignoreState } = require('../test-runs/list');
 const { listEndpoints } = require('./routes');
-const { BOUND_MS, HEADER, ROOT, ROW, byPath } = require('./update');
+const { BOUND_MS, HEADER, OLD_HEADER, ROOT, ROW, byPath } = require('./update');
 
 const MAX_AGE_HOURS = 72;
 const HOUR_MS = 60 * 60 * 1000;
+// What GitHub keeps of a status text.
+const MAX_VERDICT = 140;
 
 // What the report calls each reason, in the order of the verdict.
 const REASONS = {
@@ -27,21 +33,24 @@ const REASONS = {
   unmeasured: 'not measured',
   unreadable: 'unreadable',
   future: 'in the future',
+  ignore: 'wrongly ignored',
   old: `older than ${MAX_AGE_HOURS} h`,
 };
 
 // A name comes from a file of the judged commit, so the report shows only the characters an endpoint can have.
 const printable = (name) => name.replace(/[^\w/{}.* -]/g, '?');
 
-// The reason why the row does not count, '' when it does.
+// The reason why the row does not count, '' when it does or is ignored.
 function reasonOf(row, now) {
   if (!row) return 'missing';
   if (row.isDouble || !row.match) return 'unreadable';
-  const [, , , time] = row.match;
-  if (!time) return 'unmeasured';
-  const date = new Date(time);
-  if (Number.isNaN(date.getTime()) || date.toISOString() !== time) return 'unreadable';
+  const [, , , time, until] = row.match;
+  const date = new Date(time ?? 0);
+  if (time && (Number.isNaN(date.getTime()) || date.toISOString() !== time)) return 'unreadable';
   if (date.getTime() > now) return 'future';
+  const state = ignoreState(until, now);
+  if (state) return state === 'ignored' ? '' : 'ignore';
+  if (!time) return 'unmeasured';
   return now - date.getTime() > MAX_AGE_HOURS * HOUR_MS ? 'old' : '';
 }
 
@@ -53,7 +62,7 @@ function readRows(text, pages) {
   if (text === null) return { rows, strayLines };
 
   const [header, ...lines] = text.split('\n');
-  if (header !== HEADER) strayLines.push(1);
+  if (![HEADER, OLD_HEADER].includes(header)) strayLines.push(1);
   const cutLine = lines.pop();
   lines.forEach((line, index) => {
     const endpoint = line.split(',')[0];
@@ -80,36 +89,54 @@ function judge(text, endpoints, now = Date.now()) {
     .map(([endpoint, { match }]) => ({ endpoint, duration: match[2], measuredAt: match[3] }));
   const gone = [...rows.keys()].filter((endpoint) => !pages.has(endpoint));
   const isPassed = text !== null && !due.size && !strayLines.length;
-  const times = isPassed ? [...pages].map((page) => Date.parse(rows.get(page).match[3])) : [];
+  const untilOf = (page) => rows.get(page).match[4];
+  const ignored = [...pages]
+    .filter((page) => !due.has(page) && ignoreState(untilOf(page), now))
+    .map((page) => ({ page, until: untilOf(page), duration: rows.get(page).match[2], time: rows.get(page).match[3] }));
+  const wrong = new Map(
+    [...due]
+      .filter(([, reason]) => reason === 'ignore')
+      .map(([page]) => [page, IGNORE_PROBLEMS[ignoreState(untilOf(page), now)]]),
+  );
+  // An ignored row holds until its end, every other one until its measurement is too old.
+  const endOf = (page) => {
+    const until = ignored.find((row) => row.page === page)?.until;
+    return until ? Date.parse(until) : Date.parse(rows.get(page).match[3]) + MAX_AGE_HOURS * HOUR_MS;
+  };
 
   return {
     due,
     gone,
+    ignored,
     isPassed,
     over,
     pages: [...pages],
     strayLines,
     hasFile: text !== null,
-    validUntil: isPassed ? new Date(Math.min(...times) + MAX_AGE_HOURS * HOUR_MS).toISOString() : '',
+    validUntil: isPassed ? new Date(Math.min(...[...pages].map(endOf))).toISOString() : '',
+    wrong,
   };
 }
 
-function verdictOf({ due, hasFile, isPassed, over, pages, strayLines, validUntil }) {
-  const slow = `${over.length} over ${BOUND_MS} ms`;
+function verdictOf({ due, hasFile, ignored, isPassed, over, pages, strayLines, validUntil }) {
+  const slow = `${over.length} over ${BOUND_MS} ms, ${ignored.length} ignored`;
+  const measured = ignored.length ? `${pages.length - ignored.length} of` : 'All';
   if (isPassed)
-    return `All ${pages.length} pages measured within ${MAX_AGE_HOURS} h, ${slow}; valid until ${validUntil}`;
+    return `${measured} ${pages.length} pages measured within ${MAX_AGE_HOURS} h, ${slow}; valid until ${validUntil}`;
   if (!hasFile) return `No file docs/response-times.csv: ${pages.length} pages not measured`;
 
   const counts = Object.entries(REASONS)
     .map(([reason, label]) => [[...due.values()].filter((r) => r === reason).length, label])
     .filter(([count]) => count)
     .map(([count, label]) => `${count} ${label}`);
-  if (strayLines.length) counts.push(`${strayLines.length} unreadable lines`);
-  return `${pages.length} pages: ${counts.join(', ')}; ${slow}`;
+  const stray = strayLines.length ? [`${strayLines.length} unreadable lines`] : [];
+  const textOf = (parts) => `${pages.length} pages: ${[...parts, ...stray].join(', ')}; ${slow}`;
+  const verdict = textOf(counts);
+  return verdict.length > MAX_VERDICT ? textOf([`${due.size} not counted`]) : verdict;
 }
 
 function reportOf(result) {
-  const { due, gone, isPassed, over, strayLines } = result;
+  const { due, gone, ignored, isPassed, over, strayLines, wrong } = result;
   const section = (title, items) => (items.length ? ['', `## ${title}`, '', ...items.map((item) => `- ${item}`)] : []);
 
   return [
@@ -117,7 +144,16 @@ function reportOf(result) {
     ...Object.entries(REASONS).flatMap(([reason, label]) =>
       section(
         `Pages ${label}`,
-        [...due].filter(([, r]) => r === reason).map(([page]) => printable(page)),
+        [...due]
+          .filter(([, r]) => r === reason)
+          .map(([page]) => (wrong.has(page) ? `${printable(page)}: ${wrong.get(page)}` : printable(page))),
+      ),
+    ),
+    ...section(
+      'Pages ignored',
+      ignored.map(
+        ({ page, until, duration, time }) =>
+          `${printable(page)}: ignored until ${until}, ${time ? `${duration} ms on ${time}` : 'not measured'}`,
       ),
     ),
     ...section(

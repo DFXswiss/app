@@ -6,6 +6,8 @@
  *   node scripts/test-runs/list.js              give every run its row and drop the row of a run that is gone
  *   node scripts/test-runs/list.js --check      fail unless the runs, the list and the code agree
  *   node scripts/test-runs/list.js --commands   print every run with the command that starts it alone
+ *   node scripts/test-runs/list.js --ignore <run> <time>   ignore the row of the run until then (2027-01-10T00:00:00Z)
+ *   node scripts/test-runs/list.js --unignore <run>        end that
  *
  * runs.json beside this file is the one definition: the name of a run, and either its spec files, which its group (the
  * name up to the `/`) starts with the command of that group, or a command of its own. A run of a workflow names it; its
@@ -31,6 +33,11 @@
  *   this run of them.
  *
  * A row without a real run holds 0 as time, duration and cores and no result: it counts as due.
+ *
+ * `ignored_until` is empty, or the time until which the row holds nothing back, at most IGNORE_DAYS from the moment of
+ * the check. Once it has passed the row counts again; one further ahead or no time is red. A green result empties it
+ * (start.js). A row or a header from before this column is read as one that is not ignored. The rule for both lists is
+ * `ignoreState` here; scripts/response-times/update.js takes it from this file.
  */
 
 const fs = require('node:fs');
@@ -39,11 +46,12 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '../..');
 const DEFINITION = 'scripts/test-runs/runs.json';
 const LIST = 'docs/test-results.csv';
-const HEADER = 'test,last_run,duration_seconds,cpu_cores,result';
-const NEVER = '0,0,0,';
+const OLD_HEADER = 'test,last_run,duration_seconds,cpu_cores,result';
+const HEADER = `${OLD_HEADER},ignored_until`;
+const NEVER = '0,0,0,,';
 const NAME = String.raw`[a-z][a-z0-9/ -]*`;
 const ROW = new RegExp(
-  String.raw`^(${NAME}),(0,0,0,|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z,\d+\.\d{3},[1-9]\d*,(?:pass|fail)?)$`,
+  String.raw`^(${NAME}),(0,0,0,|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z,\d+\.\d{3},[1-9]\d*,(?:pass|fail)?)(?:,([^,]*))?$`,
 );
 // Where the test files of a group are, and where its command looks for them.
 const GROUPS = {
@@ -54,6 +62,28 @@ const GROUPS = {
 const LIGHT_CHECKS = 'node scripts/test-runs/light-checks.js';
 const NO_TEST = '.github/workflows/visual-update.yml';
 const NO_HEAVY_SPEC = /(^|\/)(route-coverage|response-times)\.spec\.ts$|\.unit\.spec\.ts$/;
+
+const IGNORE_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const IGNORE_PROBLEMS = {
+  far: `ignored_until is more than ${IGNORE_DAYS} days ahead`,
+  unreadable: 'ignored_until is no UTC time like 2027-01-10T00:00:00Z',
+};
+
+// What the last column says now: 'ignored', a key of IGNORE_PROBLEMS, or '' when it is empty or its time has passed.
+function ignoreState(until, now) {
+  if (!until) return '';
+  const at = Date.parse(until);
+  if (Number.isNaN(at) || new Date(at).toISOString() !== until.replace(/Z$/, '.000Z')) return 'unreadable';
+  if (at > now + IGNORE_DAYS * DAY_MS) return 'far';
+  return at > now ? 'ignored' : '';
+}
+
+// Why a row cannot be ignored until this time, or ''.
+function refusalOf(until, now) {
+  const state = ignoreState(until, now);
+  return state === 'ignored' ? '' : (IGNORE_PROBLEMS[state] ?? 'ignored_until is not in the future');
+}
 
 const read = (root, file) => fs.readFileSync(path.join(root, file), 'utf8');
 const groupOf = (run) => run.name.split('/')[0];
@@ -147,16 +177,24 @@ function problemsOf(runs, parts, topics) {
 
 function parseList(text) {
   const [header, ...lines] = text.split('\n');
-  if (header !== HEADER) throw new Error(`${LIST}: the first line must be ${HEADER}`);
+  if (![HEADER, OLD_HEADER].includes(header)) throw new Error(`${LIST}: the first line must be ${HEADER}`);
   if (lines.pop() !== '') throw new Error(`${LIST}: the file must end with a line break`);
   const rows = new Map();
   for (const line of lines) {
     const match = ROW.exec(line);
     if (!match) throw new Error(`${LIST}: not a row: ${line}`);
     if (rows.has(match[1])) throw new Error(`${LIST}: two rows for ${match[1]}`);
-    rows.set(match[1], match[2]);
+    rows.set(match[1], `${match[2]},${match[3] ?? ''}`);
   }
   return rows;
+}
+
+const untilOf = (values) => values.split(',')[4];
+
+// The last result of a row in words.
+function resultOf(values) {
+  const [time, , , result] = values.split(',');
+  return time === '0' ? 'never run' : `${result || 'no result'} on ${time}`;
 }
 
 function formatList(runs, rows) {
@@ -164,10 +202,11 @@ function formatList(runs, rows) {
   return `${[HEADER, ...names.map((name) => `${name},${rows.get(name) ?? NEVER}`)].join('\n')}\n`;
 }
 
-function main(args, { root = ROOT, log = console.log } = {}) {
-  const [option] = args;
-  if (args.length > 1 || (option && !['--check', '--commands'].includes(option))) {
-    log('usage: list.js [--check | --commands]');
+function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
+  const [option, name, until] = args;
+  const lengths = { '--check': 1, '--commands': 1, '--ignore': 3, '--unignore': 2 };
+  if (args.length && lengths[option] !== args.length) {
+    log('usage: list.js [--check | --commands | --ignore <run> <time> | --unignore <run>]');
     return 2;
   }
 
@@ -186,21 +225,40 @@ function main(args, { root = ROOT, log = console.log } = {}) {
 
   const file = path.join(root, LIST);
   const before = fs.existsSync(file) ? read(root, LIST) : `${HEADER}\n`;
-  const after = formatList(runs, parseList(before));
-  log(`${runs.length} runs`);
-  if (option === '--check') {
-    if (after === before) return 0;
-    log(`${LIST} is not current: run node scripts/test-runs/list.js`);
-    return 1;
+  const rowsBefore = parseList(before);
+  if (name !== undefined) {
+    const refusal = runs.some((run) => run.name === name)
+      ? option === '--ignore' && refusalOf(until, now)
+      : 'no run of this name';
+    if (refusal) {
+      log(`Nothing written: ${name}: ${refusal}`);
+      return 2;
+    }
+    const values = (rowsBefore.get(name) ?? NEVER).split(',').slice(0, 4);
+    rowsBefore.set(name, [...values, until ?? ''].join(','));
   }
-  fs.writeFileSync(file, after);
-  return 0;
+  const after = formatList(runs, rowsBefore);
+  const rows = parseList(after);
+  const inState = (state) => [...rows].filter(([, values]) => ignoreState(untilOf(values), now) === state);
+  const ignored = inState('ignored');
+  log(`${runs.length} runs, ${ignored.length} ignored`);
+  for (const [run, values] of ignored) log(`- ${run}: ignored until ${untilOf(values)}, ${resultOf(values)}`);
+  if (option !== '--check') fs.writeFileSync(file, after);
+
+  const wrong = Object.keys(IGNORE_PROBLEMS).flatMap((state) => inState(state).map(([run]) => [run, state]));
+  for (const [run, state] of wrong) log(`- ${run}: ${IGNORE_PROBLEMS[state]}`);
+  // Only the order and the names: a row without the last column is current.
+  const isCurrent = [...rows.keys()].join() === [...rowsBefore.keys()].join();
+  if (option === '--check' && !isCurrent) log(`${LIST} is not current: run node scripts/test-runs/list.js`);
+  return wrong.length || (option === '--check' && !isCurrent) ? 1 : 0;
 }
 
 module.exports = {
   DEFINITION,
   HEADER,
+  IGNORE_PROBLEMS,
   LIST,
+  OLD_HEADER,
   ROOT,
   ROW,
   claimsOf,
@@ -208,11 +266,15 @@ module.exports = {
   formatList,
   groupOf,
   heavyParts,
+  ignoreState,
   isJestTest,
   loadDefinition,
   main,
   parseList,
   problemsOf,
+  refusalOf,
+  resultOf,
+  untilOf,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
