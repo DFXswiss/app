@@ -168,7 +168,7 @@ case "$*" in 'run list'*) cat list ;; *'--log') cat log ;; *) cat jobs ;; esac`;
   assert.deepEqual(list(), ['codeql,2026-12-24T08:00:01Z,209.000,4,pass']);
   assert.match(
     fs.readFileSync(path.join(root, 'bin/calls'), 'utf8'),
-    /^run list --workflow codeql\.yml --branch topic --event workflow_dispatch --limit 1 /,
+    /^run list --workflow codeql\.yml --branch topic --event workflow_dispatch --limit 20 --json databaseId,status,displayTitle$/m,
   );
   // The same run again is no new result, and a run without its cores is none at all.
   assert.equal(await start('codeql'), 2);
@@ -179,6 +179,60 @@ case "$*" in 'run list'*) cat list ;; *'--log') cat log ;; *) cat jobs ;; esac`;
   answer('log', 'analyze\tstep\tcpu cores: 2\n');
   assert.equal(await start('codeql'), 1);
   assert.deepEqual(list(), ['codeql,2026-12-24T08:10:00Z,60.000,2,fail']);
+});
+
+test('a partial run of the full-stack E2E is never entered as the result of a run', async (t) => {
+  const workflow = '.github/workflows/full-stack-e2e.yml';
+  const runs = [{ name: 'e2e/stack', workflow, command: 'gh workflow run full-stack-e2e.yml --repo DFXswiss/app' }];
+  const { root, start, lines, list } = repository(t, runs);
+  fs.mkdirSync(path.join(root, 'bin'));
+  const answer = (name, value) => fs.writeFileSync(path.join(root, 'bin', name), value);
+  const gh = `#!/bin/sh
+cd "$(dirname "$0")"
+echo "$*" >> calls
+case "$*" in 'run list'*) cat list ;; *'--log') cat log ;; 'run view 8 '*) cat jobs-8 ;; *) cat jobs ;; esac`;
+  fs.writeFileSync(path.join(root, 'bin/gh'), gh, { mode: 0o755 });
+  fs.writeFileSync(path.join(root, 'bin/git'), '#!/bin/sh\necho topic', { mode: 0o755 });
+  const { PATH } = process.env;
+  process.env.PATH = `${path.join(root, 'bin')}:${PATH}`;
+  t.after(() => (process.env.PATH = PATH));
+
+  const job = (from, to) => ({
+    conclusion: 'success',
+    startedAt: `2026-12-24T08:${from}Z`,
+    completedAt: `2026-12-24T08:${to}Z`,
+  });
+  answer('log', 'shard\tstep\tcpu cores: 4\n');
+  answer('jobs', JSON.stringify({ jobs: [job('00:00', '01:00')] }));
+  answer('jobs-8', JSON.stringify({ jobs: [job('30:00', '30:10')] }));
+  const partial = (databaseId) => ({
+    databaseId,
+    status: 'completed',
+    displayTitle: `Full-stack E2E (partial: a.spec.ts b.spec.ts; branch develop, app topic, wallet-api -, front-api -, backend -)`,
+  });
+  const full = {
+    databaseId: 7,
+    status: 'completed',
+    displayTitle: 'Full-stack E2E (branch develop, app topic, wallet-api -, front-api -, backend -)',
+  };
+
+  // Only partial runs: nothing to enter, however green they are.
+  answer('list', JSON.stringify([partial(8), partial(9)]));
+  assert.equal(await start('e2e/stack'), 2);
+  assert.equal(
+    lines.pop(),
+    'e2e/stack: runs only on GitHub; no new result there, start it: gh workflow run full-stack-e2e.yml --repo DFXswiss/app',
+  );
+  assert.deepEqual(list(), []);
+  assert.ok(!fs.readFileSync(path.join(root, 'bin/calls'), 'utf8').includes('run view'));
+
+  // Partial runs after a full one: the full one is entered, never the newer partial one (run 8).
+  answer('list', JSON.stringify([partial(8), full, partial(6)]));
+  assert.equal(await start('e2e/stack'), 0);
+  assert.deepEqual(list(), ['e2e/stack,2026-12-24T08:00:00Z,60.000,4,pass']);
+  const calls = fs.readFileSync(path.join(root, 'bin/calls'), 'utf8');
+  assert.match(calls, /^run view 7 --json jobs$/m);
+  assert.doesNotMatch(calls, /^run view 8 /m);
 });
 
 test('a run on GitHub that cannot be read stops no other run', async (t) => {

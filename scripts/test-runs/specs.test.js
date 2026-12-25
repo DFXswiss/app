@@ -1,0 +1,143 @@
+'use strict';
+
+// Run by e2e-stack/specs/test-runs.unit.spec.ts, so by the light checks of every pull request.
+
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { main, parseSpecs } = require('./specs');
+
+const SPECS = path.join(__dirname, 'specs.js');
+
+// An app checkout with these spec files, and a file and a directory outside of e2e-stack/specs/.
+function checkout(t, files) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-specs-'));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  fs.mkdirSync(path.join(root, 'e2e-stack/specs/shared'), { recursive: true });
+  for (const file of files) fs.writeFileSync(path.join(root, 'e2e-stack/specs', file), '');
+  fs.writeFileSync(path.join(root, 'e2e-stack/outside.spec.ts'), '');
+  fs.mkdirSync(path.join(root, 'e2e-stack/specs/folder.spec.ts'));
+  return root;
+}
+
+const call = (...args) => {
+  const out = [];
+  const err = [];
+  const code = main(args, { log: (line) => out.push(line), error: (line) => err.push(line) });
+  return { code, out, err };
+};
+
+test('names separated by spaces or commas give the list and the output lines of the workflow', (t) => {
+  const root = checkout(t, ['buy-payment-chain.spec.ts', 'sell-payment-chain.spec.ts', 'a_b.1.spec.ts']);
+  for (const text of [
+    'buy-payment-chain.spec.ts sell-payment-chain.spec.ts',
+    'buy-payment-chain.spec.ts,sell-payment-chain.spec.ts',
+    '  buy-payment-chain.spec.ts ,\n sell-payment-chain.spec.ts, buy-payment-chain.spec.ts ',
+  ]) {
+    assert.deepEqual(parseSpecs(text, root), { names: ['buy-payment-chain.spec.ts', 'sell-payment-chain.spec.ts'] });
+  }
+  assert.deepEqual(call('--root', root, 'a_b.1.spec.ts buy-payment-chain.spec.ts'), {
+    code: 0,
+    out: ['specs=["a_b.1.spec.ts","buy-payment-chain.spec.ts"]', 'files=a_b.1.spec.ts buy-payment-chain.spec.ts'],
+    err: [],
+  });
+});
+
+test('a name that is no bare spec file name is refused before the files are looked at', (t) => {
+  const root = checkout(t, ['buy.spec.ts']);
+  for (const name of [
+    'x.spec.ts;',
+    '$(id).spec.ts',
+    '`id`.spec.ts',
+    '../a.spec.ts',
+    '..spec.ts',
+    'a..b.spec.ts',
+    '.hidden.spec.ts',
+    '-x.spec.ts',
+    'shared/a.spec.ts',
+    '/etc/passwd',
+    'buy.spec.js',
+    'buy.spec.ts.bak',
+    'buy',
+    "a'b.spec.ts",
+    'a"b.spec.ts',
+    'a|b.spec.ts',
+  ]) {
+    const { errors } = parseSpecs(name, root);
+    assert.deepEqual(
+      errors,
+      [`${JSON.stringify(name)} is no bare spec file name (letters, digits, '.', '_' and '-', ending in .spec.ts)`],
+      name,
+    );
+  }
+});
+
+test('a shell command in the input is split and every piece is refused, none is run', (t) => {
+  const root = checkout(t, ['x.spec.ts']);
+  const { code, out, err } = call('--root', root, 'x.spec.ts; rm -rf /');
+  assert.equal(code, 1);
+  assert.deepEqual(out, []);
+  assert.deepEqual(err, [
+    `::error::specs: "x.spec.ts;" is no bare spec file name (letters, digits, '.', '_' and '-', ending in .spec.ts)`,
+    `::error::specs: "rm" is no bare spec file name (letters, digits, '.', '_' and '-', ending in .spec.ts)`,
+    `::error::specs: "-rf" is no bare spec file name (letters, digits, '.', '_' and '-', ending in .spec.ts)`,
+    `::error::specs: "/" is no bare spec file name (letters, digits, '.', '_' and '-', ending in .spec.ts)`,
+  ]);
+});
+
+test('an unknown file, a directory, a file outside of the specs and a spec of the gate project are refused', (t) => {
+  const root = checkout(t, ['buy.spec.ts', 'route-coverage.spec.ts', 'pdf-text.unit.spec.ts']);
+  fs.symlinkSync(path.join(root, 'e2e-stack/outside.spec.ts'), path.join(root, 'e2e-stack/specs/link.spec.ts'));
+  const { errors } = parseSpecs(
+    'buy.spec.ts gone.spec.ts folder.spec.ts link.spec.ts route-coverage.spec.ts pdf-text.unit.spec.ts',
+    root,
+  );
+  assert.deepEqual(errors, [
+    '"gone.spec.ts" is no file in e2e-stack/specs/ of this app commit',
+    '"folder.spec.ts" is no file in e2e-stack/specs/ of this app commit',
+    '"link.spec.ts" is no file in e2e-stack/specs/ of this app commit',
+    '"route-coverage.spec.ts" is no spec of the browser project (route coverage and unit specs are not run alone)',
+    '"pdf-text.unit.spec.ts" is no spec of the browser project (route coverage and unit specs are not run alone)',
+  ]);
+});
+
+test('an input without a name is refused', (t) => {
+  const root = checkout(t, []);
+  for (const text of ['', ' ', ' , ,\n']) {
+    assert.deepEqual(call('--root', root, text), {
+      code: 1,
+      out: [],
+      err: ['::error::specs: no spec file named: give file names of e2e-stack/specs/, or leave specs empty'],
+    });
+  }
+});
+
+test('refuses an unknown call', (t) => {
+  const root = checkout(t, ['buy.spec.ts']);
+  const usage = { code: 2, out: [], err: ['usage: specs.js --root <app checkout> <names>'] };
+  for (const args of [
+    [],
+    ['--root', root],
+    ['--root', root, 'buy.spec.ts', 'more'],
+    ['--dir', root, 'buy.spec.ts'],
+    ['--root', path.join(root, 'gone'), 'buy.spec.ts'],
+    ['--root', path.join(root, 'e2e-stack/outside.spec.ts'), 'buy.spec.ts'],
+  ]) {
+    assert.deepEqual(call(...args), usage, args.join(' '));
+  }
+});
+
+test('started as a program it prints the output lines and ends with the code of the call', (t) => {
+  const root = checkout(t, ['buy.spec.ts']);
+  const good = spawnSync(process.execPath, [SPECS, '--root', root, 'buy.spec.ts'], { encoding: 'utf8' });
+  assert.equal(good.status, 0);
+  assert.equal(good.stdout, 'specs=["buy.spec.ts"]\nfiles=buy.spec.ts\n');
+  const bad = spawnSync(process.execPath, [SPECS, '--root', root, '$(id).spec.ts'], { encoding: 'utf8' });
+  assert.equal(bad.status, 1);
+  assert.equal(bad.stdout, '');
+  assert.match(bad.stderr, /^::error::specs: "\$\(id\)\.spec\.ts" is no bare spec file name/);
+  assert.equal(spawnSync(process.execPath, [SPECS]).status, 2);
+});

@@ -40,6 +40,11 @@ const NOT_COPIED =
   /(^|\/)(node_modules|test-results|playwright-report|\.env|\.env\.(backup|generated|local))$|^(\.git|\.cache-synpress|build|coverage|dist|widget)$/;
 // What the workflows that run only on GitHub print about their machine.
 const CORES = /\bcpu cores: ([1-9]\d*)$/m;
+// The run name of a partial run, which ran only some spec files (full-stack-e2e.yml with the input specs:
+// `Full-stack E2E (partial: <files>; branch …)`): it is never the result of a run of the list.
+const PARTIAL = /^[^(]*\(partial: /;
+// How many of the newest runs on the branch are read to find the newest one that is no partial run.
+const RUNS_READ = 20;
 
 const toSeconds = (date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
@@ -135,6 +140,7 @@ async function startRun(run, { commands, prepare, shared }, { root, log }) {
 }
 
 // The line of the newest run a person started on GitHub for the branch checked out here, or null when none has ended.
+// A partial run (PARTIAL) is passed over: it ran only some spec files.
 // Its time is the sum of its jobs: they run one after another, and jobs of other suites may run in between.
 // Without a branch (a detached head) there is none either: `gh` would take an empty name for every branch.
 function readRun(run, root) {
@@ -143,7 +149,9 @@ function readRun(run, root) {
   if (!branch) return null;
 
   const filter = ['--workflow', path.basename(run.workflow), '--branch', branch, '--event', 'workflow_dispatch'];
-  const [newest] = JSON.parse(read('gh', 'run', 'list', ...filter, '--limit', '1', '--json', 'databaseId,status'));
+  const fields = ['--json', 'databaseId,status,displayTitle'];
+  const found = JSON.parse(read('gh', 'run', 'list', ...filter, '--limit', String(RUNS_READ), ...fields));
+  const newest = found.find(({ displayTitle }) => !PARTIAL.test(displayTitle ?? ''));
   if (newest?.status !== 'completed') return null;
 
   const id = String(newest.databaseId);

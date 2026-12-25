@@ -28,9 +28,21 @@
 # - the summary job's name names the resolved commits:
 #   `Full-stack E2E (branch <branch>, app <40-char sha>, api <sha>, wallet-api <sha>, front-api <sha>)`.
 # The log lines of "Resolve heads" stay as they are.
+#
+# A partial run (the input `specs`, file names of e2e-stack/specs/ separated by spaces or commas) runs only these files
+# on one stack in one job, `Partial run`, instead of the shards; without the input everything runs as described above.
+# "Resolve heads" checks every name (scripts/test-runs/specs.js of the resolved app commit: a bare *.spec.ts name, a
+# file of e2e-stack/specs/, a spec of the browser project) before any image is built, and passes the checked names on
+# as its output `specs`; the input itself never reaches a shell script. A partial run is never a full run:
+# - its run name starts with `Full-stack E2E (partial: <specs>; ` instead of `Full-stack E2E (branch `;
+# - no shard runs, and the summary job "Full-stack E2E (…)" with the route gate over the whole suite is skipped and
+#   renamed `Full-stack E2E (partial run, not run; …)`, so no job of it carries the name other gates read;
+# - its report is the artifact `full-stack-e2e-partial-report`, and its job summary says that it is partial;
+# - scripts/test-runs/start.js passes over every run whose name marks it partial, so none is entered into
+#   docs/test-results.csv.
 
 name: Full-stack E2E
-run-name: Full-stack E2E (branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})
+run-name: "Full-stack E2E (${{ inputs.specs != '' && format('partial: {0}; ', inputs.specs) || '' }}branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})"
 
 on:
   workflow_dispatch:
@@ -58,6 +70,10 @@ on:
         type: string
       backend:
         description: 'Override the API repository: a pull request number, a branch, a tag or a commit SHA'
+        required: false
+        type: string
+      specs:
+        description: 'Partial run: only these spec files of e2e-stack/specs/, separated by spaces or commas, on one stack (empty: the whole suite in shards)'
         required: false
         type: string
 
@@ -117,6 +133,9 @@ jobs:
       front_api: ${{ steps.heads.outputs.front_api }}
       origins: ${{ steps.heads.outputs.origins }}
       shards: ${{ steps.heads.outputs.shards }}
+      # A partial run only: the checked spec file names as a JSON array, and separated by spaces.
+      specs: ${{ steps.specs.outputs.specs }}
+      files: ${{ steps.specs.outputs.files }}
     steps:
       - name: Resolve the four commits
         id: heads
@@ -246,6 +265,42 @@ jobs:
             echo "shards=[${shards}]"
           } >> "$GITHUB_OUTPUT"
           echo "Branch ${BRANCH}: app ${app}, API ${api}, wallet-api ${wallet_api}, front-api ${front_api}"
+
+      # A partial run: the spec files and the check of the resolved app commit, before any image is built.
+      - name: Check out the spec files of the app
+        if: inputs.specs != ''
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/app
+          ref: ${{ steps.heads.outputs.app }}
+          path: app
+          sparse-checkout: |
+            e2e-stack/specs
+            scripts/test-runs
+          persist-credentials: false
+
+      - name: Set up Node.js
+        if: inputs.specs != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # The input reaches the check through the environment only, and only the checked names go on (output `specs`).
+      - name: Check the spec files of the partial run
+        id: specs
+        if: inputs.specs != ''
+        env:
+          SPECS: ${{ inputs.specs }}
+          APP: ${{ steps.heads.outputs.app }}
+        run: |
+          set -euo pipefail
+          if [ ! -f app/scripts/test-runs/specs.js ]; then
+            echo "::error::App ${APP} has no scripts/test-runs/specs.js, so it cannot run single spec files. Leave specs empty, or run an app commit that has it."
+            exit 1
+          fi
+          checked="$(node app/scripts/test-runs/specs.js --root app "$SPECS")"
+          printf '%s\n' "$checked" >> "$GITHUB_OUTPUT"
+          echo "Partial run of app ${APP}: ${checked##*files=}"
 
   api-image:
     name: Build the API image
@@ -390,6 +445,8 @@ jobs:
   shard:
     name: Shard ${{ matrix.shard }}
     needs: [heads, api-image, images]
+    # A partial run has no shards; its job is `partial` below.
+    if: inputs.specs == ''
     runs-on: ubuntu-24.04-arm
     concurrency:
       group: heavy-runner-${{ needs.heads.outputs.app_branch || inputs.app || inputs.branch }}
@@ -522,11 +579,203 @@ jobs:
         if: always()
         run: bash e2e-stack/scripts/down.sh
 
-  # Its name carries the branch and every commit that ran; release gates of other repositories read it.
+  # A partial run (input specs): the checked spec files on one stack, the same steps as a shard with these files in place
+  # of --shard. Its name says partial, it runs no route gate (E2E_FULL_RUN empty: it claims no coverage of the whole
+  # suite) and it passes when these files passed.
+  partial:
+    name: Partial run (${{ needs.heads.outputs.files }})
+    needs: [heads, api-image, images]
+    if: inputs.specs != ''
+    runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ needs.heads.outputs.app_branch || inputs.app || inputs.branch }}
+      queue: max
+    # One stack start (about 15 minutes in run 51482715129, with loading the images and building the tests image) plus
+    # the named files one after another (one worker): both payment cases together are at most 20.5 + 24.5 = 45 minutes
+    # by their time limits (e2e-stack/specs/fixtures/payment-chain.ts), so 60 minutes, and 15 more for the global setup,
+    # collecting the results, merging the report and the teardown. A partial run is meant for a few files; the whole
+    # suite runs in shards.
+    timeout-minutes: 75
+    env:
+      E2E_API_IMAGE: dfx-api:e2e
+      E2E_FRONTEND_IMAGE: dfx-services-frontend:e2e
+      E2E_WIDGET_IMAGE: dfx-services-widget:e2e
+      E2E_WALLET_API_IMAGE: dfx-wallet-api:e2e
+      E2E_ELECTRS_IMAGE: dfx-wallet-api-electrs:e2e
+      E2E_FRONT_API_IMAGE: dfx-front-api:e2e
+      E2E_TESTS_IMAGE: dfx-e2e-stack-tests:e2e
+      E2E_PUBLIC_LOGS: '1'
+    steps:
+      - name: Check out the app (harness)
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/app
+          ref: ${{ needs.heads.outputs.app }}
+          persist-credentials: false
+
+      - name: Download the images
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-*image*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+
+      - name: Load the images
+        env:
+          KEY: ${{ secrets.E2E_API_CHECKOUT_KEY }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/images"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KEY -in api-image.enc | zstd -q -d | docker load
+          for image in frontend widget wallet-api electrs front-api; do
+            zstd -q -d -c "$image.tar.zst" | docker load
+          done
+          rm -rf "$RUNNER_TEMP/images"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build the tests image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: e2e-stack/images/playwright/Dockerfile
+          tags: ${{ env.E2E_TESTS_IMAGE }}
+          load: true
+          cache-from: type=gha,scope=e2e-tests
+          cache-to: ${{ inputs.app == '' && 'type=gha,mode=max,scope=e2e-tests' || '' }}
+
+      - name: Bring the stack up
+        run: bash e2e-stack/scripts/up.sh
+
+      - name: Record the running commits
+        env:
+          API_SHA: ${{ needs.heads.outputs.api }}
+        run: |
+          set -euo pipefail
+          reported="$(docker compose -p dfx-e2e-stack --env-file e2e-stack/.env.generated -f e2e-stack/compose.yml exec -T front-api \
+            node -e "require('http').get('http://127.0.0.1:3000/version',r=>{let b='';r.on('data',c=>b+=c);r.on('end',()=>console.log(b))})")"
+          echo "front-api /version: ${reported}"
+          if [ "$(jq -r '.upstreams.backend.commit' <<< "$reported")" != "$API_SHA" ]; then
+            echo "::error::front-api does not reach the API at the resolved commit ${API_SHA}."
+            exit 1
+          fi
+
+      # Only the checked names (heads output specs), checked once more here, each as one argument specs/<name>.
+      - name: Run the named spec files
+        env:
+          SPECS: ${{ needs.heads.outputs.specs }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(jq -r '.[]' <<< "$SPECS")
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo '::error::No checked spec file came from Resolve heads.'
+            exit 1
+          fi
+          args=()
+          for name in "${files[@]}"; do
+            if ! [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.spec\.ts$ ]] || [[ "$name" == *..* ]] || [ ! -f "e2e-stack/specs/${name}" ]; then
+              echo "::error::Refused spec file name from Resolve heads."
+              exit 1
+            fi
+            args+=("specs/${name}")
+          done
+          E2E_FULL_RUN='' docker compose \
+            -p dfx-e2e-stack \
+            --env-file e2e-stack/.env.generated \
+            -f e2e-stack/compose.yml \
+            -f e2e-stack/compose.tests.yml \
+            run --name dfx-e2e-stack-tests tests \
+            --project=chromium --reporter=blob,list "${args[@]}"
+
+      - name: Collect the results
+        if: always()
+        run: |
+          set +e
+          mkdir -p partial-out
+          docker cp dfx-e2e-stack-tests:/work/blob-report partial-out/blob-report
+          docker cp dfx-e2e-stack-tests:/work/test-results partial-out/test-results
+          # The same published services as a shard (e2e-stack/public-log-services.txt); never the private API.
+          compose=(docker compose -p dfx-e2e-stack --env-file e2e-stack/.env.generated -f e2e-stack/compose.yml)
+          mapfile -t services < <("${compose[@]}" config --services | grep -Fx -f <(grep -vE '^[[:space:]]*(#|$)' e2e-stack/public-log-services.txt))
+          if [ "${#services[@]}" -gt 0 ]; then
+            "${compose[@]}" logs --no-color --timestamps "${services[@]}" > partial-out/services.log 2>&1
+          fi
+          exit 0
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-partial
+          path: partial-out
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Tear down the stack
+        if: always()
+        run: bash e2e-stack/scripts/down.sh
+
+      - name: Set up Node.js
+        if: always()
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Merge the report
+        if: always()
+        working-directory: e2e-stack
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npx playwright merge-reports --reporter=html ../partial-out/blob-report
+          ls playwright-report
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-stack-e2e-partial-report
+          path: e2e-stack/playwright-report
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        env:
+          FILES: ${{ needs.heads.outputs.files }}
+          BRANCH: ${{ needs.heads.outputs.branch }}
+          ORIGINS: ${{ needs.heads.outputs.origins }}
+          APP: ${{ needs.heads.outputs.app }}
+          API: ${{ needs.heads.outputs.api }}
+          WALLET_API: ${{ needs.heads.outputs.wallet_api }}
+          FRONT_API: ${{ needs.heads.outputs.front_api }}
+          STATUS: ${{ job.status }}
+        run: |
+          set -uo pipefail
+          row() { echo "| $1 | \`$2\` | $(jq -r --arg k "$3" '.[$k]' <<< "$ORIGINS") |"; }
+          {
+            echo '### Full-stack E2E: partial run (not a full run)'
+            echo
+            echo "Only these spec files of e2e-stack/specs/ ran, on one stack: \`${FILES}\`. Branch ${BRANCH}."
+            echo
+            echo '| Repository | Commit that ran | Why this commit |'
+            echo '| --- | --- | --- |'
+            row app "$APP" app
+            row api "$API" api
+            row wallet-api "$WALLET_API" wallet_api
+            row front-api "$FRONT_API" front_api
+            echo
+            echo "Result of these files: ${STATUS}."
+            echo 'No shard ran and the route gate over the whole suite did not run: this run is no evidence of a full run, for no release gate and no row of docs/test-results.csv. The HTML report is the artifact `full-stack-e2e-partial-report`, the raw results and the logs of the services listed in `e2e-stack/public-log-services.txt` the artifact `e2e-partial`.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Its name carries the branch and every commit that ran; release gates of other repositories read it. A partial run
+  # skips it, and its name then says so.
   result:
-    name: Full-stack E2E (branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})
+    name: Full-stack E2E (${{ inputs.specs != '' && 'partial run, not run; ' || '' }}branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})
     needs: [heads, api-image, images, shard]
-    if: always()
+    if: always() && inputs.specs == ''
     runs-on: ubuntu-24.04-arm
     concurrency:
       group: heavy-runner-${{ needs.heads.outputs.app_branch || inputs.app || inputs.branch }}

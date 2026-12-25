@@ -1408,19 +1408,23 @@ test('release gate: it starts no workflow, checks out nothing and reads the reco
 });
 
 // The release gates of other repositories read the run name and the summary job name of the full-stack run, also through
-// the log line of "Resolve heads".
+// the log line of "Resolve heads". Without the input specs both read exactly `Full-stack E2E (branch …`; a partial run
+// (input specs) reads `Full-stack E2E (partial: …` and `Full-stack E2E (partial run, not run; …`, so no gate that reads
+// `Full-stack E2E (branch ` takes it for a full run, and its summary job is skipped.
 const readWorkflowFile = (file) => fs.readFileSync(new URL(`.github/workflows/${file}`, root), 'utf8');
 test('release gate: the run name and the summary job of the full-stack run stay as other gates read them', () => {
   const stackText = readWorkflowFile('full-stack-e2e.yml');
   const stack = parse(stackText);
   assert.equal(
     stack['run-name'],
-    "Full-stack E2E (branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})",
+    "Full-stack E2E (${{ inputs.specs != '' && format('partial: {0}; ', inputs.specs) || '' }}branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})",
   );
   assert.equal(
     stack.jobs.result.name,
-    'Full-stack E2E (branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})',
+    "Full-stack E2E (${{ inputs.specs != '' && 'partial run, not run; ' || '' }}branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})",
   );
+  assert.equal(stack.jobs.result.if, "always() && inputs.specs == ''");
+  assert.equal(stack.jobs.shard.if, "inputs.specs == ''");
   assert.ok(
     stackText.includes(
       'echo "Branch ${BRANCH}: app ${app}, API ${api}, wallet-api ${wallet_api}, front-api ${front_api}"',

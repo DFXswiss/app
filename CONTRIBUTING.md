@@ -4166,6 +4166,22 @@ with the heads of `develop`:
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=<your branch> -f backend=6731
 ```
 
+The optional input `specs` makes it a partial run: only the named files of
+`e2e-stack/specs/` (bare file names, separated by spaces or commas) run, on one
+stack in one job `Partial run (<files>)`, instead of the shards. `Resolve heads`
+checks every name with `scripts/test-runs/specs.js` of the resolved app commit
+before any image is built and fails on a name that is not a file there. A
+partial run is never a full run: its run name starts with
+`Full-stack E2E (partial: `, the summary job `Full-stack E2E` and its route gate
+over the whole suite are skipped, its report is the artifact
+`full-stack-e2e-partial-report`, and `scripts/test-runs/start.js` enters no
+partial run into `docs/test-results.csv`. Start it from the branch that holds
+the files, with that branch as `app`, for example:
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
+```
+
 - `Resolve heads` fixes one commit per repository at the start, and every later
   job uses exactly those commits. There is no pinned revision and no fallback:
   a ref that does not exist fails the run.
