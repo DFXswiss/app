@@ -1,5 +1,5 @@
 import { AssetIconSize, AssetIconVariant, DfxAssetIcon } from '@dfx.swiss/react-components';
-import { useState, type JSX, type ReactNode } from 'react';
+import { useContext, useState, type JSX, type ReactNode } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
@@ -9,6 +9,7 @@ import {
   type FiatHoldingCurrency,
   type ShownPortfolioRow,
 } from './passkey-portfolio';
+import { GlassDesignContext } from './passkey-glass/context';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
 import { SYNCING } from './passkey-portfolio-chart';
 import { formatMoney, type WalletCurrency } from './passkey-price';
@@ -165,6 +166,7 @@ export default function PasskeyAssetList({
   networkRows,
   onCopyAddress,
 }: PasskeyAssetListProps): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -225,7 +227,7 @@ export default function PasskeyAssetList({
 
   // The one row of the list, for every source.
   function rowOf(view: RowView, index: number): JSX.Element {
-    const showSubtitle = !icons || !repeatsTitle(view.title, view.subtitle);
+    const showSubtitle = (!icons && !glass) || !repeatsTitle(view.title, view.subtitle);
     const open = view.expand !== undefined && expanded.has(view.key);
     const panelId = `passkey-asset-addresses-${index}`;
     const columns = rowColumns(icons, view.expand !== undefined);

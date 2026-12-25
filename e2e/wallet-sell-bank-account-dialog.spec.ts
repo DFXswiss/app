@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from './visual/fixtures';
 import { CHF, EUR, BTC, ETH, quoteFixture } from './helpers/handbook-api-fixtures';
 import { fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
+import { expectPrimaryLook } from './helpers/passkey-spec';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
@@ -134,7 +135,14 @@ function appSessionToken(): string {
 
 async function installAppSellRoutes(page: Page): Promise<string[]> {
   const unexpected: string[] = [];
-  const bankAccount = { id: 501, iban: APP_PAYOUT_IBAN, preferredCurrency: CHF, label: 'Payout', default: true, active: true };
+  const bankAccount = {
+    id: 501,
+    iban: APP_PAYOUT_IBAN,
+    preferredCurrency: CHF,
+    label: 'Payout',
+    default: true,
+    active: true,
+  };
   const address = { address: APP_ADDRESS, wallet: 'DFX', blockchains: ['Ethereum'], isCustody: false };
   await page.route('**/*', async (route: Route) => {
     if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
@@ -278,7 +286,7 @@ test.describe('wallet sell: an amount above the wallet balance', () => {
       await expect(sell.getByTestId('wallet-sell-info')).toHaveCount(0);
       await expect(sell.getByText('Something went wrong', { exact: false })).toHaveCount(0);
       await expect(page).toHaveScreenshot(`wallet-sell-over-balance-${viewport}.png`);
-      await expect(confirm).toHaveCSS('background-color', 'rgb(232, 237, 244)');
+      await expectPrimaryLook(confirm, false);
       expect(unexpected).toEqual([]);
     });
   }

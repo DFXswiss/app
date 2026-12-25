@@ -21,7 +21,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
+import { chooseDeskAction, installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
 import { resetWalletLink } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss and is served on dev-app.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -62,7 +62,7 @@ async function inApp(page: Page, path: string): Promise<void> {
 
 /** The desk's own Receive, then the standard choice: its buttons' names, none pressed. */
 async function receiveChoice(page: Page): Promise<string[]> {
-  await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Receive', exact: true }).click();
+  await chooseDeskAction(page, 'Receive');
   const choice = page.getByRole('group', { name: 'Network' });
   await expect(choice).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('passkey-network-hint')).toBeVisible();

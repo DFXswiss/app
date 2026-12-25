@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import type { BusinessHistoryClient } from './passkey-business';
 import { PasskeyCoinTrackingExport } from './passkey-business-history';
+import { GlassChoiceContext } from './passkey-glass/choice';
 import { passkeySupportUrl } from './passkey-help-links';
 import {
   MODE_LABELS,
@@ -296,6 +297,7 @@ function ExpertModeChoice({
 export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): JSX.Element {
   const { translate, availableLanguages, language, changeLanguage } = useSettingsContext();
   const { navigate } = useNavigation();
+  const glass = useContext(GlassChoiceContext);
   const t = (key: string) => translate('screens/home', key);
   const choices = 'flex flex-wrap px-4 pb-3';
   const choice = (selected: boolean) =>
@@ -408,6 +410,23 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
         </div>
         {props.expert && (
           <ExpertModeChoice expert={props.expert} busy={props.busy} t={t} choices={choices} choice={choice} />
+        )}
+        {glass && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={glass.checked}
+            className={row}
+            disabled={props.busy || !glass.available}
+            onClick={glass.toggle}
+          >
+            <span className={text}>{t('Glass effect')}</span>
+            <span aria-hidden="true" className="flex items-center gap-2 text-sm font-medium">
+              <span>{t('Off')}</span>
+              <span className="passkey-glass-toggle" />
+              <span>{t('On')}</span>
+            </span>
+          </button>
         )}
       </div>
       {props.onWallets && (

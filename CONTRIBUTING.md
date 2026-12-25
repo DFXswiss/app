@@ -633,7 +633,8 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
 - `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
   other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
   "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
-  title of a history row of the wallet's own blockchain transactions (every row of the Bitcoin history, and the sent,
+  date in the glass design or the title in the standard design of a history row of the wallet's own blockchain
+  transactions (every row of the Bitcoin history, and the sent,
   received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page.
   When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
@@ -892,6 +893,16 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   `recommendation` routes from the wallet. `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-desk.test.tsx`
   and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, and `e2e-stack/specs/passkey-referral.spec.ts`
   runs the page with it on.
+- `walletGlassDesign` (standalone `/wallet` and its subpages, including sign-in): the home dock has Receive, Scan and Send.
+  Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
+  Where bank trades are available, Receive and Send open a choice sheet with Buy or Sell beside the Bitcoin entry.
+  History shows two rows with the kind below the date or in its place when the date is missing, and Show all for more.
+  Settings offers Glass effect under Display. Turning it off keeps the layout with opaque controls. The app root and the
+  body share the design so the payment confirmation sheet beside the router follows it too. With the feature off or
+  outside the standalone wallet, the existing controls and history apply, with no Glass effect row, storage read or
+  glass listeners. Neither position adds a route or backend request. `src/__tests__/layout.test.tsx` and
+  `src/__tests__/passkey-wallet-actions.test.tsx` test both designs, `src/__tests__/passkey-glass-choice.test.tsx` the
+  display preferences and the switch, and `e2e-stack/specs/passkey-wallet.spec.ts` follows the build's switches.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -1934,6 +1945,11 @@ a function strictly requires, each place with its reason.** This is binding:
    (a pull request that keeps more, keeps it longer or in another form, or uses a place for another function, is
    rejected):
 
+   - The display's Glass effect (`localStorage` key `dfx.wallet.glass`): only `on` or `off`, no wallet datum or account
+     identifier. Required, because the choice belongs to this display and must apply before the first paint, including
+     the sign-in screen before any server knows the visitor. The standalone wallet reads it on entry while
+     `walletGlassDesign` is on, on a system preference change, on return from the browser cache and when another tab
+     changes or clears it. Only operating the switch writes it. It applies across sign-outs until changed or cleared.
    - The reload without signing in again ([Reload of the passkey wallet](#reload-of-the-passkey-wallet), switch
      `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
      `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,

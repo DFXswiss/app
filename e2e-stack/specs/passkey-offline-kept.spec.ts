@@ -56,6 +56,7 @@ import { gotoWithSession, signatureLogin } from './fixtures/auth';
 import { cleanupCreatedData } from './fixtures/factories';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
+  clickOfflineAction,
   backToDesk,
   expectDesk,
   installPrfAuthenticator,
@@ -305,7 +306,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     await expect(notice).toBeVisible({ timeout: 60_000 });
     await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
     // Read-only: Receive opens nothing.
-    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await clickOfflineAction(page, 'Receive');
     expect(new URL(page.url()).pathname).toBe('/wallet');
     await expect(notice).toBeFocused();
     // The entry and its copy stay for the next start.

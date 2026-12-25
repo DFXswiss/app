@@ -1,12 +1,17 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { RECEIVE_ICON, SEND_ICON } from './passkey-wallet-icons';
+import PasskeyActionChoice from './passkey-action-choice';
+import { GlassDesignContext } from './passkey-glass/context';
+import { GLASS_RECEIVE_ICON, GLASS_SCAN_ICON, GLASS_SEND_ICON, RECEIVE_ICON, SEND_ICON } from './passkey-wallet-icons';
 
 // Each action opens its page (/wallet/receive, /wallet/send). Address routes stay reachable on their own.
 export type WalletAction = 'Receive' | 'Send';
 
 interface PasskeyWalletActionsProps {
   busy?: boolean;
+  entryKey?: string;
+  onBuy?: () => void;
+  onSell?: () => void;
   // The action whose page the user just came back from; it takes the focus again.
   focused?: WalletAction;
   onAction: (action: WalletAction) => void;
@@ -17,15 +22,101 @@ const icons: Record<WalletAction, string> = {
   Receive: RECEIVE_ICON,
   Send: SEND_ICON,
 };
+const dockIcons = { Receive: GLASS_RECEIVE_ICON, Scan: GLASS_SCAN_ICON, Send: GLASS_SEND_ICON };
+const dockActions = ['Receive', 'Scan', 'Send'] as const;
 
-export default function PasskeyWalletActions({ busy, focused, onAction }: PasskeyWalletActionsProps): JSX.Element {
+export default function PasskeyWalletActions({
+  busy,
+  focused,
+  entryKey = 'default',
+  onBuy,
+  onSell,
+  onAction,
+}: PasskeyWalletActionsProps): JSX.Element {
   const { translate } = useSettingsContext();
-  const buttons = useRef<Partial<Record<WalletAction, HTMLButtonElement | null>>>({});
+  const scanOrigin = useContext(GlassDesignContext);
+  const buttons = useRef<Partial<Record<WalletAction | 'Scan', HTMLButtonElement | null>>>({});
+  const [choice, setChoice] = useState<{ action: WalletAction; trigger: HTMLButtonElement } | undefined>(undefined);
+  const offered = choice && (choice.action === 'Receive' ? onBuy : onSell);
 
   useEffect(() => {
-    // Both buttons are mounted when this runs.
-    if (focused) (buttons.current[focused] as HTMLButtonElement).focus();
-  }, []);
+    if (!focused) return;
+    const scan = focused === 'Send' && scanOrigin?.current.has(entryKey);
+    (buttons.current[scan ? 'Scan' : focused] as HTMLButtonElement).focus();
+  }, [entryKey, focused, scanOrigin]);
+
+  useEffect(() => {
+    if (choice && (busy || !scanOrigin || !offered)) setChoice(undefined);
+  }, [busy, scanOrigin, choice, offered]);
+
+  if (scanOrigin) {
+    const t = (key: string) => translate('screens/home', key);
+    const bank = { Receive: onBuy, Send: onSell };
+    const openBitcoin = (action: WalletAction): void => {
+      scanOrigin.current.delete(entryKey);
+      onAction(action);
+    };
+    return (
+      <>
+        <nav aria-label={t('Actions')} className="passkey-home-dock">
+          {dockActions.map((action) => {
+            const trade = action !== 'Scan' && bank[action];
+            const name = trade ? (action === 'Receive' ? 'Receive or buy' : 'Send or sell') : action;
+            return (
+              <button
+                key={action}
+                type="button"
+                aria-label={t(name)}
+                aria-haspopup={trade ? 'dialog' : undefined}
+                aria-expanded={trade ? choice?.action === action : undefined}
+                data-glass={action === 'Scan' ? 'primary' : 'dock-action'}
+                className={action === 'Scan' ? 'passkey-home-scan' : 'passkey-home-dock-action'}
+                ref={(element) => {
+                  buttons.current[action] = element;
+                }}
+                disabled={busy}
+                onClick={(event) => {
+                  if (choice) return;
+                  if (action === 'Scan') {
+                    scanOrigin.current.add(entryKey);
+                    onAction('Send');
+                  } else if (trade) setChoice({ action, trigger: event.currentTarget });
+                  else openBitcoin(action);
+                }}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d={dockIcons[action]} />
+                </svg>
+                {action !== 'Scan' && (
+                  <span>
+                    {t(action)}
+                    {trade && <small>{t(action === 'Receive' ? 'Buy' : 'Sell')}</small>}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+        {choice && offered && !busy && (
+          <PasskeyActionChoice
+            key={choice.action}
+            {...choice}
+            onClose={() => setChoice(undefined)}
+            onAction={openBitcoin}
+            onBank={offered}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     <nav aria-label={translate('screens/home', 'Actions')} className="mt-[20px] flex justify-center gap-8">

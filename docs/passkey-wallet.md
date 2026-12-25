@@ -1,5 +1,24 @@
 # Passkey-Wallet
 
+## Glass design
+
+The `walletGlassDesign` switch in `src/config/features/` controls the standalone wallet, including sign-in and the payment
+confirmation sheet. With the switch off, Receive and Send open their pages directly, history previews five rows with
+titles and Show more, and Display has no Glass effect setting.
+
+With the switch on, the dock holds Receive, Scan and Send. Scan opens Send directly. Send shows the camera on networks
+that support sending and a notice otherwise. Back returns focus to Scan.
+Where a bank trade is available, Receive opens a sheet with Receive Bitcoin and Buy, and Send opens one with Send
+Bitcoin, Sell and the disabled Send to a contact. Without that trade the corresponding button opens its page directly.
+History previews two entries, with the kind below the date or in its place when the date is missing, then the status and
+the amounts on the right. Show all expands the list and Show less folds it back. The plot comes first in the balance
+chart. Where the wallet offers Show wallet, the control sits at the bottom of the card.
+
+Settings → Display → Glass effect changes the surfaces across the wallet. Off keeps the dock, sheets and history with
+opaque controls and no optical effects. Without a choice the effect follows reduced transparency and increased contrast,
+either of which turns it off. A choice overrides both and applies across tabs and on the next visit before sign-in.
+Forced colours or a browser without backdrop filters always give opaque controls. Reduced motion skips the switch travel.
+
 ## Wallet öffnen
 
 Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
@@ -282,18 +301,25 @@ seconds.**
 
 ![Aufgeklappte Wallet bei nicht verfügbaren Bitcoin-Kontodaten](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-bitcoin-offline-chromium-linux.png)
 
-Unter **History** stehen die jüngsten Transaktionen. **Show more** erweitert die Liste. Ein ausstehender Vorgang
-zeigt seinen Status unter dem Datum.
+Mit `walletGlassDesign` zeigt **History** zunächst zwei Einträge. Unter dem Datum steht die Art des Vorgangs, darunter
+gegebenenfalls sein Status. Rechts stehen Betrag und Gegenwert. **Show all** öffnet die längere Liste, **Show less**
+klappt sie wieder ein. Ohne diesen Schalter siehst du zunächst bis zu fünf Einträge mit Titel und bei Bedarf **Show more**.
+
+Unter **Settings** → **Display** wählst du mit **Glass effect** (**Glaseffekt**) zwischen **Off** (**Aus**) und **On**
+(**An**). Aus macht die Flächen deckend. Die untere Leiste, die Auswahlfenster und der Verlauf bleiben erhalten.
+Die Wahl gilt für diesen Browser, auch auf der Anmeldeseite. Ohne eigene Wahl folgt die Wallet dem Gerät. Weniger
+Transparenz oder mehr Kontrast schalten den Effekt aus. Bei erzwungenen Farben oder fehlender Browserunterstützung
+bleiben die Flächen immer deckend. Bei ausgeschaltetem `walletGlassDesign` fehlt die Einstellung.
 
 Mit dem Schalter `walletOnchainIcon` (sein Wert je Umgebung steht in `src/config/features/`) markiert ein kleines
 Kettensymbol, was direkt auf der Blockchain liegt (Tooltip **On-chain**): die Empfangsadresse einer aufgeklappten
 Vermögenswert-Zeile neben ihrem Netzwerk (nicht die Spark-Adresse), die eigenen Blockchain-Transaktionen im Verlauf
-neben ihrem Titel und die Zeile **Network** auf der Transaktionsseite. So lässt sich On-Chain später von anderen
-Ebenen wie Lightning (Spark) unterscheiden.
+neben dem Datum (mit `walletGlassDesign`) oder neben dem Titel (ohne diesen Schalter) und die Zeile **Network** auf
+der Transaktionsseite.
 
-![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-linux.png)
+![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-linux.png)
 
-![Erweiterter Verlauf nach der Auswahl von Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-linux.png)
+![Erweiterter Verlauf nach der Auswahl von Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-linux.png)
 
 Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen im Verlauf als **Sent Bitcoin**, mit dem Status
 von wallet-api unter dem Datum: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie noch nicht
@@ -469,7 +495,9 @@ den Betrag, der an den Absender zurückging, mit dem DFX-Status und seinem Grund
 
 ## Bitcoin empfangen oder per Banküberweisung kaufen
 
-Wähle in der Wallet **Receive**, um deine Bitcoin-Adresse mit QR-Code zu öffnen. Mit **Copy** kopierst du die
+Wähle **Receive**. Mit `walletGlassDesign` und verfügbarem Bankkauf öffnet sich die Auswahl. **Receive Bitcoin** führt
+zur Empfangsseite, **Buy** nach der DFX-Anmeldung direkt zum Kauf. Andernfalls öffnet **Receive** die Empfangsseite
+direkt. Wähle dort gegebenenfalls Bitcoin. Mit **Copy** kopierst du die
 vollständige Adresse. Die Kachel sagt danach vier Sekunden lang **Copied**; lehnt der Browser das Kopieren ab, sagt sie
 **Not copied**. Screenreader hören den ganzen Satz, **Address copied** oder **Clipboard is not available.** Eine
 Zeile unter den Kacheln gibt es nicht, weil die Seite genau in den Bildschirm passt. Zeigt die Seite eine andere
@@ -489,12 +517,11 @@ Wallet noch synchronisiert, fragt die App bis zu zwölfmal im Abstand von fünf 
 
 ![Empfangsseite, bevor wallet-api einen Empfangsindex genannt hat](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-pending-chromium-linux.png)
 
-Die Kachel **Bank purchase** führt nach erfolgreicher DFX-Anmeldung zur Wallet-Seite **Buy** (/wallet/buy), als neuer
-Eintrag im Verlauf: **Back** auf der Seite und **Zurück** im Browser führen wieder hierher. Die Seite gehört zur Wallet
-(siehe [Kaufen und Verkaufen in der Wallet](#kaufen-und-verkaufen-in-der-wallet)). Sie bleibt in jedem Zustand
-dieser Seite im Bild. Solange die Wallet noch lädt, gibt es keine Adresskarte, und **Bank purchase** ist
-sichtbar und deaktiviert. Kann die Adresse nicht gelesen werden, fehlt die Adresskarte, über der Fläche steht die
-Fehlermeldung rot, und **Bank purchase** bleibt sichtbar und deaktiviert.
+Auf der Empfangsseite führt **Bank purchase** beim angebotenen Bankkauf nach der DFX-Anmeldung zu **Buy**.
+Mit `walletTradePages` öffnet sich /wallet/buy. **Back** führt zum Ausgangspunkt zurück, je nach Einstieg zur
+Empfangsseite oder zur Startseite. Ohne diesen Schalter übernimmt /buy. Während die Adresse lädt oder wenn sie fehlt,
+blendet die Wallet mit `walletGlassDesign` die Leiste unter der Adresskarte aus. Ohne `walletGlassDesign` bleibt
+**Bank purchase** dann sichtbar und deaktiviert.
 
 ![Empfangsseite mit QR-Code, gruppierter Bitcoin-Adresse und den Kacheln Copy und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-chromium-linux.png)
 
@@ -621,12 +648,17 @@ entstehen mit einer festen Spark-Sitzung des Handbuchs, nicht mit einer Sitzung 
 
 ## Bitcoin senden oder auf das Bankkonto verkaufen
 
-Wähle **Send**. Die Seite öffnet direkt die Kamera mit dem Hinweis **Point the camera at a Bitcoin QR code**.
-Darunter stehen genau vier Kacheln in einer Reihe: **Paste**, **Enter**, **Contacts** und **To bank**.
-**Contacts** ist sichtbar und immer deaktiviert. **Back** in der Kopfzeile führt zur Wallet-Startseite zurück.
+Mit `walletGlassDesign` öffnet **Scan** direkt die Sendeseite. Unterstützt das Netzwerk das Senden, zeigt die Seite
+die Kamera, sonst einen Hinweis. **Back** führt zur Startseite und setzt den Fokus wieder auf **Scan**.
+Bietet die Wallet den Bankverkauf an, öffnet **Send** die Auswahl mit **Send Bitcoin** für die Sendeseite,
+**Sell** für den Verkauf und **Send to a contact** (deaktiviert). Sonst öffnet **Send** direkt die Sendeseite.
+Ohne `walletGlassDesign` öffnen **Receive** und **Send** ihre Seiten direkt. Die Kamera zeigt je nach Netzwerk
+**Paste**, **Enter**, gegebenenfalls **Contacts** (deaktiviert) und bei angebotenem Bankverkauf **To bank**.
 
-**To bank** öffnet nach der DFX-Anmeldung die Wallet-Seite **Sell** (/wallet/sell) als neuen Eintrag im Verlauf;
-bezahlt wird der Verkauf über dieselbe Zahlungsstrecke wie ein Senden aus der Wallet. Einen Tausch bietet
+**Sell** und **To bank** öffnen nach der DFX-Anmeldung mit `walletTradePages` die Wallet-Seite **Sell** (/wallet/sell).
+Ohne diesen Schalter gilt die Weiterleitung der Bankkachel. Für **To bank** gilt Folgendes.
+Der Verkauf wird aus der Wallet bezahlt.
+Einen Tausch bietet
 die Wallet nicht an; auf dem Tausch-Bildschirm bietet sie keine Zahlung an, dort stehen die Einzahlungsadresse und,
 wenn die DFX API eine Zahlungsanforderung liefert, deren QR-Code für die manuelle Überweisung. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, ist beschäftigt markiert
 und deaktiviert. Solange sind auch **Paste** und **Enter** deaktiviert, und ein gescannter QR-Code wird nicht
@@ -1326,7 +1358,9 @@ solange das sichtbare Fenster den Layout-Viewport nicht beschneidet.
 ## Einstellungen und Wiederherstellung
 
 Öffne **Settings** über das Zahnrad auf der Wallet-Karte. Unter **Display** wählst du die Währung für das
-angezeigte Guthaben und die Sprache der App. Die dunkel hinterlegte Schaltfläche zeigt die aktuelle Auswahl.
+angezeigte Guthaben und die Sprache der App. Die jeweils hervorgehobene Schaltfläche zeigt die aktuelle Auswahl und
+wird von Screenreadern als gedrückt angesagt. Mit `walletGlassDesign` steht am Ende dieser Gruppe **Glass effect**.
+Mit **Off** bleiben die Bedienelemente deckend, mit **On** erscheint der Glaseffekt, sofern das Gerät ihn unterstützt.
 
 ![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-linux.png)
 

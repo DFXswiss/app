@@ -4,7 +4,7 @@ import {
   type WalletBitcoinOutgoing,
 } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   bitcoinBlockchain,
@@ -18,6 +18,7 @@ import {
   type PasskeyBitcoinHistoryRow,
 } from './passkey-bitcoin';
 import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
+import { GlassDesignContext } from './passkey-glass/context';
 import { useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
@@ -203,6 +204,7 @@ export default function PasskeyTxDetail({
   onBack: () => void;
   onUnknown: () => void;
 }): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   const { translate, locale } = useSettingsContext();
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const walletApi = useWalletApi(open?.token);
@@ -397,10 +399,33 @@ export default function PasskeyTxDetail({
   return (
     <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
       <div className="flex items-center gap-2 pt-2">
-        <button type="button" className={`${button} -ml-2 flex items-center gap-1`} onClick={onBack}>
-          <span aria-hidden="true">←</span>
-          {t('Back')}
-        </button>
+        {glass ? (
+          <button
+            type="button"
+            data-glass="back"
+            aria-label={t('Back')}
+            className="grid h-11 w-11 place-items-center focus-visible:outline focus-visible:outline-2"
+            onClick={onBack}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-[18px] w-[18px]"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M15 6l-6 6 6 6" />
+            </svg>
+          </button>
+        ) : (
+          <button type="button" className={`${button} -ml-2 flex items-center gap-1`} onClick={onBack}>
+            <span aria-hidden="true">←</span>
+            {t('Back')}
+          </button>
+        )}
       </div>
       <h1 ref={heading} tabIndex={-1} className="mt-2 text-2xl font-bold focus:outline-none">
         {title}

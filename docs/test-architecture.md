@@ -1355,7 +1355,13 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   throttles, that the real wallet-api ends the session, or two windows of a real browser profile;
   `e2e-stack/specs/passkey-wallet-lock.spec.ts` checks the session end against the real wallet-api.
 - **`e2e/passkey-wallet.spec.ts`: DFX account sign-in is not exercised.**
-  Receive opens the QR page at `/wallet/receive` and Send opens the camera at `/wallet/send`. There is no choice list and no `/wallet/pay` route. `Bank purchase` and `To bank` are pressed. While `**/v1/**` outside `/wallet/` and every `**/v2/**` never answer, the page stays on Receive or Send and the button stays disabled. When those routes answer 400 `PasskeyInvalid`, the same pages show `DFX could not be reached` with `Your wallet is fine. Try again in a moment.` The error shots assert `DFX sign-in failed.` is absent. The shots never reach `/buy`, `/sell`, `/wallet/buy` or `/wallet/sell`. So the `LoginAutoSigner` sign-in (BIP-137 P2WPKH) of the passkey Bitcoin login address to the DFX API never runs in a browser. A green run does not prove that the backend accepts the `bcrt1` address or its signature, or that the SDK accepts the login text the backend sends. It does not prove that the buy or sell page opens, or a reload on an unlocked subpage followed by a real unlock. `e2e/wallet-entry.spec.ts` is not this declaration.
+  The glass dock's choice sheets offer Receive Bitcoin and Buy, Send Bitcoin and Sell, with Send to a contact disabled.
+  On the networks in these fixtures, Scan opens the camera directly. The Bitcoin entries open `/wallet/receive` and
+  `/wallet/send`. The shots of the bank tiles press Bank purchase and To bank on those pages. While the DFX requests wait,
+  the tile stays disabled.
+  A 400 `PasskeyInvalid` shows `DFX could not be reached` with `Your wallet is fine. Try again in a moment.` on the same
+  page. These fixtures prove neither a real DFX sign-in nor the opening of a trade form. The full-stack cases of
+  `e2e-stack/specs/passkey-wallet.spec.ts` exercise the dock against the harness services.
 - **`e2e/passkey-wallet.spec.ts`: send and receive baselines.**
   Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame only (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture); the forms inside are the app's buy and sell screens with their own baselines.
 - **`e2e/passkey-wallet-states.spec.ts`: wallet-api fixtures (`e2e/helpers/passkey-wallet.ts`).**

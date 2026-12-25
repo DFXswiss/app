@@ -1,8 +1,9 @@
 import type { JSX, ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { GlassDesignContext } from './passkey-glass/context';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
-import { RECEIVE_ICON, SEND_ICON } from './passkey-wallet-icons';
+import { GLASS_BUY_ICON, GLASS_RECEIVE_ICON, GLASS_SEND_ICON, RECEIVE_ICON, SEND_ICON } from './passkey-wallet-icons';
 
 export interface PasskeyTx {
   // On-chain transaction id.
@@ -61,6 +62,25 @@ const icons: Record<PasskeyTx['type'] | 'clock' | 'failed', string> = {
   clock: 'M12 7v5l3 2M12 3a9 9 0 110 18 9 9 0 010-18z',
 };
 
+const kinds: Record<PasskeyTx['type'], string> = {
+  receive: 'Receive',
+  send: 'Send',
+  buy: 'Buy',
+  sell: 'Sell',
+  pay: 'Payment',
+  swap: 'Swap',
+};
+
+const glassIcons: typeof icons = {
+  ...icons,
+  buy: GLASS_BUY_ICON,
+  receive: GLASS_RECEIVE_ICON,
+  send: GLASS_SEND_ICON,
+  sell: 'M5 12h14',
+  pay: 'M6.25 8.5h11.5l1.25 11.5h-14zM9.5 8.5V6.5a2.5 2.5 0 0 1 5 0v2',
+  swap: 'M4 13V9a3 3 0 0 1 3-3H17M15 4l2 2-2 2 M20 11v4a3 3 0 0 1-3 3H7M9 20l-2-2 2-2',
+};
+
 // A row opens its detail page with the id pageId names; without pageId, with its txid.
 const txidPage = (tx: PasskeyTx): string | undefined => tx.txid;
 
@@ -77,6 +97,10 @@ export default function PasskeyWalletHistory({
   children?: ReactNode;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
+  const historyId = useId();
+  const preview = glass ? 2 : 5;
+  const rowIcons = glass ? glassIcons : icons;
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -112,9 +136,8 @@ export default function PasskeyWalletHistory({
     observer.observe(marker.current);
     return () => observer.disconnect();
   }, [expanded, history, loading, error]);
-  return (
-    <section className="mt-[32px] grid text-left text-dfxBlue-800" aria-label={translate('screens/home', 'History')}>
-      <h2 className="text-[20px] font-bold leading-[1.3]">{translate('screens/home', 'History')}</h2>
+  const rows = (
+    <>
       {!history ? (
         <p className="py-5 text-dfxGray-800">{translate('screens/home', 'Not available yet')}</p>
       ) : (
@@ -122,16 +145,19 @@ export default function PasskeyWalletHistory({
           {history.items.length === 0 && !history.hasMore && (
             <p className="py-5 text-dfxGray-800">{translate('screens/home', 'No transactions yet.')}</p>
           )}
-          {(expanded ? history.items : history.items.slice(0, 5)).map((tx, i) => {
+          {(expanded ? history.items : history.items.slice(0, preview)).map((tx, i) => {
             const key = `${tx.type}:${tx.txid ?? tx.date}:${i}`;
             // The state of a row that ended without success (red status line), never of a pending row.
             const endedLabel = tx.pending ? undefined : tx.statusLabel || undefined;
             const failed = endedLabel !== undefined && tx.failed === true;
+            const icon = failed ? 'failed' : tx.pending ? 'clock' : tx.type;
+            const category = tx.type === 'receive' || tx.type === 'send' ? 'screens/home' : 'screens/payment';
+            const kind = glass ? translate(category, kinds[tx.type]) : undefined;
             const content = (
               <>
                 <span
                   data-testid="passkey-history-icon"
-                  data-icon={failed ? 'failed' : tx.pending ? 'clock' : tx.type}
+                  data-icon={icon}
                   className={`grid h-10 w-10 place-items-center rounded-[12px] ${
                     tx.pending
                       ? 'bg-[#fcf6e1] text-dfxYellow-700'
@@ -150,23 +176,35 @@ export default function PasskeyWalletHistory({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   >
-                    <path d={icons[failed ? 'failed' : tx.pending ? 'clock' : tx.type]} />
+                    <path d={rowIcons[icon]} />
                   </svg>
                 </span>
                 {/* Spans, not divs: the row may be a button, which only takes phrasing content. */}
                 <span className="block min-w-0">
-                  <span className="block break-words text-base font-semibold leading-normal [hyphens:auto]">
-                    {tx.title}
-                    {tx.onchain && <PasskeyOnchainIcon className="ml-1" />}
-                  </span>
-                  <span className="block text-sm leading-[1.43] text-dfxGray-800">
+                  {glass ? (
+                    tx.title !== kind && <span className="sr-only">{tx.title}</span>
+                  ) : (
+                    <span className="block break-words text-base font-semibold leading-normal [hyphens:auto]">
+                      {tx.title}
+                      {tx.onchain && <PasskeyOnchainIcon className="ml-1" />}
+                    </span>
+                  )}
+                  <span
+                    className={
+                      glass
+                        ? 'block text-base font-semibold leading-normal text-dfxBlue-800'
+                        : 'block text-sm leading-[1.43] text-dfxGray-800'
+                    }
+                  >
                     {tx.network && (
                       <span data-testid="passkey-history-network">
                         {tx.network}
-                        {tx.date ? ' · ' : ''}
+                        {tx.date || glass ? ' · ' : ''}
                       </span>
                     )}
-                    {tx.date}
+                    {tx.date || kind}
+                    {glass && tx.onchain && <PasskeyOnchainIcon className="ml-1" />}
+                    {glass && tx.date && <span className="block text-sm font-normal text-dfxGray-800">{kind}</span>}
                     {tx.pending && (
                       <span className="block font-semibold text-dfxYellow-700">
                         {translate('screens/home', tx.pendingLabel ?? 'Payout pending')}
@@ -244,12 +282,33 @@ export default function PasskeyWalletHistory({
               </div>
             );
           })}
-          {!expanded && (history.items.length > 5 || history.hasMore) && (
+          {!glass && !expanded && (history.items.length > preview || history.hasMore) && (
             <button
               className="mt-2 min-h-[48px] w-full rounded-[12px] border border-dfxGray-500 px-3 text-[15px] font-semibold focus-visible:outline focus-visible:outline-2"
               onClick={() => setExpanded(true)}
             >
               {translate('screens/home', 'Show more')}
+            </button>
+          )}
+          {glass && (history.items.length > preview || history.hasMore) && (
+            <button
+              type="button"
+              data-glass="history-fold"
+              aria-expanded={expanded}
+              aria-controls={historyId}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {translate('screens/home', expanded ? 'Show less' : 'Show all')}
+              <svg
+                viewBox="0 0 24 24"
+                className={expanded ? 'h-5 w-5 rotate-180' : 'h-5 w-5'}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                aria-hidden="true"
+              >
+                <path d="M6 9l6 6 6-6" />
+              </svg>
             </button>
           )}
           {expanded && loading && (
@@ -276,6 +335,16 @@ export default function PasskeyWalletHistory({
         </>
       )}
       {children}
+    </>
+  );
+  return (
+    <section
+      id={glass ? historyId : undefined}
+      className="mt-[32px] grid text-left text-dfxBlue-800"
+      aria-label={translate('screens/home', 'History')}
+    >
+      <h2 className="text-[20px] font-bold leading-[1.3]">{translate('screens/home', 'History')}</h2>
+      {glass ? <div className="passkey-history-card">{rows}</div> : rows}
     </section>
   );
 }

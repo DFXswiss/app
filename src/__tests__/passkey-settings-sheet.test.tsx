@@ -1,4 +1,5 @@
 const mockChangeLanguage = jest.fn();
+let mockLanguageIndex = 1;
 // The API may answer a language without a foreign name; the sheet then shows its name.
 const LANGUAGES = [
   { id: 1, symbol: 'DE', name: 'German', foreignName: 'Deutsch' },
@@ -10,7 +11,7 @@ jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     translate: (_namespace: string, text: string) => text,
     availableLanguages: LANGUAGES,
-    language: LANGUAGES[1],
+    language: LANGUAGES[mockLanguageIndex],
     changeLanguage: (language: unknown) => mockChangeLanguage(language),
   }),
 }));
@@ -32,8 +33,10 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ walletConfig: () => mockWalletConfig() }),
 }));
 
+import type { ContextType } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { EXPORT_SCOPE_HINT } from '../components/home/wallet/passkey-business-history';
+import { GlassChoiceContext } from '../components/home/wallet/passkey-glass/choice';
 import type { ModeState } from '../components/home/wallet/passkey-network-mode';
 import { resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
@@ -44,6 +47,7 @@ import { FeatureFlags } from '../config/feature-flags';
 // walletSettingsGroups off" tests the other position. Export and the danger zone open in place in both positions.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
+  mockLanguageIndex = 1;
   FeatureFlags.walletSettingsGroups = true;
   FeatureFlags.walletSeedImport = true;
   FeatureFlags.hardwareWallets = true;
@@ -55,7 +59,10 @@ afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
 });
 
-function renderSheet(overrides: Partial<Parameters<typeof PasskeySettingsSheet>[0]> = {}) {
+function renderSheet(
+  overrides: Partial<Parameters<typeof PasskeySettingsSheet>[0]> = {},
+  glass: ContextType<typeof GlassChoiceContext> = null,
+) {
   const props = {
     busy: false,
     currency: 'CHF' as const,
@@ -70,7 +77,9 @@ function renderSheet(overrides: Partial<Parameters<typeof PasskeySettingsSheet>[
     onClose: jest.fn(),
     ...overrides,
   };
-  const view = render(<PasskeySettingsSheet {...props} />);
+  const view = render(<PasskeySettingsSheet {...props} />, {
+    wrapper: ({ children }) => <GlassChoiceContext.Provider value={glass}>{children}</GlassChoiceContext.Provider>,
+  });
   return { ...props, view };
 }
 
@@ -83,6 +92,27 @@ function follows(first: HTMLElement, second: HTMLElement): boolean {
 }
 
 describe('PasskeySettingsSheet', () => {
+  it('only offers the effect inside the glass layout and names it by the visible label', () => {
+    renderSheet();
+    expect(screen.queryByRole('switch', { name: 'Glass effect' })).toBeNull();
+    cleanup();
+    const toggle = jest.fn();
+    renderSheet({}, { checked: true, effect: true, available: true, toggle });
+    const control = screen.getByRole('switch', { name: 'Glass effect', checked: true });
+    expect(control).toHaveTextContent('Off');
+    expect(control).toHaveTextContent('On');
+    fireEvent.click(control);
+    expect(toggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the same On key in German and disables the switch when the browser requires opaque controls', () => {
+    mockLanguageIndex = 0;
+    renderSheet({}, { checked: false, effect: false, available: false, toggle: jest.fn() });
+    const control = screen.getByRole('switch', { name: 'Glass effect', checked: false });
+    expect(control).toBeDisabled();
+    expect(within(control).getByText('On', { exact: true })).toBeVisible();
+  });
+
   it('lists the languages, marks the current one and changes it', () => {
     renderSheet();
     const group = screen.getByRole('group', { name: 'Language' });

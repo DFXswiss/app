@@ -1,6 +1,12 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, imagesLoaded, test } from './visual/fixtures';
-import { openCameraFixture, openSettings, walletPage } from './helpers/passkey-spec';
+import {
+  chooseDeskAction,
+  openCameraFixture,
+  openSettings,
+  waitForGlassRest,
+  walletPage,
+} from './helpers/passkey-spec';
 import {
   answerSparkChallenge,
   BITCOIN_ONLY,
@@ -124,6 +130,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await expect(page.getByText('Something went wrong. Your bitcoin is safe. Please try again.')).toHaveCount(0);
   await imagesLoaded(page);
   await page.mouse.move(0, 0);
+  await waitForGlassRest(page);
   await expect(page).toHaveScreenshot(name, { fullPage: false });
 }
 
@@ -285,7 +292,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     test('Receive on Mainnet: the three networks, then the same deposit view for each', async ({ page }) => {
       await installSparkSession(page);
       await openExpert(page, size, MAINNET);
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseDeskAction(page, 'Receive');
       const receive = walletPage(page, 'Receive');
       await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
       await expect(choices(page).getByRole('button')).toHaveText(MAINNET_CHOICES);
@@ -318,7 +325,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(assetRow(page, 'mutinynet').getByTestId('passkey-asset-balance')).toHaveText('0.00125 BTC');
       await shot(page, `passkey-expert-${size}-testnet-home-mutinynet.png`);
       // The wallet's one Receive: the choice of Testnet's networks, then the deposit view of every network.
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseDeskAction(page, 'Receive');
       await expect(choices(page).getByRole('button')).toHaveText(TESTNET_CHOICES);
       await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1);
       await chooseNetwork(page, 'Bitcoin Testnet (Mutinynet)');
@@ -330,7 +337,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
 
       await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
       // The wallet's one Send of Testnet is Waystone, without a network choice; the gate's local host offers no Waystone.
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await chooseDeskAction(page, 'Send');
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
         'Waystone is not available for this wallet right now.',
@@ -362,6 +369,10 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await registerThroughGuidance(page);
       await expect(page.getByTestId('passkey-mode-loading')).toHaveCount(0);
       await expect(assetRow(page, 'mutinynet')).toHaveAttribute('data-state', 'loading');
+      await expect(assetRow(page, 'mutinynet').locator('.animate-pulse')).toHaveCSS(
+        'background-color',
+        'rgb(182, 188, 198)',
+      );
       await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
       await shot(page, `passkey-expert-${size}-testnet-home-loading.png`);
       await expect.poll(() => release !== undefined).toBe(true);
@@ -403,7 +414,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-testnet-history.png`);
 
       // The wallet's one Receive: the choice of Testnet's networks, then the deposit view of Waystone.
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseDeskAction(page, 'Receive');
       await expect(choices(page).getByRole('button')).toHaveText(TESTNET_CHOICES);
       await shot(page, `passkey-expert-${size}-receive-testnet.png`);
       await chooseNetwork(page, 'Waystone');
@@ -414,11 +425,44 @@ for (const size of Object.keys(SIZES) as Size[]) {
 
       // The wallet's one Send: Waystone's steps on the page itself, without a network choice, up to the review.
       await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await chooseDeskAction(page, 'Send');
       await expect(choices(page)).toHaveCount(0);
       const send = page.getByTestId('waystone-send-inline');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(send.getByRole('button', { name: 'Enter', exact: true })).toBeVisible();
+      const tools = send.locator('.passkey-send-tiles');
+      const buttons = tools.getByRole('button');
+      await expect(buttons).toHaveCount(2);
+      const capsule = await tools.boundingBox();
+      const left = await buttons.first().boundingBox();
+      const right = await buttons.last().boundingBox();
+      if (!capsule || !left || !right) throw new Error('Missing send tools');
+      expect(left.x).toBeCloseTo(capsule.x, 0);
+      expect(right.x + right.width).toBeCloseTo(capsule.x + capsule.width, 0);
+      expect(left.width).toBeCloseTo(right.width, 0);
+      const finder = send.getByTestId('passkey-send-finder');
+      await expect(finder).toBeVisible();
+      const target = await finder.boundingBox();
+      if (!target) throw new Error('Missing camera finder');
+      expect(target.height).toBeGreaterThanOrEqual(120);
+      expect(target.width).toBeCloseTo(target.height, 0);
+      const bottomGap = SIZES[size].height - (capsule.y + capsule.height);
+      expect(bottomGap).toBeGreaterThanOrEqual(0);
+      expect(bottomGap).toBeLessThanOrEqual(40);
+      for (const id of ['passkey-testnet-notice', 'passkey-deposit-network']) {
+        const line = page.getByTestId(id);
+        await expect(line).toBeInViewport({ ratio: 1 });
+        await expect(line).toHaveCSS('color', 'rgb(255, 255, 255)');
+        await expect(line).toHaveCSS('background-color', 'rgb(4, 18, 31)');
+        const visible = await line.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        });
+        expect(visible).toBe(true);
+        const box = await line.boundingBox();
+        if (!box) throw new Error('Missing testnet notice');
+        expect(box.y + box.height).toBeLessThanOrEqual(target.y);
+      }
       await shot(page, `passkey-expert-${size}-send-waystone.png`);
       await send.getByRole('button', { name: 'Enter', exact: true }).click();
       await send.getByRole('textbox', { name: 'Waystone address' }).fill(WAYSTONE_DESTINATION);
@@ -440,7 +484,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     }) => {
       const routes = await openDevTestnet(page, size);
       await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await chooseDeskAction(page, 'Send');
       const send = page.getByTestId('waystone-send-inline');
       await send.getByRole('button', { name: 'Enter', exact: true }).click();
       await send.getByRole('textbox', { name: 'Waystone address' }).fill(WAYSTONE_DESTINATION);
@@ -508,7 +552,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
         page,
       }) => {
         await openDevTestnet(page, size, { account });
-        await page.getByRole('button', { name: 'Send', exact: true }).click();
+        await chooseDeskAction(page, 'Send');
         if (account === 'hold') {
           await expect(page.getByTestId('passkey-send-loading')).toBeVisible();
           await shot(page, `passkey-expert-${size}-send-waystone-loading.png`);
@@ -523,7 +567,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
 
     test('Send on Mainnet: the one destination field, without a network choice', async ({ page }) => {
       await openExpert(page, size, MAINNET);
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await chooseDeskAction(page, 'Send');
       await expect(page.getByTestId('passkey-send-networks')).toHaveAttribute('data-mode', 'mainnet');
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByTestId('passkey-deposit-network')).toHaveCount(0);
@@ -539,7 +583,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
         networks: { ...BITCOIN_AND_SPARK.networks, Bitcoin: false, BitcoinRegtest: false },
       };
       await openExpert(page, size, MAINNET, undefined, undefined, withoutBitcoin);
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await chooseDeskAction(page, 'Send');
       await expect(page.getByTestId('passkey-send-networks')).toHaveAttribute('data-mode', 'mainnet');
       await expect(choices(page)).toHaveCount(0);
       // The gate's Bitcoin is named by its chain (GATE_BITCOIN); a hosted build names it Bitcoin Onchain.
@@ -555,7 +599,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await openExpert(page, size, TESTNET, undefined, async (page) => {
         release = await failLater(page, '**/bitcoin/BitcoinMutinynet/account', 'POST');
       });
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseDeskAction(page, 'Receive');
       await chooseNetwork(page, 'Bitcoin Testnet (Mutinynet)');
       await expect(page.getByTestId('passkey-deposit-loading')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Copy' })).toHaveCount(0);
@@ -648,12 +692,12 @@ for (const size of Object.keys(SIZES) as Size[]) {
       const none = 'No network is available for this wallet right now.';
       await expect(page.getByTestId('passkey-no-network')).toHaveText(none);
       await shot(page, `passkey-expert-${size}-no-network-home.png`);
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseDeskAction(page, 'Receive');
       await expect(walletPage(page, 'Receive').getByTestId('passkey-no-network')).toHaveText(none);
       await expect(choices(page)).toHaveCount(0);
       await shot(page, `passkey-expert-${size}-no-network-receive.png`);
       await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await chooseDeskAction(page, 'Send');
       await expect(walletPage(page, 'Send').getByTestId('passkey-no-network')).toHaveText(none);
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Enter', exact: true })).toHaveCount(0);
@@ -671,7 +715,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
 
     test('Receive after the config read failed: the wallet could not be loaded, with Try again', async ({ page }) => {
       await openNetworks(page, size, MAINNET, walletNetworks('Bitcoin', 'BitcoinRegtest'), failConfigAfterSignIn);
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseDeskAction(page, 'Receive');
       const failed = walletPage(page, 'Receive').getByTestId('passkey-config-failed');
       await expect(failed).toContainText('This wallet could not be loaded. Please try again.');
       await expect(failed.getByRole('button', { name: 'Try again' })).toBeVisible();
@@ -684,7 +728,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       page,
     }) => {
       await openNetworks(page, size, MAINNET, walletNetworks('Bitcoin', 'BitcoinRegtest'));
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseDeskAction(page, 'Receive');
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByTestId('passkey-deposit-network')).toHaveText(GATE_BITCOIN);
       await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^bcrt1/);
@@ -692,7 +736,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-receive-bitcoin-only.png`);
 
       await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await chooseDeskAction(page, 'Send');
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeVisible();
       await shot(page, `passkey-expert-${size}-send-bitcoin-only.png`);
@@ -722,7 +766,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1);
       await shot(page, `passkey-expert-${size}-testnet-home-waystone-only.png`);
 
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseDeskAction(page, 'Receive');
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Waystone');
       await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', routes.own() ?? '');
@@ -730,7 +774,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-receive-waystone-only.png`);
 
       await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await chooseDeskAction(page, 'Send');
       await expect(choices(page)).toHaveCount(0);
       const send = page.getByTestId('waystone-send-inline');
       await expect(send.getByRole('button', { name: 'Enter', exact: true })).toBeVisible();

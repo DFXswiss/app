@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyWalletHistory, {
   HISTORY_TRUNCATED,
   PasskeyHistory,
@@ -20,6 +21,89 @@ const items: PasskeyTx[] = Array.from({ length: 6 }, (_, index) => ({
 }));
 
 describe('Passkey wallet history', () => {
+  it.each([
+    ['receive', 'M6 6L18 18M18 9.5V18H9.5'],
+    ['send', 'M6 18L18 6M9.5 6h8.5v8.5'],
+    ['buy', 'M12 5v14M5 12h14'],
+    ['sell', 'M5 12h14'],
+    ['pay', 'M6.25 8.5h11.5l1.25 11.5h-14zM9.5 8.5V6.5a2.5 2.5 0 0 1 5 0v2'],
+    ['swap', 'M4 13V9a3 3 0 0 1 3-3H17M15 4l2 2-2 2 M20 11v4a3 3 0 0 1-3 3H7M9 20l-2-2 2-2'],
+  ] as const)('uses the glass %s icon and keeps the title first in the accessible name', (type, path) => {
+    const onOpen = jest.fn();
+    const previous = FeatureFlags.walletOnchainIcon;
+    FeatureFlags.walletOnchainIcon = true;
+    try {
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyWalletHistory
+            onOpen={onOpen}
+            history={{
+              items: [{ ...items[0], type, txid: 'payment', onchain: type === 'send', network: 'Bitcoin' }],
+              hasMore: false,
+            }}
+          />
+        </GlassDesignContext.Provider>,
+      );
+      const row = screen.getByRole('button', { name: /^Transaction 0 Bitcoin · 2026-11-06/ });
+      expect(within(row).getByText('Transaction 0')).toHaveClass('sr-only');
+      const labels = { buy: 'Buy', sell: 'Sell', receive: 'Receive', send: 'Send', pay: 'Payment', swap: 'Swap' };
+      expect(within(row).getByText(labels[type])).toHaveClass('text-dfxGray-800');
+      expect(within(row).getByTestId('passkey-history-network')).toBeVisible();
+      expect(within(row).getByTestId('passkey-history-icon').querySelector('path')).toHaveAttribute('d', path);
+      if (type === 'send') expect(within(row).getByLabelText('On-chain')).toBeVisible();
+      fireEvent.click(row);
+      expect(onOpen).toHaveBeenCalledWith('payment');
+    } finally {
+      FeatureFlags.walletOnchainIcon = previous;
+    }
+  });
+
+  it('puts the kind beside the chain icon once for a pending sale without a date', () => {
+    const previous = FeatureFlags.walletOnchainIcon;
+    FeatureFlags.walletOnchainIcon = true;
+    try {
+      const sale: PasskeyTx = { ...items[0], type: 'sell', date: '', network: 'BTC', pending: true, onchain: true };
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyWalletHistory history={{ items: [sale], hasMore: false }} />
+        </GlassDesignContext.Provider>,
+      );
+      const line = screen.getByText('Sell');
+      expect(line).toHaveClass('text-base', 'font-semibold');
+      expect(within(line).getByTestId('passkey-history-network')).toHaveTextContent('BTC ·');
+      expect(within(line).getByLabelText('On-chain')).toBeVisible();
+      expect(within(line).getByText('Payout pending')).toHaveClass('block');
+    } finally {
+      FeatureFlags.walletOnchainIcon = previous;
+    }
+  });
+
+  it('keeps the clock, failed icon and their visible status lines in glass history', () => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletHistory
+          history={{
+            items: [
+              { ...items[0], pending: true, pendingLabel: 'Unconfirmed' },
+              { ...items[1], failed: true, statusLabel: 'Could not be sent' },
+            ],
+            hasMore: false,
+          }}
+        />
+      </GlassDesignContext.Provider>,
+    );
+    const [clock, failed] = screen.getAllByTestId('passkey-history-icon');
+    expect(clock).toHaveAttribute('data-icon', 'clock');
+    expect(clock.querySelector('path')).toHaveAttribute('d', 'M12 7v5l3 2M12 3a9 9 0 110 18 9 9 0 010-18z');
+    expect(failed).toHaveAttribute('data-icon', 'failed');
+    expect(failed.querySelector('path')).toHaveAttribute(
+      'd',
+      'M12 7.5v5.5M12 16.5h.01M12 3a9 9 0 110 18 9 9 0 010-18z',
+    );
+    expect(screen.getByText('Unconfirmed')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not be sent');
+  });
+
   it.each([
     ['buy', 'in', '-1 BTC', 'text-dfxGreen-300', 'M12 5v14M5 12h14'],
     ['buy', 'out', '+1 BTC', '', 'M12 5v14M5 12h14'],
@@ -70,7 +154,40 @@ describe('Passkey wallet history', () => {
     expect(screen.getByText('No transactions yet.')).toBeInTheDocument();
   });
 
-  it('shows five entries, expands and loads more when the sentinel intersects', async () => {
+  it('folds glass history back to two rows without discarding the additional page', () => {
+    const view = (count: number, hasMore = false) => (
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletHistory
+          history={{
+            items: items.slice(0, count).map((item, i) => (i === 0 ? { ...item, title: 'Receive' } : item)),
+            hasMore,
+          }}
+        />
+      </GlassDesignContext.Provider>
+    );
+    const { rerender } = render(view(0));
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(view(2));
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getAllByText('Receive')).toHaveLength(2);
+    rerender(view(2, true));
+    expect(screen.getByRole('button', { name: 'Show all' })).toHaveAttribute('aria-expanded', 'false');
+    rerender(view(3));
+    const fold = screen.getByRole('button', { name: 'Show all' });
+    expect(fold).toHaveAttribute('aria-controls', screen.getByRole('region').id);
+    expect(screen.queryByText('Transaction 2')).toBeNull();
+    fireEvent.click(fold);
+    expect(screen.getByText('Transaction 2')).toBeInTheDocument();
+    rerender(view(6));
+    expect(screen.getByText('Transaction 5')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(fold);
+    expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(2);
+    fireEvent.click(fold);
+    expect(screen.getByText('Transaction 5')).toBeInTheDocument();
+  });
+
+  it.each([false, true])('loads more on intersection and preserves the preview (glass %s)', async (glass) => {
     let callback: IntersectionObserverCallback | undefined;
     const observe = jest.fn();
     const disconnect = jest.fn();
@@ -97,13 +214,29 @@ describe('Passkey wallet history', () => {
           }),
       );
       const history: PasskeyHistory = { items, hasMore: true, loadMore };
-      const { rerender } = render(<PasskeyWalletHistory history={history} />);
-      for (let index = 0; index < 5; index += 1) {
+      const view = (value: PasskeyHistory) => (
+        <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
+          <PasskeyWalletHistory history={value} />
+        </GlassDesignContext.Provider>
+      );
+      const { rerender } = render(view(history));
+      for (let index = 0; index < (glass ? 2 : 5); index += 1) {
         expect(screen.getByText(`Transaction ${index}`)).toBeInTheDocument();
       }
       expect(screen.queryByText('Transaction 5')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Show more' })).toHaveClass('w-full', 'min-h-[48px]');
-      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      const fold = screen.getByRole('button', { name: glass ? 'Show all' : 'Show more' });
+      const section = screen.getByRole('region', { name: 'History' });
+      const card = section.querySelector('.passkey-history-card');
+      if (glass) {
+        expect(card).toContainElement(fold);
+        for (const row of screen.getAllByTestId('passkey-history-icon')) expect(card).toContainElement(row);
+        expect(card).not.toContainElement(screen.getByRole('heading', { name: 'History' }));
+      } else {
+        expect(card).toBeNull();
+        expect(fold.parentElement).toBe(section);
+      }
+      if (!glass) expect(fold).toHaveClass('w-full', 'min-h-[48px]');
+      fireEvent.click(fold);
       expect(screen.getByText('Transaction 5')).toBeInTheDocument();
       act(() => callback?.([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
       expect(loadMore).toHaveBeenCalledTimes(1);
@@ -111,7 +244,14 @@ describe('Passkey wallet history', () => {
       expect(loadMore).toHaveBeenCalledTimes(1);
       expect(screen.getByLabelText('Loading more transactions').children).toHaveLength(3);
       await act(async () => finish?.());
-      rerender(<PasskeyWalletHistory history={{ ...history, hasMore: false }} />);
+      rerender(view({ ...history, hasMore: false }));
+      if (glass) {
+        fireEvent.click(fold);
+        expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(2);
+        fireEvent.click(fold);
+        expect(screen.getByText('Transaction 5')).toBeInTheDocument();
+        expect(loadMore).toHaveBeenCalledTimes(1);
+      }
       await waitFor(() => expect(screen.getByText('That is all your transactions.')).toBeInTheDocument());
       expect(observe).toHaveBeenCalled();
       expect(disconnect).toHaveBeenCalled();

@@ -1,5 +1,6 @@
 import type { WalletRegistryAsset } from '@dfx.swiss/react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyAssetList, {
   knownAssetIcon,
   belowColumns,
@@ -449,6 +450,18 @@ describe('PasskeyAssetList', () => {
         expect(within(panel).queryByTestId('passkey-asset-icon')).not.toBeInTheDocument();
         expect(within(panel).getByRole('button', { name: 'Copy address Ethereum & EVM' })).toBeInTheDocument();
       }
+    });
+
+    it('omits a repeated network in glass even without icons and keeps other networks', () => {
+      FeatureFlags.walletAssetIcons = false;
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyAssetList rows={[mainnetRow, euroRow]} currency="EUR" addresses={addresses('Bitcoin')} />
+        </GlassDesignContext.Provider>,
+      );
+      const [bitcoin, euro] = within(list()).getAllByTestId('passkey-asset-row');
+      expect(within(bitcoin).getAllByText('Bitcoin')).toHaveLength(1);
+      expect(within(euro).getByTestId('passkey-asset-name').children).toHaveLength(2);
     });
 
     it('shows no icon and every subtitle while the switch is off', () => {

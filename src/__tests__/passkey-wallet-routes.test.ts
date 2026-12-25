@@ -120,11 +120,31 @@ describe('passkey wallet routes', () => {
   it('knows a page was opened by its parent only from the parent marker', () => {
     expect(openedFromParent({ walletParent: '/wallet/send' }, 'send-address')).toBe(true);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send-address')).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'send-address', true)).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'receive-address', true)).toBe(false);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send')).toBe(true);
     expect(openedFromParent({}, 'send')).toBe(false);
     expect(openedFromParent(null, 'send')).toBe(false);
     expect(openedFromParent(undefined, 'send')).toBe(false);
     expect(openedFromParent('/wallet', 'send')).toBe(false);
+  });
+
+  it.each([
+    ['buy', '/wallet/receive'],
+    ['sell', '/wallet/send'],
+  ] as const)('accepts only the dock and the original tile as parents of %s', (page, tile) => {
+    expect(openedFromParent({ walletParent: '/wallet' }, page, true)).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet' }, page, false)).toBe(false);
+    for (const walletParent of ['/wallet/', '/Wallet']) {
+      expect(openedFromParent({ walletParent }, page, true)).toBe(true);
+      expect(openedFromParent({ walletParent }, page, false)).toBe(false);
+    }
+    expect(openedFromParent({ walletParent: '/wallet/unknown' }, page, true)).toBe(false);
+    expect(openedFromParent({}, page, true)).toBe(false);
+    expect(openedFromParent({ walletParent: tile }, page, true)).toBe(true);
+    expect(openedFromParent({ walletParent: '/login' }, page, true)).toBe(false);
+    expect(openedFromParent(null, page, true)).toBe(false);
+    expect(WALLET_PATHS[WALLET_PARENT[page]]).toBe(tile);
   });
 
   it('does not recognize the removed pay page', () => {

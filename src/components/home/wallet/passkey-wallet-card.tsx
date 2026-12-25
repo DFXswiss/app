@@ -1,6 +1,7 @@
-import { useEffect, useRef, type JSX, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyDfxLogo from './passkey-dfx-logo';
+import { GlassDesignContext } from './passkey-glass/context';
 import { currencySymbol, formatWalletAmount, type WalletCurrency } from './passkey-price';
 import { WALLET_ROOT } from './passkey-wallet-routes';
 
@@ -62,6 +63,7 @@ export default function PasskeyWalletCard({
   reloading,
 }: PasskeyWalletCardProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
   const settings = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -74,7 +76,9 @@ export default function PasskeyWalletCard({
   const lastSeparator = formatted ? Math.max(formatted.lastIndexOf('.'), formatted.lastIndexOf(',')) : -1;
   return (
     <header
-      className="overflow-hidden rounded-[20px] p-[20px] text-white shadow-[0_3px_20px_-10px_rgba(0,0,0,0.25),0_12px_32px_rgba(7,36,64,0.14)] [container-type:inline-size]"
+      className={`overflow-hidden rounded-[20px] p-[20px] text-white shadow-[0_3px_20px_-10px_rgba(0,0,0,0.25),0_12px_32px_rgba(7,36,64,0.14)] [container-type:inline-size]${
+        glass && collapsible ? ' passkey-wallet-card-fold' : ''
+      }`}
       style={{ background: `${PASSKEY_CARD_BACKGROUND.backgroundImage} center / cover` }}
     >
       <div className="flex items-center gap-3">
@@ -92,11 +96,18 @@ export default function PasskeyWalletCard({
           >
             <PasskeyDfxLogo className="h-5 w-auto" idPrefix="dfxw" />
           </a>
-          <span className="h-4 w-px shrink-0 bg-white/20" aria-hidden="true" />
-          <span className="text-[20px] font-semibold">{t('Wallet')}</span>
+          {glass ? (
+            <span className="sr-only">{t('Wallet')}</span>
+          ) : (
+            <>
+              <span className="h-4 w-px shrink-0 bg-white/20" aria-hidden="true" />
+              <span className="text-[20px] font-semibold">{t('Wallet')}</span>
+            </>
+          )}
         </h1>
         {onReload && (
           <button
+            data-glass={glass ? 'card-control' : undefined}
             className={`ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-white/20 bg-white/10 disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800 ${focus}`}
             aria-label={t('Reload wallet')}
             aria-busy={reloading === true}
@@ -120,6 +131,7 @@ export default function PasskeyWalletCard({
           </button>
         )}
         <button
+          data-glass={glass ? 'card-control' : undefined}
           ref={settings}
           className={`relative ${onReload ? '' : 'ml-auto '}inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md border border-white/20 bg-white/10 px-4 py-1 text-base font-normal leading-normal disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800 [@container(max-width:359px)]:!w-11 [@container(max-width:359px)]:!p-0 ${focus}`}
           disabled={busy}
@@ -165,9 +177,12 @@ export default function PasskeyWalletCard({
           </span>
         )}
       </button>
-      {(expanded || chartAlways) && chart ? <div className="mt-[20px]">{chart}</div> : null}
+      {(expanded || chartAlways) && chart ? (
+        <div className={glass ? 'mt-[20px] passkey-wallet-card-chart' : 'mt-[20px]'}>{chart}</div>
+      ) : null}
       {collapsible && (
         <button
+          data-glass={glass ? 'card-fold' : undefined}
           aria-expanded={expanded}
           aria-controls="passkey-wallet-details"
           className={`-mx-[20px] -mb-[20px] mt-[20px] flex min-h-[48px] w-[calc(100%+40px)] items-center justify-between gap-3 border-t border-white/20 bg-black/20 px-[20px] text-base font-normal ${focus}`}

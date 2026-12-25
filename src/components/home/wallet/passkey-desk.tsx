@@ -9,7 +9,7 @@ import { useWalletApi } from '@dfx.swiss/react';
 import type { WalletAssetRegistry, WalletPortfolio, WalletPortfolioHistory } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -65,6 +65,7 @@ import PasskeyFiatBalances, {
   type FiatPendingAction,
   type ShownFiatBalances,
 } from './passkey-fiat-balances';
+import { GlassDesignContext } from './passkey-glass/context';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
@@ -132,6 +133,7 @@ import { askSparkOpenSends, PasskeySparkOpenHint, sparkOpenSendsAsked } from './
 import PasskeySparkReceive, { sparkReceiveMethods } from './passkey-spark-receive';
 import PasskeySparkSend from './passkey-spark-send';
 import {
+  DangerNotice,
   PasskeyReceivePanel,
   PasskeySendPanel,
   paymentErrorText,
@@ -528,6 +530,7 @@ export default function PasskeyDesk({
   const { translate, locale, language } = useSettingsContext();
   const { navigate } = useNavigation();
   const location = useLocation();
+  const glass = useContext(GlassDesignContext);
   const page = walletPage(location.pathname);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const deskSend = useSyncExternalStore(subscribeDeskSend, getDeskSend, getDeskSend);
@@ -650,7 +653,7 @@ export default function PasskeyDesk({
   const sheetOrigin = useRef<HTMLElement | null>(null);
   const sheetGeneration = useRef(0);
   // The sheet generation whose passkey list may still change the last-passkey warning; cleared by a refusal.
-  const revokeList = useRef<number>();
+  const revokeList = useRef<number | undefined>(undefined);
   const wordsGeneration = useRef(0);
   const wordsKeys = useRef<KeyRing | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1085,7 +1088,7 @@ export default function PasskeyDesk({
   }
 
   // Buy and sell stay on the DFX API, on the wallet's own pages. The bank tile signs in with the passkey login address
-  // and then pushes /wallet/buy or /wallet/sell as opened from its parent, so Back returns to the QR or camera page. A
+  // and then pushes /wallet/buy or /wallet/sell with the path that opened it, so Back returns to that page. A
   // trade page reached otherwise (reload, deep link, browser history) signs in on its own and stays where it is. A
   // sign-in that outlives its page or its passkey opens nothing. A wallet payment confirmed while sign-in is waiting,
   // including one queued before busy paints, still holds the passkey: no trade page opens. The session guard has
@@ -1133,6 +1136,8 @@ export default function PasskeyDesk({
         }
         // The referral page signs in only on the page itself, which then shows its content; it has no hand-off.
         if (target === 'referral') return;
+        // A cancelled or failed bank sign-in leaves Scan as the opener of the home entry's Send page.
+        if (origin === 'tile') glass?.current.delete(location.key);
         // Switch walletTradePages off (src/config/features/): the earlier hand-off to the app's /buy and /sell; a tile
         // pushes it, a wallet page replaces itself with it.
         if (!FeatureFlags.walletTradePages) {
@@ -1932,7 +1937,7 @@ export default function PasskeyDesk({
     navigate(WALLET_PATHS[next], { state });
   };
   const leavePage = (current: WalletSubpage) => {
-    if (openedFromParent(location.state, current)) navigate(-1);
+    if (openedFromParent(location.state, current, Boolean(glass))) navigate(-1);
     else navigate(WALLET_PATHS[WALLET_PARENT[current]], { replace: true });
   };
 
@@ -1951,7 +1956,7 @@ export default function PasskeyDesk({
     void saveMode(session.token, patch, (body) => createWalletClient().saveWalletMode(session, body));
   }
 
-  // On the QR or camera page, success pushes the wallet's own buy or sell page.
+  // The dock and the QR and camera pages open the same trade pages.
   function onBank(target: TradePage): void {
     startDfx(target, 'tile');
   }
@@ -2207,6 +2212,10 @@ export default function PasskeyDesk({
   // shown, Bitcoin Onchain offered by a config answer, no hosted test chain), so it never starts a DFX sign-in for a
   // trade the page then refuses.
   const bankBuy = mode === 'mainnet' && bitcoinOn && !hostedChain ? () => onBank('buy') : undefined;
+  // With no network link, Mainnet Send shows its bank tile only on the Bitcoin panel.
+  const sellFromBitcoin = () => onBank('sell');
+  const bankSell =
+    mainnetShown && bitcoinEnabled && (!networkPages || Boolean(networkSources.bitcoin)) ? sellFromBitcoin : undefined;
   // Expert mode's network page (Receive or Send), new for each mode, so nothing of a form or an address of the other mode
   // stays; while the mode is read, the loading state.
   function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
@@ -2361,7 +2370,7 @@ export default function PasskeyDesk({
         send={handbookSend ?? sendPayment}
         resubmit={resubmitPayment}
         progress={handbookSend ? undefined : sendProgress}
-        onSell={() => onBank('sell')}
+        onSell={sellFromBitcoin}
         sellDisabled={busy || submissionPending}
         sellBusy={dfxPending}
         network={network}
@@ -2559,9 +2568,15 @@ export default function PasskeyDesk({
       />
       <PasskeyWalletActions
         busy={busy || submissionPending}
+        entryKey={location.key}
+        onBuy={bankBuy}
+        onSell={bankSell}
         focused={leftPage && PAGE_ACTION[leftPage]}
         onAction={onAction}
       />
+      {glass && noteKind === 'dfx' && note !== undefined && fiatTarget === undefined && (
+        <DangerNotice title={t('DFX could not be reached')} hint={t(note)} />
+      )}
       {(mode === undefined || (mode === 'testnet' && networkPolicy === undefined)) && waitingView}
       {mode === 'testnet' && networkPolicy !== undefined && (
         <PasskeyTestnetAssets
