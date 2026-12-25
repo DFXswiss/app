@@ -35,6 +35,7 @@ import {
   createUser,
 } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
@@ -1085,7 +1086,9 @@ test.describe('Support dashboard (staff)', () => {
     );
 
     try {
-      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      // The stack serves the app over plain http, where the browser offers no navigator.clipboard: the app copies through
+      // copy-to-clipboard, and the test records what that copies (set up before the page loads).
+      const copied = await recordCopiedTexts(page);
       await openScreen(page, '/support/dashboard/all', jwt);
 
       await page.getByRole('button', { name: /Customer Search/ }).click();
@@ -1119,7 +1122,7 @@ test.describe('Support dashboard (staff)', () => {
       await copyButton.click();
 
       await expect(page.getByText('Vorlage auswählen', { exact: true })).toHaveCount(0);
-      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(filled);
+      await expect.poll(() => copied, { timeout: 10000 }).toEqual([filled]);
     } finally {
       await apiDelete(`support/template/${template.id}`, { jwt });
     }

@@ -838,8 +838,10 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   duration, result, app and API version), one per test (with its `topic`: area, group, label, order), per test step, per request (method, address, status, size,
   start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`
   above 100 ms) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
-  removed first. An incomplete log fails the run. A failed test keeps its screenshot and trace in
-  `environment-results/<environment>/`.
+  removed first. An incomplete log fails the run. A failed test keeps its screenshot in
+  `environment-results/<environment>/`; no trace is recorded (with its recording on, a page on dev stopped answering
+  after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
+  reported (type, message, route and build, redacted; never the account or the stack).
 - When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
 
 ## Relation to the existing suite under `e2e/`
@@ -864,7 +866,7 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
 1. `Resolve heads` fixes one commit per repository for the whole run.
 2. `Build the API image` builds the API from the private API repository with the read-only deploy key
    `E2E_API_CHECKOUT_KEY` and hands it to the shards encrypted with that key. `Build image <name>` builds
-   the frontend, the widget, wallet-api, electrs and front-api side by side, one job each, with the GitHub
+   the frontend, the widget, wallet-api, electrs and front-api one after another, one job each, with the GitHub
    Actions cache.
 3. Each `Shard <n>` loads the images, brings the stack up with `scripts/up.sh`, checks through front-api's
    `/version` that the API at the resolved commit answers, and runs its part of the `chromium` project
