@@ -1156,7 +1156,7 @@ der Signatur prüft das Gerät die vorbereitete Transaktion noch einmal (`@dfx.s
 DFXswiss/packages#405): nach der Prüfung und erneut unmittelbar vor der Signatur. Das gilt für jede Bitcoin-Transaktion
 der Wallet: eine Zahlung vom Desk, einen Verkauf an DFX, eine Zahlung einer importierten Wallet und die Stornierung
 einer Zahlung, für eine PRF- und eine Passwort-Wallet gleich. Signiert wird nichts, und die vorbereitete Transaktion wird
-bei wallet-api freigegeben, wenn
+bei wallet-api freigegeben oder läuft mit ihrer Gültigkeit ab, wenn
 
 - ihre Gültigkeit nach der Uhr des Geräts abgelaufen ist: **This payment has expired. Nothing was sent. Please start it
   again.** Geht die Uhr des Geräts der von wallet-api um mehr als die Gültigkeit einer Vorbereitung voraus, endet so
