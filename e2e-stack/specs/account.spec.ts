@@ -145,18 +145,7 @@ test.describe('Account area e2e', () => {
     await expect(page.getByText('Annual trading volume', { exact: true })).toBeVisible();
   });
 
-  test('/account without session redirects away (useUserGuard → /login)', async ({ page }) => {
-    await page.goto('/account');
-    await page.waitForLoadState('networkidle');
-
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'unauthenticated /account should leave /account',
-        timeout: 15000,
-      })
-      .not.toBe('/account');
-    expect(normPath(new URL(page.url()).pathname)).toMatch(/login/);
-  });
+  // /account without a session: shared/account-signed-out.spec.ts.
 
   // ---------------------------------------------------------------------------
   // /account/mail — gated by check2fa(BASIC); change mail + merge conflict
@@ -241,7 +230,7 @@ test.describe('Account area e2e', () => {
     await mailInput.fill(mailA);
     await page.getByRole('button', { name: 'Save' }).click();
 
-    // 409 with exists+merge → showLinkHint
+    // 409 with code ACCOUNT_MERGE_REQUESTED → showLinkHint
     await expect(page.getByText('It looks like you already have an account with DFX.')).toBeVisible({
       timeout: 20000,
     });
@@ -251,6 +240,53 @@ test.describe('Account area e2e', () => {
       ),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'OK' })).toBeVisible();
+  });
+
+  // The verify step checks the address again: when another account took it between save and verify, the API sends
+  // the merge mail and answers the code ACCOUNT_MERGE_REQUESTED; the screen shows the link hint and keeps the mail.
+  test('/account/mail verify step: an address another account took meanwhile shows the link hint', async ({ page }) => {
+    test.setTimeout(150000);
+
+    const user = await createUser({ tag: 'acct-mail-verify-b', language: 'EN' });
+    const newMail = e2eMail('acct-mail-verify-new');
+
+    await openScreen(page, '/2fa', user.jwt);
+    await completeMail2faOnPage(page, user.userDataId);
+
+    await page.goto('/account/mail');
+    await page.waitForLoadState('networkidle');
+    const mailInput = page.getByRole('textbox', { name: 'Email address' });
+    await expect(mailInput).toBeVisible({ timeout: 20000 });
+    await mailInput.fill(newMail);
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    await expect(page.getByPlaceholder('Email code')).toBeVisible({ timeout: 20000 });
+    const code = await waitForVerificationCode(user.userDataId, 'EmailVerification', 30000);
+
+    // Between save and verify another account signs up with the same address (the product's own signup path).
+    const other = await createUser({ tag: 'acct-mail-verify-a', mail: newMail, language: 'EN' });
+
+    await page.getByPlaceholder('Email code').fill(code);
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    await expect(page.getByText('It looks like you already have an account with DFX.')).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(
+      page.getByText(
+        /We have just sent you an email\. To continue with your existing account, please confirm your email address/,
+      ),
+    ).toBeVisible();
+
+    await waitForRow<{ id: number }>(
+      `SELECT id FROM account_merge
+       WHERE ("masterId" = $1 AND "slaveId" = $2) OR ("masterId" = $2 AND "slaveId" = $1)
+       ORDER BY id DESC LIMIT 1`,
+      [other.userDataId, user.userDataId],
+      20000,
+    );
+    const kept = await queryOne<{ mail: string }>(`SELECT mail FROM user_data WHERE id = $1`, [user.userDataId]);
+    expect(kept?.mail, 'the refused verify keeps the old address').toBe(user.mail);
   });
 
   // ---------------------------------------------------------------------------
@@ -369,18 +405,7 @@ test.describe('Account area e2e', () => {
     );
   });
 
-  test('/settings without session redirects away (useUserGuard → /login)', async ({ page }) => {
-    await page.goto('/settings');
-    await page.waitForLoadState('networkidle');
-
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'unauthenticated /settings should leave /settings',
-        timeout: 15000,
-      })
-      .not.toBe('/settings');
-    expect(normPath(new URL(page.url()).pathname)).toMatch(/login/);
-  });
+  // /settings without a session: shared/account-signed-out.spec.ts.
 
   test('/settings add bank account on a mail-only account shows the wallet hint and links to /connect', async ({
     page,
@@ -610,18 +635,7 @@ test.describe('Account area e2e', () => {
     expect(custodyAccount404, 'GET /v1/custody/account answered 404').toBeGreaterThan(0);
   });
 
-  test('/safe without session redirects away (useUserGuard → /login)', async ({ page }) => {
-    await page.goto('/safe');
-    await page.waitForLoadState('networkidle');
-
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'unauthenticated /safe should leave /safe',
-        timeout: 15000,
-      })
-      .not.toBe('/safe');
-    expect(normPath(new URL(page.url()).pathname)).toMatch(/login/);
-  });
+  // /safe without a session: shared/account-signed-out.spec.ts.
 
   // ---------------------------------------------------------------------------
   // /recommendation — pure loader → /account (+ guard chain when logged out)
@@ -640,15 +654,5 @@ test.describe('Account area e2e', () => {
       .toBe('/account');
   });
 
-  test('/recommendation without session ends on /login (account guard)', async ({ page }) => {
-    await page.goto('/recommendation');
-    await page.waitForLoadState('networkidle');
-
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'logged-out /recommendation → /account → /login',
-        timeout: 15000,
-      })
-      .toBe('/login');
-  });
+  // /recommendation without a session: shared/account-signed-out.spec.ts.
 });

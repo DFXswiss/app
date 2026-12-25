@@ -977,7 +977,7 @@ export function PasskeyReceivePanel({
   );
 }
 
-// The chips of a choice on the Receive and Send pages: the chosen one filled, the others outlined.
+// The chips of a choice on the Receive page: the chosen one filled, the others outlined.
 export const CHOICE_ON = 'min-h-[44px] rounded-full bg-dfxBlue-800 px-4 py-2 text-sm text-white';
 export const CHOICE_OFF =
   'min-h-[44px] rounded-full border border-dfxGray-500 bg-white px-4 py-2 text-sm text-dfxBlue-800';

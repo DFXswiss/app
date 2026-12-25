@@ -92,6 +92,7 @@ import {
   GRANT_RETIRED_TEXT,
   GRANT_STATUS_TEXT,
   WAYSTONE_ERROR_TEXT,
+  WAYSTONE_HISTORY_NETWORK,
   WAYSTONE_POLL_MS,
   WAYSTONE_RECIPIENT_TEXTS,
   WAYSTONE_RETRY_AFTER_MAX_MS,
@@ -2497,10 +2498,15 @@ describe('Waystone as a network of the shared Testnet', () => {
       title: 'Starting test coins',
       amount: '+10000 sats',
       date: 'Block 101',
-      network: 'Waystone',
+      // The asset is Bitcoin; Waystone is only its network, in brackets.
+      network: 'Bitcoin (Waystone)',
       networkKey: 'waystone',
       href: `https://waystone.info/tx/${TX_A}`,
     });
+    expect(WAYSTONE_HISTORY_NETWORK).toBe('Bitcoin (Waystone)');
+    // Every row of Waystone names Bitcoin, never Waystone alone as if it were the asset.
+    expect(ready.history.length).toBeGreaterThan(0);
+    for (const tx of ready.history) expect(tx.network).toBe('Bitcoin (Waystone)');
     expect(byTx(TX_B)).toMatchObject({ pending: true, title: 'Received' });
     expect(byTx(TX_PAY)).toMatchObject({ type: 'send', title: 'Sent', href: `https://waystone.info/tx/${TX_PAY}` });
     expect(byTx(TX_C)).toMatchObject({ pending: true, pendingLabel: 'Pending' });
@@ -2779,7 +2785,7 @@ describe('Waystone as a network of the shared Testnet', () => {
         </SendPageStepContext.Provider>,
       );
       await flush();
-      // The recipient: the page keeps its own heading, network choice and way back.
+      // The recipient: the page keeps its own heading, Testnet notice and way back.
       expect(step.report).toHaveBeenLastCalledWith(undefined);
       expect(step.setBack).toHaveBeenLastCalledWith(undefined);
       const panel = screen.getByTestId('waystone-send-inline');
@@ -2787,7 +2793,7 @@ describe('Waystone as a network of the shared Testnet', () => {
       field.value = DEST;
       fireEvent.keyDown(field, { key: 'Enter' });
       await flush();
-      // The amount: the network is fixed (the choice steps aside); Back returns to the recipient.
+      // The amount: the Testnet notice steps aside; Back returns to the recipient.
       expect(step.report).toHaveBeenLastCalledWith('Send', { inset: true });
       const backToRecipient = step.setBack.mock.calls[step.setBack.mock.calls.length - 1][0] as () => void;
       act(() => backToRecipient());

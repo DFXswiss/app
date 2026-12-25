@@ -78,7 +78,7 @@ export E2E_FRONT_API_FEATURE_ENV
 log_info "front-api runs with FEATURE_ENV=${E2E_FRONT_API_FEATURE_ENV} (its config/features/${E2E_FRONT_API_FEATURE_ENV}.json)."
 
 # The commit front-api's image was built from, read from its label (prebuilt or built above):
-# specs/front-api-version.spec.ts checks that /version names exactly it. Empty for an image without the label.
+# specs/shared/front-api-version.spec.ts checks that /version names exactly it. Empty for an image without the label.
 E2E_FRONT_API_COMMIT="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$E2E_FRONT_API_IMAGE" 2>/dev/null || true)"
 [[ "$E2E_FRONT_API_COMMIT" == "<no value>" ]] && E2E_FRONT_API_COMMIT=""
 export E2E_FRONT_API_COMMIT
@@ -340,6 +340,9 @@ fi
 # for buy, ETH in for sell): TransactionHelper fills its cache in onModuleInit and refreshes it only
 # every five minutes, so a row written afterwards stays invisible for the length of a whole test run.
 # The ETH minimum is small because the sell and swap tests quote 0.1 ETH and must stay above it.
+# AED (priced by the seed's price rules) is offered on the buy screen as well, so that GET /v1/fiat lists a payable
+# currency without a personal IBAN (personalIbanAvailable false) for specs/buy.spec.ts; the API and front-api cache
+# the fiat list, so the row has to change before this restart as well.
 log_info "Seeding boot-cached master data and restarting the API so it reads it..."
 compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
 INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
@@ -352,6 +355,7 @@ SELECT 'Ethereum', 'ETH', 'In', 0.05, 0
 WHERE NOT EXISTS (
   SELECT 1 FROM transaction_specification WHERE system = 'Ethereum' AND asset = 'ETH' AND direction = 'In'
 );
+UPDATE fiat SET sellable = true WHERE name = 'AED';
 SQL
 compose restart api
 if ! wait_for_healthy api 540; then
@@ -379,11 +383,13 @@ GRANT SELECT ON country, language TO front_api_e2e;
 SQL
 
 # The further API processes (compose.yml): api-webauthn with the WebAuthn origin of the staff YubiKey fallback,
-# api-switch-off with the switch hardwareKeyLogin off, and api-dev-login, the DFX API of the DEV pair with the dev
+# api-switch-off with the switch hardwareKeyLogin off, api-approval (the one process without
+# LOC_HARDWARE_KEY_ADMIN_APPROVAL=off, so it runs that switch as backend src/config/environments/loc.ts sets it), and
+# api-dev-login, the DFX API of the DEV pair with the dev
 # login text, which front-api-dev reaches (so before the hosted names below). Only now, on the schema and the seeded rows
 # of the api service, which they neither create nor change; none needs another, so they start together and each gets
 # the api service's healthcheck budget.
-extra_apis=(api-webauthn api-switch-off api-dev-login)
+extra_apis=(api-webauthn api-switch-off api-approval api-dev-login)
 log_info "Starting ${extra_apis[*]} (the further API processes)..."
 if ! compose up -d --no-deps "${extra_apis[@]}"; then
   log_error "The further API processes did not start. Recent logs:"

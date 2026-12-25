@@ -3852,7 +3852,7 @@
       "id": "expert-desk-send-testnet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-testnet",
-      "description": "/wallet/send on Testnet: the choice of Mutinynet and Waystone, no Mainnet send panel"
+      "description": "/wallet/send on Testnet: Waystone without a network choice, not available on the local host, with the Testnet notice; no Mainnet send panel"
     },
     {
       "id": "expert-phone-settings-off",
@@ -3924,7 +3924,7 @@
       "id": "expert-phone-send-testnet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-testnet",
-      "description": "/wallet/send on Testnet: the choice of Mutinynet and Waystone, no Mainnet send panel (phone)"
+      "description": "/wallet/send on Testnet: Waystone without a network choice, not available on the local host, with the Testnet notice; no Mainnet send panel (phone)"
     },
     {
       "id": "expert-desk-testnet-home-waystone",
@@ -3942,7 +3942,7 @@
       "id": "expert-desk-send-waystone",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone",
-      "description": "/wallet/send on Testnet, Waystone chosen: its recipient step on the page itself, no sheet over it"
+      "description": "/wallet/send on Testnet, Waystone: its recipient step on the page itself, no sheet over it"
     },
     {
       "id": "expert-phone-testnet-home-waystone",
@@ -3960,7 +3960,7 @@
       "id": "expert-phone-send-waystone",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone",
-      "description": "/wallet/send on Testnet, Waystone chosen: its recipient step on the page itself, no sheet over it (phone)"
+      "description": "/wallet/send on Testnet, Waystone: its recipient step on the page itself, no sheet over it (phone)"
     },
     {
       "id": "expert-desk-testnet-history",
@@ -4068,31 +4068,25 @@
       "id": "expert-desk-send-waystone-loading",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-loading",
-      "description": "/wallet/send on Testnet, Waystone chosen while its account loads: Loading … inset on the page"
+      "description": "/wallet/send on Testnet, Waystone while its account loads: Loading … inset on the page"
     },
     {
       "id": "expert-desk-send-waystone-error",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-error",
-      "description": "/wallet/send on Testnet, Waystone chosen after its account read failed: not available, the reason and Try again"
+      "description": "/wallet/send on Testnet, Waystone after its account read failed: not available, the reason and Try again"
     },
     {
       "id": "expert-desk-send-mainnet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-mainnet",
-      "description": "/wallet/send on Mainnet: the choice of Bitcoin, Spark and Lightning with Bitcoin chosen above its send panel"
+      "description": "/wallet/send on Mainnet: the one destination field (the Bitcoin send panel), without a network choice"
     },
     {
-      "id": "expert-desk-send-spark-unavailable",
+      "id": "expert-desk-send-mainnet-no-bitcoin",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
-      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-spark-unavailable",
-      "description": "/wallet/send on Mainnet, Spark chosen: Sending is not available on Spark yet."
-    },
-    {
-      "id": "expert-desk-send-mutinynet-unavailable",
-      "source": "src/components/home/wallet/passkey-network-receive.tsx",
-      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-mutinynet-unavailable",
-      "description": "/wallet/send on Testnet, Bitcoin Testnet (Mutinynet) chosen: Sending is not available on it yet, with the Testnet notice"
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-mainnet-no-bitcoin",
+      "description": "/wallet/send on Mainnet where wallet-api does not offer Bitcoin Onchain: only the note that it is not available for this wallet right now (the gate names it Bitcoin Regtest), no destination field, no Paste and no network choice"
     },
     {
       "id": "expert-desk-receive-mutinynet-loading",
@@ -4248,31 +4242,25 @@
       "id": "expert-phone-send-waystone-loading",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-loading",
-      "description": "/wallet/send on Testnet, Waystone chosen while its account loads: Loading … inset on the page (phone)"
+      "description": "/wallet/send on Testnet, Waystone while its account loads: Loading … inset on the page (phone)"
     },
     {
       "id": "expert-phone-send-waystone-error",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-error",
-      "description": "/wallet/send on Testnet, Waystone chosen after its account read failed: not available, the reason and Try again (phone)"
+      "description": "/wallet/send on Testnet, Waystone after its account read failed: not available, the reason and Try again (phone)"
     },
     {
       "id": "expert-phone-send-mainnet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-mainnet",
-      "description": "/wallet/send on Mainnet: the choice of Bitcoin, Spark and Lightning with Bitcoin chosen above its send panel (phone)"
+      "description": "/wallet/send on Mainnet: the one destination field (the Bitcoin send panel), without a network choice (phone)"
     },
     {
-      "id": "expert-phone-send-spark-unavailable",
+      "id": "expert-phone-send-mainnet-no-bitcoin",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
-      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-spark-unavailable",
-      "description": "/wallet/send on Mainnet, Spark chosen: Sending is not available on Spark yet. (phone)"
-    },
-    {
-      "id": "expert-phone-send-mutinynet-unavailable",
-      "source": "src/components/home/wallet/passkey-network-receive.tsx",
-      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-mutinynet-unavailable",
-      "description": "/wallet/send on Testnet, Bitcoin Testnet (Mutinynet) chosen: Sending is not available on it yet, with the Testnet notice (phone)"
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-mainnet-no-bitcoin",
+      "description": "/wallet/send on Mainnet where wallet-api does not offer Bitcoin Onchain: only the note that it is not available for this wallet right now (the gate names it Bitcoin Regtest), no destination field, no Paste and no network choice (phone)"
     },
     {
       "id": "expert-phone-receive-mutinynet-loading",
@@ -4385,13 +4373,13 @@
     {
       "id": "expert-mainnet-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.3 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.5 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
     },
     {
       "id": "expert-trade-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.3 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.5 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     },
     {

@@ -62,7 +62,10 @@ import { createWalletClient } from './wallet-client';
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
-export const WAYSTONE_TITLE = 'Waystone';
+// What the common history of Testnet names before the date of each Waystone row: the asset, Bitcoin, with Waystone as
+// its network in brackets, as the Mutinynet rows say Bitcoin Testnet (Mutinynet). Waystone alone would name the network
+// as if it were the asset.
+export const WAYSTONE_HISTORY_NETWORK = 'Bitcoin (Waystone)';
 
 /**
  * How long Waystone waits after one read of the account ends before it reads again, while the page is visible.
@@ -307,9 +310,9 @@ function SendSheet({
 
   const busy = stage.step === 'checking' || stage.step === 'confirming';
   // The wallet's Send page (PasskeyWalletPage), as Bitcoin's steps tell it: the heading of the step (after the recipient
-  // the network is fixed, so the page's network choice and notice step aside), the way back of the step (amount ->
-  // recipient, review -> cancelled review, result -> Done), and the page held while the payment is checked or confirmed,
-  // so no network choice and no way back can leave a running payment or its result.
+  // the page's Testnet notice steps aside), the way back of the step (amount -> recipient, review -> cancelled review,
+  // result -> Done), and the page held while the payment is checked or confirmed, so no way back can leave a running
+  // payment or its result.
   const sendPageStep = useSendPageStep();
   const reportStep = sendPageStep?.report;
   const setStepBack = sendPageStep?.setBack;
@@ -644,7 +647,7 @@ export function waystoneHistory(
   t: Translate,
   locale?: string,
 ): PasskeyTx[] {
-  const network = t(WAYSTONE_TITLE);
+  const network = t(WAYSTONE_HISTORY_NETWORK);
   const sats = (value: number, sign: '+' | '-' | '') => `${sign}${t('{{sats}} sats', { sats: String(value) })}`;
   const rows: PasskeyTx[] = [];
   const incoming = waystoneIncoming(account);
@@ -804,7 +807,7 @@ function WaystoneNetworkReader({
 }
 
 /**
- * Waystone on the wallet's one Send page (Expert mode, network choice Waystone): the steps of #2314 (recipient by
+ * Waystone on the wallet's one Send page (Expert mode, Testnet, without a network choice): the steps of #2314 (recipient by
  * camera, paste or typing, amount, the review the package checked, the wallet's confirmation, the result) on the page
  * itself; `unavailable` renders the page's generic unavailable state where Waystone is not ready, with Try again while a
  * start can still end ready.

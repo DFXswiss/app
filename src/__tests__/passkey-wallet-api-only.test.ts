@@ -187,8 +187,9 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // `https://<domain>/.well-known/lnurlp/<name>` into the app's own `/pl?lightning=` link; no request, no storage.
   'util/lnurl': new Set(['Lnurl']),
   // The build-time feature switches of src/config/features/ and the name of the file the build chose (for the runtime
-  // switch-off of passkey-opening.ts, read only in a development build or a build of test.json); it reads no wallet data
-  // and calls no service.
+  // switch-offs of passkey-opening.ts, passkey-login-start.ts and passkey-network-mode.ts, read only in a development
+  // build or a build of test.json, for the hosted test chain of passkey-network-mode.ts, and for the Bitcoin Onchain
+  // label of a local chain in passkey-desk.tsx); it reads no wallet data and calls no service.
   'config/feature-flags': new Set(['FeatureFlags', 'FEATURE_ENVIRONMENT']),
   // The one stream of wallet-api's event route GET <api>/v1/wallet/events (switch walletLiveUpdates): fetch with a
   // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that
@@ -325,7 +326,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'SparkDeviceSession',
       'sparkNetworkOf',
       // Scan to pay of a third-party Lightning address or LNURL-pay (owner decision D2, reversed flow): the package
-      // chooses each URL from the scanned text and checks the answers; its only requests are the GETs of the `get`
+      // takes the pay request URL from the scanned text and the callback URL from that answer only when it passes the
+      // package's host rule, and checks the answers; its only requests are the GETs of the `get`
       // this file passes (passkey-lnurl-direct.ts, the named exception), never one of its own.
       'fetchSparkLnurlPayRequest',
       'fetchSparkLnurlInvoice',

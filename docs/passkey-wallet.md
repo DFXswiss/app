@@ -4,6 +4,32 @@
 
 Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
 
+Mit dem Schalter `walletPasskeyTilePrompt` (sein Wert je Umgebung steht in `src/config/features/`) öffnet die Wallet
+nach dem Klick auf **Passkey** die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein Passwortmanager) selbst,
+ohne weiteren Klick auf **Log in**. Dahinter steht **Preparing your login…** mit **Cancel**; nach deiner Bestätigung
+geht es weiter wie nach **Log in**: Die Wallet ist offen; bei einem Konto mit Passwort öffnet sie der auf dem Gerät
+gemerkte Schlüssel („Keep the wallet unlocked on this device“), sonst folgt zuerst sein Passwortschritt.
+Keine Abfrage öffnet sich von selbst, wenn die Wallet in diesem Tab schon offen ist oder sich beim
+Laden von selbst öffnet, wenn sie nach dem Passwort fragt, offline ihren letzten Stand zeigt, ihre Fehlerkarte zeigt,
+weil sich die behaltene Sitzung beim Laden nicht wiederherstellen liess, in einem anderen Tab offen ist, dieser Browser
+oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und Passwort offen hatte
+(dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade nicht angeboten
+wird). In zwei Fällen zeigt die Wallet danach ihre Anmeldekarte mit **Log in**, nicht die Auswahl **Do
+you already have a DFX wallet?** und keine Fehlerkarte: wenn der Browser die Abfrage mit `NotAllowedError` zurückweist
+(du lehnst sie ab, oder Safari blockiert sie), und wenn die Wallet meldet, dass dein Klick zu lange zurückliegt
+(`user-activation-missing`; sie prüft das selbst in jedem Browser, der es meldet). Bei einem anderen Abbruch (etwa
+`AbortError`) erscheint wie nach **Log in** die Auswahl; scheitert die Abfrage (etwa ohne Verbindung oder mit einem
+unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder die Karte zum unbekannten Passkey. Mit
+**Cancel** zeigt die Wallet ihre Anmeldekarte. Eine zweite Abfrage öffnet sich in keinem dieser Fälle von selbst, auch
+nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im Browser, sobald die Wallet-Seite geladen war. Ohne den
+Schalter, und über `/wallet`, die Wallet-Kachel der Startseite oder den Menüpunkt Wallet, zeigt die Wallet ihre
+Anmeldekarte mit **Log in**, ebenso über **DFX Bitcoin Wallet** der Wallet-Auswahl, solange kein frisches Ziel wartet
+(siehe nächster Satz). Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur
+`/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, melden dich **Passkey**
+und **DFX Bitcoin Wallet** der Wallet-Auswahl direkt in `/login` an, mit oder ohne den Schalter: Die Passkey-Abfrage
+öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten
+sich beide wie ohne Ziel.
+
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
 einem neuen Tab, in einem geschlossenen und wieder geöffneten Tab oder Browser (auch mit wiederhergestellten Tabs), beim
@@ -742,8 +768,8 @@ und **Continue** lässt das Wallet-Paket genau diese Antwort bezahlen (`sendDest
 der Rechnung, der des Codes oder der eingegebene, entscheidet das Paket aus der Antwort von wallet-api, nicht die App.
 
 Danach steht **Preparing the payment…**, dann die vorbereitete Zahlung: der Gesamtbetrag gross, darunter **Amount**,
-**Fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1 BTC** mit dem
-Kurs und Zeitpunkt von wallet-api, **Expires** und **Offer valid until**. Nennt die vorbereitete Zahlung Betrag,
+**Network fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1 BTC** mit
+dem Kurs und Zeitpunkt von wallet-api, **Expires** und **Offer valid until**. Nennt die vorbereitete Zahlung Betrag,
 Gebühr oder Gesamtbetrag nicht, bleibt **Confirm and send** deaktiviert, und es steht **This payment cannot be
 confirmed: its amount, fee or total is missing.** **Confirm and send** lässt das Gerät genau die gezeigten Sats
 signieren und nichts darüber, **Refresh the offer** holt ein aktuelles Angebot, **Back** lehnt ab und führt zur Kamera
@@ -1127,7 +1153,11 @@ Passkey-Wallet nicht bezahlt.
 
 Die Wallet zeigt Waystone in der gemeinsamen Anlagenliste von Testnet und die Transaktionen im gemeinsamen
 Verlauf mit Links zu waystone.info. **Receive** und **Send** verwenden dieselben Seiten wie die anderen Netze.
-Ist Waystone das einzige aktive Netz des angezeigten Modus, öffnen beide Seiten Waystone direkt ohne Netzwahl.
+Ist Waystone das einzige aktive Netz des angezeigten Modus, öffnet Receive Waystone direkt ohne Netzwahl. Send zeigt
+nie eine Netzwahl: auf Testnet öffnet es Waystone, wo wallet-api Waystone anbietet; bietet wallet-api auf Testnet nur
+andere Netze an, sagt es, dass Waystone nicht verfügbar ist. Bietet wallet-api im Modus gar kein Netz an, oder nennt
+ein Link (`?network=`) ein Netz, das wallet-api im Modus nicht anbietet, zeigt Send stattdessen den allgemeinen Hinweis
+(`NoChoice` in `PasskeyNetworkSend`): dass kein Netz verfügbar ist, oder dass das verlinkte Netz nicht verfügbar ist.
 Bietet wallet-api insgesamt nur Waystone an, öffnet sich Testnet auch bei ausgeschaltetem Expertenmodus und
 bei gespeicherter Mainnet-Einstellung. Die gespeicherte Einstellung bleibt erhalten.
 
@@ -1136,7 +1166,12 @@ Waystone ausserdem die bestehende Freigabe `waystoneRegtest` der API und den pas
 für `BitcoinRegtest` und `BitcoinMutinynet` sind unabhängig davon. Auf Mainnet liest die Wallet keine
 Waystone-Daten. Die frühere Offline-Demo und die separate Seite `/wallet/waystone` sind entfallen.
 
-Auf Testnet steht Waystone als Zeile **Waystone** in der einen Anlagenliste. Sie liest zuerst das Konto bei wallet-api.
+Die Anlage auf Waystone ist Bitcoin; Waystone ist nur ihr Netz (Entscheid des Owners vom 2026-12-21). Auf Testnet steht
+sie deshalb als Zeile **Bitcoin** mit dem Bitcoin-Symbol und **Waystone** als Netzzeile darunter in der einen
+Anlagenliste, so wie die Zeile **Bitcoin** mit **Bitcoin Testnet (Mutinynet)** darunter; die Netzzeile unterscheidet die
+beiden. Im gemeinsamen Verlauf steht vor dem Datum jeder Waystone-Zeile **Bitcoin (Waystone)**, so wie dort **Bitcoin
+Testnet (Mutinynet)** steht. Nur wo die Wallet ein Netz nennt (Netzwahl und Netzname von **Receive** und **Send**, die
+Adresse der aufgeklappten Zeile, die Sätze zum Netz), steht Waystone allein. Die Zeile liest zuerst das Konto bei wallet-api.
 Erst wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registriert die Wallet ihre feste Waystone-Adresse
 und die Zeile ist bereit (Guthaben, aufklappbar zur Adresse mit Copy); in jedem anderen Modus, ohne Modus, gesperrt und
 ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waystone-Text.
@@ -1184,9 +1219,9 @@ ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waysto
   (**Received**, auch nach dem Ausgeben) und die eigenen Zahlungen mit ihrem Status. Links gehen nur zum Explorer
   https://waystone.info/.
 - **Empfangen und Senden:** **Receive** führt über die Wahl der Netze zur Einzahlungsansicht jedes Netzes mit
-  QR-Code, Adresse, **Copy** und **Share**. **Send** führt über dieselbe Wahl zu den Schritten von Waystone auf der
-  Seite selbst: der Empfänger getippt, eingefügt oder gescannt, dann der Betrag. Ab dem Betrag stehen die Netzwahl und
-  der Hinweis nicht mehr da, und solange die Zahlung geprüft oder bestätigt wird, hält die Seite ihren Weg zurück an.
+  QR-Code, Adresse, **Copy** und **Share**. **Send** zeigt keine Wahl, sondern gleich die Schritte von Waystone auf
+  der Seite selbst: der Empfänger getippt, eingefügt oder gescannt, dann der Betrag. Ab dem Betrag steht der Hinweis
+  nicht mehr da, und solange die Zahlung geprüft oder bestätigt wird, hält die Seite ihren Weg zurück an.
   Das Paket prüft die vorbereitete Zahlung, die Wallet zeigt sie im Aufbau jeder Prüfung (wie Bitcoin) mit Betrag,
   Netzwerkgebühr, Summe, Wechselgeld und Transaktions-ID, und **Confirm and send** bestätigt sie mit der
   gewohnten Zahlungsbestätigung (Passkey, beim E-Mail-Konto das Passwort) für `BitcoinRegtest`, bevor etwas signiert
@@ -1456,8 +1491,8 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   DEV-Host). `families` und `features` behalten ihre Bedeutung: ein Netz braucht seinen Eintrag zusätzlich. Ein Netz,
   das nicht angeboten wird, hat keine Wahl, keine Zeile, kein Guthaben, keinen Verlauf, kein Linkziel und keine Anfrage
   (kein Konto von Bitcoin beim Start und bei jedem Neuladen, kein Mutinynet-Konto, kein Waystone-Konto, keine
-  Transaktionsseite). Bleibt einem Modus genau ein Netz, zeigen Receive und Send keine Wahl, sondern gleich dessen
-  gewöhnliche Ansicht; ohne Netz sagen sie **No network is available for this wallet right now.** Bietet nur der
+  Transaktionsseite). Bleibt einem Modus genau ein Netz, zeigt Receive keine Wahl, sondern gleich dessen gewöhnliche
+  Ansicht (Send zeigt nie eine Wahl, siehe unten); ohne Netz sagen beide **No network is available for this wallet right now.** Bietet nur der
   andere Modus Netze an, zeigt die Wallet diesen, auch einem Konto ohne Expertenmodus; der gespeicherte Modus des
   Kontos bleibt dabei unverändert, und bieten beide Modi Netze an, gilt er. Ein Link (`?network=`, die
   Bitcoin-Adressseiten) auf ein Netz, das nicht angeboten wird, sagt, dass es nicht verfügbar ist, und öffnet nie ein
@@ -1483,16 +1518,29 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den
   **Copy** und **Share** weitergeben (bei einer Lightning-Adresse stattdessen der https-Zahlungslink ihrer LNURL,
   `https://<App-Host>/pl?lightning=LNURL1…`, während Text, Copy und Share die Adresse selbst behalten), dieser Text
-  (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück), Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
+  (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück), Copy, Share und der Weg zurück oben links. Ein
+  Lightning-Wallet liest aus diesem Link den Parameter `lightning`; eine gewöhnliche Handykamera öffnet die Seite `/pl`,
+  die dann die Adresse `name@domain` zeigt, mit **Open in a Lightning wallet** (die URI `lightning:` der LNURL),
+  **Copy address** und dem Satz, die Adresse in einem Lightning-Wallet zu öffnen oder einzufügen, wo der Betrag
+  eingegeben wird. Das gilt nur, wenn die LNURL genau `https://<Adress-Domain>/.well-known/lnurlp/<Name>` ergibt: https,
+  genau die Lightning-Adress-Domain dieses Builds (`LIGHTNING_ADDRESS_DOMAINS` von `@dfx.swiss/wallet` für die
+  Umgebung des Seiten-Hosts, dieselbe Quelle wie Receive; `dfx.swiss` auf PRD, `dev.dfx.swiss` auf DEV), ohne Port,
+  Zugangsdaten, Query oder Fragment, und ein Name aus 16 Hex-Zeichen wie bei einer registrierten Adresse. Die Seite
+  fragt die Adress-Domain nichts, prüft nicht, ob die Adresse existiert, lädt keinen Zahlungslink und schreibt nichts in
+  den Sitzungsspeicher der Zahlungslinks; ein dort gespeicherter älterer Zahlungslink erscheint nicht an ihrer Stelle.
+  Jeder andere fremde oder fehlerhafte Link und jeder solche Link auf einem Build ohne Adress-Domain (STG, lokal) endet
+  wie bisher in «Invalid payment link», ohne geladen zu werden (`isDfxPaymentUrl` bleibt unverändert). Betrag,
+  Rechnung und Bezahlen aus dem DFX-Wallet gibt es auf dieser Seite nicht. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
   gleich aus. Mainnet bietet zusätzlich **Bank purchase**, wo wallet-api Bitcoin Onchain anbietet (nicht auf einer
   Testkette eines ausgelieferten Builds), Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
   aber nur, wenn wallet-api es im gezeigten Modus anbietet; sonst sagt die Seite, dass es nicht verfügbar ist. **Send**
-  zeigt dieselbe Wahl: Mainnet beginnt mit Bitcoin Onchain (wo angeboten) und seinem
-  Sendefenster, das auch eine Lightning-Rechnung, einen Zahlungscode oder eine Spark-Adresse annimmt und über die
+  zeigt keine Wahl, sondern das Netz, das im Modus sendet: auf Mainnet Bitcoin Onchain mit seinem Sendefenster (bietet
+  wallet-api Bitcoin Onchain nicht an, steht **Bitcoin Onchain is not available for this wallet right now.**), das auch eine Lightning-Rechnung, einen Zahlungscode oder eine Spark-Adresse annimmt und über die
   Spark-Sitzung bezahlt, solange wallet-api die Familie `spark` und das Netz des Ziels anbietet (eine Spark-Adresse
   braucht `Spark`, eine Rechnung, LNURL oder Lightning-Adresse `Lightning`; sonst sagt die Seite, dass dieses Netz
-  nicht verfügbar ist, und bezahlt nichts); die Wahlen Spark und Lightning senden noch nicht; auf Testnet zeigt Waystone seine Schritte auf der Seite selbst,
-  mit derselben Prüfung und demselben Ergebnis wie Bitcoin, Mutinynet sendet noch nicht.
+  nicht verfügbar ist, und bezahlt nichts); auf Testnet zeigt Waystone seine Schritte auf der Seite selbst, mit
+  derselben Prüfung und demselben Ergebnis wie Bitcoin. Ein Link zu einem Netz, das wallet-api im Modus nicht anbietet,
+  sagt, dass es nicht verfügbar ist; ein Link zu einem angebotenen Netz öffnet dasselbe Feld.
 - **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet dieselbe Anlagenliste und denselben Verlauf wie Mainnet,
   mit einer Zeile je angebotenem Netz, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit
   ihrer Adresse zum Aufklappen; während ihr Konto gelesen wird, die Ladezeile; schlägt das Lesen fehl, steht der Satz
@@ -1506,8 +1554,12 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
 
 Ist der Schalter aus, gibt es keine Wahl in den Einstellungen. Bietet wallet-api auf Mainnet mehrere Netze an, zeigt
 die Empfangsseite die verfügbaren Familien. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.
-Die Anzahl der dort aktiven Netze entscheidet über die Anzeige. Bei mehreren gibt es eine Auswahl, bei einem
-öffnet sich dieses Netz direkt, bei keinem erscheint ein Hinweis auf die fehlende Verfügbarkeit.
+Auf Receive entscheidet die Anzahl der dort aktiven Netze über die Anzeige: bei mehreren gibt es eine Auswahl, bei
+einem öffnet sich dieses Netz direkt, bei keinem erscheint ein Hinweis auf die fehlende Verfügbarkeit. Send zeigt keine
+Auswahl, sondern das Netz, das im Modus sendet (Mainnet Bitcoin Onchain, Testnet Waystone), oder den Hinweis, dass es
+nicht verfügbar ist; ohne aktives Netz denselben Hinweis wie Receive. Ohne Expertenmodus und ohne Link, wo wallet-api
+auf Mainnet mehrere Netze, aber nicht Bitcoin Onchain anbietet, zeigt Send wie bisher **Sending is not available for
+this wallet yet.**
 `window.__dfxWalletExpertModeOff` schaltet den Schalter zur Laufzeit aus, nie ein, und wird nur in einem
 Entwicklungs-Build und einem Build des Test-Schaltersatzes (`test.json`) gelesen: Die Specs des visuellen Gates zeigen
 die Wallet so wie ein Build mit dem Schalter aus (`e2e/visual/fixtures.ts`), `e2e/passkey-expert-mode.spec.ts` hebt das

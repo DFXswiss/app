@@ -2151,8 +2151,9 @@ export default function PasskeyDesk({
     waystone: { open, walletApi },
   };
   // The network a link names (`?network=`), whatever the mode or the policy; the Bitcoin address pages
-  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain. The page opens it only where it is offered and
-  // never another network in its place (pageStart).
+  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain. Receive opens it only where it is offered and
+  // never another network in its place (pageStart); Send shows the mode's sending network for an offered link and says
+  // that a network not offered is not available (PasskeyNetworkSend).
   const linkedNetwork = (current: WalletSubpage): WalletNetwork | undefined =>
     current === 'receive-address' || current === 'send-address'
       ? 'bitcoin'
@@ -2213,8 +2214,9 @@ export default function PasskeyDesk({
     if (mode === undefined || networkPolicy === undefined) return waitingView;
     const networks = modeNetworks(mode);
     // A new page for each mode, each set of offered networks and each linked network: nothing of another mode or network
-    // stays, and a link that changes on the same page (`?network=`) starts the page again, so the page never shows
-    // another network than the one its link names.
+    // stays, and a link that changes on the same page (`?network=`) starts the page again: Receive never shows
+    // another network than the one its link names, and Send shows the mode's sending network for an offered link and
+    // the unavailable note for one that is not offered (PasskeyNetworkSend).
     const linked = linkedNetwork(current);
     const pageKey = `${open?.token}:${mode}:${networks.join(',')}:${linked ?? ''}`;
     return current === 'receive' || current === 'receive-address' ? (
@@ -2312,8 +2314,12 @@ export default function PasskeyDesk({
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
     const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
-    // On Send every link that names a network (`?network=`, offered or not) is the network page: the family path has
-    // only Bitcoin's send form, which must never stand in for another network.
+    // On Send every link that names a network (`?network=`, offered or not) is the network page: the family path takes
+    // no network links. On the network page a link to a network the mode does not offer wins: NoChoice says that the
+    // linked network is not available. Otherwise the page opens the mode's one Send field (on Testnet Waystone's panel)
+    // while the mode's sending network is offered, on Mainnet only with Bitcoin Onchain's source; otherwise, while the
+    // mode offers any network, it says the sending network is not available; if it offers none, NoChoice says no network
+    // is available.
     if (networkPages || linked !== undefined) {
       return (
         <>
