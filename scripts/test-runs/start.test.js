@@ -48,14 +48,14 @@ test('without a name it starts exactly the due runs, each in a clean copy that i
     { rows: `a,0,0,0,\nfresh,${fresh},1.000,4,pass\n`, prepare: `echo x >> ${outside}/prepared` },
   );
   assert.equal(await start('--list'), 0);
-  assert.deepEqual(lines, ['a: never run', 'b: without a row', '2 of 3 runs are due']);
+  assert.deepEqual(lines, ['a: never run', 'b: without a row', '2 of 3 runs are due, 0 ignored']);
 
   assert.equal(await start(), 1);
   const cores = os.cpus().length;
   const [a, b, c] = list();
-  assert.match(a, new RegExp(`^a,\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ,\\d+\\.\\d{3},${cores},pass$`));
-  assert.match(b, /^b,.*,fail$/);
-  assert.equal(c, `fresh,${fresh},1.000,4,pass`);
+  assert.match(a, new RegExp(`^a,\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ,\\d+\\.\\d{3},${cores},pass,$`));
+  assert.match(b, /^b,.*,fail,$/);
+  assert.equal(c, `fresh,${fresh},1.000,4,pass,`);
   assert.ok(!fs.existsSync(`${outside}/fresh`));
 
   const copies = fs.readFileSync(`${outside}/copies`, 'utf8').trim().split('\n');
@@ -82,12 +82,12 @@ test('a run in which no test ran keeps its row', async (t) => {
     'e2e/none: one at a time on a machine (the stack)',
     'e2e/none: no test ran, its row stays as it is',
   ]);
-  assert.equal(list()[0], 'e2e/none,0,0,0,');
+  assert.equal(list()[0], 'e2e/none,0,0,0,,');
   // Playwright without a test, and a stack trace of the stack itself.
   fs.writeFileSync(path.join(root, 'e2e.sh'), 'echo "Error: No tests found."; echo "    at start (up.ts:3:1)"; exit 1');
   assert.equal(await start('e2e/none'), 2);
-  assert.equal(list()[0], 'e2e/none,0,0,0,');
-  assert.match(list()[1], /^jest\/buy,2.*,pass$/);
+  assert.equal(list()[0], 'e2e/none,0,0,0,,');
+  assert.match(list()[1], /^jest\/buy,2.*,pass,$/);
 
   const failing = repository(t, [{ name: 'a', command: 'true' }], { prepare: 'false' });
   assert.equal(await failing.start('a'), 2);
@@ -109,7 +109,7 @@ test('a run whose test files cannot be read is red', async (t) => {
   const text = fs.readFileSync(definition, 'utf8');
   fs.writeFileSync(definition, text.replace('echo \\"Tests:       1 passed, 1 total\\" #', jest));
   assert.equal(await start('e2e/a', 'e2e/helper', 'jest/buy'), 1);
-  for (const row of list()) assert.match(row, /,fail$/);
+  for (const row of list()) assert.match(row, /,fail,$/);
 });
 
 test('a copy that cannot be removed loses no result', async (t) => {
@@ -119,7 +119,7 @@ test('a copy that cannot be removed loses no result', async (t) => {
   });
   assert.equal(await start('a'), 0);
   t.mock.restoreAll();
-  assert.match(list()[0], /^a,2.*,pass$/);
+  assert.match(list()[0], /^a,2.*,pass,$/);
   const [, copy] = /^a: remove (\S+) by hand \(EACCES\)$/.exec(lines[0]);
   fs.rmSync(copy, { recursive: true });
 });
@@ -165,7 +165,7 @@ case "$*" in 'run list'*) cat list ;; *'--log') cat log ;; *) cat jobs ;; esac`;
   // Jobs of another suite ran in the four minutes between the two jobs: they are no part of the time.
   answer('jobs', JSON.stringify({ jobs: [job('success', '06:00', '07:30'), job('success', '00:01', '02:00')] }));
   assert.equal(await start('codeql'), 0);
-  assert.deepEqual(list(), ['codeql,2026-12-24T08:00:01Z,209.000,4,pass']);
+  assert.deepEqual(list(), ['codeql,2026-12-24T08:00:01Z,209.000,4,pass,']);
   assert.match(
     fs.readFileSync(path.join(root, 'bin/calls'), 'utf8'),
     /^run list --workflow codeql\.yml --branch topic --event workflow_dispatch --limit 1 /,
@@ -178,7 +178,7 @@ case "$*" in 'run list'*) cat list ;; *'--log') cat log ;; *) cat jobs ;; esac`;
   assert.equal(await start('codeql'), 2);
   answer('log', 'analyze\tstep\tcpu cores: 2\n');
   assert.equal(await start('codeql'), 1);
-  assert.deepEqual(list(), ['codeql,2026-12-24T08:10:00Z,60.000,2,fail']);
+  assert.deepEqual(list(), ['codeql,2026-12-24T08:10:00Z,60.000,2,fail,']);
 });
 
 test('a run on GitHub that cannot be read stops no other run', async (t) => {
@@ -196,7 +196,7 @@ test('a run on GitHub that cannot be read stops no other run', async (t) => {
   assert.equal(await start(), 2);
   assert.match(lines[0], /^codeql: GitHub cannot be read here \(Command failed: git /);
   assert.match(lines[1], /^codeql: runs only on GitHub; no new result there/);
-  assert.match(list()[1], /^z,.*,pass$/);
+  assert.match(list()[1], /^z,.*,pass,$/);
   answer('git', 'echo topic');
   answer('gh', 'exit 4');
   assert.equal(await start('codeql', 'z'), 2);
@@ -239,9 +239,36 @@ test('--record enters the newest result of each run and leaves out what is none'
     ].join('\n'),
   );
   assert.equal(await start('--record', output), 0);
-  assert.deepEqual(list(), ['a,2026-12-24T08:30:00Z,2.500,8,fail', 'b,2026-12-24T09:00:00Z,1.000,4,pass']);
+  assert.deepEqual(list(), ['a,2026-12-24T08:30:00Z,2.500,8,fail,', 'b,2026-12-24T09:00:00Z,1.000,4,pass,']);
   assert.equal(lines.filter((line) => line.startsWith('left out: ')).length, 4);
   assert.equal(lines.at(-1), '2 results entered');
+});
+
+test('an ignored run is not due; a green result ends that, a red one does not', async (t) => {
+  const until = new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d+Z/, 'Z');
+  const red = '2026-12-24T09:00:00Z,1.000,4,fail';
+  const { start, lines, list } = repository(
+    t,
+    [
+      { name: 'a', command: 'true' },
+      { name: 'b', command: 'false' },
+      { name: 'wrong', command: 'true' },
+    ],
+    { rows: `a,${red},${until}\nb,${red},${until}\nwrong,0,0,0,,soon\n` },
+  );
+  assert.equal(await start('--list'), 0);
+  assert.deepEqual(lines, [
+    'wrong: wrongly ignored',
+    `a: ignored until ${until}, fail on 2026-12-24T09:00:00Z`,
+    `b: ignored until ${until}, fail on 2026-12-24T09:00:00Z`,
+    '1 of 3 runs are due, 2 ignored',
+  ]);
+  assert.equal(await start(), 0);
+  assert.deepEqual(list(), [`a,${red},${until}`, `b,${red},${until}`, 'wrong,0,0,0,,soon']);
+
+  assert.equal(await start('a', 'b'), 1);
+  assert.match(list()[0], /,pass,$/);
+  assert.ok(list()[1].endsWith(`,fail,${until}`), list()[1]);
 });
 
 test('refuses an unknown call', async (t) => {

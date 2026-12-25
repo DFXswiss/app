@@ -10,10 +10,12 @@ const path = require('node:path');
 const test = require('node:test');
 const {
   HEADER,
+  OLD_HEADER,
   ROOT,
   commandOf,
   formatList,
   heavyParts,
+  ignoreState,
   loadDefinition,
   main,
   parseList,
@@ -78,7 +80,8 @@ const RUNS = [
 ];
 
 test('the list of the repository has one row for every heavy run of the code', () => {
-  assert.deepEqual(run(['--check']).lines, [`${loadDefinition(ROOT).runs.length} runs`]);
+  assert.match(run(['--check']).lines[0], new RegExp(`^${loadDefinition(ROOT).runs.length} runs, \\d+ ignored$`));
+  assert.equal(run(['--check']).code, 0);
 });
 
 test('started as a program it ends with the code of the check', () => {
@@ -128,9 +131,9 @@ test('a command that starts a workflow starts the one the run names', () => {
 test('writes a row for every run, keeps a result and drops the row of a run that is gone', (t) => {
   const { root, file } = repository(t, RUNS);
   assert.equal(run(['--check'], { root }).code, 1);
-  assert.deepEqual(run([], { root }), { code: 0, lines: ['8 runs'] });
+  assert.deepEqual(run([], { root }), { code: 0, lines: ['8 runs, 0 ignored'] });
   const names = ['a', 'b', 'codeql', 'e2e/buy', 'jest/buy info', 'jest/trade', 'light', 'visual/home'];
-  const rows = names.map((name) => `${name},0,0,0,`);
+  const rows = names.map((name) => `${name},0,0,0,,`);
   assert.equal(fs.readFileSync(file, 'utf8'), `${[HEADER, ...rows].join('\n')}\n`);
   assert.equal(run(['--check'], { root }).code, 0);
 
@@ -139,7 +142,7 @@ test('writes a row for every run, keeps a result and drops the row of a run that
   run([], { root });
   assert.equal(
     fs.readFileSync(file, 'utf8'),
-    `${[HEADER, ...rows].join('\n')}\n`.replace('codeql,0,0,0,', `codeql,${RAN}`),
+    `${[HEADER, ...rows].join('\n')}\n`.replace('codeql,0,0,0,,', `codeql,${RAN},`),
   );
 });
 
@@ -195,19 +198,106 @@ test('refuses a list that is not in its form', () => {
   assert.deepEqual(
     [...parse('jest,0,0,0,', `codeql,${RAN}`)],
     [
-      ['jest', '0,0,0,'],
-      ['codeql', RAN],
+      ['jest', '0,0,0,,'],
+      ['codeql', `${RAN},`],
     ],
   );
-  assert.equal(formatList([{ name: 'codeql' }], parse(`codeql,${RAN}`)), `${HEADER}\ncodeql,${RAN}\n`);
+  assert.equal(formatList([{ name: 'codeql' }], parse(`codeql,${RAN}`)), `${HEADER}\ncodeql,${RAN},\n`);
   assert.throws(() => parseList('test\n'), /the first line must be/);
   assert.throws(() => parseList(`${HEADER}\njest,0,0,0,`), /must end with a line break/);
   assert.throws(() => parse('jest,0,0,0,', 'jest,0,0,0,'), /two rows for jest/);
-  for (const row of ['', 'jest,,,,', 'jest,0,0,0,pass', 'jest,0,1.000,4,pass', `jest,${RAN},x`, `jest,${RAN}ed`]) {
+  for (const row of ['', 'jest,,,,', 'jest,0,0,0,pass', 'jest,0,1.000,4,pass', `jest,${RAN},,`, `jest,${RAN}ed`]) {
     assert.throws(() => parse(row), /not a row/, row);
   }
 });
 
 test('refuses an unknown call', () => {
   for (const args of [['--all'], ['--check', 'x']]) assert.equal(run(args).code, 2);
+});
+
+const NOW = Date.parse('2026-12-25T12:00:00Z');
+const WRONG = {
+  far: 'ignored_until is more than 30 days ahead',
+  unreadable: 'ignored_until is no UTC time like 2027-01-10T00:00:00Z',
+};
+
+test('a row is ignored until a time at most 30 days ahead', () => {
+  for (const [until, state] of [
+    ['', ''],
+    ['2026-12-25T12:00:01Z', 'ignored'],
+    ['2027-01-24T12:00:00Z', 'ignored'],
+    ['2027-01-24T12:00:01Z', 'far'],
+    ['2026-12-25T12:00:00Z', ''],
+    ['2026-12-01T00:00:00Z', ''],
+    ['2027-01-10', 'unreadable'],
+    ['2027-01-10T00:00:00.000Z', 'unreadable'],
+    ['2027-01-10T00:00:00+01:00', 'unreadable'],
+    ['2027-02-30T00:00:00Z', 'unreadable'],
+    ['soon', 'unreadable'],
+  ]) {
+    assert.equal(ignoreState(until, NOW), state, until);
+  }
+});
+
+test('--ignore and --unignore change the last column of one row alone', (t) => {
+  const { root, file } = repository(t, RUNS);
+  const call = (...args) => run(args, { root, now: NOW });
+  fs.writeFileSync(file, `${HEADER}\ncodeql,${RAN},\n`);
+  assert.deepEqual(call('--ignore', 'codeql', '2027-01-24T12:00:00Z'), {
+    code: 0,
+    lines: ['8 runs, 1 ignored', '- codeql: ignored until 2027-01-24T12:00:00Z, pass on 2026-12-24T08:00:00Z'],
+  });
+  // A run without a row gets one.
+  assert.equal(
+    call('--ignore', 'a', '2027-01-10T00:00:00Z').lines[1],
+    '- a: ignored until 2027-01-10T00:00:00Z, never run',
+  );
+  const text = fs.readFileSync(file, 'utf8');
+  assert.ok(text.includes(`\ncodeql,${RAN},2027-01-24T12:00:00Z\n`));
+  assert.ok(text.includes('\na,0,0,0,,2027-01-10T00:00:00Z\n'));
+  assert.equal(call('--check').code, 0);
+
+  for (const [name, until, reason] of [
+    ['a', '2027-01-24T12:00:01Z', WRONG.far],
+    ['a', 'soon', WRONG.unreadable],
+    ['a', '2026-12-25T12:00:00Z', 'ignored_until is not in the future'],
+    ['a', '', 'ignored_until is not in the future'],
+    ['gone', '2027-01-10T00:00:00Z', 'no run of this name'],
+  ]) {
+    assert.deepEqual(call('--ignore', name, until), { code: 2, lines: [`Nothing written: ${name}: ${reason}`] });
+  }
+  assert.equal(call('--unignore', 'gone').code, 2);
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+
+  assert.deepEqual(call('--unignore', 'codeql').lines.length, 2);
+  assert.ok(fs.readFileSync(file, 'utf8').includes(`\ncodeql,${RAN},\n`));
+});
+
+test('--check names a wrong time and is red, and takes a list from before the column', (t) => {
+  const { root, file } = repository(t, RUNS);
+  run([], { root });
+  const text = fs.readFileSync(file, 'utf8');
+  const check = (content) => {
+    fs.writeFileSync(file, content);
+    return run(['--check'], { root, now: NOW });
+  };
+  for (const [until, reason] of [
+    ['2027-01-24T12:00:01Z', WRONG.far],
+    ['soon', WRONG.unreadable],
+  ]) {
+    assert.deepEqual(check(text.replace('\na,0,0,0,,', `$&${until}`)), {
+      code: 1,
+      lines: ['8 runs, 0 ignored', `- a: ${reason}`],
+    });
+  }
+  assert.equal(run(['--unignore', 'a'], { root, now: NOW }).code, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+
+  // Every row without the column, with the header of then or of now, and one alone.
+  const old = text.replaceAll(',,\n', ',\n');
+  for (const content of [old.replace(HEADER, OLD_HEADER), old, text.replace('\na,0,0,0,,', '\na,0,0,0,')]) {
+    assert.deepEqual(check(content), { code: 0, lines: ['8 runs, 0 ignored'] });
+    run([], { root });
+    assert.equal(fs.readFileSync(file, 'utf8'), text);
+  }
 });
