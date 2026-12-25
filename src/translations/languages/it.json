@@ -1827,6 +1827,7 @@
     "Scan the code again": "Scansiona di nuovo il codice",
     "This payment is not bound to a code scanned on this device. Nothing was paid. Please scan the code again.": "Questo pagamento non è legato a nessun codice scansionato su questo dispositivo. Non è stato pagato nulla. Scansiona di nuovo il codice.",
     "Waystone": "Waystone",
+    "Bitcoin (Waystone)": "Bitcoin (Waystone)",
     "Waystone is switched off. Nothing was sent.": "Waystone è disattivato. Non è stato inviato nulla.",
     "This environment has no Waystone network. Nothing was sent.": "Questo ambiente non ha una rete Waystone. Non è stato inviato nulla.",
     "The Waystone network cannot be reached right now. Nothing was sent.": "La rete Waystone non è raggiungibile al momento. Non è stato inviato nulla.",

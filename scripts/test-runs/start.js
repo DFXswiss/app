@@ -4,7 +4,7 @@
  * Starts single heavy test runs (runs.json) and enters their results into docs/test-results.csv.
  *
  *   node scripts/test-runs/start.js --list           name the due runs and why
- *   node scripts/test-runs/start.js                  start every due run, one after the other
+ *   node scripts/test-runs/start.js                  start every due run, one after the other (an ignored one is not due)
  *   node scripts/test-runs/start.js <name>...        start these runs
  *   node scripts/test-runs/start.js --record <file>  enter the results in the output of runs made elsewhere
  *
@@ -19,6 +19,8 @@
  * stays as it is. It is printed as one line, which --record reads again:
  *
  *   test-run <start of the run> <seconds> <cores of the machine> <pass or fail> <name>
+ *
+ * A green result empties the `ignored_until` of its row (list.js), a red one leaves it.
  */
 
 const { execFileSync, spawn } = require('node:child_process');
@@ -26,7 +28,18 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { REASONS, reasonOf } = require('./check');
-const { LIST, ROOT, commandOf, formatList, groupOf, loadDefinition, parseList } = require('./list');
+const {
+  LIST,
+  ROOT,
+  commandOf,
+  formatList,
+  groupOf,
+  ignoreState,
+  loadDefinition,
+  parseList,
+  resultOf,
+  untilOf,
+} = require('./list');
 
 const RECORD = /^test-run (\S+) (\d+\.\d{3}) ([1-9]\d*) (pass|fail) (.+)$/gm;
 // The line that shows that tests ran, or that a test file could not be read, for the groups whose command also prepares
@@ -57,9 +70,10 @@ function enterRecords(output, { root, now, log }) {
       continue;
     }
     // A row of a run that never ran holds 0 as its time.
-    const last = rows.get(name)?.split(',')[0] ?? '0';
+    const before = rows.get(name) ?? '0,,,,';
+    const last = before.split(',')[0];
     if (last !== '0' && Date.parse(last) >= at) continue;
-    rows.set(name, `${time},${seconds},${cores},${result}`);
+    rows.set(name, `${time},${seconds},${cores},${result},${result === 'pass' ? '' : untilOf(before)}`);
     entered += 1;
   }
   fs.writeFileSync(file, formatList(runs, rows));
@@ -187,14 +201,24 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
     .map((run) => ({ run, reason: REASONS[reasonOf(rows.get(run.name), now())] }))
     .filter(({ reason }) => reason);
   if (option === '--list') {
+    const ignored = runs.filter(
+      ({ name }) => rows.has(name) && ignoreState(untilOf(rows.get(name)), now()) === 'ignored',
+    );
     for (const { run, reason } of due) log(`${run.name}: ${reason}`);
-    log(`${due.length} of ${runs.length} runs are due`);
+    for (const { name } of ignored) {
+      log(`${name}: ignored until ${untilOf(rows.get(name))}, ${resultOf(rows.get(name))}`);
+    }
+    log(`${due.length} of ${runs.length} runs are due, ${ignored.length} ignored`);
     return 0;
   }
 
   let isRed = false;
   let isMissing = false;
-  for (const run of args.length ? runs.filter(({ name }) => args.includes(name)) : due.map((entry) => entry.run)) {
+  // A wrong `ignored_until` is no reason to start a run: list.js corrects it.
+  const started = args.length
+    ? runs.filter(({ name }) => args.includes(name))
+    : due.filter(({ reason }) => reason !== REASONS.ignore).map(({ run }) => run);
+  for (const run of started) {
     const isOnGithub = run.command?.startsWith('gh workflow run ');
     const line = isOnGithub ? tryReadRun(run, root, log) : await startRun(run, definition, { root, log });
     if (line) log(line);
