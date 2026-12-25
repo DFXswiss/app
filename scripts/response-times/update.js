@@ -5,6 +5,8 @@
  *
  *   node scripts/response-times/update.js [file ...]   renew the file from recorded requests ("-" reads stdin)
  *   node scripts/response-times/update.js --check      fail when the file is not what this script writes
+ *   node scripts/response-times/update.js --ignore <endpoint> <time>   ignore the row until then (2027-01-10T00:00:00Z)
+ *   node scripts/response-times/update.js --unignore <endpoint>        end that
  *
  * A record starts a log line or stands directly behind what the server itself writes there (BEFORE); the line may be
  * plain text or one JSON object per line with the text in `line`, as a log store exports it:
@@ -24,15 +26,21 @@
  * not exist or is still to come (the clock of the server ahead of this one). How many of them took longer than the bound
  * is a line of its own, so the file never hides them silently; an open stream is not among those, its time is no answer
  * time.
+ *
+ * `ignored_until` follows the rule of scripts/test-runs/list.js (`ignoreState`); a value within the bound empties it, one
+ * over it leaves it. The release gate has that file beside this one (.github/workflows/release-gate-main.yml).
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { IGNORE_PROBLEMS, ignoreState, refusalOf } = require('../test-runs/list');
 const { listEndpoints } = require('./routes');
 
 const ROOT = path.resolve(__dirname, '../..');
 const FILE = path.join(ROOT, 'docs', 'response-times.csv');
-const HEADER = 'endpoint,duration_ms,measured_at';
+const OLD_HEADER = 'endpoint,duration_ms,measured_at';
+const HEADER = `${OLD_HEADER},ignored_until`;
+const NEVER = { duration: '', measuredAt: '', ignoredUntil: '' };
 const BOUND_MS = 100;
 
 const TIME = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`;
@@ -48,8 +56,8 @@ const RECORD = new RegExp(
 );
 // eslint-disable-next-line no-control-regex -- the colour codes of a terminal
 const COLOUR = /\x1b\[[0-9;]*m/g;
-// A measurement, or `0,0` for an endpoint that was never measured.
-const ROW = new RegExp(`^(${ENDPOINT}),(?:(\\d+\\.\\d),(${TIME})|0,0)$`);
+// A measurement, or `0,0` for an endpoint that was never measured, and what may follow as `ignored_until`.
+const ROW = new RegExp(`^(${ENDPOINT}),(?:(\\d+\\.\\d),(${TIME})|0,0)(?:,([^,]*))?$`);
 
 const pathOf = (endpoint) => endpoint.slice(endpoint.indexOf('/'));
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -63,7 +71,7 @@ function formatDuration(ms) {
 
 function parseCsv(text) {
   const [header, ...lines] = text.split('\n');
-  if (header !== HEADER) throw new Error(`the first line must be ${HEADER}`);
+  if (![HEADER, OLD_HEADER].includes(header)) throw new Error(`the first line must be ${HEADER}`);
   if (lines.pop() !== '') throw new Error('the file must end with a line break');
 
   const rows = new Map();
@@ -71,13 +79,15 @@ function parseCsv(text) {
     const match = ROW.exec(line);
     if (!match || (match[3] && !isPastTime(match[3]))) throw new Error(`not a row: ${line}`);
     if (rows.has(match[1])) throw new Error(`two rows for ${match[1]}`);
-    rows.set(match[1], { duration: match[2] ?? '', measuredAt: match[3] ?? '' });
+    rows.set(match[1], { duration: match[2] ?? '', measuredAt: match[3] ?? '', ignoredUntil: match[4] ?? '' });
   }
   return rows;
 }
 
 function formatCsv(rows) {
-  const lines = [...rows].map(([endpoint, row]) => `${endpoint},${row.duration || 0},${row.measuredAt || 0}`);
+  const lines = [...rows].map(
+    ([endpoint, row]) => `${endpoint},${row.duration || 0},${row.measuredAt || 0},${row.ignoredUntil}`,
+  );
   return `${[HEADER, ...lines].join('\n')}\n`;
 }
 
@@ -115,7 +125,7 @@ function parseRecords(text) {
 }
 
 function renew(rows, endpoints, records) {
-  const next = new Map([...endpoints].sort(byPath).map((e) => [e, rows.get(e) ?? { duration: '', measuredAt: '' }]));
+  const next = new Map([...endpoints].sort(byPath).map((e) => [e, rows.get(e) ?? NEVER]));
   const skipped = { incomplete: 0, slow: 0, time: 0, unknown: 0 };
 
   for (const record of records) {
@@ -126,7 +136,11 @@ function renew(rows, endpoints, records) {
       // Of two records of one millisecond the slower one counts, whatever the order of the lines.
       const isSameTime = record.measuredAt === row.measuredAt;
       if (record.measuredAt > row.measuredAt || (isSameTime && record.ms > Number(row.duration))) {
-        next.set(record.endpoint, { duration: formatDuration(record.ms), measuredAt: record.measuredAt });
+        next.set(record.endpoint, {
+          duration: formatDuration(record.ms),
+          measuredAt: record.measuredAt,
+          ignoredUntil: record.ms > BOUND_MS ? row.ignoredUntil : '',
+        });
       }
       continue;
     }
@@ -136,28 +150,59 @@ function renew(rows, endpoints, records) {
   return { rows: next, skipped };
 }
 
-function summarize(rows) {
+// The last measurement of a row in words.
+const resultOf = (row) => (row.duration ? `${row.duration} ms on ${row.measuredAt}` : 'not measured');
+
+// The endpoints whose `ignored_until` is in this state.
+const inState = (rows, state, now) =>
+  [...rows].filter(([, row]) => ignoreState(row.ignoredUntil, now) === state).map(([endpoint]) => endpoint);
+
+function summarize(rows, now = Date.now()) {
   const measured = [...rows.values()].filter((row) => row.duration !== '');
   const over = measured.filter((row) => Number(row.duration) > BOUND_MS);
-  return `${rows.size} endpoints, ${measured.length} measured, ${over.length} over ${BOUND_MS} ms`;
+  return `${rows.size} endpoints, ${measured.length} measured, ${over.length} over ${BOUND_MS} ms, ${inState(rows, 'ignored', now).length} ignored`;
 }
 
-function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = console.log } = {}) {
+// Sets or empties the last column of one row.
+function setIgnored(rows, args, endpoints, now) {
+  const [option, endpoint, until = ''] = args;
+  const isSet = option === '--ignore';
+  if (args.length !== (isSet ? 3 : 2)) throw new Error('--ignore takes an endpoint and a time, --unignore an endpoint');
+  const refusal = endpoints.includes(endpoint) ? isSet && refusalOf(until, now) : 'no endpoint of the code';
+  if (refusal) throw new Error(`nothing written: ${endpoint}: ${refusal}`);
+  rows.set(endpoint, { ...(rows.get(endpoint) ?? NEVER), ignoredUntil: until });
+}
+
+function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = console.log, now = Date.now() } = {}) {
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : `${HEADER}\n`;
   const isCheck = args.includes('--check');
-  const sources = args.filter((arg) => arg !== '--check');
+  const isSetting = ['--ignore', '--unignore'].includes(args[0]);
+  const sources = isSetting ? [] : args.filter((arg) => arg !== '--check');
   const option = sources.find((source) => source.startsWith('-') && source !== '-');
-  if (option) throw new Error(`unknown option ${option}: update.js [file ...] or update.js --check`);
+  if (option)
+    throw new Error(
+      `unknown option ${option}: update.js [file ...], --check, --ignore <endpoint> <time> or --unignore <endpoint>`,
+    );
   if (isCheck && sources.length) throw new Error('--check takes no file');
 
   const records = sources.flatMap((source) => parseRecords(fs.readFileSync(source === '-' ? 0 : source, 'utf8')));
-  const { rows, skipped } = renew(parseCsv(before), endpoints, records);
+  const rowsBefore = parseCsv(before);
+  if (isSetting) setIgnored(rowsBefore, args, endpoints, now);
+  const { rows, skipped } = renew(rowsBefore, endpoints, records);
   const after = formatCsv(rows);
   parseCsv(after); // an endpoint whose name the file cannot hold stops the run
-  log(summarize(rows));
+  log(summarize(rows, now));
+  for (const endpoint of inState(rows, 'ignored', now)) {
+    log(`- ${endpoint}: ignored until ${rows.get(endpoint).ignoredUntil}, ${resultOf(rows.get(endpoint))}`);
+  }
+  const wrong = Object.keys(IGNORE_PROBLEMS).flatMap((state) =>
+    inState(rows, state, now).map((endpoint) => `- ${endpoint}: ${IGNORE_PROBLEMS[state]}`),
+  );
+  wrong.forEach((line) => log(line));
 
   if (isCheck) {
-    if (after === before) return 0;
+    // Only the order and the names: a row without the last column is current.
+    if ([...rows.keys()].join() === [...rowsBefore.keys()].join()) return wrong.length ? 1 : 0;
     log('docs/response-times.csv is not current: run node scripts/response-times/update.js');
     return 1;
   }
@@ -170,13 +215,14 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
       log(`${skipped.slow} of those not taken took longer than ${BOUND_MS} ms, open streams not counted`);
   }
   fs.writeFileSync(file, after);
-  return 0;
+  return wrong.length ? 1 : 0;
 }
 
 module.exports = {
   BOUND_MS,
   FILE,
   HEADER,
+  OLD_HEADER,
   ROOT,
   ROW,
   byPath,
