@@ -424,7 +424,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
             <span aria-hidden="true" className="flex items-center gap-2 text-sm font-medium">
               <span>{t('Off')}</span>
               <span className="passkey-glass-toggle" />
-              <span>{t('On')}</span>
+              <span>{translate('screens/settings', 'On')}</span>
             </span>
           </button>
         )}

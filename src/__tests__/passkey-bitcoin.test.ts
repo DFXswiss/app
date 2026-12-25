@@ -282,7 +282,15 @@ describe('passkey bitcoin helpers', () => {
       pending: true,
       pendingLabel: 'Unconfirmed',
     });
-    expect(items[2]).toMatchObject({ txid: 'c', type: 'send', title: 't:Sent to yourself', date: '', pending: false });
+    expect(items[2]).toMatchObject({
+      txid: 'c',
+      type: 'send',
+      title: 't:Sent to yourself',
+      ownTitle: true,
+      date: '',
+      pending: false,
+    });
+    expect(items[1]).not.toHaveProperty('ownTitle');
   });
 
   it('links a transaction to a public explorer only where one exists and builds its wallet route', () => {

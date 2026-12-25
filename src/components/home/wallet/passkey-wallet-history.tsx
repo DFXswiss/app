@@ -12,6 +12,8 @@ export interface PasskeyTx {
   historyId?: string;
   type: 'buy' | 'sell' | 'swap' | 'send' | 'receive' | 'pay';
   title: string;
+  // In glass history the title names the kind when the icon alone would mislabel the row.
+  ownTitle?: true;
   date: string;
   amount: string;
   direction: 'in' | 'out';
@@ -152,7 +154,7 @@ export default function PasskeyWalletHistory({
             const failed = endedLabel !== undefined && tx.failed === true;
             const icon = failed ? 'failed' : tx.pending ? 'clock' : tx.type;
             const category = tx.type === 'receive' || tx.type === 'send' ? 'screens/home' : 'screens/payment';
-            const kind = glass ? translate(category, kinds[tx.type]) : undefined;
+            const kind = !glass ? undefined : tx.ownTitle ? tx.title : translate(category, kinds[tx.type]);
             const content = (
               <>
                 <span

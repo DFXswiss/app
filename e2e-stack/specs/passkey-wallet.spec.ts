@@ -1,16 +1,17 @@
 /**
- * Passkey wallet against the real wallet-api — the functions of the unlocked wallet, end to end:
+ * Full-stack tests of the unlocked passkey wallet against the real wallet-api:
  * the real frontend, wallet-api with its own Postgres, its sync service, and a Bitcoin regtest chain
- * (bitcoind + electrs). The device is a Chromium virtual authenticator with the PRF extension
- * (fixtures/passkey-wallet.ts), so registration and login are real WebAuthn ceremonies that wallet-api
- * verifies, and the seed is derived on the page from a real PRF output.
+ * (bitcoind + electrs). Chromium's virtual authenticator performs real registration and login ceremonies that
+ * wallet-api verifies. With PRF the page derives the seed from the authenticator's output. Without PRF the password
+ * unlocks the seed after the passkey.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts), which checks
  * that each of them opens the unlock form. This file covers what happens after the unlock.
  *
  * Covered: registration and login with the passkey (the login card of the switch walletLoginCreate creates the wallet
  * without a passkey prompt before Create wallet, the same way for a PRF and a password account, with the single Log in
- * after Sign out of the tab), no way into the main app before and after the unlock, a payment
+ * after Sign out of the tab), Scan and the display choice across logins, the desk actions and the history preview
+ * with three payments for PRF and password wallets, no way into the main app before and after the unlock, a payment
  * shown live through wallet-api's event stream without a page reload while the app switch walletLiveUpdates and
  * wallet-api's feature liveUpdates are on (no stream while one is off), Receive (unconfirmed and confirmed in the
  * history and on the transaction page; while wallet-api's feature `portfolioHistory` is on the total and the chart of
@@ -110,6 +111,8 @@ import { expandHistory } from './fixtures/expert-mode';
 import {
   expectWalletApiRefuses,
   LOC_WALLET_API_URL,
+  loginWithPassword,
+  PASSWORD,
   passwordWalletOn,
   recordWalletRequests,
   switchOn,
@@ -230,7 +233,7 @@ interface QuietRequest {
  * ended, the window focus, a visible tab and the 60 s poll while the stream is down raise the live version
  * (src/components/home/wallet/passkey-live.ts), on which the desk loads config, account, portfolio, its history and the
  * registry again (liveRefresh and its effects in passkey-desk.tsx), the balance chart where it is read, and the merged
- * history its first page (passkey-business-history.tsx, never with a cursor: only "Show more" sends one); while
+ * history its first page (passkey-business-history.tsx, never with a cursor: only the expanded list sends one); while
  * wallet-api answers the account as incomplete, the desk asks again every 5 s (ACCOUNT_RETRY_MS). Besides the desk, a
  * click of the user sends wallet-api the activity signal of the session at most every 30 s (noteActivity in
  * passkey-reload.ts, RELOAD_ACTIVE_STEP_MS), without query or body. The routes are those of WalletApiUrl of
@@ -586,78 +589,131 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect((config.body as { families: unknown }).families).toEqual({ bitcoin: true, spark: false, evm: false });
   });
 
-  test('Scan returns focus and the display choice reaches the next login', async ({ page }) => {
-    test.setTimeout(180_000);
-    await installPrfAuthenticator(page);
-    await openWallet(page);
-    await registerWallet(page, 'Display wallet');
-    const glass = switchOn('walletGlassDesign');
-    const scan = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Scan' });
-    const effect = page.getByRole('switch', { name: 'Glass effect' });
-    const settings = page.getByRole('button', { name: 'Settings' });
-    if (!glass) {
-      await expect(scan).toHaveCount(0);
+  for (const session of ['PRF', 'password'] as const) {
+    const createDeskWallet = async (page: Page, name: string, path = '/wallet'): Promise<boolean> => {
+      test.setTimeout(180_000);
+      if (session === 'password' && !(await passwordWalletOn(page, name, 'loc'))) return false;
+      await installPrfAuthenticator(page, { prf: session === 'PRF' });
+      await openWallet(page, path);
+      if (session === 'password') await registerPasswordWallet(page, name, PASSWORD);
+      else await registerWallet(page, name);
+      return true;
+    };
+
+    test(`Scan returns focus and the display choice reaches the next login (${session})`, async ({ page }) => {
+      if (!(await createDeskWallet(page, 'Display wallet'))) return;
+      const glass = switchOn('walletGlassDesign');
+      const scan = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Scan' });
+      const effect = page.getByRole('switch', { name: 'Glass effect' });
+      const settings = page.getByRole('button', { name: 'Settings' });
+      if (!glass) {
+        await expect(scan).toHaveCount(0);
+        await settings.click();
+        await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+        await expect(effect).toHaveCount(0);
+        return;
+      }
+
+      await scan.click();
+      await expect(walletPage(page, 'Send').getByTestId('passkey-send-camera')).toBeVisible();
+      await backToDesk(page, 'Send');
+      await expect(scan).toBeFocused();
       await settings.click();
-      await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
-      await expect(effect).toHaveCount(0);
-      return;
-    }
+      await expect(effect).toBeChecked();
+      await effect.click();
+      await expect(effect).not.toBeChecked();
+      const root = page.locator('#app-root');
+      await expect(root).toHaveClass(/dfx-wallet-opaque/);
+      await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close', exact: true }).click();
+      await signOutWallet(page);
+      await page.reload();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(root).toHaveClass(/dfx-wallet-opaque/);
+      await expect(page.locator('[data-glass-filters]')).toHaveCount(0);
+      if (session === 'password') await loginWithPassword(page);
+      else await loginWallet(page);
+      await settings.click();
+      await expect(effect).not.toBeChecked();
+      await effect.click();
+      await expect(effect).toBeChecked();
+      await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
+      await expect(page.locator('[data-glass-filters]')).toHaveCount(1);
+    });
 
-    await scan.click();
-    await expect(walletPage(page, 'Send').getByTestId('passkey-send-camera')).toBeVisible();
-    await backToDesk(page, 'Send');
-    await expect(scan).toBeFocused();
-    await settings.click();
-    await expect(effect).toBeChecked();
-    await effect.click();
-    await expect(effect).not.toBeChecked();
-    const root = page.locator('#app-root');
-    await expect(root).toHaveClass(/dfx-wallet-opaque/);
-    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close', exact: true }).click();
-    await signOutWallet(page);
-    await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-    await expect(root).toHaveClass(/dfx-wallet-opaque/);
-    await expect(page.locator('[data-glass-filters]')).toHaveCount(0);
-    await loginWallet(page);
-    await settings.click();
-    await expect(effect).not.toBeChecked();
-    await effect.click();
-    await expect(effect).toBeChecked();
-    await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
-    await expect(page.locator('[data-glass-filters]')).toHaveCount(1);
-  });
+    test(`the desk opens the Bitcoin pages and the bank pages it offers (${session})`, async ({ page }) => {
+      const glass = switchOn('walletGlassDesign');
+      const network = glass ? 'lightning' : 'bitcoin';
+      const path = `/wallet?network=${network}&source=desk`;
+      if (!(await createDeskWallet(page, 'Actions wallet', path))) return;
+      const expectBitcoinPage = async (action: 'receive' | 'send'): Promise<void> => {
+        expect(new URL(page.url()).pathname).toBe(`/wallet/${action}`);
+        const query = new URL(page.url()).searchParams;
+        expect(query.get('network')).toBe(glass ? null : network);
+        expect(query.get('source')).toBe('desk');
+      };
+      expect(await openReceiveAddress(page)).toMatch(/^bcrt1q/);
+      await expectBitcoinPage('receive');
+      await backToDesk(page, 'Receive');
+      expect(new URL(page.url()).searchParams.get('network')).toBe(network);
+      await chooseDeskAction(page, 'Send');
+      await expectBitcoinPage('send');
+      await expect(walletPage(page, 'Send').getByTestId('passkey-send-camera')).toBeVisible();
+      await backToDesk(page, 'Send');
+      if (!glass) return;
 
-  test('the desk opens the Bitcoin pages and the bank pages it offers', async ({ page }) => {
-    test.setTimeout(180_000);
-    await installPrfAuthenticator(page);
-    await openWallet(page);
-    await registerWallet(page, 'Actions wallet');
-    expect(await openReceiveAddress(page)).toMatch(/^bcrt1q/);
-    await backToDesk(page, 'Receive');
-    await chooseDeskAction(page, 'Send');
-    await expect(walletPage(page, 'Send').getByTestId('passkey-send-camera')).toBeVisible();
-    await backToDesk(page, 'Send');
-    if (!switchOn('walletGlassDesign')) return;
+      const actions = page.getByRole('navigation', { name: 'Actions' });
+      const sheet = page.getByRole('dialog');
+      await actions.getByRole('button', { name: 'Send or sell' }).click();
+      await expect(sheet.getByRole('button', { name: /^Send to a contact/ })).toBeDisabled();
+      await sheet.getByRole('button', { name: /^Sell / }).click();
+      const ownPages = switchOn('walletTradePages');
+      if (ownPages) {
+        await expect(page).toHaveURL(/\/wallet\/sell(?:\?|$)/, { timeout: 60_000 });
+        await backToDesk(page, 'Sell');
+      } else {
+        await expect(page).toHaveURL(/\/sell(?:\?|$)/, { timeout: 60_000 });
+        await page.goBack();
+        await expectDesk(page);
+      }
+      await actions.getByRole('button', { name: 'Receive or buy' }).click();
+      await sheet.getByRole('button', { name: /^Buy / }).click();
+      await expectBuyOpen(page, ownPages);
+    });
 
-    const actions = page.getByRole('navigation', { name: 'Actions' });
-    const sheet = page.getByRole('dialog');
-    await actions.getByRole('button', { name: 'Send or sell' }).click();
-    await expect(sheet.getByRole('button', { name: /^Send to a contact/ })).toBeDisabled();
-    await sheet.getByRole('button', { name: /^Sell / }).click();
-    const ownPages = switchOn('walletTradePages');
-    if (ownPages) {
-      await expect(page).toHaveURL(/\/wallet\/sell(?:\?|$)/, { timeout: 60_000 });
-      await backToDesk(page, 'Sell');
-    } else {
-      await expect(page).toHaveURL(/\/sell(?:\?|$)/, { timeout: 60_000 });
-      await page.goBack();
-      await expectDesk(page);
-    }
-    await actions.getByRole('button', { name: 'Receive or buy' }).click();
-    await sheet.getByRole('button', { name: /^Buy / }).click();
-    await expectBuyOpen(page, ownPages);
-  });
+    test(`three Bitcoin payments follow the history preview switch (${session})`, async ({ page }) => {
+      if (!(await createDeskWallet(page, 'History wallet'))) return;
+      test.setTimeout(360_000);
+      const address = await openReceiveAddress(page);
+      await backToDesk(page, 'Receive');
+      const history = page.getByRole('region', { name: 'History' });
+      const amounts = history.locator('[data-testid="passkey-history-amount"]:visible');
+      const payments = ['+0.001 BTC', '+0.002 BTC', '+0.003 BTC'];
+      for (const [index, amount] of payments.entries()) {
+        await payTo(address, (index + 1) * 100_000);
+        await mineBlocks(1);
+        await waitForChainTip(await blockCount());
+        const confirmed = history.getByRole('button').filter({ hasText: amount, hasNotText: 'Unconfirmed' });
+        await reloadUntilShown(page, confirmed);
+      }
+
+      const all = history.getByRole('button', { name: 'Show all' });
+      const less = history.getByRole('button', { name: 'Show less' });
+      const newestFirst = [...payments].reverse();
+      if (!switchOn('walletGlassDesign')) {
+        await expect(amounts).toHaveText(newestFirst);
+        await expect(history.getByRole('button', { name: /^Show (all|less|more)$/ })).toHaveCount(0);
+        return;
+      }
+      for (let round = 0; round < 2; round++) {
+        await expect(amounts).toHaveText(newestFirst.slice(0, 2));
+        await expect(all).toHaveAttribute('aria-expanded', 'false');
+        await all.click();
+        await expect(amounts).toHaveText(newestFirst);
+        await expect(less).toHaveAttribute('aria-expanded', 'true');
+        if (round === 0) await less.click();
+      }
+    });
+  }
 
   test('a new wallet is registered with a PRF passkey and keeps its address after a new login', async ({ page }) => {
     test.setTimeout(180_000);

@@ -177,6 +177,7 @@ describe('businessRow', () => {
     expect(deposit).toMatchObject({
       type: 'receive',
       title: 't:Unassigned bank deposit',
+      ownTitle: true,
       amount: '+50 EUR',
       direction: 'in',
       fiatValue: '',
@@ -200,13 +201,19 @@ describe('businessRow', () => {
   });
 
   it.each([
-    ['sell', 'sell', 't:Sold'],
-    ['send', 'send', 't:Sent'],
-    ['receive', 'receive', 't:Received'],
-    ['self', 'send', 't:Sent to yourself'],
-    ['payout', 'send', 't:Bank payout'],
-  ] as const)('shows a %s with its icon and title', (kind, type, title) => {
-    expect(businessRow(entry({ kind }), t, 'en-US')).toMatchObject({ type, title });
+    ['deposit', 'receive', 't:Bank deposit', true],
+    ['referral', 'receive', 't:Referral reward', true],
+    ['buy', 'buy', 't:Bought', undefined],
+    ['sell', 'sell', 't:Sold', undefined],
+    ['swap', 'swap', 't:Swapped', undefined],
+    ['send', 'send', 't:Sent', undefined],
+    ['receive', 'receive', 't:Received', undefined],
+    ['self', 'send', 't:Sent to yourself', true],
+    ['payout', 'send', 't:Bank payout', true],
+  ] as const)('maps the icon, title and glass label for %s', (kind, type, title, ownTitle) => {
+    const row = businessRow(entry({ kind }), t, 'en-US');
+    expect(row).toMatchObject({ type, title });
+    expect(row.ownTitle).toBe(ownTitle);
   });
 
   it.each([

@@ -29,6 +29,18 @@ it('keeps the home translation keys aligned across German, French and Italian', 
   expect(keys(italian)).toEqual(keys(de));
 });
 
+it('keeps the glass labels separate from Expert mode', () => {
+  expect(de['screens/home'].On).toBe('Ein');
+  for (const [catalog, on, off] of [
+    [de, 'An', 'Aus'],
+    [fr, 'Activé', 'Désactivé'],
+    [italian, 'Attivo', 'Disattivato'],
+  ] as const) {
+    expect(catalog['screens/settings'].On).toBe(on);
+    expect(catalog['screens/home'].Off).toBe(off);
+  }
+});
+
 const addedHomeKeys = [
   // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).
   'Not copied',
@@ -114,6 +126,7 @@ const addedHomeKeys = [
   'Send Bitcoin to an address',
   'History',
   'Scan',
+  'Glass effect',
   'Receive or buy',
   'Send or sell',
   'Receive Bitcoin',

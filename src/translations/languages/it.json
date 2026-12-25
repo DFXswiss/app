@@ -2342,6 +2342,7 @@
     "This e-mail address has reached the maximum number of invitations.": "Questo indirizzo e-mail ha raggiunto il numero massimo di inviti."
   },
   "screens/settings": {
+    "On": "Attivo",
     "Settings": "Impostazioni",
     "Your Addresses": "I tuoi indirizzi",
     "Active": "Attivo",

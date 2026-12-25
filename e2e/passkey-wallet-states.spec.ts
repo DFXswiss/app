@@ -1014,10 +1014,17 @@ test.describe('Passkey sheet states', () => {
     await expect(on).toHaveCSS('color', 'rgb(86, 98, 120)');
     await expect(page.locator('[data-glass-filters]')).toHaveCount(0);
     await shot(page, 'passkey-glass-settings-off.png');
+    await page.setViewportSize(DESKTOP);
+    await expect(effect).not.toBeChecked();
+    await shot(page, 'passkey-glass-settings-off-desk.png');
+    await page.setViewportSize(MOBILE);
     await sheet.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(sheet).not.toBeAttached();
     await expect(page.getByRole('button', { name: 'Scan' })).toBeVisible();
     await shot(page, 'passkey-glass-home-off.png');
+    await page.setViewportSize(DESKTOP);
+    await expect(page.locator('#app-root')).toHaveClass(/dfx-wallet-opaque/);
+    await shot(page, 'passkey-glass-home-off-desk.png');
   });
 
   test('shows a failed reload in the settings', async ({ page }) => {
@@ -1840,7 +1847,9 @@ test.describe('Passkey business history', () => {
     page,
   }) => {
     await openBusinessWallet(page);
-    await expect(page.getByRole('button', { name: /^Unassigned bank deposit/ })).toBeVisible();
+    const unassigned = page.getByRole('button').getByText('Unassigned bank deposit', { exact: true });
+    await expect(unassigned).toBeVisible();
+    await expect(unassigned).not.toHaveClass(/sr-only/);
     await expect(page.getByText('Failed', { exact: true })).toBeVisible();
     const rows = page.getByTestId(/^passkey-history-(row|link)$/);
     const deposit = rows.filter({ hasText: '+100.00 EUR / −99.00 EUR' });
@@ -1969,7 +1978,9 @@ test.describe('Passkey business history', () => {
 
   test('shows a returned bank deposit with the deposit and the amount sent back to the sender', async ({ page }) => {
     await openBusinessWallet(page);
-    await page.getByRole('button', { name: /^Bank deposit/ }).click();
+    const deposit = page.getByRole('button').getByText('Bank deposit', { exact: true });
+    await expect(deposit).not.toHaveClass(/sr-only/);
+    await deposit.click();
     await expect(page.getByRole('heading', { level: 1, name: 'Bank deposit' })).toBeVisible();
     await expect(page.getByText('+100.00 EUR / −99.00 EUR', { exact: true })).toBeVisible();
     await expect(page.getByText('Returned to you', { exact: true })).toHaveCount(0);

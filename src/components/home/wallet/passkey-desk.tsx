@@ -1932,21 +1932,22 @@ export default function PasskeyDesk({
   // Each page records where it was opened from. Opened from its parent, Back walks history back instead
   // of adding an entry. Reached otherwise (reload, deep link, or the desk shown on /login), Back replaces
   // the page with its parent, so it never returns to a screen outside the wallet.
-  const openPage = (next: WalletSubpage) => {
+  const openPage = (next: WalletSubpage, fromChoice?: boolean): void => {
     const state: WalletNavigationState = { walletParent: location.pathname };
-    navigate(WALLET_PATHS[next], { state });
+    if (fromChoice) navigate({ pathname: WALLET_PATHS[next] }, { state, clearParams: ['network'] });
+    else navigate(WALLET_PATHS[next], { state });
   };
   const leavePage = (current: WalletSubpage) => {
     if (openedFromParent(location.state, current, Boolean(glass))) navigate(-1);
     else navigate(WALLET_PATHS[WALLET_PARENT[current]], { replace: true });
   };
 
-  function onAction(action: WalletAction): void {
+  function onAction(action: WalletAction, fromChoice?: boolean): void {
     if (getDeskSend()?.operation) return;
     const openNow = getOpenPasskey();
     if (!openNow || !canUseKeys(openNow)) return;
     if (action === 'Send') clearDeskSendProgress(openNow);
-    openPage(action === 'Send' ? 'send' : 'receive');
+    openPage(action === 'Send' ? 'send' : 'receive', fromChoice);
   }
 
   // Saves one field of the account's mode (passkey-network-mode.ts) for the open session. The settings disable the

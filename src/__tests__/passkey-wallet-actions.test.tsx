@@ -179,7 +179,7 @@ describe('Wallet bank choices', () => {
     expect(origin.current.has('default')).toBe(action === 'buy' || action === 'sell');
     expect(onSell).toHaveBeenCalledTimes(action === 'sell' ? 1 : 0);
     expect(onAction).toHaveBeenCalledTimes(action === 'Receive' || action === 'Send' ? 1 : 0);
-    if (action === 'Receive' || action === 'Send') expect(onAction).toHaveBeenCalledWith(action);
+    if (action === 'Receive' || action === 'Send') expect(onAction).toHaveBeenCalledWith(action, true);
     expect(dialog).not.toBeInTheDocument();
   });
 

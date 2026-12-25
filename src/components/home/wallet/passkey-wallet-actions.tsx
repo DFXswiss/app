@@ -14,7 +14,7 @@ interface PasskeyWalletActionsProps {
   onSell?: () => void;
   // The action whose page the user just came back from; it takes the focus again.
   focused?: WalletAction;
-  onAction: (action: WalletAction) => void;
+  onAction: (action: WalletAction, fromChoice?: boolean) => void;
 }
 
 const actions: WalletAction[] = ['Receive', 'Send'];
@@ -54,7 +54,8 @@ export default function PasskeyWalletActions({
     const bank = { Receive: onBuy, Send: onSell };
     const openBitcoin = (action: WalletAction): void => {
       scanOrigin.current.delete(entryKey);
-      onAction(action);
+      if (choice) onAction(action, true);
+      else onAction(action);
     };
     return (
       <>

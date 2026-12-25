@@ -13,10 +13,14 @@ Bitcoin, Sell and the disabled Send to a contact. Without that trade the corresp
 History previews two entries, with the kind below the date or in its place when the date is missing, then the status and
 the amounts on the right. Show all expands the list and Show less folds it back. The plot comes first in the balance
 chart. Where the wallet offers Show wallet, the control sits at the bottom of the card.
+The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
+referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
 
 Settings → Display → Glass effect changes the surfaces across the wallet. Off keeps the dock, sheets and history with
 opaque controls and no optical effects. Without a choice the effect follows reduced transparency and increased contrast,
-either of which turns it off. A choice overrides both and applies across tabs and on the next visit before sign-in.
+either of which turns it off. A saved choice takes precedence across tabs and on the next visit before sign-in.
+If the browser refuses the write, the next sync (a system preference change, a return from the browser cache or a change
+in another tab) or reload restores the last saved choice or, if none exists, the system preference.
 Forced colours or a browser without backdrop filters always give opaque controls. Reduced motion skips the switch travel.
 
 ## Wallet öffnen
@@ -304,12 +308,29 @@ seconds.**
 Mit `walletGlassDesign` zeigt **History** zunächst zwei Einträge. Unter dem Datum steht die Art des Vorgangs, darunter
 gegebenenfalls sein Status. Rechts stehen Betrag und Gegenwert. **Show all** öffnet die längere Liste, **Show less**
 klappt sie wieder ein. Ohne diesen Schalter siehst du zunächst bis zu fünf Einträge mit Titel und bei Bedarf **Show more**.
+Bei Bankeinzahlungen (auch ohne Zuordnung), Bankauszahlungen, Empfehlungsprämien, Überträgen an dich selbst sowie
+Wechselgeld und Startguthaben auf Waystone siehst du mit `walletGlassDesign` den Titel als Art des Vorgangs.
 
 Unter **Settings** → **Display** wählst du mit **Glass effect** (**Glaseffekt**) zwischen **Off** (**Aus**) und **On**
 (**An**). Aus macht die Flächen deckend. Die untere Leiste, die Auswahlfenster und der Verlauf bleiben erhalten.
-Die Wahl gilt für diesen Browser, auch auf der Anmeldeseite. Ohne eigene Wahl folgt die Wallet dem Gerät. Weniger
-Transparenz oder mehr Kontrast schalten den Effekt aus. Bei erzwungenen Farben oder fehlender Browserunterstützung
-bleiben die Flächen immer deckend. Bei ausgeschaltetem `walletGlassDesign` fehlt die Einstellung.
+Die gespeicherte Wahl gilt für diesen Browser, auch auf der Anmeldeseite. Lehnt der Browser das Speichern ab, gilt beim
+nächsten Abgleich (geänderte Geräteeinstellung, Rückkehr aus dem Browser-Cache oder Änderung in einem anderen Tab) oder
+Neuladen wieder die zuletzt gespeicherte Wahl oder, falls keine vorliegt, die Geräteeinstellung.
+Ohne eigene Wahl folgt die Wallet dem Gerät. Weniger Transparenz oder mehr Kontrast schalten den Effekt aus.
+Bei erzwungenen Farben oder fehlender Browserunterstützung bleiben die Flächen immer deckend. Bei ausgeschaltetem
+`walletGlassDesign` fehlt die Einstellung.
+
+![Einstellungen mit eingeschaltetem Glaseffekt auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-settings-on-chromium-linux.png)
+
+![Einstellungen mit eingeschaltetem Glaseffekt auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-referral-settings-desktop-chromium-linux.png)
+
+![Einstellungen mit ausgeschaltetem Glaseffekt auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-settings-off-chromium-linux.png)
+
+![Einstellungen mit ausgeschaltetem Glaseffekt auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-settings-off-desk-chromium-linux.png)
+
+![Wallet mit deckenden Bedienelementen auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-home-off-chromium-linux.png)
+
+![Wallet mit deckenden Bedienelementen auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-home-off-desk-chromium-linux.png)
 
 Mit dem Schalter `walletOnchainIcon` (sein Wert je Umgebung steht in `src/config/features/`) markiert ein kleines
 Kettensymbol, was direkt auf der Blockchain liegt (Tooltip **On-chain**): die Empfangsadresse einer aufgeklappten
@@ -321,15 +342,16 @@ der Transaktionsseite.
 
 ![Erweiterter Verlauf nach der Auswahl von Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-linux.png)
 
-Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen im Verlauf als **Sent Bitcoin**, mit dem Status
-von wallet-api unter dem Datum: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie noch nicht
-angenommen), **Sent, waiting for confirmation**, **Cancelling…** (gelb, der Vorgang läuft noch), **Refused by the
-Bitcoin network** oder **Could not be sent** (rot, die Zahlung ist nicht angekommen). Eine eigene Liste dafür gibt es
-nicht. Hat der Verlauf die Zahlung schon (ihre unbestätigte Zeile), nennt diese Zeile den Status von wallet-api statt
-**Unconfirmed** oder **Pending**; sonst steht die Zahlung als eigene Zeile oben im Verlauf. Der Status kommt aus der
-Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem Neuladen oder einer neuen
-Anmeldung da; die App hält dafür nichts selbst fest. Eine bestätigte Zahlung steht mit ihrer eigenen Zeile im Verlauf.
-Ein Tippen auf die Zeile öffnet die Transaktionsseite der Zahlung mit demselben Status.
+Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen im Verlauf wie andere Zahlungen derselben Art.
+Darunter steht der Status von wallet-api: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie
+noch nicht angenommen), **Sent, waiting for confirmation**, **Cancelling…** (gelb, der Vorgang läuft noch), **Refused by
+the Bitcoin network** oder **Could not be sent** (rot, die Zahlung ist nicht angekommen). Die Zahlung eines Verkaufs hat
+dafür eigene Texte, zum Beispiel **Sale is being sent to DFX**. Eine eigene Liste dafür gibt es nicht. Hat der Verlauf
+die Zahlung schon (ihre unbestätigte Zeile), nennt diese Zeile den Status von wallet-api statt ihres eigenen, zum
+Beispiel statt **Unconfirmed** oder **Pending**; sonst steht die Zahlung als eigene Zeile oben im Verlauf. Der Status
+kommt aus der Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem Neuladen
+oder einer neuen Anmeldung da; die App hält dafür nichts selbst fest. Eine bestätigte Zahlung steht mit ihrer eigenen
+Zeile im Verlauf. Ein Tippen auf die Zeile öffnet die Transaktionsseite der Zahlung mit demselben Status.
 Lädt der zusammengeführte Verlauf noch oder konnte er nicht laden, stehen diese Zahlungen trotzdem als Zeilen über
 **Loading transactions…** bzw. **Could not load transactions.**
 

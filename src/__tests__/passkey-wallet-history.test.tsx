@@ -58,6 +58,27 @@ describe('Passkey wallet history', () => {
     }
   });
 
+  it.each([
+    ['Bank deposit', 'receive'],
+    ['Unassigned bank deposit', 'receive'],
+    ['Referral reward', 'receive'],
+    ['Bank payout', 'send'],
+    ['Sent to yourself', 'send'],
+    ['Change of a payment', 'receive'],
+    ['Starting test coins', 'receive'],
+  ] as const)('shows %s once instead of the icon label in glass history', (title, type) => {
+    const date = title === 'Starting test coins' ? '' : items[0].date;
+    const row: PasskeyTx = { ...items[0], type, title, date, ownTitle: true };
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletHistory history={{ items: [row], hasMore: false }} />
+      </GlassDesignContext.Provider>,
+    );
+    expect(screen.getByText(title)).toHaveClass('block', date ? 'text-dfxGray-800' : 'text-dfxBlue-800');
+    expect(screen.getByText(title)).not.toHaveClass('sr-only');
+    expect(screen.queryByText(type === 'send' ? 'Send' : 'Receive')).toBeNull();
+  });
+
   it('puts the kind beside the chain icon once for a pending sale without a date', () => {
     const previous = FeatureFlags.walletOnchainIcon;
     FeatureFlags.walletOnchainIcon = true;
@@ -382,6 +403,12 @@ describe('Passkey wallet history', () => {
     kind: 'welcomeGrant',
   };
   const RECEIVE_PATH = 'M7 7L17 17M17 9V17H9';
+
+  it('shows the title exactly once in standard history for a row with ownTitle and no date', () => {
+    const row: PasskeyTx = { ...grant, ownTitle: true };
+    render(<PasskeyWalletHistory history={{ items: [row], hasMore: false }} />);
+    expect(screen.getByText(row.title)).toBeVisible();
+  });
 
   it('shows a failed welcome grant as an error without amount, sign, received colour or received icon', () => {
     render(

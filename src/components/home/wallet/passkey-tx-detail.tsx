@@ -4,7 +4,7 @@ import {
   type WalletBitcoinOutgoing,
 } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   bitcoinBlockchain,
@@ -241,7 +241,7 @@ export default function PasskeyTxDetail({
   const live = useLiveVersion();
   const liveSeen = useRef(live);
   // The id of the last run: a background read keeps only a page shown for the same id.
-  const viewId = useRef<string>();
+  const viewId = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     const session = getOpenPasskey();

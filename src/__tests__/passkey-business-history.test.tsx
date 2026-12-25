@@ -526,15 +526,17 @@ describe('PasskeyBusinessHistory', () => {
         </MemoryRouter>,
       );
       const fold = await screen.findByRole('button', { name: 'Show all' });
+      expect(screen.getByText('Swap')).toHaveClass('block', 'text-dfxGray-800');
+      expect(screen.getByText('Buy')).toHaveClass('block', 'text-dfxGray-800');
       expect(screen.getAllByTestId('passkey-history-row')).toHaveLength(2);
       fireEvent.click(fold);
       await act(async () => observe([{ isIntersecting: true }]));
       expect(api.getHistory).toHaveBeenLastCalledWith({ limit: 20, cursor: 'c2' });
-      expect(screen.getByText('Bank deposit')).toHaveClass('sr-only');
+      expect(screen.getByText('Bank deposit')).toHaveClass('text-dfxGray-800');
       fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
       expect(screen.queryByText('Bank deposit')).toBeNull();
       fireEvent.click(fold);
-      expect(screen.getByText('Bank deposit')).toHaveClass('sr-only');
+      expect(screen.getByText('Bank deposit')).toHaveClass('text-dfxGray-800');
       expect(api.getHistory).toHaveBeenCalledTimes(2);
     });
 

@@ -541,6 +541,7 @@ export function businessRow(entry: BusinessEntry, t: Translate, locale: string):
     txid: entry.id,
     type: ICONS[entry.kind],
     title: t(entry.state === 'unassigned' ? 'Unassigned bank deposit' : BUSINESS_TITLES[entry.kind]),
+    ...(['deposit', 'self', 'referral', 'payout'].includes(entry.kind) && { ownTitle: true as const }),
     date: formatTime(entry.time, locale) ?? '',
     amount: crypto || fiat,
     direction: incoming ? 'in' : 'out',

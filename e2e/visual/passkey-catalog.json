@@ -1041,6 +1041,18 @@
       "description": "Wallet home with opaque controls"
     },
     {
+      "id": "glass-settings-off-desk",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-off-desk",
+      "description": "Display with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "glass-home-off-desk",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-off-desk",
+      "description": "Wallet home with opaque controls (1280 × 720)"
+    },
+    {
       "id": "settings",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings",

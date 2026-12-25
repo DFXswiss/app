@@ -659,10 +659,10 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   subpages) loads, before a restore could read it, so a copy left without its entry does not stay and a visitor who
   never opens the wallet loads nothing of it. When it is on, the desk keeps the state it showed after each successful
   load from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), with the
-  history list the home page shows: the merged history's rows as its list shows them (without their entry ids) while
-  that list shows (`walletBusinessHistory`), the Bitcoin rows while the Bitcoin history shows, and no history while
-  the merged history loads its first page or failed; and while
-  the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
+  history list the home page shows: the merged history's rows as its list shows them (including the optional `ownTitle`
+  flag, without their entry ids) while that list shows (`walletBusinessHistory`), the Bitcoin rows while the Bitcoin
+  history shows, and no history while the merged history loads its first page or failed; and while the browser is
+  offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
   payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
   are; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
@@ -897,6 +897,8 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
   Where bank trades are available, Receive and Send open a choice sheet with Buy or Sell beside the Bitcoin entry.
   History shows two rows with the kind below the date or in its place when the date is missing, and Show all for more.
+  The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
+  referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
   Settings offers Glass effect under Display. Turning it off keeps the layout with opaque controls. The app root and the
   body share the design so the payment confirmation sheet beside the router follows it too. With the feature off or
   outside the standalone wallet, the existing controls and history apply, with no Glass effect row, storage read or
@@ -1949,7 +1951,9 @@ a function strictly requires, each place with its reason.** This is binding:
      identifier. Required, because the choice belongs to this display and must apply before the first paint, including
      the sign-in screen before any server knows the visitor. The standalone wallet reads it on entry while
      `walletGlassDesign` is on, on a system preference change, on return from the browser cache and when another tab
-     changes or clears it. Only operating the switch writes it. It applies across sign-outs until changed or cleared.
+     changes or clears it. Only operating the switch writes it. A saved choice applies across sign-outs until changed
+     or cleared. If the browser refuses the write, the next sync (a system preference change, a return from the browser
+     cache or a change in another tab) or reload restores the last saved choice or, by default, the system preference.
    - The reload without signing in again ([Reload of the passkey wallet](#reload-of-the-passkey-wallet), switch
      `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
      `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,

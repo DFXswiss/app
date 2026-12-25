@@ -61,9 +61,11 @@ not measured, the run that will deliver the figure and the pull request that ent
 block the merge. When the owner releases the heavy runs, every entry is measured and leaves this list with its figures;
 a value over the bound goes into the known violations.
 
-- #2422 — `/wallet` home (dock and choice sheets) and the settings sheet are not measured. Only the full-stack harness
-  measures the page time at production-like volume. The held run `full-stack-e2e.yml` supplies the figure. This change
-  adds or changes no request.
+- #2422 — The shared wallet surfaces affect `/wallet`, `/wallet/receive`, `/wallet/receive/address`, `/wallet/send`,
+  `/wallet/send/address`, `/wallet/buy`, `/wallet/sell`, `/wallet/ultra`, `/wallet/referral`, `/wallet/fiat-balance`,
+  `/wallet/hardware`, `/wallet/new` and `/wallet/tx/{txid}`. The timing cases of the full-stack harness need a stack
+  with production-like row counts. Run them with `node scripts/response-times/measure.js` on that volume. The stack
+  the script starts today holds too few rows to supply that figure. This change adds or changes no request.
 
 ## Open calls
 

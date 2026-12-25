@@ -9,7 +9,11 @@ const LANGUAGES = [
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
-    translate: (_namespace: string, text: string) => text,
+    translate: (namespace: string, text: string): string => {
+      if (mockLanguageIndex !== 0 || (text !== 'On' && text !== 'Off')) return text;
+      const german = jest.requireActual<Record<string, Record<string, string>>>('../translations/languages/de.json');
+      return german[namespace][text];
+    },
     availableLanguages: LANGUAGES,
     language: LANGUAGES[mockLanguageIndex],
     changeLanguage: (language: unknown) => mockChangeLanguage(language),
@@ -105,12 +109,13 @@ describe('PasskeySettingsSheet', () => {
     expect(toggle).toHaveBeenCalledTimes(1);
   });
 
-  it('uses the same On key in German and disables the switch when the browser requires opaque controls', () => {
+  it('labels the glass switch An in German and disables it when the browser requires opaque controls', () => {
     mockLanguageIndex = 0;
     renderSheet({}, { checked: false, effect: false, available: false, toggle: jest.fn() });
     const control = screen.getByRole('switch', { name: 'Glass effect', checked: false });
     expect(control).toBeDisabled();
-    expect(within(control).getByText('On', { exact: true })).toBeVisible();
+    expect(within(control).getByText('An', { exact: true })).toBeVisible();
+    expect(within(control).getByText('Aus', { exact: true })).toBeVisible();
   });
 
   it('lists the languages, marks the current one and changes it', () => {
@@ -606,6 +611,13 @@ describe('PasskeySettingsSheet with Expert mode', () => {
   function group(name: string): HTMLElement {
     return screen.getByRole('group', { name });
   }
+
+  it.each([false, true])('keeps Ein for Expert mode in German with the glass control present: %s', (glass) => {
+    mockLanguageIndex = 0;
+    const expert = { state: ready(true), onExpertMode: jest.fn(), onNetworkMode: jest.fn(), onRetry: jest.fn() };
+    renderSheet({ expert }, glass ? { checked: true, effect: true, available: true, toggle: jest.fn() } : null);
+    expect(within(group('Expert mode')).getByRole('button', { name: 'Ein' })).toBeVisible();
+  });
 
   it('shows no Expert mode without the switch (no expert settings)', () => {
     renderSheet();

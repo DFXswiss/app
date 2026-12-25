@@ -262,6 +262,7 @@ jest.mock('../components/home/wallet/passkey-transfer', () => {
 });
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { JSX } from 'react';
 import {
   MemoryRouter,
   useLocation,
@@ -9680,6 +9681,39 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await browse('/wallet/buy');
       expect(screen.getByTestId('passkey-trade-testnet')).toBeInTheDocument();
       expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Receive or buy', 'Receive Bitcoin', '/wallet/receive'],
+      ['Send or sell', 'Send Bitcoin', '/wallet/send'],
+    ])('clears only the linked network for %s and %s', async (trigger, action, path) => {
+      offer('Bitcoin');
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet?network=lightning&lang=de', true);
+      await click(trigger);
+      await click(new RegExp(`^${action} `), screen.getByRole('dialog'));
+      await waitFor(() => expect(pathname()).toBe(path), { timeout: 2000 });
+      expect(mockNavigate).toHaveBeenLastCalledWith(
+        { pathname: path },
+        { state: { walletParent: '/wallet' }, clearParams: ['network'] },
+      );
+    });
+
+    it.each([
+      ['Receive', '/wallet/receive', true],
+      ['Send', '/wallet/send', true],
+      ['Scan', '/wallet/send', true],
+      ['Receive', '/wallet/receive', false],
+      ['Send', '/wallet/send', false],
+    ] as const)('keeps the network on direct %s to %s with glass %s', async (action, path, glass) => {
+      offer('Ethereum');
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet?network=lightning&lang=de', glass);
+      await click(action);
+      await waitFor(() => expect(pathname()).toBe(path), { timeout: 2000 });
+      expect(mockNavigate).toHaveBeenLastCalledWith(path, { state: { walletParent: '/wallet' } });
     });
 
     it('keeps Scan after a cancelled Sell sign-in and focuses Send after visiting Sell', async () => {

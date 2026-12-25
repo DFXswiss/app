@@ -111,7 +111,7 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
 import { ApiException, DfxHttpClient } from '@dfx.swiss/core';
 import type { WalletPortfolioAsset, WalletRegistryAsset, WalletRegistryNetwork } from '@dfx.swiss/react';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useEffect, type JSX } from 'react';
 import { MemoryRouter, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { RECEIVE_MISMATCH } from '../components/home/wallet/passkey-bitcoin';
@@ -257,19 +257,21 @@ describe('passkey-offline', () => {
     ]);
   });
 
-  it('keeps the on-chain mark of a sent, received or self-transfer row, and gives a buy row none', () => {
+  it('keeps the on-chain marks and the self-transfer title flag, and gives a buy row neither', () => {
     const row = { title: 'Row', date: '12/1/2026', amount: '+1 BTC', direction: 'in' as const, fiatValue: '' };
     const kept = displayBusinessRows([
       { ...row, txid: 'h1', type: 'send', onchain: true },
       { ...row, txid: 'h2', type: 'receive', onchain: true },
-      { ...row, txid: 'h3', type: 'send', title: 'Sent to yourself', onchain: true },
+      { ...row, txid: 'h3', type: 'send', title: 'Sent to yourself', ownTitle: true, onchain: true },
       { ...row, txid: 'h4', type: 'buy' },
       { ...row, txid: 'h5', type: 'sell', onchain: false },
     ]);
     expect(kept.slice(0, 3).map((shown) => shown.onchain)).toStrictEqual([true, true, true]);
     expect(kept[3]).not.toHaveProperty('onchain');
+    expect(kept[3]).not.toHaveProperty('ownTitle');
     expect(kept[4]).not.toHaveProperty('onchain');
     expect(kept[0]).toStrictEqual({ ...row, type: 'send', onchain: true });
+    expect(kept[2]).toStrictEqual({ ...row, type: 'send', title: 'Sent to yourself', ownTitle: true, onchain: true });
   });
 
   it('keeps of an asset row only what the asset list reads', () => {
