@@ -36,10 +36,12 @@ async function expectSignedOutRoot(page: Page): Promise<void> {
 /** Back on a wallet page (/login/wallet, /connect) leaves for / with the home screen. */
 async function expectBackToHome(page: Page, route: string): Promise<void> {
   await page.goto(`${route}?lang=en`);
-  await page.waitForLoadState('networkidle');
 
-  expect(normPath(new URL(page.url()).pathname)).toBe(route);
+  // The page is ready when it shows its wallet tiles and the app has taken `lang` out of the address (a replace after
+  // its start, src/contexts/app-handling.context.tsx): only then does Back act on the page's own history.
   await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
+  await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe(route);
+  await expect.poll(() => new URL(page.url()).searchParams.has('lang'), { timeout: 15000 }).toBe(false);
 
   await page.getByRole('button', { name: 'Back', exact: true }).click();
 
@@ -63,11 +65,12 @@ test.describe('Login pages', () => {
     },
     async ({ page }) => {
       await page.goto('/login?lang=en');
-      await page.waitForLoadState('networkidle');
 
       const card = page.getByRole('region', { name: 'Log in to DFX' });
       await expect(card).toBeVisible({ timeout: 15000 });
       await expect(page.getByText('Choose how to continue', { exact: true })).toBeVisible();
+      // Ready when the app has also taken `lang` out of the address (see expectBackToHome).
+      await expect.poll(() => new URL(page.url()).searchParams.has('lang'), { timeout: 15000 }).toBe(false);
 
       await page.getByRole('button', { name: 'Back', exact: true }).click();
 
@@ -124,12 +127,12 @@ test.describe('Login pages', () => {
     },
     async ({ page }) => {
       await page.goto('/login/wallet');
-      await page.waitForLoadState('networkidle');
 
+      // Ready when the wallet tiles show; the checks of absence come after that, on the rendered page.
+      await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
       expect(normPath(new URL(page.url()).pathname)).toBe('/login/wallet');
       // Distinct from /login: no "Log in to DFX", wallets page tiles instead.
       await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
-      await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
       await expect(page.locator('[data-dfx-tile="walletconnect"]')).toBeVisible();
       // Neither the DFX Bitcoin app nor Alby is offered any more.
       await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
@@ -155,10 +158,9 @@ test.describe('Login pages', () => {
     },
     async ({ page }) => {
       await page.goto('/connect');
-      await page.waitForLoadState('networkidle');
 
-      expect(normPath(new URL(page.url()).pathname)).toBe('/connect');
       await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
+      expect(normPath(new URL(page.url()).pathname)).toBe('/connect');
       await expect(
         page.getByText('Please select an address or add a new one to continue.', { exact: true }),
       ).toHaveCount(0);
@@ -177,7 +179,8 @@ test.describe('Login pages', () => {
     },
     async ({ page }) => {
       await page.goto('/login/mail');
-      await page.waitForLoadState('networkidle');
+      // Ready when the header logo, the link this test follows, shows.
+      await expect(page.locator('a.dfx-wallet-logo')).toBeVisible({ timeout: 15000 });
       expect(normPath(new URL(page.url()).pathname)).toBe('/login/mail');
 
       await page.locator('a.dfx-wallet-logo').click();

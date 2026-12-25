@@ -1,98 +1,98 @@
-test,last_run,duration_seconds,cpu_cores,result
-build/app,2026-12-24T20:41:04Z,68.670,4,fail
-build/widget,2026-12-24T20:42:36Z,63.305,4,pass
-codeql,2026-12-24T21:51:43Z,162.000,4,pass
-e2e/account,2026-12-24T16:58:50Z,92.171,4,pass
-e2e/app shell,2026-12-25T09:07:01Z,764.889,18,pass
-e2e/buy,2026-12-25T04:13:41Z,513.827,18,pass
-e2e/compliance,2026-12-24T16:54:17Z,105.874,4,pass
-e2e/compliance cases,2026-12-24T16:59:58Z,69.012,4,pass
-e2e/financial dashboard,2026-12-24T17:20:36Z,42.497,4,pass
-e2e/harness,2026-12-24T17:21:25Z,98.233,4,fail
-e2e/invoices and sepa,2026-12-24T17:00:31Z,35.503,4,pass
-e2e/kyc,2026-12-24T17:08:15Z,84.515,4,pass
-e2e/lightning,2026-12-24T21:24:13Z,1513.635,16,pass
-e2e/navigation,2026-12-24T16:57:19Z,92.866,4,pass
-e2e/partner,2026-12-24T16:52:47Z,26.729,4,pass
-e2e/passkey cancel,2026-12-24T17:31:52Z,1013.585,4,pass
-e2e/passkey confirmation,2026-12-24T17:07:44Z,348.458,4,pass
-e2e/passkey contacts and invitation,2026-12-24T16:55:20Z,269.685,4,pass
-e2e/passkey fees,2026-12-24T17:20:39Z,333.732,4,pass
-e2e/passkey fiat values,0,0,0,
-e2e/passkey history,2026-12-25T02:06:23Z,744.325,18,pass
-e2e/passkey imports,2026-12-24T16:53:18Z,194.724,4,pass
-e2e/passkey networks,2026-12-24T16:56:13Z,309.141,4,pass
-e2e/passkey offline,2026-12-24T16:55:39Z,59.161,4,pass
-e2e/passkey opening,2026-12-24T17:38:36Z,333.919,4,pass
-e2e/passkey password,2026-12-25T02:18:56Z,871.521,18,pass
-e2e/passkey protection,2026-12-24T16:55:53Z,110.759,4,pass
-e2e/passkey reload,2026-12-24T17:04:49Z,251.833,4,pass
-e2e/passkey reload of each page,2026-12-24T16:59:36Z,302.276,4,pass
-e2e/passkey several wallets,2026-12-24T16:58:37Z,189.822,4,pass
-e2e/passkey wallet,2026-12-25T02:33:42Z,1491.686,18,pass
-e2e/payment links,2026-12-24T17:12:53Z,138.307,4,pass
-e2e/realunit,2026-12-24T16:58:51Z,162.713,4,pass
-e2e/sell and swap,2026-12-25T04:22:15Z,680.513,18,pass
-e2e/sell from a wallet,2026-12-25T01:07:52Z,653.806,18,pass
-e2e/sign-in,2026-12-24T17:23:25Z,206.989,4,pass
-e2e/sign-in with a wallet,2026-12-25T01:18:51Z,776.237,18,pass
-e2e/staff hardware key,2026-12-24T17:21:52Z,430.567,4,pass
-e2e/support,2026-12-24T21:49:26Z,607.975,16,pass
-e2e/transactions,2026-12-24T16:58:50Z,54.806,4,pass
-e2e/wallet connections,2026-12-25T01:32:17Z,1214.075,18,pass
-e2e/wallet entry points,2026-12-25T01:52:41Z,798.926,18,pass
-e2e/widget,2026-12-24T17:05:53Z,38.780,4,pass
-handbook image,2026-12-24T22:53:06Z,11.039,18,pass
-jest/account,2026-12-24T20:44:32Z,6.217,4,pass
-jest/account settings,2026-12-24T20:45:03Z,2.822,4,pass
-jest/app shell,2026-12-24T22:54:05Z,7.091,18,pass
-jest/buy,2026-12-24T22:56:43Z,8.041,18,pass
-jest/compliance,2026-12-24T20:46:26Z,10.414,4,pass
-jest/components,2026-12-24T22:59:36Z,6.442,18,pass
-jest/errors,2026-12-24T20:47:31Z,2.794,4,pass
-jest/financial dashboard,2026-12-24T20:47:58Z,3.471,4,pass
-jest/kyc,2026-12-24T20:48:26Z,5.465,4,pass
-jest/navigation and layout,2026-12-24T20:48:57Z,4.131,4,pass
-jest/partner,2026-12-24T16:36:07Z,3.764,4,pass
-jest/passkey business,2026-12-24T20:49:27Z,5.378,4,pass
-jest/passkey desk,2026-12-24T23:02:26Z,30.622,18,pass
-jest/passkey fees,2026-12-24T20:51:04Z,15.508,4,pass
-jest/passkey lightning,2026-12-24T20:51:44Z,7.656,4,pass
-jest/passkey networks,2026-12-24T20:52:15Z,7.314,4,pass
-jest/passkey password,2026-12-24T20:52:45Z,9.979,4,pass
-jest/passkey send,2026-12-24T20:53:20Z,12.205,4,pass
-jest/passkey settings,2026-12-24T20:53:57Z,9.760,4,pass
-jest/passkey sign-in,2026-12-24T23:08:18Z,120.867,18,pass
-jest/passkey values,2026-12-24T20:56:56Z,7.218,4,pass
-jest/passkey wallet,2026-12-24T23:15:08Z,13.069,18,pass
-jest/payment links,2026-12-24T20:58:02Z,11.547,4,pass
-jest/quotes and orders,2026-12-24T23:18:53Z,5.278,18,pass
-jest/realunit,2026-12-24T20:59:07Z,7.301,4,pass
-jest/sell and swap,2026-12-24T23:28:55Z,14.371,18,pass
-jest/sign-in,2026-12-24T21:00:10Z,3.788,4,pass
-jest/staff hardware key,2026-12-24T21:00:37Z,4.589,4,pass
-jest/styles and translations,2026-12-24T21:01:04Z,2.163,4,pass
-jest/support,2026-12-24T21:01:31Z,14.443,4,pass
-jest/tooling,2026-12-24T23:41:13Z,35.447,18,pass
-jest/transactions,2026-12-24T21:02:42Z,3.619,4,pass
-jest/wallet client,2026-12-24T23:46:56Z,9.224,18,pass
-jest/wallet connections,2026-12-24T23:54:21Z,29.704,18,pass
-pr review bot,2026-12-24T21:54:48Z,115.000,4,pass
-tooling/light checks,2026-12-24T17:41:37Z,84.776,4,pass
-tooling/prd deploy by hand,2026-12-24T20:44:03Z,5.999,4,pass
-tooling/release gate,2026-12-24T17:38:47Z,27.647,4,pass
-visual/account,2026-12-24T21:04:41Z,131.616,4,fail
-visual/buy and sell,2026-12-25T02:58:44Z,106.103,18,pass
-visual/compliance,2026-12-24T21:08:47Z,142.575,4,fail
-visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail
-visual/layout,2026-12-24T21:13:06Z,140.813,4,fail
-visual/partner,2026-12-24T21:15:27Z,107.705,4,fail
-visual/passkey settings,2026-12-25T03:00:32Z,186.213,18,pass
-visual/passkey sign-in,2026-12-25T03:03:39Z,119.769,18,pass
-visual/passkey wallet,2026-12-25T03:05:39Z,234.841,18,pass
-visual/passkey wallet states,2026-12-25T03:09:35Z,237.202,18,pass
-visual/payment links,2026-12-23T18:00:28Z,59.300,4,pass
-visual/realunit,2026-12-23T18:06:34Z,265.700,4,pass
-visual/sign-in,2026-12-25T03:13:32Z,78.455,18,pass
-visual/staff hardware key,2026-12-23T18:08:28Z,121.600,4,fail
-visual/support,2026-12-23T18:00:57Z,24.600,4,pass
+test,last_run,duration_seconds,cpu_cores,result,ignored_until
+build/app,2026-12-24T20:41:04Z,68.670,4,fail,
+build/widget,2026-12-24T20:42:36Z,63.305,4,pass,
+codeql,2026-12-24T21:51:43Z,162.000,4,pass,
+e2e/account,2026-12-24T16:58:50Z,92.171,4,pass,
+e2e/app shell,2026-12-25T09:07:01Z,764.889,18,pass,
+e2e/buy,2026-12-25T04:13:41Z,513.827,18,pass,
+e2e/compliance,2026-12-24T16:54:17Z,105.874,4,pass,
+e2e/compliance cases,2026-12-24T16:59:58Z,69.012,4,pass,
+e2e/financial dashboard,2026-12-24T17:20:36Z,42.497,4,pass,
+e2e/harness,2026-12-24T17:21:25Z,98.233,4,fail,
+e2e/invoices and sepa,2026-12-24T17:00:31Z,35.503,4,pass,
+e2e/kyc,2026-12-24T17:08:15Z,84.515,4,pass,
+e2e/lightning,2026-12-24T21:24:13Z,1513.635,16,pass,
+e2e/navigation,2026-12-24T16:57:19Z,92.866,4,pass,
+e2e/partner,2026-12-24T16:52:47Z,26.729,4,pass,
+e2e/passkey cancel,2026-12-24T17:31:52Z,1013.585,4,pass,
+e2e/passkey confirmation,2026-12-24T17:07:44Z,348.458,4,pass,
+e2e/passkey contacts and invitation,2026-12-24T16:55:20Z,269.685,4,pass,
+e2e/passkey fees,2026-12-24T17:20:39Z,333.732,4,pass,
+e2e/passkey fiat values,0,0,0,,
+e2e/passkey history,2026-12-25T02:06:23Z,744.325,18,pass,
+e2e/passkey imports,2026-12-24T16:53:18Z,194.724,4,pass,
+e2e/passkey networks,2026-12-24T16:56:13Z,309.141,4,pass,
+e2e/passkey offline,2026-12-24T16:55:39Z,59.161,4,pass,
+e2e/passkey opening,2026-12-24T17:38:36Z,333.919,4,pass,
+e2e/passkey password,2026-12-25T02:18:56Z,871.521,18,pass,
+e2e/passkey protection,2026-12-24T16:55:53Z,110.759,4,pass,
+e2e/passkey reload,2026-12-24T17:04:49Z,251.833,4,pass,
+e2e/passkey reload of each page,2026-12-24T16:59:36Z,302.276,4,pass,
+e2e/passkey several wallets,2026-12-24T16:58:37Z,189.822,4,pass,
+e2e/passkey wallet,2026-12-25T02:33:42Z,1491.686,18,pass,
+e2e/payment links,2026-12-24T17:12:53Z,138.307,4,pass,
+e2e/realunit,2026-12-24T16:58:51Z,162.713,4,pass,
+e2e/sell and swap,2026-12-25T04:22:15Z,680.513,18,pass,
+e2e/sell from a wallet,2026-12-25T01:07:52Z,653.806,18,pass,
+e2e/sign-in,2026-12-24T17:23:25Z,206.989,4,pass,
+e2e/sign-in with a wallet,2026-12-25T01:18:51Z,776.237,18,pass,
+e2e/staff hardware key,2026-12-24T17:21:52Z,430.567,4,pass,
+e2e/support,2026-12-24T21:49:26Z,607.975,16,pass,
+e2e/transactions,2026-12-24T16:58:50Z,54.806,4,pass,
+e2e/wallet connections,2026-12-25T01:32:17Z,1214.075,18,pass,
+e2e/wallet entry points,2026-12-25T01:52:41Z,798.926,18,pass,
+e2e/widget,2026-12-24T17:05:53Z,38.780,4,pass,
+handbook image,2026-12-24T22:53:06Z,11.039,18,pass,
+jest/account,2026-12-24T20:44:32Z,6.217,4,pass,
+jest/account settings,2026-12-24T20:45:03Z,2.822,4,pass,
+jest/app shell,2026-12-24T22:54:05Z,7.091,18,pass,
+jest/buy,2026-12-24T22:56:43Z,8.041,18,pass,
+jest/compliance,2026-12-24T20:46:26Z,10.414,4,pass,
+jest/components,2026-12-24T22:59:36Z,6.442,18,pass,
+jest/errors,2026-12-24T20:47:31Z,2.794,4,pass,
+jest/financial dashboard,2026-12-24T20:47:58Z,3.471,4,pass,
+jest/kyc,2026-12-24T20:48:26Z,5.465,4,pass,
+jest/navigation and layout,2026-12-24T20:48:57Z,4.131,4,pass,
+jest/partner,2026-12-24T16:36:07Z,3.764,4,pass,
+jest/passkey business,2026-12-24T20:49:27Z,5.378,4,pass,
+jest/passkey desk,2026-12-24T23:02:26Z,30.622,18,pass,
+jest/passkey fees,2026-12-24T20:51:04Z,15.508,4,pass,
+jest/passkey lightning,2026-12-24T20:51:44Z,7.656,4,pass,
+jest/passkey networks,2026-12-24T20:52:15Z,7.314,4,pass,
+jest/passkey password,2026-12-24T20:52:45Z,9.979,4,pass,
+jest/passkey send,2026-12-24T20:53:20Z,12.205,4,pass,
+jest/passkey settings,2026-12-24T20:53:57Z,9.760,4,pass,
+jest/passkey sign-in,2026-12-24T23:08:18Z,120.867,18,pass,
+jest/passkey values,2026-12-24T20:56:56Z,7.218,4,pass,
+jest/passkey wallet,2026-12-24T23:15:08Z,13.069,18,pass,
+jest/payment links,2026-12-24T20:58:02Z,11.547,4,pass,
+jest/quotes and orders,2026-12-24T23:18:53Z,5.278,18,pass,
+jest/realunit,2026-12-24T20:59:07Z,7.301,4,pass,
+jest/sell and swap,2026-12-24T23:28:55Z,14.371,18,pass,
+jest/sign-in,2026-12-24T21:00:10Z,3.788,4,pass,
+jest/staff hardware key,2026-12-24T21:00:37Z,4.589,4,pass,
+jest/styles and translations,2026-12-24T21:01:04Z,2.163,4,pass,
+jest/support,2026-12-24T21:01:31Z,14.443,4,pass,
+jest/tooling,2026-12-24T23:41:13Z,35.447,18,pass,
+jest/transactions,2026-12-24T21:02:42Z,3.619,4,pass,
+jest/wallet client,2026-12-24T23:46:56Z,9.224,18,pass,
+jest/wallet connections,2026-12-24T23:54:21Z,29.704,18,pass,
+pr review bot,2026-12-24T21:54:48Z,115.000,4,pass,
+tooling/light checks,2026-12-24T17:41:37Z,84.776,4,pass,
+tooling/prd deploy by hand,2026-12-24T20:44:03Z,5.999,4,pass,
+tooling/release gate,2026-12-25T11:10:27Z,22.598,4,pass,
+visual/account,2026-12-24T21:04:41Z,131.616,4,fail,
+visual/buy and sell,2026-12-25T02:58:44Z,106.103,18,pass,
+visual/compliance,2026-12-24T21:08:47Z,142.575,4,fail,
+visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail,
+visual/layout,2026-12-24T21:13:06Z,140.813,4,fail,
+visual/partner,2026-12-24T21:15:27Z,107.705,4,fail,
+visual/passkey settings,2026-12-25T03:00:32Z,186.213,18,pass,
+visual/passkey sign-in,2026-12-25T03:03:39Z,119.769,18,pass,
+visual/passkey wallet,2026-12-25T03:05:39Z,234.841,18,pass,
+visual/passkey wallet states,2026-12-25T03:09:35Z,237.202,18,pass,
+visual/payment links,2026-12-23T18:00:28Z,59.300,4,pass,
+visual/realunit,2026-12-23T18:06:34Z,265.700,4,pass,
+visual/sign-in,2026-12-25T03:13:32Z,78.455,18,pass,
+visual/staff hardware key,2026-12-23T18:08:28Z,121.600,4,fail,
+visual/support,2026-12-23T18:00:57Z,24.600,4,pass,

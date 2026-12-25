@@ -102,7 +102,7 @@ test('types and a file nobody imports touch nothing', (t) => {
   });
 
   assert.equal(code, 0);
-  assert.deepEqual(lines, ['0 pages touched, 0 of them without a newer time in docs/response-times.csv']);
+  assert.deepEqual(lines, ['0 pages touched, 0 of them without a newer time in docs/response-times.csv, 0 ignored']);
 });
 
 test('a central file is only named, by its folder or by the number of page files that import it', (t) => {
@@ -230,6 +230,33 @@ test('does not judge routes it cannot follow to a file, an unknown commit or wro
   }
 });
 
+test('an ignored page is named and holds nothing back, a wrong or expired time does not help', (t) => {
+  const { base, root } = run(t, { 'src/screens/buy.screen.tsx': '//', 'src/screens/a.screen.tsx': '//' });
+  const now = Date.parse('2026-02-01T00:00:00Z');
+  const judge = (...rows) => {
+    commit(root, { 'docs/response-times.csv': `endpoint,duration_ms,measured_at,ignored_until\n${rows.join('\n')}\n` });
+    const lines = [];
+    return { code: main(['--base-ref', base], { root, now, log: (line) => lines.push(line) }), lines };
+  };
+
+  assert.deepEqual(judge('/a,0,0,2026-03-03T00:00:00Z', `${OLD_ROW},2026-02-02T00:00:00Z`), {
+    code: 0,
+    lines: [
+      '2 pages touched, 0 of them without a newer time in docs/response-times.csv, 2 ignored',
+      '- /a: ignored until 2026-03-03T00:00:00Z, not measured',
+      '- /buy: ignored until 2026-02-02T00:00:00Z, 50.0 ms on 2026-01-01T00:00:00.000Z',
+    ],
+  });
+  const wrong = judge('/a,1.0,2026-01-31T00:00:00.000Z,2026-03-03T00:00:01Z', '/buy,1.0,2026-01-31T00:00:00.000Z,soon');
+  assert.equal(wrong.code, 1);
+  assert.deepEqual(wrong.lines.slice(1, 3), [
+    '- /a (src/screens/a.screen.tsx): ignored_until is more than 30 days ahead',
+    '- /buy (src/screens/buy.screen.tsx): ignored_until is no UTC time like 2027-01-10T00:00:00Z',
+  ]);
+  assert.equal(judge('/a,1.0,2026-01-31T00:00:00.000Z,', `${OLD_ROW},2026-02-01T00:00:00Z`).code, 1);
+  assert.equal(judge('/a,1.0,2026-01-31T00:00:00.000Z,', '/buy,1.0,2026-01-31T00:00:00.000Z').code, 0);
+});
+
 test('judges another head and ends with its exit code as a command', (t) => {
   const { base, root } = run(t, { 'src/screens/b.screen.tsx': '//' });
   const log = () => undefined;
@@ -255,6 +282,7 @@ test('the step of the light checks judges only what the branch changed, also aft
   git('checkout', '-q', 'topic');
   git('-c', 'commit.gpgsign=false', 'merge', '-q', '--no-edit', 'develop');
   fs.cpSync(__dirname, path.join(root, 'scripts/response-times'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'scripts/test-runs'), path.join(root, 'scripts/test-runs'), { recursive: true });
 
   const judge = (BASE) =>
     spawnSync('bash', ['-eo', 'pipefail', '-c', script], {

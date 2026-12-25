@@ -103,7 +103,7 @@ const NEW = '2026-12-10T08:00:00Z,1.000,4,pass';
 test('it is red until each touched run has a newer green row, before and after the commit', (t) => {
   const rows = { codeql: OLD, 'e2e/buy': '0,0,0,', 'jest/buy': OLD, 'jest/buy info': OLD, 'visual/buy': OLD };
   const { write, writeRows, commit, run } = repository(t, { rows });
-  assert.deepEqual(run(), { code: 0, lines: ['0 test runs touched, 0 without a newer green result'] });
+  assert.deepEqual(run(), { code: 0, lines: ['0 test runs touched, 0 without a newer green result, 0 ignored'] });
 
   write('src/buy.ts', '2');
   write('src/__tests__/buy.test.ts', '1');
@@ -111,7 +111,7 @@ test('it is red until each touched run has a newer green row, before and after t
   assert.deepEqual(run(), {
     code: 1,
     lines: [
-      '3 test runs touched, 3 without a newer green result',
+      '3 test runs touched, 3 without a newer green result, 0 ignored',
       '- jest/buy: no newer result than on the base (touched by src/__tests__/buy.test.ts and 1 more)',
       '- e2e/buy: never run (touched by src/buy.ts)',
       '- visual/buy: no newer result than on the base (touched by src/buy.ts)',
@@ -131,7 +131,7 @@ test('it is red until each touched run has a newer green row, before and after t
   );
 
   writeRows({ ...rows, 'e2e/buy': NEW, 'jest/buy': NEW, 'visual/buy': NEW });
-  assert.deepEqual(run(), { code: 0, lines: ['3 test runs touched, 0 without a newer green result'] });
+  assert.deepEqual(run(), { code: 0, lines: ['3 test runs touched, 0 without a newer green result, 0 ignored'] });
   commit();
   assert.equal(run().code, 0);
 });
@@ -143,7 +143,7 @@ test('central files are named and never red, documents not even named', (t) => {
   assert.deepEqual(run(), {
     code: 0,
     lines: [
-      '0 test runs touched, 0 without a newer green result',
+      '0 test runs touched, 0 without a newer green result, 0 ignored',
       'Hint, never red: 2 changed files belong to no topic and touch no run:',
       '- package.json',
       '- src/App.tsx',
@@ -157,7 +157,7 @@ test('a base from before the list has no rows', (t) => {
   writeList({ 'e2e/buy': OLD, 'jest/buy': OLD, 'visual/buy': '0,0,0,' });
   commit();
   assert.deepEqual(run().lines.slice(0, 2), [
-    '3 test runs touched, 1 without a newer green result',
+    '3 test runs touched, 1 without a newer green result, 0 ignored',
     '- visual/buy: never run (touched by src/buy.ts)',
   ]);
 });
@@ -166,4 +166,44 @@ test('refuses a call without one base', () => {
   const { status, stdout } = spawnSync(process.execPath, [path.join(__dirname, 'touched.js')], { encoding: 'utf8' });
   assert.deepEqual([status, stdout], [2, 'usage: touched.js <base branch or commit>\n']);
   assert.equal(main(['--list'], { log: () => {} }), 2);
+});
+
+test('an ignored run is named and holds nothing back, a wrong or expired time does not help', (t) => {
+  const rows = { codeql: OLD, 'e2e/buy': OLD, 'jest/buy': OLD, 'jest/buy info': OLD, 'visual/buy': OLD };
+  const { write, writeRows, commit, run } = repository(t, { rows });
+  write('src/buy.ts', '2');
+  commit();
+  const red = NEW.replace('pass', 'fail');
+  writeRows({
+    ...rows,
+    'e2e/buy': `${red},2027-01-10T00:00:00Z`,
+    'jest/buy': '0,0,0,,2027-01-23T12:00:00Z',
+    'visual/buy': `${NEW},`,
+  });
+  assert.deepEqual(run(), {
+    code: 0,
+    lines: [
+      '3 test runs touched, 0 without a newer green result, 2 ignored',
+      '- e2e/buy: ignored until 2027-01-10T00:00:00Z, fail on 2026-12-10T08:00:00Z',
+      '- jest/buy: ignored until 2027-01-23T12:00:00Z, never run',
+    ],
+  });
+
+  writeRows({
+    ...rows,
+    'e2e/buy': `${red},2026-12-24T12:00:00Z`,
+    'jest/buy': `${NEW},2027-01-23T12:00:01Z`,
+    'visual/buy': `${NEW},soon`,
+  });
+  const { code, lines } = run();
+  assert.equal(code, 1);
+  assert.deepEqual(
+    lines.slice(0, 4).map((line) => line.replace(/ \(.*/, '')),
+    [
+      '3 test runs touched, 3 without a newer green result, 0 ignored',
+      '- e2e/buy: red',
+      '- jest/buy: ignored_until is more than 30 days ahead',
+      '- visual/buy: ignored_until is no UTC time like 2027-01-10T00:00:00Z',
+    ],
+  );
 });

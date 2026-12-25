@@ -15,7 +15,7 @@
  *
  * The run fails when the log is incomplete: a test without the log of the request guard (its spec does not take
  * `test` from fixtures/environment.ts, or the guard did not finish), a log without its first or last line, a request
- * line without one of its keys, or a test that never ended. Failed tests keep their screenshot and trace in the
+ * line without one of its keys, or a test that never ended. Failed tests keep their screenshot (no trace) in the
  * output directory of the run (named in the run line). Test output goes to stderr, so stdout holds the log only.
  */
 

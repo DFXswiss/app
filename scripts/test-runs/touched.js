@@ -13,6 +13,7 @@
  * - code of one of its topics (runs.json). A topic names its code by the beginnings of paths, or of file names below
  *   src/; a run of `jest` also has the topic of its own name, with the beginnings of its test files' names. A file
  *   belongs to the topic of the longest beginning that fits.
+ * An ignored row (list.js) is named and holds nothing back.
  * Imports do not count, so code in no topic (configuration, shared helpers, dependencies) touches nothing: it is named
  * as a hint and never red.
  */
@@ -21,7 +22,19 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { REASONS, reasonOf } = require('./check');
-const { DEFINITION, LIST, ROOT, claimsOf, isJestTest, loadDefinition, parseList } = require('./list');
+const {
+  DEFINITION,
+  IGNORE_PROBLEMS,
+  LIST,
+  ROOT,
+  claimsOf,
+  ignoreState,
+  isJestTest,
+  loadDefinition,
+  parseList,
+  resultOf,
+  untilOf,
+} = require('./list');
 
 const CODE = /^src\/.*\.(tsx?|css)$/;
 const SCREENSHOT = /^e2e\/screenshots\/baseline\/(.+?\.spec\.ts)-/;
@@ -62,6 +75,7 @@ function finderOf({ runs, topics }, before) {
 // Why the row of a touched run does not count, or ''. Its age is a matter of the release alone.
 function dueReason(values, valuesBefore, now) {
   const reason = reasonOf(values, now);
+  if (reason === 'ignore') return IGNORE_PROBLEMS[ignoreState(untilOf(values), now)];
   if (reason && reason !== 'old') return REASONS[reason];
   // Times of one format compare as text; a run that never ran holds 0, and a new run has no row before.
   const timeOf = (row = '') => row.split(',')[0];
@@ -94,10 +108,16 @@ function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
     if (!names.length && !NO_CODE.test(file)) central.push(file);
   }
 
+  const isIgnored = (name) => !reasonOf(rows.get(name), now) && ignoreState(untilOf(rows.get(name)), now) === 'ignored';
+  const ignored = [...touched.keys()].filter(isIgnored);
   const due = [...touched.keys()]
+    .filter((name) => !isIgnored(name))
     .map((name) => ({ name, reason: dueReason(rows.get(name), rowsBefore.get(name), now) }))
     .filter(({ reason }) => reason);
-  log(`${touched.size} test runs touched, ${due.length} without a newer green result`);
+  log(`${touched.size} test runs touched, ${due.length} without a newer green result, ${ignored.length} ignored`);
+  for (const name of ignored) {
+    log(`- ${name}: ignored until ${untilOf(rows.get(name))}, ${resultOf(rows.get(name))}`);
+  }
   for (const { name, reason } of due) {
     const [first, ...more] = touched.get(name);
     log(`- ${name}: ${reason} (touched by ${first}${more.length ? ` and ${more.length} more` : ''})`);
