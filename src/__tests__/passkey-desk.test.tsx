@@ -9359,13 +9359,16 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
           amount: '+10000 sats',
           direction: 'in',
           fiatValue: '',
-          network: 'Waystone',
+          network: 'Bitcoin (Waystone)',
           networkKey: 'waystone',
           href: `https://waystone.info/tx/${'a'.repeat(64)}`,
         },
       ],
     });
     await home(TESTNET);
+    // The asset held on Waystone is Bitcoin, with the Bitcoin icon; Waystone is the caption of its network.
+    expect(within(assetRow('waystone')).getByTestId('passkey-asset-name')).toHaveTextContent(/^BitcoinWaystone$/);
+    expect(within(assetRow('waystone')).getByTestId('passkey-asset-icon')).toHaveAttribute('data-icon', 'BTC');
     expect(assetRow('mutinynet')).toHaveAttribute('data-state', 'unavailable');
     expect(assetRow('mutinynet')).toHaveTextContent(
       'Bitcoin Testnet (Mutinynet) is not available for this wallet right now.',
@@ -9546,7 +9549,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
             amount: '+10000 sats',
             direction: 'in',
             fiatValue: '',
-            network: 'Waystone',
+            network: 'Bitcoin (Waystone)',
             networkKey: 'waystone',
             href: `https://waystone.info/tx/${'a'.repeat(64)}`,
           },
