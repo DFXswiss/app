@@ -61,7 +61,7 @@ not measured, the run that will deliver the figure and the pull request that ent
 block the merge. When the owner releases the heavy runs, every entry is measured and leaves this list with its figures;
 a value over the bound goes into the known violations.
 
-- #PR — `/wallet` home (dock and choice sheets) and the settings sheet are not measured. Only the full-stack harness
+- #2422 — `/wallet` home (dock and choice sheets) and the settings sheet are not measured. Only the full-stack harness
   measures the page time at production-like volume. The held run `full-stack-e2e.yml` supplies the figure. This change
   adds or changes no request.
 
