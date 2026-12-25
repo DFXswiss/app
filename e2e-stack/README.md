@@ -652,18 +652,35 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
 ## Measuring the load time of a page
 
 `specs/response-times.spec.ts` measures only for `node scripts/response-times/measure.js` (run it from the repository
-root); in every other run its cases are skipped. `specs/fixtures/page-visits.json` holds one entry per page: `as` (a
-new `customer`, or the staff role that opens the page), `text` (the exact text of an element that page alone shows once
-its content is there) and `path` (the address to open, for a page whose pattern holds a placeholder). A page without an
-entry cannot be measured; the command names it.
+root); in every other run its cases are skipped. `specs/fixtures/page-visits.json` holds one entry per page; a page
+without one cannot be measured, and the command names it:
 
-`measure.js` does not use the Docker stack but `scripts/page-stack.sh`: Postgres, the DFX API, front-api, the app and
-Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start. Then each page gets a
-stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not meet
-(only the browser stays, in Playwright's cache). The Docker stack is one per machine: a second `scripts/run.sh` waits
-for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh` needs Linux, root, Node.js 24, PostgreSQL 16, the packages of
-this repository and a checkout of the DFX API and of front-api, beside this repository or named by `E2E_API_REPO` and
-`E2E_FRONT_API_REPO`:
+- `as`: who opens the page: a new `customer`, a `guest` (signed out), a new open passkey `wallet` or a staff role;
+- `text`: the exact text of an element of the page, such as its title, that does not show on the page before; the time
+  ends once it shows, no answer is open and nothing on the page says that it still loads;
+- `data`: the function of `specs/fixtures/page-visit-data.ts` that makes the synthetic starting state and gives the
+  values of the placeholders, for a page that needs one;
+- `path`: the address to open, where it is more than the pattern of the page with those values;
+- `before`: an address the customer comes from, for a page that shows what another one left;
+- `found`: the key in the session storage under which the page finds what the page before it left (`found` of the data);
+- `first`: the `path` and `text` of the visit before the measured one, for a page whose work can be done only once (the
+  other visits open the page twice, so its code is loaded);
+- `lands`: the path at the end, for a page that always leads on to another one;
+- `loads`: the same for a page that leads on by loading the app again; the time counts until that page shows `text`;
+- `refused`: the status of the one request the API always refuses there, or the error of the one that always fails. Any
+  other refused or failed answer ends the measurement;
+- `keeps`: how a status message begins that the loaded page keeps showing.
+
+`measure.js` does not use the Docker stack but `scripts/page-stack.sh`: Postgres, the DFX API, front-api, wallet-api, the
+app and Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start. Then each page
+gets a stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not
+meet (only the browser stays, in Playwright's cache). The DFX API runs with the products its local configuration leaves
+off (`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer and the test chain,
+`page-stack-bank.js` for the bank that issues personal IBANs: its IBANs have a bank code no bank has, and no real one is
+ever asked. The time a stand-in saves against the real service is not in the measured time. The Docker stack is one per
+machine: a second `scripts/run.sh` waits for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh`
+needs Linux, root, Node.js 24, PostgreSQL 16, the packages of this repository and a checkout of the DFX API, of front-api
+and of wallet-api, beside this repository or named by `E2E_API_REPO`, `E2E_FRONT_API_REPO` and `E2E_WALLET_API_REPO`:
 
 ```bash
 npm ci --ignore-scripts
@@ -671,8 +688,9 @@ node scripts/response-times/measure.js /buy
 ```
 
 The last lines of the output are the records of the run. When the run was made elsewhere (a test VM is deleted
-afterwards), write them to a file and enter them with `node scripts/response-times/update.js <file>`. A page that asks a
-backend the small stack does not have (wallet-api) gets a failed answer, so it is not measured.
+afterwards), write them to a file and enter them with `node scripts/response-times/update.js <file>`. wallet-api
+runs without its sync service, a chain and a price source: `specs/fixtures/page-visit-wallet.ts` writes the rows that
+service would, all synthetic.
 
 ## Where a test runs: ci, dev, stg, prd
 
@@ -799,8 +817,10 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   duration, result, app and API version), one per test (with its `topic`: area, group, label, order), per test step, per request (method, address, status, size,
   start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`
   above 100 ms) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
-  removed first. An incomplete log fails the run. A failed test keeps its screenshot and trace in
-  `environment-results/<environment>/`.
+  removed first. An incomplete log fails the run. A failed test keeps its screenshot in
+  `environment-results/<environment>/`; no trace is recorded (with its recording on, a page on dev stopped answering
+  after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
+  reported (type, message, route and build, redacted; never the account or the stack).
 - When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
 
 ## Relation to the existing suite under `e2e/`
@@ -825,7 +845,7 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
 1. `Resolve heads` fixes one commit per repository for the whole run.
 2. `Build the API image` builds the API from the private API repository with the read-only deploy key
    `E2E_API_CHECKOUT_KEY` and hands it to the shards encrypted with that key. `Build image <name>` builds
-   the frontend, the widget, wallet-api, electrs and front-api side by side, one job each, with the GitHub
+   the frontend, the widget, wallet-api, electrs and front-api one after another, one job each, with the GitHub
    Actions cache.
 3. Each `Shard <n>` loads the images, brings the stack up with `scripts/up.sh`, checks through front-api's
    `/version` that the API at the resolved commit answers, and runs its part of the `chromium` project

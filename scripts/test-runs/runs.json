@@ -273,8 +273,8 @@
         "passkey-cancel",
         "passkey-custom-fee",
         "passkey-fee",
-        "passkey-spendable",
         "passkey-speed-up",
+        "passkey-spendable",
         "passkey-tx-breakdown",
         "passkey-ultra",
         "wallet-api-planners"

@@ -20,7 +20,9 @@
 #     (scripts/checks/type-check.sh) and Jest in its scope, no build and no long CI tooling test;
 #   - full (run name `PR CI full`): only a dispatch without base, started by hand: every check, the whole
 #     Jest suite, both builds, the release gate tests and the PRD deploy test. Nothing starts it
-#     automatically.
+#     automatically. It is heavy, so its two jobs are in the group `heavy-runner-<branch>` of the heavy
+#     workflows and take one runner at a time (CONTRIBUTING.md, "CI start rule"). In every other run each
+#     job has a group of its own, so both run side by side.
 #   A push of main tests and builds nothing again. Build and test passes only with evidence
 #   (scripts/checks/release-evidence.sh: a release merge whose tree is the tree of a staging commit whose
 #   release gate passed or that has a successful `PR CI full` run, or a successful `PR CI full` run on the
@@ -94,6 +96,9 @@ jobs:
     # Guard, not a target: the job takes about 2 minutes on a 4-vCPU GitHub-hosted runner. No run
     # started by a pull request may take 10 minutes or more.
     timeout-minutes: 9
+    concurrency:
+      group: ${{ github.event_name == 'workflow_dispatch' && inputs.base == '' && format('heavy-runner-{0}', github.ref_name) || format('light-{0}-lint', github.run_id) }}
+      queue: max
     steps:
       # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
       # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
@@ -287,6 +292,16 @@ jobs:
           BASE: ${{ inputs.base }}
         run: node scripts/test-runs/touched.js "refs/remotes/origin/$BASE"
 
+      # Likewise the pages it touches: each has a newer row in docs/response-times.csv than the commit the branch forked
+      # from. It measures nothing.
+      - name: Check the load times of the touched pages
+        if: inputs.base == 'develop'
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          fork="$(git merge-base HEAD "refs/remotes/origin/$BASE")"
+          node scripts/response-times/touched.js --base-ref "$fork"
+
   # Build and test, the required check: the type check and Jest in its scope (light), or the whole Jest suite and
   # build:dev and widget:dev in the same job (full), so the packages are installed once. Measured on GitHub-hosted runners (25 successful PR CI runs and 10 DEV CI/CD runs of
   # 2026-12-18/19, job pages of each run): checkout up to 19 s, npm ci up to 87 s, Jest up to 222 s for the whole suite,
@@ -303,6 +318,9 @@ jobs:
       statuses: read
       actions: read
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.base == '' && 15 || 9 }}
+    concurrency:
+      group: ${{ github.event_name == 'workflow_dispatch' && inputs.base == '' && format('heavy-runner-{0}', github.ref_name) || format('light-{0}-build', github.run_id) }}
+      queue: max
     steps:
       # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
       # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's

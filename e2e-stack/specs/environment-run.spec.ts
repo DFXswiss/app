@@ -12,7 +12,8 @@
  * - the allowed requests pass and are logged one line each with the times the guard measured (connection, waiting
  *   for the first byte, download, total), also every hop of an allowed redirect, which the guard follows itself, a
  *   request above 100 ms marked slow, the query token removed; console errors and warnings are logged;
- * - the failed test keeps its screenshot and trace.
+ * - a blocked error report of the app names what it reports, redacted, without the account or the stack;
+ * - the failed test keeps its screenshot, and no trace is recorded.
  * And in a child run of specs/environment-checks/internals.check.ts: Playwright's internals (`_innerFetch`,
  * `_channel`) and unlisted members of the fixtures throw, and the stand-in receives nothing.
  * And in a child run of specs/environment-checks/expect-message.check.ts: a failed expect on a locator keeps
@@ -48,7 +49,7 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     await standIn.close();
   });
 
-  test('blocks what is not on the list, logs every request and keeps the trace of the failure', async () => {
+  test('blocks what is not on the list, logs every request and keeps the screenshot of the failure', async () => {
     test.setTimeout(180_000);
     const result = await runStandIn({ standIn, specs: { 'browser.check.ts': true } });
 
@@ -62,6 +63,18 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     const problems = (run?.problems as string[]).join('\n');
     const outside = standIn.outside.url;
     expect(problems).toContain(`blocked POST ${standIn.url}/v1/write`);
+    // A blocked error report of the app names what it reports: type, message, route and build, the message redacted
+    // (mail address and token taken out); never the account or the stack.
+    const report = (run?.problems as string[]).find((problem) =>
+      problem.startsWith(`blocked POST ${standIn.url}/v1/log/clientError: `),
+    );
+    expect(report).toContain(
+      '; the app reported StandInError on /swap (build stand-in-build): stand-in failure for [removed] token=[removed]',
+    );
+    expect(report).not.toContain('4242');
+    expect(report).not.toContain('stand-in stack line');
+    expect(report).not.toContain('example.com');
+    expect(standIn.hits).not.toContain('POST /v1/log/clientError');
     expect(problems).toContain(`blocked GET ${outside}/elsewhere`);
     expect(problems).toContain(`blocked GET ${outside}/second-context`);
     // A redirect out of the list in the first hop, and in the second hop after an allowed one: the guard read each
@@ -146,9 +159,9 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(consoleLines.map((line) => line.text)).toContain('Error: stand-in page error otp=[removed]');
     expect(result.stdout).not.toContain(STAND_IN_SECRET);
 
-    // The failed test keeps its screenshot and trace.
+    // The failed test keeps its screenshot; no trace is recorded.
     const kept = filesBelow(result.outputDir);
-    expect(kept, `kept in ${result.outputDir}`).toEqual(expect.arrayContaining(['trace.zip']));
+    expect(kept, `kept in ${result.outputDir}`).not.toContain('trace.zip');
     expect(
       kept.some((file) => file.endsWith('.png')),
       `a screenshot in ${result.outputDir}`,

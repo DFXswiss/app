@@ -1370,13 +1370,20 @@ test.describe('the run mode against a local stand-in', () => {
         outcome: 'unfinished',
         status: null,
         reason: 'still running 100 ms after the test ended',
+        start: expect.any(String),
+        wait_ms: expect.any(Number),
       }),
     ]);
+    // The line says when the request started and how long it had waited for an answer when the end stopped waiting.
+    expect(fetchLines[0].wait_ms as number).toBeGreaterThanOrEqual(100);
+    expect(fetchLines[0].wait_ms as number).toBeLessThan(500);
     const run = runLine(result.lines);
     expect(run?.result).toBe('failed');
     expect((run?.problems as string[]).join('\n')).toContain(`unfinished GET ${standIn.url}/v1/delayed`);
-    expect(String(result.lines.find((line) => line.type === 'test')?.error)).toContain(
-      `unfinished GET ${standIn.url}/v1/delayed: still running 100 ms after the test ended`,
+    expect(String(result.lines.find((line) => line.type === 'test')?.error)).toMatch(
+      new RegExp(
+        `unfinished GET ${standIn.url.replace(/[.]/g, '\\.')}/v1/delayed: still running 100 ms after the test ended, no answer after \\d+ ms`,
+      ),
     );
   });
 
