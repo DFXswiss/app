@@ -598,18 +598,20 @@ test.describe('Compliance area (cases)', () => {
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
     const customer = await createUser({ tag: 'cmp-tx-scorechain', kycLevel: 30, completePersonalData: true });
-    const seed = (tag: string) =>
+    // The second transaction takes the buy route of the first: the API refuses a second identical route (409).
+    const seed = (tag: string, buyId?: number) =>
       createTransaction({
         tag,
         state: 'pending_buy',
         userId: customer.userId,
         userDataId: customer.userDataId,
         jwt: customer.jwt,
+        buyId,
         amlCheck: 'Pending',
         amlReason: 'ManualCheck',
       });
     const held = await seed('cmp-tx-scorechain-held');
-    const plain = await seed('cmp-tx-scorechain-plain');
+    const plain = await seed('cmp-tx-scorechain-plain', held.buyId);
     expect(held.buyCryptoId).toBeDefined();
     expect(plain.buyCryptoId).toBeDefined();
     await queryRows(`UPDATE buy_crypto SET comment = $1 WHERE id = $2`, [
