@@ -42,14 +42,14 @@ endpoint,duration_ms,measured_at,ignored_until
 /contact,488.7,2026-12-25T14:48:52.515Z,2027-01-24T00:00:00Z
 /dashboard,9.5,2026-12-24T21:40:21.124Z,
 /dashboard/financial,24.9,2026-12-24T21:41:57.770Z,
-/dashboard/financial/history,53.7,2026-12-26T13:50:23.512Z,
-/dashboard/financial/history/expenses,52.1,2026-12-26T13:51:27.891Z,
+/dashboard/financial/history,73.2,2026-12-26T18:09:59.842Z,
+/dashboard/financial/history/expenses,65.4,2026-12-26T18:11:17.872Z,
 /dashboard/financial/kundengelder,126.3,2026-12-24T21:38:28.542Z,2027-01-24T00:00:00Z
 /dashboard/financial/kundengelder/lines,45.4,2026-12-24T21:39:29.238Z,
 /dashboard/financial/liquidity,29.5,2026-12-24T21:40:51.520Z,
 /dashboard/financial/live,43.1,2026-12-24T21:41:52.316Z,
 /dashboard/financial/log-validity,25.5,2026-12-24T21:42:50.500Z,
-/dashboard/financial/overview,46.0,2026-12-26T13:52:24.356Z,
+/dashboard/financial/overview,62.2,2026-12-26T18:12:23.939Z,
 /file/download,20.8,2026-12-26T09:39:57.598Z,
 /file/{id},62.1,2026-12-24T20:21:09.621Z,
 /hardware-key,19.9,2026-12-26T09:41:20.727Z,
@@ -121,6 +121,7 @@ endpoint,duration_ms,measured_at,ignored_until
 /wallet/buy,4179.4,2026-12-24T20:48:11.442Z,2027-01-24T00:00:00Z
 /wallet/fiat-balance,55.3,2026-12-25T22:38:19.764Z,
 /wallet/hardware,292.1,2026-12-24T20:49:17.353Z,2027-01-24T00:00:00Z
+/wallet/kyc,0,0,
 /wallet/new,583.7,2026-12-24T20:51:17.394Z,2027-01-24T00:00:00Z
 /wallet/receive,752.1,2026-12-24T20:53:29.104Z,2027-01-24T00:00:00Z
 /wallet/receive/address,319.6,2026-12-24T21:00:14.140Z,2027-01-24T00:00:00Z
