@@ -1,7 +1,7 @@
 // The release gate into main (.github/workflows/release-gate-main.yml; CONTRIBUTING.md, "Test and review protocol"):
-// the scripts of its two jobs run here in bash, with the real jq and a stub `gh` that answers from fixtures and records
+// the script of its job runs here in bash, with the real jq and a stub `gh` that answers from fixtures and records
 // every request. The cases prove what passes and what fails closed; MUTATIONS removes or widens each condition of the
-// scripts in turn and checks that a case fails, so no condition can go without a test noticing. Its job conditions,
+// script in turn and checks that a case fails, so no condition can go without a test noticing. Its job condition,
 // permissions, triggers, concurrency and its place in the CI start rule are checked in ci-start-rule.test.mjs.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -14,7 +14,6 @@ import { parse } from 'yaml';
 
 const root = new URL('../../', import.meta.url);
 const GATE_YML = fs.readFileSync(new URL('.github/workflows/release-gate-main.yml', root), 'utf8');
-export const resolveScript = (text = GATE_YML) => parse(text).jobs.resolve.steps[0].run;
 export const gateScript = (text = GATE_YML) => parse(text).jobs.evaluate.steps[0].run;
 
 const REPO = 'DFXswiss/app';
@@ -43,7 +42,6 @@ const RUN_URL = `https://github.com/${REPO}/actions/runs/${RUN_ID}`;
 const SAFE_TEXT = /^[A-Za-z0-9 .,:;()/=_-]*$/;
 const CREATED = '2026-12-12T10:00:00Z';
 const EDITED = '2026-12-12T10:05:00Z';
-const LIST = `repos/${REPO}/pulls?state=open&base=main&per_page=100`;
 
 // The stub: `gh api [-X POST] [-f k=v ...] [--paginate] <path>`. Every request goes to $GH_LOG; a GET answers the file
 // of its path in $GH_FIXTURES (`<key>.fail` answers an error), and a path without a file answers 404.
@@ -134,16 +132,15 @@ const testList = (...rows) =>
   `${['test,last_run,duration_seconds,cpu_cores,result,ignored_until', ...rows].join('\n')}\n`;
 const ranAt = (hours) => `${hoursAgo(hours).slice(0, 19)}Z`;
 const RAN_ROWS = [`codeql,${ranAt(1)},61.500,4,pass`, `jest/buy,${ranAt(2)},12.000,4,pass`];
-const RAN_TEXT = `All 2 test runs passed within 72 h, 0 ignored; valid until ${ranAt(2 - 72).replace('Z', '.000Z')}`;
+const RAN_TEXT = 'All 2 test runs passed within 72 h, 0 ignored';
 const TABLE_TARGET = `repos/${REPO}/contents/docs/response-times.csv?ref=${HEAD}`;
 const table = (...rows) => `${['endpoint,duration_ms,measured_at,ignored_until', ...rows].join('\n')}\n`;
 const MEASURED_ROWS = [`/,12.3,${hoursAgo(1)}`, `/tx/{id},140.2,${hoursAgo(2)}`];
-const MEASURED_TEXT = `All 2 pages measured within 72 h, 1 over 100 ms, 0 ignored; valid until ${hoursAgo(2 - 72)}`;
+const MEASURED_TEXT = 'All 2 pages measured within 72 h, 1 over 100 ms, 0 ignored';
 
 // A world in which the gate passes; each case changes one part.
 export function passingWorld() {
   return {
-    list: [{ number: PR, head: { ref: 'staging', repo: { full_name: REPO } } }],
     pull: { state: 'open', base: { ref: 'main' }, head: { ref: 'staging', sha: HEAD, repo: { full_name: REPO } } },
     comments: [
       comment('alice', `The release review of ${HEAD} found no defect.\n${record('release-review')}`),
@@ -183,7 +180,6 @@ function prepareRun(world, env) {
   fs.writeFileSync(path.join(bin, 'npm'), STUB_NPM, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'node'), STUB_NODE, { mode: 0o755 });
   const put = (target, value) => fs.writeFileSync(path.join(fixtures, keyOf(target)), JSON.stringify(value));
-  put(LIST, world.list);
   put(`repos/${REPO}/pulls/${PR}`, world.pull);
   const head = world.pull.head.sha;
   for (const file of DEFAULT_BRANCH_FILES) {
@@ -214,9 +210,7 @@ function prepareRun(world, env) {
     fs.writeFileSync(path.join(fixtures, `${keyOf(target)}.fail`), message);
   }
   const log = path.join(dir, 'log');
-  const output = path.join(dir, 'output');
   fs.writeFileSync(log, '');
-  fs.writeFileSync(output, '');
   const vars = {
     PATH: `${bin}:${process.env.PATH}`,
     HOME: dir,
@@ -226,18 +220,17 @@ function prepareRun(world, env) {
     NODE_COMPILE_CACHE: path.join(os.tmpdir(), 'release-gate-compile-cache'),
     GH_LOG: log,
     GH_FIXTURES: fixtures,
-    GITHUB_OUTPUT: output,
     REPO,
     RUN_ID,
     RUN_URL,
     ...env,
   };
   for (const [key, value] of Object.entries(vars)) if (value === undefined) delete vars[key];
-  return { dir, log, output, vars };
+  return { dir, log, vars };
 }
 
-// The exit status, the statuses the run set, its requests and its outputs; removes the run's directory.
-function collectRun({ dir, log, output }, result) {
+// The exit status, the statuses the run set and its requests; removes the run's directory.
+function collectRun({ dir, log }, result) {
   const requests = fs
     .readFileSync(log, 'utf8')
     .split('\n')
@@ -254,12 +247,11 @@ function collectRun({ dir, log, output }, result) {
       );
       return { sha: target.replace(/^repos\/[^/]+\/[^/]+\/statuses\//, ''), ...values };
     });
-  const outputs = fs.readFileSync(output, 'utf8');
   fs.rmSync(dir, { recursive: true, force: true });
-  return { status: result.status, statuses, requests, outputs, out: result.stdout + result.stderr };
+  return { status: result.status, statuses, requests, out: result.stdout + result.stderr };
 }
 
-// Runs a script of the gate in a world; returns the exit status, the statuses it set, its requests and its outputs.
+// Runs a script of the gate in a world; returns the exit status, the statuses it set and its requests.
 export function runScript(script, world, env = {}) {
   const run = prepareRun(world, env);
   return collectRun(run, spawnSync('bash', ['-c', script], { encoding: 'utf8', env: run.vars }));
@@ -280,22 +272,17 @@ export async function runScriptAsync(script, world, env = {}) {
   return collectRun(run, result);
 }
 
-// PR_HEAD is the event's head on a pull_request event (by default the pull request's head) and empty otherwise.
-const gateEnv = (world, number, event, prHead, env) => ({
+// PR_HEAD is the head of the event, by default the pull request's head.
+const gateEnv = (world, number, prHead, env) => ({
   NUMBER: number,
-  EVENT: event,
-  PR_HEAD: prHead ?? (event === 'pull_request' ? world.pull.head.sha : ''),
+  PR_HEAD: prHead ?? world.pull.head.sha,
   RECORDERS: world.recorders,
   ...env,
 });
-export const runGate = (
-  world,
-  { number = String(PR), event = 'issue_comment', prHead, env = {}, script = gateScript() } = {},
-) => runScript(script, world, gateEnv(world, number, event, prHead, env));
-const runGateAsync = (
-  world,
-  { number = String(PR), event = 'issue_comment', prHead, env = {}, script = gateScript() } = {},
-) => runScriptAsync(script, world, gateEnv(world, number, event, prHead, env));
+export const runGate = (world, { number = String(PR), prHead, env = {}, script = gateScript() } = {}) =>
+  runScript(script, world, gateEnv(world, number, prHead, env));
+const runGateAsync = (world, { number = String(PR), prHead, env = {}, script = gateScript() } = {}) =>
+  runScriptAsync(script, world, gateEnv(world, number, prHead, env));
 
 const change = (edit) => {
   const world = passingWorld();
@@ -326,16 +313,15 @@ const passingStatuses = () => [
   status('success', SUCCESS_TEXT),
 ];
 
-// Each case of the job evaluate: its world, the number, event and environment, and what must happen: `final` the state
-// of the overall status `release gate` on HEAD (`none` when no status may be set at all, `unchanged` when the overall
-// status may not be posted), `exit` the exit status, `missing` the item that is not success (a
+// Each case of the job evaluate: its world, the number and environment, and what must happen: `final` the state of the
+// overall status `release gate` on HEAD (`none` when no status may be set at all), `exit` the exit status (without it 1
+// for a failing gate and 0 for every other), `missing` the item that is not success (a
 // review kind, `<kind> failed` for a fail record, `<kind>: <reason>` for a blocked entry), `items` exact expectations of
 // item statuses ({context, state, description, target_url}), `posts` the number of statuses it may post, `retire`
 // whether it must set the old status `Release gate (main)` to error (once; without `retire` it may not post that status
 // at all). No case may cancel a run, wait or write anything but a commit status.
 export const CASES = [
   { name: 'everything recorded on the head passes', world: passingWorld(), final: 'success' },
-  { name: 'it passes on a pull_request event too', world: passingWorld(), event: 'pull_request', final: 'success' },
   {
     name: 'each item has its own status',
     world: passingWorld(),
@@ -393,7 +379,7 @@ export const CASES = [
     items: [status('failure', description, itemContext(TEST_RUNS))],
   })),
   {
-    name: 'ignored rows of both lists hold nothing back, and the statuses name them and end with the first of them',
+    name: 'ignored rows of both lists hold nothing back, and the statuses count them',
     world: change((w) => {
       const until = `${hoursAgo(-1).slice(0, 19)}Z`;
       w.tests = testList(RAN_ROWS[0], `jest/buy,${ranAt(200)},12.000,4,fail,${until}`);
@@ -401,16 +387,8 @@ export const CASES = [
     }),
     final: 'success',
     items: [
-      status(
-        'success',
-        `1 of 2 test runs passed within 72 h, 1 ignored; valid until ${ranAt(-1).replace('Z', '.000Z')}`,
-        itemContext(TEST_RUNS),
-      ),
-      status(
-        'success',
-        `1 of 2 pages measured within 72 h, 0 over 100 ms, 1 ignored; valid until ${ranAt(-1).replace('Z', '.000Z')}`,
-        itemContext(RESPONSE_TIMES),
-      ),
+      status('success', '1 of 2 test runs passed within 72 h, 1 ignored', itemContext(TEST_RUNS)),
+      status('success', '1 of 2 pages measured within 72 h, 0 over 100 ms, 1 ignored', itemContext(RESPONSE_TIMES)),
     ],
   },
   ...['scripts/test-runs/runs.json', 'docs/test-results.csv'].map((file) => ({
@@ -486,27 +464,18 @@ export const CASES = [
     notPosted: [itemContext(RESPONSE_TIMES)],
   },
   {
-    name: 'on a pull_request event a head that moved since the event fails the job without a status',
+    name: 'a head that moved since the event fails the run without a status',
     world: passingWorld(),
-    event: 'pull_request',
     prHead: OLD,
     final: 'none',
     exit: 1,
   },
   {
-    name: 'on a pull_request event without the event head the job fails without a status',
+    name: 'without the head of the event the run fails without a status',
     world: passingWorld(),
-    event: 'pull_request',
     prHead: '',
     final: 'none',
     exit: 1,
-  },
-  {
-    name: 'on another event the event head is not compared',
-    world: passingWorld(),
-    event: 'schedule',
-    prHead: OLD,
-    final: 'success',
   },
   {
     name: 'no release review record is pending, never failure',
@@ -1002,46 +971,26 @@ export const CASES = [
     missing: `release-review: ${MALFORMED_TEXT}`,
   },
   { name: 'a release pull request without records is pending', world: withComments(), final: 'pending' },
-  // The release pull request's own pull_request run: it fails on a real failure of the gate and on an error; pending
-  // and success end it normally. The verdict is the status `release gate`, never the run: a pending gate publishes its
-  // pending statuses and ends without cancelling itself, waiting or failing, so it shows no false red (#2213).
+  // The run fails on a real failure of the gate and on an error; pending and success end it normally. The verdict is the
+  // status `release gate`, never the run: a pending gate publishes its pending statuses and ends without cancelling
+  // itself, waiting or failing, so it shows no false red (#2213).
   {
-    name: 'a failing gate fails the job on a pull_request event',
+    name: 'a failing gate fails the run',
     world: withComments(...passRecords, comment('alice', record('release-review', 'fail'))),
-    event: 'pull_request',
     final: 'failure',
     exit: 1,
   },
-  ...['issue_comment', 'schedule', 'workflow_dispatch', 'pull_request'].map((event) => ({
-    name: `a pending gate on ${event} publishes its pending statuses and ends normally: exit 0`,
+  {
+    name: 'a pending gate publishes its pending statuses and ends normally: exit 0',
     world: withComments(),
-    event,
     final: 'pending',
+    exit: 0,
     description: 'waiting for: release review, Cloudflare security review',
     items: [
       status('pending', NOT_RECORDED_TEXT, itemContext('release-review')),
       status('pending', NOT_RECORDED_TEXT, itemContext('cloudflare-security-review')),
     ],
-  })),
-  {
-    name: 'a passing gate ends the pull_request run green',
-    world: passingWorld(),
-    event: 'pull_request',
-    final: 'success',
   },
-  {
-    name: 'an error while judging on a pull_request event sets the status error and fails the run',
-    world: change((w) => w.fail.push(`repos/${REPO}/issues/${PR}/comments?per_page=100`)),
-    event: 'pull_request',
-    final: 'error',
-    exit: 1,
-  },
-  ...['issue_comment', 'schedule'].map((event) => ({
-    name: `a failing gate on ${event} only posts statuses: exit 0`,
-    world: withComments(...passRecords, comment('alice', record('release-review', 'fail'))),
-    event,
-    final: 'failure',
-  })),
   {
     name: 'a run whose RUN_ID is no number judges nothing',
     world: passingWorld(),
@@ -1058,41 +1007,20 @@ export const CASES = [
     exit: 1,
     requests: 0,
   },
-  {
-    name: 'a pull request from another branch gets no status',
-    world: change((w) => (w.pull.head.ref = 'feature')),
-    final: 'none',
-  },
-  {
-    name: 'a same-repository branch Staging into main fails its pull_request run without a status',
-    world: change((w) => (w.pull.head.ref = 'Staging')),
-    event: 'pull_request',
-    final: 'none',
-    exit: 1,
-  },
-  {
-    name: 'a branch STAGING into main fails its pull_request run without a status',
-    world: change((w) => (w.pull.head.ref = 'STAGING')),
-    event: 'pull_request',
+  // Only the release pull request is judged; the run of every other one never ends green.
+  ...[
+    ['a pull request from another branch', (w) => (w.pull.head.ref = 'feature')],
+    ['a same-repository branch Staging into main', (w) => (w.pull.head.ref = 'Staging')],
+    ['a branch STAGING into main', (w) => (w.pull.head.ref = 'STAGING')],
+    ['a pull request into another base', (w) => (w.pull.base.ref = 'staging')],
+    ['a closed pull request', (w) => (w.pull.state = 'closed')],
+    ['a pull request from a fork', (w) => (w.pull.head.repo.full_name = 'someone/app')],
+  ].map(([what, edit]) => ({
+    name: `${what} gets no status and fails its run`,
+    world: change(edit),
     final: 'none',
     exit: 1,
-  },
-  {
-    name: 'a case variant of the release pull request gets no status on a comment and the run ends',
-    world: change((w) => (w.pull.head.ref = 'Staging')),
-    final: 'none',
-  },
-  {
-    name: 'a pull request into another base gets no status',
-    world: change((w) => (w.pull.base.ref = 'staging')),
-    final: 'none',
-  },
-  { name: 'a closed pull request gets no status', world: change((w) => (w.pull.state = 'closed')), final: 'none' },
-  {
-    name: 'a pull request from a fork gets no status',
-    world: change((w) => (w.pull.head.repo.full_name = 'someone/app')),
-    final: 'none',
-  },
+  })),
   {
     name: 'a number that is no pull request number makes no request and fails',
     world: passingWorld(),
@@ -1113,69 +1041,24 @@ export const CASES = [
     final: 'error',
     exit: 1,
   },
-  // A status is posted only when its state or text differs from the newest status of its context on the commit.
+  // A re-run after the records judges the same head again and sets every status anew.
   {
-    name: 'unchanged statuses are not posted again',
+    name: 'a re-run after the records replaces the pending statuses',
+    world: change((w) => {
+      w.statuses = [
+        status('pending', 'waiting for: release review, Cloudflare security review'),
+        status('pending', NOT_RECORDED_TEXT, itemContext('release-review')),
+      ];
+    }),
+    final: 'success',
+    items: passingStatuses().slice(0, -1),
+    posts: ITEM_CONTEXTS.length + 1,
+  },
+  {
+    name: 'a re-run on an unchanged state sets every status again',
     world: change((w) => (w.statuses = passingStatuses())),
-    final: 'unchanged',
-    posts: 0,
-  },
-  {
-    name: 'an unchanged overall verdict is not posted again, a changed item is',
-    world: change((w) => (w.statuses = [status('success', SUCCESS_TEXT)])),
-    final: 'unchanged',
-    posts: ITEM_CONTEXTS.length,
-  },
-  {
-    name: 'an unchanged pending verdict is not posted again',
-    world: change((w) => {
-      w.comments = [];
-      w.statuses = [status('pending', 'waiting for: release review, Cloudflare security review')];
-    }),
-    final: 'unchanged',
-  },
-  {
-    name: 'a changed verdict is posted',
-    world: change((w) => (w.statuses = [status('pending', 'waiting for: release review')])),
     final: 'success',
-  },
-  // The link is the gate's own run, which changes with every run, so it is not compared.
-  {
-    name: 'statuses that link an earlier run of the gate are not posted again',
-    world: change((w) => {
-      w.statuses = passingStatuses().map((s) => ({ ...s, target_url: `https://github.com/${REPO}/actions/runs/7` }));
-    }),
-    final: 'unchanged',
-    posts: 0,
-  },
-  {
-    name: 'only the newest status of the context counts',
-    world: change((w) => (w.statuses = [status('failure', 'failed: x'), status('success', SUCCESS_TEXT)])),
-    final: 'success',
-  },
-  {
-    name: 'a status of another context does not count',
-    world: change((w) => (w.statuses = [{ ...status('success', SUCCESS_TEXT), context: 'Build and test' }])),
-    final: 'success',
-  },
-  {
-    name: 'the same text with another state is posted',
-    world: change((w) => (w.statuses = [status('failure', SUCCESS_TEXT)])),
-    final: 'success',
-  },
-  {
-    name: 'the same state with another text is posted',
-    world: change((w) => (w.statuses = [status('success', 'an older text')])),
-    final: 'success',
-  },
-  {
-    name: 'an unchanged error is not posted again',
-    world: change((w) => {
-      w.fail.push(`repos/${REPO}/issues/${PR}/comments?per_page=100`);
-      w.statuses = [status('error', ERROR_TEXT)];
-    }),
-    final: 'unchanged',
-    exit: 1,
+    posts: ITEM_CONTEXTS.length + 1,
   },
   {
     name: 'an error replaces an earlier success',
@@ -1210,7 +1093,6 @@ export const CASES = [
       w.comments = [];
       w.statuses = [status(state, 'set before', OLD_CONTEXT)];
     }),
-    event: 'pull_request',
     final: 'pending',
     notPosted: [OLD_CONTEXT],
   })),
@@ -1219,34 +1101,11 @@ export const CASES = [
     world: change((w) => (w.statuses = [status('error', 'set by hand', OLD_CONTEXT)])),
     final: 'success',
   },
-  // On a pull_request event the job never ends green without a passing judgement.
-  {
-    name: 'a closed pull request fails its pull_request run without a status',
-    world: change((w) => (w.pull.state = 'closed')),
-    event: 'pull_request',
-    final: 'none',
-    exit: 1,
-  },
-  {
-    name: 'a pull request into staging fails its pull_request run without a status',
-    world: change((w) => (w.pull.base.ref = 'staging')),
-    event: 'pull_request',
-    final: 'none',
-    exit: 1,
-  },
-  {
-    name: 'a pull request from a fork fails its pull_request run without a status',
-    world: change((w) => (w.pull.head.repo.full_name = 'someone/app')),
-    event: 'pull_request',
-    final: 'none',
-    exit: 1,
-  },
 ];
 
 // Whether a case holds for a script, with the reason when it does not.
 const caseOptions = (c, script) => ({
   number: c.number ?? String(PR),
-  event: c.event ?? 'issue_comment',
   prHead: c.prHead,
   env: c.env ?? {},
   script,
@@ -1265,7 +1124,7 @@ function missingItem(missing) {
   };
 }
 function judge(c, got) {
-  const expectedExit = c.exit ?? 0;
+  const expectedExit = c.exit ?? (c.final === 'failure' ? 1 : 0);
   const problems = [];
   if (got.status !== expectedExit) problems.push(`exit ${got.status}, expected ${expectedExit}`);
   const contexts = [CONTEXT, ...ITEM_CONTEXTS, OLD_CONTEXT];
@@ -1296,8 +1155,6 @@ function judge(c, got) {
   const overall = byContext(CONTEXT)[0];
   if (c.final === 'none') {
     if (got.statuses.length > 0) problems.push(`statuses were set: ${JSON.stringify(got.statuses)}`);
-  } else if (c.final === 'unchanged') {
-    if (overall) problems.push(`the overall status was posted again: ${JSON.stringify(overall)}`);
   } else {
     if (overall?.state !== c.final) problems.push(`the overall status is ${overall?.state}, expected ${c.final}`);
     if (c.description !== undefined && overall?.description !== c.description) {
@@ -1365,52 +1222,6 @@ for (const c of CASES) {
   });
 }
 
-// The job resolve: the pull request of the event, or else the open release pull request staging -> main of this
-// repository found through the API; a value that is no number fails it.
-export const RESOLVE_CASES = [
-  { name: 'the number of the event', world: passingWorld(), pr: String(PR), numbers: [PR], requests: 0 },
-  { name: 'without a number, the open release pull request', world: passingWorld(), pr: '', numbers: [PR] },
-  {
-    name: 'without a number, only staging of this repository',
-    world: change(
-      (w) =>
-        (w.list = [
-          { number: 5, head: { ref: 'feature', repo: { full_name: REPO } } },
-          { number: 6, head: { ref: 'staging', repo: { full_name: 'someone/app' } } },
-          { number: PR, head: { ref: 'staging', repo: { full_name: REPO } } },
-        ]),
-    ),
-    pr: '',
-    numbers: [PR],
-  },
-  { name: 'nothing open, nothing to judge', world: change((w) => (w.list = [])), pr: '', numbers: [] },
-  { name: 'a value that is no pull request number fails', world: passingWorld(), pr: '0', exit: 1, requests: 0 },
-  { name: 'a value with letters fails', world: passingWorld(), pr: '18a63', exit: 1, requests: 0 },
-  { name: 'an error of the list fails', world: change((w) => w.fail.push(LIST)), pr: '', exit: 1 },
-];
-
-export function checkResolve(c, script = resolveScript()) {
-  const got = runScript(script, c.world, { PR: c.pr });
-  const problems = [];
-  const expectedExit = c.exit ?? 0;
-  if (got.status !== expectedExit) problems.push(`exit ${got.status}, expected ${expectedExit}`);
-  if (c.numbers !== undefined && got.outputs.trim() !== `numbers=${JSON.stringify(c.numbers)}`) {
-    problems.push(`outputs ${JSON.stringify(got.outputs)}, expected numbers=${JSON.stringify(c.numbers)}`);
-  }
-  if (c.requests !== undefined && got.requests.length !== c.requests) {
-    problems.push(`${got.requests.length} requests, expected ${c.requests}`);
-  }
-  if (got.statuses.length > 0) problems.push('resolve set a status');
-  return { ok: problems.length === 0, problems, got };
-}
-
-for (const c of RESOLVE_CASES) {
-  test(`release gate resolve: ${c.name}`, () => {
-    const { ok, problems, got } = checkResolve(c);
-    assert.ok(ok, `${problems.join('; ')}\n${got.out}`);
-  });
-}
-
 test('release gate: no status context, workflow name or job name of the gate names the protocol code', () => {
   const workflow = parse(GATE_YML);
   assert.equal(workflow.name, 'release gate');
@@ -1421,19 +1232,17 @@ test('release gate: no status context, workflow name or job name of the gate nam
 });
 
 test('release gate: it starts no workflow, checks out nothing and reads the recorders only from the variable', () => {
-  for (const script of [resolveScript(), gateScript()]) {
-    assert.doesNotMatch(
-      script,
-      /gh\s+workflow\s+run|\/dispatches|gh\s+run\s+(rerun|cancel)|git\s+(clone|checkout|fetch)/,
-    );
-    // No run cancels itself or any other run, and none waits or times itself (#2213).
-    assert.doesNotMatch(script, /\/cancel\b|\/force-cancel\b|\brerun\b|\bsleep\b|date \+%s/);
-    assert.doesNotMatch(script, /recorders\.(json|txt|ya?ml)|GITHUB_WORKSPACE|\.github\//);
-  }
+  const script = gateScript();
+  assert.doesNotMatch(
+    script,
+    /gh\s+workflow\s+run|\/dispatches|gh\s+run\s+(rerun|cancel)|git\s+(clone|checkout|fetch)/,
+  );
+  // No run cancels itself or any other run, and none waits or times itself (#2213).
+  assert.doesNotMatch(script, /\/cancel\b|\/force-cancel\b|\brerun\b|\bsleep\b|date \+%s/);
+  assert.doesNotMatch(script, /recorders\.(json|txt|ya?ml)|GITHUB_WORKSPACE|\.github\//);
   const workflow = parse(GATE_YML);
   // It reads and writes commit statuses only: no right on runs (actions), which only a self-cancel needed.
   assert.deepEqual(workflow.permissions, {});
-  assert.deepEqual(workflow.jobs.resolve.permissions, { 'pull-requests': 'read' });
   assert.deepEqual(workflow.jobs.evaluate.permissions, {
     contents: 'read',
     issues: 'read',
@@ -1441,7 +1250,6 @@ test('release gate: it starts no workflow, checks out nothing and reads the reco
     statuses: 'write',
   });
   assert.equal(workflow.jobs.evaluate.steps[0].env.RECORDERS, '${{ vars.A38_RELEASE_RECORDERS }}');
-  assert.equal(workflow.jobs.resolve.steps.length, 1);
   assert.equal(workflow.jobs.evaluate.steps.length, 1);
 });
 
@@ -1504,11 +1312,7 @@ test('release gate: the full-stack run refuses an override of exactly "-"', () =
 
 // Each mutation removes or widens one condition of the job evaluate; at least one case must fail on it.
 export const MUTATIONS = [
-  [
-    'the head of a pull_request event',
-    `if [ "$EVENT" = 'pull_request' ] && [ "$head" != "\${PR_HEAD:-}" ]; then`,
-    'if false; then',
-  ],
+  ['the head of the event', `if [ "$head" != "\${PR_HEAD:-}" ]; then`, 'if false; then'],
   // The old required status `Release gate (main)`.
   ['the replacement of the old status', `post "$head" "$old_context" error 'replaced by release gate'`, 'true'],
   [
@@ -1615,32 +1419,23 @@ export const MUTATIONS = [
     `post "$judging" "$context" error 'The release gate could not judge this head; see the run' || true`,
     'true',
   ],
-  ['the comparison with the newest status', `if [ "$same" = 'true' ]; then`, 'if false; then'],
-  ['only the newest status of the context', ' | select(.context == $context)', ''],
-  ['the state of a status', '.state == $state and ', ''],
-  ['the text of a status', ' and .description == $description', ''],
   [
     'the end of judging after the overall status',
     `judging=''\necho "#\${NUMBER} \${head}: the release gate is`,
     `echo "#\${NUMBER} \${head}: the release gate is`,
   ],
-  // The release pull request's own pull_request run.
-  ['the failed job on a pull_request event', ` && [ "$overall" = 'failure' ]; then`, ' && false; then'],
+  // The end of the run.
+  ['the failed run of a failing gate', `if [ "$overall" = 'failure' ]; then`, 'if false; then'],
   [
-    'only a failure fails the job (no false red on pending)',
+    'only a failure fails the run (no false red on pending)',
     `[ "$overall" = 'failure' ]; then\n  echo "::error::`,
     `[ "$overall" != 'success' ]; then\n  echo "::error::`,
   ],
-  ['the exit of a failed job', 'this run fails."\n  exit 1', 'this run fails."\n  exit 0'],
+  ['the exit of a failed run', 'this run fails."\n  exit 1', 'this run fails."\n  exit 0'],
   [
-    'only the pull_request run fails',
-    `if [ "$EVENT" = 'pull_request' ] && [ "$overall" = 'failure' ]`,
-    `if [ "$overall" = 'failure' ]`,
-  ],
-  [
-    'the failed job of a case variant of the release pull request',
-    `if [ "$EVENT" = 'pull_request' ]; then\n    echo "::error::#\${NUMBER}: a pull request into main`,
-    'if false; then\n    echo "::error::#${NUMBER}: a pull request into main',
+    'the failed run of another pull request',
+    'the release gate fails its run."\n  exit 1',
+    'the release gate fails its run."\n  exit 0',
   ],
   // The lists.
   ['the test runs', 'judge_list test-runs scripts/test-runs/check.js', 'true'],
@@ -1683,8 +1478,7 @@ export const MUTATIONS = [
 // the mutant (it then runs every case and names the first that fails), when an entry is missing or names an unknown
 // mutation or case, or when a mutation or case name is duplicated.
 export const CAUGHT_BY = {
-  'the head of a pull_request event':
-    'on a pull_request event a head that moved since the event fails the job without a status',
+  'the head of the event': 'a head that moved since the event fails the run without a status',
   // The old required status.
   'the replacement of the old status': 'an old Release gate (main) = success on the head is set to error once',
   'only an old success': 'an old Release gate (main) = pending is left as it is: no legacy false red',
@@ -1696,7 +1490,7 @@ export const CAUGHT_BY = {
   'a fail record fails its item': 'a fail record beside a pass record fails',
   'the reason of a blocked item': 'a blocked entry fails its item with the fixed reason',
   'each item its own status': 'each item has its own status',
-  'a failed item counts as failed': 'a failing gate fails the job on a pull_request event',
+  'a failed item counts as failed': 'a failing gate fails the run',
   'a waiting item counts as waiting': 'without a record the overall status names both reviews',
   'a failed item fails the overall status':
     'a pending item next to a failed one: the overall status fails and names the failed one',
@@ -1733,26 +1527,21 @@ export const CAUGHT_BY = {
   'the logins of a JSON recorder list': 'a recorder entry that is no login spoils the list',
   'the logins of a comma-separated recorder list': 'an empty entry spoils a comma-separated list',
   'the case of a recorder': 'recorders compare without case',
-  'the state of the pull request': 'a closed pull request gets no status',
-  'the base of the pull request': 'a pull request into another base gets no status',
-  'the head branch of the pull request': 'a pull request from another branch gets no status',
-  'the head repository of the pull request': 'a pull request from a fork gets no status',
+  'the state of the pull request': 'a closed pull request gets no status and fails its run',
+  'the base of the pull request': 'a pull request into another base gets no status and fails its run',
+  'the head branch of the pull request': 'a pull request from another branch gets no status and fails its run',
+  'the head repository of the pull request': 'a pull request from a fork gets no status and fails its run',
   'the pull request number': 'a number that is no pull request number makes no request and fails',
   'the error status of a run that stops while it judges':
     'an HTTP 500 whose text holds 404 stops the run with the status error',
-  'the comparison with the newest status': 'unchanged statuses are not posted again',
-  'only the newest status of the context': 'a status of another context does not count',
-  'the state of a status': 'the same text with another state is posted',
-  'the text of a status': 'the same state with another text is posted',
-  'the end of judging after the overall status': 'a failing gate fails the job on a pull_request event',
-  // The release pull request's own pull_request run.
-  'the failed job on a pull_request event': 'a failing gate fails the job on a pull_request event',
-  'only a failure fails the job (no false red on pending)':
-    'a pending gate on pull_request publishes its pending statuses and ends normally: exit 0',
-  'the exit of a failed job': 'a failing gate fails the job on a pull_request event',
-  'only the pull_request run fails': 'a failing gate on issue_comment only posts statuses: exit 0',
-  'the failed job of a case variant of the release pull request':
-    'a same-repository branch Staging into main fails its pull_request run without a status',
+  'the end of judging after the overall status': 'a failing gate fails the run',
+  // The end of the run.
+  'the failed run of a failing gate': 'a failing gate fails the run',
+  'only a failure fails the run (no false red on pending)':
+    'a pending gate publishes its pending statuses and ends normally: exit 0',
+  'the exit of a failed run': 'a failing gate fails the run',
+  'the failed run of another pull request':
+    'a same-repository branch Staging into main gets no status and fails its run',
   // The lists.
   'the test runs': 'the test runs with no list fail',
   'the response times': 'the response times with no file fail',
@@ -1776,23 +1565,6 @@ export const CAUGHT_BY = {
   'the status context': 'everything recorded on the head passes',
   'the stop on errors': 'an error while reading the comments sets the status error and fails',
 };
-
-// And the same for the job resolve.
-export const RESOLVE_MUTATIONS = [
-  ['the number check', 'if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then', 'if false; then'],
-  ['the head branch of the list', '.head.ref == "staging" and ', ''],
-  ['the head repository of the list', ' and .head.repo.full_name == $repo', ''],
-  ['the number of the event', 'if [ -n "${PR:-}" ]; then', 'if false; then'],
-  ['the stop on errors', 'set -euo pipefail\n', 'set -uo pipefail\n'],
-];
-
-const survivors = (script, mutations, holds) =>
-  mutations
-    .filter(([name, from, to]) => {
-      assert.equal(script.split(from).length, 2, `the mutation "${name}" finds its text exactly once`);
-      return holds(script.replace(from, to));
-    })
-    .map(([name]) => name);
 
 // The mutants of the job evaluate run side by side. Each runs its case of CAUGHT_BY first; only when that case does not
 // catch it, it runs its cases one after another and stops at the first that fails.
@@ -1832,11 +1604,4 @@ test('mutation proof: removing or widening any condition of the job evaluate mak
   await Promise.all(Array.from({ length: PARALLEL_MUTANTS }, worker));
   assert.deepEqual(survived.sort(), [], 'every mutation is caught by a case');
   assert.deepEqual(misnamed.sort(), [], 'CAUGHT_BY names the case that catches each mutation (mutation: case)');
-});
-
-test('mutation proof: removing any condition of the job resolve makes a case fail', () => {
-  const survived = survivors(resolveScript(), RESOLVE_MUTATIONS, (mutated) =>
-    RESOLVE_CASES.every((c) => checkResolve(c, mutated).ok),
-  );
-  assert.deepEqual(survived, [], 'every mutation is caught by a case');
 });
