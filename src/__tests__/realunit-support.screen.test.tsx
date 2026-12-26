@@ -160,7 +160,13 @@ describe('RealunitSupportScreen', () => {
   });
 
   it('groups open tickets by whose turn it is and navigates on row click', async () => {
-    const waiting = issue({ id: 1, name: 'Customer waiting', lastMessageAuthor: 'Customer', needsReply: true });
+    const waiting = issue({
+      id: 1,
+      name: 'Customer waiting',
+      lastMessageAuthor: 'Customer',
+      needsReply: true,
+      source: 'RealUnit',
+    });
     const answered = issue({ id: 2, name: 'We answered', lastMessageAuthor: 'Rita', needsReply: false });
     mockGetIssueList.mockResolvedValue({ data: [waiting, answered], total: 2 });
 
@@ -170,6 +176,10 @@ describe('RealunitSupportScreen', () => {
     expect(screen.getByText('Awaiting reply (1)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Answered \(1\)/ })).toBeInTheDocument();
     expect(screen.getAllByText('2')).not.toHaveLength(0); // Open Issues stat + Open tab count
+
+    // Every ticket here comes from the RealUnit app, so the App column of the DFX list is left out.
+    expect(screen.queryByRole('columnheader', { name: 'App' })).not.toBeInTheDocument();
+    expect(screen.getByText('Customer waiting').closest('tr')).not.toHaveTextContent('RealUnit');
 
     fireEvent.click(screen.getByText('Customer waiting'));
     expect(mockNavigate).toHaveBeenCalledWith('/realunit/support/issue/1');

@@ -1003,6 +1003,30 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
+  // A RealUnit customer (the `RealUnit` service provider on the account, the API's scope of the RealUnit support list)
+  // opens a ticket as the RealUnit app does (X-Client `realunit-app`). The non-empty list shows it, and leaves out the
+  // App column of the DFX dashboard: every ticket here comes from the RealUnit app.
+  test('/realunit/support lists a RealUnit ticket without the App column', async ({ page }) => {
+    const customer = await createUser({ tag: 'ru-support-source' });
+    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [customer.userDataId]);
+    const name = `E2E RealUnit list ticket ${customer.userDataId}`;
+    await createSupportIssue(customer.jwt, { type: 'GenericIssue', name, client: 'realunit-app' });
+
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/realunit/support', jwt);
+    await page.getByPlaceholder('Search by ID, UID, name, clerk, message...').fill(name);
+
+    const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+    await expect(row).toBeVisible({ timeout: 15000 });
+    await expect(tableHeader(page, 'Type')).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'App' })).toHaveCount(0);
+    await expect(row.getByRole('cell', { name: 'RealUnit', exact: true })).toHaveCount(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
   test('/realunit/support/issue/:id with implausible id shows clean ErrorHint', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);

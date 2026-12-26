@@ -257,6 +257,37 @@ test.describe('Support dashboard (staff)', () => {
 
     await page.getByRole('button', { name: /^Limit Requests \(/ }).click();
     await expect(page.getByText(issue.name, { exact: true })).toBeVisible({ timeout: 15000 });
+
+    // The App column names the app the ticket was opened from. The API keeps it as the ticket's wallet, chosen when the
+    // ticket is opened: the wallet named RealUnit for the X-Client `realunit-app`, else its DFX default wallet. This
+    // ticket was opened without that header, so the list answers the source DFX for it.
+    await expect(page.getByRole('columnheader', { name: 'App' })).toBeVisible();
+    const row = page.getByRole('row').filter({ has: page.getByText(issue.name, { exact: true }) });
+    await expect(row.getByRole('cell', { name: 'DFX', exact: true })).toBeVisible();
+  });
+
+  test('/support/dashboard/all shows RealUnit in the App column for a ticket opened from the RealUnit app', async ({
+    page,
+  }) => {
+    // Opened as the RealUnit app opens it (X-Client `realunit-app`), so the API attributes it to the wallet RealUnit.
+    const customer = await createUser({ tag: 'supdash-ru-source', language: 'EN' });
+    const name = `E2E RealUnit app ticket ${customer.userDataId}`;
+    const created = await createSupportIssue(customer.jwt, { type: 'GenericIssue', name, client: 'realunit-app' });
+    const stored = await queryOne<{ wallet: string }>(
+      `SELECT w.name AS wallet FROM support_issue i JOIN wallet w ON w.id = i."walletId" WHERE i.id = $1`,
+      [created.supportIssueId],
+    );
+    expect(stored?.wallet, 'the API attributes the ticket to the RealUnit wallet').toBe('RealUnit');
+
+    // A generic ticket is filed under Department.Support, which the Support role sees.
+    const { jwt } = await loginAs('Support');
+    await openScreen(page, '/support/dashboard/all', jwt);
+    await page.getByPlaceholder('Search by ID, UID, name, clerk, message...').fill(name);
+
+    await expect(page.getByText(name, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('columnheader', { name: 'App' })).toBeVisible();
+    const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+    await expect(row.getByRole('cell', { name: 'RealUnit', exact: true })).toBeVisible();
   });
 
   // The internal limit-request mail no longer carries the customer's source of funds (DFXswiss/backend#6279);
