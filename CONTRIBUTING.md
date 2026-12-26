@@ -405,9 +405,10 @@ build with the switch off has them; the routes of the support pages follow the s
   loading) keeps the request, and the prompt then opens once after it. When the switch is off, the wallet reads no
   request either (`passkeyTilePromptOn` on both sides), and with no fresh sign-in target waiting the tile is a plain
   link to `/wallet` as before: the login card with Log in. With a fresh sign-in target of `LOGIN_RETURN_PATHS` (at most
-  30 minutes old, not consumed or replaced) the tile, like DFX Web Wallet of the wallet selection (`walletType`
-  passkey), signs in on `/login` itself with its prompt at once (`loginReturn`, #2183, #2189), in either position of
-  this switch. The two automatic starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet`
+  30 minutes old, not consumed or replaced) the tile signs in on `/login` itself with its prompt at once (`loginReturn`,
+  #2183, #2189), in either position of this switch, as DFX Web Wallet (`walletType` passkey) does in place on the
+  wallet selections that still offer it (`/connect`, `/?mode=wallets`, Buy and Sell -> Bitcoin; not the login's).
+  The two automatic starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet`
   only, `loginReturn` comes only outside the wallet pages, and its start stays off while a request was read. It has no
   route, menu entry or backend request of its own; the home Wallet tile, the menu entry Wallet and the DFX Web Wallet tile
   of the wallet selection never carry the request. `src/__tests__/home-screen.test.tsx` and
@@ -769,6 +770,18 @@ build with the switch off has them; the routes of the support pages follow the s
   When it is off, the tab lists no rejected row and makes no such request. It has no route or menu entry of its own;
   `src/__tests__/bank-data-panel.test.tsx` tests both positions and `src/__tests__/compliance-review-screen.test.tsx`
   the request.
+- The list of every history API key on the CoinTracking screen of `/tx` has no switch in this app: it follows the DFX
+  API switch `historyApiKeyList` (DFXswiss/backend#7225) through the capability `canManageHistoryApiKeys` of
+  `GET /v2/user` (`src/util/cointracking-key-list-capability.util.ts`), read like `canViewPartnerCustomerOverview`.
+  While the API reports it `true`, the screen lists the account key and each old key of a wallet address
+  (`GET /v1/user/apiKeys/CT`), with its wallet, filter and last use, and a delete per key that asks for a confirmation
+  and deletes exactly that key (`DELETE /v1/user/apiKeys/CT/account` or
+  `DELETE /v1/user/apiKeys/CT/addresses/:address`); a key of a wallet can only be viewed and deleted, and generating a key and the import filter stay as before. While
+  the user has not arrived or failed to load, or the capability is `false`, missing (an older API) or no boolean, the
+  screen shows the one key of `keyCT` with its delete (`DELETE /v1/user/apiKey/CT`) as before and makes no request to
+  the list. `src/__tests__/cointracking-key-list-capability.util.test.ts` and `src/__tests__/cointracking.test.tsx` test
+  every position, and `e2e-stack/specs/transactions.spec.ts` the list and the delete while the harness's API reports
+  it on.
 - `walletEntryPoints` (the entry points of the DFX Web Wallet in the main app): when it is on, the menu entry Wallet,
   the home Wallet tile, the passkey login tile of `/login` and the DFX Web Wallet tile of the wallet selection show to every
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
