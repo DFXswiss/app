@@ -22,7 +22,9 @@ log_warn() { :; }
 flock() { :; }
 compose() {
   if [ "$1" = config ]; then echo tests; return; fi
-  echo "full=\${E2E_FULL_RUN:-} of=\${E2E_ROUTES_OF:-} \${*:4}" >> "$STACK_DIR/calls"
+  # Defaults for both variables: tests.sh runs with set -u, and a call without arguments after "tests" adds no space.
+  local line="full=\${E2E_FULL_RUN:-} of=\${E2E_ROUTES_OF:-} \${*:4}"
+  echo "\${line% }" >> "$STACK_DIR/calls"
   case "$*" in *' -c find '*) return 0 ;; esac
   return "\${TESTS_CODE:-0}"
 }
