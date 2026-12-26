@@ -516,6 +516,51 @@ describe('KycScreen on the wallet page', () => {
     expect(screen.getByTestId('kyc-status')).toBeInTheDocument();
   });
 
+  it('ignores a verification that ends after Back left the two-factor step', async () => {
+    await walletOverview(info({ kycSteps: [step('PersonalData', { status: 'NotStarted' })] }));
+    mockContinueKyc.mockRejectedValueOnce({ code: 'TFA_REQUIRED', message: 'tfa' });
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await screen.findByTestId('wallet-kyc-tfa', undefined, { timeout: 10000 });
+    // the handback of the two-factor screen, called once its pending verification ends
+    const lateDone = mockTfaProps.mock.calls[mockTfaProps.mock.calls.length - 1][0].wallet.onDone as () => void;
+    const continues = mockContinueKyc.mock.calls.length;
+
+    await act(async () => registeredBack()?.());
+    expect(screen.queryByTestId('wallet-kyc-tfa')).not.toBeInTheDocument();
+    await act(async () => lateDone());
+    await settle();
+
+    expect(mockContinueKyc.mock.calls.length).toBe(continues);
+    expect(screen.queryByTestId('wallet-kyc-tfa')).not.toBeInTheDocument();
+    expect(screen.getByTestId('kyc-status')).toBeInTheDocument();
+    expect(registeredBack()).toBeUndefined();
+  });
+
+  it('leaves the consent of a client with Back for the overview, and the page without granting it', async () => {
+    const complete = info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })], kycClients: [] });
+    mockGetKycInfo.mockResolvedValue(complete);
+    render(walletTree('/wallet/kyc?return=buy&client=Partner'));
+    expect(
+      await screen.findByText('I hereby authorize DFX to transfer my KYC data to Partner.', undefined, {
+        timeout: 10000,
+      }),
+    ).toBeInTheDocument();
+    expect(registeredBack()).toBeDefined();
+
+    const reads = mockGetKycInfo.mock.calls.length;
+    await act(async () => registeredBack()?.());
+    await waitFor(() => expect(mockGetKycInfo.mock.calls.length).toBeGreaterThan(reads));
+    await settle();
+
+    // the reload with the unchanged client parameter does not open the consent again
+    expect(screen.queryByText(/I hereby authorize DFX/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('kyc-status')).toBeInTheDocument();
+    // no inner way back is left: the wallet page's Back leaves the page
+    expect(registeredBack()).toBeUndefined();
+    expect(mockAddTransferClient).not.toHaveBeenCalled();
+    expect(mockOnDone).not.toHaveBeenCalled();
+  });
+
   it('ends the DFX session of a merged account without leaving the page, so the wallet signs in again', async () => {
     mockGetKycInfo.mockRejectedValueOnce({ statusCode: 401, switchToCode: 'MERGED', message: 'switch' });
     render(walletTree('/wallet/kyc?return=buy'));
@@ -721,6 +766,27 @@ describe('KycScreen on the app page keeps its exits', () => {
     const link = await screen.findByText('app.dfx.swiss/support/issue', { selector: 'a' }, { timeout: 10000 });
     fireEvent.click(link);
     expect(openSpy).toHaveBeenCalledWith('/support/issue', '_blank');
+  });
+
+  it('still opens the consent of a client again after Back', async () => {
+    mockSession.isLoggedIn = true;
+    mockUser.user = { kyc: { hash: 'USER' } };
+    const complete = info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })], kycClients: [] });
+    mockGetKycInfo.mockResolvedValue(complete);
+    renderPath('/kyc?client=Partner');
+    await screen.findByText('I hereby authorize DFX to transfer my KYC data to Partner.', undefined, {
+      timeout: 10000,
+    });
+
+    const back = mockLayout.mock.calls[mockLayout.mock.calls.length - 1][0].onBack as () => void;
+    const reads = mockGetKycInfo.mock.calls.length;
+    await act(async () => back());
+    await waitFor(() => expect(mockGetKycInfo.mock.calls.length).toBeGreaterThan(reads));
+    expect(
+      await screen.findByText('I hereby authorize DFX to transfer my KYC data to Partner.', undefined, {
+        timeout: 10000,
+      }),
+    ).toBeInTheDocument();
   });
 
   it('still opens the app page /2fa', async () => {
