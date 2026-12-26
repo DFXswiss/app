@@ -650,8 +650,12 @@ assert the unmounted swap and custody routes (`sell-swap.spec.ts`, `account.spec
 ### Switches
 
 - The API reads its feature flags and service switches from its own `loc` environment configuration,
-  not from `env/api.env`; a route switched off there answers HTTP 404 in the stack. Switch it on in
-  the backend's `loc` configuration through the backend companion pull request. Do not add a
+  not from `env/api.env`; a route switched off there answers HTTP 404 in the stack. Only a pull
+  request of the backend switches it on, in the backend's `loc` configuration. No app pull request
+  and no spec waits for that one: a spec is green against the backend's current `develop` and
+  covers the position it finds there (see
+  [No app pull request waits for the backend](../CONTRIBUTING.md#no-app-pull-request-waits-for-the-backend)).
+  Do not add a
   variable for it to `env/api.env`: the API ignores it, and the test then runs against the switched-off
   route (#1685, #1686). A route whose backend guard also checks a process additionally needs
   `!<Process>` in `DISABLED_PROCESSES` here. The status code does not tell the two apart: the
