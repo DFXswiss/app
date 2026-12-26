@@ -546,6 +546,7 @@
       ]
     },
     { "name": "e2e/partner", "topics": ["partner"], "files": ["partner.spec.ts"] },
+    { "name": "e2e/payment chain", "files": ["buy-payment-chain.spec.ts", "sell-payment-chain.spec.ts"] },
     {
       "name": "e2e/payment links",
       "topics": ["payment links", "invoice"],
@@ -786,7 +787,11 @@
     {
       "name": "visual/financial dashboard",
       "topics": ["financial dashboard"],
-      "files": ["dashboard-financial-kundengelder.spec.ts", "dashboard-financial-log-validity.spec.ts"]
+      "files": [
+        "dashboard-financial-charts.spec.ts",
+        "dashboard-financial-kundengelder.spec.ts",
+        "dashboard-financial-log-validity.spec.ts"
+      ]
     },
     {
       "name": "visual/kyc",
