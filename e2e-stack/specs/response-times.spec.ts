@@ -5,7 +5,8 @@
  *
  * The time is that of an in-app navigation (docs/100-ms-rule.md, section 2), signed in or, for a page before the
  * sign-in, signed out: from the change of the address to the first frame in which the page shows the text of its entry,
- * shows no spinner and waits for no answer any more, and stays so. The page is opened once before, so its code is
+ * shows no spinner, has no chart in the window still to be drawn (`data-drawing`, src/components/dashboard/lazy-chart.tsx)
+ * and waits for no answer any more, and stays so. The page is opened once before, so its code is
  * loaded. For an entry with `loads` the time also holds the full load of the app at the page it leads to, whose code was
  * not loaded before.
  *
@@ -103,10 +104,15 @@ function watch({ path, text, keeps, longLived, settledMs, limitMs }: ReturnType<
       Array.from(document.querySelectorAll('body *')).some(
         (element) => ownText(element) === text && isVisible(element),
       );
+    // Inside the window: a chart still to be drawn below the visible area is no part of the visit.
+    const isInView = (element: Element) => {
+      const { top, bottom, left, right } = element.getBoundingClientRect();
+      return bottom > 0 && top < window.innerHeight && right > 0 && left < window.innerWidth;
+    };
     const isLoading = () =>
       Array.from(document.querySelectorAll('[role="status"]:not(:empty), .animate-spin')).some(
         (element) => isVisible(element) && !(keeps && ownText(element).startsWith(keeps)),
-      );
+      ) || Array.from(document.querySelectorAll('[data-drawing]')).some((element) => isInView(element));
 
     const end = (finish: () => void) => {
       window.fetch = originalFetch;

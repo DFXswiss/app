@@ -1,4 +1,5 @@
-import { ComponentProps, useEffect, useState } from 'react';
+import { ApexOptions } from 'apexcharts';
+import { ComponentProps, useEffect, useMemo, useState } from 'react';
 import Chart from 'react-apexcharts';
 
 type ChartProps = ComponentProps<typeof Chart>;
@@ -6,12 +7,45 @@ type ChartProps = ComponentProps<typeof Chart>;
 // A chart this close to the visible area is drawn before it scrolls in.
 export const LAZY_CHART_MARGIN = '200px';
 
+// The element that scrolls the chart: the visible area the margin counts from. The layout scrolls its content in an
+// element of its own (src/components/layout.tsx), which clips the chart before the window does; without such an element
+// (null) it is the window.
+export function scrollParent(element: Element): Element | null {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const { overflowY } = window.getComputedStyle(node);
+    if (overflowY === 'auto' || overflowY === 'scroll') return node;
+  }
+  return null;
+}
+
+// The options with a `mounted` event that reports the first drawing, besides the chart's own one.
+function withDrawn(options: ApexOptions | undefined, onDrawn: () => void): ApexOptions {
+  const mounted = options?.chart?.events?.mounted;
+  return {
+    ...options,
+    chart: {
+      ...options?.chart,
+      events: {
+        ...options?.chart?.events,
+        mounted: (chart: unknown, config?: unknown) => {
+          onDrawn();
+          mounted?.(chart, config);
+        },
+      },
+    },
+  };
+}
+
 // Draws an ApexChart only once its place comes near the visible area, so a page with many charts draws the visible ones
 // at once and not all of them in one go, within the 100 ms of a page. Until then a placeholder of the same height
-// holds the layout. Without IntersectionObserver the chart is drawn at once.
+// holds the layout. Without IntersectionObserver the chart is drawn at once. Until the chart is drawn, its element
+// carries `data-drawing`: the page measurement (e2e-stack/specs/response-times.spec.ts) waits for every such element in
+// view.
 export default function LazyChart(props: ChartProps): JSX.Element {
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
+  const [drawn, setDrawn] = useState(false);
   const [placeholder, setPlaceholder] = useState<HTMLDivElement | null>(null);
+  const options = useMemo(() => withDrawn(props.options, () => setDrawn(true)), [props.options]);
 
   useEffect(() => {
     if (!placeholder) return;
@@ -20,14 +54,21 @@ export default function LazyChart(props: ChartProps): JSX.Element {
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) setVisible(true);
       },
-      { rootMargin: LAZY_CHART_MARGIN },
+      { root: scrollParent(placeholder), rootMargin: LAZY_CHART_MARGIN },
     );
     observer.observe(placeholder);
 
     return () => observer.disconnect();
   }, [placeholder]);
 
-  if (visible) return <Chart {...props} />;
+  if (visible)
+    return (
+      <div data-drawing={drawn ? undefined : ''}>
+        <Chart {...props} options={options} />
+      </div>
+    );
 
-  return <div ref={setPlaceholder} data-testid="lazy-chart-placeholder" style={{ height: props.height }} />;
+  return (
+    <div ref={setPlaceholder} data-testid="lazy-chart-placeholder" data-drawing="" style={{ height: props.height }} />
+  );
 }
