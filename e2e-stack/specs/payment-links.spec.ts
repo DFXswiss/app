@@ -1525,6 +1525,11 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('No locations published yet.', { exact: true })).toHaveCount(0);
     expect(seen.some((url) => url.includes('/map/filters'))).toBe(false);
     expect(seen.some((url) => url.includes('/map/places?shopType=SPAR&country=CH'))).toBe(true);
+
+    await page.getByRole('button', { name: 'SPAR Zürich, Bahnhofstrasse 1, 8001 Zürich', exact: true }).click();
+    const popup = page.locator('.maplibregl-popup');
+    await expect(popup.getByText('SPAR Zürich', { exact: true })).toBeVisible();
+    await expect(popup.getByText('Bahnhofstrasse 1, 8001 Zürich', { exact: true })).toBeVisible();
   });
 
   // =========================================================================

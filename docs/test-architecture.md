@@ -1365,9 +1365,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   merchant that has no payment methods, because the harness seeds no SPAR route. A green run
   proves the locations block appears for `merchant=SPAR`,
   the request is `shopType=SPAR` and `country=CH`, and the page shows neither a country control,
-  a shop control, the load error, nor the empty sentence. It does not prove that the place API
-  returns that shop, that the API answers the merchant info for a SPAR route, that OpenFreeMap
-  serves tiles, or that a real map draws the pin.
+  a shop control, the load error, nor the empty sentence, and that a click on the shop's pin opens
+  its name and address. It does not prove that the place API
+  returns that shop, that the API answers the merchant info for a SPAR route, or that OpenFreeMap
+  serves tiles.
 - **The SPAR place-map unit test replaces fetch and MapLibre.**
   `src/__tests__/spar-place-map.test.tsx` stubs `global.fetch` for the place API and replaces
   `maplibre-gl` with a fake map that records markers. A green run proves the component asks only
