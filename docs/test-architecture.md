@@ -170,6 +170,20 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `e2e-stack/specs/support-debug.spec.ts` adds `SupportDebug` to the list in the `disabledProcess` setting row as the
   starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
   answer for a switched-off endpoint, not how an operator switches it off in a deployed environment.
+- **The Partner Wallets visuals supply the wallet and the API answers themselves.** `e2e/partner-dashboard.spec.ts`
+  injects an EIP-1193 provider and fulfils `GET /v1/auth/challenge`, `POST /v1/auth/signIn` and
+  `GET /v2/kyc/client/payments/summary` with fixtures derived from the requested days, currency and granularity. Its
+  sign-in answer carries the API's signal `capabilities.canViewPaymentSummary` as true for every captured state, as
+  false, and leaves it out, so a green run proves that the screen renders those answers and answers like an unknown
+  path without the signal, not wallet-extension behaviour, company authentication, the API's signal or its summary
+  calculation.
+- **The full-stack Partner Wallets case runs without the API's signal.** `e2e-stack/specs/partner-dashboard.spec.ts`
+  inserts one company `wallet` row by SQL as the starting state of the company challenge, signs that challenge with the
+  injected EIP-1193 wallet fixture (an ethers key in place of the extension) and proves that the page answers like an
+  unknown path, sends no `GET /v2/kyc/client/payments/summary` and shows no error, whether the API leaves the signal out
+  (an API that does not know the feature) or sends it false (the process `PartnerPaymentSummary` stays off in this
+  stack). A green run does not prove the statistics against a real API, a real extension or WalletPartner onboarding
+  ([No app pull request waits for the backend](../CONTRIBUTING.md#no-app-pull-request-waits-for-the-backend)).
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes
