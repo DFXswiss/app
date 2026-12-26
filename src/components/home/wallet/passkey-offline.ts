@@ -24,8 +24,9 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // It lives in this tab's memory while the wallet is open, and passkey-reload.ts keeps one copy on the device for the
 // open wallet only, beside the reload entry (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`),
 // while switches `walletReload` and `walletOfflineView` are on; every removal of the reload entry removes it too.
-// Version 2: the history names its list (`list`); a copy of version 1 is not shown and is replaced on the next sync.
-export const DISPLAY_VERSION = 2;
+// Version 2: the history names its list (`list`). Version 3: a merged row can mark its own title (`ownTitle`).
+// Older copies are not shown and are replaced on the next sync.
+export const DISPLAY_VERSION = 3;
 
 // A history row as the list shows it: direction, date from its time, amount and the pending mark, and for a row of a sale
 // the currency and the quoted proceeds it shows (never the payout account).

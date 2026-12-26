@@ -7,7 +7,8 @@
  *
  * This file: several networks in each mode, as wallet-api's DEV profile in the harness offers them (Mainnet: Bitcoin,
  * Spark, Lightning; Testnet: Bitcoin Testnet (Mutinynet), Waystone). What it proves: Receive shows the standard choice of
- * exactly the offered networks of the shown mode, none preselected; the account's stored mode decides which mode shows
+ * exactly the offered networks of the shown mode, with Bitcoin selected after Receive Bitcoin in the choice sheet.
+ * The account's stored mode decides which mode shows
  * while both offer networks; a link to a network of the other mode says that it is not available and opens no other
  * network. The case of one network per mode is passkey-wallet-networks.spec.ts.
  *
@@ -22,6 +23,7 @@ import { expect, test } from './fixtures';
 import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { chooseDeskAction, installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
+import { switchOn } from './fixtures/password-wallet';
 import { resetWalletLink } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss and is served on dev-app.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -60,14 +62,24 @@ async function inApp(page: Page, path: string): Promise<void> {
   }, path);
 }
 
-/** The desk's own Receive, then the standard choice: its buttons' names, none pressed. */
-async function receiveChoice(page: Page): Promise<string[]> {
+/** Of the desk actions, only the choice sheet preselects Bitcoin. A link with ?network=bitcoin does too. */
+async function receiveChoice(page: Page, bitcoin = false): Promise<string[]> {
   await chooseDeskAction(page, 'Receive');
   const choice = page.getByRole('group', { name: 'Network' });
   await expect(choice).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId('passkey-network-hint')).toBeVisible();
+  if (bitcoin) {
+    await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Bitcoin Onchain');
+    await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^bc1q/, {
+      timeout: 60_000,
+    });
+  } else {
+    await expect(page.getByTestId('passkey-network-hint')).toBeVisible();
+  }
   const buttons = choice.getByRole('button');
-  for (const button of await buttons.all()) await expect(button).toHaveAttribute('aria-pressed', 'false');
+  for (const button of await buttons.all()) {
+    const selected = bitcoin && (await button.textContent()) === 'Bitcoin Onchain';
+    await expect(button).toHaveAttribute('aria-pressed', String(selected));
+  }
   return buttons.allTextContents();
 }
 
@@ -103,7 +115,8 @@ test.describe('Passkey wallet: the networks wallet-api offers, several per mode 
     expect(offered(TESTNET_CHOICES).length, 'several networks on Testnet').toBeGreaterThan(1);
 
     // The stored mode Mainnet (no Expert mode yet): its offered networks as the standard choice.
-    expect(await receiveChoice(page)).toEqual(offered(MAINNET_CHOICES));
+    const bitcoin = switchOn('walletGlassDesign') && networks.Bitcoin === true;
+    expect(await receiveChoice(page, bitcoin)).toEqual(offered(MAINNET_CHOICES));
     // A link to a network of Testnet: not available here, and no network of Mainnet opens in its place.
     await inApp(page, '/wallet/receive?network=waystone');
     await expect(page.getByTestId('passkey-link-unavailable')).toHaveText(

@@ -292,7 +292,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     test('Receive on Mainnet: the three networks, then the same deposit view for each', async ({ page }) => {
       await installSparkSession(page);
       await openExpert(page, size, MAINNET);
-      await chooseDeskAction(page, 'Receive');
+      await navigateInApp(page, '/wallet/receive');
       const receive = walletPage(page, 'Receive');
       await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
       await expect(choices(page).getByRole('button')).toHaveText(MAINNET_CHOICES);

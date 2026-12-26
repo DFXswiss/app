@@ -10,6 +10,7 @@ With the switch on, the dock holds Receive, Scan and Send. Scan opens Send direc
 that support sending and a notice otherwise. Back returns focus to Scan.
 Where a bank trade is available, Receive opens a sheet with Receive Bitcoin and Buy, and Send opens one with Send
 Bitcoin, Sell and the disabled Send to a contact. Without that trade the corresponding button opens its page directly.
+Receive Bitcoin opens the Receive page with Bitcoin selected. The other available networks stay selectable.
 History previews two entries, with the kind below the date or in its place when the date is missing, then the status and
 the amounts on the right. Show all expands the list and Show less folds it back. The plot comes first in the balance
 chart. Where the wallet offers Show wallet, the control sits at the bottom of the card.
@@ -332,6 +333,10 @@ Bei erzwungenen Farben oder fehlender Browserunterstützung bleiben die Flächen
 
 ![Wallet mit deckenden Bedienelementen auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-home-off-desk-chromium-linux.png)
 
+![Startseite nach einer fehlgeschlagenen DFX-Anmeldung auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error-chromium-linux.png)
+
+![Startseite nach einer fehlgeschlagenen DFX-Anmeldung auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error-desk-chromium-linux.png)
+
 Mit dem Schalter `walletOnchainIcon` (sein Wert je Umgebung steht in `src/config/features/`) markiert ein kleines
 Kettensymbol, was direkt auf der Blockchain liegt (Tooltip **On-chain**): die Empfangsadresse einer aufgeklappten
 Vermögenswert-Zeile neben ihrem Netzwerk (nicht die Spark-Adresse), die eigenen Blockchain-Transaktionen im Verlauf
@@ -517,9 +522,9 @@ den Betrag, der an den Absender zurückging, mit dem DFX-Status und seinem Grund
 
 ## Bitcoin empfangen oder per Banküberweisung kaufen
 
-Wähle **Receive**. Mit `walletGlassDesign` und verfügbarem Bankkauf öffnet sich die Auswahl. **Receive Bitcoin** führt
-zur Empfangsseite, **Buy** nach der DFX-Anmeldung direkt zum Kauf. Andernfalls öffnet **Receive** die Empfangsseite
-direkt. Wähle dort gegebenenfalls Bitcoin. Mit **Copy** kopierst du die
+Wähle **Receive**. Mit `walletGlassDesign` und verfügbarem Bankkauf öffnet sich die Auswahl. **Receive Bitcoin** öffnet
+die Empfangsseite mit ausgewähltem Bitcoin, **Buy** nach der DFX-Anmeldung direkt den Kauf. Andernfalls öffnet
+**Receive** die Empfangsseite direkt. Wähle dort gegebenenfalls Bitcoin. Mit **Copy** kopierst du die
 vollständige Adresse. Die Kachel sagt danach vier Sekunden lang **Copied**; lehnt der Browser das Kopieren ab, sagt sie
 **Not copied**. Screenreader hören den ganzen Satz, **Address copied** oder **Clipboard is not available.** Eine
 Zeile unter den Kacheln gibt es nicht, weil die Seite genau in den Bildschirm passt. Zeigt die Seite eine andere
@@ -1334,7 +1339,8 @@ Solange er aus ist, führen **Bank purchase** und **To bank** wie bisher nach de
 App, und /wallet/buy und /wallet/sell ersetzen sich nach ihrer Anmeldung durch diese Seiten.
 
 **Buy** (/wallet/buy) und **Sell** (/wallet/sell) sind eigene Seiten der Wallet, mit der Kopfzeile der Wallet und
-**Back** zu **Receive** bzw. **Send**; Kauf und Verkauf selbst führen nicht in die DFX-App. Ausnahmen sind die Wege,
+**Back** zur Startseite bei einem Einstieg über die Auswahl oder zu **Receive** bzw. **Send** bei einem Einstieg von dort.
+Kauf und Verkauf selbst führen nicht in die DFX-App. Ausnahmen sind die Wege,
 die das Formular der App auch hat: Hinweise auf eine nötige Identifizierung (KYC) und fehlende Personendaten führen
 auf die KYC- bzw. Profilseite der App, ebenso die persönliche IBAN beim Kauf, eine abgelaufene DFX-Anmeldung,
 «I am already verified with DFX» (/link), die Support-Anfrage aus einem Kursfehler und beim Hinzufügen einer IBAN
@@ -1606,7 +1612,7 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   der Modus nicht ändern. Kaufen und Verkaufen mit der Bank (`/wallet/buy`, `/wallet/sell`) gehören zu Mainnet: auf
   Testnet sagt die Seite das und meldet sich bei DFX nicht an. Eine Transaktionsseite (`/wallet/tx/…`) zeigt eine
   Transaktion von Mainnet nur auf Mainnet; auf Testnet führt sie zur Startseite, und ein direkter Link liest den Modus
-  zuerst. Receive und Send sind die beiden Knöpfe der Startseite, für jedes Netz.
+  zuerst. Die Startseite zeigt Receive und Send für jedes Netz, mit `walletGlassDesign` auch Scan.
 
 Ist der Schalter aus, gibt es keine Wahl in den Einstellungen. Bietet wallet-api auf Mainnet mehrere Netze an, zeigt
 die Empfangsseite die verfügbaren Familien. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.

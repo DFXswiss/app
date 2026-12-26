@@ -895,7 +895,7 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   runs the page with it on.
 - `walletGlassDesign` (standalone `/wallet` and its subpages, including sign-in): the home dock has Receive, Scan and Send.
   Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
-  Where bank trades are available, Receive and Send open a choice sheet with Buy or Sell beside the Bitcoin entry.
+  Where offered, Receive and Send show Buy or Sell in a sheet. Receive Bitcoin opens Receive with Bitcoin selected.
   History shows two rows with the kind below the date or in its place when the date is missing, and Show all for more.
   The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
   referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
@@ -1948,8 +1948,8 @@ a function strictly requires, each place with its reason.** This is binding:
    rejected):
 
    - The display's Glass effect (`localStorage` key `dfx.wallet.glass`): only `on` or `off`, no wallet datum or account
-     identifier. Required, because the choice belongs to this display and must apply before the first paint, including
-     the sign-in screen before any server knows the visitor. The standalone wallet reads it on entry while
+     identifier. Required, because the choice belongs to this display, including the sign-in screen before any server
+     knows the visitor. The standalone wallet reads it on its own first render while
      `walletGlassDesign` is on, on a system preference change, on return from the browser cache and when another tab
      changes or clears it. Only operating the switch writes it. A saved choice applies across sign-outs until changed
      or cleared. If the browser refuses the write, the next sync (a system preference change, a return from the browser

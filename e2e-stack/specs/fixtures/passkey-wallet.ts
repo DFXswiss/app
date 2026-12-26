@@ -320,13 +320,10 @@ export async function recoveryWords(page: Page): Promise<string> {
 }
 
 /**
- * The address paragraph of the Receive page `receive`, showing the Bitcoin address. With more than one family on in
- * wallet-api (Bitcoin and Spark on the DEV pair), Receive asks which one first (`PasskeyReceivePanel`, no family
- * preselected): the Bitcoin chooser is pressed as a visitor does. A session change of the desk right after a reload or a
- * new tab (new token or keys) reads wallet-api's families again and hides the chooser meanwhile; it comes back with no
- * family chosen, so the visitor presses Bitcoin again until the choice holds, within the same 15 s. With a single family
- * the address shows at once. The address is shown in groups; the paragraph carries the whole address as its accessible
- * name.
+ * With several families, Receive asks the visitor to choose one when opened without a network. In the glass design,
+ * Receive Bitcoin opens the page with Bitcoin selected. A session change after a reload or in a new tab hides the
+ * chooser while the desk reads the families again, so select Bitcoin if needed until the choice holds. With a single
+ * family the address shows at once. The paragraph shows the address in groups and has the full address as its name.
  */
 export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> {
   const address = receive.getByTestId('passkey-receive-address');

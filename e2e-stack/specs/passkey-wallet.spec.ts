@@ -574,6 +574,41 @@ function cookieChanges(before: readonly Cookie[], after: readonly Cookie[], word
   return changes.filter((item, index) => changes.indexOf(item) === index);
 }
 
+async function emulateInstalledApp(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const original = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => {
+      const list = original(query);
+      return query === '(display-mode: standalone)' ? Object.defineProperty(list, 'matches', { value: true }) : list;
+    };
+    Object.defineProperty(window.navigator, 'standalone', { configurable: true, get: () => true });
+  });
+}
+
+// Keep the finger on the element it first touched until the case lifts it, even over the sheet's backdrop.
+async function pullDown(page: Page) {
+  return page.evaluateHandle(() => {
+    const target = document.elementFromPoint(195, 160) ?? document.body;
+    function touch(kind: 'touchstart' | 'touchmove' | 'touchend', y: number): void {
+      const finger = new Touch({ identifier: 1, target, clientX: 195, clientY: y, screenX: 195, screenY: y });
+      const touches = kind === 'touchend' ? [] : [finger];
+      target.dispatchEvent(
+        new TouchEvent(kind, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          touches,
+          targetTouches: touches,
+          changedTouches: [finger],
+        }),
+      );
+    }
+    touch('touchstart', 160);
+    for (let y = 190; y <= 400; y += 30) touch('touchmove', y);
+    return () => touch('touchend', 400);
+  });
+}
+
 test.describe('Passkey wallet with wallet-api', () => {
   // A test that timed out inside whileWalletApiUnreachable, whilePriceSource or whilePriceSeries may not have reached
   // its finally; every test starts with wallet-api reachable and the price source answering.
@@ -648,7 +683,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       const expectBitcoinPage = async (action: 'receive' | 'send'): Promise<void> => {
         expect(new URL(page.url()).pathname).toBe(`/wallet/${action}`);
         const query = new URL(page.url()).searchParams;
-        expect(query.get('network')).toBe(glass ? null : network);
+        expect(query.get('network')).toBe(glass && action === 'send' ? null : 'bitcoin');
         expect(query.get('source')).toBe('desk');
       };
       expect(await openReceiveAddress(page)).toMatch(/^bcrt1q/);
@@ -663,9 +698,19 @@ test.describe('Passkey wallet with wallet-api', () => {
 
       const actions = page.getByRole('navigation', { name: 'Actions' });
       const sheet = page.getByRole('dialog');
+      // Drop the sign-in connection without answering for the API.
+      await page.route('**/v1/auth/signMessage*', (route) => route.abort('connectionfailed'));
+      await actions.getByRole('button', { name: 'Send or sell' }).click();
+      await sheet.getByRole('button', { name: /^Sell / }).click();
+      const error = page.getByText('DFX could not be reached', { exact: true });
+      await expect(error).toBeVisible({ timeout: 60_000 });
+      expect(new URL(page.url()).pathname).toBe('/wallet');
+      await page.unroute('**/v1/auth/signMessage*');
+
       await actions.getByRole('button', { name: 'Send or sell' }).click();
       await expect(sheet.getByRole('button', { name: /^Send to a contact/ })).toBeDisabled();
       await sheet.getByRole('button', { name: /^Sell / }).click();
+      await expect(error).not.toBeVisible();
       const ownPages = switchOn('walletTradePages');
       if (ownPages) {
         await expect(page).toHaveURL(/\/wallet\/sell(?:\?|$)/, { timeout: 60_000 });
@@ -714,6 +759,71 @@ test.describe('Passkey wallet with wallet-api', () => {
       }
     });
   }
+
+  test.describe('The installed wallet on a phone', () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+    test('a pull reloads the wallet only after the Send choice closes', async ({ page }) => {
+      test.setTimeout(180_000);
+      const glass = switchOn('walletGlassDesign');
+      const refresh = switchOn('walletPullToRefresh');
+      await emulateInstalledApp(page);
+      await installPrfAuthenticator(page);
+      await openWallet(page);
+      await registerWallet(page, 'Pull wallet');
+
+      const actions = page.getByRole('navigation', { name: 'Actions' });
+      const sheet = page.getByRole('dialog', { name: 'Send', exact: true });
+      const indicator = page.getByTestId('passkey-pull-indicator');
+      const reload = page.getByTestId('passkey-reload');
+      const scroll = page.locator('.dfx-wallet-scroll');
+      if (!glass) {
+        await actions.getByRole('button', { name: 'Send', exact: true }).click();
+        await expect(walletPage(page, 'Send')).toBeVisible();
+        await expect(sheet).toHaveCount(0);
+        return;
+      }
+
+      if (!refresh) {
+        await expect(reload).toHaveCount(0);
+        const pull = await pullDown(page);
+        await expect(indicator).toHaveCount(0);
+        await pull.evaluate((release) => release());
+        await expect(indicator).toHaveCount(0);
+        return;
+      }
+
+      await expect(reload).toBeEnabled();
+      await expect(scroll).toHaveCSS('overscroll-behavior-y', 'contain');
+      await actions.getByRole('button', { name: 'Send or sell' }).click();
+      await expect(sheet).toBeVisible();
+      // Live updates can ask for the account too. Only a visitor's reload turns the button busy, even briefly.
+      const busy = await reload.evaluateHandle((button) => {
+        let seen = false;
+        new MutationObserver(() => {
+          if (button.getAttribute('aria-busy') === 'true') seen = true;
+        }).observe(button, { attributes: true, attributeFilter: ['aria-busy'] });
+        return () => seen;
+      });
+      const held = await pullDown(page);
+      await expect(indicator).toHaveCount(0);
+      await held.evaluate((release) => release());
+      await expect(sheet).toBeVisible();
+      await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+      expect(await busy.evaluate((seen) => seen())).toBe(false);
+
+      await expect(scroll).toHaveCSS('overscroll-behavior-y', 'contain');
+      const pull = await pullDown(page);
+      await expect(indicator).toHaveAttribute('data-state', 'armed');
+      const requests = recordWalletRequests(page);
+      await pull.evaluate((release) => release());
+      await expect.poll(() => busy.evaluate((seen) => seen())).toBe(true);
+      await expect.poll(() => requests).toContain(`POST /v1/wallet/bitcoin/${REGTEST}/account`);
+      await expect(reload).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
+      await expect(indicator).toHaveCount(0);
+    });
+  });
 
   test('a new wallet is registered with a PRF passkey and keeps its address after a new login', async ({ page }) => {
     test.setTimeout(180_000);

@@ -177,7 +177,7 @@ describe('lockOpenPasskey', () => {
 // switch it on themselves, whatever src/config/features/ holds.
 describe('lockOfflineView', () => {
   const display = {
-    v: 2 as const,
+    v: 3 as const,
     accountId: 'account-1',
     syncedAt: 1,
     currency: 'CHF' as const,

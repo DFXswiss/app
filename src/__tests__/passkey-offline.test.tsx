@@ -188,7 +188,9 @@ describe('passkey-offline', () => {
     expect(isWalletDisplay(display({ assets: [], history: { list: 'bitcoin', rows: [], truncated: false } }))).toBe(
       true,
     );
-    expect(isWalletDisplay(display({ history: { list: 'merged', rows: [], truncated: false } }))).toBe(true);
+    const merged = display({ history: { list: 'merged', rows: [], truncated: false } });
+    expect(isWalletDisplay(merged)).toBe(true);
+    expect(isWalletDisplay({ ...merged, v: 2 })).toBe(false);
     expect(isWalletDisplay(undefined)).toBe(false);
     // Version 1 kept the Bitcoin rows without the name of the list.
     expect(isWalletDisplay({ ...display(), v: 1, history: { rows: [], truncated: false } })).toBe(false);

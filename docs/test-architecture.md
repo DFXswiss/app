@@ -1782,6 +1782,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   for a list of unfinished payments read before the switch changed: after the change wallet-api itself no longer lists
   such a send (it filters its list by the send's stored network), so a fresh read never reaches that gate; Jest proves
   it (`src/__tests__/passkey-spark-open.test.tsx`, `src/__tests__/passkey-spark-send.test.tsx`).
+- **`e2e-stack/specs/passkey-wallet.spec.ts`: pull to reload in the installed app.**
+  The case emulates an installed app in Chromium with standalone display mode and a finger with touch events.
+  A green run does not prove that the gesture works in an app installed on the home screen of a real phone.
 - **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
   `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
   the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.

@@ -1041,6 +1041,12 @@
       "description": "Wallet home with opaque controls"
     },
     {
+      "id": "glass-home-dfx-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error",
+      "description": "Wallet home after the DFX sign-in for Sell failed"
+    },
+    {
       "id": "glass-settings-off-desk",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-off-desk",
@@ -1051,6 +1057,12 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-off-desk",
       "description": "Wallet home with opaque controls (1280 × 720)"
+    },
+    {
+      "id": "glass-home-dfx-error-desk",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error-desk",
+      "description": "Wallet home after the DFX sign-in for Sell failed (1280 × 720)"
     },
     {
       "id": "settings",

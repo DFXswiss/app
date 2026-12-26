@@ -644,7 +644,7 @@ test.describe('Passkey receive and send states', () => {
         families: { bitcoin: true, evm: true, spark: false },
       },
     });
-    await chooseDeskAction(page, 'Receive');
+    await navigateInApp(page, '/wallet/receive');
     const receive = region(page, 'Receive');
     await expect(receive.getByRole('button', { name: 'EVM', exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
@@ -995,6 +995,22 @@ test.describe('DFX Ultra states', () => {
 });
 
 test.describe('Passkey sheet states', () => {
+  test('shows a failed DFX sign-in on the home page after Sell closes the sheet', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openLoadedWallet(page);
+    await page.route('**/v1/auth/signMessage*', (route) =>
+      fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503),
+    );
+    await page.getByRole('button', { name: 'Send or sell' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send' });
+    await sheet.getByRole('button', { name: /^Sell / }).click();
+    await expect(sheet).not.toBeAttached();
+    await expect(page.getByText('DFX could not be reached', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-glass-home-dfx-error.png');
+    await page.setViewportSize(DESKTOP);
+    await shot(page, 'passkey-glass-home-dfx-error-desk.png');
+  });
+
   test('shows the display switch in both positions and the opaque desk', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openLoadedWallet(page);
@@ -3992,7 +4008,7 @@ test.describe('Passkey Spark states', () => {
       { config: sparkNetworks(...GATE_BITCOIN, 'Spark') },
     );
     await page.setViewportSize(DESKTOP);
-    await chooseDeskAction(page, 'Receive');
+    await navigateInApp(page, '/wallet/receive');
     const receive = region(page, 'Receive');
     await expect(receive.getByRole('button', { name: 'Spark', exact: true })).toBeVisible();
     await expect(receive.getByRole('button', { name: 'Lightning', exact: true })).toHaveCount(0);

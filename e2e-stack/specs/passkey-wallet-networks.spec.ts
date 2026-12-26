@@ -30,6 +30,7 @@ import {
   openWallet,
   registerWallet,
 } from './fixtures/passkey-wallet';
+import { switchOn } from './fixtures/password-wallet';
 import {
   backToDesk as sparkBackToDesk,
   clearCamera,
@@ -331,6 +332,14 @@ if (profile === 'lightning' || profile === 'spark') {
 
           // Receive: the Spark family's choice is named by the one network, and only its way to receive is there.
           await chooseDeskAction(page, 'Receive');
+          const bitcoin = switchOn('walletGlassDesign');
+          const address = page.getByTestId('passkey-receive-address');
+          if (bitcoin) await expect(address).toHaveAttribute('aria-label', /^bc1q/, { timeout: 60_000 });
+          else {
+            const bitcoinButton = page.getByRole('button', { name: 'Bitcoin', exact: true });
+            await expect(bitcoinButton).toHaveAttribute('aria-pressed', 'false', { timeout: 60_000 });
+            await expect(address).toHaveCount(0);
+          }
           await page.getByRole('button', { name: on, exact: true }).click();
           const receive = page.getByTestId('passkey-spark-receive');
           await expect(receive).toBeVisible({ timeout: 60_000 });

@@ -599,6 +599,7 @@ export default function PasskeyDesk({
   // Settings, recovery words, the exit data, the wallet list, the imported wallets, the password change and revoke stay
   // sheets over /wallet; Receive and Send are pages with routes.
   const [sheet, setSheet] = useState<'settings' | 'words' | 'exit' | 'revoke' | 'wallets' | 'imports' | 'password'>();
+  const [choiceOpen, setChoiceOpen] = useState(false);
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
   // Names of the imported wallets only this passkey can open; the revoke sheet warns about them (M-03 part B).
@@ -1671,7 +1672,7 @@ export default function PasskeyDesk({
   // Without a display copy an unreachable wallet-api keeps the normal home, and a pull there reloads like its button.
   // The scroll box of the page is the layout's (`.dfx-wallet-scroll`).
   const pull = usePullToRefresh(
-    homeReload && open !== undefined && page === 'home' && !sheet && online && !offlineDisplay,
+    homeReload && open !== undefined && page === 'home' && !sheet && !choiceOpen && online && !offlineDisplay,
     busy || submissionPending,
     refreshHome,
     scrollRef,
@@ -1934,7 +1935,9 @@ export default function PasskeyDesk({
   // the page with its parent, so it never returns to a screen outside the wallet.
   const openPage = (next: WalletSubpage, fromChoice?: boolean): void => {
     const state: WalletNavigationState = { walletParent: location.pathname };
-    if (fromChoice) navigate({ pathname: WALLET_PATHS[next] }, { state, clearParams: ['network'] });
+    if (fromChoice && next === 'receive') {
+      navigate({ pathname: WALLET_PATHS[next], search: '?network=bitcoin' }, { state });
+    } else if (fromChoice) navigate({ pathname: WALLET_PATHS[next] }, { state, clearParams: ['network'] });
     else navigate(WALLET_PATHS[next], { state });
   };
   const leavePage = (current: WalletSubpage) => {
@@ -2304,6 +2307,7 @@ export default function PasskeyDesk({
           <PasskeyReceivePanel
             scrollRef={scrollRef}
             families={shownFamilies}
+            preferredFamily={glass && linked === 'bitcoin' ? 'bitcoin' : undefined}
             bitcoinLabel={bitcoinLabel(network)}
             receiveIndex={receiveIndex}
             readReceive={readReceive}
@@ -2570,13 +2574,16 @@ export default function PasskeyDesk({
       <PasskeyWalletActions
         busy={busy || submissionPending}
         entryKey={location.key}
+        onChoiceOpen={setChoiceOpen}
         onBuy={bankBuy}
         onSell={bankSell}
         focused={leftPage && PAGE_ACTION[leftPage]}
         onAction={onAction}
       />
       {glass && noteKind === 'dfx' && note !== undefined && fiatTarget === undefined && (
-        <DangerNotice title={t('DFX could not be reached')} hint={t(note)} />
+        <div className="mt-4">
+          <DangerNotice title={t('DFX could not be reached')} hint={t(note)} />
+        </div>
       )}
       {(mode === undefined || (mode === 'testnet' && networkPolicy === undefined)) && waitingView}
       {mode === 'testnet' && networkPolicy !== undefined && (

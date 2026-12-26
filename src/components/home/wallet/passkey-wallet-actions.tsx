@@ -10,6 +10,7 @@ export type WalletAction = 'Receive' | 'Send';
 interface PasskeyWalletActionsProps {
   busy?: boolean;
   entryKey?: string;
+  onChoiceOpen?: (open: boolean) => void;
   onBuy?: () => void;
   onSell?: () => void;
   // The action whose page the user just came back from; it takes the focus again.
@@ -29,6 +30,7 @@ export default function PasskeyWalletActions({
   busy,
   focused,
   entryKey = 'default',
+  onChoiceOpen,
   onBuy,
   onSell,
   onAction,
@@ -38,6 +40,12 @@ export default function PasskeyWalletActions({
   const buttons = useRef<Partial<Record<WalletAction | 'Scan', HTMLButtonElement | null>>>({});
   const [choice, setChoice] = useState<{ action: WalletAction; trigger: HTMLButtonElement } | undefined>(undefined);
   const offered = choice && (choice.action === 'Receive' ? onBuy : onSell);
+
+  useEffect(() => {
+    if (!choice || !onChoiceOpen) return;
+    onChoiceOpen(true);
+    return () => onChoiceOpen(false);
+  }, [choice, onChoiceOpen]);
 
   useEffect(() => {
     if (!focused) return;

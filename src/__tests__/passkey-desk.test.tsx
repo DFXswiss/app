@@ -781,8 +781,8 @@ describe('PasskeyDesk', () => {
       dropWalletDisplay();
     });
 
-    async function renderHome() {
-      const view = await renderDesk({ scrollRef: { current: scrollBox } });
+    async function renderHome(glass = false) {
+      const view = await renderDesk({ scrollRef: { current: scrollBox } }, '/wallet', glass);
       await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
       return view;
     }
@@ -813,6 +813,30 @@ describe('PasskeyDesk', () => {
       touch('touchend', target);
       await act(async () => undefined);
     }
+
+    it('ignores a pull through the closing animation of the dock choice and reloads after it closes', async () => {
+      open();
+      await renderHome(true);
+      const card = totalButton();
+      await click('Receive or buy');
+      const choice = screen.getByRole('dialog');
+      const ignoredPull = async (): Promise<void> => {
+        pull(card, 400);
+        expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+        await release(card);
+        expect(mockGetAccount).toHaveBeenCalledTimes(1);
+      };
+      await ignoredPull();
+      await click('Close', choice);
+      expect(choice).toBeInTheDocument();
+      await ignoredPull();
+      await waitFor(() => expect(choice).not.toBeInTheDocument());
+      await waitFor(() => expect(overscroll()).toBe('contain'));
+      pull(card, 400);
+      expect(screen.getByTestId('passkey-pull-indicator')).toHaveAttribute('data-state', 'armed');
+      await release(card);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    });
 
     it('has neither the reload button nor pull to reload in a browser tab', async () => {
       standalone = false;
@@ -9686,18 +9710,49 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     it.each([
       ['Receive or buy', 'Receive Bitcoin', '/wallet/receive'],
       ['Send or sell', 'Send Bitcoin', '/wallet/send'],
-    ])('clears only the linked network for %s and %s', async (trigger, action, path) => {
-      offer('Bitcoin');
+    ])('replaces the linked network on Receive and clears it on Send for %s and %s', async (trigger, action, path) => {
+      offer('Bitcoin', 'Spark', 'Lightning');
       mockGetWalletSettings.mockResolvedValue(MAINNET);
       open(ring(), { bitcoinNetwork: 'mainnet' });
       await renderDesk({}, '/wallet?network=lightning&lang=de', true);
       await click(trigger);
       await click(new RegExp(`^${action} `), screen.getByRole('dialog'));
       await waitFor(() => expect(pathname()).toBe(path), { timeout: 2000 });
-      expect(mockNavigate).toHaveBeenLastCalledWith(
-        { pathname: path },
-        { state: { walletParent: '/wallet' }, clearParams: ['network'] },
+      const state = { walletParent: '/wallet' };
+      if (path === '/wallet/receive') {
+        expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: path, search: '?network=bitcoin' }, { state });
+        expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+        const address = await screen.findByTestId('passkey-receive-address');
+        expect(address).toHaveAttribute('aria-label', 'bcrt1qreceiveaddress2');
+        await click('Spark', screen.getByRole('group', { name: 'Network' }));
+        expect(screen.getByTestId('passkey-network-spark')).toBeInTheDocument();
+      } else {
+        expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: path }, { state, clearParams: ['network'] });
+      }
+    });
+
+    it.each([true, false])('keeps the family choice after a Bitcoin link (glass %s)', async (glass) => {
+      FeatureFlags.walletExpertMode = false;
+      offer('Bitcoin', 'Ethereum');
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/receive?network=bitcoin', glass);
+      const { PasskeyReceivePanel } = jest.requireActual<typeof import('../components/home/wallet/passkey-transfer')>(
+        '../components/home/wallet/passkey-transfer',
       );
+      const props = mockReceivePanel.mock.calls.at(-1)?.[0] as Parameters<typeof PasskeyReceivePanel>[0];
+      const panel = render(<PasskeyReceivePanel {...props} />);
+      const view = within(panel.container);
+      expect(view.getByRole('button', { name: 'Bitcoin' })).toHaveAttribute('aria-pressed', String(glass));
+      if (glass) {
+        const address = await view.findByTestId('passkey-receive-address');
+        expect(address).toHaveAttribute('aria-label', 'bcrt1qreceiveaddress2');
+      } else {
+        expect(view.queryByTestId('passkey-receive-address')).toBeNull();
+      }
+      await click('EVM', panel.container);
+      panel.rerender(<PasskeyReceivePanel {...props} families={[...props.families]} />);
+      expect(view.getByRole('button', { name: 'EVM' })).toHaveAttribute('aria-pressed', 'true');
+      expect(await view.findByTestId('passkey-receive-address')).toHaveAttribute('aria-label', ring().evm().address);
     });
 
     it.each([
@@ -9743,7 +9798,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         mockOwnSession = true;
       });
       await sell();
-      expect(pathname()).toBe('/wallet/sell');
+      await waitFor(() => expect(pathname()).toBe('/wallet/sell'), { timeout: 2000 });
       await click('Back', page('Sell'));
       expect(screen.getByRole('button', { name: 'Send or sell' })).toHaveFocus();
     });
@@ -9774,6 +9829,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expect(notice).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
         expect(mockConnect).toHaveBeenCalledTimes(1);
         await choose();
+        await waitFor(() => expect(pathname()).toBe(path), { timeout: 2000 });
         expect(screen.queryByText('DFX could not be reached')).toBeNull();
         expect(mockNavigate).toHaveBeenLastCalledWith(...tradeOpened(path, '/wallet'));
         await click('Back', page(title));

@@ -77,7 +77,7 @@ for (const phone of [false, true]) {
 // The offline view of a kept wallet (a restore found wallet-api unreachable): the question with its own heading. The copy
 // is set through the non-production hook of passkey-offline.ts, without driving a reload while wallet-api is down; the
 // restore itself is tested in e2e-stack/specs/passkey-offline.spec.ts.
-const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+const DISPLAY = { v: 3, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
 
 for (const phone of [false, true]) {
   const suffix = phone ? '-phone' : '';

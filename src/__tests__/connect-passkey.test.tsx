@@ -3787,7 +3787,7 @@ describe('ConnectPasskey after a reload', () => {
 // nor the offline view nor the password step shows, also when the restore's answers arrive only then (passkey-reload.ts
 // counts a removal at that pagehide; this screen gives the restore up in addition, so the cases keep the counter).
 describe('ConnectPasskey: back/forward cache during a restore with walletPasskeyOnOpen', () => {
-  const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+  const DISPLAY = { v: 3, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
   const configured = {
     onOpen: FeatureFlags.walletPasskeyOnOpen,
     offlineView: FeatureFlags.walletOfflineView,
@@ -3974,7 +3974,7 @@ describe('ConnectPasskey: back/forward cache during a restore with walletPasskey
 // Switch walletPasskeyOnOpen: the restore of a reload that leaves the page holding nothing of the entry ends the reload
 // of this document (passkey-reload.ts, endReloadOfDocument), so a later restore in the same document is an opening.
 describe('ConnectPasskey: the end of a reload’s restore with walletPasskeyOnOpen', () => {
-  const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+  const DISPLAY = { v: 3, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
   const configured = {
     onOpen: FeatureFlags.walletPasskeyOnOpen,
     offlineView: FeatureFlags.walletOfflineView,
@@ -4145,7 +4145,7 @@ describe('ConnectPasskey: the end of a reload’s restore with walletPasskeyOnOp
 // read-only (the display copy passkey-reload.ts keeps beside the reload entry), until a restore opens the wallet or a
 // lock removes the entry.
 describe('ConnectPasskey offline after a reload', () => {
-  const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+  const DISPLAY = { v: 3, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
   const configuredOfflineView = FeatureFlags.walletOfflineView;
 
   function setOnline(online: boolean): void {
@@ -4557,7 +4557,7 @@ describe('ConnectPasskey offline after a reload', () => {
 // (passkey-login-start.ts). The prompt opens once, from the place of the login card, without a click; the card does not
 // render meanwhile, and the other views of the sign-in these cases name stay as they were, without a prompt.
 describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked for', () => {
-  const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+  const DISPLAY = { v: 3, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
   const configured = {
     password: FeatureFlags.passwordWallet,
     offlineView: FeatureFlags.walletOfflineView,
