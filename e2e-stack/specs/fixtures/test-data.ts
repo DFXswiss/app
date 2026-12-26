@@ -180,6 +180,8 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   9436: 'Compliance',
   9437: 'Compliance',
   9438: 'Compliance',
+  // 9439: the prompt of the WebAuthn path that starts by itself, on a page in the background that comes to the front
+  9439: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

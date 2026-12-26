@@ -1,5 +1,5 @@
 import { ApiError, useAuthContext, useSessionContext } from '@dfx.swiss/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWalletContext } from 'src/contexts/wallet.context';
 import {
   getHelperAttestation,
@@ -36,8 +36,8 @@ import { useNavigation } from './navigation.hook';
 // The staff YubiKey proof in front of the staff screens (backend docs/hardware-key-login.md). The local signing helper
 // comes first: when it answers, the whole proof - and, for an account without any active key, the registration of its
 // first YubiKey - runs without a touch, a prompt or a click. Only when the helper does not answer does the gate fall back
-// to WebAuthn in the browser: one button, one touch; an account whose keys are on the helper path only adds its YubiKey
-// for this browser there. No screen waits for a proof with another key. Only while the API's approval switch
+// to WebAuthn in the browser: its YubiKey prompt starts by itself as soon as the page is in front, one touch and no
+// click; an account whose keys are on the helper path only adds its YubiKey for this browser there, with one button. No screen waits for a proof with another key. Only while the API's approval switch
 // (hardwareKeyAdminApproval) is on (status approvalRequired, nextStep Approval, refusal HardwareKeyApprovalPending; the
 // app has no switch of its own) does a key without the approval of an admin wait for it on its own screen, which looks
 // again by itself. Through the helper the sign-in adds no further YubiKey to an account that has a key (owner decision
@@ -50,9 +50,10 @@ export type HardwareKeyGateStep =
   | 'key-missing' // the helper runs, no YubiKey is plugged in
   | 'register' // WebAuthn: the account has no WebAuthn credential; one button adds the YubiKey and signs in (while the
   // API's approval switch is on, the stored YubiKey waits for an admin instead)
-  | 'confirm' // WebAuthn: one button starts the touch
+  | 'confirm' // WebAuthn: the YubiKey prompt starts by itself, at once or as soon as the page is in front (visible and
+  // focused); until then this screen waits, without a button
   | 'touch' // WebAuthn: the browser waits for the touch of the YubiKey
-  | 'cancelled' // WebAuthn: the prompt was cancelled or ran out
+  | 'cancelled' // WebAuthn: the prompt was cancelled, ran out or was refused by the browser
   | 'wrong-key' // a YubiKey that is revoked, rejected or registered for another account answered
   | 'approval-pending' // the API's approval switch is on and the key waits for the approval of an admin
   | 'unsupported' // neither the helper nor WebAuthn is available in this browser
@@ -107,7 +108,7 @@ interface GateState {
 }
 
 // How often the gate looks again by itself while it waits for something outside the page. A WebAuthn screen is never
-// re-checked by itself: the touch needs the click of the person.
+// re-checked by itself: after a cancelled, refused or wrong touch only the click of the person starts the next one.
 export const HARDWARE_KEY_POLL_MS: Partial<Record<HardwareKeyGateStep, number>> = {
   'key-missing': 2000,
   'wrong-key': 3000, // helper only: another YubiKey may be plugged in
@@ -160,6 +161,10 @@ const credentialWaits = (keys: HardwareKey[]): boolean =>
 
 // The answer of an attempt that a newer attempt replaced, or that ended with the gate.
 const STALE = Symbol('stale');
+
+// The page is in front: visible and its window focused. Only then does the gate start the YubiKey prompt of the browser
+// by itself; a browser refuses or hides the prompt of a page in the background.
+const pageInFront = (): boolean => document.visibilityState === 'visible' && document.hasFocus();
 
 // The helper cannot sign the registration challenge: its status does not name the challenge's namespace (a helper from
 // before the contract names none), or it refused that namespace when asked to sign.
@@ -285,7 +290,7 @@ export interface HardwareKeyGate {
   credentialWaits?: boolean;
   addable?: boolean;
   helperOutdated?: boolean;
-  confirm: () => void; // WebAuthn: touch to sign in
+  confirm: () => void; // WebAuthn: touch to sign in, from a click (the prompt of 'confirm' starts by itself)
   register: () => void; // WebAuthn: touch to add the YubiKey and sign in
   retry: () => void;
   retryTouch: () => void; // after a cancelled prompt: the same touch again
@@ -346,6 +351,12 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const webAuthnUnavailable = useRef(false);
   // the API's approval switch, as the last status read answered it
   const approvalRequired = useRef(false);
+  // the open prompt of the browser: aborted when its attempt ends, so a later page (or attempt) can start its own
+  const promptAbort = useRef<AbortController | undefined>(undefined);
+  // refusals of the login options with the state of a key since the last login options or click (see confirm)
+  const optionsRefusals = useRef(0);
+  // the token whose proof a renewal renews
+  const renewedToken = useRef<string | undefined>(undefined);
 
   // a patch that changes nothing keeps the state object, so it causes no render
   const update = useCallback(
@@ -457,7 +468,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       const lostAnswer = !apiError?.code || Number(apiError.statusCode) >= 500;
       if (action === 'register' && !lostAnswer) return update({ step: 'error', errorKind: 'registration' });
       // a connection problem after a touch is retried by reading the status, never by asking for a touch by itself; for
-      // a registration the status also tells whether the API stored the key before its answer got lost
+      // a registration the status also tells whether the API stored the key before its answer got lost. That re-check
+      // (by itself after HARDWARE_KEY_POLL_MS.error) may reach 'confirm' again, a new arrival whose prompt starts once
+      // more by itself; each such round needs a real touch whose answer got lost, so it is no automatic loop
       if (afterTouch) retryAction.current = 'run';
       update({ step: 'error', errorKind: 'network' });
     },
@@ -474,11 +487,21 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     [update],
   );
 
+  // Ends every running attempt: its answers are STALE from now on and move nothing, and its open prompt of the browser
+  // is aborted. A browser keeps one prompt at a time, so a prompt left open would refuse the next one, for example of the
+  // next staff page.
+  const endAttempts = useCallback(() => {
+    attempt.current++;
+    promptAbort.current?.abort();
+    promptAbort.current = undefined;
+  }, []);
+
   // Starts a new attempt and returns its guard: a promise passed through the guard fails with STALE once a newer
   // attempt started or the gate went away, so an old answer never moves the gate. Every attempt, on any path, clears the
   // hint of a credential that waits: it belongs to the one cancelled touch that read the keys.
   const startAttempt = useCallback((): Guard => {
-    const id = ++attempt.current;
+    endAttempts();
+    const id = attempt.current;
     update({ credentialWaits: false });
     return <T>(promise: Promise<T>): Promise<T> =>
       promise.then(
@@ -490,7 +513,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           throw id !== attempt.current ? STALE : error;
         },
       );
-  }, [update]);
+  }, [endAttempts, update]);
 
   // --- HELPER PATH --- //
 
@@ -796,43 +819,63 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     [api, fail, loginWithHelper, otherKey, registerWithHelper, startAttempt, toWebAuthn, update],
   );
 
-  const confirm = useCallback(async () => {
-    const guard = startAttempt();
-    update({ step: 'touch' });
-    // the login options came: from here on a refusal names the touched YubiKey
-    let optionsReceived = false;
-    try {
-      const options = await guard(api.createWebAuthnLoginOptions());
-      optionsReceived = true;
-      const assertion = await guard(getHardwareKeyAssertion(options));
-      update({ step: 'working' });
-      const { accessToken } = await guard(api.verifyWebAuthnLogin({ challenge: options.challenge, ...assertion }));
-      finish(accessToken);
-    } catch (e) {
-      // the login options refused with the state of a key, before any touch: the keys of the account changed since
-      // the status, so the gate reads it again (ending on the touch or the registration screen), no wrong-key screen
-      if (!optionsReceived && KEY_STATE_CODES.includes(codeOf(e) as string)) {
-        retryAction.current = 'run';
-        return void run(false);
-      }
-      fail(e, 'confirm');
-      // The login options list only the credentials that count. While the API's approval switch is on, a credential of
-      // the account that waits for an admin is not among them, and the browser answers its touch like a cancelled
-      // prompt, never with an assertion the API could refuse as waiting. A cancelled prompt cannot tell that touch from
-      // a prompt that ran out or was closed, so the cancelled screen stays with "Try again" and the page for a further
-      // YubiKey; only when the keys of the account (read after the prompt, never before it) list a WebAuthn credential
-      // that waits does it add one sentence that says so conditionally. No re-check by itself follows. Keys that cannot
-      // be read, or an answer a newer attempt replaced (STALE), leave the plain cancelled screen. Any other end of the
-      // prompt ('failed') keeps its error screen.
-      if (approvalRequired.current && e instanceof HardwareKeyWebAuthnError && e.kind === 'cancelled') {
-        try {
-          if (credentialWaits(await guard(api.getOwnKeys()))) update({ credentialWaits: true });
-        } catch {
-          // the plain cancelled screen stays
+  // The WebAuthn sign-in: login options, the prompt of the browser, the verification. auto: started by the gate itself
+  // on 'confirm' (no click); false: from a click ("Try again"), which is itself the gesture a browser may need and
+  // never waits for the page to come in front.
+  const confirm = useCallback(
+    async (auto: boolean) => {
+      const guard = startAttempt();
+      if (!auto) optionsRefusals.current = 0;
+      update({ step: 'touch' });
+      // the login options came: from here on a refusal names the touched YubiKey
+      let optionsReceived = false;
+      try {
+        const options = await guard(api.createWebAuthnLoginOptions());
+        optionsReceived = true;
+        optionsRefusals.current = 0;
+        // the page went to the background while the options loaded: no prompt now. 'confirm' waits until the page is
+        // in front again and then asks for fresh options
+        if (auto && !pageInFront()) return update({ step: 'confirm' });
+        const abort = new AbortController();
+        promptAbort.current = abort;
+        const assertion = await guard(getHardwareKeyAssertion(options, abort.signal));
+        update({ step: 'working' });
+        const { accessToken } = await guard(api.verifyWebAuthnLogin({ challenge: options.challenge, ...assertion }));
+        finish(accessToken);
+      } catch (e) {
+        // the login options refused with the state of a key, before any touch: the keys of the account changed since
+        // the status, so the gate reads it again (ending on the touch or the registration screen), no wrong-key screen.
+        // That status read reaches 'confirm' again, whose prompt starts by itself: a second such refusal without login
+        // options in between ends on the connection problem (which reads the status again after
+        // HARDWARE_KEY_POLL_MS.error, or on "Try again"), never in a loop of requests without a pause
+        if (!optionsReceived && KEY_STATE_CODES.includes(codeOf(e) as string)) {
+          retryAction.current = 'run';
+          if (optionsRefusals.current++ > 0)
+            return update({ step: 'error', errorKind: 'network', outdatedWaitError: false });
+          return void run(false);
+        }
+        // a cancelled prompt, also one the browser refused without a click (NotAllowedError), ends on the cancelled
+        // screen; nothing starts by itself from there, its "Try again" starts the touch from the click
+        fail(e, 'confirm');
+        // The login options list only the credentials that count. While the API's approval switch is on, a credential
+        // of the account that waits for an admin is not among them, and the browser answers its touch like a cancelled
+        // prompt, never with an assertion the API could refuse as waiting. A cancelled prompt cannot tell that touch
+        // from a prompt that ran out or was closed, so the cancelled screen stays with "Try again" and the page for a
+        // further YubiKey; only when the keys of the account (read after the prompt, never before it) list a WebAuthn
+        // credential that waits does it add one sentence that says so conditionally. No re-check by itself follows.
+        // Keys that cannot be read, or an answer a newer attempt replaced (STALE), leave the plain cancelled screen. Any
+        // other end of the prompt ('failed') keeps its error screen.
+        if (approvalRequired.current && e instanceof HardwareKeyWebAuthnError && e.kind === 'cancelled') {
+          try {
+            if (credentialWaits(await guard(api.getOwnKeys()))) update({ credentialWaits: true });
+          } catch {
+            // the plain cancelled screen stays
+          }
         }
       }
-    }
-  }, [api, fail, finish, run, startAttempt, update]);
+    },
+    [api, fail, finish, run, startAttempt, update],
+  );
 
   // Does this session need the proof at all? If so, the proof starts by itself.
   const check = useCallback(async () => {
@@ -840,8 +883,16 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     webAuthnUnavailable.current = false;
     update({ helperOutdated: false });
     const known = stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn, proofRoles);
-    // a new proven token (another tab) neither closes a renewal nor stops the renewal that is running
-    if (known === 'open' && renewalRef.current && hardwareKeySession?.proven) return;
+    // a new proven token (another tab) neither closes a renewal nor stops the renewal whose prompt or check is running.
+    // While the renewal only waits for the page to come in front ('confirm'), a proven token other than the renewed one
+    // makes it needless: it ends without a prompt and the page shows again
+    if (known === 'open' && renewalRef.current && hardwareKeySession?.proven) {
+      if (stepRef.current === 'confirm' && token !== renewedToken.current) {
+        endAttempts();
+        update({ step: 'open', renewal: false });
+      }
+      return;
+    }
 
     const guard = startAttempt();
     if (known) return update(known === 'open' ? { step: 'open', renewal: false } : { step: known });
@@ -864,28 +915,57 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       fail(e, 'check');
     }
     // proofRoles is a dependency: a reused gate that gets the list of another route checks again for that route
-  }, [api, fail, hardwareKeySession, isInitialized, isLoggedIn, proofRoles, run, startAttempt, token, update]);
+  }, [
+    api,
+    endAttempts,
+    fail,
+    hardwareKeySession,
+    isInitialized,
+    isLoggedIn,
+    proofRoles,
+    run,
+    startAttempt,
+    token,
+    update,
+  ]);
 
   useEffect(() => {
     check();
   }, [check]);
 
-  // stop every running attempt when the gate goes away
-  useEffect(
-    () => () => {
-      attempt.current++;
-    },
-    [],
-  );
+  // stop every running attempt, and abort its open prompt, when the gate goes away
+  useEffect(() => endAttempts, [endAttempts]);
+
+  // WebAuthn: arriving at 'confirm' starts the YubiKey prompt by itself, without a click - once per arrival: the attempt
+  // moves the gate on to 'touch' at once, so neither a re-render nor a status re-check nor a new token starts a second
+  // prompt. A page in the background (hidden, or its window not focused) waits on this screen and starts exactly once as
+  // soon as it is visible and focused; leaving the step (unmount, expiry, a new token) removes the listeners, so nothing
+  // starts later. Under React's StrictMode the mount runs the effects twice, but the gate reaches 'confirm' only after
+  // the status read, never on mount. A layout effect, so that a page in front shows no flash of this screen.
+  useLayoutEffect(() => {
+    if (state.step !== 'confirm') return;
+    if (pageInFront()) return void confirm(true);
+    function start(): void {
+      if (!pageInFront()) return;
+      stop();
+      void confirm(true);
+    }
+    function stop(): void {
+      document.removeEventListener('visibilitychange', start);
+      window.removeEventListener('focus', start);
+    }
+    document.addEventListener('visibilitychange', start);
+    window.addEventListener('focus', start);
+    return stop;
+  }, [state.step, confirm]);
 
   // The proof lasts as long as its token. Shortly before it runs out the gate proves again: through the helper without
-  // anything to do, else it returns with the touch over the open screen.
+  // anything to do, else it returns with the touch over the open screen (the prompt starts by itself, see above).
   // A renewal is started once per token: one that returns to the open screen without a new token (for example
   // HardwareKeyNotRequired, a user who lost the covered role) would else start again at once, its time being past,
   // and repeat until the token runs out.
   const expiresAt = hardwareKeySession?.expiresAt;
   const proven = hardwareKeySession?.proven === true;
-  const renewedToken = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (state.step !== 'open' || !proven || expiresAt == null || renewedToken.current === token) return;
     return runAt(expiresAt - HARDWARE_KEY_RENEWAL_LEAD_MS, () => {
@@ -901,13 +981,14 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   useEffect(() => {
     if (state.step === 'open' || state.step === 'session-expired' || expiresAt == null) return;
     return runAt(expiresAt, () => {
-      attempt.current++;
+      endAttempts();
       update({ step: 'session-expired' });
     });
-  }, [state.step, expiresAt, update]);
+  }, [state.step, expiresAt, endAttempts, update]);
 
   // Re-check by itself while waiting for the helper or the YubiKey, or the network. A refusal with its own screen stays
-  // on it: trying again by itself would hide why it failed. A screen of the WebAuthn fallback waits for the person.
+  // on it: trying again by itself would hide why it failed. A screen of the WebAuthn fallback is not re-checked: its
+  // prompt starts by itself once per arrival at 'confirm', every later touch from a click.
   const isError = state.step === 'error';
   const waitsForTouch = state.step === 'wrong-key' && state.mode === 'webauthn';
   // an outdated helper stays outdated until it is set up again: a re-check by itself would only ask the API for another
@@ -948,27 +1029,35 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       case 'register':
         return modeRef.current === 'helper' ? run(false) : update({ step: 'register' });
       case 'confirm':
-        // only a WebAuthn touch leaves 'confirm' behind: once the helper answers, run() sets 'run' with mode 'helper'
-        return update({ step: 'confirm' });
+        // only a WebAuthn touch leaves 'confirm' behind: once the helper answers, run() sets 'run' with mode 'helper'.
+        // Only a click reaches this (the screens of a refused touch are not re-checked by themselves): the click is the
+        // gesture the browser may need, so the touch starts at once, without the waiting step
+        return confirm(false);
       default:
         return run(false);
     }
-  }, [check, run, update]);
+  }, [check, confirm, run, update]);
   const retryRef = useRef(retry);
   retryRef.current = retry;
+
+  // the click on a button: a new start, so the bound of the refused login options (see confirm) counts anew
+  const retryClick = useCallback(() => {
+    optionsRefusals.current = 0;
+    return retry();
+  }, [retry]);
 
   // the click on "Try again" after a cancelled prompt is itself the gesture the browser needs for the touch: only a
   // registration or a confirmation is cancelled, and the same one starts again
   const retryTouch = useCallback(
-    () => (retryAction.current === 'register' ? register() : confirm()),
+    () => (retryAction.current === 'register' ? register() : confirm(false)),
     [confirm, register],
   );
 
   const signInAgain = useCallback(async () => {
-    attempt.current++;
+    endAttempts();
     navigate('/login', { setRedirect: true });
     await logout();
-  }, [logout, navigate]);
+  }, [endAttempts, logout, navigate]);
 
   return {
     step: state.step,
@@ -982,9 +1071,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     credentialWaits: state.credentialWaits,
     addable: state.addable,
     helperOutdated: state.helperOutdated,
-    confirm: () => void confirm(),
+    confirm: () => void confirm(false),
     register: () => void register(),
-    retry,
+    retry: retryClick,
     retryTouch: () => void retryTouch(),
     signInAgain,
   };

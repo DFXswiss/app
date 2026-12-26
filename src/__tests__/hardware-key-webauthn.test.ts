@@ -113,6 +113,24 @@ describe('hardware-key WebAuthn', () => {
     expect(publicKey.rpId).toBe('app.dfx.swiss');
     expect(publicKey.userVerification).toBe('discouraged');
     expect(publicKey.hints).toBeUndefined();
+    // without a signal the request names none
+    expect(mockGet.mock.calls[0][0]).not.toHaveProperty('signal');
+  });
+
+  it('hands the signal to the browser, and an aborted prompt fails like a cancelled one', async () => {
+    const controller = new AbortController();
+    mockGet.mockImplementation(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))),
+        ),
+    );
+
+    const assertion = getHardwareKeyAssertion(loginOptions, controller.signal);
+    expect(mockGet.mock.calls[0][0].signal).toBe(controller.signal);
+    controller.abort();
+
+    await expect(assertion).rejects.toMatchObject({ kind: 'cancelled' });
   });
 
   it.each([

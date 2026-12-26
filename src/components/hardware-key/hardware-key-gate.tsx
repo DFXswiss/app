@@ -59,7 +59,8 @@ interface StepContent {
   busy?: boolean;
   plugged?: boolean;
   details?: ReactNode;
-  // one action per screen: the sign-in never offers a second button (owner decision 2026-12-12)
+  // at most one action per screen: the sign-in never offers a second button (owner decision 2026-12-12); the
+  // confirmation has none, its prompt starts by itself
   primary?: { label: string; onClick: () => void };
 }
 
@@ -74,6 +75,12 @@ function useStepContent(gate: Gate): StepContent | undefined {
   // A further YubiKey (a replacement after a lost one, a second key) is added on its own page, never on the sign-in of
   // an account with a registered key (owner decision 2026-12-12): its screens only name that page.
   const furtherKey = <FurtherKeyHint />;
+  // a renewal: the proof runs out while the staff screen stays open behind the gate (its waiting and its touch screen)
+  const renewalHint = gate.renewal ? (
+    <p className="text-sm text-dfxGray-800" data-testid="hardware-key-renewal">
+      {t('Your YubiKey confirmation runs out soon. Your page stays as it is.')}
+    </p>
+  ) : undefined;
 
   switch (gate.step as Exclude<HardwareKeyGateStep, 'open'>) {
     case 'checking':
@@ -94,12 +101,14 @@ function useStepContent(gate: Gate): StepContent | undefined {
       };
 
     case 'confirm':
+      // shown only while the page is not in front (hidden, or its window not focused): the YubiKey prompt of the browser
+      // starts by itself as soon as it is, without a button. A click into the page focuses its window
       return {
         title: t('Confirm with your YubiKey'),
-        text: gate.renewal
-          ? t('Your YubiKey confirmation runs out soon. Confirm again to keep working. Your page stays as it is.')
-          : t('Plug in your YubiKey, press the button and touch the YubiKey when it blinks.'),
-        primary: { label: t('Confirm with YubiKey'), onClick: gate.confirm },
+        text: t(
+          'Plug in your YubiKey. The YubiKey prompt of your browser starts as soon as this page is in front. If nothing happens, click into this page.',
+        ),
+        details: renewalHint,
       };
 
     case 'register':
@@ -134,12 +143,19 @@ function useStepContent(gate: Gate): StepContent | undefined {
         text: t('Touch the gold contact of your YubiKey now. Your browser may show its own window for this.'),
         busy: true,
         plugged: true,
+        details: renewalHint,
       };
 
     case 'cancelled':
       return {
         title: t('The confirmation was cancelled'),
-        text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
+        // the sign-in starts its prompt by itself, which a browser may refuse to open without a click: one wording for
+        // every cause. The registration is started by its button and keeps its own wording
+        text: gate.cancelledRegistration
+          ? t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.')
+          : t(
+              'The YubiKey was not touched in time, the window of the browser was closed, or the browser did not open its window. Try again.',
+            ),
         // the browser answers a YubiKey without a credential of the account like a cancelled prompt: after a sign-in
         // touch the screen names the page for a further YubiKey; after a cancelled first registration "Try again" adds
         // the YubiKey already. While the API's approval switch is on, a touch of a credential of the account that waits

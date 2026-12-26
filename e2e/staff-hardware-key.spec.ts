@@ -55,6 +55,9 @@ interface Scenario {
   webAuthnOptionsCode?: string;
   approveCode?: string; // code of a refused approval
   statusRead?: number; // HTTP status of a refused status read (GET auth/hardwareKey/status)
+  // the page is visible but has no focus: the YubiKey prompt of the confirmation, which starts by itself only on a page
+  // in front, waits, and the waiting screen stays for the screenshot
+  inBackground?: boolean;
 }
 
 function jwt(claims: Record<string, unknown>): string {
@@ -219,6 +222,11 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
   const paths = keyState === 'Active' ? (scenario.paths ?? ['Piv']) : [];
 
   await installSyntheticWebAuthn(page, scenario.webAuthn);
+  if (scenario.inBackground) {
+    await page.addInitScript(() => {
+      Document.prototype.hasFocus = () => false;
+    });
+  }
   let waitsForApproval = scenario.approvalWaiting === true;
 
   await page.route('**/v1/**', async (route) => {
@@ -459,14 +467,31 @@ async function shot(page: Page, name: string): Promise<void> {
 
 const CONFIRM = 'Mit deinem YubiKey bestätigen';
 const WEBAUTHN: Scenario = { helper: 'down', paths: ['WebAuthn'] };
+// the confirmation of a page without focus: its YubiKey prompt waits until the page is in front
+const WEBAUTHN_WAITING: Scenario = { ...WEBAUTHN, inBackground: true };
+const TOUCH = 'Berühre deinen YubiKey';
+const CANCELLED = 'Die Bestätigung wurde abgebrochen';
+
+// the YubiKey prompt of the confirmation starts by itself: no screen of the gate has a button for it
+async function expectNoConfirmButton(page: Page): Promise<void> {
+  await expect(page.getByTestId('hardware-key-gate-confirm')).toHaveCount(0);
+}
 
 test.describe('Staff hardware-key gate', () => {
   test.use({ timezoneId: 'Europe/Zurich', locale: 'de-CH' });
 
-  test('01 without the DFX YubiKey app, the gate asks for a touch of the YubiKey', async ({ page }) => {
-    await openGate(page, WEBAUTHN, CONFIRM);
+  test('01 without the DFX YubiKey app, the gate waits for the page in front and starts the touch by itself', async ({
+    page,
+  }) => {
+    await openGate(page, WEBAUTHN_WAITING, CONFIRM);
     await expect(page.getByRole('heading', { name: CONFIRM })).toBeFocused();
-    // the confirmation only: a further YubiKey is added on /hardware-key/add
+    await expect(
+      page.getByText('Die YubiKey-Abfrage deines Browsers startet, sobald diese Seite im Vordergrund ist.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    // the confirmation only, without a button: a further YubiKey is added on /hardware-key/add
+    await expectNoConfirmButton(page);
     await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toHaveCount(0);
     await shot(page, 'hardware-key-01-confirm.png');
   });
@@ -491,18 +516,22 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-04-register.png');
   });
 
-  test('05 the browser waits for the touch', async ({ page }) => {
-    await openGate(page, { ...WEBAUTHN, webAuthn: 'pending' }, CONFIRM);
-    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
-    await expect(page.getByRole('heading', { name: 'Berühre deinen YubiKey' })).toBeVisible();
+  test('05 the browser waits for the touch, started without a click', async ({ page }) => {
+    await openGate(page, { ...WEBAUTHN, webAuthn: 'pending' }, TOUCH);
+    await expectNoConfirmButton(page);
     await shot(page, 'hardware-key-05-touch.png');
   });
 
   test('06 the touch was cancelled', async ({ page }) => {
-    await openGate(page, { ...WEBAUTHN, webAuthn: 'cancel' }, CONFIRM);
-    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
-    await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
+    await openGate(page, { ...WEBAUTHN, webAuthn: 'cancel' }, CANCELLED);
+    await expect(
+      page.getByText('Der YubiKey wurde nicht rechtzeitig berührt, das Fenster des Browsers wurde geschlossen', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toBeVisible();
+    await expectNoConfirmButton(page);
     await shot(page, 'hardware-key-06-cancelled.png');
   });
 
@@ -560,7 +589,7 @@ test.describe('Staff hardware-key gate', () => {
   });
 
   test('16 the menu of a staff account that still needs its YubiKey leads to the staff sign-in', async ({ page }) => {
-    await openGate(page, WEBAUTHN, CONFIRM);
+    await openGate(page, WEBAUTHN_WAITING, CONFIRM);
     await page.getByRole('button', { name: 'Menü öffnen' }).click();
     await expect(page.getByText('Mitarbeiter-Anmeldung', { exact: true }).last()).toBeVisible();
     await shot(page, 'hardware-key-16-menu-staff-sign-in.png');
@@ -590,9 +619,11 @@ test.describe('Staff hardware-key gate', () => {
   });
 
   test('21 the touched YubiKey is not a key of the account (WebAuthn)', async ({ page }) => {
-    await openGate(page, { ...WEBAUTHN, verifyCode: 'HardwareKeyNotRegistered', verifyStatus: 403 }, CONFIRM);
-    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
-    await expect(page.getByRole('heading', { name: 'Das ist nicht dein registrierter YubiKey' })).toBeVisible();
+    await openGate(
+      page,
+      { ...WEBAUTHN, verifyCode: 'HardwareKeyNotRegistered', verifyStatus: 403 },
+      'Das ist nicht dein registrierter YubiKey',
+    );
     await expect(page.getByText('Der YubiKey, den du berührt hast,', { exact: false })).toBeVisible();
     // no button adds a key on the sign-in: the screen names the page for a further YubiKey
     await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toHaveCount(0);
@@ -603,7 +634,9 @@ test.describe('Staff hardware-key gate', () => {
   test('22 the touch of a registration was cancelled: "Try again" adds the YubiKey', async ({ page }) => {
     await openGate(page, { keyState: 'None', helper: 'down', webAuthn: 'cancel' }, 'Deinen YubiKey hinzufügen');
     await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
-    await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: CANCELLED })).toBeVisible();
+    // the cancelled registration keeps its own text
+    await expect(page.getByText('Der YubiKey wurde nicht rechtzeitig berührt,', { exact: false })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toHaveCount(0);
     await shot(page, 'hardware-key-22-cancelled-registration.png');
   });
@@ -670,15 +703,15 @@ test.describe('Staff hardware-key gate', () => {
   const HINT = 'hardware-key-helper-outdated';
 
   test('27 the DFX YubiKey app is outdated: the account confirms with a touch', async ({ page }) => {
-    await openGate(page, OUTDATED_PENDING, CONFIRM);
+    // a page without focus keeps the waiting screen of the confirmation for the screenshot
+    await openGate(page, { ...OUTDATED_PENDING, inBackground: true }, CONFIRM);
     await expect(page.getByTestId(HINT)).toContainText('setup-yubikey-ssh.sh --person');
+    await expectNoConfirmButton(page);
     await shot(page, 'hardware-key-27-helper-outdated-confirm.png');
   });
 
   test('28 the DFX YubiKey app is outdated: the touch was cancelled', async ({ page }) => {
-    await openGate(page, { ...OUTDATED_PENDING, webAuthn: 'cancel' }, CONFIRM);
-    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
-    await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
+    await openGate(page, { ...OUTDATED_PENDING, webAuthn: 'cancel' }, CANCELLED);
     await expect(page.getByTestId(HINT)).toBeVisible();
     await shot(page, 'hardware-key-28-helper-outdated-cancelled.png');
   });
@@ -686,9 +719,11 @@ test.describe('Staff hardware-key gate', () => {
   // the helper login answers HardwareKeyPending (so the fallback happens), the touch HardwareKeyNotRegistered: the
   // wrong-key screen names the page for a further YubiKey, with the hint
   test('29 the DFX YubiKey app is outdated: the touched YubiKey is not a key of the account', async ({ page }) => {
-    await openGate(page, { ...OUTDATED_PENDING, webAuthnVerifyCode: 'HardwareKeyNotRegistered' }, CONFIRM);
-    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
-    await expect(page.getByRole('heading', { name: 'Das ist nicht dein registrierter YubiKey' })).toBeVisible();
+    await openGate(
+      page,
+      { ...OUTDATED_PENDING, webAuthnVerifyCode: 'HardwareKeyNotRegistered' },
+      'Das ist nicht dein registrierter YubiKey',
+    );
     await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toBeVisible();
     await expect(page.getByTestId(HINT)).toBeVisible();
     await shot(page, 'hardware-key-29-helper-outdated-wrong-key.png');
@@ -728,9 +763,7 @@ test.describe('Staff hardware-key gate', () => {
   // cancelled prompt: the cancelled screen keeps "Try again" and the page for a further YubiKey, and adds one sentence
   // that says conditionally that a recently added YubiKey waits for an admin
   test('33 the touch was cancelled while a credential of the account waits for the approval', async ({ page }) => {
-    await openGate(page, { ...WEBAUTHN, webAuthn: 'cancel', credentialWaits: true }, CONFIRM);
-    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
-    await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
+    await openGate(page, { ...WEBAUTHN, webAuthn: 'cancel', credentialWaits: true }, CANCELLED);
     await expect(page.getByTestId('hardware-key-credential-waits')).toHaveText(
       'Hast du einen kürzlich hinzugefügten YubiKey verwendet, öffnet er den Mitarbeiterbereich erst, wenn ein DFX-Administrator ihn freigegeben hat.',
     );
@@ -781,11 +814,15 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-35-register-approval-required-further-key.png');
   });
 
-  test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
-    await installSyntheticApi(page, WEBAUTHN);
+  // a page without focus keeps the waiting screen of the renewal for the screenshot; in front its prompt starts by itself
+  test('13 the proof runs out soon: the confirmation returns over the open screen', async ({ page }) => {
+    await installSyntheticApi(page, WEBAUTHN_WAITING);
     await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
     await expect(page.getByRole('heading', { name: CONFIRM })).toBeVisible();
-    await expect(page.getByText('Deine YubiKey-Bestätigung läuft bald ab.', { exact: false })).toBeVisible();
+    await expect(page.getByTestId('hardware-key-renewal')).toHaveText(
+      'Deine YubiKey-Bestätigung läuft bald ab. Deine Seite bleibt, wie sie ist.',
+    );
+    await expectNoConfirmButton(page);
     await shot(page, 'hardware-key-13-renewal.png');
   });
 });

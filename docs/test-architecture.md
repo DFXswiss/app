@@ -3560,17 +3560,23 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
       the page for a further YubiKey and has no add button) a `hardware_key_login` row of the registered credential,
       for a first registration the new `WebAuthn`/`Active` row with its login row;
     - `/hardware-key/add` with the registered YubiKey plugged in: the stand-in answers `InvalidStateError` for the
-      excluded credential, the already-registered screen, no new row; "To the staff sign-in" leads to the confirm
-      screen and the touch signs in;
+      excluded credential, the already-registered screen, no new row; "To the staff sign-in" leads to the
+      confirmation, whose prompt starts by itself, and the touch signs in;
     - a first registration whose answer is lost: `POST /v1/auth/hardwareKey/webAuthn/registration` reaches
       `api-webauthn` (`route.fetch()`), the answer to the page is aborted. "Connection problem", exactly one
       `WebAuthn`/`Active` row with the login row of the registration; "Try again" reads the status (no touch by
-      itself) and leads to "Confirm with your YubiKey", whose touch writes a second `hardware_key_login` row. The
-      browser's clock is held (`page.clock`), so the gate does not retry by itself first;
+      itself) and leads to "Confirm with your YubiKey", whose prompt starts by itself once the page is in front and
+      whose touch writes a second `hardware_key_login` row. The browser's clock is held (`page.clock`), so the gate
+      does not retry by itself first;
+    - the prompt of the confirmation starts by itself, without a click, and once per arrival: a page in the background
+      keeps the confirmation waiting without a button, a visible page without focus as well, and the focus starts the
+      touch (the page's visibility and focus are set by the spec); after a cancelled prompt nothing starts by itself,
+      and "Try again" starts the touch;
     - `/hardware-key/add`, cancelled at the prompt: no new row; "Try again" is the touch again and adds the YubiKey
       (`WebAuthn`/`Active` with its login row), the registered credential unchanged;
     - the renewal by touch: with the helper down, the browser's clock (`page.clock`) moves to shortly before the
-      proof runs out, the confirm screen opens over the page, and its touch writes a second `hardware_key_login` row
+      proof runs out while the page is in the background, the confirmation waits over the page without a button, and
+      once the page is in front its prompt starts by itself and the touch writes a second `hardware_key_login` row
       while the page stays loaded.
 
     One case keeps the `api` service behind the page (a helper key, no WebAuthn credential): its registration options
