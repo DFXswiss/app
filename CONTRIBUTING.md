@@ -4136,6 +4136,14 @@ its authorized task needs without asking again. This includes `visual.yml` and
 `visual-update.yml`. The Review 1, draft, release, deployment, merge, secrets
 and feature switch rules still apply.
 
+Before a heavy suite is started by hand, or a person is asked to start one, the
+newest run of the same suite without the change is checked. If that run is red,
+the suite starts only when the fixes for its failures are in the exact commit to
+be tested: a fix merged into `develop` that the branch does not contain is no
+fix, and neither is an open draft. Otherwise the run does not start; the fixes
+go into the branch first. A run whose red result is known in advance proves
+nothing and holds runners that other pull requests wait for.
+
 | Suite                    | Workflow                                                                         | Start it                                                                                                              |
 | ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Full-stack E2E           | [`.github/workflows/full-stack-e2e.yml`](.github/workflows/full-stack-e2e.yml)   | `gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop`                                            |
