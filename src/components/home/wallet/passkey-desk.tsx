@@ -2239,8 +2239,10 @@ export default function PasskeyDesk({
       );
     }
     // The sign-in states of a trade page in the frame of the page (tradeFrame, see WalletTradeFrameSlot): the wallet's
-    // own bank purchase frames them like its screen; any other page, or no frame, shows them as they are.
-    const framed = (frame: WalletTradeFrame) => (isSupportPage(current) ? undefined : tradeFrame?.(current, frame));
+    // own bank purchase frames them like its screen; any other page, or no frame, shows them as they are. A support
+    // page and the KYC page are no trade page: the frame is not asked for them.
+    const framed = (frame: WalletTradeFrame) =>
+      isSupportPage(current) || current === 'kyc' ? undefined : tradeFrame?.(current, frame);
     // A passkey without keys cannot sign in to DFX: the page says so instead of waiting.
     if (!open || !canUseKeys(open)) {
       const locked = (
