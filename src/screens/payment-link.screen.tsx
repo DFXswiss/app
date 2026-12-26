@@ -4,6 +4,9 @@ import {
   PaymentLink,
   PaymentLinkMode,
   PaymentLinkPaymentStatus,
+  PaymentLinkPayRequest,
+  PaymentLinkPayResponse,
+  PaymentStandard,
   PaymentStandardType,
   useApi,
   useAssetContext,
@@ -40,32 +43,29 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { LazyLoadImage } from 'react-lazy-load-image-component';
 import 'react-lazy-load-image-component/src/effects/opacity.css';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { QrBasic } from 'src/components/payment/qr-code';
+import { SparPlaceMap } from 'src/components/payment/spar-place-map';
 import PaymentStatusTile from 'src/components/pl/payment-status-tile';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { usePaymentLinkContext } from 'src/contexts/payment-link.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
-import {
-  PaymentLinkPayRequest,
-  PaymentLinkPayResponse,
-  PaymentStandard,
-  hasPaymentQuote,
-} from '@dfx.swiss/react';
-import { NoPaymentLinkPaymentStatus, WalletInfo } from 'src/dto/payment-link.dto';
+import { NoPaymentLinkPaymentStatus, PaymentLinkWalletPaymentState, WalletInfo } from 'src/dto/payment-link.dto';
+import { useClipboard } from 'src/hooks/clipboard.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { usePaymentLinkWallets } from 'src/hooks/payment-link-wallets.hook';
 import { useWeb3 } from 'src/hooks/web3.hook';
 import { BadgeType } from 'src/util/app-store-badges';
 import { Evm } from 'src/util/evm';
+import { Lnurl } from 'src/util/lnurl';
 import { OpenCryptoPayUtils } from 'src/util/open-crypto-pay';
-import { Wallet } from 'src/util/payment-link-wallet';
+import { TransferMethodInfo, Wallet } from 'src/util/payment-link-wallet';
 import { blankedAddress, formatAmountForDisplay, formatLocationAddress, formatUnits } from 'src/util/utils';
 import { AppStoreBadge } from '../components/app-store-badge';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
@@ -75,7 +75,60 @@ interface FormData {
   asset?: string;
 }
 
+// The page of /pl: the Lightning address of a passkey wallet when the link is the QR code of its Receive screen
+// (`lightningAddress` of the payment-link context), otherwise the payment link. The address page mounts none of the
+// payment page's hooks, so it loads nothing.
 export default function PaymentLinkScreen(): JSX.Element {
+  const { lightningAddress } = usePaymentLinkContext();
+  return lightningAddress ? <LightningAddressPage address={lightningAddress} /> : <PaymentLinkPage />;
+}
+
+// A passkey wallet's own Lightning address `name@domain`, opened from the QR code of its Receive screen with a phone
+// camera: the address, a button that opens it in a Lightning wallet (the `lightning:` URI of its LNURL, LUD-01) and one
+// that copies it. The amount is entered in that wallet. The page asks the address domain nothing and does not check
+// whether the address exists.
+function LightningAddressPage({ address }: { address: string }): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { copy: copyAddress, isCopying } = useClipboard();
+  const lightningUri = `lightning:${Lnurl.addressToLnurl(address)}`;
+
+  useLayoutOptions({ backButton: false, smallMenu: true });
+
+  return (
+    <StyledVerticalStack full gap={6} center className="pt-8">
+      <div className="flex flex-col w-full gap-6 justify-center" data-testid="pl-lightning-address">
+        <p className="text-dfxBlue-800 font-bold text-xl">{translate('screens/home', 'Lightning address')}</p>
+        <div className="w-full h-[1px] bg-gradient-to-r bg-dfxGray-500 from-white via-dfxGray-500 to-white" />
+        <p className="text-dfxBlue-800 font-semibold text-lg break-all" data-testid="pl-lightning-address-value">
+          {address}
+        </p>
+        <p className="text-base text-dfxGray-700">
+          {translate(
+            'screens/payment',
+            'Open or paste this address in a Lightning wallet, where you enter the amount.',
+          )}
+        </p>
+      </div>
+      <StyledVerticalStack full gap={3} center>
+        <StyledButton
+          label={translate('screens/payment', 'Open in a Lightning wallet')}
+          onClick={() => window.open(lightningUri, '_self')}
+          color={StyledButtonColor.RED}
+          size={StyledButtonSize.DOUBLE}
+          width={StyledButtonWidth.FULL}
+        />
+        <StyledButton
+          label={translate('screens/home', isCopying ? 'Copied' : 'Copy address')}
+          onClick={() => copyAddress(address)}
+          color={StyledButtonColor.STURDY_WHITE}
+          width={StyledButtonWidth.FULL}
+        />
+      </StyledVerticalStack>
+    </StyledVerticalStack>
+  );
+}
+
+function PaymentLinkPage(): JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
   const { translate } = useSettingsContext();
   const { toBlockchain } = useWeb3();
@@ -85,6 +138,7 @@ export default function PaymentLinkScreen(): JSX.Element {
   const {
     error,
     merchant,
+    merchantInfo,
     payRequest,
     timer,
     paymentLinkApiUrl,
@@ -94,9 +148,10 @@ export default function PaymentLinkScreen(): JSX.Element {
     isLoadingPaymentIdentifier,
     paymentStatus,
     isLoadingMetaMask,
-    metaMaskInfo,
+    metaMaskPayment,
     metaMaskError,
     isMetaMaskPaying,
+    isMetaMaskReportHeld,
     isMerchantMode,
     showAssets,
     showMap,
@@ -106,6 +161,7 @@ export default function PaymentLinkScreen(): JSX.Element {
     fetchPayRequest,
     fetchPaymentIdentifier,
     payWithMetaMask,
+    reportMetaMaskPaymentAgain,
   } = usePaymentLinkContext();
 
   const {
@@ -124,6 +180,8 @@ export default function PaymentLinkScreen(): JSX.Element {
   const mapRef = useRef<HTMLDivElement>(null);
 
   const errorToDisplay = walletsError ?? error;
+  // what the page shows: a payment request, or the read-only merchant info on the merchant page
+  const pageInfo = payRequest ?? merchantInfo;
 
   const {
     control,
@@ -136,7 +194,21 @@ export default function PaymentLinkScreen(): JSX.Element {
   const selectedPaymentStandard = useWatch({ control, name: 'paymentStandard' });
   const selectedAsset = useWatch({ control, name: 'asset' });
 
+  // a wallet chosen for one merchant is closed when the URL opens another merchant;
+  // it runs before the wallet-id effect, so a wallet-id in the new URL is still read
   useEffect(() => {
+    setWalletData(undefined);
+  }, [merchant]);
+
+  // the wallet list loads asynchronously and is filtered by the page's payment methods, so a wallet-id in a URL
+  // opened directly is resolved once both have loaded; when the URL opens another merchant, it waits until the
+  // provider has switched to that merchant, so the wallet comes from the new merchant's page
+  const urlMerchant = searchParams.get('merchant');
+  const isSwitchingMerchant = !!merchant && !!urlMerchant && urlMerchant !== merchant;
+  const canSelectWallet = !isLoadingWallets && !!pageInfo && !isSwitchingMerchant;
+
+  useEffect(() => {
+    if (!canSelectWallet) return;
     const walletIdParam = searchParams.get('wallet-id');
     const walletId = walletIdParam ? parseInt(walletIdParam, 10) : undefined;
     const wallet = walletId
@@ -145,19 +217,33 @@ export default function PaymentLinkScreen(): JSX.Element {
     if (wallet) {
       setWalletData(wallet);
 
-      setIsLoadingDeeplink(true);
-      getDeeplinkByWalletId(wallet.id)
-        .then((deeplink) => {
-          setWalletData({ ...wallet, deepLink: deeplink });
-        })
-        .finally(() => {
-          const newParams = new URLSearchParams(searchParams);
-          newParams.delete('wallet-id');
-          setSearchParams(newParams);
-          setIsLoadingDeeplink(false);
-        });
+      const newParams = new URLSearchParams(searchParams);
+      newParams.delete('wallet-id');
+      setSearchParams(newParams);
     }
-  }, [searchParams]);
+  }, [searchParams, canSelectWallet]);
+
+  // the deeplink is built from the payment identifier, so it is resolved again when that arrives or changes;
+  // a cleanup runs whenever another wallet is selected or the wallet is closed, so a late answer is dropped
+  useEffect(() => {
+    const wallet = walletData;
+    if (!wallet) return;
+    let isCurrent = true;
+
+    setIsLoadingDeeplink(true);
+    getDeeplinkByWalletId(wallet.id)
+      .then((deepLink) => {
+        if (isCurrent) setWalletData({ ...wallet, deepLink });
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoadingDeeplink(false);
+      });
+
+    return () => {
+      isCurrent = false;
+      setIsLoadingDeeplink(false);
+    };
+  }, [walletData?.id, paymentIdentifier]);
 
   useEffect(() => {
     if (
@@ -222,8 +308,8 @@ export default function PaymentLinkScreen(): JSX.Element {
   }, [selectedAsset, selectedPaymentStandard]);
 
   useEffect(() => {
-    if (showMap && payRequest) scrollToMap();
-  }, [showMap, payRequest]);
+    if (showMap && pageInfo) scrollToMap();
+  }, [showMap, pageInfo]);
 
   const handleBackButton = () => {
     setWalletData(undefined);
@@ -248,12 +334,12 @@ export default function PaymentLinkScreen(): JSX.Element {
     <>
       {errorToDisplay ? (
         <p className="text-dfxGray-800 text-sm mt-4">{errorToDisplay}</p>
-      ) : !payRequest || isLoadingMetaMask || isLoadingWallets ? (
+      ) : !pageInfo || isLoadingMetaMask || isLoadingWallets ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : (
         <StyledVerticalStack full gap={4} center className="pt-8">
           <div className="flex flex-col w-full gap-6 justify-center">
-            <p className="text-dfxBlue-800 font-bold text-xl">{payRequest?.displayName ?? merchant}</p>
+            <p className="text-dfxBlue-800 font-bold text-xl">{pageInfo.displayName ?? merchant}</p>
             <div className="w-full h-[1px] bg-gradient-to-r bg-dfxGray-500 from-white via-dfxGray-500 to-white" />
             {!merchant && (
               <>
@@ -263,7 +349,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                       <span className="text-[18px]">{payRequest.requestedAmount.asset} </span>
                       {formatAmountForDisplay(payRequest.requestedAmount.amount)}
                     </p>
-                    {payRequest?.mode === PaymentLinkMode.PUBLIC &&
+                    {payRequest.mode === PaymentLinkMode.PUBLIC &&
                       ![PaymentLinkPaymentStatus.COMPLETED, PaymentLinkPaymentStatus.EXPIRED].includes(
                         paymentStatus as PaymentLinkPaymentStatus,
                       ) && <EditPublicPaymentForm paymentRequest={payRequest} />}
@@ -284,16 +370,16 @@ export default function PaymentLinkScreen(): JSX.Element {
           <PaymentStatusTile
             status={paymentStatus}
             filterStatuses={
-              payRequest?.mode === PaymentLinkMode.PUBLIC
+              pageInfo.mode === PaymentLinkMode.PUBLIC
                 ? [PaymentLinkPaymentStatus.CANCELLED, NoPaymentLinkPaymentStatus.NO_PAYMENT]
                 : []
             }
           />
 
           {([PaymentLinkPaymentStatus.PENDING, NoPaymentLinkPaymentStatus.NO_PAYMENT].includes(paymentStatus) ||
-            payRequest?.mode === PaymentLinkMode.PUBLIC) && (
+            pageInfo.mode === PaymentLinkMode.PUBLIC) && (
             <>
-              {payRequest && (paymentHasQuote(payRequest) || payRequest.recipient) && (
+              {(paymentHasQuote(payRequest) || pageInfo.recipient) && (
                 <StyledCollapsible
                   full
                   titleContent={
@@ -315,7 +401,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                       paymentHasQuote(payRequest) &&
                       paymentStandards &&
                       paymentStandards.length > 0 &&
-                      !(metaMaskInfo || metaMaskError) && (
+                      !(metaMaskPayment || metaMaskError) && (
                         <Form control={control} errors={errors}>
                           <StyledVerticalStack full gap={4} center>
                             <StyledDropdown<PaymentStandard>
@@ -340,7 +426,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                               <StyledDropdown<string>
                                 rootRef={rootRef}
                                 name="asset"
-                                items={assetsList?.map((item) => item.asset) ?? []}
+                                items={assetsList.map((item) => item.asset)}
                                 labelFunc={(item) => item}
                                 descriptionFunc={() => selectedPaymentStandard?.blockchain ?? ''}
                                 full
@@ -351,7 +437,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                         </Form>
                       )}
                     <StyledDataTable alignContent={AlignContent.RIGHT} showBorder minWidth={false}>
-                      {!isMerchantMode && payRequest.externalId && (
+                      {payRequest?.externalId && (
                         <StyledDataTableExpandableRow
                           label={translate('screens/payment', 'External ID')}
                           expansionItems={
@@ -364,14 +450,10 @@ export default function PaymentLinkScreen(): JSX.Element {
                                 label: translate('screens/home', 'Mode'),
                                 text: payRequest.mode,
                               },
-                              ...(hasPaymentQuote(payRequest)
-                                ? [
-                                    {
-                                      label: translate('screens/payment', 'Tag'),
-                                      text: payRequest.tag,
-                                    },
-                                  ]
-                                : []),
+                              {
+                                label: translate('screens/payment', 'Tag'),
+                                text: paymentHasQuote(payRequest) && payRequest.tag,
+                              },
                               {
                                 label: translate('screens/payment', 'Route'),
                                 text: payRequest.route,
@@ -385,20 +467,20 @@ export default function PaymentLinkScreen(): JSX.Element {
                             ].filter((item) => item.text) as any
                           }
                         >
-                          <p>{blankedAddress(payRequest.externalId ?? payRequest.id, { width, scale: 0.9 })}</p>
+                          <p>{blankedAddress(payRequest.externalId, { width, scale: 0.9 })}</p>
                         </StyledDataTableExpandableRow>
                       )}
                       {paymentHasQuote(payRequest) && (
                         <>
-                          {parsedEvmUri && paymentIdentifier && (
+                          {parsedEvmUri && (
                             <>
                               {parsedEvmUri.amount && (
                                 <StyledDataTableRow
                                   label={translate('screens/payment', 'Amount')}
-                                  isLoading={isLoadingPaymentIdentifier || !paymentIdentifier}
+                                  isLoading={isLoadingPaymentIdentifier}
                                 >
                                   <p>{formatUnits(parsedEvmUri.amount, assetObject?.decimals)}</p>
-                                  <CopyButton onCopy={() => copy(parsedEvmUri.amount ?? '')} />
+                                  <CopyButton onCopy={() => copy(parsedEvmUri.amount as string)} />
                                 </StyledDataTableRow>
                               )}
 
@@ -406,10 +488,10 @@ export default function PaymentLinkScreen(): JSX.Element {
                                 <StyledDataTableRow label={translate('screens/sell', 'Asset')}>
                                   {showContract && assetObject.chainId ? (
                                     <StyledHorizontalStack gap={2}>
-                                      <span>{blankedAddress(assetObject.chainId ?? '', { width, scale: 0.75 })}</span>
+                                      <span>{blankedAddress(assetObject.chainId, { width, scale: 0.75 })}</span>
                                       <StyledIconButton
                                         icon={IconVariant.COPY}
-                                        onClick={() => copy(assetObject.chainId ?? '')}
+                                        onClick={() => copy(assetObject.chainId as string)}
                                         size={IconSize.SM}
                                       />
                                       {assetObject.explorerUrl && (
@@ -436,61 +518,63 @@ export default function PaymentLinkScreen(): JSX.Element {
                               {parsedEvmUri.address && (
                                 <StyledDataTableRow
                                   label={translate('screens/home', 'Address')}
-                                  isLoading={isLoadingPaymentIdentifier || !paymentIdentifier}
+                                  isLoading={isLoadingPaymentIdentifier}
                                 >
-                                  <p>{blankedAddress(parsedEvmUri.address ?? '', { width, scale: 0.8 })}</p>
-                                  <CopyButton onCopy={() => copy(parsedEvmUri.address ?? '')} />
+                                  <p>{blankedAddress(parsedEvmUri.address, { width, scale: 0.8 })}</p>
+                                  <CopyButton onCopy={() => copy(parsedEvmUri.address as string)} />
                                 </StyledDataTableRow>
                               )}
 
-                              {toBlockchain(parsedEvmUri.chainId ?? '') && (
+                              {toBlockchain(parsedEvmUri.chainId as string) && (
                                 <StyledDataTableRow
                                   label={translate('screens/home', 'Blockchain')}
-                                  isLoading={isLoadingPaymentIdentifier || !paymentIdentifier}
+                                  isLoading={isLoadingPaymentIdentifier}
                                 >
-                                  <p>{toBlockchain(parsedEvmUri.chainId ?? '')}</p>
-                                  <CopyButton onCopy={() => copy(toBlockchain(parsedEvmUri.chainId ?? '') ?? '')} />
+                                  <p>{toBlockchain(parsedEvmUri.chainId as string)}</p>
+                                  <CopyButton
+                                    onCopy={() => copy(toBlockchain(parsedEvmUri.chainId as string) as string)}
+                                  />
                                 </StyledDataTableRow>
                               )}
                             </>
                           )}
                         </>
                       )}
-                      {payRequest.recipient && (
+                      {pageInfo.recipient && (
                         <StyledDataTableExpandableRow
                           label={translate('screens/payment', 'Recipient')}
                           expansionItems={
                             [
                               {
                                 label: translate('screens/support', 'Name'),
-                                text: payRequest.recipient.name,
+                                text: pageInfo.recipient.name,
                               },
                               {
                                 label: translate('screens/home', 'Address'),
                                 text:
-                                  formatLocationAddress({ ...payRequest.recipient.address, country: undefined }) ?? '',
+                                  formatLocationAddress({ ...pageInfo.recipient.address, country: undefined }) ?? '',
                               },
                               {
                                 label: translate('screens/home', 'Country'),
-                                text: payRequest.recipient.address?.country ?? '',
+                                text: pageInfo.recipient.address?.country ?? '',
                               },
                               {
                                 label: translate('screens/kyc', 'Phone number'),
-                                text: payRequest.recipient.phone,
+                                text: pageInfo.recipient.phone,
                               },
                               {
                                 label: translate('screens/kyc', 'Email address'),
-                                text: !payRequest.recipient.mail?.endsWith('@dfx.swiss') && payRequest.recipient.mail,
+                                text: !pageInfo.recipient.mail?.endsWith('@dfx.swiss') && pageInfo.recipient.mail,
                               },
                               {
                                 label: translate('screens/kyc', 'Website'),
-                                text: payRequest.recipient.website,
+                                text: pageInfo.recipient.website,
                                 onClick: () => {
                                   const url =
-                                    payRequest.recipient.website?.startsWith('http://') ||
-                                    payRequest.recipient.website?.startsWith('https://')
-                                      ? payRequest.recipient.website
-                                      : `https://${payRequest.recipient.website}`;
+                                    pageInfo.recipient?.website?.startsWith('http://') ||
+                                    pageInfo.recipient?.website?.startsWith('https://')
+                                      ? pageInfo.recipient?.website
+                                      : `https://${pageInfo.recipient?.website}`;
 
                                   window.open(url, '_blank');
                                 },
@@ -498,7 +582,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                             ].filter((item) => item.text) as any
                           }
                         >
-                          <p>{payRequest.recipient.name}</p>
+                          <p>{pageInfo.recipient.name}</p>
                         </StyledDataTableExpandableRow>
                       )}
                       {paymentHasQuote(payRequest) && (
@@ -536,11 +620,11 @@ export default function PaymentLinkScreen(): JSX.Element {
                           }
                         />
                       )}
-                      {('transferAmounts' in payRequest || isMerchantMode) && (
+                      {('transferAmounts' in pageInfo || isMerchantMode) && (
                         <StyledDataTableExpandableRow
                           isExpanded={showAssets}
                           label={translate('screens/payment', 'Payment Methods')}
-                          expansionContent={<TransferMethodsContent payRequest={payRequest as PaymentLinkPayRequest} />}
+                          expansionContent={<TransferMethodsContent transferAmounts={pageInfo.transferAmounts} />}
                         />
                       )}
                     </StyledDataTable>
@@ -556,11 +640,14 @@ export default function PaymentLinkScreen(): JSX.Element {
                           'The exchange rate of {{rate}} {{currency}}/{{asset}} is fixed for {{timer}}, after which it will be recalculated.',
                           {
                             rate: (() => {
-                              const transferAmount = payRequest.transferAmounts
-                                .find((item) => item.method === selectedPaymentStandard?.blockchain)
-                                ?.assets.find((item) => item.asset === selectedAsset)?.amount;
+                              // the API sends the quoted amounts as decimal strings
+                              const transferAmount = Number(
+                                payRequest.transferAmounts
+                                  .find((item) => item.method === selectedPaymentStandard?.blockchain)
+                                  ?.assets.find((item) => item.asset === selectedAsset)?.amount,
+                              );
 
-                              return transferAmount && transferAmount > 0 && payRequest.requestedAmount.amount
+                              return transferAmount > 0 && payRequest.requestedAmount.amount
                                 ? Utils.formatAmount(payRequest.requestedAmount.amount / transferAmount)
                                 : 'N/A';
                             })(),
@@ -581,21 +668,31 @@ export default function PaymentLinkScreen(): JSX.Element {
                   />
                 </StyledCollapsible>
               )}
-              {metaMaskError ? (
-                <>
-                  <p className="text-dfxRed-100 font-bold my-6">{translate('screens/payment', metaMaskError)}</p>
-                </>
-              ) : metaMaskInfo ? (
+              {metaMaskError && (
+                <p className="text-dfxRed-100 font-bold my-6">{translate('screens/payment', metaMaskError)}</p>
+              )}
+              {/* the API decides whether the wallet can pay; a failed payment attempt keeps its Pay button, a sent
+                  transfer whose report did not reach the API is reported again instead */}
+              {isMetaMaskReportHeld ? (
+                <StyledButton
+                  label={translate('screens/payment', 'Report the payment again')}
+                  onClick={reportMetaMaskPaymentAgain}
+                  color={StyledButtonColor.RED}
+                  className="mb-5"
+                  isLoading={isMetaMaskPaying}
+                />
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.PAYABLE ? (
                 <>
                   <p className="text-base pt-3 text-dfxGray-700">
                     {translate(
                       'screens/payment',
                       'Complete this payment using {{amount}} {{asset}} on {{blockchain}}.',
+                      // the API names all three for a payable wallet
                       {
-                        amount: metaMaskInfo.transferAmount,
-                        asset: metaMaskInfo.transferAsset.name,
-                        blockchain: metaMaskInfo.transferAsset.blockchain,
-                      },
+                        amount: metaMaskPayment.amount,
+                        asset: metaMaskPayment.asset,
+                        blockchain: metaMaskPayment.blockchain,
+                      } as Record<string, string | number>,
                     )}
                   </p>
                   <StyledButton
@@ -606,7 +703,23 @@ export default function PaymentLinkScreen(): JSX.Element {
                     isLoading={isMetaMaskPaying}
                   />
                 </>
-              ) : (
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.SENT ? (
+                <p className="text-base pt-3 pb-5 text-dfxGray-700">
+                  {translate('screens/payment', 'Payment sent, waiting for its confirmation.')}
+                </p>
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.UNSUPPORTED_BLOCKCHAIN ? (
+                <p className="text-dfxRed-100 font-bold my-6">
+                  {translate('screens/payment', 'Selected blockchain is not supported')}
+                </p>
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.INSUFFICIENT_BALANCE ? (
+                <p className="text-dfxRed-100 font-bold my-6">
+                  {translate(
+                    'screens/payment',
+                    'Your wallet does not hold enough funds for this payment on its current network.',
+                  )}
+                </p>
+              ) : metaMaskPayment ? null /* a state the page does not know: no Pay and no text */ : (
+                !metaMaskError &&
                 (!selectedPaymentStandard ||
                   PaymentStandardType.OPEN_CRYPTO_PAY === (selectedPaymentStandard.id as PaymentStandardType)) && (
                   <StyledVerticalStack full gap={8} center>
@@ -627,7 +740,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                           )}
                         </p>
                       </div>
-                    ) : payRequest?.mode === PaymentLinkMode.PUBLIC ? (
+                    ) : pageInfo.mode === PaymentLinkMode.PUBLIC ? (
                       <p className="text-base pt-3 text-dfxGray-700" />
                     ) : (
                       <p className="text-base pt-3 text-dfxGray-700">
@@ -650,7 +763,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                           <WalletLogo wallet={walletData} size={128} />
 
                           <StyledVerticalStack full gap={3} center className="pt-2 px-4">
-                            {('transferAmounts' in payRequest || isMerchantMode) && (
+                            {('transferAmounts' in pageInfo || isMerchantMode) && (
                               <StyledDataTable alignContent={AlignContent.RIGHT} showBorder minWidth={false}>
                                 <StyledCollapsible
                                   full
@@ -669,7 +782,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                                   }
                                 >
                                   <TransferMethodsContent
-                                    payRequest={payRequest as PaymentLinkPayRequest}
+                                    transferAmounts={pageInfo.transferAmounts}
                                     walletData={walletData}
                                   />
                                 </StyledCollapsible>
@@ -700,7 +813,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                               onClick={() => window.open(walletData.websiteUrl, '_blank')}
                               color={StyledButtonColor.STURDY_WHITE}
                               width={StyledButtonWidth.FULL}
-                              hidden={!walletData.websiteUrl || payRequest?.mode === PaymentLinkMode.PUBLIC}
+                              hidden={!walletData.websiteUrl || pageInfo.mode === PaymentLinkMode.PUBLIC}
                             />
                             <div
                               className="flex flex-row gap-3 w-full justify-center pt-5 pb-2"
@@ -714,7 +827,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                       </StyledVerticalStack>
                     ) : (
                       <>
-                        {(payRequest?.mode !== PaymentLinkMode.PUBLIC || paymentHasQuote(payRequest)) && (
+                        {(pageInfo.mode !== PaymentLinkMode.PUBLIC || paymentHasQuote(payRequest)) && (
                           <>
                             <WalletGrid
                               wallets={recommendedWallets}
@@ -738,18 +851,14 @@ export default function PaymentLinkScreen(): JSX.Element {
             </>
           )}
           {merchant === 'SPAR' && (
-            <>
-              {<DividerWithHeader header={translate('screens/payment', 'Locations').toUpperCase()} />}
+            <div data-testid="spar-locations" className="flex w-full flex-col">
+              <DividerWithHeader header={translate('screens/payment', 'Locations').toUpperCase()} />
               <div ref={mapRef} className="flex flex-col gap-4 w-full">
                 <div className="w-full h-96 rounded-md overflow-clip">
-                  <iframe
-                    src="https://www.google.com/maps/d/embed?mid=1DzX6z5tnUqn1zlzFnL6G58xREItorRM&ehbc=2E312F&noprof=1"
-                    width="100%"
-                    height="100%"
-                  ></iframe>
+                  <SparPlaceMap />
                 </div>
               </div>
-            </>
+            </div>
           )}
 
           <div className="p-1 w-full leading-none">
@@ -770,34 +879,36 @@ export default function PaymentLinkScreen(): JSX.Element {
 }
 
 interface TransferMethodsContentProps {
-  payRequest: PaymentLinkPayRequest;
+  transferAmounts: TransferMethodInfo[];
   walletData?: WalletInfo;
 }
 
-function TransferMethodsContent({ payRequest, walletData }: TransferMethodsContentProps) {
-  const { isMerchantMode } = usePaymentLinkContext();
-
+function TransferMethodsContent({ transferAmounts: transferAmountsProp, walletData }: TransferMethodsContentProps) {
+  // Merchant mode still opens this row when the key is absent. The type says the
+  // list is present; a missing list used to throw on filter or map.
+  const transferAmounts = Array.isArray(transferAmountsProp) ? transferAmountsProp : [];
   const filteredTransferAmounts = walletData
-    ? Wallet.filterTransferInfoByWallet(walletData, payRequest.transferAmounts)
-    : payRequest.transferAmounts;
+    ? Wallet.filterTransferInfoByWallet(walletData, transferAmounts)
+    : transferAmounts;
   const supportedMethods = filteredTransferAmounts.filter((ta) => ta.available !== false);
 
   const assetMap = new Map<string, { amount?: string; methods: string[] }>();
   supportedMethods.forEach((transferMethod) => {
     transferMethod.assets.forEach((asset) => {
-      if (!assetMap.has(asset.asset)) {
-        assetMap.set(asset.asset, {
+      let data = assetMap.get(asset.asset);
+      if (!data) {
+        data = {
           amount: asset.amount != null ? String(asset.amount) : undefined,
           methods: [],
-        });
+        };
+        assetMap.set(asset.asset, data);
       }
-      const data = assetMap.get(asset.asset);
-      data?.methods.push(transferMethod.method);
+      data.methods.push(transferMethod.method);
     });
   });
 
-  const amountsDefined = Array.from(assetMap.values()).some((data) => data.amount != null);
-  const showAmounts = !isMerchantMode && amountsDefined;
+  // the merchant info carries no amounts, so the merchant page lists assets only
+  const showAmounts = Array.from(assetMap.values()).some((data) => data.amount != null);
 
   return (
     assetMap.size > 0 && (
@@ -856,11 +967,9 @@ function WalletGrid({ wallets, header }: WalletGridProps): JSX.Element {
   );
 }
 
-function DividerWithHeader({ header, py }: { header: string; py?: number }): JSX.Element {
-  const pyClass = py === 4 ? 'py-4' : py === 2 ? 'py-2' : py === 1 ? 'py-1' : '';
-
+function DividerWithHeader({ header }: { header: string }): JSX.Element {
   return (
-    <div className={`flex flex-row items-center gap-2 ${pyClass} w-full`}>
+    <div className="flex flex-row items-center gap-2 w-full">
       <div className="flex-grow bg-gradient-to-r from-white to-dfxGray-600 h-[1px]" />
       <p className="text-xs font-medium text-dfxGray-600 whitespace-nowrap">{header}</p>
       <div className="flex-grow bg-gradient-to-r from-dfxGray-600 to-white h-[1px]" />
@@ -882,6 +991,12 @@ function WalletLogo({ wallet, size }: { wallet: WalletInfo; size: number }): JSX
   );
 }
 
+// the query that names the link of a public payment; the route is sent only when the API named one
+function publicPaymentQuery({ externalId, route }: PaymentLinkPayResponse): string {
+  return new URLSearchParams({ externalLinkId: externalId as string, ...(route && { route }) }).toString();
+}
+
+// Creating and cancelling a public payment: the SDK sends no `route` for these two yet.
 function CreatePublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLinkPayResponse }): JSX.Element {
   const { call } = useApi();
   const { translate, translateError } = useSettingsContext();
@@ -900,15 +1015,13 @@ function CreatePublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLi
     amount: [Validations.Required],
   });
 
+  const currency = paymentRequest.currency ?? '';
+
   const activate = (data: { amount: number }) => {
     setIsActivating(true);
-    const params = new URLSearchParams({
-      externalLinkId: paymentRequest.externalId as string,
-      ...(paymentRequest.route ? { route: paymentRequest.route } : {}),
-    });
 
     return call<PaymentLink>({
-      url: `paymentLink/payment?${params.toString()}`,
+      url: `paymentLink/payment?${publicPaymentQuery(paymentRequest)}`,
       method: 'POST',
       data: {
         amount: +data.amount,
@@ -935,12 +1048,12 @@ function CreatePublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLi
           </p>
           <StyledInput
             label={translate('screens/payment', 'Amount in {{currencyName}}', {
-              currencyName: paymentRequest.currency ?? '',
+              currencyName: currency,
             })}
             name="amount"
             control={control}
             type="number"
-            placeholder={`10 ${paymentRequest.currency}`}
+            placeholder={`10 ${currency}`.trim()}
             full
           />
           <StyledButton
@@ -971,13 +1084,9 @@ function EditPublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLink
 
   const edit = () => {
     setIsEditing(true);
-    const params = new URLSearchParams({
-      externalLinkId: paymentRequest.externalId as string,
-      ...(paymentRequest.route ? { route: paymentRequest.route } : {}),
-    });
 
     return call<PaymentLink>({
-      url: `paymentLink/payment?${params.toString()}`,
+      url: `paymentLink/payment?${publicPaymentQuery(paymentRequest)}`,
       method: 'DELETE',
     }).catch((error: ApiError) => {
       setError(error.message ?? 'Unknown error');

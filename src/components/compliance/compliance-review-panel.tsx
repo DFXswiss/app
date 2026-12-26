@@ -1,8 +1,11 @@
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState, type JSX } from 'react';
 import { KycFile, KycStepInfo, UserDataDetail } from 'src/hooks/compliance.hook';
+import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { extractLegalEntity, statusBadge, todayAsString } from 'src/util/compliance-helpers';
+import { ReviewLogCheck, ReviewLogRecord, reviewLogAnswer } from 'src/util/review-log';
 import { formatSwissDate } from 'src/util/utils';
-import { CheckItemConfig } from './compliance-review-configs';
+import { CheckItemConfig, RejectionReason } from './compliance-review-configs';
+import { StaffIdentityBlock } from './staff-identity';
 
 type DecisionValue = '' | 'Akzeptiert' | 'Abgelehnt';
 
@@ -12,11 +15,18 @@ interface ComplianceReviewPanelProps {
   allFiles: KycFile[];
   checkItems: CheckItemConfig[];
   showResult?: boolean;
+  // the API refuses a result in the staff update of this step: Save sends no result and hands the review to the screen
+  // for its KYC log entry instead (ReviewTabConfig.readOnlyResult)
+  readOnlyResult?: boolean;
   decisionLabel: string;
-  rejectionReasons: string[];
+  rejectionReasons: RejectionReason[];
+  // a rejection needs a chosen reason before it can be saved (ReviewTabConfig.reasonRequired)
+  reasonRequired?: boolean;
+  // the account type the declaration of the step was made for (ReviewTabConfig.declaredAccountType): the checks follow
+  // it, the labels can name it, and a type other than the account's current one goes into the review record
+  declaredAccountType?: string;
   userData: UserDataDetail;
   kycSteps: KycStepInfo[];
-  clerks: string[];
   onOpenFile: (file: KycFile) => void;
   onSave: (
     stepId: number,
@@ -25,8 +35,39 @@ interface ComplianceReviewPanelProps {
     description: string,
     comment?: string,
     result?: string,
+    review?: ReviewLogRecord,
   ) => Promise<void>;
   isSaving: boolean;
+}
+
+// A reason as the select offers it: the value sent as the comment and the text shown.
+function reasonOption(reason: RejectionReason): { value: string; label: string } {
+  return typeof reason === 'string' ? { value: reason, label: reason } : reason;
+}
+
+// The label of a check item answered with Ja/Nein, as the panel shows it.
+function checkLabel(item: CheckItemConfig, userData: UserDataDetail, labelSource: object): string {
+  return item.altLabel && item.altCondition?.(userData) ? item.altLabel : resolveLabel(item.label, labelSource);
+}
+
+// The check items the panel asks an answer for (Ja/Nein or a selection), as it shows them, with the clerk's answers.
+function answeredChecks(
+  items: CheckItemConfig[],
+  userData: UserDataDetail,
+  checks: Record<string, string>,
+  labelSource: object,
+  declaredAccountType?: string,
+): ReviewLogCheck[] {
+  return items.flatMap((item) => {
+    if (item.visibleCondition && !item.visibleCondition(userData, declaredAccountType)) return [];
+    if (item.type === 'conditional' && item.condition && !item.condition(checks)) return [];
+    if (item.type === 'info' || item.type === 'fileLink' || (item.type === 'link' && item.href)) return [];
+    const label =
+      item.type === 'select' && item.options
+        ? resolveLabel(item.label, labelSource)
+        : checkLabel(item, userData, labelSource);
+    return [{ label, answer: reviewLogAnswer(checks[item.id]) }];
+  });
 }
 
 // Resolves "{path}" placeholders, supporting dotted nested keys like "organization.name"
@@ -127,25 +168,31 @@ export function ComplianceReviewPanel({
   allFiles,
   checkItems,
   showResult,
+  readOnlyResult,
   decisionLabel,
   rejectionReasons,
+  reasonRequired,
+  declaredAccountType,
   userData,
   kycSteps,
-  clerks,
   onOpenFile,
   onSave,
   isSaving,
 }: ComplianceReviewPanelProps): JSX.Element {
+  const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
   const [checks, setChecks] = useState<Record<string, string>>({});
   const [decision, setDecision] = useState<DecisionValue>('');
+  // the value of the chosen reason, which Save sends as the comment
   const [rejectionComment, setRejectionComment] = useState('');
-  const [clerk, setClerk] = useState('');
+
+  const reasonOptions = rejectionReasons.map(reasonOption);
+  const isReasonMissing = decision === 'Abgelehnt' && !!reasonRequired && !rejectionComment;
 
   // Labels can reference fields that live outside UserData (e.g. {legalEntity}
   // is stored on the LegalEntity step result). Merge them into the resolver source.
   const labelSource = useMemo(
-    () => ({ ...userData, legalEntity: extractLegalEntity(kycSteps, userData.accountType) }),
-    [userData, kycSteps],
+    () => ({ ...userData, legalEntity: extractLegalEntity(kycSteps, userData.accountType), declaredAccountType }),
+    [userData, kycSteps, declaredAccountType],
   );
 
   // Only steps in ManualReview can be accepted/rejected by compliance.
@@ -202,11 +249,29 @@ export function ComplianceReviewPanel({
   }
 
   function handleSave(): void {
-    if (!step || !decision || !clerk) return;
+    if (!step || !decision || !clerk || isReasonMissing) return;
     const status = decision === 'Akzeptiert' ? 'Completed' : 'Failed';
 
-    // Comment: plain text for GS compatibility
+    // Comment: the value of the chosen reason (plain text for GS compatibility, or the code the API takes)
     const comment = decision === 'Abgelehnt' && rejectionComment ? rejectionComment : undefined;
+
+    // a step whose result the API keeps to itself gets the status and the comment only; its review goes to the KYC log
+    // with the reason as the tab shows it and the value sent
+    if (readOnlyResult) {
+      onSave(step.id, status, clerk, step.name, comment, undefined, {
+        checks: answeredChecks(checkItems, userData, checks, labelSource, declaredAccountType),
+        // the checks answered are those of the declared account type; the record says when the account has another now
+        accountTypeMismatch:
+          declaredAccountType && declaredAccountType !== userData.accountType
+            ? { declared: declaredAccountType, current: userData.accountType ?? '-' }
+            : undefined,
+        decisionLabel,
+        decision,
+        rejectionReason: comment && (reasonOptions.find((option) => option.value === comment)?.label ?? comment),
+        rejectionCode: comment,
+      });
+      return;
+    }
 
     // Result: merge complianceReview into existing result
     let existingResult: Record<string, unknown> = {};
@@ -275,7 +340,7 @@ export function ComplianceReviewPanel({
           <h3 className="text-dfxGray-700 mb-2 font-semibold text-sm">Checks</h3>
           <div className="bg-white rounded-lg shadow-sm">
             {checkItems.map((item) => {
-              if (item.visibleCondition && !item.visibleCondition(userData)) return null;
+              if (item.visibleCondition && !item.visibleCondition(userData, declaredAccountType)) return null;
               if (item.type === 'conditional' && item.condition && !item.condition(checks)) return null;
 
               if (item.type === 'info') {
@@ -340,6 +405,7 @@ export function ComplianceReviewPanel({
                   >
                     <span className="text-sm text-dfxBlue-800">{resolveLabel(item.label, labelSource)}</span>
                     <select
+                      aria-label={resolveLabel(item.label, labelSource)}
                       className="ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
                       value={checks[item.id] ?? ''}
                       onChange={(e) => setChecks((prev) => ({ ...prev, [item.id]: e.target.value }))}
@@ -355,8 +421,7 @@ export function ComplianceReviewPanel({
                 );
               }
 
-              const displayLabel =
-                item.altLabel && item.altCondition?.(userData) ? item.altLabel : resolveLabel(item.label, labelSource);
+              const displayLabel = checkLabel(item, userData, labelSource);
 
               return (
                 <div
@@ -365,6 +430,7 @@ export function ComplianceReviewPanel({
                 >
                   <span className="text-sm text-dfxBlue-800">{displayLabel}</span>
                   <select
+                    aria-label={displayLabel}
                     className="ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
                     value={checks[item.id] ?? ''}
                     onChange={(e) => setChecks((prev) => ({ ...prev, [item.id]: e.target.value }))}
@@ -387,6 +453,7 @@ export function ComplianceReviewPanel({
             <div className="flex items-center justify-between">
               <span className="text-sm text-dfxBlue-800 font-medium">{decisionLabel}</span>
               <select
+                aria-label={decisionLabel}
                 className={`ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded ${decision === 'Akzeptiert' ? 'bg-dfxGreen-100/20 text-dfxGreen-100' : decision === 'Abgelehnt' ? 'bg-dfxRed-100/20 text-dfxRed-100' : 'bg-white text-dfxBlue-800'}`}
                 value={decision}
                 onChange={(e) => setDecision(e.target.value as DecisionValue)}
@@ -399,41 +466,27 @@ export function ComplianceReviewPanel({
           </div>
 
           {/* Comment - only shown when rejected and rejection reasons exist */}
-          {decision === 'Abgelehnt' && rejectionReasons.length > 0 && (
+          {decision === 'Abgelehnt' && reasonOptions.length > 0 && (
             <div>
               <h3 className="text-dfxGray-700 mb-2 font-semibold text-sm">Kommentar:</h3>
               <select
+                aria-label="Kommentar"
                 className="w-full px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
                 value={rejectionComment}
                 onChange={(e) => setRejectionComment(e.target.value)}
               >
                 <option value="">—</option>
-                {rejectionReasons.map((reason) => (
-                  <option key={reason} value={reason}>
-                    {reason}
+                {reasonOptions.map((reason) => (
+                  <option key={reason.value} value={reason.value}>
+                    {reason.label}
                   </option>
                 ))}
               </select>
             </div>
           )}
 
-          {/* Clerk */}
           <div className="bg-white rounded-lg shadow-sm px-3 py-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-dfxBlue-800 font-medium">Editor:</span>
-              <select
-                className="ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
-                value={clerk}
-                onChange={(e) => setClerk(e.target.value)}
-              >
-                <option value="">—</option>
-                {clerks.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <StaffIdentityBlock label="Editor:" />
           </div>
 
           {/* Save */}
@@ -441,7 +494,7 @@ export function ComplianceReviewPanel({
             <button
               className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
               onClick={handleSave}
-              disabled={isSaving || !decision || !clerk}
+              disabled={isSaving || isLoadingClerk || !decision || !clerk || isReasonMissing}
             >
               {isSaving ? 'Speichern...' : 'Speichern'}
             </button>

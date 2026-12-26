@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Home Screen Tiles', () => {
   test('should display service tiles on homepage', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Warte bis die Tiles geladen sind
@@ -11,7 +11,7 @@ test.describe('Home Screen Tiles', () => {
   });
 
   test('tiles should be clickable', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Finde alle Tile-Images
@@ -28,7 +28,7 @@ test.describe('Home Screen Tiles', () => {
   });
 
   test('should show DFX branding', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Prüfe ob DFX Branding vorhanden ist (im Title oder auf der Seite)

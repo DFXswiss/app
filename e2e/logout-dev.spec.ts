@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('Logout on DEV and verify account not accessible', async ({ page }) => {
-  const DEV_URL = 'https://dev.app.dfx.swiss';
+  const DEV_URL = 'https://dev-app.dfx.swiss';
   
   // Step 1: Go to account page (should still be logged in from previous session)
   console.log('1. Going to /account...');

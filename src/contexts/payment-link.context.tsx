@@ -1,15 +1,18 @@
 import {
-  AssetType,
+  ApiError,
   Blockchain,
+  hasPaymentQuote,
+  PaymentLinkMerchantInfo,
   PaymentLinkPaymentStatus,
+  PaymentLinkPayRequest,
+  PaymentLinkPayResponse,
+  PaymentStandard,
   PaymentStandardType,
-  useAssetContext,
   usePaymentRoutes,
 } from '@dfx.swiss/react';
-import BigNumber from 'bignumber.js';
-import { addMinutes } from 'date-fns';
 import {
   createContext,
+  type JSX,
   MutableRefObject,
   PropsWithChildren,
   useContext,
@@ -18,47 +21,81 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useMatch, useSearchParams } from 'react-router-dom';
 import { Api } from 'src/config/api';
 import { CloseType, useAppHandlingContext } from 'src/contexts/app-handling.context';
-import { AssetBalance } from 'src/contexts/balance.context';
 import {
-  PaymentAmount,
-  PaymentLinkPayRequest,
-  PaymentLinkPayResponse,
-  PaymentLinkPayTerminal,
-  PaymentStandard,
-  hasPaymentQuote as hasQuoteField,
-} from '@dfx.swiss/react';
-import { ExtendedPaymentLinkStatus, MetaMaskInfo, NoPaymentLinkPaymentStatus } from 'src/dto/payment-link.dto';
+  ExtendedPaymentLinkStatus,
+  NoPaymentLinkPaymentStatus,
+  PaymentLinkWalletPayment,
+  PaymentLinkWalletPaymentState,
+} from 'src/dto/payment-link.dto';
 import { usePolling } from 'src/hooks/polling';
 import { useSessionStore } from 'src/hooks/session-store.hook';
-import { Evm } from 'src/util/evm';
+import { ApiErrorCode, hasApiErrorCode } from 'src/util/api-error';
+import { lightningAddressOfLink } from 'src/util/lightning-address-link';
 import { Lnurl } from 'src/util/lnurl';
+import { InvalidPaymentLink, isDfxPaymentUrl } from 'src/util/payment-link-origin';
+import { mapWalletErrorMessage } from 'src/util/pending-wallet-request';
+import { hasUserRejectedCode } from 'src/util/user-rejection';
 import { fetchJson, url } from 'src/util/utils';
 import { useAppParams } from '../hooks/app-params.hook';
 import { Timer, useCountdown } from '../hooks/countdown.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useMetaMask, WalletType } from '../hooks/wallets/metamask.hook';
 
-const MERCHANT_INFO_KEY = 'merchant-info';
-
-async function fetchPaymentStandards(): Promise<PaymentStandard[]> {
-  const apiUrl = url({
-    base: Api.url,
-    path: `/${Api.version}/paymentLink/standard`,
-  });
-
-  const response = await fetch(apiUrl);
-  if (!response.ok) throw new Error(`Failed to fetch payment standards: HTTP ${response.status}`);
-
-  return response.json();
+// the in-app wallet's state of one payment: the API's answer for the wallet, the error of the last wallet check and the
+// error of the last payment attempt
+interface MetaMaskPayment {
+  answer?: PaymentLinkWalletPayment;
+  checkError?: string;
+  payError?: string;
 }
+
+// a transfer the in-app wallet sent for a payment, which the API has not confirmed yet: the query of its report
+// (GET lnurlp/tx/<id>), kept in the session store; message: the error of its last report, shown until a reload
+interface HeldReport {
+  payment: string;
+  quote: string;
+  method: string;
+  tx: string;
+  account: string;
+  message?: string;
+}
+
+// the result of a request to the wallet endpoint; applies: it is the newest request and the page shows a quote
+interface WalletResult {
+  applies: boolean;
+  account?: string;
+  answer?: PaymentLinkWalletPayment;
+  error?: Error;
+}
+
+type AnswerError = Error & { statusCode?: number };
+
+// the body of an answer of the API, or its message (and status) as the error of a refused request
+async function fetchAnswer<T>(target: string): Promise<T> {
+  const answer = await fetchJson(target);
+  if (answer.statusCode)
+    throw Object.assign(new Error(answer.message ?? 'Failed to get payment information'), {
+      statusCode: answer.statusCode,
+    });
+  return answer;
+}
+
+// the payment states in which a payment ended
+const ENDED_PAYMENT_STATUSES: ExtendedPaymentLinkStatus[] = [
+  PaymentLinkPaymentStatus.COMPLETED,
+  PaymentLinkPaymentStatus.CANCELLED,
+  PaymentLinkPaymentStatus.EXPIRED,
+];
 
 interface PaymentLinkInterface {
   error: string | undefined;
+  lightningAddress: string | undefined;
   merchant: string | undefined;
-  payRequest: PaymentLinkPayRequest | PaymentLinkPayTerminal | undefined;
+  merchantInfo: PaymentLinkMerchantInfo | undefined;
+  payRequest: PaymentLinkPayResponse | undefined;
   isMerchantMode: boolean;
   showAssets: boolean;
   showMap: boolean;
@@ -70,20 +107,22 @@ interface PaymentLinkInterface {
   isLoadingPaymentIdentifier: boolean;
   paymentStatus: ExtendedPaymentLinkStatus;
   isLoadingMetaMask: boolean;
-  metaMaskInfo: MetaMaskInfo | undefined;
+  metaMaskPayment: PaymentLinkWalletPayment | undefined;
   metaMaskError: string | undefined;
   isMetaMaskPaying: boolean;
-  paymentHasQuote: (request?: PaymentLinkPayTerminal | PaymentLinkPayRequest) => request is PaymentLinkPayRequest;
+  isMetaMaskReportHeld: boolean;
+  paymentHasQuote: (request?: PaymentLinkPayResponse) => request is PaymentLinkPayRequest;
   setPaymentIdentifier: (id: string | undefined) => void;
   setSessionApiUrl: (url?: string) => void;
   fetchPayRequest: (url: string) => Promise<void>;
   fetchPaymentIdentifier: (
-    payRequest: PaymentLinkPayTerminal | PaymentLinkPayRequest,
+    payRequest: PaymentLinkPayResponse,
     selectedPaymentMethod?: Blockchain,
     selectedAsset?: string,
   ) => Promise<void>;
   payWithMetaMask: () => Promise<void>;
-  assignLink: (externalId: string, publicName: string) => Promise<void>;
+  reportMetaMaskPaymentAgain: () => Promise<void>;
+  assignLink: (uniqueId: string, externalId: string | null | undefined, publicName: string) => Promise<void>;
 }
 
 const PaymentLinkContext = createContext<PaymentLinkInterface>(undefined as any);
@@ -94,43 +133,100 @@ export function usePaymentLinkContext(): PaymentLinkInterface {
 
 export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   const { navigate } = useNavigation();
-  const { assets, assetsLoading } = useAssetContext();
   const { timer, startTimer } = useCountdown();
   const { closeServices } = useAppHandlingContext();
-  const { paymentLinkApiUrlStore } = useSessionStore();
+  const { paymentLinkApiUrlStore, paymentLinkReportStore } = useSessionStore();
   const { redirectUri } = useAppParams();
-  const { assignPaymentLink } = usePaymentRoutes();
+  const { assignPaymentLink, getPaymentMerchantInfo, getPaymentStandards } = usePaymentRoutes();
 
-  const { isInstalled, getWalletType, requestAccount, requestBlockchain, createTransaction, readBalance } =
-    useMetaMask();
+  const { isInstalled, getWalletType, onWalletChange, requestAccount, requestChainId, sendTransaction } = useMetaMask();
 
   const { init: initPaymentPolling, stop: stopPaymentPolling } = usePolling();
   const { init: initWaitPolling, stop: stopWaitPolling } = usePolling({ timeInterval: 2000 });
 
   const [error, setError] = useState<string>();
   const [merchant, setMerchant] = useState<string>();
+  const [merchantInfo, setMerchantInfo] = useState<PaymentLinkMerchantInfo>();
   const [showAssets, setShowAssets] = useState<boolean>(false);
   const [showMap, setShowMap] = useState<boolean>(false);
   const [urlParams, setUrlParams] = useSearchParams();
+  // A `?lightning=` link of a passkey wallet's own Lightning address (the QR code of its Receive screen), read once per
+  // mount like the rest of the URL: the page shows the address and loads no payment link (lightning-address-link.ts).
+  // The merchant page keeps its precedence, and /pl/assign (the child route of this provider) handles the link as before;
+  // the router itself decides whether it shows that route (useMatch on the router's location), so case, trailing slashes
+  // and percent-encoding follow the router.
+  const isAssignRoute = !!useMatch('/pl/assign');
+  const [lightningAddress] = useState(() =>
+    urlParams.get('merchant') || isAssignRoute ? undefined : lightningAddressOfLink(urlParams.get('lightning')),
+  );
   const [apiPaymentStandards, setApiPaymentStandards] = useState<Record<string, PaymentStandard>>({});
   const [paymentStandards, setPaymentStandards] = useState<PaymentStandard[]>();
-  const [payRequest, setPayRequest] = useState<PaymentLinkPayTerminal | PaymentLinkPayRequest>();
+  const [payRequest, setPayRequest] = useState<PaymentLinkPayResponse>();
   const [paymentStatus, setPaymentStatus] = useState<ExtendedPaymentLinkStatus>(PaymentLinkPaymentStatus.PENDING);
 
   const [paymentIdentifier, setPaymentIdentifier] = useState<string>();
   const [isLoadingPaymentIdentifier, setIsLoadingPaymentIdentifier] = useState(false);
 
   const [isLoadingMetaMask, setIsLoadingMetaMask] = useState(false);
-  const [metaMaskInfo, setMetaMaskInfo] = useState<MetaMaskInfo>();
   const [isMetaMaskPaying, setIsMetaMaskPaying] = useState(false);
-  const [metaMaskError, setMetaMaskError] = useState<string>();
+  // per payment, so an answer or an error that arrives after the page moved on to another payment is not shown for it
+  const [metaMaskPayments, setMetaMaskPayments] = useState<Record<string, MetaMaskPayment>>({});
+  // The page holds only the wallet's own hash of a sent transfer, from the moment the wallet returns it until the API
+  // has it (its report got an answer, or the API answers Sent): only the wallet knows the hash until then. While it is
+  // held, also across a reload of the page, the visitor reports the same transfer again instead of paying a second
+  // time. The API decides everything else.
+  const [heldReport, setHeldReport] = useState<HeldReport | undefined>(readHeldReport);
+  const shownPayment = hasQuote(payRequest) ? payRequest.quote.payment : undefined;
+  const shownMetaMaskPayment = shownPayment ? metaMaskPayments[shownPayment] : undefined;
+  const shownHeldReport = heldReport?.payment === shownPayment ? heldReport : undefined;
+  const metaMaskPayment = shownMetaMaskPayment?.answer;
+  const metaMaskError = shownHeldReport?.message ?? shownMetaMaskPayment?.payError ?? shownMetaMaskPayment?.checkError;
+  // the pay request the page shows now, read when a payment attempt ends
+  const shownPayRequest = useRef(payRequest);
+  shownPayRequest.current = payRequest;
+  // the number of the newest request to the wallet endpoint: only its answer is applied
+  const walletRequest = useRef(0);
+
+  // A held hash is dropped when the page shows another payment, or when the payment it shows ended (completed,
+  // cancelled, expired); never for an error answer of the pay request or of the wait for the payment.
+  useEffect(() => {
+    if (shownPayment) dropHeldReport((payment) => payment !== shownPayment);
+  }, [shownPayment]);
+  useEffect(() => {
+    if (ENDED_PAYMENT_STATUSES.includes(paymentStatus)) dropHeldReport(() => true);
+  }, [paymentStatus]);
+
+  function readHeldReport(): HeldReport | undefined {
+    const stored = paymentLinkReportStore.get();
+    try {
+      return stored ? JSON.parse(stored) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function holdReport(held: HeldReport) {
+    const { payment, quote, method, tx, account } = held;
+    setHeldReport(held);
+    paymentLinkReportStore.set(JSON.stringify({ payment, quote, method, tx, account }));
+  }
+
+  // drops the held report when `drop` says so for its payment
+  function dropHeldReport(drop: (payment: string) => boolean) {
+    setHeldReport((held) => (held && drop(held.payment) ? undefined : held));
+    const stored = readHeldReport();
+    if (stored && drop(stored.payment)) paymentLinkReportStore.remove();
+  }
 
   const sessionApiUrl = useRef<string>(paymentLinkApiUrlStore.get() ?? '');
 
-  const callbackUrl = useRef<string>();
+  const callbackUrl = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    fetchPaymentStandards()
+    // the address page offers no payment standard
+    if (lightningAddress) return;
+
+    getPaymentStandards()
       .then((standards) => {
         const standardsMap = Object.fromEntries(standards.map((standard) => [standard.id, standard]));
         setApiPaymentStandards(standardsMap);
@@ -149,6 +245,17 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     newUrl ? paymentLinkApiUrlStore.set(newUrl) : paymentLinkApiUrlStore.remove();
   };
 
+  // a link or callback outside DFX is neither fetched nor polled, and nothing of it stays stored
+  const rejectPaymentLink = () => {
+    setSessionApiUrl(undefined);
+    stopPaymentPolling();
+    stopWaitPolling();
+    setPayRequest(undefined);
+    setError(InvalidPaymentLink);
+  };
+
+  const hasDfxCallback = (request: PaymentLinkPayResponse) => !hasQuote(request) || isDfxPaymentUrl(request.callback);
+
   const isPaymentInvoiceRequest = (params: URLSearchParams) => {
     const routeId = params.get('routeId') || params.get('route') || params.get('r');
     const externalId = params.get('externalId') || params.get('e') || params.get('message') || params.get('m');
@@ -157,10 +264,11 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     return routeId && externalId && amount;
   };
 
+  const merchantUrlParam = urlParams.get('merchant');
+
   // Handle URL parameters
   useEffect(() => {
     const lightningUrlParam = urlParams.get('lightning');
-    const merchantUrlParam = urlParams.get('merchant');
     const showAssets = urlParams.has('showAssets');
     const showMap = urlParams.has('showMap');
 
@@ -175,25 +283,14 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     }
 
     if (merchantUrlParam) {
-      setMerchant(merchantUrlParam);
-
-      // Dummy payment to fetch available payment methods
-      const minimalPaymentUrl = url({
-        base: Api.url,
-        path: `/${Api.version}/paymentLink/payment`,
-        params: new URLSearchParams({
-          route: merchantUrlParam,
-          amount: '0.01',
-          currency: 'CHF',
-          externalId: `${MERCHANT_INFO_KEY}-${Date.now()}`,
-          message: 'Fetch merchant info',
-        }),
-      });
-
-      setSessionApiUrl(minimalPaymentUrl);
-      fetchPayRequest(minimalPaymentUrl, true);
+      // the merchant page has no payment, so no stored payment URL is reused from here
+      setSessionApiUrl(undefined);
       return;
     }
+
+    // The address page sends no request (also none to the address domain), writes nothing to the session store and
+    // does not show a payment link kept there instead of the address.
+    if (lightningAddress) return;
 
     let apiUrl: string | undefined = sessionApiUrl.current;
     if (lightningUrlParam) {
@@ -222,46 +319,67 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     };
   }, []);
 
+  // Merchant page, reloaded when the merchant route in the URL changes. A provider opened for a
+  // payment keeps it: it reads its URL once per mount and is not built to switch to a merchant.
+  useEffect(() => {
+    if (!merchantUrlParam || sessionApiUrl.current) return;
+
+    // an answer for a route the URL no longer shows is dropped
+    let isCurrent = true;
+    setMerchant(merchantUrlParam);
+    setMerchantInfo(undefined);
+    setError(undefined);
+
+    getPaymentMerchantInfo(merchantUrlParam)
+      .then((info) => isCurrent && setMerchantInfo(info))
+      .catch((e: ApiError) => isCurrent && setError(e.message || 'Unknown Error'));
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [merchantUrlParam]);
+
   // MetaMask in-app browser
   useEffect(() => {
-    if (hasQuote(payRequest) && isInstalled() && getWalletType() === WalletType.IN_APP_BROWSER && !assetsLoading) {
-      loadMetaMaskInfo();
-    } else {
-      setMetaMaskInfo(undefined);
-    }
-  }, [payRequest, isInstalled, getWalletType, assetsLoading]);
+    if (!hasQuote(payRequest) || !isInstalled() || getWalletType() !== WalletType.IN_APP_BROWSER) return;
 
-  async function fetchPayRequest(url: string, merchantMode = false): Promise<void> {
+    loadMetaMaskPayment(payRequest);
+    // after a switch of the wallet the new check decides what is shown, not the error of an earlier tap
+    return onWalletChange(() => {
+      updateMetaMaskPayment(payRequest.quote.payment, { payError: undefined });
+      loadMetaMaskPayment(payRequest);
+    });
+  }, [payRequest, isInstalled, getWalletType]);
+
+  async function fetchPayRequest(url: string): Promise<void> {
     setError(undefined);
+
+    // also guards the URL restored from the session store and every reload of it
+    if (!isDfxPaymentUrl(url)) return rejectPaymentLink();
 
     try {
       const urlObj = new URL(url);
       urlObj.searchParams.set('timeout', '0');
       const payRequest = await fetchJson<PaymentLinkPayResponse>(urlObj);
+      if (!hasDfxCallback(payRequest)) return rejectPaymentLink();
 
-      if (merchantMode) {
-        setPayRequest(payRequest);
-        return;
-      }
-
-      if (!hasQuoteField(payRequest) && payRequest.statusCode === 400 && payRequest.message.includes('not assigned')) {
+      if (hasApiErrorCode(payRequest, ApiErrorCode.PAYMENT_LINK_NOT_ASSIGNED)) {
         setPayRequest(payRequest);
         navigate('/pl/assign');
         return;
       }
 
-      const status = getStatusFromPayRequest(payRequest);
-
       setPayRequest(payRequest);
-      setPaymentStatus(status);
+      setPaymentStatus(getStatusFromPayRequest(payRequest));
 
-      // A pending status is only ever derived from a quoted response, but the type cannot know that.
-      if (status === PaymentLinkPaymentStatus.PENDING && hasQuoteField(payRequest)) {
+      // a request with a quote has a pending payment
+      if (hasQuote(payRequest)) {
         return waitPayment(payRequest);
       }
 
       urlObj.searchParams.set('timeout', '10');
       initPaymentPolling(urlObj, (response) => {
+        if (!hasDfxCallback(response)) return rejectPaymentLink();
         setPayRequest(response);
 
         const status = getStatusFromPayRequest(response);
@@ -282,7 +400,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     }
   }
 
-  function setPaymentStandardSelection(data: PaymentLinkPayRequest | PaymentLinkPayTerminal) {
+  function setPaymentStandardSelection(data: PaymentLinkPayResponse) {
     if (!hasQuote(data) || paymentStandards) return;
 
     const possibleStandards: PaymentStandard[] = data.possibleStandards.flatMap((type: PaymentStandardType) => {
@@ -332,11 +450,11 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     });
   }
 
-  function hasQuote(request?: PaymentLinkPayTerminal | PaymentLinkPayRequest): request is PaymentLinkPayRequest {
-    return !!request && 'quote' in request && !payRequest?.externalId?.includes(MERCHANT_INFO_KEY);
+  function hasQuote(request?: PaymentLinkPayResponse): request is PaymentLinkPayRequest {
+    return !!request && hasPaymentQuote(request);
   }
 
-  const getStatusFromPayRequest = (payRequest: PaymentLinkPayRequest | PaymentLinkPayTerminal) => {
+  const getStatusFromPayRequest = (payRequest: PaymentLinkPayResponse) => {
     if (hasQuote(payRequest)) {
       return PaymentLinkPaymentStatus.PENDING;
     } else if (payRequest.message?.toLowerCase().includes('payment complete')) {
@@ -347,6 +465,10 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   };
 
   async function invokeCallback(_callbackUrl: string): Promise<string | undefined> {
+    if (!isDfxPaymentUrl(_callbackUrl)) {
+      rejectPaymentLink();
+      return;
+    }
     if (callbackUrl.current === _callbackUrl) return;
     callbackUrl.current = _callbackUrl;
 
@@ -368,16 +490,11 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   }
 
   async function fetchPaymentIdentifier(
-    payRequest: PaymentLinkPayTerminal | PaymentLinkPayRequest,
+    payRequest: PaymentLinkPayResponse,
     selectedPaymentMethod?: Blockchain,
     selectedAsset?: string,
   ): Promise<void> {
-    if (
-      !hasQuote(payRequest) ||
-      (payRequest.standard === PaymentStandardType.PAY_TO_ADDRESS && !(selectedPaymentMethod && selectedAsset))
-    ) {
-      return;
-    }
+    if (!hasQuote(payRequest)) return;
 
     switch (payRequest.standard) {
       case PaymentStandardType.OPEN_CRYPTO_PAY:
@@ -393,13 +510,15 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
         );
         break;
       case PaymentStandardType.PAY_TO_ADDRESS:
+        if (!selectedPaymentMethod || !selectedAsset) return;
+
         invokeCallback(
           url({
             base: payRequest.callback,
             params: new URLSearchParams({
               quote: payRequest.quote.id,
-              method: selectedPaymentMethod ?? '',
-              asset: selectedAsset ?? '',
+              method: selectedPaymentMethod,
+              asset: selectedAsset,
             }),
           }),
         );
@@ -430,116 +549,157 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   }
 
   // --- META MASK IN-APP BROWSER --- //
-  async function loadMetaMaskInfo() {
-    if (!hasQuote(payRequest)) return;
-
-    setIsLoadingMetaMask(true);
-
-    try {
-      const address = await requestAccount();
-      const blockchain = await requestBlockchain();
-      if (!address || !blockchain) throw new Error('Failed to get account');
-
-      const hasShortExpiration = new Date(payRequest.quote.expiration) < addMinutes(new Date(), 1);
-
-      const matchingTransferAmount = payRequest.transferAmounts.find((item) => item.method === blockchain);
-      if (!matchingTransferAmount || (hasShortExpiration && blockchain === Blockchain.ETHEREUM))
-        throw new Error('Selected blockchain is not supported');
-
-      const transferAsset = await findAssetWithBalance(
-        address,
-        blockchain as Blockchain,
-        matchingTransferAmount.assets,
-      );
-      if (!transferAsset)
-        throw new Error('InApp Browser Payment is not yet activated. This function is still under development.');
-
-      setMetaMaskInfo({
-        accountAddress: address,
-        transferAsset: transferAsset.asset,
-        transferAmount: transferAsset.amount,
-        minFee: matchingTransferAmount.minFee,
-      });
-    } catch (e) {
-      const error = e as Error;
-      setMetaMaskError(error.message);
-    } finally {
-      setIsLoadingMetaMask(false);
-    }
+  function updateMetaMaskPayment(payment: string, update: MetaMaskPayment) {
+    setMetaMaskPayments((payments) => ({ ...payments, [payment]: { ...payments[payment], ...update } }));
   }
 
-  async function findAssetWithBalance(
-    address: string,
-    blockchain: Blockchain,
-    transferAmounts: PaymentAmount[],
-  ): Promise<AssetBalance | undefined> {
-    transferAmounts.sort((a, b) => (a.asset === 'dEURO' ? -1 : b.asset === 'dEURO' ? 1 : 0));
+  // asks the API how the wallet pays the quote; with send, the API activates the quote and builds the transaction
+  async function requestWalletPayment(payRequest: PaymentLinkPayRequest, send?: boolean) {
+    const account = await requestAccount();
+    if (!account) throw new Error('Failed to get account');
+    const chain = await requestChainId();
 
-    for (const transferAmount of transferAmounts) {
-      const asset = assets.get(blockchain)?.find((a) => a.name === transferAmount.asset);
-      if (!asset) continue;
+    const params = new URLSearchParams({ quote: payRequest.quote.id, account, chain: chain.toString() });
+    if (send) params.set('send', 'true');
+    const answer = await fetchAnswer<PaymentLinkWalletPayment>(
+      url({ base: payRequest.callback.replace('/cb/', '/wallet/'), params }),
+    );
 
-      const balance = await readBalance(asset, address, true);
-      if (transferAmount.amount && balance.amount >= transferAmount.amount)
-        return { asset: asset, amount: transferAmount.amount };
-    }
+    return { account, answer };
+  }
+
+  // every request to the wallet endpoint gets a number: only the newest one applies its answer, and only its answer ends
+  // the loading state; every new quote the page shows starts a request, so the newest one is for that quote, and an
+  // answer that arrives once the page shows no quote any more is dropped
+  async function askWallet(payRequest: PaymentLinkPayRequest, send?: boolean): Promise<WalletResult> {
+    const request = ++walletRequest.current;
+    const result: Omit<WalletResult, 'applies'> = await requestWalletPayment(payRequest, send).catch(
+      (error: Error) => ({ error }),
+    );
+
+    const isNewest = request === walletRequest.current;
+    if (isNewest) setIsLoadingMetaMask(false);
+    const shown = shownPayRequest.current;
+    return { ...result, applies: isNewest && hasQuote(shown) };
+  }
+
+  async function loadMetaMaskPayment(payRequest: PaymentLinkPayRequest): Promise<PaymentLinkWalletPayment | undefined> {
+    setIsLoadingMetaMask(true);
+
+    const { applies, answer, error } = await askWallet(payRequest);
+    if (applies)
+      updateMetaMaskPayment(
+        payRequest.quote.payment,
+        error
+          ? { answer: undefined, checkError: mapWalletErrorMessage(error.message) }
+          : { answer, checkError: undefined },
+      );
+    // the API has the transfer: its hash is no longer held
+    if (answer?.state === PaymentLinkWalletPaymentState.SENT)
+      dropHeldReport((payment) => payment === payRequest.quote.payment);
+
+    return answer;
+  }
+
+  // Reports the sent transfer, then asks the API for its answer for the wallet and shows it. Once the API answered the
+  // report (200, 400, 404, ...) the page holds the hash no more: the API has it and decides. The report's error, if
+  // any, shows only with an answer that is not Sent (Pay for Payable): a 404 alone is no reason for Pay, the report of
+  // a quote that expired while the wallet sent answers 404 although the API recorded it. When the wallet check fails
+  // after an answered report, its error shows without Pay, and the next check decides. Only a report that got no
+  // answer of the API (a network error, 429 or 5xx) keeps the hash held until the API answers Sent.
+  async function reportAndCheck(callback: string, held: HeldReport) {
+    const { payment, quote, method, tx, account } = held;
+    const failure = await fetchAnswer(
+      url({ base: callback.replace('/cb', '/tx'), params: new URLSearchParams({ quote, method, tx, account }) }),
+    ).then(
+      () => undefined,
+      (e: AnswerError) => e,
+    );
+    const statusCode = failure?.statusCode;
+    const isUnanswered = !!failure && (!statusCode || statusCode === 429 || statusCode >= 500);
+    if (!isUnanswered) dropHeldReport((heldPayment) => heldPayment === payment);
+
+    const shown = shownPayRequest.current;
+    if (!hasQuote(shown)) return;
+    const answer = await loadMetaMaskPayment(shown);
+    if (shown.quote.payment !== payment || answer?.state === PaymentLinkWalletPaymentState.SENT) return;
+
+    // the API did not get the report: the hash stays held, with the report's error
+    if (isUnanswered) holdReport({ ...held, message: (failure as AnswerError).message });
+    else if (failure && answer) updateMetaMaskPayment(payment, { payError: failure.message });
   }
 
   async function payWithMetaMask() {
-    if (!hasQuote(payRequest) || !metaMaskInfo) return;
+    // no second transfer while the report of a sent one did not reach the API
+    if (!hasQuote(payRequest) || shownHeldReport) return;
 
+    const payment = payRequest.quote.payment;
+    updateMetaMaskPayment(payment, { payError: undefined });
     setIsMetaMaskPaying(true);
 
     try {
-      const asset = metaMaskInfo.transferAsset;
+      const { applies, account, answer, error } = await askWallet(payRequest, true);
+      if (error) throw error;
 
-      const paymentUri = await invokeCallback(
-        url({
-          base: payRequest.callback,
-          params: new URLSearchParams({
-            quote: payRequest.quote.id,
-            method: asset.blockchain,
-            asset: asset.name,
-          }),
-        }),
-      );
-      if (!paymentUri) throw new Error('Failed to get payment information');
+      const tapAnswer = answer as PaymentLinkWalletPayment;
+      if (tapAnswer.state !== PaymentLinkWalletPaymentState.PAYABLE) {
+        if (applies) updateMetaMaskPayment(payment, { answer: tapAnswer });
+        return;
+      }
+      if (!tapAnswer.transaction) throw new Error('Failed to get payment information');
 
-      const paymentData = Evm.decodeUri(paymentUri);
+      const tx = await sendTransaction(tapAnswer.transaction);
 
-      const address = asset.type === AssetType.COIN ? paymentData?.address : paymentData?.tokenContractAddress;
-      const amount = paymentData?.amount;
-      if (!address || !amount) throw new Error('Failed to get payment information');
-
-      const tx = await createTransaction(new BigNumber(amount), asset, metaMaskInfo.accountAddress, address, {
-        isWeiAmount: true,
-        gasPrice: metaMaskInfo.minFee,
-      });
-      await fetchJson(
-        url({
-          base: payRequest.callback.replace('/cb', '/tx'),
-          params: new URLSearchParams({ quote: payRequest.quote.id, method: asset.blockchain, tx }),
-        }),
-      );
+      // held before it is reported, so a reload while the report is on its way offers no second payment
+      const held = {
+        payment,
+        quote: payRequest.quote.id,
+        method: tapAnswer.blockchain as string,
+        tx,
+        account: account as string,
+      };
+      const shown = shownPayRequest.current;
+      if (hasQuote(shown) && shown.quote.payment === payment) holdReport(held);
+      await reportAndCheck(payRequest.callback, held);
     } catch (e) {
-      const error = e as Error;
-      setMetaMaskError(error.message);
+      // a transfer the visitor cancelled in the wallet ends without an error and without a report
+      if (!hasUserRejectedCode(e))
+        updateMetaMaskPayment(payment, { payError: mapWalletErrorMessage((e as Error).message) });
     } finally {
       setIsMetaMaskPaying(false);
     }
   }
 
-  async function assignLink(externalId: string, publicName: string): Promise<void> {
-    await assignPaymentLink({ publicName }, undefined, externalId);
+  // reports the held transfer again (also after a reload): the same quote, method, hash and account
+  async function reportMetaMaskPaymentAgain() {
+    if (!shownHeldReport) return;
+
+    setIsMetaMaskPaying(true);
+    await reportAndCheck((payRequest as PaymentLinkPayRequest).callback, shownHeldReport);
+    setIsMetaMaskPaying(false);
+  }
+
+  // The backend authenticates the anonymous assignment by the blank's random uniqueId (the `id` of the
+  // "not assigned" answer, taken from its QR code); the externalId only narrows the lookup. That answer
+  // carries `"externalId": null` for a blank without one, and the query builder drops only `undefined`,
+  // so a null is sent as no narrowing instead of `externalLinkId=null`.
+  async function assignLink(
+    uniqueId: string,
+    externalId: string | null | undefined,
+    publicName: string,
+  ): Promise<void> {
+    await assignPaymentLink({ uniqueId, publicName }, undefined, externalId ?? undefined);
     await fetchPayRequest(sessionApiUrl.current);
   }
 
   const context = useMemo(
     () => ({
       error,
+      lightningAddress,
       merchant,
+      merchantInfo,
       payRequest,
-      isMerchantMode: payRequest?.externalId?.includes(MERCHANT_INFO_KEY) || false,
+      isMerchantMode: !!merchant,
       showAssets,
       showMap,
       timer,
@@ -550,20 +710,24 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       isLoadingPaymentIdentifier,
       paymentStatus,
       isLoadingMetaMask,
-      metaMaskInfo,
+      metaMaskPayment,
       metaMaskError,
       isMetaMaskPaying,
+      isMetaMaskReportHeld: !!shownHeldReport,
       paymentHasQuote: hasQuote,
       setPaymentIdentifier,
       setSessionApiUrl,
       fetchPayRequest,
       fetchPaymentIdentifier,
       payWithMetaMask,
+      reportMetaMaskPaymentAgain,
       assignLink,
     }),
     [
       error,
+      lightningAddress,
       merchant,
+      merchantInfo,
       payRequest,
       timer,
       paymentStandards,
@@ -571,9 +735,10 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       isLoadingPaymentIdentifier,
       paymentStatus,
       isLoadingMetaMask,
-      metaMaskInfo,
+      metaMaskPayment,
       metaMaskError,
       isMetaMaskPaying,
+      shownHeldReport,
       showAssets,
       showMap,
     ],

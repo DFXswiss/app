@@ -1,9 +1,18 @@
-import { ApiError, PaymentLink, PaymentLinkPaymentStatus, useApi } from '@dfx.swiss/react';
+import {
+  ApiError,
+  PaymentLink,
+  PaymentLinkHistory,
+  PaymentLinkPayment,
+  PaymentLinkPaymentStatus,
+  PaymentLinkPayRequest,
+  useApi,
+  usePaymentRoutes,
+} from '@dfx.swiss/react';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { PaymentLinkHistory, PaymentLinkPayRequest } from '@dfx.swiss/react';
 import { ExtendedPaymentLinkStatus, NoPaymentLinkPaymentStatus } from 'src/dto/payment-link.dto';
 import { Lnurl } from 'src/util/lnurl';
+import { InvalidPaymentLink, isDfxPaymentUrl } from 'src/util/payment-link-origin';
 import { fetchJson, url } from 'src/util/utils';
 
 interface PaymentPosContextType {
@@ -28,6 +37,7 @@ export function usePaymentPosContext() {
 
 export default function PaymentLinkPosContext({ children }: { children: React.ReactNode }): JSX.Element {
   const { call } = useApi();
+  const { getPaymentLinkHistory, waitForPaymentLinkPayment } = usePaymentRoutes();
 
   const [payRequest, setPayRequest] = useState<PaymentLinkPayRequest>();
   const [paymentStatus, setPaymentStatus] = useState<ExtendedPaymentLinkStatus>();
@@ -60,15 +70,10 @@ export default function PaymentLinkPosContext({ children }: { children: React.Re
   const checkIsPendingPayment = async () => {
     if (!key || !payRequest) return;
 
-    const params = new URLSearchParams({
-      externalLinkId: payRequest.externalId as string,
-      status: PaymentLinkPaymentStatus.PENDING,
-      key: key,
-    });
-
-    const history = await call<PaymentLinkHistory[]>({
-      url: `paymentLink/history?${params.toString()}`,
-      method: 'GET',
+    const history = await getPaymentLinkHistory({
+      externalLinkId: payRequest.externalId,
+      status: [PaymentLinkPaymentStatus.PENDING],
+      key,
     }).catch(unauthorizedResponse);
 
     return history?.[0]?.payments[0] ? payRequest.externalId : undefined;
@@ -78,20 +83,14 @@ export default function PaymentLinkPosContext({ children }: { children: React.Re
     const externalLinkId = await checkIsPendingPayment();
     if (!externalLinkId) return setPaymentStatus(NoPaymentLinkPaymentStatus.NO_PAYMENT);
 
-    const params = new URLSearchParams({
-      externalLinkId,
-      key,
-    });
-
-    return call<{ payment: { status: PaymentLinkPaymentStatus } }>({
-      url: `paymentLink/payment/wait?${params.toString()}`,
-      method: 'GET',
-    })
-      .then(({ payment }) => setPaymentStatus(payment.status))
+    // the API answers the wait with the link and the payment it waited for
+    return waitForPaymentLinkPayment({ externalLinkId, key })
+      .then(({ payment }) => setPaymentStatus((payment as PaymentLinkPayment).status))
       .catch(unauthorizedResponse)
       .catch(fetchWait);
   };
 
+  // Creating and cancelling a payment with an access key: the SDK sends no `key` for these two yet.
   const createPayment = useCallback(
     async (data: { amount: number }) => {
       if (!key || !payRequest) return;
@@ -137,20 +136,15 @@ export default function PaymentLinkPosContext({ children }: { children: React.Re
   const fetchTransactionHistory = useCallback(async () => {
     if (!key || !payRequest) return;
 
-    const params = new URLSearchParams({
-      externalLinkId: payRequest.externalId as string,
+    return getPaymentLinkHistory({
+      externalLinkId: payRequest.externalId,
       status: [
         PaymentLinkPaymentStatus.PENDING,
         PaymentLinkPaymentStatus.COMPLETED,
         PaymentLinkPaymentStatus.CANCELLED,
         PaymentLinkPaymentStatus.EXPIRED,
-      ].join(','),
-      key: key,
-    });
-
-    return call<PaymentLinkHistory[]>({
-      url: `paymentLink/history?${params.toString()}`,
-      method: 'GET',
+      ],
+      key,
     })
       .then((response) => {
         if (!response?.length) return undefined;
@@ -161,19 +155,11 @@ export default function PaymentLinkPosContext({ children }: { children: React.Re
         };
       })
       .catch(unauthorizedResponse);
-  }, [key, payRequest, call]);
+  }, [key, payRequest, getPaymentLinkHistory]);
 
   const checkAuthentication = useCallback(
     async (key: string) => {
-      const params = new URLSearchParams({
-        externalLinkId: payRequest?.externalId as string,
-        key: key,
-      });
-
-      return call<PaymentLinkHistory[]>({
-        url: `paymentLink/history?${params.toString()}`,
-        method: 'GET',
-      }).then(() => {
+      return getPaymentLinkHistory({ externalLinkId: payRequest?.externalId, key }).then(() => {
         setIsAuthenticated(true);
       });
     },
@@ -183,7 +169,9 @@ export default function PaymentLinkPosContext({ children }: { children: React.Re
   // Initialization
   useEffect(() => {
     if (!lightning) return;
-    const decodedUrl = Lnurl.decode(lightning) as string;
+    const decodedUrl = Lnurl.decode(lightning);
+    // every later load and the QR code use this address, so only a DFX one is kept
+    if (!decodedUrl || !isDfxPaymentUrl(decodedUrl)) return setError(InvalidPaymentLink);
 
     fetchPayRequest(decodedUrl).catch((e) => setError(e.message ?? 'Unknown Error'));
     setApiUrl(decodedUrl);

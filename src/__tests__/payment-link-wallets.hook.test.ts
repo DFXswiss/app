@@ -1,10 +1,7 @@
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { LIGHTNING: 'Lightning', Ethereum: 'Ethereum' },
+  C2BPaymentMethod: { BINANCE_PAY: 'BinancePay', KUCOIN_PAY: 'KucoinPay' },
   PaymentLinkMode: { PUBLIC: 'Public' },
-}));
-
-jest.mock('src/dto/payment-link.dto', () => ({
-  C2BPaymentMethod: { BINANCE_PAY: 'BinancePay', KUCOINPAY: 'KuCoinPay' },
 }));
 
 jest.mock('src/config/api', () => ({
@@ -21,7 +18,8 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { usePaymentLinkWallets } from '../hooks/payment-link-wallets.hook';
 import { WalletInfo } from 'src/dto/payment-link.dto';
 
-const LNURL = 'lnurl1dp68gurn8ghj7um9wfmxjcm99e3k7mf0v9cxj0m385ekvcenxc6r2c35xvukxefcv5mkvv34x5ekzd3ev56nyd3hxqurzepexejxxepnxscrvwfnv9nxzcn9xq6xyefhvgcxxcmmx4zkyvf5xq6ryvfev9jx2vfexgckyef5xq6x2efnxgcxxcmmx4zkyvf5xq6ryvfev9jx2';
+const LNURL =
+  'lnurl1dp68gurn8ghj7um9wfmxjcm99e3k7mf0v9cxj0m385ekvcenxc6r2c35xvukxefcv5mkvv34x5ekzd3ev56nyd3hxqurzepexejxxepnxscrvwfnv9nxzcn9xq6xyefhvgcxxcmmx4zkyvf5xq6ryvfev9jx2vfexgckyef5xq6x2efnxgcxxcmmx4zkyvf5xq6ryvfev9jx2';
 
 const realUnitWallet = {
   id: 99,
@@ -130,5 +128,67 @@ describe('usePaymentLinkWallets', () => {
 
     const deeplink = await result.current.getDeeplinkByWalletId(7);
     expect(deeplink).toBe(`phoenix:lightning:${LNURL}`);
+  });
+
+  describe('wallets that open the payment of one transfer method', () => {
+    const supportedMethods = ['Lightning', 'BinancePay', 'KucoinPay'];
+    const wallet = (name: string) => ({ id: 5, name, deepLink: 'app:', supportedMethods, active: true }) as WalletInfo;
+    let fetchMock: jest.Mock;
+
+    // the wallet list first, then the callback of the quote
+    function answer(name: string, callback: unknown): void {
+      fetchMock = jest
+        .fn()
+        .mockResolvedValueOnce({ ok: true, json: async () => [wallet(name)] })
+        .mockResolvedValue({ ok: true, json: async () => callback });
+      global.fetch = fetchMock as unknown as typeof fetch;
+    }
+
+    async function deeplink(): Promise<string | undefined> {
+      const { result } = renderHook(() => usePaymentLinkWallets());
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      return result.current.getDeeplinkByWalletId(5);
+    }
+
+    beforeEach(() => {
+      mockUsePaymentLinkContext.mockReturnValue({
+        paymentIdentifier: `https://pay.example.com/?lightning=${LNURL}`,
+        payRequest: {
+          callback: 'https://api.example.com/v1/lnurlp/cb/pl_1',
+          quote: { id: 'quote-1' },
+          transferAmounts: [
+            { method: 'Lightning', available: true, assets: [{ asset: 'BTC', amount: '0.0001' }] },
+            { method: 'BinancePay', available: true, assets: [{ asset: 'USDT', amount: '5' }] },
+            { method: 'KucoinPay', available: true, assets: [{ asset: 'USDC', amount: '5' }] },
+          ],
+        },
+        paymentHasQuote: () => true,
+      });
+    });
+
+    it.each([
+      ['Muun', 'Lightning', 'BTC', { pr: 'lnbc1' }, 'app:lnbc1'],
+      ['Binance', 'BinancePay', 'USDT', { uri: 'https://binance.example.com/pay' }, 'https://binance.example.com/pay'],
+      ['KuCoin Pay', 'KucoinPay', 'USDC', { uri: 'https://kucoin.example.com/pay' }, 'https://kucoin.example.com/pay'],
+    ])('%s asks for the method %s', async (name, method, asset, callback, expected) => {
+      answer(name, callback);
+
+      await expect(deeplink()).resolves.toBe(expected);
+
+      const requested = new URL(String(fetchMock.mock.calls[1][0]));
+      expect(Object.fromEntries(requested.searchParams)).toEqual({ quote: 'quote-1', method, asset });
+    });
+
+    it.each([['Binance'], ['KuCoin Pay']])('%s has no deeplink without a quote', async (name) => {
+      mockUsePaymentLinkContext.mockReturnValue({
+        paymentIdentifier: `https://pay.example.com/?lightning=${LNURL}`,
+        payRequest: { id: 'pl_1' },
+        paymentHasQuote: () => false,
+      });
+      answer(name, undefined);
+
+      await expect(deeplink()).resolves.toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 });

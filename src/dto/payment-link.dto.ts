@@ -1,4 +1,11 @@
-import { Asset, PaymentLinkPaymentStatus, TransferMethod } from '@dfx.swiss/react';
+import { Asset, Blockchain, PaymentLinkPaymentStatus, TransferMethod } from '@dfx.swiss/react';
+
+// the page state of a link without an active payment; the API never sends it as a status
+export enum NoPaymentLinkPaymentStatus {
+  NO_PAYMENT = 'NoPayment',
+}
+
+export type ExtendedPaymentLinkStatus = PaymentLinkPaymentStatus | NoPaymentLinkPaymentStatus;
 
 export interface WalletInfo {
   id: number;
@@ -16,21 +23,25 @@ export interface WalletInfo {
   active?: boolean;
 }
 
-export interface MetaMaskInfo {
-  accountAddress: string;
-  transferAsset: Asset;
-  transferAmount: number;
-  minFee: number;
+export enum PaymentLinkWalletPaymentState {
+  PAYABLE = 'Payable',
+  SENT = 'Sent',
+  UNSUPPORTED_BLOCKCHAIN = 'UnsupportedBlockchain',
+  INSUFFICIENT_BALANCE = 'InsufficientBalance',
 }
 
-/** Screen state for a terminal with no active payment. Not a status the API ever sends. */
-export enum NoPaymentLinkPaymentStatus {
-  NO_PAYMENT = 'NoPayment',
-}
-
-export type ExtendedPaymentLinkStatus = PaymentLinkPaymentStatus | NoPaymentLinkPaymentStatus;
-
-/** Shape of the LNURL wait response, which reports the status on its own. */
-export interface PaymentStatus {
-  status: PaymentLinkPaymentStatus;
+// the API's answer for the wallet of the in-app wallet browser (GET lnurlp/wallet/:id)
+export interface PaymentLinkWalletPayment {
+  state: PaymentLinkWalletPaymentState;
+  blockchain?: Blockchain;
+  asset?: string;
+  amount?: number;
+  transaction?: {
+    chainId: string;
+    from: string;
+    to: string;
+    data: string;
+    value: string;
+  };
+  txId?: string;
 }

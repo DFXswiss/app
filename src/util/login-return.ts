@@ -1,0 +1,66 @@
+import { normalizeRoute } from './deleted-address';
+import { storageGetJson, storageRemove, storageSetJson } from './safe-storage';
+
+// The pages a sign-in returns to also across a full page load (a reload of /login, the passkey wallet, the return of
+// an external wallet): a page that needs a signed-in DFX account and sends a signed-out visitor to /login. Only these
+// constant paths are ever returned, never a value read from storage or the address bar, so the stored target cannot
+// point to another site, carry a query or a fragment, or name any other page of the app.
+export const LOGIN_RETURN_PATHS: readonly string[] = ['/partner/onboarding-fee'];
+
+// sessionStorage: the target belongs to this tab only. A mail link opened in another tab carries the target in its own
+// callback path (loginCallbackPath), and a launch with login credentials clears the store anyway.
+export const LOGIN_RETURN_KEY = 'dfx.login.return';
+
+// A target older than this is stale: the visitor left the sign-in long ago, and a later sign-in starts as a plain one.
+export const LOGIN_RETURN_TTL_MS = 30 * 60 * 1000;
+
+interface StoredLoginReturn {
+  path?: unknown;
+  at?: unknown;
+}
+
+// The allowlisted page a path names (case and a trailing slash aside), or undefined. A query, a fragment, another
+// origin (`//host`, `https://…`) or a backslash never matches.
+export function loginReturnPath(path: unknown): string | undefined {
+  if (typeof path !== 'string') return undefined;
+  const route = normalizeRoute(path);
+  return LOGIN_RETURN_PATHS.find((allowed) => allowed === route);
+}
+
+export function forgetLoginReturn(): void {
+  storageRemove('sessionStorage', LOGIN_RETURN_KEY);
+}
+
+// Keeps the target of the next sign-in when it is an allowlisted page; any other target (another page's own redirect,
+// none at all) replaces it, so an older target never outlives a newer one.
+export function rememberLoginReturn(path: string | undefined, now = Date.now()): string | undefined {
+  const target = loginReturnPath(path);
+  if (!target) {
+    forgetLoginReturn();
+    return undefined;
+  }
+  storageSetJson<StoredLoginReturn>('sessionStorage', LOGIN_RETURN_KEY, { path: target, at: now });
+  return target;
+}
+
+// A redirect path as a sign-in may still use it: a page of LOGIN_RETURN_PATHS only while this tab keeps it fresh (the
+// in-memory path of a page load outlives the 30 minutes of the stored target), every other path unchanged.
+export function freshRedirectPath(path: string | undefined, now = Date.now()): string | undefined {
+  const target = loginReturnPath(path);
+  if (target === undefined) return path;
+  return target === pendingLoginReturn(now) ? target : undefined;
+}
+
+// The target a sign-in of this tab returns to, while it is fresh; a stale or invalid entry is removed.
+export function pendingLoginReturn(now = Date.now()): string | undefined {
+  const stored = storageGetJson<StoredLoginReturn | null>('sessionStorage', LOGIN_RETURN_KEY);
+  if (stored === undefined) return undefined;
+  const entry: StoredLoginReturn = stored != null && typeof stored === 'object' ? stored : {};
+  const target = loginReturnPath(entry.path);
+  const at = entry.at;
+  if (!target || typeof at !== 'number' || !Number.isFinite(at) || at > now || now - at > LOGIN_RETURN_TTL_MS) {
+    forgetLoginReturn();
+    return undefined;
+  }
+  return target;
+}
