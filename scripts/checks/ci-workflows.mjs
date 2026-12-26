@@ -101,7 +101,7 @@ export const WORKFLOWS = {
   'release-gate-main.yml': { ...cells('release PR', NONE, NONE), digest: '8b5d80b540a2d5a8' },
   'release-source-branch.yml': { ...RELEASE, digest: '3072d6a8cdfbb813' },
   'stg.yml': { ...cells(NONE, 'push', NONE), digest: 'ec4acf581509ea06' },
-  'visual-update.yml': { ...OFF, digest: 'f2139db40aa0b782' },
+  'visual-update.yml': { ...OFF, digest: 'fcb2cda1b1424746' },
   'visual.yml': { ...OFF, digest: '6701a5035e452ff8' },
 };
 
