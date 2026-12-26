@@ -4,6 +4,7 @@ import {
   TransactionError,
   VirtualIban,
   VirtualIbanStatus,
+  toPersonalIbanProvider,
 } from '@dfx.swiss/react';
 
 /** Bank Frick personal-IBAN accounts are held by DFX AG (routing sub-account), never the customer. */
@@ -79,48 +80,9 @@ export function personalIbanMismatchSentence(currencies?: readonly string[]): st
   return usesLegacyCopy(currencies) ? LEGACY_PERSONAL_IBAN_MISMATCH : PERSONAL_IBAN_MISMATCH_TEMPLATE;
 }
 
-/**
- * Case-insensitive match against every recognized PersonalIbanProvider member (Frick, Yapeal,
- * and any future member added to the SDK enum) - looked up via Object.values, not two hardcoded
- * ifs, so a newly added provider is picked up automatically. Returns the canonical enum value on
- * a match, the original value otherwise (so an unrecognized selector is never silently dropped
- * before the fail-closed check below runs).
- */
-export function normalizePersonalIban(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  const match = parsePersonalIbanProvider(value);
-  return match ?? value;
-}
-
-/** Parses a personal-IBAN provider selector case-insensitively. */
-export function parsePersonalIbanProvider(value: string): PersonalIbanProvider | undefined {
-  return Object.values(PersonalIbanProvider).find((provider) => provider.toLowerCase() === value.toLowerCase());
-}
-
-/** True when normalizing the selector yields a recognized PersonalIbanProvider member. */
+/** True when the selector names a provider the SDK knows (Frick, Yapeal and any later one). */
 export function isExplicitPersonalIbanRequest(value: string | undefined): boolean {
-  return value !== undefined && parsePersonalIbanProvider(value) !== undefined;
-}
-
-/** Builds the personalIbanProvider request fragment for any recognized provider, empty otherwise. */
-export function toPersonalIbanProviderRequest(value: string | undefined): {
-  personalIbanProvider?: PersonalIbanProvider;
-} {
-  if (value === undefined) return {};
-  const provider = parsePersonalIbanProvider(value);
-  return provider === undefined ? {} : { personalIbanProvider: provider };
-}
-
-/**
- * True when the customer set a personal-IBAN selector that is not a recognized
- * PersonalIbanProvider member (e.g. a typo, or a provider not (yet) supported). The API used to
- * be the sole source of truth for this (fail-closed @IsEnum validation on the backend DTO); the
- * frontend now has the same authoritative provider set via the SDK enum, so this fails closed
- * locally with the identical PersonalIbanProviderUnsupported copy instead of silently building
- * a request that omits the selector and falls back to an ordinary bank-transfer quote.
- */
-export function isUnrecognizedPersonalIbanSelector(value: string | undefined): boolean {
-  return value !== undefined && !isExplicitPersonalIbanRequest(value);
+  return toPersonalIbanProvider(value) !== undefined;
 }
 
 /**
@@ -163,7 +125,7 @@ export function deriveEffectivePersonalIbanProvider({
 }: EffectivePersonalIbanProviderParams): PersonalIbanProvider | undefined {
   if (providerOverride !== undefined) return providerOverride;
   if (hasRequestedPersonalIbanSelector) {
-    return toPersonalIbanProviderRequest(personalIban).personalIbanProvider;
+    return toPersonalIbanProvider(personalIban);
   }
   if (hasYapealAlternative && !isUserLoading && personalIbanAllowed && !automaticFrickSuppressed) {
     return PersonalIbanProvider.FRICK;

@@ -21,6 +21,7 @@ jest.mock('@dfx.swiss/react', () => {
     getPersonalIbans: () => Promise.resolve(mockEmptyPersonalIbans),
   };
   return {
+    ...jest.requireActual('../test-utils/personal-iban-sdk-mock').personalIbanSdkMock,
     FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
     PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },
     TransactionError: {
