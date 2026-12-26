@@ -235,8 +235,12 @@ async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
     const border = getComputedStyle(card);
     const innerLeft = frame.left + parseFloat(border.borderLeftWidth);
     const innerTop = frame.top + parseFloat(border.borderTopWidth);
-    if (box.left - 2 < innerLeft - 0.5) found.push(`focus ring at ${box.left - 2}, card border ends at ${innerLeft}`);
-    if (box.top - 2 < innerTop - 0.5) found.push(`focus ring at ${box.top - 2}, card border ends at ${innerTop}`);
+    // The ring reaches its 2px width plus the button's computed outline-offset beyond the button's box.
+    const offset = parseFloat(getComputedStyle(back).outlineOffset);
+    const ring = 2 + (Number.isFinite(offset) ? offset : 0);
+    if (box.left - ring < innerLeft - 0.5)
+      found.push(`focus ring at ${box.left - ring}, card border ends at ${innerLeft}`);
+    if (box.top - ring < innerTop - 0.5) found.push(`focus ring at ${box.top - ring}, card border ends at ${innerTop}`);
     const describe = (node: Element): string =>
       `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ''}${
         typeof node.className === 'string' && node.className ? `.${node.className.trim().split(/\s+/)[0]}` : ''
