@@ -75,6 +75,7 @@ import { writeFileSync } from 'fs';
 import { expect, queryOne, test, testEmail, trackRow, waitForRow, withDb } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import {
   expectDesk,
   installPrfAuthenticator,
@@ -569,6 +570,7 @@ test.describe('Passkey wallet support within 100 ms', () => {
     // the test switch set has walletReferral on), and the support page opens in-app while the code of the support pages
     // is not loaded in this page load. Each visit is measured with that code still to load, none is a warm-up. The list and the form only: the chat's chosen ticket lives in the memory of the page, which the
     // reload empties (the chat then gives way to the list).
+    const kept = switchOn('walletReload') && (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL));
     for (let round = 1; round <= VISITS; round++) {
       for (const name of ['list', 'form'] as const) {
         // From the wallet home, so the reload itself shows no support page.
@@ -576,9 +578,12 @@ test.describe('Passkey wallet support within 100 ms', () => {
         await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
         // A request the reload cut off would end without an answer (status 0).
         await calls.idle();
-        // Without a kept session the reload of /wallet opens the passkey prompt by itself, which the virtual
-        // authenticator answers: the desk shows in both cases, without a click.
         await page.reload();
+        if (!kept) {
+          const login = page.getByRole('button', { name: 'Log in' });
+          await expect(login).toBeVisible({ timeout: 60_000 });
+          await login.click();
+        }
         await expectDesk(page);
         await took('the wallet opens again after a reload');
         if (testSwitch('walletReferral')) {
