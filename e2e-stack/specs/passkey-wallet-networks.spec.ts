@@ -5,8 +5,10 @@
  * by the test: the case reads the answer the app itself loads and checks the screen against it.
  *
  * Default case: wallet-api's `loc` profile, where Spark, Lightning, Ethereum and Waystone are not offered and the session's
- * Bitcoin chain (regtest) is, so Mainnet has exactly one network. The switch walletExpertMode is off, as the harness runs
- * every spec (fixtures/expert-mode.ts, switchExpertModeOff), so the settings offer no mode choice. What it proves:
+ * Bitcoin chain (regtest) is, so Mainnet has exactly one network. The switch walletExpertMode is as the page fixture
+ * leaves it (fixtures/expert-mode.ts, isolateFromExpertMode, which records it): switched off at runtime where the set has
+ * it on and the build reads that, otherwise the position of the set. While it is off the settings offer no mode choice;
+ * while it is on they offer Expert mode, and the account's mode stays Mainnet. What it proves:
  * Receive and Send open that one network at once, without a choice; a link to a network wallet-api does not offer
  * (`?network=spark`, `?network=lightning`) says that it is not available and opens no other network; nothing of the
  * networks wallet-api does not offer is requested. The case of several networks per mode is
@@ -20,7 +22,8 @@
 
 import type { Browser, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { testnetRow } from './fixtures/expert-mode';
+import { expertModeOverrideRead, testnetRow } from './fixtures/expert-mode';
+import { appSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   backToDesk,
@@ -122,11 +125,13 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     expect(networks.Spark, 'wallet-api does not offer Spark').toBe(false);
     expect(networks.Lightning, 'wallet-api does not offer Lightning').toBe(false);
 
-    // The settings offer no mode choice: the switch walletExpertMode is off in this harness run.
+    // The settings offer the mode choice exactly while walletExpertMode is on for this page (isolateFromExpertMode of
+    // the page fixture switched it off at runtime where the build reads that, and recorded the position).
+    const expertShown = appSwitch('walletExpertMode') && !expertModeOverrideRead();
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings).toBeVisible();
-    await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(0);
+    await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(expertShown ? 1 : 0);
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
 

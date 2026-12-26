@@ -6,12 +6,12 @@
  * sync service sends it. The node then holds the replacement instead of the payment; once a block holds it, the page
  * says that the payment was confirmed with the higher fee. Each case runs for a PRF wallet and for a password wallet.
  *
- * The cases run on the isolated loc build of DEV's profile (test.json) on http://localhost:3005 against wallet-api of
+ * The cases run on the isolated loc build of DEV's profile (the switch set of the run) on http://localhost:3005 against wallet-api of
  * DEV's profile (fixtures/speed-up.ts).
  * A run needs wallet-api with DFXswiss/wallet-api#172 (merged into its develop) and an app build with the released
  * packages of DFXswiss/packages#350 (develop pins them). The cases test the position on of `bitcoinSpeedUp`: each reads
- * the switch where the harness has it first and skips, saying so, when it is off (passkey-speed-up-switch.spec.ts tests
- * the position off).
+ * the switch where the harness has it first, and while it is off proves that wallet-api refuses the speed-up routes and
+ * ends (speedUpOn; passkey-speed-up-switch.spec.ts tests the pages in that position).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -72,9 +72,8 @@ import {
   sendAtRate,
   showHistoryRow,
   speedUpAt,
-  speedUpFeatureOn,
+  speedUpOn,
   speedUpSyncWaits,
-  SWITCH_OFF_HERE,
   waitForStored,
   TEXT,
   WALLET_KINDS,
@@ -150,10 +149,6 @@ async function walletWithSlowPayment(
 test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
-    // The position of wallet-api's switch is read, never pinned (REVIEW.md, "A test that pins the shipped value of a real
-    // switch is a defect"): these cases test the behaviour of the position on; the position off is tested where it
-    // is off (passkey-speed-up-switch.spec.ts: nothing of a speed-up is offered or requested).
-    test.skip(!(await speedUpFeatureOn()), SWITCH_OFF_HERE);
   });
 
   for (const kind of WALLET_KINDS) {
@@ -161,6 +156,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, txid, fee, destination } = await walletWithSlowPayment(page, kind, `E2E speed-up ${kind}`);
       await openOutgoing(page);
       const confirmations = countPaymentConfirmations(page);
@@ -261,6 +257,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       page,
     }) => {
       test.setTimeout(540_000);
+      if (!(await speedUpOn(page, kind))) return;
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E speed-up all ${kind}`);
       const address = await fundConfirmed(page, accountId, [FUNDING]);
@@ -311,6 +308,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       page,
     }) => {
       test.setTimeout(540_000);
+      if (!(await speedUpOn(page, kind))) return;
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E speed-up inputs ${kind}`);
       const address = await fundConfirmed(page, accountId, [30_000]);
@@ -374,6 +372,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       page,
     }) => {
       test.setTimeout(600_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up twice ${kind}`);
       await openOutgoing(page);
 
@@ -426,6 +425,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
 
     test(`${kindName(kind)} wallet: cancelled first, the payment offers no speed-up`, async ({ page }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E cancel then speed-up ${kind}`);
       await openOutgoing(page);
       const cancel = page.getByRole('button', { name: TEXT.cancelPayment });
@@ -472,6 +472,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       page,
     }) => {
       test.setTimeout(540_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up onward ${kind}`);
       // The wallet's only other coin is the payment's unconfirmed change: a second payment spends it (the app prepares
       // with `includeUnconfirmed`). wallet-api's speedUpRefusal then answers PaymentSpentOnward on the payment's row
@@ -492,6 +493,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up bounds ${kind}`);
       await openOutgoing(page);
       const review = await openSpeedUpReview(page, reopenOutgoing);
@@ -537,6 +539,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       // A confirmed coin of the funding wallet for the incoming payment, made before anything is left unconfirmed.
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E speed-up ancestor ${kind}`);
@@ -592,8 +595,6 @@ test.describe('Passkey wallet: speed up a sale with wallet-api', () => {
 
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
-    // The position on of wallet-api's switch, read where the harness has it, never pinned (REVIEW.md).
-    test.skip(!(await speedUpFeatureOn()), SWITCH_OFF_HERE);
   });
 
   function saleRow(page: Page, status?: string): Locator {
@@ -615,6 +616,7 @@ test.describe('Passkey wallet: speed up a sale with wallet-api', () => {
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, txid, destination } = await walletWithSlowPayment(page, kind, `E2E speed-up sale ${kind}`);
       await walletDb(
         `UPDATE "btc_outgoing_transaction" SET "sale" = $1::jsonb WHERE "txid" = $2`,

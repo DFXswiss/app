@@ -31,6 +31,8 @@ import {
   testEmail,
   waitForRow,
 } from './fixtures';
+import { followSwitch } from './fixtures/feature-switches';
+import { recordRequests } from './fixtures/switch-off';
 import { cleanupCreatedData, createBankAccount, createUser, e2eMail, syntheticSwissIban } from './fixtures/factories';
 
 function codeFromNotificationData(data: string): string {
@@ -339,10 +341,22 @@ test.describe('Account area e2e', () => {
       (await apiGet<{ optionalMails: boolean }>('mailPreference', { jwt: user.jwt })).optionalMails;
     expect(await stored(), 'a new account receives optional e-mails').toBe(true);
 
+    // Switch optionalMails off: /settings renders no Emails section and asks /v1/mailPreference nothing; the choice
+    // the account has stays as it was.
+    const optionalMailsOn = followSwitch('optionalMails');
+    const preferenceRequests = recordRequests(page, ['/v1/mailPreference']);
     await openScreen(page, '/settings', user.jwt);
     const checkbox = page.getByRole('checkbox', {
       name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
     });
+    if (!optionalMailsOn) {
+      await expect(page.getByText('Language', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+      await page.waitForLoadState('networkidle');
+      await expect(checkbox).toHaveCount(0);
+      expect(preferenceRequests, 'requests to /v1/mailPreference').toEqual([]);
+      expect(await stored()).toBe(true);
+      return;
+    }
     await expect(checkbox).toBeChecked({ timeout: 15000 });
     await expect(checkbox).toHaveAccessibleDescription(
       'Emails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.',

@@ -22,7 +22,7 @@ import {
 import { apiGet, apiPut } from './fixtures/api-client';
 import { startEmbedder } from './fixtures/embedder';
 import { cleanupCreatedData, createBuy, createTransaction, createUser, trackRow } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 import {
   expectQuoteFeeDisclosure,
   matchesQuoteRequest,
@@ -913,10 +913,13 @@ test.describe('Buy flow', () => {
     await expect(page.getByText('I am already verified with DFX', { exact: true })).toHaveCount(0);
   });
 
-  test('/buy: a quote refused until verification still shows amount, rate and fees of the standard quote', async ({
+  // Follows the switch buyPriceEstimate of the set of the run (followSwitch, recorded on the case) and never skips: while
+  // it is on the refused quote shows the price of the public quote; while it is off the page keeps the notice alone, as
+  // before the switch: no public quote is asked and no rate or fee shows.
+  test('/buy: a quote refused until verification still shows amount, rate and fees of the standard quote (switch buyPriceEstimate)', async ({
     page,
   }) => {
-    test.skip(!testSwitch('buyPriceEstimate'), 'buyPriceEstimate is off in the test switch set');
+    const estimateOn = followSwitch('buyPriceEstimate');
     test.setTimeout(90000);
     const user = await createUser({
       tag: 'buy-estimate-kyc30',
@@ -935,6 +938,33 @@ test.describe('Buy flow', () => {
         Number(response.request().postDataJSON()?.amount) === 300,
       { timeout: 45000 },
     );
+    // Every public quote the page asks for, recorded when it leaves the page (none while the switch is off).
+    const publicQuotes: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === '/v1/buy/quote') {
+        publicQuotes.push(request.url());
+      }
+    });
+    const notice = page.getByText(
+      'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
+      { exact: true },
+    );
+
+    if (!estimateOn) {
+      await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=300&blockchain=Ethereum', user.jwt);
+      const rejected = await rejectedResponsePromise;
+      expect(rejected.status()).toBe(400);
+      expect(((await rejected.json()) as { message?: string }).message).toBe('KycRequired');
+      await expect(notice).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('button', { name: 'Complete KYC', exact: true })).toBeVisible();
+      // Settled: the notice shows; a public quote the switch on would ask for leaves the page right after the refusal.
+      await page.waitForTimeout(3000);
+      expect(publicQuotes, 'public quotes asked while buyPriceEstimate is off').toEqual([]);
+      await expect(page.locator('details.dfx-wallet-rate-details')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
+      return;
+    }
+
     const estimateResponsePromise = page.waitForResponse(
       (response) =>
         response.request().method() === 'PUT' &&
@@ -961,12 +991,7 @@ test.describe('Buy flow', () => {
     await expectQuoteFeeDisclosure(page, { ...estimate, currency: { name: 'CHF' } }, 'buy');
 
     // the notice and its action stay, the purchase cannot start
-    await expect(
-      page.getByText(
-        'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
-        { exact: true },
-      ),
-    ).toBeVisible();
+    await expect(notice).toBeVisible();
     await expect(page.getByRole('button', { name: 'Complete KYC', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Click here once you have issued the transfer/i })).toHaveCount(0);
@@ -1261,7 +1286,7 @@ test.describe('Buy flow', () => {
         message: 'logged-out /buy/info must go through the root (useAddressGuard default /)',
         timeout: 15000,
       })
-      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
+      .toBe(followSwitch('rootLoginRedirect') ? '/login' : '/');
   });
 
   test('/buy/info: missing required params shows exact error string', async ({ page }) => {

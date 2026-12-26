@@ -111,7 +111,7 @@ import {
   test,
 } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 import {
   createFakeHardwareKey,
   FakeHelperState,
@@ -140,7 +140,10 @@ import { loginStaffSwitchOff, switchOffStatus, useSwitchOffApi } from './fixture
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
+/** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
+function rootLoginRedirect(): boolean {
+  return followSwitch('rootLoginRedirect');
+}
 
 // the WebAuthn cases need a secure context: the staff sign-in through the loopback forwarder (see the header)
 const SECURE_SIGN_IN = `${PASSKEY_PAGE_ORIGIN}/hardware-key?lang=en`;
@@ -342,7 +345,7 @@ test.describe('Staff hardware-key login', () => {
 
     await gotoWithSession(page, '/hardware-key', customer.jwt);
 
-    if (ROOT_LOGIN_REDIRECT) {
+    if (rootLoginRedirect()) {
       await waitForPath(page, '/account', 'a customer has no staff area to open');
     } else {
       await waitForPath(page, '/', 'a customer has no staff area to open');
@@ -1709,7 +1712,7 @@ test.describe('Staff hardware-key login', () => {
      */
     function reloadPath(page: Page, path: string): string {
       const url = new URL(page.url());
-      return ROOT_LOGIN_REDIRECT && normPath(url.pathname) === '/' && url.search === '' ? '/account' : path;
+      return normPath(url.pathname) === '/' && url.search === '' && rootLoginRedirect() ? '/account' : path;
     }
 
     /**
@@ -1835,7 +1838,7 @@ test.describe('Staff hardware-key login', () => {
     await gotoWithSession(page, '/admin/hardware-keys', staff.jwt);
     // while the API requires the proof, the gate proves first (by itself); the page's role check follows the proof
 
-    if (ROOT_LOGIN_REDIRECT) {
+    if (rootLoginRedirect()) {
       await waitForPath(page, '/account', 'only Admin may open the hardware-key administration');
     } else {
       await waitForPath(page, '/', 'only Admin may open the hardware-key administration');

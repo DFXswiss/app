@@ -1,5 +1,7 @@
 /**
- * Wallet login with the switch walletLoginResilience (test switch set: on) — owns the functions of the browser wallet
+ * Wallet login with the switch walletLoginResilience (followed in the switch set of the run and recorded on every case;
+ * while it is off each case proves the earlier screens and path instead, browserWalletScreenOn and boundedPathOn, and
+ * ends) — owns the functions of the browser wallet
  * screen (connect-injected.tsx) and of the bounded common connect path (connect-base.tsx) a visitor uses: the choice
  * between several wallets that announce themselves by EIP-6963, Try again after a pending request, Change wallet,
  * Cancel on a waiting screen, the wallet chosen again after a reload (and none while two wallets share the session's
@@ -18,7 +20,7 @@
 import type { Page } from '@playwright/test';
 import { expect, normPath, queryOne, test, testWallet, waitForRow } from './fixtures';
 import { createBankAccount, createUser, TEST_IBAN } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 import {
   AnnouncedWallet,
   injectAnnouncedWallets,
@@ -27,8 +29,6 @@ import {
   walletAnswers,
   WalletAnswer,
 } from './fixtures/injected-wallet';
-
-test.skip(!testSwitch('walletLoginResilience'), 'the browser wallet screen exists only with walletLoginResilience on');
 
 type Wallet = { address: string; privateKey: string };
 
@@ -62,10 +62,38 @@ async function userOf(address: string): Promise<{ id: number } | undefined> {
   return queryOne<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [address]);
 }
 
+/**
+ * Follows the switch walletLoginResilience in the switch set of the run (followSwitch, recorded on the case); call it
+ * first in a case, on a fresh page. While it is on the case goes on. While it is off the browser wallet screen
+ * (connect-injected.tsx) does not exist and the MetaMask tile opens the earlier screen, which asks only
+ * `window.ethereum` (connect-metamask.tsx, injectedProvider of injected-provider.ts): two wallets that announce
+ * themselves by EIP-6963, with no `window.ethereum`, are offered no choice, neither is asked anything, and nothing signs
+ * in with the wallet of `walletIndex`. It returns false and the case ends there.
+ */
+async function browserWalletScreenOn(page: Page, walletIndex: number): Promise<boolean> {
+  if (followSwitch('walletLoginResilience')) return true;
+  const wallet = testWallet(walletIndex);
+  const calls = await injectAnnouncedWallets(page, [
+    signingWallet('mm', 'MetaMask', 'io.metamask', wallet),
+    signingWallet('rb', 'Rabby Wallet', 'io.rabby', wallet),
+  ]);
+  const sent = recordAuthAndErrorReports(page);
+  await openBrowserWallet(page);
+  await page.waitForTimeout(2000);
+  await expect(page.getByRole('heading', { name: 'Choose your wallet' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Rabby Wallet/ })).toHaveCount(0);
+  expect(calls.mm).toEqual([]);
+  expect(calls.rb).toEqual([]);
+  expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+  expect(await userOf(wallet.address)).toBeUndefined();
+  return false;
+}
+
 test.describe('browser wallet login', () => {
   test('several wallets: no wallet is asked before the choice, and the chosen one signs in', async ({ page }) => {
     test.setTimeout(90000);
 
+    if (!(await browserWalletScreenOn(page, 8600006))) return;
     const metaMask = testWallet(8600006);
     const rabby = testWallet(8600007);
     const calls = await injectAnnouncedWallets(page, [
@@ -90,6 +118,7 @@ test.describe('browser wallet login', () => {
   test('a request still open in the wallet shows the pending hint, and Try again signs in', async ({ page }) => {
     test.setTimeout(90000);
 
+    if (!(await browserWalletScreenOn(page, 8600008))) return;
     const rabby = testWallet(8600008);
     let isPending = true;
     await injectAnnouncedWallets(page, [
@@ -117,6 +146,7 @@ test.describe('browser wallet login', () => {
   test('Change wallet while one waits shows the choice again, and the other wallet signs in', async ({ page }) => {
     test.setTimeout(90000);
 
+    if (!(await browserWalletScreenOn(page, 8600009))) return;
     const metaMask = testWallet(8600009);
     const rabby = testWallet(8600010);
     const calls = await injectAnnouncedWallets(page, [
@@ -141,6 +171,7 @@ test.describe('browser wallet login', () => {
   test('Cancel on the waiting screen goes back to the selection and signs nothing in', async ({ page }) => {
     test.setTimeout(90000);
 
+    if (!(await browserWalletScreenOn(page, 8600011))) return;
     const rabby = testWallet(8600011);
     const signature: { release?: () => void } = {};
     await injectAnnouncedWallets(page, [
@@ -175,6 +206,7 @@ test.describe('the remaining findings of #2225', () => {
   }) => {
     test.setTimeout(90000);
 
+    if (!(await browserWalletScreenOn(page, 8600016))) return;
     const rabby = testWallet(8600016);
     const calls = await injectAnnouncedWallets(page, [
       { ...signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby), legacyFlags: { isRabby: true, isMetaMask: true } },
@@ -200,7 +232,9 @@ test.describe('the remaining findings of #2225', () => {
     }) => {
       test.setTimeout(90000);
 
-      const rabby = testWallet(step.startsWith('before') ? 8600017 : 8600018);
+      const walletIndex = step.startsWith('before') ? 8600017 : 8600018;
+      if (!(await browserWalletScreenOn(page, walletIndex))) return;
+      const rabby = testWallet(walletIndex);
       await injectAnnouncedWallets(page, [signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby)]);
       // the request fails at the network level while the browser stays online, as with an outage or a blocked host
       await page.route(blocked, (route) => route.abort('connectionfailed'));
@@ -226,6 +260,7 @@ test.describe('the remaining findings of #2225', () => {
   }) => {
     test.setTimeout(120000);
 
+    if (!(await browserWalletScreenOn(page, 8600019))) return;
     const rabby = testWallet(8600019);
     let answersSignature = false;
     const answers = walletAnswers(rabby, {
@@ -303,6 +338,7 @@ test.describe('the remaining findings of #2225', () => {
   }) => {
     test.setTimeout(120000);
 
+    if (!(await browserWalletScreenOn(page, 8600020))) return;
     const metaMask = testWallet(8600020);
     const calls = await injectAnnouncedWallets(page, [
       metaMaskRefusingSigning(metaMask, () => ({ result: [{ parentCapability: 'eth_accounts' }] })),
@@ -333,6 +369,7 @@ test.describe('the remaining findings of #2225', () => {
   }) => {
     test.setTimeout(120000);
 
+    if (!(await browserWalletScreenOn(page, 8600021))) return;
     const metaMask = testWallet(8600021);
     const calls = await injectAnnouncedWallets(page, [
       metaMaskRefusingSigning(metaMask, () => ({ error: { code: 4001, message: 'User rejected the request.' } })),
@@ -359,6 +396,7 @@ test.describe('a wallet that does not answer in time', () => {
   test('a signature left open shows the signature text, and Try again signs in', async ({ page }) => {
     test.setTimeout(90000);
 
+    if (!(await browserWalletScreenOn(page, 8600012))) return;
     const rabby = testWallet(8600012);
     let answersSignature = false;
     const answers = walletAnswers(rabby, {
@@ -401,6 +439,7 @@ test.describe('a wallet that does not answer in time', () => {
   test('a network change left open shows the network text, and Try again signs in', async ({ page }) => {
     test.setTimeout(90000);
 
+    if (!(await browserWalletScreenOn(page, 8600013))) return;
     const rabby = testWallet(8600013);
     let chainId = '0x89';
     let answersSwitch = false;
@@ -441,6 +480,7 @@ test.describe('a wallet that does not answer in time', () => {
     test.setTimeout(90000);
 
     // The wallet does not know the network (4902 on the switch) and leaves the request to add it open.
+    if (!(await browserWalletScreenOn(page, 8600014))) return;
     const rabby = testWallet(8600014);
     let chainId = '0x89';
     let answersAdd = false;
@@ -547,6 +587,7 @@ test.describe('the chosen wallet after a reload', () => {
   test('the one wallet that shares the session address is chosen again and gets the transaction', async ({ page }) => {
     test.setTimeout(150000);
 
+    if (!(await browserWalletScreenOn(page, 8600001))) return;
     const { after } = await sellAfterReload(page, 'wallet-login-reload-one', false);
 
     await expect.poll(() => after('rb').includes('eth_sendTransaction'), { timeout: 30000 }).toBe(true);
@@ -562,6 +603,7 @@ test.describe('the chosen wallet after a reload', () => {
   }) => {
     test.setTimeout(150000);
 
+    if (!(await browserWalletScreenOn(page, 8600002))) return;
     const { after } = await sellAfterReload(page, 'wallet-login-reload-both', true);
 
     await expect(
@@ -614,8 +656,28 @@ test.describe('the bounded common connect path', () => {
     }, address);
   });
 
+  /**
+   * Follows walletLoginResilience (followSwitch, recorded on the case). While it is off the connect path of every other
+   * wallet is the earlier, unbounded one (connect-base.tsx): Phantom is asked for its signature, the waiting screen
+   * offers no Cancel, and nothing signs in. It returns false and the case ends there.
+   */
+  async function boundedPathOn(page: Page): Promise<boolean> {
+    if (followSwitch('walletLoginResilience')) return true;
+    const sent = recordAuthAndErrorReports(page);
+    await page.goto('/login/wallet');
+    await page.waitForLoadState('networkidle');
+    await page.locator('[data-dfx-tile="phantom-sol"]').click();
+    await expect(page.locator('html')).toHaveAttribute('data-phantom-requests', '1', { timeout: 30000 });
+    await page.waitForTimeout(2000);
+    await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+    expect(await userOf(address)).toBeUndefined();
+    return false;
+  }
+
   test('a Phantom signature timeout names the request and Back returns to the wallet list', async ({ page }) => {
     test.setTimeout(90000);
+    if (!(await boundedPathOn(page))) return;
     const sent = recordAuthAndErrorReports(page);
     await page.clock.install();
     await page.goto('/login/wallet');
@@ -655,6 +717,7 @@ test.describe('the bounded common connect path', () => {
 
   test('Cancel under the signing hint of another wallet goes back and signs nothing in', async ({ page }) => {
     test.setTimeout(90000);
+    if (!(await boundedPathOn(page))) return;
 
     const sent = recordAuthAndErrorReports(page);
 

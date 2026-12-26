@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import { expect, type Page, type Request, type Response } from '@playwright/test';
+import { runSwitchSet } from './feature-switches';
 
 /**
  * The passkey wallet on the hosted relying parties, inside the harness (compose.yml, "The hosted relying parties"):
@@ -43,6 +44,17 @@ export const HOSTED: Readonly<Record<HostedEnv, HostedSite>> = Object.freeze({
   },
 });
 
+/**
+ * The build and wallet-api pair of the cases that need a wallet-api feature beyond the loc app's wallet-api: the DEV
+ * pair with the switch set `test`, the STG pair with the switch set `prd`, so a run of the set `prd` meets the wallet-api
+ * environment that equals Production's. Which wallet-api features that pair has on is never assumed here: each case
+ * reads the position of the feature it needs at runtime (walletApiFeatures(), followWalletApiFeature()). The STG and DEV
+ * builds use the switch set of the run either way.
+ */
+export function featurePair(): HostedEnv {
+  return runSwitchSet() === 'prd' ? 'stg' : 'dev';
+}
+
 const TLS_EDGE = 'tls-edge';
 
 /**
@@ -53,7 +65,21 @@ const TLS_EDGE = 'tls-edge';
  * pay on the sandbox's regtest chain run there, since no chain of the sandbox serves Bitcoin mainnet (owner decision
  * of 2026-12-20: no hosted Regtest).
  */
-export type BuildPage = HostedEnv | 'locdev' | 'locstg';
+export type BuildPage = HostedEnv | LocPair;
+
+/** The isolated loc builds: on DEV's wallet-api profile (`locdev`) and on STG's (`locstg`). */
+export type LocPair = 'locdev' | 'locstg';
+
+/**
+ * The isolated loc build and wallet-api pair of the onchain cases that need a wallet-api feature beyond the loc app's
+ * wallet-api: the one on DEV's profile with the switch set `test`, the one on STG's profile with `prd`, so a run of the
+ * set `prd` meets the wallet-api switches that equal Production's, on the regtest chain of the sandbox. As for
+ * featurePair(), which wallet-api features that pair has on is never assumed: each case reads the position of the
+ * feature it needs at runtime (walletApiFeatures(), followWalletApiFeature()). The builds use the switch set of the run.
+ */
+export function featureLocPair(): LocPair {
+  return runSwitchSet() === 'prd' ? 'locstg' : 'locdev';
+}
 
 type PageForwarders = {
   readonly localPort: number;
@@ -166,8 +192,8 @@ async function forward(port: number, host: string, hostPort: number, what: strin
 /**
  * Serves the build of `env` on http://localhost:<localPort>. It is the production build of scripts/build.sh, not the
  * development server of `npm run start:stg` or `start:dev` (port 3001, loc.json): the relying party depends only on
- * the page host, and 3001 is the loc app's port in this stack. The isolated loc build (`locdev`) also gets its local
- * API port (http://localhost:3015, its front-api).
+ * the page host, and 3001 is the loc app's port in this stack. An isolated loc build (`locdev`, `locstg`) also gets its
+ * local API port (http://localhost:3015 or :3016, its front-api).
  */
 export async function ensureLocalBuildPage(env: BuildPage): Promise<string> {
   const { localPort, frontend, api } = PAGES[env];

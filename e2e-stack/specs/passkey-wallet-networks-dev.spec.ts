@@ -11,6 +11,11 @@
  * while both offer networks; a link to a network of the other mode says that it is not available and opens no other
  * network. The case of one network per mode is passkey-wallet-networks.spec.ts.
  *
+ * The DEV build carries the switch set of the run; the DEV wallet-api is the one of the harness with several networks
+ * per mode, so the case runs on it in either set. The Testnet part follows the switch walletExpertMode of the set
+ * (followSwitch, recorded on the case): while it is off the settings offer no Expert mode, which the case proves, and
+ * it ends after Mainnet; it never skips.
+ *
  * Needs a wallet-api with `networks` (DFXswiss/wallet-api#233): the harness's wallet-api override (full-stack-e2e.yml,
  * input wallet_api). A wallet-api without the field offers no network, and the precondition below fails with that reason.
  *
@@ -19,7 +24,8 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
+import { enterTestnet } from './fixtures/expert-mode';
+import { followSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
 import { resetWalletLink } from './fixtures/wallet-api';
@@ -72,11 +78,9 @@ async function receiveChoice(page: Page): Promise<string[]> {
 }
 
 test.describe('Passkey wallet: the networks wallet-api offers, several per mode (DEV)', () => {
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async () => {
     // Reachable and on wallet-api-dev, also after a case that ended inside a switch of wallet-link-dev.
     await resetWalletLink('dev');
-    // Expert mode exists (switch walletExpertMode on, src/config/features/*.json): the account chooses its mode.
-    await switchExpertModeOn(page);
   });
 
   test('the standard choice of exactly the offered networks of the stored mode; a link to another mode opens nothing', async ({
@@ -134,6 +138,19 @@ test.describe('Passkey wallet: the networks wallet-api offers, several per mode 
         );
       }
       await page.goBack();
+    }
+
+    // Expert mode follows the switch walletExpertMode of the switch set of the run (this spec is one of
+    // EXPERT_MODE_SPECS of fixtures/expert-mode.ts, so the page fixture sets no runtime switch-off). Off: the settings
+    // offer no Expert mode, so the account stays on Mainnet and no Testnet network can be chosen; the case ends there.
+    if (!followSwitch('walletExpertMode')) {
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      await expect(settings).toBeVisible();
+      await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(settings).toHaveCount(0);
+      return;
     }
 
     // The account chooses Testnet in the settings: its offered networks, in the asset list and the standard choice.

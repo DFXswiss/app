@@ -6,7 +6,7 @@
  * The page reads only the public recipient lookup (GET /v1/paymentLink/recipient?id=<name>) once a route is entered,
  * which changes nothing; an unknown name is shown with UnknownRecipientHint, which reports nothing to the API. Its
  * ErrorHint is only for a failed sticker download, which no test asks for. The switch rootLoginRedirect is read from
- * the switch set of the environment the run tests (fixtures/environment.ts, featureSwitch): test.json in `ci`, as
+ * the switch set of the environment the run tests (fixtures/environment.ts, featureSwitch): the switch set of the run in `ci`, as
  * sepa-misc.spec.ts read it.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in

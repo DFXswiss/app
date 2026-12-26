@@ -48,6 +48,8 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { deterministicHardwareKey, serveFakeHelper, tokenClaims } from './fixtures/hardware-key';
+import { SWITCH_ANNOTATION } from './fixtures/feature-switches';
+import { recordRequests } from './fixtures/switch-off';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -784,6 +786,63 @@ test.describe('Compliance area (overview)', () => {
     return { userDataId: customer.userDataId, organizationId };
   }
 
+  /**
+   * The page's own answer of GET support/:id for the dossier, read to its end. The Organization Data section offers the
+   * edit from permissions.editableOrganizationFields of that answer and offers none before it, so an absence of the edit
+   * says something only once it is in. Call it before the page loads and await it before such a check.
+   */
+  function dossierAnswered(page: Page, userDataId: number): Promise<unknown> {
+    return page
+      .waitForResponse(
+        (response) =>
+          response.request().method() === 'GET' &&
+          new URL(response.url()).pathname.endsWith(`/support/${userDataId}`) &&
+          response.status() === 200,
+        { timeout: 30_000 },
+      )
+      .then((response) => response.finished());
+  }
+
+  /**
+   * Whether the API grants the session the organization edit of the dossier, read from
+   * permissions.editableOrganizationFields of its GET support/:id answer, as the app reads it
+   * (src/components/compliance/user-data-panel.tsx), and recorded on the running case as the DFX API's switch behind it
+   * (`api:userDataLinkedOrganizationEdit=on|off`, scripts/switch-report.mjs): while that switch is off the list is empty.
+   * The app has no switch of its own for it any more (complianceOrganizationEdit was removed in #2208). Without the grant the Organization Data section of the open dossier stays read only: no "Edit
+   * organization data", the form cannot open, and no request goes to the operator mutation, so the organization row is
+   * unchanged. Returns whether the case goes on with the edit.
+   */
+  async function organizationEditOn(
+    page: Page,
+    jwt: string,
+    customer: { userDataId: number; organizationId: number },
+    mutations: string[],
+    answered: Promise<unknown>,
+  ): Promise<boolean> {
+    const dossier = await apiGet<{ permissions?: { editableOrganizationFields?: unknown } }>(
+      `support/${customer.userDataId}`,
+      { jwt },
+    );
+    const fields = dossier.permissions?.editableOrganizationFields;
+    const granted = Array.isArray(fields) && fields.length > 0;
+    test.info().annotations.push({
+      type: SWITCH_ANNOTATION,
+      description: `api:userDataLinkedOrganizationEdit=${granted ? 'on' : 'off'}`,
+    });
+    await answered;
+    if (granted) return true;
+    await expect(page.getByText('Organization Data', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('E2E Org AG', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('button', { name: 'Edit organization data', exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('organization-edit-form')).toHaveCount(0);
+    expect(mutations.filter((request) => request.startsWith('PUT '))).toEqual([]);
+    await waitForRow(`SELECT id FROM organization WHERE id = $1 AND name = 'E2E Org AG' AND zip = '3000'`, [
+      customer.organizationId,
+    ]);
+    return false;
+  }
+
   test('/compliance/user/:id lets Admin edit the organization data and logs the change', async ({ page }) => {
     const { jwt, userId } = await loginAs('Admin');
     await ensureStaffKycComplete(userId);
@@ -796,7 +855,10 @@ test.describe('Compliance area (overview)', () => {
       'country DE in the stack database',
     );
 
+    const mutations = recordRequests(page, [`/v1/userData/${customer.userDataId}/operatorMutation`]);
+    const answered = dossierAnswered(page, customer.userDataId);
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    if (!(await organizationEditOn(page, jwt, customer, mutations, answered))) return;
 
     await expect(page.getByText('Organization Data', { exact: true })).toBeVisible({ timeout: 20000 });
     await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
@@ -871,7 +933,10 @@ test.describe('Compliance area (overview)', () => {
 
     const customer = await createOrganizationCustomer('cmp-organization-edit-invalid');
 
+    const mutations = recordRequests(page, [`/v1/userData/${customer.userDataId}/operatorMutation`]);
+    const answered = dossierAnswered(page, customer.userDataId);
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    if (!(await organizationEditOn(page, jwt, customer, mutations, answered))) return;
 
     await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
     const form = page.getByTestId('organization-edit-form');
@@ -890,7 +955,10 @@ test.describe('Compliance area (overview)', () => {
     const customer = await createOrganizationCustomer('cmp-organization-edit-compliance');
     const reason = `e2e compliance organization edit ${Date.now()}`;
 
+    const mutations = recordRequests(page, [`/v1/userData/${customer.userDataId}/operatorMutation`]);
+    const answered = dossierAnswered(page, customer.userDataId);
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    if (!(await organizationEditOn(page, jwt, customer, mutations, answered))) return;
 
     await expect(page.getByText('E2E Org AG', { exact: true })).toBeVisible({ timeout: 20000 });
     await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();

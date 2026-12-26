@@ -5,7 +5,7 @@
  *
  * Neither page asks the API for anything here: /buy/success reads a transaction only for a payment ID and otherwise
  * waits for the user, and Retry only navigates. The switch rootLoginRedirect is read from the switch set of the
- * environment the run tests (fixtures/environment.ts, featureSwitch): test.json in `ci`, as buy.spec.ts read it.
+ * environment the run tests (fixtures/environment.ts, featureSwitch): the switch set of the run in `ci`, as buy.spec.ts read it.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.

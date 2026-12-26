@@ -4,7 +4,7 @@
  *
  * The admin guard leaves each page before it asks the API for anything, and none shows an error. The switch
  * rootLoginRedirect is read from the switch set of the environment the run tests (fixtures/environment.ts,
- * featureSwitch): test.json in `ci`, as sepa-misc.spec.ts read it.
+ * featureSwitch): the switch set of the run in `ci`, as sepa-misc.spec.ts read it.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.

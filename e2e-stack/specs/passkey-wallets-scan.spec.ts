@@ -1,11 +1,14 @@
 /**
- * Add wallet of the passkey wallet with the camera, against the real wallet-api (switch walletManagement, on in
- * test.json): the camera reads the QR code of an account key, the page recognises it on the device, confirms it and
- * adds it. End to end: the real frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest
- * chain. The device is the Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
+ * Add wallet of the passkey wallet with the camera, against the real wallet-api (switch walletManagement, followed in
+ * the switch set of the run, fixtures/feature-switches.ts): the camera reads the QR code of an account key, the page
+ * recognises it on the device, confirms it and adds it. End to end: the real frontend, wallet-api with its own Postgres
+ * and its sync service, and the Bitcoin regtest chain. The device is the Chromium virtual authenticator with PRF
+ * (fixtures/passkey-wallet.ts).
  *
- * The case runs on the isolated loc build of the app (compose.yml frontend-locdev) against wallet-api in its `dev` environment, as passkey-wallets.spec.ts
- * does (fixtures/further-wallets.ts): wallet-api's `loc` environment keeps `walletManagement` off.
+ * The case runs on the build and wallet-api pair of passkey-wallets.spec.ts (fixtures/further-wallets.ts, which
+ * featureLocPair() picks from the switch set of the run); it needs wallet-api's feature `walletManagement`, whose position
+ * in that pair is read at runtime (walletApiFeatures()). While the app switch is off, newWallet proves the further
+ * wallets unreachable and the case ends there.
  *
  * The camera is Chromium's own fake camera (fixtures/qr-camera.ts): the browser of this file starts with a camera that
  * shows the QR code of an account key made here, and the page reads it from the real MediaStream. This case has a file
@@ -38,9 +41,8 @@ import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import { setPriceMockMode, setWalletApiReachable, waitFor } from './fixtures/wallet-api';
 
 // Another wallet's recovery words, made here; the camera shows the QR code of its account key. Chromium reads the video
-// when it starts, so the file is written at module load, before the browser of this file launches. The browser launches with
-// FURTHER_WALLETS_BROWSER_ARGS, as every further-wallets spec; the isolated loc build calls its local API
-// http://localhost:3015.
+// when it starts, so the file is written at module load, before the browser of this file launches. The hosted builds
+// call their API host, which only a browser with FURTHER_WALLETS_BROWSER_ARGS resolves, to tls-edge.
 const SCANNED_MNEMONIC = ethers.Wallet.createRandom().mnemonic.phrase;
 const SCANNED_VPUB = regtestAccountVpub(SCANNED_MNEMONIC);
 
@@ -59,7 +61,8 @@ test.describe('Passkey wallet: a further wallet read with the camera', () => {
 
   test('an account key read with the camera is recognised, confirmed and added', async ({ page }) => {
     test.setTimeout(300_000);
-    const { walletAccountId } = await newWallet(page, 'E2E wallets scan');
+    const { walletAccountId, on } = await newWallet(page, 'E2E wallets scan');
+    if (!on) return;
     await openWallets(page);
     await page.getByRole('button', { name: 'Add wallet' }).click();
     const sheet = page.getByRole('dialog', { name: 'Add wallet' });

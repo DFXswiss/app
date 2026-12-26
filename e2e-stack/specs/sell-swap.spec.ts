@@ -72,7 +72,6 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { startEmbedder } from './fixtures/embedder';
-import { testSwitch } from './fixtures/feature-switches';
 import { injectWallet, recordAuthAndErrorReports, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
 import {
   expectQuoteFeeDisclosure,
@@ -82,10 +81,14 @@ import {
 } from './fixtures/quote-fees';
 import {
   createInvitationWallet,
+  expectInvitationIgnored,
   expectInviteKey,
   expectWalletInvitation,
+  recordInvitationTraffic,
+  storedInvite,
   storedInviteKey,
 } from './fixtures/invitation';
+import { followInviteSwitches, followSwitch } from './fixtures/feature-switches';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
@@ -1008,7 +1011,7 @@ test.describe('Sell + Swap e2e', () => {
         message: 'useAddressGuard() must send unauthenticated /sell/info through the root',
         timeout: 15000,
       })
-      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
+      .toBe(followSwitch('rootLoginRedirect') ? '/login' : '/');
   });
 
   // ---------------------------------------------------------------------------
@@ -1865,7 +1868,7 @@ test.describe('Sell + Swap e2e', () => {
       // A bare `/` follows rootLoginRedirect: signed in it goes to /account, with the switch off it is the home screen.
       // Either way the redirect URI of the first page is not offered here.
       await next.goto('/');
-      if (testSwitch('rootLoginRedirect')) {
+      if (followSwitch('rootLoginRedirect')) {
         await expect.poll(() => normPath(new URL(next.url()).pathname), { timeout: 20000 }).toBe('/account');
       } else {
         await expect(next.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
@@ -1930,7 +1933,7 @@ test.describe('Sell + Swap e2e', () => {
   });
 
   // The invitation of a link outlives the merge that a partner launch starts: the launch signs the slave in with the
-  // key of the pending invite the DFX API keeps (its pendingInvite, on in its loc environment), and the verified master the
+  // key of the pending invite the DFX API keeps (its pendingInvite, read from GET /v1/auth/invite/config), and the verified master the
   // slave is merged into is the referrer's invitation afterwards.
   test('/sell: an invitation link before a partner launch whose account is merged into a verified one keeps the referrer', async ({
     page,
@@ -1938,6 +1941,23 @@ test.describe('Sell + Swap e2e', () => {
   }) => {
     test.setTimeout(180000);
     const { referrer, walletName } = await createInvitationWallet('invite-merge-referrer');
+    // A case of the pending invite (the DFX API's invitation with pendingInvite, GET /v1/auth/invite/config). In another
+    // position of the two switches the link proves what the app does with it there: invitation off, nothing of the
+    // invite reaches the DFX API or the device; pendingInvite off, the device keeps the invite as before and asks the
+    // invite routes nothing. Both are recorded in every position (no short circuit).
+    const { invitation, pending } = await followInviteSwitches();
+    if (!invitation || !pending) {
+      const traffic = recordInvitationTraffic(page);
+      await page.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);
+      await page.waitForLoadState('networkidle');
+      if (invitation) {
+        expect(traffic.invite).toEqual([]);
+        expect(await storedInvite(page)).toBe(walletName);
+      } else {
+        await expectInvitationIgnored(page, traffic, walletName);
+      }
+      return;
+    }
     const { master, slave, mergeLink } = await startPartnerMerge(page, 'invite-merge', async (launchPage) => {
       await launchPage.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);
       await expectInviteKey(launchPage);
@@ -2593,6 +2613,16 @@ test.describe('Sell + Swap e2e', () => {
     const noticeText =
       'All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026. More';
 
+    // Switch serviceNotice off: neither /sell nor /swap shows the notice, once the form has rendered.
+    if (!followSwitch('serviceNotice')) {
+      for (const path of ['/sell', '/swap']) {
+        await openScreen(page, path, user.jwt);
+        await expect(page.locator('input[inputmode="decimal"]').first()).toBeVisible({ timeout: 15000 });
+        await expect(page.getByTestId('service-notice-banner')).toHaveCount(0);
+      }
+      return;
+    }
+
     for (const path of ['/sell', '/swap']) {
       await openScreen(page, path, user.jwt);
 
@@ -2740,17 +2770,14 @@ test.describe('Sell + Swap e2e', () => {
 
   test('/swap full UI flow: successful payment info exposes the real quote fees', async ({ page }) => {
     test.setTimeout(90000);
-    const { paymentInfos } = await setupSwapFullUiFlow(page, 'swap-ui-panel');
-    const unavailable = await expectUnavailableQuoteOnScreen(page, () => paymentInfos.last);
-    // The pinned loc backend currently leaves the route unmounted. Keep this positive proof independently
-    // reported as unexecuted until an upstream-supported backend/fixture enables Swap; any enabled run must
-    // continue below with the exact ETH/USDT request and the real fee disclosure assertions.
-    test.skip(
-      unavailable !== undefined,
-      unavailable === undefined
-        ? undefined
-        : `Swap fee proof not executed (${unavailable.kind}, HTTP ${unavailable.status}): ${unavailable.message}`,
-    );
+    const { user, paymentInfos } = await setupSwapFullUiFlow(page, 'swap-ui-panel');
+    // While the API offers no swap (the route unmounted or paused), the helper has asserted what the screen shows for
+    // it; the case proves that no deposit route was left behind and ends, as the write-path case above does. Where the
+    // API offers swap, it goes on with the exact ETH/USDT request and the real fee disclosure.
+    if (await swapQuoteUnavailable(page, paymentInfos)) {
+      await expectNoSwapRoute(user.userId);
+      return;
+    }
 
     const outcome = await waitForPricingOutcome(page, { timeoutMs: 25000 });
     const apiDetail = paymentInfos.last

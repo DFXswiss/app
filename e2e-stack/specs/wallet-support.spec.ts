@@ -1,5 +1,6 @@
 /**
- * The support pages of the passkey wallet (switch walletSupport, read from the test switch set):
+ * The support pages of the passkey wallet (switch walletSupport, in the position of the set of the run; off, every case
+ * proves that the pages are unreachable, supportOn):
  *   /wallet/support, /wallet/support/new, /wallet/support/ticket
  *
  * Real tests against the real frontend, wallet-api, front-api, the DFX API and its Postgres: a visitor opens the
@@ -65,18 +66,20 @@ import {
 } from './fixtures';
 import { apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
-import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
+import { enterTestnet, EXPERT_MODE_CASE } from './fixtures/expert-mode';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import {
+  expectNoSettingsEntry,
   installPrfAuthenticator,
   openWallet,
   registerPasswordWallet,
   registerWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
+import { expectUnknownPage } from './fixtures/switch-off';
 import { resetWalletLink } from './fixtures/wallet-api';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -165,9 +168,43 @@ async function openSupport(page: Page): Promise<void> {
   });
 }
 
-test.describe('Passkey wallet support', () => {
-  test.skip(!testSwitch('walletSupport'), 'the test switch set has walletSupport off');
+/** Settings of a build with walletExpertMode off: no Expert mode, so no choice of Testnet. */
+async function expectNoExpertMode(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('group', { name: 'Expert mode' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+}
 
+/** The page's requests to the ticket routes of the DFX API from now on: method and path. */
+function recordSupportRequests(page: Page): string[] {
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/\/v1\/support\/issue(\/|$)/.test(path)) sent.push(`${request.method()} ${path}`);
+  });
+  return sent;
+}
+
+/**
+ * The switch walletSupport in the set of the run (fixtures/feature-switches.ts), for a wallet open on `origin`. Off, the
+ * support is unreachable: Settings has no Contact support row, /wallet/support and its two pages show what the app shows
+ * for a path it does not know, and the page sent no request to the ticket routes of the DFX API. Returns whether the
+ * case goes on with the function.
+ */
+async function supportOn(page: Page, sent: readonly string[], origin = PASSKEY_PAGE_ORIGIN): Promise<boolean> {
+  if (followSwitch('walletSupport')) return true;
+  await expectNoSettingsEntry(page, [/Contact support/]);
+  for (const path of ['/wallet/support', '/wallet/support/new', '/wallet/support/ticket']) {
+    await expectUnknownPage(page, origin, path);
+  }
+  expect(sent, 'no request to the ticket routes /v1/support/issue').toEqual([]);
+  return false;
+}
+
+test.describe('Passkey wallet support', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
   });
@@ -182,9 +219,11 @@ test.describe('Passkey wallet support', () => {
     await context.route(FAQ_PAGE, (route) =>
       route.fulfill({ status: 200, contentType: 'text/html', body: '<title>DFX FAQ</title><h1>FAQ</h1>' }),
     );
+    const sent = recordSupportRequests(page);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E support wallet');
+    if (!(await supportOn(page, sent))) return;
     await openSupport(page);
     const { userDataId } = await walletAccount(page);
     const support = walletPage(page, 'Support');
@@ -567,9 +606,11 @@ test.describe('Passkey wallet support', () => {
     page,
   }) => {
     test.setTimeout(240_000);
+    const sent = recordSupportRequests(page);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E support join');
+    if (!(await supportOn(page, sent))) return;
     await openSupport(page);
     const { userDataId } = await walletAccount(page);
     // The page of a new ticket reads the account first. That read is lost once (the browser aborts the GET of the
@@ -783,9 +824,11 @@ test.describe('Passkey wallet support', () => {
     page,
   }) => {
     test.setTimeout(240_000);
+    const sent = recordSupportRequests(page);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E support sign-in lost');
+    if (!(await supportOn(page, sent))) return;
     const authRequest = (url: URL) => url.pathname.endsWith('/v1/auth');
     let aborted = 0;
     await page.route(authRequest, (route) => {
@@ -820,9 +863,11 @@ test.describe('Passkey wallet support', () => {
       page,
     }) => {
       test.setTimeout(240_000);
+      const sent = recordSupportRequests(page);
       await installPrfAuthenticator(page);
       await openWallet(page);
       await registerWallet(page, 'E2E support code lost');
+      if (!(await supportOn(page, sent))) return;
       await page.getByRole('button', { name: 'Settings' }).click();
       const chunks = /\.chunk\.js(\?|$)/;
       let lost = 0;
@@ -851,12 +896,13 @@ test.describe('Passkey wallet support', () => {
     page,
     context,
   }) => {
-    test.skip(!testSwitch('walletOfflineView'), 'the test switch set has walletOfflineView off');
     test.setTimeout(240_000);
     try {
+      const sent = recordSupportRequests(page);
       await installPrfAuthenticator(page);
       await openWallet(page);
       await registerWallet(page, 'E2E support offline');
+      if (!(await supportOn(page, sent))) return;
       await openSupport(page);
       await walletPage(page, 'Support')
         .getByRole('button', { name: /Create ticket/ })
@@ -891,7 +937,14 @@ test.describe('Passkey wallet support', () => {
       await page.unroute(createRequest);
       await form.getByRole('button', { name: 'Back' }).click();
       await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
-      await expect(offlineView).toBeVisible({ timeout: 30_000 });
+      if (followSwitch('walletOfflineView')) {
+        await expect(offlineView).toBeVisible({ timeout: 30_000 });
+      } else {
+        // Without the offline view the list stays on the page while the browser is offline.
+        await page.waitForTimeout(2_000);
+        await expect(offlineView).toHaveCount(0);
+        await expect(walletPage(page, 'Support')).toBeVisible();
+      }
     } finally {
       await context.setOffline(false);
     }
@@ -906,9 +959,11 @@ test.describe('Passkey wallet support', () => {
     test.setTimeout(300_000);
     const mail = testEmail('wallet-support-merge');
     const master = await createUser({ tag: 'wallet-support-master', mail, language: 'EN' });
+    const sent = recordSupportRequests(page);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E support merge');
+    if (!(await supportOn(page, sent))) return;
     await openSupport(page);
     const { userDataId: walletAccountId, address: walletAddress } = await walletAccount(page);
     await walletPage(page, 'Support')
@@ -1053,9 +1108,11 @@ test.describe('Passkey wallet support', () => {
     test.setTimeout(300_000);
     const mail = testEmail('wallet-support-merged');
     const master = await createUser({ tag: 'wallet-support-merged-master', mail, language: 'EN' });
+    const sent = recordSupportRequests(page);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E support merged');
+    if (!(await supportOn(page, sent))) return;
     await openSupport(page);
     const { userDataId: walletAccountId } = await walletAccount(page);
     await walletPage(page, 'Support')
@@ -1120,9 +1177,11 @@ test.describe('Passkey wallet support', () => {
     test.setTimeout(240_000);
     const taken = testEmail('wallet-support-taken');
     const other = await createUser({ tag: 'wallet-support-taken', mail: taken, language: 'EN', kycLevel: -10 });
+    const sent = recordSupportRequests(page);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E support taken');
+    if (!(await supportOn(page, sent))) return;
     await openSupport(page);
     const { userDataId } = await walletAccount(page);
     await walletPage(page, 'Support')
@@ -1173,6 +1232,7 @@ test.describe('Passkey wallet support', () => {
   // and shows the list of its own account.
   test("another account's DFX session: Cancel leads home and keeps it, Continue opens the list", async ({ page }) => {
     test.setTimeout(240_000);
+    const sent = recordSupportRequests(page);
     await installPrfAuthenticator(page);
     const signIns: string[] = [];
     page.on('request', (request) => {
@@ -1188,6 +1248,7 @@ test.describe('Passkey wallet support', () => {
     await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`, mailSession);
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await registerWallet(page, 'E2E support replace');
+    if (!(await supportOn(page, sent))) return;
 
     const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -1219,9 +1280,11 @@ test.describe('Passkey wallet support', () => {
     page,
   }) => {
     test.setTimeout(240_000);
+    const sent = recordSupportRequests(page);
     await installPrfAuthenticator(page, { prf: false });
     await openWallet(page);
     await registerPasswordWallet(page, 'E2E support password', 'correct horse battery support');
+    if (!(await supportOn(page, sent))) return;
     await openSupport(page);
     const { userDataId } = await walletAccount(page);
     await walletPage(page, 'Support')
@@ -1277,9 +1340,11 @@ test.describe('Passkey wallet support', () => {
     browser,
   }) => {
     test.setTimeout(300_000);
+    const sent = recordSupportRequests(page);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E support scroll');
+    if (!(await supportOn(page, sent))) return;
     await openSupport(page);
     const { userDataId } = await walletAccount(page);
     await walletPage(page, 'Support')
@@ -1358,32 +1423,39 @@ test.describe('Passkey wallet support', () => {
   });
 
   // The support pages hold DFX account data, not the wallet's chain, so they show in every mode of the wallet: with Expert
-  // mode on Testnet (the switch walletExpertMode is on in the test switch set), the support of the settings signs in
+  // mode on Testnet (while the set of the run has the switch walletExpertMode on), the support of the settings signs in
   // with the wallet's login address and shows the list. It runs on the DEV build (https://dev-app.dfx.swiss) against
   // wallet-api-dev, as passkey-wallet-networks-dev.spec.ts does: the loc wallet-api refuses Expert mode (403
   // WalletFeatureDisabled). The DEV build's DFX API is api-dev-login behind front-api-dev, on the database of the api
   // service (compose.yml), so walletAccount reads the account its sign-in opened.
-  test('outside Mainnet: in Testnet (Expert mode) the support signs in and shows the list', async ({ page }) => {
-    test.skip(!testSwitch('walletExpertMode'), 'the test switch set has walletExpertMode off');
-    test.setTimeout(240_000);
-    await resetWalletLink('dev');
-    await switchExpertModeOn(page);
-    await allowHostedNames(page);
-    await installPrfAuthenticator(page);
-    await openWalletAt(page, `https://${HOSTED.dev.appHost}`);
-    await registerWallet(page, 'E2E support testnet');
-    // Settings › Expert mode › On, Network › Testnet, as a visitor chooses them (each shows once wallet-api stored it).
-    await enterTestnet(page);
+  test(
+    'outside Mainnet: in Testnet (Expert mode) the support signs in and shows the list',
+    EXPERT_MODE_CASE,
+    async ({ page }) => {
+      test.setTimeout(240_000);
+      await resetWalletLink('dev');
+      await allowHostedNames(page);
+      const sent = recordSupportRequests(page);
+      await installPrfAuthenticator(page);
+      await openWalletAt(page, `https://${HOSTED.dev.appHost}`);
+      await registerWallet(page, 'E2E support testnet');
+      if (!(await supportOn(page, sent, `https://${HOSTED.dev.appHost}`))) return;
+      // Settings › Expert mode › On, Network › Testnet, as a visitor chooses them (each shows once wallet-api stored it).
+      // With walletExpertMode off the settings offer no Expert mode, so the wallet stays on Mainnet and the support shows
+      // there on the same build.
+      if (followSwitch('walletExpertMode')) await enterTestnet(page);
+      else await expectNoExpertMode(page);
 
-    await openSupport(page);
-    const support = walletPage(page, 'Support');
-    await expect(support.getByText(/No tickets yet/)).toBeVisible();
-    // The list belongs to the wallet's own DFX account: its login address signed in.
-    await walletAccount(page);
-    // The page of a new ticket reads the account there as well: it asks for the first address.
-    await support.getByRole('button', { name: /Create ticket/ }).click();
-    await expect(walletPage(page, 'E-mail address').getByRole('textbox', { name: 'E-mail address' })).toBeVisible({
-      timeout: 30_000,
-    });
-  });
+      await openSupport(page);
+      const support = walletPage(page, 'Support');
+      await expect(support.getByText(/No tickets yet/)).toBeVisible();
+      // The list belongs to the wallet's own DFX account: its login address signed in.
+      await walletAccount(page);
+      // The page of a new ticket reads the account there as well: it asks for the first address.
+      await support.getByRole('button', { name: /Create ticket/ }).click();
+      await expect(walletPage(page, 'E-mail address').getByRole('textbox', { name: 'E-mail address' })).toBeVisible({
+        timeout: 30_000,
+      });
+    },
+  );
 });

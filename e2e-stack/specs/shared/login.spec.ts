@@ -5,7 +5,7 @@
  * The login's wallet selection (/login/wallet) never offers the DFX Wallet tile, in any position of walletEntryPoints.
  *
  * The switch rootLoginRedirect is read from the switch set of the environment the run tests
- * (fixtures/environment.ts, featureSwitch): test.json in `ci`, as auth.spec.ts read it.
+ * (fixtures/environment.ts, featureSwitch): the switch set of the run in `ci`, as auth.spec.ts read it.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.

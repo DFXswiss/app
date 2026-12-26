@@ -1,16 +1,17 @@
 /**
  * The helpers that passkey-reload-pages.spec.ts and passkey-load-reload-pages.spec.ts share: the wallet of a case on the
  * build of the password pair (openWalletOf), the wallet pages a load can land on (PAGES), what an open wallet on a page
- * looks like (expectOpenOn), the kept reload entry (keptEntry), a transaction page (transactionPage), and the position of
- * the switch `walletPasskeyOnOpen` a case runs in (setOnOpen, openedWithPasskey). The header of
- * passkey-reload-pages.spec.ts describes the switches, the builds and what the cases plant; the cases of a load and a
- * reload of each page run in passkey-load-reload-pages.spec.ts, a file of their own so that the two files can fall into
- * different shards of the full-stack run.
+ * looks like (expectOpenOn), the kept reload entry (keptEntry), a transaction page (transactionPage), and a load of a
+ * page as the switch `walletPasskeyOnOpen` in the run of the case says (loadOpen; the run is followed and recorded by
+ * the case, followPasskeyOnOpen of fixtures/feature-switches.ts). The header of passkey-reload-pages.spec.ts describes
+ * the switches, the builds and what the cases plant; the cases of a load and a reload of each page run in
+ * passkey-load-reload-pages.spec.ts, a file of their own so that the two files can fall into different shards of the
+ * full-stack run.
  */
 
 import { expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
-import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey, switchPasskeyOnOpenOff } from './passkey-open';
+import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey } from './passkey-open';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -52,8 +53,9 @@ export async function openWalletOf(
   kind: Kind,
   name: string,
 ): Promise<{ origin: string; accountId: string; address: string } | undefined> {
-  if (kind !== 'prf' && !(await passwordWalletOn(page))) return undefined;
+  // walletReload is recorded in every position, also where the password wallet is off (no short circuit).
   const reload = switchOn('walletReload');
+  if (kind !== 'prf' && !(await passwordWalletOn(page))) return undefined;
   const secret = kind === 'prf' ? await walletApiFeatureOn('sessionReloadSecret') : true;
   let origin: string;
   let accountId: string;
@@ -161,35 +163,40 @@ export async function expectOpenOn(page: Page, path: string, shows: (page: Page)
   expect(new URL(page.url()).pathname).toBe(path);
 }
 
-/** The position of the switch `walletPasskeyOnOpen` a case runs in (the header of passkey-reload-pages.spec.ts). */
-export type OnOpen = 'on' | 'off';
-
 /**
- * Sets up the position of `walletPasskeyOnOpen` for every page of the case, before the first load. On: the test switch
- * set must have it on. Off: the runtime switch-off, as a build with the switch off.
+ * A load of `path` in the open tab (page.goto, no reload) of a PRF or a kept password wallet, as the switch
+ * walletPasskeyOnOpen in the run of the case says (`opening`, followed by the case): while it is on the load is an
+ * opening (CONTRIBUTING.md, "Passkey on every opening"; passkey-opening.ts counts only a reload of the tab that held the
+ * wallet), so the passkey sign-in shows and nothing opens before it, the kept entry goes and its session ends
+ * (expectAsksForPasskey, run forward with the page clock the case installed), and the passkey ceremony opens the wallet
+ * on that page without the password (signInWithPasskey, one ceremony). The sign-in stores the kept entry of its new
+ * session only after the desk shows (keepTask of passkey-reload.ts), so the load waits for it, as openNewWallet of
+ * fixtures/passkey-open.ts does: these cases are about the reload of each page, and a reload right after a sign-in stays
+ * the subject of the unchanged cases of passkey-reload.spec.ts and of DFXswiss/app#2154. While the switch is off the
+ * kept wallet opens on that page without a passkey prompt, as before the switch. The case counts its passkey sign-ins
+ * itself.
  */
-export async function setOnOpen(context: BrowserContext, onOpen: OnOpen): Promise<void> {
-  if (onOpen === 'off') await switchPasskeyOnOpenOff(context);
-  else expect(switchOn('walletPasskeyOnOpen'), 'test.json sets walletPasskeyOnOpen on').toBe(true);
-}
-
-/**
- * With `walletPasskeyOnOpen` on, a load of `path` is an opening (CONTRIBUTING.md, "Passkey on every opening"): the
- * passkey sign-in shows and nothing opens before it, the kept entry goes and its session ends (expectAsksForPasskey); the
- * passkey ceremony then opens the wallet on that page without the password (signInWithPasskey, one ceremony counted by
- * `signIns`, which the caller started before the load).
- */
-export async function openedWithPasskey(
+export async function loadOpen(
   page: Page,
-  kind: 'prf' | 'password kept',
-  accountId: string,
-  signIns: () => number,
+  url: string,
   path: string,
   shows: (page: Page) => Promise<void>,
+  kind: 'prf' | 'password kept',
+  opening: boolean,
+  accountId: string,
 ): Promise<void> {
+  const signIns = countPasskeySignIns(page);
+  await page.goto(url);
+  if (!opening) {
+    await expectOpenOn(page, path, shows);
+    expect(signIns()).toBe(0);
+    return;
+  }
   await expectAsksForPasskey(page, accountId, signIns);
-  const device = kind === 'prf' ? PRF : PASSWORD_KEPT;
-  await signInWithPasskey(page, device, signIns, (open) => expectOpenOn(open, path, shows));
+  await signInWithPasskey(page, kind === 'prf' ? PRF : PASSWORD_KEPT, signIns, (open) =>
+    expectOpenOn(open, path, shows),
+  );
+  await expect.poll(() => keptEntry(page), { timeout: 30_000 }).toBeDefined();
 }
 
 /** The reload entry the browser keeps (a value with a session token in the wallet's IndexedDB), or undefined. */

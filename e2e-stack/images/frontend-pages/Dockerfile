@@ -2,7 +2,7 @@
 # deploy that a test switches (server.mjs). The update cases of the installable app (specs/pwa-update.spec.ts) run
 # here; the frontend service (nginx) serves none of public/_headers, public/_routes.json and functions/.
 #
-# The builds use the same settings as images/frontend/Dockerfile (API URL, public URL, the test switch set test.json):
+# The builds use the same settings as images/frontend/Dockerfile (API URL, public URL, the switch set of the run):
 # see there. build-all.sh makes the four builds one after the other.
 FROM node:24-bookworm-slim AS source
 WORKDIR /app
@@ -11,7 +11,12 @@ RUN npm ci --ignore-scripts
 COPY . .
 ENV REACT_APP_API_URL=http://localhost:3000
 ENV REACT_APP_PUBLIC_URL=http://frontend.e2e.test
-ENV REACT_APP_FEATURE_ENV=test
+# Feature switches: the switch set of the run (E2E_SWITCH_SET, scripts/up.sh and full-stack-e2e.yml), as for every
+# other app build of the harness: `test` (the default, src/config/features/test.json) or `prd` (prd.json of this
+# checkout). Any other value stops the build.
+ARG E2E_SWITCH_SET=test
+RUN case "$E2E_SWITCH_SET" in test|prd) ;; *) echo "E2E_SWITCH_SET must be test or prd (got '$E2E_SWITCH_SET')" >&2; exit 1 ;; esac
+ENV REACT_APP_FEATURE_ENV=${E2E_SWITCH_SET}
 ENV CI=false
 
 FROM source AS builder

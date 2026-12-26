@@ -29,7 +29,7 @@ import {
   TEST_COUNTERPARTY_IBAN,
   TEST_IBAN,
 } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
 // in-process counter starting at FACTORY_WALLET_INDEX_BASE (100) unless `walletIndex` is
@@ -250,7 +250,7 @@ test.describe('SEPA + misc e2e', () => {
           message: `User role must be sent through the root from ${target} (useAdminGuard)`,
           timeout: 15000,
         })
-        .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
+        .toBe(followSwitch('rootLoginRedirect') ? '/account' : '/');
     }
   });
 

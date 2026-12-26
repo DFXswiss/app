@@ -5,7 +5,7 @@
  * during the review drops it; wallet-api goes away during the submit (Try again submits the same speed-up); the browser
  * goes offline. Each case runs for a PRF wallet and for a password wallet. Setup and texts: fixtures/speed-up.ts.
  *
- * The cases run on the isolated loc build of DEV's profile (test.json) on http://localhost:3005 against
+ * The cases run on the isolated loc build of DEV's profile (the switch set of the run) on http://localhost:3005 against
  * wallet-api-locdev behind front-api-locdev (fixtures/speed-up.ts).
  * `refuseReplacementsOf` (fixtures/mempool.ts, `prioritisetransaction`) makes the node refuse the replacement, as a node
  * of the network may; the sync service then marks it refused and the payment waits on.
@@ -38,8 +38,7 @@ import {
   paceForPrepares,
   reopenOutgoing,
   sendAtRate,
-  speedUpFeatureOn,
-  SWITCH_OFF_HERE,
+  speedUpOn,
   TEXT,
   WALLET_KINDS,
   type WalletKind,
@@ -68,15 +67,12 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
   test.beforeEach(async ({ context }) => {
     await setWalletApiReachable(true, ENV);
     await context.setOffline(false);
-    // The position of wallet-api's switch is read, never pinned (REVIEW.md, "A test that pins the shipped value of a real
-    // switch is a defect"): these cases need the position on; the position off is tested where it is off
-    // (passkey-speed-up-switch.spec.ts).
-    test.skip(!(await speedUpFeatureOn()), SWITCH_OFF_HERE);
   });
 
   for (const kind of WALLET_KINDS) {
     test(`${kindName(kind)} wallet: the payment is confirmed while the review is shown`, async ({ page }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up race review ${kind}`);
       const review = await openSpeedUpReview(page, reopenOutgoing);
       await applyReviewRate(review, 5);
@@ -112,6 +108,7 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up refused ${kind}`);
       const release = await refuseReplacementsOf(txid);
       try {
@@ -160,6 +157,7 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up reload ${kind}`);
       await openSpeedUpReview(page, reopenOutgoing);
       const speedUpRequests: string[] = [];
@@ -201,6 +199,7 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up retry ${kind}`);
       const review = await openSpeedUpReview(page, reopenOutgoing);
       await applyReviewRate(review, 5);
@@ -237,6 +236,7 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       context,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up offline ${kind}`);
       const review = await openSpeedUpReview(page, reopenOutgoing);
       await context.setOffline(true);

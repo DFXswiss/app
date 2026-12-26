@@ -5,7 +5,7 @@
  * The partner modes (?mode=bitcoinonly, ?mode=kevinsoell) are app configuration (src/config/feature-tree.ts); the tile
  * pages read only the start reads the lists already name. Nothing is signed or connected: the tests stop at the
  * hardware-wallet selection. The switch walletEntryPoints is read from the switch set of the environment the run tests
- * (fixtures/environment.ts, featureSwitch): test.json in `ci`, as sell-swap.spec.ts read it.
+ * (fixtures/environment.ts, featureSwitch): the switch set of the run in `ci`, as sell-swap.spec.ts read it.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.

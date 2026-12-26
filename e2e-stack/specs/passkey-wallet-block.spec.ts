@@ -6,13 +6,14 @@
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * The frontend is built with the test switch set test.json; the spec needs the app's switch `lastPasskeyWarning`
- * on (src/config/features/test.json). wallet-api runs with ENVIRONMENT=loc and needs its feature
- * `lastPasskeyConfirmation` on (its value is in wallet-api's configuration of loc, README "Features"): it refuses a block of the last active passkey without `confirmLast: true` with 409 LastCredential, and
- * its credential list marks that passkey with `lastActive: true`. The app decides nothing itself: it warns from
- * `lastActive` and asks again on the 409. This file checks:
+ * The frontend is built with the switch set of the run; the cases follow the app's switch `lastPasskeyWarning` and
+ * wallet-api's feature `lastPasskeyConfirmation` of the loc app's wallet-api, whose position they read at runtime (GET
+ * /v1/wallet/config). wallet-api's credential list marks the last active passkey with `lastActive: true` whatever that
+ * feature says; the feature only decides whether a block of that passkey without `confirmLast: true` is refused with 409
+ * LastCredential. The app decides nothing itself: it warns from `lastActive` and asks again on the 409. This file checks:
  * - the last active passkey: wallet-api marks it, the block sheet warns and its words button opens the recovery
- *   words (the ticked confirmation does not survive it); the block then sends `confirmLast: true` and revokes it;
+ *   words (the ticked confirmation does not survive it); the block then sends `confirmLast: true` and revokes it with
+ *   one answer 200, in either position of the feature;
  * - a block of the last passkey without `confirmLast`: wallet-api refuses it with 409 and the passkey stays active;
  *   the sheet shows the warning and an empty confirmation, and the confirmed block revokes the passkey;
  * - two active passkeys: no warning, the block goes without `confirmLast`, and only the signing passkey is revoked;
@@ -29,8 +30,16 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
 import { installPrfAuthenticator, openSettingsGroup, openWallet, registerWallet } from './fixtures/passkey-wallet';
-import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
+import { recordRequests } from './fixtures/switch-off';
+import {
+  setPriceMockMode,
+  setWalletApiReachable,
+  walletAccountOfCredential,
+  walletApiFeatures,
+  walletDb,
+} from './fixtures/wallet-api';
 
 const ONLY_ONE =
   'This is your only passkey. After this, nothing opens this wallet in the DFX app. You can then reach your Bitcoin only with your 12 recovery words in another app.';
@@ -77,6 +86,56 @@ async function dropConfirmationOnce(page: Page): Promise<{ statuses: number[]; s
   return { statuses, sent };
 }
 
+/**
+ * The two switches of M-05 (fixtures/feature-switches.ts): the app's lastPasskeyWarning and wallet-api's
+ * lastPasskeyConfirmation, as the wallet-api of the loc app really runs it (GET /v1/wallet/config).
+ */
+async function m05Switches(): Promise<{ warning: boolean; confirmation: boolean }> {
+  const warning = followSwitch('lastPasskeyWarning');
+  const confirmation = followWalletApiFeature(await walletApiFeatures(), 'lastPasskeyConfirmation');
+  return { warning, confirmation };
+}
+
+/**
+ * The switch lastPasskeyWarning off: the block sheet opens as the one without M-05: no warning, no button to the
+ * recovery words and no request for the credential list; the block sends no confirmLast. Blocks the passkey: while
+ * wallet-api's lastPasskeyConfirmation is off it revokes the last passkey at once; while it is on it refuses it with 409
+ * LastCredential, the sheet then warns and asks again, and the confirmed block sends confirmLast and revokes it.
+ */
+async function blockWithoutWarning(page: Page, credentialId: string, confirmation: boolean): Promise<void> {
+  const listed = recordRequests(page, [CREDENTIALS]);
+  const statuses: number[] = [];
+  const sent: unknown[] = [];
+  await page.route(REVOKE_FINISH, async (route) => {
+    sent.push((route.request().postDataJSON() as RevokeFinishBody).confirmLast);
+    const response = await route.fetch();
+    statuses.push(response.status());
+    await route.fulfill({ response });
+  });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Danger zone');
+  await page.getByRole('button', { name: 'Block passkey' }).click();
+  await expect(page.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('passkey-revoke-last')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show recovery words now' })).toHaveCount(0);
+  await page.getByLabel(CONFIRM).check();
+  await page.getByRole('button', { name: 'Block', exact: true }).click();
+  if (confirmation) {
+    const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+    await expect(dialog.getByRole('alert')).toHaveText(NOW_ONLY_ONE, { timeout: 30_000 });
+    expect((await walletAccountOfCredential(credentialId))?.revoked_at).toBeNull();
+    await dialog.getByLabel(CONFIRM).check();
+    await dialog.getByRole('button', { name: 'Block', exact: true }).click();
+  }
+  await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+  expect(statuses).toEqual(confirmation ? [409, 200] : [200]);
+  expect(sent).toEqual(confirmation ? [undefined, true] : [undefined]);
+  expect(listed, 'requests for the credential list').toEqual([]);
+  expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
+}
+
 test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
@@ -86,14 +145,28 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
   test('the sheet warns before the last passkey is blocked and blocks it with the confirmation', async ({ page }) => {
     test.setTimeout(180_000);
     const device = await installPrfAuthenticator(page);
+    const { warning: warningOn, confirmation } = await m05Switches();
     await openWallet(page);
     await registerWallet(page, 'E2E last passkey wallet');
     const credentialId = await device.onlyCredentialId();
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).toBeNull();
+    if (!warningOn) {
+      await blockWithoutWarning(page, credentialId, confirmation);
+      return;
+    }
 
+    // wallet-api marks the last active passkey (lastActive) whatever its lastPasskeyConfirmation says; that feature only
+    // decides whether a finish without confirmLast is refused (409). With the warning the app always sends confirmLast,
+    // so in either position of the feature the one finish is answered 200, never 409.
+    const statuses: number[] = [];
+    await page.route(REVOKE_FINISH, async (route) => {
+      const response = await route.fetch();
+      statuses.push(response.status());
+      await route.fulfill({ response });
+    });
     const rows = await openBlockSheet(page);
-    expect(rows.map((row) => [row.id, row.revokedAt, row.lastActive])).toEqual([[credentialId, null, true]]);
     const warning = page.getByTestId('passkey-revoke-last');
+    expect(rows.map((row) => [row.id, row.revokedAt, row.lastActive])).toEqual([[credentialId, null, true]]);
     await expect(warning).toContainText(ONLY_ONE, { timeout: 30_000 });
     await expect(warning.getByRole('button', { name: 'Show recovery words now' })).toBeEnabled();
 
@@ -118,6 +191,9 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     await page.getByRole('button', { name: 'Block', exact: true }).click();
     expect(((await finish).postDataJSON() as RevokeFinishBody).confirmLast).toBe(true);
     await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    expect(statuses, `finish statuses (wallet-api lastPasskeyConfirmation ${confirmation ? 'on' : 'off'})`).toEqual([
+      200,
+    ]);
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
   });
 
@@ -127,12 +203,24 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E refused block wallet');
     const credentialId = await device.onlyCredentialId();
+    const { warning: warningOn, confirmation } = await m05Switches();
+    if (!warningOn) {
+      await blockWithoutWarning(page, credentialId, confirmation);
+      return;
+    }
 
     // The first finish reaches wallet-api without confirmLast, as from an app that shows no warning.
     const finishes = await dropConfirmationOnce(page);
     await openBlockSheet(page);
     await page.getByLabel(CONFIRM).check();
     await page.getByRole('button', { name: 'Block', exact: true }).click();
+    if (!confirmation) {
+      // wallet-api's lastPasskeyConfirmation off: it revokes the last passkey without the confirmation.
+      await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+      expect(finishes.statuses).toEqual([200]);
+      expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
+      return;
+    }
 
     const dialog = page.getByRole('dialog', { name: 'Block passkey' });
     await expect(dialog.getByRole('alert')).toHaveText(NOW_ONLY_ONE, { timeout: 30_000 });
@@ -170,11 +258,18 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     await expect(page.getByText('Passkeys on this account: 2.')).toBeVisible({ timeout: 30_000 });
 
     const finish = page.waitForRequest(REVOKE_FINISH);
-    const list = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(CREDENTIALS));
+    // The credential list is asked for only while the switch lastPasskeyWarning is on.
+    const warningOn = followSwitch('lastPasskeyWarning');
+    const listed = recordRequests(page, [CREDENTIALS]);
+    const list = warningOn
+      ? page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(CREDENTIALS))
+      : undefined;
     await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
-    const rows = (await (await list).json()) as CredentialRow[];
-    expect(rows.map((row) => row.lastActive)).toEqual([false, false]);
+    if (list) {
+      const rows = (await (await list).json()) as CredentialRow[];
+      expect(rows.map((row) => row.lastActive)).toEqual([false, false]);
+    }
     await expect(page.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
       timeout: 30_000,
     });
@@ -186,6 +281,7 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
     expect(await activeCredentials(account!.wallet_account_id)).toEqual([other]);
+    if (!warningOn) expect(listed, 'requests for the credential list').toEqual([]);
   });
 
   test('the other passkey is revoked after the sheet opened: wallet-api refuses, the sheet asks again', async ({
@@ -203,6 +299,15 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
        SELECT wallet_account_id, $2, public_key, user_handle FROM passkey_credential WHERE credential_id = $1`,
       [credentialId, other],
     );
+
+    const { warning: warningOn, confirmation } = await m05Switches();
+    if (!warningOn) {
+      // Without the warning the sheet asks for no list; once the other passkey is revoked, this one is the last.
+      await walletDb(`UPDATE passkey_credential SET revoked_at = now() WHERE credential_id = $1`, [other]);
+      await blockWithoutWarning(page, credentialId, confirmation);
+      expect(await activeCredentials(account!.wallet_account_id)).toEqual([]);
+      return;
+    }
 
     const statuses: number[] = [];
     const sent: unknown[] = [];
@@ -224,6 +329,13 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     await walletDb(`UPDATE passkey_credential SET revoked_at = now() WHERE credential_id = $1`, [other]);
     await page.getByLabel(CONFIRM).check();
     await page.getByRole('button', { name: 'Block', exact: true }).click();
+    if (!confirmation) {
+      // wallet-api's lastPasskeyConfirmation off: it revokes the now last passkey without asking again.
+      await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+      expect(statuses).toEqual([200]);
+      expect(await activeCredentials(account!.wallet_account_id)).toEqual([]);
+      return;
+    }
 
     const dialog = page.getByRole('dialog', { name: 'Block passkey' });
     await expect(dialog.getByRole('alert')).toHaveText(NOW_ONLY_ONE, { timeout: 30_000 });

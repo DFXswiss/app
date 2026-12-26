@@ -1,13 +1,37 @@
-import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import path from 'node:path';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { appSwitch, followSwitch, RUNTIME_SWITCH_OFF_ANNOTATION, runSwitchSet } from './feature-switches';
 import { backToDesk, expectDesk } from './passkey-wallet';
 
 /**
- * The harness builds every app with the test switch set (src/config/features/test.json), where the switch
- * walletExpertMode is on. Its specs show the wallet as a build with the switch off has it: this sets the runtime
- * switch-off `window.__dfxWalletExpertModeOff` of passkey-network-mode.ts (`expertModeOn`), which only a development
- * build and a build of the test switch set read and which switches only off. The visual gate does the same
- * (e2e/visual/fixtures.ts); e2e/passkey-expert-mode.spec.ts, the Waystone registration suite and the opt-in Waystone
- * DEV acceptance cover the switch on.
+ * The spec files of the harness that test Expert mode itself (Testnet and its Waystone row): they get no runtime
+ * switch-off and follow walletExpertMode of the switch set of the run in their cases.
+ */
+export const EXPERT_MODE_SPECS: readonly string[] = [
+  'passkey-waystone-registration.spec.ts',
+  'passkey-wallet-networks-dev.spec.ts',
+];
+
+/**
+ * The annotation of a single case that tests Expert mode in a spec file that otherwise does not: declared in the details
+ * of the case (`test(title, EXPERT_MODE_CASE, …)`), so the page fixture sets no runtime switch-off for it either, and
+ * the case follows walletExpertMode itself.
+ */
+export const EXPERT_MODE_CASE = { annotation: { type: 'expert-mode', description: 'follows walletExpertMode' } };
+
+/**
+ * Whether the app builds of this run read the runtime switch-off `window.__dfxWalletExpertModeOff`: `expertModeOn` of
+ * src/components/home/wallet/passkey-network-mode.ts reads it only in a development build and in a build whose
+ * FEATURE_ENVIRONMENT is `test`. The harness builds production builds with the name of its switch set
+ * (images/frontend/Dockerfile), so only a run of the set `test` reads it; a build of prd.json ignores it.
+ */
+export function expertModeOverrideRead(): boolean {
+  return runSwitchSet() === 'test';
+}
+
+/**
+ * Sets the runtime switch-off `window.__dfxWalletExpertModeOff` for every page of `context` before its first load: the
+ * wallet then shows what a build with walletExpertMode off shows. It switches only off, never on.
  */
 export async function switchExpertModeOff(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {
@@ -16,14 +40,25 @@ export async function switchExpertModeOff(context: BrowserContext): Promise<void
 }
 
 /**
- * Lifts the runtime switch-off of the page fixture (registered after it, so it runs after it on every load of the
- * context): Expert mode then follows the switch walletExpertMode of the build's switch set (src/config/features/*.json;
- * the harness builds with test.json). It never switches it on where that set has it off.
+ * Keeps the specs that do not test Expert mode apart from that unrelated switch, as the page fixture of the harness
+ * does for every case (fixtures/index.ts), and records what the case ran with:
+ * - a spec of EXPERT_MODE_SPECS or a case with EXPERT_MODE_CASE: nothing here; its cases follow walletExpertMode
+ *   themselves;
+ * - while the set has walletExpertMode on and the build reads the runtime switch-off (expertModeOverrideRead): the
+ *   switch-off for every page of `context`, recorded as `walletExpertMode=off` of type RUNTIME_SWITCH_OFF_ANNOTATION,
+ *   which the switch report keeps apart from the position of the set (type `switch`);
+ * - otherwise (the set has the switch off, or a build of prd.json, which ignores the switch-off): no switch-off is set
+ *   or claimed, and the position of the set is recorded with followSwitch.
  */
-export async function switchExpertModeOn(page: Page): Promise<void> {
-  await page.context().addInitScript(() => {
-    delete (window as unknown as { __dfxWalletExpertModeOff?: boolean }).__dfxWalletExpertModeOff;
-  });
+export async function isolateFromExpertMode(context: BrowserContext, specFile: string): Promise<void> {
+  if (EXPERT_MODE_SPECS.includes(path.basename(specFile))) return;
+  if (test.info().annotations.some((entry) => entry.type === EXPERT_MODE_CASE.annotation.type)) return;
+  if (appSwitch('walletExpertMode') && expertModeOverrideRead()) {
+    await switchExpertModeOff(context);
+    test.info().annotations.push({ type: RUNTIME_SWITCH_OFF_ANNOTATION, description: 'walletExpertMode=off' });
+    return;
+  }
+  followSwitch('walletExpertMode');
 }
 
 /**

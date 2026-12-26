@@ -1,7 +1,7 @@
 /**
  * The password of a password wallet belongs to that wallet in the browser's password manager, against the real
- * wallet-api (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the real frontend, wallet-api in DEV with
- * its own Postgres, and the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so
+ * wallet-api (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the real frontend, the wallet-api of the
+ * feature pair with its own Postgres, and the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so
  * the app opens the wallet as a password account.
  *
  * Chrome saves a password together with the username field next to it. Without one it guessed, and offered to update
@@ -9,9 +9,10 @@
  * sets the password, signs out and unlocks the wallet again; both steps carry the same read-only username field
  * "DFX Wallet <wallet-api account>" before the password field, hidden from the eye but present in the page.
  *
- * The case runs on the isolated loc build of the app (compose.yml frontend-locdev, test.json) on http://localhost:3005 against
- * wallet-api in DEV, as passkey-password-once.spec.ts does (fixtures/further-wallets.ts): only wallet-api's `dev`
- * environment has `passwordWallet` on.
+ * The case runs on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run, as
+ * passkey-password-once.spec.ts does (fixtures/further-wallets.ts); it needs wallet-api's feature `passwordWallet`, whose
+ * position in that pair is read at runtime (walletApiFeatures()). It follows the app switch passwordWallet in the switch
+ * set of the run.
  *
  * Owns no route: the password steps belong to the /wallet login, whose routes auth.spec.ts claims
  * (registry/auth-account.ts).
@@ -21,13 +22,26 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { FURTHER_WALLETS_BROWSER_ARGS, FURTHER_WALLETS_ENV as ENV } from './fixtures/further-wallets';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import {
+  expectPasswordAccountRefused,
+  FURTHER_WALLETS_BROWSER_ARGS,
+  FURTHER_WALLETS_ENV as ENV,
+  recordPasswordAnswers,
+} from './fixtures/further-wallets';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './fixtures/hosted-wallet';
 import { expectDesk, installPrfAuthenticator, openSettingsGroup } from './fixtures/passkey-wallet';
-import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
+import { expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
+import {
+  setPriceMockMode,
+  setWalletApiReachable,
+  waitFor,
+  walletAccountOfCredential,
+  walletApiFeatures,
+} from './fixtures/wallet-api';
 
-// The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
-// local API http://localhost:3015.
+// The isolated loc build of the pair calls its local API; a browser with these arguments also resolves the hosted names
+// to tls-edge.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /** The username field of the password step: what the password manager saves the password under. */
@@ -66,6 +80,8 @@ test.describe('Passkey wallet: the password belongs to this wallet in the passwo
 
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
+    const seedRequests = recordRequests(page, ['/v1/wallet/seed']);
+    const passwordAnswers = recordPasswordAnswers(page);
     const origin = await ensureLocalBuildPage(ENV);
     await openWalletAt(page, origin);
 
@@ -75,11 +91,29 @@ test.describe('Passkey wallet: the password belongs to this wallet in the passwo
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByLabel('Wallet name').fill('E2E password manager');
     await page.getByRole('button', { name: 'Create wallet' }).click();
+    // Switch passwordWallet off (in the set of the run): a passkey without PRF holds no wallet. The registration ends on
+    // the old answer, shows no password step, asks wallet-api for no password account, and wallet-api refuses the seed
+    // where its own switch is off (as passkey-imports-password.spec.ts proves it).
+    if (!followSwitch('passwordWallet')) {
+      await expect(page.getByRole('alert')).toHaveText('This passkey cannot hold a wallet on this device.', {
+        timeout: 30_000,
+      });
+      await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
+      expect(seedRequests, 'requests to the seed route').toEqual([]);
+      await expectWalletApiSideOff('passwordWallet', ENV);
+      return;
+    }
+    // The app offers the password wallet; the pair's wallet-api feature passwordWallet, read here, decides whether a
+    // password account can be made: off, wallet-api refuses it.
+    if (!followWalletApiFeature(await walletApiFeatures(ENV), 'passwordWallet')) {
+      await expectPasswordAccountRefused(page, passwordAnswers, ENV, password);
+      return;
+    }
     await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
 
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'wallet-api in DEV to store the passkey',
+      `wallet-api ${ENV} to store the passkey`,
       () => walletAccountOfCredential(credentialId, ENV),
       (row) => row !== undefined,
     );

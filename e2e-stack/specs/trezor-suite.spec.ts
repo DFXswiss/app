@@ -8,7 +8,7 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, normPath, queryOne, test, waitForRow } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 import {
   serveSuiteDesktop,
   serveSuiteWebRefusingHandshake,
@@ -113,7 +113,8 @@ test.describe('Trezor through Trezor Suite', () => {
     expect(sent).toEqual(['/v1/auth']);
   });
 
-  // #2225, switch walletLoginResilience: the signature runs out of time while Suite still holds it; the signing hint
+  // #2225, switch walletLoginResilience (followed; while it is off the case proves the earlier, unbounded path): the
+  // signature runs out of time while Suite still holds it; the signing hint
   // gives way to the signature text, and Continue in Trezor Suite retries in the same screen. The retry's address
   // request supersedes the timed-out call in the Trezor hook (trezor.hook.ts, latest()), so Suite's late answer to it is
   // dropped there and signs nothing in; the retry signs in once. The guard of ConnectBase against a late answer that
@@ -122,11 +123,9 @@ test.describe('Trezor through Trezor Suite', () => {
   test('a signature left open past its deadline shows the signature text, and a retry in the same screen signs in once', async ({
     page,
   }) => {
-    test.skip(
-      !testSwitch('walletLoginResilience'),
-      'the bounded connect path exists only with walletLoginResilience on',
-    );
     test.setTimeout(180000);
+    // The switch in the set of the run, recorded on the case (followSwitch); the case never skips.
+    const bounded = followSwitch('walletLoginResilience');
 
     const suite = await serveSuiteDesktop(page, 'hold');
     const sent = recordTrezorFlowReports(page);
@@ -152,6 +151,19 @@ test.describe('Trezor through Trezor Suite', () => {
     await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
     await signWithChosenAddress(1);
     await expect.poll(signatures, { timeout: 30000 }).toBe(1);
+    if (!bounded) {
+      // Switch off: the earlier connect path (connect-base.tsx without its attempt): no Cancel under the signing hint and
+      // no deadline, so the signature stays open past 120 s without the signature text, and Suite's answer signs in once.
+      await expect(cancel).toHaveCount(0);
+      await page.clock.fastForward(121_000);
+      await page.waitForTimeout(2000);
+      await expect(timeoutText).toHaveCount(0);
+      expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+      await suite.confirmSignature(0);
+      await expectSignedIn(page, address);
+      expect(sent.filter((path) => path.endsWith('/auth'))).toEqual(['/v1/auth']);
+      return;
+    }
     await expect(cancel).toBeVisible();
 
     await page.clock.fastForward(121_000);

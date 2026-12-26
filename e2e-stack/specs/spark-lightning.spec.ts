@@ -5,13 +5,24 @@
  * wallet-api in DEV with its own database and its sync service. Nothing leaves the sandbox network; the simulator's
  * money is play money in its own ledger.
  *
- * Spark is on exactly when wallet-api's config has the spark family on: the app has no switch of its own for it. Every
- * case reads wallet-api in DEV first and follows what it finds: without the spark family nothing here runs; the cases
- * that scan a code to pay need wallet-api's destination check (`features.destinationCheck`), as the send page otherwise
- * takes every scanned text as a Bitcoin address; the cases of a Lightning address or an LNURL-pay need its LNURL lookup
- * (`walletLookups.lnurl`), without which its destination check refuses such a code; the passkey confirmation needs
- * `transactionPasskeyConfirmation` and the e-mail account `emailPasswordLogin`. While one of them is off, the case is
- * skipped with that reason; the payment link case runs in both positions of the lookup.
+ * The DEV pair is the pair of the simulator (SPARK_ENV, fixtures/spark.ts), not a position: the DEV build carries the
+ * switch set of the run. Spark is on exactly when wallet-api's config has the spark family on with the network Spark or
+ * Lightning: the app has no switch of its own for it. Every case reads wallet-api in DEV first, records each position on
+ * itself (`wallet-api:<name>=on|off`, scripts/switch-report.mjs) and follows it; no case skips:
+ * - without the Spark session (followSparkSession) the case proves its off position (expectSparkSessionOff: no
+ *   Lightning row on the desk, Send's manual recipient takes a Bitcoin address only, no request to the Spark routes);
+ * - the cases that scan a code to pay follow wallet-api's destination check (`features.destinationCheck`): while it is
+ *   off the send page asks nothing and refuses a scanned Lightning invoice as no Bitcoin recipient, which the case
+ *   proves;
+ * - the cases of a Lightning address or an LNURL-pay follow its LNURL lookup (`walletLookupsLnurl`, the switch
+ *   `walletLookups.lnurl`): while it is off its destination check refuses such a code and nothing is asked of the
+ *   third-party server; the payment link case runs in both positions of the lookup;
+ * - the passkey confirmation follows `transactionPasskeyConfirmation`: while it is off the payment is published without
+ *   any confirmation route;
+ * - the e-mail account follows the app's `passwordWallet` and wallet-api's `emailPasswordLogin` (emailLoginOn): while
+ *   one is off the login form offers no e-mail account;
+ * - the own Lightning address follows `lightningAddress`: while it is off the app asks wallet-api for no Lightning
+ *   address (lightningOffered of passkey-desk.tsx) and Receive shows none.
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -38,9 +49,10 @@
  *    DEV build's `https://<app host>/pl?lightning=` link with the LNURL of `https://<domain>/.well-known/lnurlp/<name>`,
  *    and Copy hands over the plain address; that link, opened as a phone camera opens it, shows the address on /pl with
  *    Open in a Lightning wallet and asks the address domain nothing. The harness registers the address under the DEV
- *    build's own domain `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off;
+ *    build's own domain `dev.dfx.swiss` (compose.yml, wallet-sync-dev); while the feature is off, the refusal and
+ *    no address;
  * 10. the same checks as 9 for a password session: an e-mail account, whose seed its wallet password opens
- *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off.
+ *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); while the e-mail account is off, its off position.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -65,6 +77,8 @@ import {
   createSparkInvoice,
   expectReceivePaid,
   expectSparkBalance,
+  expectSparkSessionOff,
+  followSparkSession,
   FAUCET,
   flat,
   keepWalletAwake,
@@ -88,11 +102,14 @@ import {
   sparkSendEnd,
   sparkSends,
   sparkSendsSince,
+  sparkSessionOffered,
   SPARK_ENV,
   type SparkWalletPage,
 } from './fixtures/spark';
 import { lnurlEncode, MERCHANT_HOST, mainnetInvoice, standInLnurlServer } from './fixtures/third-party';
 import { walletApiFeature } from './fixtures/wallet-api';
+import { emailLoginOn } from './fixtures/email-login';
+import { SWITCH_ANNOTATION } from './fixtures/feature-switches';
 
 test.use({ launchOptions: { args: sparkBrowserArgs() } });
 
@@ -132,30 +149,55 @@ async function payScanned(
 }
 
 /**
- * Skips the case while wallet-api in DEV has its destination check off: the send page then takes a scanned text as the
- * Bitcoin destination unchanged, so no Lightning payment can start from a scan. Records the position on the case.
+ * Follows wallet-api's destination check in DEV for the running case (`features.destinationCheck`, recorded as
+ * `wallet-api:destinationCheck=on|off`) and returns its position. While it is off the case proves the off position with
+ * expectScanTakenAsBitcoin and ends.
  */
-async function followDestinationCheck(): Promise<void> {
+async function followDestinationCheck(): Promise<boolean> {
   const on = (await sparkConfig()).features?.destinationCheck === true;
-  test.info().annotations.push({ type: 'switch', description: `wallet-api:destinationCheck=${on ? 'on' : 'off'}` });
-  test.skip(!on, `wallet-api in ${SPARK_ENV} has its destination check off: no payment starts from a scan`);
+  test
+    .info()
+    .annotations.push({ type: SWITCH_ANNOTATION, description: `wallet-api:destinationCheck=${on ? 'on' : 'off'}` });
+  return on;
 }
 
 /**
- * Skips the case while wallet-api in DEV has its LNURL lookup off: its destination check then refuses a Lightning address
- * and an LNURL-pay. Records the position on the case.
+ * The off position of the destination check on `wallet`: without it the send page asks wallet-api nothing and its
+ * recipient field takes Bitcoin recipients only (recipientReason as the camera's check, passkey-transfer.tsx; CONTRIBUTING.md,
+ * the destination check of the send page). A scanned Lightning invoice is refused as no Bitcoin recipient: the page shows
+ * the reason (passkey-send-recipient-invalid), asks no destination check, opens no Lightning payment and prepares no
+ * Spark send.
  */
-async function followLookups(): Promise<void> {
-  const on = await sparkLookupsOn();
-  test.info().annotations.push({ type: 'switch', description: `wallet-api:walletLookups.lnurl=${on ? 'on' : 'off'}` });
-  test.skip(!on, `wallet-api in ${SPARK_ENV} has its LNURL lookup off: a Lightning address or an LNURL-pay is refused`);
+async function expectScanTakenAsBitcoin(wallet: SparkWalletPage): Promise<void> {
+  const { page } = wallet;
+  const sendsBefore = (await sparkSends(wallet.accountId)).length;
+  const since = wallet.requests.length;
+  await showOnCamera(mainnetInvoice({ sats: 1_000, description: 'no destination check' }));
+  await scan(page);
+  // The camera read the code and the field's check refused it: only then do the absences below say something.
+  await expect(page.getByTestId('passkey-send-recipient-invalid')).toBeVisible({ timeout: 60_000 });
+  expect(statuses(wallet.requests, since, /^\/v1\/wallet\/destination$/)).toEqual([]);
+  await expect(page.getByTestId(/^passkey-spark-(send|merchant)-confirm$/)).toHaveCount(0);
+  await expect(page.getByTestId('passkey-spark-send-entry')).toHaveCount(0);
+  await backToDesk(page);
+  expect(await sparkSendsSince(wallet.accountId, sendsBefore)).toHaveLength(0);
 }
 
-/** Skips the case while wallet-api in DEV has `feature` off. Records the position on the case. */
-async function followFeature(feature: string): Promise<void> {
-  const on = await walletApiFeature(feature, SPARK_ENV);
-  test.info().annotations.push({ type: 'switch', description: `wallet-api:${feature}=${on ? 'on' : 'off'}` });
-  test.skip(!on, `wallet-api in ${SPARK_ENV} has ${feature} off`);
+/**
+ * Follows wallet-api's LNURL lookup in DEV for the running case (its switch `walletLookups.lnurl`, recorded as
+ * `wallet-api:walletLookupsLnurl=on|off`) and returns its position.
+ */
+async function followLookups(): Promise<boolean> {
+  const on = await sparkLookupsOn();
+  test
+    .info()
+    .annotations.push({ type: SWITCH_ANNOTATION, description: `wallet-api:walletLookupsLnurl=${on ? 'on' : 'off'}` });
+  return on;
+}
+
+/** Follows the wallet-api feature `feature` in DEV (walletApiFeature records `wallet-api:<feature>=on|off`). */
+async function followFeature(feature: string): Promise<boolean> {
+  return walletApiFeature(feature, SPARK_ENV);
 }
 
 /**
@@ -165,7 +207,6 @@ async function followFeature(feature: string): Promise<void> {
 async function followMergedHistory(): Promise<boolean> {
   const appOn = followAppSwitch(BUSINESS_HISTORY_SWITCH);
   const dfxHistory = await walletApiFeature('dfxHistory', SPARK_ENV);
-  test.info().annotations.push({ type: 'switch', description: `wallet-api:dfxHistory=${dfxHistory ? 'on' : 'off'}` });
   return appOn && dfxHistory;
 }
 
@@ -185,14 +226,26 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test.beforeAll(async ({ browser: shared }) => {
     test.setTimeout(600_000);
-    const config = await sparkConfig();
-    test.skip(config.families?.spark !== true, `wallet-api in ${SPARK_ENV} has the spark family off`);
     browser = shared;
-    a = await newSparkWallet(browser, 'Lightning A');
+    // Without the Spark session only A is made, without a Lightning row: each case proves the off position on it.
+    const session = await sparkSessionOffered();
+    a = await newSparkWallet(browser, 'Lightning A', session);
     await a.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: await sparkOrigin() });
+    awake.push(keepWalletAwake(a.page));
+    if (!session) return;
     r = await newSparkWallet(browser, 'Lightning R');
-    awake.push(keepWalletAwake(a.page), keepWalletAwake(r.page));
+    awake.push(keepWalletAwake(r.page));
   });
+
+  /**
+   * Follows the Spark session for the running case (followSparkSession, recorded) and, while it is off, proves its off
+   * position on A (expectSparkSessionOff). Returns true while the case runs its Lightning steps.
+   */
+  async function sparkSessionOn(): Promise<boolean> {
+    if (await followSparkSession()) return true;
+    await expectSparkSessionOff(a);
+    return false;
+  }
 
   test.afterAll(async () => {
     awake.forEach((stop) => stop());
@@ -202,6 +255,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('1. receive by invoice in sats and in CHF until it shows paid; Lightning balance and history', async () => {
     test.setTimeout(600_000);
+    if (!(await sparkSessionOn())) return;
     const page = a.page;
     expect(await sparkBalance(page)).toBe(0);
 
@@ -264,7 +318,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('2. send by a scanned QR image: BOLT11, BIP-21 with lightning=, Spark address; a Bitcoin address is on-chain', async () => {
     test.setTimeout(900_000);
-    await followDestinationCheck();
+    if (!(await sparkSessionOn())) return;
+    if (!(await followDestinationCheck())) return expectScanTakenAsBitcoin(a);
     const page = a.page;
     const aStart = await sparkBalance(page);
     const rStart = await sparkBalance(r.page);
@@ -325,13 +380,32 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('3. the passkey confirms a Lightning send: the right passkey pays, a wrong key is refused and nothing is signed', async () => {
     test.setTimeout(600_000);
-    await followDestinationCheck();
+    if (!(await sparkSessionOn())) return;
+    if (!(await followDestinationCheck())) return expectScanTakenAsBitcoin(a);
     const page = a.page;
-    await followFeature('transactionPasskeyConfirmation');
+    const confirmation = await followFeature('transactionPasskeyConfirmation');
     if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
     const [passkeyA] = await a.device.passkeys();
     const assertions = async (): Promise<number> =>
       (await a.device.passkeys()).reduce((sum, passkey) => sum + passkey.signCount, 0);
+
+    if (!confirmation) {
+      // Off: nothing is asked and no confirmation route is called (CONTRIBUTING.md, the passkey confirmation of a
+      // Lightning payment); the payment is signed and published.
+      const unconfirmed = await invoiceOfR(2_000, 'passkey off');
+      const since = a.requests.length;
+      const before = await assertions();
+      const paid = await payScanned(a, unconfirmed.invoice);
+      expect(paid.end.outcome).toBe('published');
+      expect(statuses(a.requests, since, CONFIRM_BEGIN)).toEqual([]);
+      expect(statuses(a.requests, since, CONFIRM)).toEqual([]);
+      expect(statuses(a.requests, since, SIGNATURE).filter((status) => status < 300)).toHaveLength(1);
+      expect((await assertions()) - before).toBe(0);
+      await expectReceivePaid(unconfirmed.receive);
+      await leaveReceive(r.page);
+      await backToDesk(page);
+      return;
+    }
 
     // The right passkey: wallet-api's challenge of the send shown, one assertion in the click, then the signature.
     const right = await invoiceOfR(2_000, 'passkey right');
@@ -381,13 +455,16 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('4. an e-mail account confirms its Lightning send with its wallet password', async () => {
     test.setTimeout(600_000);
-    await followDestinationCheck();
-    await followFeature('emailPasswordLogin');
+    if (!(await sparkSessionOn())) return;
+    if (!(await followDestinationCheck())) return expectScanTakenAsBitcoin(a);
     const password = 'correct horse battery';
     const context = await browser.newContext();
     extra.push({ close: () => context.close() });
     const page = await context.newPage();
     await isolateFromExternalHosts(page);
+    // The e-mail account follows the app's passwordWallet and wallet-api's emailPasswordLogin (both recorded); while
+    // one is off, emailLoginOn proves that the DEV build's login form offers no e-mail account, and the case ends.
+    if (!(await emailLoginOn(page, SPARK_ENV))) return;
     await allowHostedNames(page);
     await standInLnurlServer(page);
     const requests = recordApiAnswers(page);
@@ -435,7 +512,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('5. unfinished payments: taken up only with the record of this device, otherwise only declined', async () => {
     test.setTimeout(600_000);
-    await followDestinationCheck();
+    if (!(await sparkSessionOn())) return;
+    if (!(await followDestinationCheck())) return expectScanTakenAsBitcoin(a);
     const page = a.page;
     if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
 
@@ -507,7 +585,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('6. refuses an invoice that expired before it was scanned, and creates nothing', async () => {
     test.setTimeout(600_000);
-    await followDestinationCheck();
+    if (!(await sparkSessionOn())) return;
+    if (!(await followDestinationCheck())) return expectScanTakenAsBitcoin(a);
     const page = a.page;
     const sendsBefore = (await sparkSends(a.accountId)).length;
 
@@ -525,9 +604,26 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('7. a third-party LNURL server: Lightning address and LNURL-pay paid with the invoice the device fetched; plain http refused', async () => {
     test.setTimeout(900_000);
-    await followDestinationCheck();
-    await followLookups();
+    if (!(await sparkSessionOn())) return;
+    if (!(await followDestinationCheck())) return expectScanTakenAsBitcoin(a);
     const page = a.page;
+    if (!(await followLookups())) {
+      // Off: wallet-api's destination check refuses a Lightning address (400 DestinationUnsupported), the send page says
+      // so, and nothing is asked of the third-party server or prepared.
+      const sendsBefore = (await sparkSends(a.accountId)).length;
+      const since = a.requests.length;
+      const asked = a.lnurlServer.requests.length;
+      await showOnCamera(`shop@${MERCHANT_HOST}`);
+      await scan(page);
+      const end = await scanEnd(page, 180_000);
+      expect(statuses(a.requests, since, /^\/v1\/wallet\/destination$/)).toEqual([400]);
+      expect(end.view).toBe('alert');
+      expect(a.lnurlServer.requests.slice(asked)).toHaveLength(0);
+      await expect(page.getByTestId(/^passkey-spark-(send|merchant)-confirm$/)).toHaveCount(0);
+      await backToDesk(page);
+      expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(0);
+      return;
+    }
     if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
     const sendsBefore = (await sparkSends(a.accountId)).length;
 
@@ -571,12 +667,9 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('8. a DFX payment link scanned from the camera: refused while the lookup is off, no offer while it is on; nothing signed', async () => {
     test.setTimeout(600_000);
-    await followDestinationCheck();
-    const lookupsOn = await sparkLookupsOn();
-    test.info().annotations.push({
-      type: 'switch',
-      description: `wallet-api:walletLookups.lnurl=${lookupsOn ? 'on' : 'off'}`,
-    });
+    if (!(await sparkSessionOn())) return;
+    if (!(await followDestinationCheck())) return expectScanTakenAsBitcoin(a);
+    const lookupsOn = await followLookups();
     const page = a.page;
     const sendsBefore = (await sparkSends(a.accountId)).length;
     const since = a.requests.length;
@@ -606,22 +699,27 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test("9. the wallet's own Lightning address on Receive: its QR code is the https payment link of its LNURL, Copy hands over the address", async () => {
     test.setTimeout(300_000);
-    await followFeature('lightningAddress');
+    if (!(await sparkSessionOn())) return;
     // A PRF session (the passkey wallet A).
+    if (!(await lightningAddressOffered())) return expectNoOwnLightningAddress(a.page, a.requests);
     await expectOwnLightningAddressQr(a.page);
   });
 
   test('10. the same Lightning address QR and Copy for a password session (an e-mail account)', async () => {
     test.setTimeout(600_000);
-    await followFeature('lightningAddress');
-    await followFeature('emailPasswordLogin');
+    if (!(await sparkSessionOn())) return;
+    const offered = await lightningAddressOffered();
     const password = 'correct horse battery';
     const context = await browser.newContext();
     extra.push({ close: () => context.close() });
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: await sparkOrigin() });
     const page = await context.newPage();
     await isolateFromExternalHosts(page);
+    // The e-mail account follows the app's passwordWallet and wallet-api's emailPasswordLogin (emailLoginOn, recorded);
+    // while one is off, its off position is proved and the case ends.
+    if (!(await emailLoginOn(page, SPARK_ENV))) return;
     await allowHostedNames(page);
+    const requests = recordApiAnswers(page);
     // An e-mail account keeps its seed under its wallet password; no authenticator on this device.
     await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
     await page.getByRole('button', { name: 'Use e-mail and password' }).click({ timeout: 30_000 });
@@ -635,18 +733,71 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expectDesk(page);
     await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+    if (!offered) return expectNoOwnLightningAddress(page, requests);
     await expectOwnLightningAddressQr(page);
   });
 });
+
+/**
+ * Whether the app offers the wallet's own Lightning address (lightningOffered of passkey-desk.tsx): wallet-api's feature
+ * `lightningAddress` (recorded by walletApiFeature) and its network Lightning (recorded by followSparkSession).
+ */
+async function lightningAddressOffered(): Promise<boolean> {
+  const feature = await followFeature('lightningAddress');
+  return feature && (await sparkConfig()).networks?.Lightning === true;
+}
+
+/**
+ * The off position of the own Lightning address on `page`. The app asks for the address and shows it only on the page
+ * of the network Lightning (LightningDeposit in deposit('lightning') of passkey-network-receive.tsx), and Receive opens
+ * on the network choice, so the proof is made on that page:
+ * - where wallet-api offers the network Lightning (recorded by followSparkSession), Receive -> Lightning shows its off
+ *   view once the page names the network Lightning: the note that Lightning is not available (no address source), or,
+ *   where wallet-api does not offer the network Spark, the Spark session's invoice without an address card; no address
+ *   card shows and the page asks wallet-api for no Lightning address (GET /v1/wallet/spark/lightning-address);
+ * - where it does not offer the network Lightning, Receive offers no Lightning in its choice and asks for no address.
+ */
+async function expectNoOwnLightningAddress(page: Page, requests: SparkWalletPage['requests']): Promise<void> {
+  const { networks } = await sparkConfig();
+  const since = requests.length;
+  await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Receive', exact: true }).click();
+  const choice = page.getByRole('group', { name: 'Network' });
+  const shown = page.getByTestId('passkey-deposit-network');
+  const card = page.getByTestId('passkey-receive-card');
+  // The choice, or the one network's page where wallet-api offers exactly one (soleNetwork): Receive has rendered.
+  await expect(choice.or(shown).first()).toBeVisible({ timeout: 120_000 });
+  if (networks?.Lightning !== true) {
+    await expect(choice.getByRole('button', { name: 'Lightning', exact: true })).toHaveCount(0);
+    await expect(shown).not.toHaveText('Lightning');
+  } else {
+    if (await choice.isVisible()) await choice.getByRole('button', { name: 'Lightning', exact: true }).click();
+    await expect(shown).toHaveText('Lightning');
+    if (networks.Spark === true) {
+      // No address source: the deposit view says that Lightning is not available.
+      await expect(page.getByTestId('passkey-deposit-unavailable')).toBeVisible({ timeout: 30_000 });
+    } else {
+      // The Spark session's invoice belongs to this page; beside it no address view.
+      const invoice = page.getByTestId('passkey-network-lightning-invoice');
+      await expect(invoice).toBeVisible({ timeout: 30_000 });
+      await expect(invoice.getByTestId('passkey-deposit-unavailable')).toHaveCount(0);
+      await expect(invoice.getByTestId('passkey-deposit-loading')).toHaveCount(0);
+    }
+  }
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('[data-testid="passkey-receive-address"][aria-label*="@"]')).toHaveCount(0);
+  expect(statuses(requests, since, /^\/v1\/wallet\/spark\/lightning-address$/)).toEqual([]);
+  await backToDesk(page);
+}
 
 /**
  * Receive -> Lightning of the wallet on `page`: its own Lightning address shows, its QR code decodes to the DEV build's
  * `/pl?lightning=` link with the LNURL of the address's well-known URL, and Copy hands over the plain address.
  */
 async function expectOwnLightningAddressQr(page: Page): Promise<void> {
-  // wallet-api answers the address once its registration ended; the Receive page reads it each time it opens. The
-  // harness builds have Expert mode's switch on (test.json) and these pages keep it, so Receive -> Lightning is the
-  // network page, whose deposit view shows the address card, or the note that it is being set up or not available.
+  // wallet-api answers the address once its registration ended; the Receive page reads it each time it opens. Receive
+  // offers the networks of the account's mode, Mainnet here, as the standard choice of every network wallet-api offers
+  // (passkey-wallet-networks-dev.spec.ts), so Receive -> Lightning is the network page, whose deposit view shows the
+  // address card, or the note that it is being set up or not available.
   const card = page.getByTestId('passkey-receive-card');
   const unavailable = page.getByTestId('passkey-deposit-unavailable');
   const failed = page.getByTestId('passkey-deposit-error');

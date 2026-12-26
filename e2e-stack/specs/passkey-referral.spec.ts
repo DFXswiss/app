@@ -18,9 +18,12 @@
  * Test data: invented names and e-mail addresses under example.com. The ref code of the recommender is generated for
  * this run in the harness database only; it is nobody's code.
  *
- * Not covered here: the switch off (the harness builds with the test switch set, every switch on; Jest covers the
- * position off in app-routes.test.tsx, passkey-desk.test.tsx and passkey-settings-sheet.test.tsx), the other refusals
- * of POST /v1/recommendation (wallet-referral.test.tsx shows each known message) and the page while the DFX API does not
+ * Each case follows the switch walletReferral in the switch set of the run (fixtures/feature-switches.ts) and never
+ * skips: while it is off, the case proves on the opened wallet that Settings has no Recommendations row, that
+ * /wallet/referral shows what the app shows for a path it does not know, and that the page sent no request to
+ * GET /v2/user/ref or the recommendation routes, and ends there.
+ *
+ * Not covered here: the other refusals of POST /v1/recommendation (wallet-referral.test.tsx shows each known message) and the page while the DFX API does not
  * answer (the harness cannot take the API away for one page; Jest and the visual gate show it).
  */
 
@@ -28,10 +31,11 @@ import type { Page } from '@playwright/test';
 import { apiGet } from './fixtures/api-client';
 import { queryOne, waitForRow, withDb } from './fixtures/db';
 import { createKycStep, createUser } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
+  expectNoSettingsEntry,
   installPrfAuthenticator,
   openWallet,
   PASSKEY_PAGE_ORIGIN,
@@ -39,6 +43,7 @@ import {
   walletPage,
 } from './fixtures/passkey-wallet';
 import { passwordWalletOn, registerPasswordWallet } from './fixtures/password-wallet';
+import { expectUnknownPage } from './fixtures/switch-off';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
 // The password case runs on the build of the password pair (fixtures/password-wallet.ts), whose hosted name only this
@@ -152,9 +157,34 @@ async function requestRecommendation(ref: string, tag: string): Promise<{ userDa
   return { userDataId: customer.userDataId, mail };
 }
 
+// The requests of the page to the DFX API's referral and recommendation routes from now on: method and path.
+function recordReferralRequests(page: Page): string[] {
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/\/v2\/user\/ref$/.test(path) || /\/v1\/recommendation(\/|$)/.test(path)) {
+      sent.push(`${request.method()} ${path}`);
+    }
+  });
+  return sent;
+}
+
+/**
+ * The switch walletReferral in the set of the run (fixtures/feature-switches.ts), for a wallet open on `origin`. Off,
+ * the referral page is unreachable: Settings has no Recommendations row, /wallet/referral shows what the app shows for
+ * a path it does not know, and the page asked the DFX API for no ref data and no recommendation. Returns whether the
+ * case goes on with the function.
+ */
+async function referralOn(page: Page, origin: string, sent: readonly string[]): Promise<boolean> {
+  if (followSwitch('walletReferral')) return true;
+  await expectNoSettingsEntry(page, [/^Recommendations/]);
+  await expectUnknownPage(page, origin, '/wallet/referral');
+  expect(sent, 'no request to GET /v2/user/ref or the recommendation routes').toEqual([]);
+  return false;
+}
+
 test.describe('Passkey wallet: referral page with the DFX API', () => {
   test.beforeEach(async () => {
-    test.skip(!testSwitch('walletReferral'), 'the test switch set has walletReferral off');
     await setWalletApiReachable(true);
   });
 
@@ -163,9 +193,11 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
   }) => {
     test.setTimeout(420_000);
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PASSKEY_PAGE_ORIGIN });
+    const sent = recordReferralRequests(page);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E referral wallet');
+    if (!(await referralOn(page, PASSKEY_PAGE_ORIGIN, sent))) return;
 
     // A new DFX account has no ref code and is below KYC level 50: only the hint, no button, no way into the main app.
     let referral = await openReferral(page);
@@ -313,7 +345,9 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
     // While the password wallet is off on either side, passwordWalletOn proves that a passkey without PRF holds no
     // wallet, and the case ends there.
     if (!(await passwordWalletOn(page, 'E2E referral password wallet'))) return;
-    await registerPasswordWallet(page, 'E2E referral password wallet');
+    const sent = recordReferralRequests(page);
+    const { origin } = await registerPasswordWallet(page, 'E2E referral password wallet');
+    if (!(await referralOn(page, origin, sent))) return;
 
     const referral = await openReferral(page);
     await expect(referral.getByText(NOT_VERIFIED)).toBeVisible();

@@ -1,5 +1,7 @@
+import { test } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { Client } from 'pg';
+import { SWITCH_ANNOTATION } from './feature-switches';
 
 /**
  * wallet-api in the harness (compose.yml): the service, its own database, its sync service, front-api that
@@ -12,18 +14,24 @@ import { Client } from 'pg';
  *
  * The helpers that name a wallet-api take an optional environment: `loc` (the default) is the wallet-api of the loc
  * app, `dev` the one in DEV (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev` and `wallet-link-dev` in
- * compose.yml) behind front-api-dev, which the DEV build of the app calls. Both sync services read the same regtest
- * chain and the same price mock.
+ * compose.yml) behind front-api-dev, which the DEV build of the app calls, and `stg` the one in STG (`wallet-api-stg`,
+ * `wallet-sync-stg`, `wallet-db-stg` and `wallet-link-stg`) behind front-api-stg, which the STG build calls; `locdev`
+ * and `locstg` are the processes of DEV's and STG's profile behind the isolated loc builds (wallet-api-locdev and
+ * wallet-api-locstg with their links, on DEV's and STG's database and sync service). All sync services read the same
+ * regtest chain and the same price mock. With the switch set `prd` the wallet-api of the loc app runs `loc` with STG's
+ * profile as well (scripts/up.sh), so every wallet-api the app reaches answers with the switches of Production;
+ * walletApiFeatures reads the set each one really runs with.
  */
 
 const PRICE_MOCK_CONTROL_URL = process.env.E2E_PRICE_MOCK_CONTROL_URL ?? 'http://price-mock:8081';
 
 /**
- * The wallet-api of the loc app, the one of DEV's profile behind the DEV build, or the process of DEV's profile behind
- * the isolated loc build (`locdev`, compose.yml wallet-api-locdev): it shares DEV's database and sync service, so its
- * database, chain tip and sync are DEV's; only its API and its link are its own.
+ * The wallet-api of the loc app, the one of STG's or DEV's profile behind the STG or DEV build, or the process of DEV's
+ * or STG's profile behind the isolated loc build (`locdev`, `locstg`, compose.yml wallet-api-locdev and
+ * wallet-api-locstg): each shares the database and sync service of its profile, so its database, chain tip and sync are
+ * DEV's or STG's; only its API and its link are its own.
  */
-export type WalletApiEnv = 'loc' | 'dev' | 'locdev';
+export type WalletApiEnv = 'loc' | 'stg' | 'dev' | 'locdev' | 'locstg';
 
 type WalletApiServices = {
   /** wallet-api itself, past front-api. */
@@ -43,6 +51,12 @@ const SERVICES: Readonly<Record<WalletApiEnv, WalletApiServices>> = Object.freez
     linkControl: process.env.E2E_WALLET_LINK_CONTROL_URL ?? 'http://wallet-link:3999',
     pg: process.env.E2E_WALLET_PG_URL ?? 'postgres://wallet:wallet@wallet-db:5432/wallet',
   },
+  stg: {
+    api: process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000',
+    sync: process.env.E2E_WALLET_SYNC_STG_URL ?? 'http://wallet-sync-stg:3001',
+    linkControl: process.env.E2E_WALLET_LINK_STG_CONTROL_URL ?? 'http://wallet-link-stg:3999',
+    pg: process.env.E2E_WALLET_PG_STG_URL ?? 'postgres://wallet:wallet@wallet-db-stg:5432/wallet',
+  },
   dev: {
     api: process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000',
     sync: process.env.E2E_WALLET_SYNC_DEV_URL ?? 'http://wallet-sync-dev:3001',
@@ -55,17 +69,33 @@ const SERVICES: Readonly<Record<WalletApiEnv, WalletApiServices>> = Object.freez
     linkControl: process.env.E2E_WALLET_LINK_LOCDEV_CONTROL_URL ?? 'http://wallet-link-locdev:3999',
     pg: process.env.E2E_WALLET_PG_DEV_URL ?? 'postgres://wallet:wallet@wallet-db-dev:5432/wallet',
   },
+  locstg: {
+    api: process.env.E2E_WALLET_API_LOCSTG_URL ?? 'http://wallet-api-locstg:3000',
+    sync: process.env.E2E_WALLET_SYNC_STG_URL ?? 'http://wallet-sync-stg:3001',
+    linkControl: process.env.E2E_WALLET_LINK_LOCSTG_CONTROL_URL ?? 'http://wallet-link-locstg:3999',
+    pg: process.env.E2E_WALLET_PG_STG_URL ?? 'postgres://wallet:wallet@wallet-db-stg:5432/wallet',
+  },
 });
 
 /** The blockchain id the app uses on the loc relying party (`@dfx.swiss/wallet` walletApiBitcoinNetwork). */
 export const REGTEST = 'BitcoinRegtest';
+
+/** The address of the wallet-api of `env` itself, past front-api (compose.yml). */
+export function walletApiUrl(env: WalletApiEnv): string {
+  return SERVICES[env].api;
+}
 
 /** A GET of wallet-api itself, past front-api; `path` starts with `/v1/wallet/`. */
 export async function walletApiGet(
   path: string,
   env: WalletApiEnv = 'loc',
 ): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(`${SERVICES[env].api}${path}`);
+  return getAnswer(`${SERVICES[env].api}${path}`);
+}
+
+/** A GET of `url` with its status and its body, parsed where it is JSON. */
+async function getAnswer(url: string): Promise<{ status: number; body: unknown }> {
+  const response = await fetch(url);
   const text = await response.text();
   let body: unknown = text;
   try {
@@ -74,6 +104,56 @@ export async function walletApiGet(
     // Plain-text answers (for example the Esplora tip height) stay text.
   }
   return { status: response.status, body };
+}
+
+/** The features a wallet-api really runs with: `features` of its GET /v1/wallet/config. */
+export async function walletApiFeatures(env: WalletApiEnv = 'loc'): Promise<Readonly<Record<string, boolean>>> {
+  return featuresOf(await walletApiGet('/v1/wallet/config', env), `wallet-api ${env}`);
+}
+
+/** wallet-api in DEV in the shared Waystone mode (wallet-api-dev-waystone, compose.yml). */
+const WALLET_API_DEV_WAYSTONE = process.env.E2E_WALLET_API_DEV_WAYSTONE_URL ?? 'http://wallet-api-dev-waystone:3000';
+
+/**
+ * The features wallet-api in DEV in the shared Waystone mode really runs with: `features` of its GET /v1/wallet/config,
+ * the config the app loads while whileWalletApiDevWaystone points wallet-link-dev to that process.
+ */
+export async function walletApiDevWaystoneFeatures(): Promise<Readonly<Record<string, boolean>>> {
+  return featuresOf(await getAnswer(`${WALLET_API_DEV_WAYSTONE}/v1/wallet/config`), 'wallet-api dev (Waystone mode)');
+}
+
+function featuresOf(config: { status: number; body: unknown }, name: string): Readonly<Record<string, boolean>> {
+  const features = (config.body as { features?: unknown } | undefined)?.features;
+  if (config.status !== 200 || features === null || typeof features !== 'object') {
+    throw new Error(`GET /v1/wallet/config of ${name}: HTTP ${config.status}, no features`);
+  }
+  return Object.freeze({ ...(features as Record<string, boolean>) });
+}
+
+/**
+ * Asks wallet-api itself, past front-api and without a session, for a route of a feature and returns its answer.
+ * wallet-api's WalletFeatureGuard refuses a route of a feature that is off with 403 `WalletFeatureDisabled` before the
+ * session and the validation, so the answer proves the position of the feature at that route.
+ */
+export async function walletApiAsk(
+  method: 'GET' | 'POST' | 'PUT',
+  path: string,
+  env: WalletApiEnv = 'loc',
+): Promise<{ status: number; code?: string }> {
+  const response = await fetch(`${SERVICES[env].api}${path}`, {
+    method,
+    headers: method === 'GET' ? undefined : { 'content-type': 'application/json' },
+    body: method === 'GET' ? undefined : '{}',
+  });
+  const text = await response.text();
+  let code: string | undefined;
+  try {
+    const parsed = JSON.parse(text) as { code?: unknown };
+    code = typeof parsed.code === 'string' ? parsed.code : undefined;
+  } catch {
+    code = undefined;
+  }
+  return { status: response.status, code };
 }
 
 /** A POST of a JSON body to wallet-api itself, past front-api, without a session; `path` starts with `/v1/wallet/`. */
@@ -283,37 +363,31 @@ export async function whileSubmitUnreachable<T>(
 /**
  * Whether the harness's wallet-api of `env` has the feature `name` on, as the app reads it: `features` of
  * GET /v1/wallet/config, an absent switch is off. A feature that spans wallet-api and the app has its switch only in
- * wallet-api (CONTRIBUTING.md, "A feature switch exists only once"), so a case reads it here, never from test.json.
+ * wallet-api (CONTRIBUTING.md, "A feature switch exists only once"), so a case reads it here, never from a feature file.
+ * The position is recorded on the running case like every followed switch (`wallet-api:<name>=on|off`,
+ * fixtures/feature-switches.ts), so scripts/switch-report.mjs lists the cases of each position.
  */
 export async function walletApiFeature(name: string, env: WalletApiEnv = 'loc'): Promise<boolean> {
   const answer = await walletApiGet('/v1/wallet/config', env);
   if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${answer.status}`);
-  return (answer.body as { features?: Record<string, unknown> } | null)?.features?.[name] === true;
+  const on = (answer.body as { features?: Record<string, unknown> } | null)?.features?.[name] === true;
+  test.info().annotations.push({ type: SWITCH_ANNOTATION, description: `wallet-api:${name}=${on ? 'on' : 'off'}` });
+  return on;
 }
 
 /**
- * Every wallet-api of the harness whose GET /v1/wallet/config a case reads: those of {@link WalletApiEnv},
- * `wallet-api-stg` behind the STG build (`stg`, E2E_WALLET_API_STG_URL of compose.tests.yml) and `wallet-api-locstg`
- * behind the isolated loc build of STG's profile (`locstg`, compose.yml). The names `stg`, `dev`, `locdev` and `locstg`
- * are those of the builds (BuildPage of fixtures/hosted-wallet.ts) whose wallet-api they name.
+ * Every wallet-api of the harness whose GET /v1/wallet/config a case reads: those of {@link WalletApiEnv}, which names
+ * `wallet-api-stg` behind the STG build (`stg`) and `wallet-api-locstg` behind the isolated loc build of STG's profile
+ * (`locstg`) as well. The names `stg`, `dev`, `locdev` and `locstg` are those of the builds (BuildPage of
+ * fixtures/hosted-wallet.ts) whose wallet-api they name.
  */
-export type WalletApiConfigEnv = WalletApiEnv | 'stg' | 'locstg';
-
-const CONFIG_URL: Readonly<Record<'stg' | 'locstg', string>> = Object.freeze({
-  stg: `${process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000'}/v1/wallet/config`,
-  locstg: `${process.env.E2E_WALLET_API_LOCSTG_URL ?? 'http://wallet-api-locstg:3000'}/v1/wallet/config`,
-});
+export type WalletApiConfigEnv = WalletApiEnv;
 
 /** GET /v1/wallet/config of the wallet-api of `env`, as the app of that wallet-api reads it. */
 export async function walletApiConfig(env: WalletApiConfigEnv): Promise<unknown> {
-  if (env !== 'stg' && env !== 'locstg') {
-    const answer = await walletApiGet('/v1/wallet/config', env);
-    if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${answer.status}`);
-    return answer.body;
-  }
-  const response = await fetch(CONFIG_URL[env]);
-  if (response.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${response.status}`);
-  return response.json();
+  const answer = await walletApiGet('/v1/wallet/config', env);
+  if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${answer.status}`);
+  return answer.body;
 }
 
 /** Counts the passkey confirmations of a payment the page begins from now on (`prepare/:prepareId/confirm/begin`). */

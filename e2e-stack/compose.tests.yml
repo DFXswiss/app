@@ -26,8 +26,9 @@ services:
       api-approval:
         condition: service_healthy
       # The API process of the DEV pair with the dev login text (compose.yml), behind front-api-dev: the DFX sign-in of
-      # the DEV build (specs/passkey-business-history*.spec.ts, the sales of specs/passkey-transaction-confirmation.spec.ts,
-      # the trade pages of specs/passkey-load-reload-pages.spec.ts).
+      # the DEV build. The DFX sign-ins of the isolated loc builds (specs/passkey-business-history*.spec.ts, the sales of
+      # specs/passkey-transaction-confirmation.spec.ts, the trade pages of specs/passkey-load-reload-pages.spec.ts) go
+      # through front-api-locdev / front-api-locstg to `api`.
       api-dev-login:
         condition: service_healthy
       # Wait until nginx is actually accepting requests (healthcheck on `frontend` in compose.yml).
@@ -50,28 +51,33 @@ services:
       # once its chain index is within 2 blocks of the node, so the passkey wallet specs start against a synced wallet-api.
       wallet-sync:
         condition: service_healthy
-      # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts; the DEV build also for
-      # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts,
-      # specs/passkey-wallets-scan.spec.ts, specs/passkey-wallets-recognition.spec.ts,
+      # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts, the PRF cases of
+      # specs/passkey-spark-identity-proof.spec.ts on the build and wallet-api pair featurePair() picks, and
+      # specs/passkey-waystone-registration.spec.ts on the DEV build) and the isolated loc builds (the pair
+      # featureLocPair() in specs/fixtures/hosted-wallet.ts picks from the switch set of the run, for
+      # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-open.spec.ts, specs/passkey-open-bfcache.spec.ts,
+      # specs/passkey-wallets.spec.ts, specs/passkey-wallets-scan.spec.ts, specs/passkey-wallets-recognition.spec.ts,
       # specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts,
       # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
-      # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
-      # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
-      # specs/passkey-spark-identity-proof.spec.ts (also the STG build),
-      # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
-      # specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
-      # specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts,
-      # specs/passkey-btc-amount.spec.ts, specs/passkey-fiat-values-cases.spec.ts,
-      # specs/passkey-custom-fee-cases.spec.ts, specs/passkey-cancel-cases.spec.ts, specs/passkey-open.spec.ts,
-      # specs/passkey-offline-kept.spec.ts, specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts and
-      # specs/passkey-transaction-confirmation.spec.ts, which also runs the STG build, and the password wallet cases of
-      # specs/passkey-last-passkey.spec.ts and specs/passkey-exit.spec.ts):
-      # tls-edge is
+      # specs/passkey-fiat-values.spec.ts,
+      # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-cancel-fee-limit.spec.ts,
+      # specs/passkey-tx-links.spec.ts, the password case of specs/passkey-spark-identity-proof.spec.ts,
+      # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts, specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts, specs/passkey-offline-kept.spec.ts,
+      # specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts, specs/passkey-email.spec.ts,
+      # specs/passkey-transaction-confirmation.spec.ts and the password wallet cases of specs/passkey-last-passkey.spec.ts,
+      # specs/passkey-exit.spec.ts and specs/passkey-referral.spec.ts; the isolated loc build of DEV's profile in both sets for
+      # specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts, the link case of
+      # specs/passkey-fiat-balances.spec.ts and the send flow specs of specs/fixtures/passkey-send-flow.ts,
+      # specs/passkey-btc-amount.spec.ts, specs/passkey-fiat-values-cases.spec.ts, specs/passkey-custom-fee-cases.spec.ts,
+      # specs/passkey-custom-fee-entry.spec.ts and specs/passkey-cancel-cases.spec.ts): tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
-      # are healthy only after their wallet-api.
+      # are healthy only after their wallet-api. scripts/up.sh starts the isolated loc builds, their front-api and
+      # wallet-api processes and waits until they are healthy.
       tls-edge:
         condition: service_healthy
       wallet-sync-stg:
+        condition: service_healthy
+      wallet-link-stg:
         condition: service_healthy
       wallet-sync-dev:
         condition: service_healthy
@@ -97,30 +103,34 @@ services:
       E2E_PRICE_MOCK_CONTROL_URL: ${E2E_PRICE_MOCK_CONTROL_URL:-http://price-mock:8081}
       E2E_WALLET_SYNC_URL: ${E2E_WALLET_SYNC_URL:-http://wallet-sync:3001}
       E2E_WALLET_PG_URL: ${E2E_WALLET_PG_URL:-postgres://wallet:wallet@wallet-db:5432/wallet}
-      # The same for wallet-api in DEV (passkey-wallet-hosted.spec.ts and the DEV build of
-      # passkey-portfolio.spec.ts, passkey-reload.spec.ts, passkey-wallets.spec.ts, passkey-wallets-scan.spec.ts,
-      # passkey-wallets-recognition.spec.ts, passkey-password-once.spec.ts, passkey-password-manager.spec.ts,
-      # passkey-imports-password.spec.ts, passkey-custom-fee.spec.ts, passkey-custom-fee-entry.spec.ts,
-      # passkey-fiat-values.spec.ts, passkey-fiat-values-bound.spec.ts, passkey-cancel.spec.ts,
-      # passkey-tx-links.spec.ts, passkey-spark-identity-proof.spec.ts, passkey-password-wallet.spec.ts,
-      # passkey-password-functions.spec.ts,
-      # passkey-reload-pages.spec.ts, passkey-load-reload-pages.spec.ts, passkey-business-history.spec.ts,
-      # passkey-business-history-cases.spec.ts, passkey-btc-amount.spec.ts, passkey-fiat-values-cases.spec.ts,
-      # passkey-custom-fee-cases.spec.ts, passkey-cancel-cases.spec.ts, passkey-open.spec.ts,
-      # passkey-offline-kept.spec.ts, passkey-offline-password.spec.ts, offline-start.spec.ts and
-      # passkey-transaction-confirmation.spec.ts, and the password wallet cases of passkey-last-passkey.spec.ts and
-      # passkey-exit.spec.ts; fixtures/wallet-api.ts,
-      # env `dev`).
+      # The same for wallet-api in DEV (passkey-wallet-hosted.spec.ts, passkey-waystone-registration.spec.ts and, with
+      # the switch set `test`, the PRF cases of passkey-spark-identity-proof.spec.ts; fixtures/hosted-wallet.ts
+      # featurePair; fixtures/wallet-api.ts, env `dev`).
       E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
-      # The wallet-api process of DEV's profile behind the isolated loc build (compose.yml, wallet-api-locdev) and its link.
+      # The wallet-api process of DEV's profile behind the isolated loc build (compose.yml, wallet-api-locdev) and its
+      # link: the onchain cases with the switch set `test` (fixtures/hosted-wallet.ts featureLocPair) and the cases of the
+      # DFX link and of the send flow (specs/fixtures/passkey-send-flow.ts) in both sets (e2e-stack/README.md, "The
+      # hosted relying parties", lists them; env `locdev`).
       E2E_WALLET_API_LOCDEV_URL: ${E2E_WALLET_API_LOCDEV_URL:-http://wallet-api-locdev:3000}
       E2E_WALLET_LINK_LOCDEV_CONTROL_URL: ${E2E_WALLET_LINK_LOCDEV_CONTROL_URL:-http://wallet-link-locdev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}
       E2E_WALLET_PG_DEV_URL: ${E2E_WALLET_PG_DEV_URL:-postgres://wallet:wallet@wallet-db-dev:5432/wallet}
-      # wallet-api in STG, whose feature switches passkey-transaction-confirmation.spec.ts and whose families
-      # passkey-spark-identity-proof.spec.ts read (GET /v1/wallet/config).
+      # The same for wallet-api in STG (the STG build: passkey-wallet-hosted.spec.ts and, with the switch set `prd`, the
+      # PRF cases of passkey-spark-identity-proof.spec.ts; fixtures/hosted-wallet.ts featurePair; fixtures/wallet-api.ts,
+      # env `stg`); its sync service and database are also
+      # those of env `locstg`.
       E2E_WALLET_API_STG_URL: ${E2E_WALLET_API_STG_URL:-http://wallet-api-stg:3000}
+      E2E_WALLET_LINK_STG_CONTROL_URL: ${E2E_WALLET_LINK_STG_CONTROL_URL:-http://wallet-link-stg:3999}
+      E2E_WALLET_SYNC_STG_URL: ${E2E_WALLET_SYNC_STG_URL:-http://wallet-sync-stg:3001}
+      E2E_WALLET_PG_STG_URL: ${E2E_WALLET_PG_STG_URL:-postgres://wallet:wallet@wallet-db-stg:5432/wallet}
+      # The wallet-api process of STG's profile behind the isolated loc build (compose.yml, wallet-api-locstg) and its
+      # link, for the onchain cases with the switch set `prd` (fixtures/hosted-wallet.ts featureLocPair; env `locstg`).
+      E2E_WALLET_API_LOCSTG_URL: ${E2E_WALLET_API_LOCSTG_URL:-http://wallet-api-locstg:3000}
+      E2E_WALLET_LINK_LOCSTG_CONTROL_URL: ${E2E_WALLET_LINK_LOCSTG_CONTROL_URL:-http://wallet-link-locstg:3999}
+      # The switch set every app build of this run used (scripts/up.sh): `test` or `prd`. The cases read the set
+      # through fixtures/feature-switches.ts; global.setup.ts checks that every app image built with it.
+      E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
       E2E_BITCOIND_RPC_URL: ${E2E_BITCOIND_RPC_URL:-http://bitcoind:18443}
       # Matches -rpcauth of the bitcoind service in compose.yml. Regtest play money, not a real credential.
       E2E_BITCOIND_RPC_USER: ${E2E_BITCOIND_RPC_USER:-e2e}
@@ -190,6 +200,9 @@ services:
       # convention as the `tests` service build above.
       context: ..
       dockerfile: e2e-stack/images/frontend-widget/Dockerfile
+      args:
+        # The switch set of the run (scripts/up.sh), as for the frontend in compose.yml.
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       - sandbox
     # No published ports: only reachable from other containers on the internal `sandbox`

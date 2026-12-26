@@ -69,7 +69,7 @@ import {
   waitForRow,
 } from './fixtures';
 import { cleanupCreatedData, createTransaction, createUser, trackRow } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 test.describe.configure({ mode: 'serial' });
@@ -1228,7 +1228,7 @@ test.describe('Partner onboarding fee', () => {
           message: `${role === 'Partner' ? 'the legacy role Partner' : 'a plain User'} must be sent through the root from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)`,
           timeout: 15000,
         })
-        .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
+        .toBe(followSwitch('rootLoginRedirect') ? '/account' : '/');
       // Nothing of the dashboard was requested: no customer list, no commission, no names.
       expect(customerRequests).toEqual([]);
       await expect(page.getByTestId('vip-partner-customer-name')).toHaveCount(0);

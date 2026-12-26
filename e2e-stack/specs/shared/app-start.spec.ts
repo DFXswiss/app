@@ -4,7 +4,7 @@
  * Covered: `/` follows the switch rootLoginRedirect of the build under test. With it on, the app moves to /login and
  * shows the login card with the crypto wallet and mail tiles; with it off, `/` stays and shows the home screen with
  * its buy, sell and swap tiles. The switch is read from the switch set of the environment the run tests
- * (fixtures/environment.ts, featureSwitch): test.json in `ci`, dev.json, stg.json or prd.json on a real environment.
+ * (fixtures/environment.ts, featureSwitch): the switch set of the run in `ci`, dev.json, stg.json or prd.json on a real environment.
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json, so the same case runs in every place it is switched on for.
  *

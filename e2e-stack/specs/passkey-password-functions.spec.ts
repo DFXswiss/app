@@ -9,7 +9,7 @@
  * behind front-api. The receive case is the exception: its subject is the total, which needs an account without
  * a Spark holding (one would leave the regtest coin out of the total), so it runs on the loc app's pair and follows the
  * spark family of that pair's wallet-api (`walletFamilies.spark` in src/config/environments/<environment>.ts of
- * DFXswiss/wallet-api): it skips with the reason while that family is on. Each case follows the switches it depends on and records their positions (fixtures/password-wallet.ts,
+ * DFXswiss/wallet-api): while that family is on, the total it checks is that of the empty Spark wallet. Each case follows the switches it depends on and records their positions (fixtures/password-wallet.ts,
  * switchOn and walletApiFeatureOn): first the password wallet on both sides (passwordWalletOn), then the switch of the
  * function it covers. While a switch is on the case runs the function; while it is off the case proves the function
  * unreachable (no control, no screen, no request; wallet-api's refusal where its own feature is off) and ends, or, for
@@ -251,17 +251,14 @@ test.describe('Every wallet function with a password account', () => {
     // This case runs on the loc pair (LOC_ENV), not on the password pair. Where the spark family is on, the desk opens
     // the account's Spark wallet. Once it is stored, that wallet is a real holding of the portfolio
     // (DFXswiss/wallet-api#218), and the total leaves the regtest coin out (passkey-portfolio.spec.ts proves that case).
-    // So the case follows the spark family of the loc pair's wallet-api, records it and skips while it is on; while it
-    // is off an account has no Spark holding there, and the total is the coin's test value.
+    // So the case follows the spark family of the loc pair's wallet-api and records it: while it is off an account has no
+    // Spark holding there, and the total is the coin's test value; while it is on the total counts the empty Spark
+    // wallet alone, 0.00 CHF without the test-value hint. The case never skips.
     const config = await walletApiGet('/v1/wallet/config', LOC_ENV);
     expect(config.status).toBe(200);
     const spark = (config.body as { families?: Record<string, unknown> }).families?.spark;
     expect(typeof spark, `wallet-api ${LOC_ENV} names the family spark in GET /v1/wallet/config`).toBe('boolean');
-    test.info().annotations.push({ type: 'switch', description: `wallet-api:families.spark=${spark ? 'on' : 'off'}` });
-    test.skip(
-      spark === true,
-      `wallet-api in ${LOC_ENV} has families.spark on: a Spark holding leaves the regtest coin out of the total`,
-    );
+    test.info().annotations.push({ type: 'switch', description: `wallet-api:sparkFamily=${spark ? 'on' : 'off'}` });
     if (!(await passwordWalletOn(page, 'E2E password switched off', 'loc'))) return;
     const requests = recordWalletRequests(page);
     // The portfolio follows wallet-api's portfolioHistory (the total and its chart) and, while it is on, assetList
@@ -299,17 +296,18 @@ test.describe('Every wallet function with a password account', () => {
     const assetRow = assets.getByTestId('passkey-asset-row').filter({ hasText: '0.001 BTC' });
     if (portfolio) {
       // 100 000 sats at 72 514.31 CHF/BTC, marked as the test value of a regtest coin. With the portfolio the desk
-      // values the total from wallet-api's portfolio, which its sync service computes for confirmed coins.
-      await reloadUntilShown(
-        page,
-        page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ }),
-        180_000,
-      );
+      // values the total from wallet-api's portfolio, which its sync service computes for confirmed coins. With a Spark
+      // holding (spark family on) the total leaves the regtest coin out.
+      const total = spark
+        ? /^Total balance 0 \.00 CHF$/
+        : /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/;
+      await reloadUntilShown(page, page.getByRole('button', { name: total }), 180_000);
       // The chart of the portfolio ends at the total; the earlier balance chart is gone.
       await waitForSyncJobSuccess('portfolio', undefined, LOC_ENV);
-      await expect(page.getByRole('img', { name: /^Total balance over 1W: from .+ to CHF 72\.51\.$/ })).toBeVisible({
-        timeout: 30_000,
-      });
+      const chartEnd = spark
+        ? /^Total balance over 1W: from .+ to CHF 0\.00\.$/
+        : /^Total balance over 1W: from .+ to CHF 72\.51\.$/;
+      await expect(page.getByRole('img', { name: chartEnd })).toBeVisible({ timeout: 30_000 });
       await expect(balanceChart).toHaveCount(0);
     } else {
       // No portfolio (wallet-api's portfolioHistory off): the total and the earlier balance
@@ -339,7 +337,8 @@ test.describe('Every wallet function with a password account', () => {
     await expect(eur).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
     if (portfolio) {
-      await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
+      const totalEur = spark ? /^Total balance 0 \.00 €/ : /^Total balance 77 \.81 €/;
+      await expect(page.getByRole('button', { name: totalEur })).toBeVisible({ timeout: 30_000 });
     }
 
     // The page of the payment, opened from the history, says it is confirmed.
@@ -363,11 +362,16 @@ test.describe('Every wallet function with a password account', () => {
     // The switches of the function, followed: the amount in BTC (walletBtcAmount), its values in a currency
     // (walletFiatValues, with wallet-api's fiatValues), the currencies on the unit chip (walletFiatAmount) and a custom fee
     // rate (walletCustomFee, with wallet-api's customFeeRate for its bounds).
+    // Every switch and feature is recorded in every position (no short circuit).
     const btc = switchOn('walletBtcAmount');
-    const fiat = switchOn('walletFiatValues') && (await walletApiFeatureOn('fiatValues'));
+    const appFiat = switchOn('walletFiatValues');
+    const apiFiat = await walletApiFeatureOn('fiatValues');
+    const fiat = appFiat && apiFiat;
+    const fiatAmount = switchOn('walletFiatAmount');
     // Custom follows the app switch walletCustomFee; its hint with the bounds follows wallet-api's customFeeRate.
     const custom = switchOn('walletCustomFee');
-    const customBounds = custom && (await walletApiFeatureOn('customFeeRate'));
+    const apiBounds = await walletApiFeatureOn('customFeeRate');
+    const customBounds = custom && apiBounds;
     const shownAmount = btc ? '0.00015 BTC' : '15000 sats';
     const { portfolio, assetList } = await portfolioSwitches();
     const { accountId } = await fundedPasswordWallet(page, 'E2E password send', 200_000);
@@ -391,7 +395,7 @@ test.describe('Every wallet function with a password account', () => {
       await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
       // walletFiatAmount (only with the values): the chip offers CHF, EUR and USD before BTC again.
       const back =
-        fiat && switchOn('walletFiatAmount')
+        fiat && fiatAmount
           ? ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']
           : ['sats, switch to BTC'];
       for (const name of back) await amount.getByRole('button', { name }).click();

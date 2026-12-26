@@ -4,7 +4,7 @@
  * columns of a speed-up (`replacement_kind`, `parent_txid`).
  *
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest,
- * test.json) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
+ * the switch set of the run) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
  * (compose.yml, "The isolated loc build on DEV's wallet-api profile"), the wallet-api of the harness with
  * `bitcoinSpeedUp`, `bitcoinCancel`, `customFeeRate` and `passwordWallet` on (DEV's switches). The DEV build itself runs
  * Bitcoin mainnet, as deployed, which no chain of the sandbox serves (e2e-stack/README.md, "No hosted Regtest"). Each case runs for a PRF wallet and for a password
@@ -14,6 +14,7 @@
 
 import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
+import { expectWalletApiRefuses, passwordWalletOn } from './password-wallet';
 import {
   backToDesk,
   expectDesk,
@@ -31,7 +32,8 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
-  walletApiGet,
+  walletApiFeature,
+  walletApiUrl,
   walletDb,
 } from './wallet-api';
 
@@ -113,19 +115,26 @@ export function oneOf(...texts: string[]): RegExp {
   return new RegExp(`^(?:${texts.map((text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|')})$`);
 }
 
-/** wallet-api of DEV's profile has the speed-up on: its config names the feature. */
-export async function speedUpFeatureOn(): Promise<boolean> {
-  const config = await walletApiGet('/v1/wallet/config', ENV);
-  return (config.body as { features?: Record<string, boolean> }).features?.bitcoinSpeedUp === true;
-}
-
 /**
- * Why a case of the position on does not run: wallet-api of DEV's profile has the switch off here. Every spec that tests
- * the position on reads the switch in its beforeEach and skips with this reason (REVIEW.md, "A test that pins the
- * shipped value of a real switch is a defect"); the position off is tested where it is off.
+ * Whether a case of the position on goes on: wallet-api's switch `bitcoinSpeedUp` in DEV's profile (ENV) and, for a
+ * password wallet, the password wallet of the app and of that wallet-api (passwordWalletOn), each read where the harness
+ * has it and recorded on the case, never pinned (REVIEW.md, "A test that pins the shipped value of a real switch is a
+ * defect"). Call it first in a case. While `bitcoinSpeedUp` is off this proves that wallet-api refuses both speed-up
+ * routes, and the case ends there: what the pages show with it off is passkey-speed-up-switch.spec.ts. No case skips.
  */
-export const SWITCH_OFF_HERE =
-  "wallet-api of DEV's profile has bitcoinSpeedUp off: the cases of the position on have no wallet-api here, and passkey-speed-up-switch.spec.ts tests the position off";
+export async function speedUpOn(page: Page, kind: WalletKind): Promise<boolean> {
+  if (!(await walletApiFeature('bitcoinSpeedUp', ENV))) {
+    for (const side of ['outgoing', 'incoming']) {
+      await expectWalletApiRefuses(
+        'POST',
+        `/v1/wallet/bitcoin/${REGTEST}/${side}/${'0'.repeat(64)}/speed-up`,
+        walletApiUrl(ENV),
+      );
+    }
+    return false;
+  }
+  return kind === 'prf' || (await passwordWalletOn(page, 'E2E password switched off', ENV));
+}
 
 /**
  * wallet-api allows 10 prepares per account and minute (`PREPARE_REQUESTS_PER_WINDOW`, a sliding window shared by
@@ -312,7 +321,7 @@ export async function sendAtRate(
   if (options.everything) {
     await amount.getByRole('button', { name: 'Send everything' }).click();
   } else {
-    // test.json has walletBtcAmount on: the amount step opens in BTC.
+    // Both switch sets have walletBtcAmount on: the amount step opens in BTC.
     await amount.getByLabel('Amount (BTC)').fill(options.btc ?? '0.0005');
   }
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -340,7 +349,7 @@ export async function sendAtRate(
   });
   await expect(confirm).toBeEnabled();
   const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-  // With walletFiatValues (test.json; wallet-api of DEV's profile has fiatValues on) the row adds wallet-api's value of the fee
+  // With walletFiatValues (on in both switch sets; wallet-api of DEV's profile has fiatValues on) the row adds wallet-api's value of the fee
   // after the sats, "≈ CHF 0.10" (as passkey-custom-fee.spec.ts reads it).
   const fee = Number(
     /^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(((await feeRow.locator('dd').textContent()) ?? '').trim())?.[1],

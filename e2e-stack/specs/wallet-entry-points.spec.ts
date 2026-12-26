@@ -1,52 +1,54 @@
 /**
- * The entry points of the passkey wallet in the main app (switch `walletEntryPoints`, which gates these four entries and
- * nothing else): the home Wallet tile, the menu entry Wallet, the passkey login tile of /login and the DFX Wallet tile
- * of the wallet selection. With the switch on they show to every visitor of the standalone app without
+ * The entry points of the passkey wallet in the main app (switch `walletEntryPoints`, which gates these four entries
+ * and nothing else): the home Wallet tile, the menu entry Wallet, the passkey login tile of /login and the DFX Wallet
+ * tile of the wallet selection. With the switch on they show to every visitor of the standalone app without
  * `?feature=Passkey`. With it off the app behaves as before the switch: a normal visitor sees no entry, the internal
  * way stays (a direct link to /wallet, and the entries with `?feature=Passkey`).
  *
- * Every case inside the loop over the positions runs in both positions of the switch; two cases after it run once: the
- * case of a password account and "with the switch off a normal visitor sees no entry point". Real tests: the real
- * frontend (built with the test switch set
- * test.json, where the switch is on), front-api, wallet-api with its own Postgres and a Chromium virtual authenticator
- * with the PRF extension (fixtures/passkey-wallet.ts). Each case starts where a visitor starts and uses the entry point
- * the visitor has in that position. The cases that call `createWalletHere` create a wallet from there with a real
- * WebAuthn ceremony, and the outcome is checked on the screen and in wallet-api's table of passkeys; the other cases
- * check which tiles the screen offers (their order, Back, with the integrator's wallets allowlist Passkey,MetaMask, in
- * the older tile grid of ?borderless=1 and ?headless=true),
- * which view another spelling of a login URL (/login/, /login/wallet/, /Login/Wallet) opens, also
- * framed by another site (fixtures/embedder.ts) or with an integrator's redirect-uri, or that the entry reaches /wallet.
- * The cases of the returning customer (also with a dismissed prompt and
- * with a prompt held open for Cancel, setPresence of the device) create the wallet on /wallet opened directly first and
- * then sign in again through the passkey tile of /login. The case of a password account runs with the switch as the
- * test switch set holds it, on the build of the password pair with a passkey without PRF (fixtures/password-wallet.ts),
- * and follows the password wallet as that fixture does. That build is the isolated loc build of DEV's profile
- * (compose.yml frontend-locdev, PASSWORD_ENV): built for its local API, but with the switches of test.json like every
- * build of the harness, so tilePromptOn() holds for it too; as for the other specs on that build, the file sets the
- * browser's resolver rules for the hosted names (HOSTED_RESOLVER_ARGS of fixtures/hosted-wallet.ts). The position off
- * is switched off by each case itself with the runtime override `window.__dfxWalletEntryPointsOff`, which only a
- * development build and a build of the test switch set read (src/hooks/feature-flag.hook.ts). The passkey tile cases
- * follow the switch `walletPasskeyTilePrompt` as the test switch set holds it, and one case switches it off with
- * `window.__dfxWalletPasskeyTilePromptOff` (src/components/home/wallet/passkey-login-start.ts) in the same way.
+ * Every case inside the loop over the positions runs in the position of the switch set of the run
+ * (fixtures/feature-switches.ts), and with the test switch set, where the switch is on, in both positions; two cases
+ * after it run once: the case of a password account and "with the switch off a normal visitor sees no entry point".
+ * Real tests: the real frontend, front-api, wallet-api with its own Postgres and a Chromium virtual authenticator
+ * with the PRF extension (fixtures/passkey-wallet.ts). Each case starts where a visitor starts and uses the entry
+ * point the visitor has in that position. The cases that call `createWalletHere` create a wallet from there with a
+ * real WebAuthn ceremony, and the outcome is checked on the screen and in wallet-api's table of passkeys; the other
+ * cases check which tiles the screen offers (their order, Back, with the integrator's wallets allowlist
+ * Passkey,MetaMask, in the older tile grid of ?borderless=1 and ?headless=true), which view another spelling of a
+ * login URL (/login/, /login/wallet/, /Login/Wallet) opens, also framed by another site (fixtures/embedder.ts) or
+ * with an integrator's redirect-uri, or that the entry reaches /wallet. The cases of the returning customer (also
+ * with a dismissed prompt and with a prompt held open for Cancel, setPresence of the device) create the wallet on
+ * /wallet opened directly first and then sign in again through the passkey tile of /login. The case of a password
+ * account runs with the switch as the set of the run holds it, on the build of the password pair with a passkey
+ * without PRF (fixtures/password-wallet.ts), and follows the password wallet as that fixture does. That build is an
+ * isolated loc build (compose.yml, PASSWORD_ENV): built for its local API, but with the switch set of the run like
+ * every build of the harness, so tilePromptOn() holds for it too; as for the other specs on that build, the file sets
+ * the browser's resolver rules for the hosted names (HOSTED_RESOLVER_ARGS of fixtures/hosted-wallet.ts). In a build
+ * of the test switch set the position off is switched off by each case itself with the runtime override
+ * `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test switch set read
+ * (src/hooks/feature-flag.hook.ts); with the switch set prd the build itself has the position of prd.json. The
+ * passkey tile cases follow the switch `walletPasskeyTilePrompt` of the set, and with the test switch set one case
+ * switches it off with `window.__dfxWalletPasskeyTilePromptOff` (src/components/home/wallet/passkey-login-start.ts)
+ * in the same way.
  *
  * The login's wallet selection (/login -> Crypto wallet, /login/wallet) never offers the DFX Wallet tile; the other
- * wallet selections whose tile list holds dfx-passkey-wallet do. So the DFX Wallet tile is used, and the rules that hide it (the redirect-uri, `walletEntryPoints`
- * off) are checked, on /connect.
+ * wallet selections whose tile list holds dfx-passkey-wallet do. So the DFX Wallet tile is used, and the rules that
+ * hide it (the redirect-uri, `walletEntryPoints` off) are checked, on /connect.
  *
- * Owns no route: /, /login, /login/wallet, /connect and /wallet are claimed by auth.spec.ts (registry/auth-account.ts).
+ * Owns no route: /, /login, /login/wallet, /connect and /wallet are claimed by auth.spec.ts
+ * (registry/auth-account.ts).
  *
  * The page host decides one thing here: on `localhost` (the loc relying party, the host where this spec creates its
  * passkey wallets but the password account's) the DFX Wallet tile of the wallet selection shows anyway
- * (`openOnTestNetwork`) in every selection whose tile list holds it but the login's, so its
- * position of the switch is checked on `frontend.e2e.test`, which the app treats like the production host. The
- * framed and widget cases are auth.spec.ts ("a third-party page that frames the app never gets the passkey wallet")
- * and the unit tests: an embedded app shows no entry point in either position.
+ * (`openOnTestNetwork`) in every selection whose tile list holds it but the login's, so its position of the switch is
+ * checked on `frontend.e2e.test`, which the app treats like the production host. The framed and widget cases are
+ * auth.spec.ts ("a third-party page that frames the app never gets the passkey wallet") and the unit tests: an
+ * embedded app shows no entry point in either position.
  */
 
 import type { Page } from '@playwright/test';
 import { expect, normPath, test } from './fixtures';
 import { startEmbedder } from './fixtures/embedder';
-import { testSwitch } from './fixtures/feature-switches';
+import { appSwitch, followSwitch, RUNTIME_SWITCH_OFF_ANNOTATION, runSwitchSet } from './fixtures/feature-switches';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
   countPasskeySignIns,
@@ -84,19 +86,33 @@ const WIDTHS = [
 ] as const;
 
 type Position = { name: 'on' | 'off'; on: boolean };
-const POSITIONS: Position[] = [
-  { name: 'on', on: true },
-  { name: 'off', on: false },
-];
+const ON: Position = { name: 'on', on: true };
+const OFF: Position = { name: 'off', on: false };
+
+/** The position of the switch in the set the build used (fixtures/feature-switches.ts). */
+const SET_POSITION = appSwitch('walletEntryPoints');
+
+/**
+ * The positions a case can reach: the one of the set, and, in a build of the test switch set with the switch on, off as
+ * well through the runtime override, which only a development build and a build of test.json read. Each position is
+ * defined only where it can be reached: a case that is not defined is not skipped either.
+ */
+const POSITIONS: Position[] = SET_POSITION ? (runSwitchSet() === 'test' ? [ON, OFF] : [ON]) : [OFF];
 
 /** The query a visitor of that position comes with: none with the switch on, the internal flag with it off. */
 function entryQuery(position: Position, lang = 'en'): string {
   return position.on ? `?lang=${lang}` : `?feature=Passkey&lang=${lang}`;
 }
 
-/** Sets the switch for every document of this page: off with the runtime override, on as test.json holds it. */
+/**
+ * Sets the switch for every document of this page: as the set of the run holds it (recorded on the case, followSwitch),
+ * or off with the runtime override where the set has it on.
+ */
 async function setPosition(page: Page, position: Position): Promise<void> {
-  if (position.on) return;
+  if (position.on === SET_POSITION) {
+    followSwitch('walletEntryPoints');
+    return;
+  }
   await page.addInitScript(() => {
     (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
   });
@@ -160,15 +176,16 @@ async function loginCardShown(page: Page): Promise<boolean> {
 }
 
 /**
- * Whether the test switch set has the passkey tile of /login ask /wallet for the prompt (`walletPasskeyTilePrompt`).
+ * Whether the passkey tile of /login asks /wallet for the prompt: the switch `walletPasskeyTilePrompt` of the set of the
+ * run, followed and recorded for the running case.
  */
 function tilePromptOn(): boolean {
-  return testSwitch('walletPasskeyTilePrompt');
+  return followSwitch('walletPasskeyTilePrompt');
 }
 
 /**
  * The passkey tile of /login clicked, and the login form of /wallet it opens: only while walletPasskeyTilePrompt is
- * off (by the test switch set or its runtime override) and no fresh sign-in target waits; the callers call it only
+ * off (by the switch set of the run or its runtime override) and no fresh sign-in target waits; the callers call it only
  * then.
  */
 async function openLoginTile(page: Page, position: Position): Promise<void> {
@@ -230,11 +247,6 @@ async function createWalletHere(
 }
 
 test.describe('Passkey wallet entry points', () => {
-  test.beforeAll(() => {
-    // The harness builds with test.json; the position on needs the switch there as the file holds it.
-    expect(testSwitch('walletEntryPoints'), 'test.json sets walletEntryPoints on').toBe(true);
-  });
-
   test.beforeEach(async () => {
     await ensurePasskeyPage();
   });
@@ -503,22 +515,29 @@ test.describe('Passkey wallet entry points', () => {
       });
 
       // PW-LG-020: the switch walletPasskeyTilePrompt off, by its runtime override, as a build with the switch off has
-      // it: the tile is a plain link to /wallet, whose login card asks for Log in before any prompt.
-      test('with walletPasskeyTilePrompt off the passkey login tile of /login opens the login form of /wallet and a wallet is created there', async ({
-        page,
-      }) => {
-        test.setTimeout(120000);
-        await setPosition(page, position);
-        await page.addInitScript(() => {
-          (window as unknown as { __dfxWalletPasskeyTilePromptOff?: boolean }).__dfxWalletPasskeyTilePromptOff = true;
-        });
-        const device = await installPrfAuthenticator(page);
-        const signIns = countPasskeySignIns(page);
+      // it. Only a build of the test switch set reads the override; where the set itself holds the switch off, the tile
+      // cases above prove that position. The tile is a plain link to /wallet, whose login card asks for Log in before
+      // any prompt.
+      if (runSwitchSet() === 'test' && appSwitch('walletPasskeyTilePrompt')) {
+        test('with walletPasskeyTilePrompt off the passkey login tile of /login opens the login form of /wallet and a wallet is created there', async ({
+          page,
+        }) => {
+          test.setTimeout(120000);
+          await setPosition(page, position);
+          await page.addInitScript(() => {
+            (window as unknown as { __dfxWalletPasskeyTilePromptOff?: boolean }).__dfxWalletPasskeyTilePromptOff = true;
+          });
+          test
+            .info()
+            .annotations.push({ type: RUNTIME_SWITCH_OFF_ANNOTATION, description: 'walletPasskeyTilePrompt=off' });
+          const device = await installPrfAuthenticator(page);
+          const signIns = countPasskeySignIns(page);
 
-        await openLoginTile(page, position);
-        expect(signIns(), 'no passkey sign-in before Log in').toBe(0);
-        await createWalletHere(page, device);
-      });
+          await openLoginTile(page, position);
+          expect(signIns(), 'no passkey sign-in before Log in').toBe(0);
+          await createWalletHere(page, device);
+        });
+      }
 
       test('an integrator visit with a redirect-uri offers no entry into the passkey wallet', async ({ page }) => {
         await setPosition(page, position);
@@ -588,8 +607,8 @@ test.describe('Passkey wallet entry points', () => {
       }
 
       // Only a standalone visitor gets the other spellings as the login: framed by another site or with an integrator's
-      // redirect-uri, /login/wallet/ is compared exactly, as before, while
-      // the exact /login/wallet keeps its selection (without the tile, which the frame and redirect-uri rules hide).
+      // redirect-uri, /login/wallet/ is compared exactly, as before, while the exact /login/wallet keeps its selection
+      // (without the tile, which the frame and redirect-uri rules hide).
       test('/login/wallet/ framed by another site shows the start view as before, /login/wallet its selection', async ({
         page,
       }) => {
@@ -705,11 +724,12 @@ test.describe('Passkey wallet entry points', () => {
   }
 
   // PW-LG-009: a password account (switch passwordWallet of the app and of wallet-api, followed by passwordWalletOn)
-  // gets the same prompt from the tile: the same login as Log in, after it the password step as after Log in. It
-  // runs on the build of the password pair (fixtures/password-wallet.ts) with walletEntryPoints as the test switch set
-  // holds it. The wallet is created on /wallet opened directly, not kept unlocked on this device, and closed with Sign
-  // out, so only the passkey and the password open it again. With walletPasskeyTilePrompt off the tile opens the login
-  // form, and its Log in leads to the same password step.
+  // gets the same prompt from the tile: the same login as Log in, after it the password step as after Log in. It runs
+  // on the build of the password pair (fixtures/password-wallet.ts) with walletEntryPoints as the switch set of the run
+  // holds it: on, the tile shows to every visitor, off, with the internal flag. The wallet is created on /wallet opened
+  // directly, not kept unlocked on this device, and closed with Sign out, so only the passkey and the password open it
+  // again. With walletPasskeyTilePrompt off the tile opens the login form, and its Log in leads to the same password
+  // step.
   test('the passkey login tile of /login leads a password account to its password step as walletPasskeyTilePrompt says', async ({
     page,
   }) => {
@@ -718,9 +738,10 @@ test.describe('Passkey wallet entry points', () => {
     const { origin } = await registerPasswordWallet(page, 'E2E password tile', { keepUnlocked: false });
     await signOut(page);
 
+    const position = followSwitch('walletEntryPoints') ? ON : OFF;
     await watchLoginCard(page);
     const signIns = countPasskeySignIns(page);
-    await page.goto(`${origin}/login?lang=en`);
+    await page.goto(`${origin}/login${entryQuery(position)}`);
     await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
     await page.locator('[data-dfx-tile="login-with-passkey"]').click();
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
@@ -745,27 +766,29 @@ test.describe('Passkey wallet entry points', () => {
     expect(signIns(), 'the second passkey sign-in, started by Log in').toBe(2);
   });
 
-  test('with the switch off a normal visitor sees no entry point', async ({ page }) => {
-    await setPosition(page, POSITIONS[1]);
+  if (POSITIONS.includes(OFF)) {
+    test('with the switch off a normal visitor sees no entry point', async ({ page }) => {
+      await setPosition(page, OFF);
 
-    await page.goto(`${PASSKEY_PAGE_ORIGIN}/?lang=en`);
-    await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeAttached({ timeout: 20000 });
-    await expect(page.getByAltText('Wallet', { exact: true })).toHaveCount(0);
-    const menu = await openMenu(page);
-    await expect(menu.getByText('Wallet', { exact: true })).toHaveCount(0);
+      await page.goto(`${PASSKEY_PAGE_ORIGIN}/?lang=en`);
+      await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeAttached({ timeout: 20000 });
+      await expect(page.getByAltText('Wallet', { exact: true })).toHaveCount(0);
+      const menu = await openMenu(page);
+      await expect(menu.getByText('Wallet', { exact: true })).toHaveCount(0);
 
-    await page.goto(`${PASSKEY_PAGE_ORIGIN}/login?lang=en`);
-    await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
+      await page.goto(`${PASSKEY_PAGE_ORIGIN}/login?lang=en`);
+      await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible({ timeout: 20000 });
+      await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
 
-    // The DFX Wallet tile on /connect, a selection that offers it (the login's never does).
-    await page.goto(`${FRONTEND}/connect?lang=en`);
-    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
+      // The DFX Wallet tile on /connect, a selection that offers it (the login's never does).
+      await page.goto(`${FRONTEND}/connect?lang=en`);
+      await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
+      await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
 
-    // Positive control: the same selection with the internal flag shows the tile, so its absence above is the switch's.
-    await page.goto(`${FRONTEND}/connect?feature=Passkey&lang=en`);
-    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(1);
-  });
+      // Positive control: the same selection with the internal flag shows the tile, so its absence above is the switch's.
+      await page.goto(`${FRONTEND}/connect?feature=Passkey&lang=en`);
+      await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
+      await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(1);
+    });
+  }
 });

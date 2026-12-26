@@ -1,6 +1,7 @@
 /**
  * Passkey wallet portfolio against the real wallet-api: the total balance chart and the asset list of the desk
- * (wallet-api's feature `portfolioHistory`, its only switch), end to end. The real frontend, wallet-api with its own
+ * (wallet-api's feature `portfolioHistory`, its only switch, read at runtime; the icons of its rows behind the app switch
+ * `walletAssetIcons`, followed in the switch set of the run), end to end. The real frontend, wallet-api with its own
  * Postgres, its sync service (job `portfolio`, which pre-computes balances, values and the value history), the asset
  * registry, the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.
@@ -12,18 +13,19 @@
  * service stores its balance.
  *
  * The cases whose subject is the total, the chart and the asset list need an account without a Spark holding. They run
- * on the loc pair, the loc app of this harness (http://localhost:3001) against the wallet-api of the loc build, and
- * follow the switches of that wallet-api (src/config/environments/<environment>.ts of DFXswiss/wallet-api, read from its
- * GET /v1/wallet/config): `portfolioHistory` and `assetList` must be on, and the spark family (`walletFamilies.spark`)
- * off, since a Spark holding leaves the regtest coin out of the total. They record the positions and skip with the
- * reason otherwise (totalCaseSwitches). The first case checks, while both features are on, that wallet-api there
- * answers the portfolio routes. Their stored holdings prove that the account has no Spark holding.
+ * on the loc pair, the loc app of this harness (http://localhost:3001) against the wallet-api of the loc build: `loc`'s
+ * own switches with the switch set `test`, those of STG's profile, which equal Production's, with `prd` (README.md,
+ * "Switch sets"). They follow the switches of that wallet-api (its GET /v1/wallet/config, portfolioSwitches): the
+ * features `portfolioHistory` and `assetList` and the spark family. The first case checks wallet-api's answers in the
+ * position of both features before any screen. Every other one goes on with the total while both features are on and the
+ * family is off, and otherwise proves what the desk shows in that position and ends there (paidWallet); none skips.
  *
- * One case is about the Spark holding itself and runs on DEV's profile: the isolated loc build (compose.yml
- * frontend-locdev, http://localhost:3005) against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated
- * loc build on DEV's wallet-api profile"). It follows the switches it needs there: the spark family, portfolioHistory
- * and assetList. While one is off it skips with the reason. While all are on, the desk opens the account's Spark wallet,
- * and with a ready, empty Spark wallet the total reads 0.00 CHF while the regtest coin's row keeps its value.
+ * One case is about the Spark holding itself and runs on DEV's profile in both switch sets, the one wallet-api of the
+ * harness with the spark family: the isolated loc build (compose.yml frontend-locdev, http://localhost:3005) against
+ * wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"). While
+ * the family and both features are on there, the desk opens the account's Spark wallet, and with a ready, empty Spark
+ * wallet the total reads 0.00 CHF while the regtest coin's row keeps its value; while the family is off, the account has
+ * no Spark holding and the total is the coin's test value.
  *
  * It uses the fixtures of the wallet-api harness (fixtures/passkey-wallet.ts, fixtures/regtest.ts,
  * fixtures/wallet-api.ts, fixtures/hosted-wallet.ts) and the services of both pairs (wallet-api, wallet-sync,
@@ -39,7 +41,7 @@
  * regtest chain to the address the wallet shows, and the blocks the test mines. Outcomes are checked on the screen
  * first, then where the sync service left them: the portfolio tables of wallet-api. Two cases take wallet-api away: an
  * outage (wallet-link cut, front-api's 503), which the desk answers with the last synced state read-only (switch
- * `walletOfflineView`, on in test.json), and a refusal of wallet-api itself (the account's budget of portfolio requests
+ * `walletOfflineView`, followed in the switch set of the run), and a refusal of wallet-api itself (the account's budget of portfolio requests
  * used up with the page's own request, 429 PortfolioRateLimited), which the desk answers with "Chart not available"
  * and "Assets not available".
  *
@@ -59,7 +61,9 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import { recordRequests } from './fixtures/switch-off';
 import {
   backToDesk,
   installPrfAuthenticator,
@@ -77,6 +81,7 @@ import {
   waitForChainTip,
   waitForSyncJobSuccess,
   walletAccountOfCredential,
+  walletApiFeatures,
   walletApiGet,
   walletDb,
   whileWalletApiUnreachable,
@@ -127,15 +132,31 @@ async function closeSettings(page: Page): Promise<void> {
 
 /**
  * Registers a new wallet on the build of `env` (the loc app for the loc pair, the isolated loc build for DEV's profile),
- * pays `sats` to its receive address, confirms the payment and returns the account id and that address.
+ * pays `sats` to its receive address, confirms the payment and returns the account id and that address. `on` is true
+ * while the wallet-api of `env` has its features portfolioHistory and assetList on (read at runtime, portfolioSwitches),
+ * and on the loc pair its spark family off; the app has no switch of its own for the portfolio (CONTRIBUTING.md, "The
+ * pre-computed portfolio of the passkey desk"). Otherwise this proves before it returns what the desk shows instead:
+ * - portfolioHistory off: its balance as before, without the portfolio's chart and asset list, and no request for the
+ *   portfolio, its history and the asset registry;
+ * - only assetList off: its balance without the asset list, once wallet-api refused the registry;
+ * - the spark family on, on the loc pair: the total 0.00 CHF without the coin's test value, whose row stays (the Spark
+ *   case below proves the holding behind it).
+ * A case goes on with the function only while `on` is true.
  */
 async function paidWallet(
   page: Page,
   name: string,
   sats: number,
   env: typeof ENV | typeof SPARK_ENV = ENV,
-): Promise<{ accountId: string; address: string }> {
+): Promise<{ accountId: string; address: string; spark: boolean; on: boolean }> {
   if (env === SPARK_ENV) await allowHostedNames(page);
+  const portfolioRequests = recordRequests(page, ['/v1/wallet/portfolio', '/v1/wallet/assets']);
+  // wallet-api's answers to the portfolio and the asset registry, for the settled state of a feature it has off.
+  const portfolioAnswers: { path: string; status: number }[] = [];
+  page.on('response', (response) => {
+    const path = new URL(response.url()).pathname;
+    if (/\/v1\/wallet\/(portfolio|assets)/.test(path)) portfolioAnswers.push({ path, status: response.status() });
+  });
   const device = await installPrfAuthenticator(page);
   if (env === SPARK_ENV) await openWalletAt(page, await ensureLocalBuildPage(SPARK_ENV));
   else await openWallet(page);
@@ -152,11 +173,46 @@ async function paidWallet(
   await payTo(address, sats);
   await mineBlocks(1);
   await waitForChainTip(await blockCount(), 60_000, env);
-  return { accountId: account!.wallet_account_id, address };
+  const positions = await portfolioSwitches(env);
+  const spark = positions.sparkFamily;
+  const history = positions.portfolioHistory;
+  const assets = positions.assetList;
+  if (!history) {
+    // wallet-api's config has portfolioHistory off: the desk shows its balance as before and reads none of the
+    // portfolio, its history and the asset registry.
+    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }), 180_000);
+    await expect(assetList(page)).toHaveCount(0);
+    await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
+    expect(portfolioRequests, 'requests for the portfolio and the asset registry').toEqual([]);
+  } else if (!assets) {
+    // The portfolio shows, wallet-api has assetList off: the desk still shows its balance, and there is no
+    // asset list. The absence counts only once wallet-api refused the registry (403), so the desk had its answer and
+    // settled.
+    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }), 180_000);
+    const registryRefused = () =>
+      portfolioAnswers.some((answer) => /\/v1\/wallet\/assets/.test(answer.path) && answer.status === 403);
+    await expect
+      .poll(registryRefused, { timeout: 60_000, message: 'wallet-api refuses the asset registry' })
+      .toBe(true);
+    await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(0);
+  } else if (env === ENV && spark) {
+    // The desk opened the account's Spark wallet, whose empty holding is real money: the total counts it alone, without
+    // the test-value hint, and the coin keeps its row.
+    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 0 \.00 CHF$/ }), 180_000);
+    await expect(assetList(page).locator('[data-testid="passkey-asset-row"][data-source="chain"]').first()).toBeVisible(
+      { timeout: 30_000 },
+    );
+  }
+  return {
+    accountId: account!.wallet_account_id,
+    address,
+    spark,
+    on: history && assets && (env === SPARK_ENV || !spark),
+  };
 }
 
 /** The switches of wallet-api the cases of this file follow. */
-type PortfolioSwitch = 'families.spark' | 'features.portfolioHistory' | 'features.assetList';
+type PortfolioSwitch = 'sparkFamily' | 'portfolioHistory' | 'assetList';
 
 /**
  * The positions of the switches this file follows in the wallet-api of `env`, read from its GET /v1/wallet/config (the
@@ -170,46 +226,15 @@ async function portfolioSwitches(env: typeof ENV | typeof SPARK_ENV): Promise<Re
     features?: Record<string, unknown>;
   };
   const positions: Record<PortfolioSwitch, unknown> = {
-    'families.spark': families?.spark,
-    'features.portfolioHistory': features?.portfolioHistory,
-    'features.assetList': features?.assetList,
+    sparkFamily: families?.spark,
+    portfolioHistory: features?.portfolioHistory,
+    assetList: features?.assetList,
   };
   for (const [name, value] of Object.entries(positions)) {
     expect(typeof value, `wallet-api ${env} names ${name} in GET /v1/wallet/config`).toBe('boolean');
     test.info().annotations.push({ type: 'switch', description: `wallet-api:${name}=${value ? 'on' : 'off'}` });
   }
   return positions as Record<PortfolioSwitch, boolean>;
-}
-
-/**
- * Skips the running case with the reason while a switch it needs is not in the position it needs (`needed`: the
- * position per switch, from portfolioSwitches).
- */
-function skipUnless(
-  env: typeof ENV | typeof SPARK_ENV,
-  positions: Record<PortfolioSwitch, boolean>,
-  needed: Partial<Record<PortfolioSwitch, boolean>>,
-  why = '',
-): void {
-  const wrong = (Object.entries(needed) as [PortfolioSwitch, boolean][])
-    .filter(([name, on]) => positions[name] !== on)
-    .map(([name]) => `${name} ${positions[name] ? 'on' : 'off'}`);
-  test.skip(wrong.length > 0, `wallet-api in ${env} has ${wrong.join(', ')}${why}`);
-}
-
-/**
- * For a case of the loc pair whose subject is the total, the chart and the asset list: it needs the portfolio
- * (portfolioHistory) and the asset registry (assetList) on, and an account without a Spark holding, so the spark family
- * off: while it is on the desk opens the account's Spark wallet, whose holding leaves the regtest coin out of the total
- * (the Spark case below proves that). Records the positions and skips with the reason otherwise.
- */
-async function totalCaseSwitches(): Promise<void> {
-  skipUnless(
-    ENV,
-    await portfolioSwitches(ENV),
-    { 'families.spark': false, 'features.portfolioHistory': true, 'features.assetList': true },
-    ' (a Spark holding leaves the regtest coin out of the total; the portfolio and the asset registry must be on)',
-  );
 }
 
 test.describe('Passkey wallet portfolio with wallet-api', () => {
@@ -221,18 +246,24 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await setPriceMockMode('ok');
   });
 
-  test('wallet-api in the stack has the asset registry and the portfolio on', async () => {
-    // The check follows both switches of the loc pair's wallet-api and skips with the reason while one is off.
-    skipUnless(ENV, await portfolioSwitches(ENV), { 'features.portfolioHistory': true, 'features.assetList': true });
+  test('wallet-api of the loc pair answers the asset registry and the portfolio in the position it runs', async () => {
     // The registry is public; a portfolio route checks its switch before the session (403 WalletFeatureDisabled
     // when off), so without a session it answers 401 only while the switch is on.
+    const features = await walletApiFeatures(ENV);
     const registry = await walletApiGet('/v1/wallet/assets', ENV);
-    expect(registry.status).toBe(200);
-    expect((registry.body as { assets: { id: string }[] }).assets.map((asset) => asset.id)).toContain(REGTEST_BTC);
+    if (followWalletApiFeature(features, 'assetList')) {
+      expect(registry.status).toBe(200);
+      expect((registry.body as { assets: { id: string }[] }).assets.map((asset) => asset.id)).toContain(REGTEST_BTC);
+    } else {
+      expect(registry.body).toMatchObject({ statusCode: 403, code: 'WalletFeatureDisabled' });
+    }
+    const portfolio = followWalletApiFeature(features, 'portfolioHistory');
     for (const path of ['/v1/wallet/portfolio?currency=chf', '/v1/wallet/portfolio/history?currency=chf&period=1w']) {
       const answer = await walletApiGet(path, ENV);
-      expect(answer.status, path).toBe(401);
-      expect((answer.body as { code?: string }).code, path).toBe('SessionRequired');
+      expect(answer.status, path).toBe(portfolio ? 401 : 403);
+      expect((answer.body as { code?: string }).code, path).toBe(
+        portfolio ? 'SessionRequired' : 'WalletFeatureDisabled',
+      );
     }
   });
 
@@ -240,8 +271,16 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(600_000);
-    await totalCaseSwitches();
-    const { accountId } = await paidWallet(page, 'E2E portfolio wallet', 100_000);
+    const { accountId, spark, on } = await paidWallet(page, 'E2E portfolio wallet', 100_000);
+    if (!on) {
+      followSwitch('walletAssetIcons');
+      // With the spark family on the rows are there (paidWallet proved the total); without the asset list there is no
+      // row to carry an icon (switch walletAssetIcons).
+      if (spark && (await assetList(page).count()) > 0) return;
+      await expect(page.getByTestId('passkey-asset-icon')).toHaveCount(0);
+      await expect(page.getByTestId('passkey-asset-icon-placeholder')).toHaveCount(0);
+      return;
+    }
     await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
 
     // The asset list names the coin with the balance and value the sync service computed: 100 000 sats at the
@@ -250,6 +289,19 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await reloadUntilShown(page, row.filter({ hasText: /CHF\s?72\.51/ }), 180_000);
     await expect(row).toHaveAttribute('data-state', 'synced');
     await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(1);
+
+    // Switch walletAssetIcons: while it is on the row starts with the Bitcoin icon (decorative, the name stands next
+    // to it); while it is off the row shows no icon and no placeholder, as before.
+    const icons = followSwitch('walletAssetIcons');
+    const rowIcon = row.getByTestId('passkey-asset-icon');
+    if (icons) {
+      await expect(rowIcon).toHaveCount(1);
+      await expect(rowIcon).toHaveAttribute('data-icon', 'BTC');
+      await expect(rowIcon).toHaveAttribute('aria-hidden', 'true');
+    } else {
+      await expect(rowIcon).toHaveCount(0);
+    }
+    await expect(row.getByTestId('passkey-asset-icon-placeholder')).toHaveCount(0);
 
     // The chart draws the account's value history of the default period and ends at the total on the card.
     const chart = portfolioChart(page, '1W', /CHF 72\.51/);
@@ -265,6 +317,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     // once the wallet received there, so the case reads it from Receive.
     const receiving = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
+    await expect(row.filter({ hasText: /CHF\s?72\.51/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Show wallet' })).toHaveCount(0);
     await expect(page.getByText('Addresses', { exact: true })).toHaveCount(0);
     const toggle = row.getByRole('button', { name: /^Bitcoin/ });
@@ -273,7 +326,29 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(row.getByTitle(receiving)).toBeVisible();
-    // Copy puts that address on the clipboard.
+    // Over the address: with walletAssetIcons on, the Bitcoin icon stands in for the label of the Bitcoin address and
+    // carries it as its name; off, the label shows as text and there is no icon.
+    const panel = row.getByTestId('passkey-asset-address');
+    const panelIcon = panel.getByTestId('passkey-asset-icon');
+    if (icons) {
+      await expect(panelIcon).toHaveAttribute('role', 'img');
+      await expect(panelIcon).toHaveAttribute('data-icon', 'BTC');
+      await expect(panelIcon).toHaveAttribute('aria-label', /Bitcoin/);
+    } else {
+      await expect(panelIcon).toHaveCount(0);
+      await expect(panel.locator('b').first()).toHaveText(/Bitcoin/);
+    }
+    // Switch walletOnchainIcon: while it is on the Bitcoin address carries the small chain icon named "On-chain"; while
+    // it is off there is none.
+    const onchainIcon = panel.getByTestId('passkey-onchain-icon');
+    if (followSwitch('walletOnchainIcon')) {
+      await expect(onchainIcon).toHaveCount(1);
+      await expect(panel.getByRole('img', { name: 'On-chain' })).toBeVisible();
+    } else {
+      await expect(onchainIcon).toHaveCount(0);
+      await expect(page.getByRole('img', { name: 'On-chain' })).toHaveCount(0);
+    }
+    // Copy puts the shown address on the clipboard.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await row.getByRole('button', { name: /^Copy address / }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
@@ -310,15 +385,14 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible();
   });
 
-  // walletOfflineView (test.json; CONTRIBUTING.md, "Feature configuration"): a load that cannot reach wallet-api (front-api's
+  // walletOfflineView (CONTRIBUTING.md, "Feature configuration"): a load that cannot reach wallet-api (front-api's
   // 503 `wallet-api unavailable`) shows the last synced state read-only instead of the desk, so an outage never shows
   // "Chart not available"; that sentence is the answer to a refusal of wallet-api itself (next case).
   test('while wallet-api is unreachable the desk shows the last synced portfolio read-only, and Try again brings chart and assets back', async ({
     page,
   }) => {
     test.setTimeout(600_000);
-    await totalCaseSwitches();
-    await paidWallet(page, 'E2E portfolio outage wallet', 50_000);
+    if (!(await paidWallet(page, 'E2E portfolio outage wallet', 50_000)).on) return;
     await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
     // 50 000 sats at 72 514.31 CHF/BTC.
     await reloadUntilShown(page, assetRow(page, '0.0005 BTC').filter({ hasText: /CHF\s?36\.26/ }), 180_000);
@@ -326,6 +400,25 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
 
     const offline = page.getByTestId('passkey-offline-desk');
     const notice = offline.getByTestId('passkey-offline');
+    // Switch walletOfflineView off (in the set of the run): the outage shows no read-only state. The reload reaches
+    // front-api's 503 and the desk shows no offline view, no "Last synchronized on" and no "Data reloaded.".
+    if (!followSwitch('walletOfflineView')) {
+      await whileWalletApiUnreachable(async () => {
+        const refused = page.waitForResponse(
+          (response) => new URL(response.url()).pathname.startsWith('/v1/wallet/') && response.status() === 503,
+          { timeout: 30_000 },
+        );
+        await page.getByRole('button', { name: 'Settings' }).click();
+        await openSettingsGroup(page, 'Help');
+        await page.getByRole('button', { name: 'Reload data' }).click();
+        await refused;
+        await page.waitForTimeout(2_000);
+        await expect(offline).toHaveCount(0);
+        await expect(page.getByText(/^Last synchronized on /)).toHaveCount(0);
+        await expect(page.getByText('Data reloaded.')).toHaveCount(0);
+      }, ENV);
+      return;
+    }
     await whileWalletApiUnreachable(async () => {
       // The visitor reloads the data: wallet-api cannot be reached, so the desk shows the state of the last sync,
       // read-only and marked as such, and no value it does not have: no chart, the asset and the total of that sync.
@@ -368,7 +461,6 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
   }) => {
     // The waits of the outage case plus up to 61 s until the page's own portfolio requests left wallet-api's window.
     test.setTimeout(660_000);
-    await totalCaseSwitches();
     // The times of the page's own portfolio requests (both portfolio routes), until the loop below starts.
     const ownPortfolioRequests: number[] = [];
     let recordOwn = true;
@@ -376,7 +468,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       if (recordOwn && new URL(request.url()).pathname.startsWith('/v1/wallet/portfolio'))
         ownPortfolioRequests.push(Date.now());
     });
-    await paidWallet(page, 'E2E portfolio refused wallet', 50_000);
+    if (!(await paidWallet(page, 'E2E portfolio refused wallet', 50_000)).on) return;
     await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
     // The page's own portfolio request, as the desk sends it on a reload of the data.
     const portfolioRequest = page.waitForRequest(
@@ -441,6 +533,43 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await expect(assetList(page).getByTestId('passkey-assets-error')).toHaveCount(0);
   });
 
+  // Switch walletPullToRefresh: the home of the installed app (no browser bar, so no reload of its own) has a reload
+  // button beside Settings, which reloads the wallet's data from wallet-api. The installed app is emulated as
+  // e2e/passkey-pull-refresh.spec.ts does: `(display-mode: standalone)` matches and `navigator.standalone` is true. The
+  // pull gesture itself is covered there and in src/__tests__/passkey-pull-refresh.test.tsx.
+  test('the home of the installed app has a reload button that reloads the wallet from wallet-api', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await page.addInitScript(() => {
+      const original = window.matchMedia.bind(window);
+      window.matchMedia = (query: string) => {
+        if (query !== '(display-mode: standalone)') return original(query);
+        return { ...original(query), matches: true, media: query } as MediaQueryList;
+      };
+      Object.defineProperty(window.navigator, 'standalone', { configurable: true, get: () => true });
+    });
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E installed app wallet');
+    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
+    expect(await page.evaluate(() => window.matchMedia('(display-mode: standalone)').matches)).toBe(true);
+
+    const reload = page.getByRole('button', { name: 'Reload wallet' });
+    if (!followSwitch('walletPullToRefresh')) {
+      // Off: the installed app's home has no reload button, as before.
+      await page.waitForTimeout(2_000);
+      await expect(reload).toHaveCount(0);
+      return;
+    }
+    await expect(reload).toBeVisible();
+    const walletRequests = recordRequests(page, ['/v1/wallet/']);
+    await reload.click();
+    await expect.poll(() => walletRequests.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
+    await expect(reload).toBeEnabled({ timeout: 30_000 });
+  });
+
   // While DEV's profile has the spark family on, the desk opens the account's Spark wallet with the wallet. Once the
   // sync service has stored its balance, that wallet is a holding of the portfolio (DFXswiss/wallet-api#218: asset Spark:BTC, valued as
   // mainnet BTC, so no test value), and the total never adds a test coin to real money (countedHoldings).
@@ -448,15 +577,25 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(600_000);
-    // The switches this case needs, followed as wallet-api of DEV's profile runs them (GET /v1/wallet/config: the
-    // families and the effective features) and recorded on the case; while one is off the case skips with the reason.
-    skipUnless(SPARK_ENV, await portfolioSwitches(SPARK_ENV), {
-      'families.spark': true,
-      'features.portfolioHistory': true,
-      'features.assetList': true,
-    });
-
-    const { accountId } = await paidWallet(page, 'E2E portfolio Spark wallet', 100_000, SPARK_ENV);
+    // The switches this case follows, as wallet-api of DEV's profile runs them (GET /v1/wallet/config: the families and
+    // the effective features), recorded on the case; while a feature is off paidWallet proves that position.
+    const { accountId, spark, on } = await paidWallet(page, 'E2E portfolio Spark wallet', 100_000, SPARK_ENV);
+    if (!on) return;
+    if (!spark) {
+      // No Spark wallet and so no Spark holding: the total is the coin's test value.
+      await reloadUntilShown(
+        page,
+        page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ }),
+        180_000,
+      );
+      const sources = await walletDb<{ source: string }>(
+        `SELECT source FROM portfolio_holding WHERE wallet_account_id = $1`,
+        [accountId],
+        SPARK_ENV,
+      );
+      expect(sources).toEqual([{ source: 'chain' }]);
+      return;
+    }
     // The Spark wallet the desk opened: ready, with its balance stored, and empty.
     await waitFor(
       'the sync service of DEV to store the ready, empty Spark wallet',

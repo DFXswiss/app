@@ -12,7 +12,7 @@
  *   switches are those of `wallet-api-stg`, where `bitcoinSpeedUp` is off in wallet-api `develop`, with BitcoinRegtest
  *   and its own sync service, as passkey-transaction-confirmation.spec.ts uses it; the STG build itself runs Bitcoin
  *   mainnet, which no chain of the sandbox serves). Both builds
- *   of the harness use test.json (merged history on); wallet-api of STG's profile has `dfxHistory` on and `opaqueHistoryIds` off.
+ *   of the harness use the switch set of the run (merged history on in both sets); wallet-api of STG's profile has `dfxHistory` on and `opaqueHistoryIds` off.
  *   A real unconfirmed outgoing payment: its history row reads «Sent, waiting for confirmation», never «Speeding up…»,
  *   and opens its Bitcoin page (the hand-off of a payment wallet-api still sends), which shows its transaction ID and
  *   nothing of a speed-up, also after a reload with a history state and stored values that name one and after a link
@@ -21,7 +21,8 @@
  *   page; and its txid route falls back to the Bitcoin page («Received Bitcoin», that transaction ID). Neither page
  *   shows Speed up, a reason, a state, a pair of transactions, a review or the incoming hint, nothing of a speed-up is
  *   stored, and no request goes to wallet-api's speed-up routes (`.../outgoing/:txid/speed-up`,
- *   `.../incoming/:txid/speed-up`). It skips, saying so, when that wallet-api has the switch on.
+ *   `.../incoming/:txid/speed-up`). When that wallet-api has the switch on, the case
+ *   proves the position on at its route and ends; no case skips.
  *
  * An absent switch, a config not read yet and a failed read are tested by Jest (src/__tests__/passkey-speed-up.test.tsx,
  * passkey-speed-up-state.test.ts, passkey-outgoing.test.tsx, passkey-desk.test.tsx; docs/test-architecture.md,
@@ -42,6 +43,7 @@ import {
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
+import { passwordWalletOn } from './fixtures/password-wallet';
 import { mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   createWallet,
@@ -63,7 +65,7 @@ import {
   TEXT,
   WALLET_KINDS,
 } from './fixtures/speed-up';
-import { setWalletApiReachable, walletApiGet } from './fixtures/wallet-api';
+import { REGTEST, setWalletApiReachable, walletApiFeature, walletApiUrl } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
@@ -76,26 +78,6 @@ function countSpeedUpRequests(page: Page): () => number {
     }
   });
   return () => count;
-}
-
-/** `features.bitcoinSpeedUp` of the harness's wallet-api of DEV's profile, as the app reads it; absent counts as off. */
-async function speedUpOffered(): Promise<boolean> {
-  const { status, body } = await walletApiGet('/v1/wallet/config', ENV);
-  expect(status).toBe(200);
-  return (body as { features?: { bitcoinSpeedUp?: unknown } }).features?.bitcoinSpeedUp === true;
-}
-
-/**
- * The features of STG's profile, read from the harness's wallet-api of the STG build (`wallet-api-stg`, the same profile
- * as `wallet-api-locstg` behind the isolated loc build of STG's profile; E2E_WALLET_API_STG_URL of
- * compose.tests.yml; GET /v1/wallet/config), read as passkey-transaction-confirmation.spec.ts reads them.
- */
-async function stgFeatures(): Promise<Record<string, boolean>> {
-  const response = await fetch(
-    `${process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000'}/v1/wallet/config`,
-  );
-  expect(response.status).toBe(200);
-  return ((await response.json()) as { features?: Record<string, boolean> }).features ?? {};
 }
 
 const SPEED_UP_TEST_IDS = [
@@ -141,7 +123,8 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
       page,
     }) => {
       test.setTimeout(480_000);
-      const on = await speedUpOffered();
+      const on = await walletApiFeature('bitcoinSpeedUp', ENV);
+      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E password switched off', ENV))) return;
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E speed-up switch ${kind}`);
       await fundConfirmed(page, accountId, [200_000]);
@@ -212,15 +195,16 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
       page,
     }) => {
       test.setTimeout(600_000);
-      const stg = await stgFeatures();
-      test.skip(
-        stg.bitcoinSpeedUp === true,
-        'the wallet-api of the STG build has bitcoinSpeedUp on: the position off has no wallet-api here',
-      );
-      test.skip(
-        kind === 'password' && stg.passwordWallet !== true,
-        'the wallet-api of the STG build has passwordWallet off',
-      );
+      // The position is read from the wallet-api the case runs against, never pinned. If STG's profile has it on, the
+      // position off has no wallet-api here: the case proves the position on at the route and ends (the case above covers
+      // the pages with it on).
+      if (await walletApiFeature('bitcoinSpeedUp', 'locstg')) {
+        const route = `/v1/wallet/bitcoin/${REGTEST}/outgoing/${'0'.repeat(64)}/speed-up`;
+        const answer = await fetch(`${walletApiUrl('locstg')}${route}`, { method: 'POST' });
+        expect(answer.status, `POST ${route} without a session while bitcoinSpeedUp is on`).toBe(401);
+        return;
+      }
+      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E password switched off', 'locstg'))) return;
       await ensureConfirmedCoins(3, 1_000_000);
       const speedUpRequests = countSpeedUpRequests(page);
       await allowHostedNames(page);

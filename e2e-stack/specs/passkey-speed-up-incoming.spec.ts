@@ -55,8 +55,7 @@ import {
   satsOfShown,
   sendAtRate,
   showHistoryRow,
-  speedUpFeatureOn,
-  SWITCH_OFF_HERE,
+  speedUpOn,
   TEXT,
   waitForStored,
   WALLET_KINDS,
@@ -200,10 +199,6 @@ function reopenIncomingOf(amount: string): (page: Page) => Promise<void> {
 test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
-    // The position of wallet-api's switch is read, never pinned (REVIEW.md, "A test that pins the shipped value of a real
-    // switch is a defect"): these cases need the position on; the position off is tested where it is off
-    // (passkey-speed-up-switch.spec.ts).
-    test.skip(!(await speedUpFeatureOn()), SWITCH_OFF_HERE);
   });
 
   for (const kind of WALLET_KINDS) {
@@ -211,6 +206,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, parent } = await walletWithSlowIncoming(page, kind, `E2E child ${kind}`);
       await openIncoming(page);
 
@@ -262,6 +258,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
 
     test(`${kindName(kind)} wallet: confirmed while the review is shown, the child is refused`, async ({ page }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, parent } = await walletWithSlowIncoming(page, kind, `E2E child confirmed ${kind}`);
       await openIncoming(page);
       const review = await openSpeedUpReview(page, reopenIncoming);
@@ -291,6 +288,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
 
     test(`${kindName(kind)} wallet: an amount already sent on offers no speed-up`, async ({ page }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, parent } = await walletWithSlowIncoming(page, kind, `E2E child spent ${kind}`);
       // The owner sends from the unconfirmed amount (wallet-api allows it here): the parent's one output to the wallet is spent, its
       // rest goes to a change output of the new payment, which is no output of the parent.
@@ -302,6 +300,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
 
     test(`${kindName(kind)} wallet: an amount too small for the child is refused`, async ({ page }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, parent } = await walletWithSlowIncoming(page, kind, `E2E child small ${kind}`, {
         sats: 1_000,
       });
@@ -314,6 +313,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, parent } = await walletWithSlowIncoming(page, kind, `E2E child rate ${kind}`, { rate: 10 });
       await openIncoming(page);
       // The review prepares at the fast rate (regtest: wallet-api's fallback of 3 sat/vB or the node's estimate); the
@@ -357,6 +357,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       await ensureConfirmedCoins(3, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E child chain ${kind}`);
       const address = await receiveAddress(page);
@@ -386,6 +387,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       await ensureConfirmedCoins(3, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E child ancestry ${kind}`);
       const address = await receiveAddress(page);
@@ -406,6 +408,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
 
     test(`${kindName(kind)} wallet: the sender replaced the incoming payment during the review`, async ({ page }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       const { accountId, parent } = await walletWithSlowIncoming(page, kind, `E2E child replaced ${kind}`);
       await openIncoming(page);
       const review = await openSpeedUpReview(page, reopenIncoming);

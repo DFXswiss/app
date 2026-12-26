@@ -20,6 +20,7 @@ import * as http from 'http';
 import type { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
+import { runSwitchSet } from './switch-sets';
 import type { AllowedRequest, EnvironmentAddresses } from './test-environments';
 
 export const STAND_IN_NAME = 'stand-in';
@@ -377,7 +378,7 @@ export async function runStandIn(options: {
       name: options.name ?? STAND_IN_NAME,
       appUrl: `${appUrl}/`,
       apiUrl: `${apiUrl}/`,
-      switchSet: 'test',
+      switchSet: runSwitchSet(),
       specsDir: options.specsDir ?? CHECKS_DIR,
       specs: options.specs,
       allowedRequests,

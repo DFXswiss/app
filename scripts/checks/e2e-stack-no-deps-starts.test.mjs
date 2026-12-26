@@ -91,7 +91,8 @@ function noDepsGaps(script, services) {
 const services = composeServices(COMPOSE);
 
 test('compose.yml: the isolated loc front-api processes depend on their wallet-api, which has a healthcheck', () => {
-  assert.ok(services.get('front-api-locstg').depends.includes('wallet-api-locstg'));
+  assert.ok(services.get('front-api-locstg').depends.includes('wallet-link-locstg'));
+  assert.ok(services.get('wallet-link-locstg').depends.includes('wallet-api-locstg'));
   assert.ok(services.get('front-api-locdev').depends.includes('wallet-link-locdev'));
   assert.ok(services.get('wallet-link-locdev').depends.includes('wallet-api-locdev'));
   for (const name of ['wallet-api-locdev', 'wallet-api-locstg']) assert.ok(services.get(name).healthcheck, name);

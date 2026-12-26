@@ -6,7 +6,7 @@
  * The page reads only the public recipient lookup (GET /v1/paymentLink/recipient?id=<name>), which changes nothing; an
  * unknown name is shown with UnknownRecipientHint, which reports nothing to the API. Without a recipient it asks the API
  * for nothing. The switch rootLoginRedirect is read from the switch set of the environment the run tests
- * (fixtures/environment.ts, featureSwitch): test.json in `ci`, as payment-links.spec.ts read it.
+ * (fixtures/environment.ts, featureSwitch): the switch set of the run in `ci`, as payment-links.spec.ts read it.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.
@@ -20,7 +20,10 @@ import type { Page, Request } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
 import { normPath } from '../fixtures/routes';
 
-const ROOT_LOGIN_REDIRECT = featureSwitch('rootLoginRedirect');
+/** The switch rootLoginRedirect of the app the run tests, read inside the case that follows it. */
+function rootLoginRedirect(): boolean {
+  return featureSwitch('rootLoginRedirect');
+}
 
 // The request tracking and waitForPublicPath of payment-links.spec.ts, copied: a spec of a real environment may import
 // only the reviewed fixture modules (fixtures/test-environments.ts, ALLOWED_LOCAL_MODULES). Here waitForNetworkQuiet
@@ -175,7 +178,7 @@ test.describe('Invoice page without a session', () => {
         await page.goto(path);
         await waitForPublicPath(page, '/invoice');
         await page.getByRole('button', { name: 'Back' }).click();
-        await waitForPublicPath(page, ROOT_LOGIN_REDIRECT ? '/login' : '/');
+        await waitForPublicPath(page, rootLoginRedirect() ? '/login' : '/');
       }
     },
   );

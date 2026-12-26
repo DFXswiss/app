@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { testSwitch } from './feature-switches';
+import { followSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import { registerPasswordWallet } from './password-wallet';
 import {
@@ -53,9 +53,7 @@ export const WALLET_PASSWORD = 'e2e send flow password 7';
  * proves the feature unreachable while it is off; it never skips.
  */
 export function followAppSwitch(name: string): boolean {
-  const on = testSwitch(name);
-  test.info().annotations.push({ type: 'switch', description: `${name}=${on ? 'on' : 'off'}` });
-  return on;
+  return followSwitch(name);
 }
 
 /**

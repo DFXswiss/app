@@ -74,7 +74,7 @@ import type { Client } from 'pg';
 import { writeFileSync } from 'fs';
 import { expect, queryOne, test, testEmail, trackRow, waitForRow, withDb } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import {
   expectDesk,
@@ -85,6 +85,7 @@ import {
   signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
+import { expectUnknownPage } from './fixtures/switch-off';
 
 const VOLUME_NAMES = [
   'E2E_SUPPORT_ISSUE_ROWS',
@@ -400,8 +401,8 @@ function report(testInfo: TestInfo, result: unknown): void {
 
 test.describe('Passkey wallet support within 100 ms', () => {
   const given = volume();
-  test.skip(!testSwitch('walletSupport'), 'the test switch set has walletSupport off');
-  test.skip(!given, `needs the production volume in ${VOLUME_NAMES.join(', ')}`);
+  // The one skip: a measurement, not a case of a switch (listed in scripts/switch-report.mjs).
+  test.skip(!given, 'measures only with the production volume (E2E_SUPPORT_*)');
 
   test.afterAll(async () => {
     await removePlanted();
@@ -428,6 +429,12 @@ test.describe('Passkey wallet support within 100 ms', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E support timing');
     await took('the wallet opens');
+    // With walletSupport off there is no support page to measure: the three pages answer like an unknown path.
+    if (!followSwitch('walletSupport')) {
+      for (const path of Object.values(PATHS)) await expectUnknownPage(page, new URL(page.url()).origin, path);
+      return;
+    }
+    const referralOn = followSwitch('walletReferral');
 
     // The first support page signs the wallet in to DFX (its own login address) and loads the code of the pages.
     const firstArrival = answers(page, [...SIGN_IN, LIST]);
@@ -586,7 +593,7 @@ test.describe('Passkey wallet support within 100 ms', () => {
         }
         await expectDesk(page);
         await took('the wallet opens again after a reload');
-        if (testSwitch('walletReferral')) {
+        if (referralOn) {
           // The page shows only once its two reads over the stored DFX session answered (wallet-referral.tsx), with no
           // sign-in of its own; its code is in before the support page is visited.
           await calls.idle();

@@ -1256,17 +1256,52 @@ test('release gate: it starts no workflow, checks out nothing and reads the reco
 // The release gates of other repositories read the run name and the summary job name of the full-stack run, also through
 // the log line of "Resolve heads".
 const readWorkflowFile = (file) => fs.readFileSync(new URL(`.github/workflows/${file}`, root), 'utf8');
+// The full-stack names end in the switch set suffix: ` switch set prd` for a run of the set prd, nothing for the set
+// test (full-stack-e2e.yml, input switch_set).
+const SWITCH_SUFFIX = "${{ inputs.switch_set == 'prd' && ' switch set prd' || '' }}";
+const render = (template, values) =>
+  template
+    .split(SWITCH_SUFFIX)
+    .join(values['inputs.switch_set'] === 'prd' ? ' switch set prd' : '')
+    .replace(/\$\{\{\s*([\w.]+)(?:\s*\|\|\s*'-')?\s*\}\}/g, (_m, name) => values[name] || '-');
+
 test('release gate: the run name and the summary job of the full-stack run stay as other gates read them', () => {
   const stackText = readWorkflowFile('full-stack-e2e.yml');
   const stack = parse(stackText);
   assert.equal(
     stack['run-name'],
-    "Full-stack E2E (branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})",
+    "Full-stack E2E (branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})" +
+      SWITCH_SUFFIX,
   );
   assert.equal(
     stack.jobs.result.name,
-    'Full-stack E2E (branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})',
+    'Full-stack E2E (branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})' +
+      SWITCH_SUFFIX,
   );
+  // A run of the switch set test keeps the names the gate counts; a run of the set prd is named apart, so the gate
+  // never counts it as the run of the set test.
+  assert.equal(render(stack['run-name'], { 'inputs.branch': 'staging', 'inputs.switch_set': 'test' }), stackTitle());
+  assert.equal(
+    render(stack['run-name'], { 'inputs.branch': 'staging', 'inputs.switch_set': 'prd' }),
+    `${stackTitle()} switch set prd`,
+  );
+  assert.equal(
+    render(stack['run-name'], { 'inputs.branch': 'staging', 'inputs.app': HEAD, 'inputs.switch_set': 'prd' }),
+    `${stackTitle({ app: HEAD })} switch set prd`,
+  );
+  assert.equal(
+    render(stack.jobs.result.name, {
+      'needs.heads.outputs.branch': 'staging',
+      'needs.heads.outputs.app': HEAD,
+      'needs.heads.outputs.api': 'a'.repeat(40),
+      'needs.heads.outputs.wallet_api': 'b'.repeat(40),
+      'needs.heads.outputs.front_api': 'e'.repeat(40),
+      'inputs.switch_set': 'prd',
+    }),
+    `${stackJob()} switch set prd`,
+  );
+  assert.deepEqual(stack.on.workflow_dispatch.inputs.switch_set.options, ['test', 'prd']);
+  assert.equal(stack.on.workflow_dispatch.inputs.switch_set.default, 'test');
   assert.ok(
     stackText.includes(
       'echo "Branch ${BRANCH}: app ${app}, API ${api}, wallet-api ${wallet_api}, front-api ${front_api}"',

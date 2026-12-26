@@ -9,7 +9,7 @@
  * wallets are equal to PRF wallets"), which signs with the key of its password instead of the passkey's PRF output.
  *
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest,
- * test.json) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
+ * the switch set of the run) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
  * (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-custom-fee.spec.ts does: the rate is chosen with Custom (app switch `walletCustomFee`, wallet-api's
  * `customFeeRate`, on in its `dev` and `stg` environments and their loc-only profiles, off in plain `loc`), and the password wallet needs wallet-api's
  * `passwordWallet`, on in all three.
@@ -133,7 +133,7 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
       // The owner sends most of it on at once: amount, then Custom with a rate above the parent's.
       const destination = await receiverAddress();
       const amount = await openSendAmount(page, destination, ENV);
-      // test.json has walletBtcAmount on: the amount step opens in BTC.
+      // Both switch sets have walletBtcAmount on: the amount step opens in BTC.
       await amount.getByLabel('Amount (BTC)').fill('0.0015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -166,7 +166,7 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
       await expect(confirm).toBeEnabled();
       const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-      // With walletFiatValues (test.json; wallet-api of DEV's profile has fiatValues on) the row adds wallet-api's value of the fee
+      // With walletFiatValues (on in both switch sets; wallet-api of DEV's profile has fiatValues on) the row adds wallet-api's value of the fee
       // after the sats, "≈ CHF 0.10" (as passkey-custom-fee.spec.ts reads it).
       const shownFee = Number(
         /^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(

@@ -20,19 +20,22 @@
  *
  * Not covered here: spending from Taproot, Nested SegWit and Legacy addresses (E-28: shown read-only by the app,
  * covered by the unit tests of the sheet), and the imports of a password account under its `passphrase` slot
- * (passkey-imports-password.spec.ts, on the isolated loc build, whose wallet-api has `passwordWallet` on).
+ * (passkey-imports-password.spec.ts, on the build of the pair, whose wallet-api feature `passwordWallet` it reads).
  */
 
 import type { Browser, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { randomMnemonic, regtestReceiveAddress } from './fixtures/bip84';
+import { followSwitch } from './fixtures/feature-switches';
 import {
+  expectNoSettingsEntry,
   installPrfAuthenticator,
   openSettingsGroup,
   openWallet,
   registerWallet,
   type VirtualPasskeyDevice,
 } from './fixtures/passkey-wallet';
+import { recordRequests } from './fixtures/switch-off';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import {
   outgoingTransactions,
@@ -212,8 +215,26 @@ async function otherVisitor(
   return { page, device, close: () => context.close() };
 }
 
+/** The page's requests to wallet-api's imported-seed routes since the case began (beforeEach). */
+let importRequests: string[] = [];
+
+/**
+ * The switch walletSeedImport in the set of the run (fixtures/feature-switches.ts). While it is off the imports are
+ * unreachable: the session builds no ImportedWallets, so Settings has no "Imported wallets" row, the sheet cannot open,
+ * and the page sends no request to wallet-api's imported-seed routes (which have no switch of their own in wallet-api).
+ * Returns whether the case goes on with the function.
+ */
+async function importsOn(page: Page): Promise<boolean> {
+  if (followSwitch('walletSeedImport')) return true;
+  await expectNoSettingsEntry(page, [/^Imported wallets/]);
+  await expect(page.getByRole('dialog', { name: 'Imported wallets' })).toHaveCount(0);
+  expect(importRequests, 'requests to the imported-seed routes').toEqual([]);
+  return false;
+}
+
 test.describe('Imported wallets of the passkey wallet', () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ page }) => {
+    importRequests = recordRequests(page, ['/v1/wallet/imported-seeds']);
     await setWalletApiReachable(true);
     await setPriceMockMode('ok');
   });
@@ -239,6 +260,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E import wallet');
     const account = await accountOf(device);
+    if (!(await importsOn(page))) return;
 
     const words = randomMnemonic();
     const name = 'E2E savings';
@@ -293,6 +315,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E passphrase wallet');
     const account = await accountOf(device);
+    if (!(await importsOn(page))) return;
 
     const words = randomMnemonic();
     const passphrase = 'E2E passphrase 25th word';
@@ -322,6 +345,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E limit wallet');
     const account = await accountOf(device);
+    if (!(await importsOn(page))) return;
     const sheet = await openImports(page);
 
     const first = randomMnemonic();
@@ -351,6 +375,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E block import wallet');
     const account = await accountOf(device);
+    if (!(await importsOn(page))) return;
     const sheet = await openImports(page);
     await addImport(sheet, { words: randomMnemonic(), name: 'E2E only this passkey' });
     const [stored] = await importsOfAccount(account);
@@ -378,6 +403,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E owner wallet');
     const owner = await accountOf(device);
+    if (!(await importsOn(page))) return;
     const words = randomMnemonic();
     await addImport(await openImports(page), { words, name: 'E2E private import' });
 
@@ -406,6 +432,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E remove wallet');
     const account = await accountOf(device);
+    if (!(await importsOn(page))) return;
     const sheet = await openImports(page);
     await addImport(sheet, { words: randomMnemonic(), name: 'E2E to remove' });
     const [stored] = await importsOfAccount(account);
@@ -439,6 +466,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E import payment wallet');
     const account = await accountOf(device);
+    if (!(await importsOn(page))) return;
     const words = randomMnemonic();
     const name = 'E2E spending import';
     const sheet = await openImports(page);

@@ -1,5 +1,5 @@
 /**
- * Installable wallet: the app-shell service worker (src/service-worker.ts, switch pwaAppShell, on in test.json).
+ * Installable wallet: the app-shell service worker (src/service-worker.ts, switch pwaAppShell, followed in the switch set of the run).
  *
  * The visitor opens the wallet in the real frontend of the stack, the browser installs the worker the page registers,
  * and the next start of the wallet runs under it, online and offline. The checks read what the browser itself
@@ -11,6 +11,7 @@
 
 import { devices, type Page } from '@playwright/test';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
+import { followSwitch } from './fixtures/feature-switches';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 const WORKER_URL = `${PASSKEY_PAGE_ORIGIN}/service-worker.js`;
@@ -63,9 +64,30 @@ async function keptUrls(page: Page): Promise<Record<string, string[]>> {
   });
 }
 
+/**
+ * The switch pwaAppShell in the set of the run (fixtures/feature-switches.ts). While it is off the wallet page registers
+ * no service worker and keeps no shell cache, also after a second start, and leaves the viewport as it is. Returns
+ * whether the case goes on with the function.
+ */
+async function appShellOn(page: Page): Promise<boolean> {
+  if (followSwitch('pwaAppShell')) return true;
+  await ensurePasskeyPage();
+  await installVirtualPasskey(page);
+  await openWallet(page);
+  await page.waitForTimeout(3000);
+  await page.reload();
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+  await page.waitForTimeout(3000);
+  expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+  expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null)).toBeNull();
+  expect(Object.keys(await keptUrls(page)).filter((name) => name.startsWith('dfx-app-shell-'))).toEqual([]);
+  return false;
+}
+
 test.describe('Installable wallet', () => {
   test('the wallet installs the app-shell worker, which keeps the shell and never an API answer', async ({ page }) => {
     test.setTimeout(120000);
+    if (!(await appShellOn(page))) return;
     const apiAnswers: Array<{ url: string; fromWorker: boolean }> = [];
     page.on('response', (response) => {
       const url = new URL(response.url());
@@ -100,6 +122,21 @@ test.describe('Installable wallet', () => {
   // the document and the main script came from the worker, and the app replaced the static loader of index.html.
   test('the wallet starts offline from the kept shell and loads from the network again online', async ({ page }) => {
     test.setTimeout(120000);
+    if (!(await appShellOn(page))) {
+      // Without the worker nothing answers offline: the page of the wallet does not load without the network.
+      await page.context().setOffline(true);
+      try {
+        expect(
+          await page.goto(WALLET_URL).then(
+            () => 'loaded',
+            () => 'failed',
+          ),
+        ).toBe('failed');
+      } finally {
+        await page.context().setOffline(false);
+      }
+      return;
+    }
     const installed = await startUnderWorker(page);
     // The kept document carries the Date of the install, before `installed`; a copy of the second start that the HTTP
     // cache may hold carries a later one. Two seconds later, an answer of the network cannot carry a date more than a
@@ -170,9 +207,15 @@ test.describe('Installable wallet', () => {
       const phonePage = await phone.newPage();
       await isolateFromExternalHosts(phonePage);
       await phonePage.goto(WALLET_URL, { waitUntil: 'load' });
-      await expect
-        .poll(() => viewportContent(phonePage), { timeout: 20000 })
-        .toMatch(/^width=device-width, ?initial-scale=1, maximum-scale=1$/);
+      if (followSwitch('pwaAppShell')) {
+        await expect
+          .poll(() => viewportContent(phonePage), { timeout: 20000 })
+          .toMatch(/^width=device-width, ?initial-scale=1, maximum-scale=1$/);
+      } else {
+        // Switch pwaAppShell off: the app leaves the viewport of index.html as it is on an iPhone too.
+        await phonePage.waitForTimeout(3000);
+        expect(await viewportContent(phonePage)).not.toContain('maximum-scale');
+      }
     } finally {
       // A close that fails (the browser is gone already) must not replace the error of the case itself.
       await phone.close().catch(() => undefined);

@@ -46,15 +46,40 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch, SWITCH_ANNOTATION } from './fixtures/feature-switches';
+import { recordRequests } from './fixtures/switch-off';
 
 /**
  * Whether the API grants the session the buy assignment of an unassigned credit (PUT bankTx/:id/assign), read from the
- * capability canAssignBankTxToBuy of its GET /v2/user answer, as the app reads it.
+ * capability canAssignBankTxToBuy of its GET /v2/user answer, as the app reads it, and recorded on the running case as
+ * the DFX API's switch behind it (`api:bankTxStaffAssignment=on|off`, scripts/switch-report.mjs): the API grants it to
+ * Support and Compliance exactly while bankTxStaffAssignment is on. The app has no switch of its own for it any more
+ * (complianceBankTxStaffAssign was removed in #2208).
  */
-async function grantsBuyAssignment(jwt: string): Promise<boolean> {
+async function followBuyAssignment(jwt: string): Promise<boolean> {
   const user = await apiGet<{ capabilities?: { canAssignBankTxToBuy?: unknown } }>('/user', { jwt, version: 'v2' });
-  return user.capabilities?.canAssignBankTxToBuy === true;
+  const granted = user.capabilities?.canAssignBankTxToBuy === true;
+  test
+    .info()
+    .annotations.push({ type: SWITCH_ANNOTATION, description: `api:bankTxStaffAssignment=${granted ? 'on' : 'off'}` });
+  return granted;
+}
+
+/**
+ * The page's own answer of GET /v2/user, read to its end. The list offers the assignment from the capabilities of that
+ * answer (useSessionUser) and offers none before it, so an absence of Assign says something only once it is in. Call it
+ * before the page loads and await it before such a check.
+ */
+function sessionUserAnswered(page: Page): Promise<unknown> {
+  return page
+    .waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname.endsWith('/v2/user') &&
+        response.status() === 200,
+      { timeout: 30_000 },
+    )
+    .then((response) => response.finished());
 }
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
@@ -279,7 +304,23 @@ test.describe('Compliance area (cases)', () => {
       await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
       const bankTab = page.getByRole('button', { name: /BankData Review/ });
       await expect(bankTab).toBeVisible({ timeout: 15000 });
+      const bankDataWrites = recordRequests(page, ['/v1/bankData/']);
       await bankTab.click();
+
+      // Switch complianceCustomerBankData off: the tab lists only bank data in ManualReview, as before, so the
+      // customer-entered row without status offers no decision and no request to PUT /v1/bankData/:id is made.
+      if (!followSwitch('complianceCustomerBankData')) {
+        await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible({ timeout: 15000 });
+        await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toHaveCount(0);
+        await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toHaveCount(0);
+        expect(bankDataWrites.filter((request) => request.startsWith('PUT '))).toEqual([]);
+        const untouched = await queryOne<{ status: string | null; approved: boolean | null }>(
+          `SELECT status, approved FROM bank_data WHERE id = $1`,
+          [ba.bankAccountId],
+        );
+        expect(untouched).toEqual({ status: null, approved: null });
+        return;
+      }
 
       await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toBeVisible({
         timeout: 15000,
@@ -321,11 +362,11 @@ test.describe('Compliance area (cases)', () => {
 
   // -------------------------------------------------------------------------
   // /compliance/user/:id/kyc — a row Compliance rejected goes back to manual review ("Erneut prüfen", switch
-  // complianceBankDataReReview of the test switch set)
+  // complianceBankDataReReview, followed in the switch set of the run)
   // -------------------------------------------------------------------------
 
   test('/compliance/user/:id/kyc sends a rejected bank data row back to manual review via UI', async ({ page }) => {
-    test.skip(!testSwitch('complianceBankDataReReview'), 'the test switch set has complianceBankDataReReview off');
+    const reReviewOn = followSwitch('complianceBankDataReReview');
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
 
@@ -346,6 +387,23 @@ test.describe('Compliance area (cases)', () => {
     const bankTab = page.getByRole('button', { name: /BankData Review/ });
     await expect(bankTab).toBeVisible({ timeout: 15000 });
     await bankTab.click();
+
+    // Switch off (bank-data-panel.tsx isReReviewableBankData): the panel shows only its empty state, lists no rejected
+    // row and offers no "Erneut prüfen"; the row stays as Compliance rejected it. The empty state is the panel's answer
+    // to the loaded rows, so the absences are checked after it.
+    if (!reReviewOn) {
+      await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Erneut prüfen', exact: true })).toHaveCount(0);
+      await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toHaveCount(0);
+      expect(
+        await queryOne<{ status: string; approved: boolean; manualApproved: boolean }>(
+          `SELECT status, approved, "manualApproved" FROM bank_data WHERE id = $1`,
+          [ba.bankAccountId],
+        ),
+      ).toEqual({ status: 'Failed', approved: false, manualApproved: false });
+      return;
+    }
 
     // The rejected row is listed read only, without a decision form.
     await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toBeVisible({ timeout: 15000 });
@@ -735,8 +793,8 @@ test.describe('Compliance area (cases)', () => {
   // -------------------------------------------------------------------------
 
   // The assignment of Compliance follows the capability canAssignBankTxToBuy the API grants the session in
-  // GET /v2/user: granted, Compliance assigns a credit to a buy route like Admin; refused, the list offers Compliance
-  // no assignment.
+  // GET /v2/user (followBuyAssignment, recorded on the case): granted, Compliance assigns a credit to a buy route like
+  // Admin; refused, the list offers Compliance no assignment.
   test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin and Compliance', async ({
     page,
   }) => {
@@ -760,14 +818,20 @@ test.describe('Compliance area (cases)', () => {
 
     const { jwt: complianceJwt, userId: complianceUserId } = await loginAs('Compliance');
     await ensureStaffReady(complianceUserId);
-    const granted = await grantsBuyAssignment(complianceJwt);
+    const granted = await followBuyAssignment(complianceJwt);
+    const complianceUser = sessionUserAnswered(page);
     await openScreen(page, '/compliance/bank-tx/unassigned', complianceJwt);
 
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
+    await complianceUser;
     await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(granted ? 1 : 0);
   });
 
+  // Follows the capability canAssignBankTxToBuy (followBuyAssignment, recorded on the case) and never skips: granted,
+  // Compliance assigns the credit to the suggested route; refused, Compliance sees the credit without the suggestion and
+  // without an assignment, the app sends no assignment, the API refuses the buy assignment, and the credit stays
+  // pending.
   test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
     page,
   }) => {
@@ -796,15 +860,25 @@ test.describe('Compliance area (cases)', () => {
       [iban, btx.bankTxId],
     );
 
-    const granted = await grantsBuyAssignment(jwt);
+    const granted = await followBuyAssignment(jwt);
+    const bankTxWrites = recordRequests(page, ['/v1/bankTx/']);
+    const user = sessionUserAnswered(page);
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
 
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
+    await user;
 
+    // Refused: the screen shows Compliance neither the suggestion nor an assignment (canAssign and the candidate
+    // columns of compliance-bank-tx-unassigned.screen.tsx), sends no assignment, the route of the buy assignment does
+    // not exist for the session, and the credit stays pending. The checks run once the page holds its answer of
+    // GET /v2/user, without which it offers no assignment in either position.
     if (!granted) {
-      // Refused: the list offers Compliance no assignment, and the route of the buy assignment does not exist.
+      await expect(row.getByText('Sender IBAN', { exact: true })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toHaveCount(0);
       await expect(row.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+      await expect(styledInput(page, 'Buy ID')).toHaveCount(0);
+      expect(bankTxWrites.filter((request) => request.startsWith('PUT '))).toEqual([]);
       let status = 0;
       await apiPut(
         `/bankTx/${btx.bankTxId}/assign`,
@@ -812,6 +886,8 @@ test.describe('Compliance area (cases)', () => {
         { jwt, expectOk: false, onStatus: (code) => (status = code) },
       );
       expect(status, 'PUT bankTx/:id/assign without the capability').toBe(404);
+      const untouched = await queryOne<{ type: string }>(`SELECT type FROM bank_tx WHERE id = $1`, [btx.bankTxId]);
+      expect(untouched).toEqual({ type: 'Pending' });
       return;
     }
 
@@ -891,13 +967,27 @@ test.describe('Compliance area (cases)', () => {
       [syntheticSwissIban(), btx.bankTxId],
     );
 
+    const granted = await followBuyAssignment(jwt);
+    const bankTxWrites = recordRequests(page, ['/v1/bankTx/']);
+    const user = sessionUserAnswered(page);
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
-    // Whether Compliance assigns at all is decided by the API (the capability canAssignBankTxToBuy of GET /v2/user) and
-    // tested by the cases above; this case needs the assignment.
+    await user;
     const assign = row.getByRole('button', { name: 'Assign', exact: true });
-    test.skip((await assign.count()) === 0, 'Compliance has no assignment in this build');
+
+    // Whether Compliance assigns at all is decided by the API (the capability canAssignBankTxToBuy of GET /v2/user,
+    // followBuyAssignment, recorded on the case); the case never skips. Refused: once the page holds its answer of
+    // GET /v2/user, Compliance sees the credit without an assignment (canAssign of
+    // compliance-bank-tx-unassigned.screen.tsx), sends no assignment, and the credit stays pending.
+    if (!granted) {
+      await expect(assign).toHaveCount(0);
+      await expect(page.getByLabel('Search customer', { exact: true })).toHaveCount(0);
+      expect(bankTxWrites.filter((request) => request.startsWith('PUT '))).toEqual([]);
+      const untouched = await queryOne<{ type: string }>(`SELECT type FROM bank_tx WHERE id = $1`, [btx.bankTxId]);
+      expect(untouched).toEqual({ type: 'Pending' });
+      return;
+    }
     await assign.click();
 
     // no customer yet: Save stays off until a customer and a route are chosen

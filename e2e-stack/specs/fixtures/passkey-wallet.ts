@@ -1,5 +1,6 @@
-import { expect, type CDPSession, type Locator, type Page } from '@playwright/test';
+import { expect, test, type CDPSession, type Locator, type Page } from '@playwright/test';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from '../passkey-virtual-authenticator';
+import { followSwitch, SWITCH_ANNOTATION } from './feature-switches';
 import { walletApiConfig, type WalletApiConfigEnv } from './wallet-api';
 
 /**
@@ -204,8 +205,14 @@ export async function loginWallet(page: Page): Promise<void> {
   await expectDesk(page);
 }
 
-/** A group of the passkey wallet settings that opens in place while the switch walletSettingsGroups is on. */
-export type SettingsGroup = 'Security' | 'Export' | 'Help';
+/**
+ * A group of the passkey wallet settings that opens in place: Security and Help while the switch walletSettingsGroups
+ * is on, Export and the danger zone in both of its positions.
+ */
+export type SettingsGroup = 'Security' | 'Export' | 'Help' | 'Danger zone';
+
+/** Every group of the settings, for a check that must see every entry (expectNoSettingsEntry). */
+export const SETTINGS_GROUPS: readonly SettingsGroup[] = ['Security', 'Export', 'Help', 'Danger zone'];
 
 /**
  * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
@@ -267,6 +274,25 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
     // A reload asks wallet-api for the balance history, which it allows 10 times a minute per account.
     await page.waitForTimeout(6_000);
   }
+}
+
+/**
+ * Opens Settings of the open wallet with every group open, checks that it shows none of the `absent` entries (each a
+ * name of a row of a switched-off feature, src/components/home/wallet/passkey-settings-sheet.tsx) while its rows that
+ * need no switch show, and closes it again. The proof for a feature without a route of its own that it has no entry.
+ * A closed group keeps its rows hidden, so an entry inside it would be absent for any switch: every group is opened
+ * first (a group the sheet does not have, such as Security without any of its entries, is left out).
+ */
+export async function expectNoSettingsEntry(page: Page, absent: readonly (string | RegExp)[]): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  for (const group of SETTINGS_GROUPS) await openSettingsGroup(page, group);
+  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Reload data' })).toBeVisible();
+  for (const name of absent) {
+    await expect(page.getByRole('button', { name }), `Settings shows no entry ${String(name)}`).toHaveCount(0);
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);
 }
 
 /** A wallet subpage: a region named after its heading. */
@@ -338,6 +364,26 @@ export async function backToDesk(page: Page, title: string): Promise<void> {
 }
 
 /**
+ * Types `sats` into the amount step the way the switch walletBtcAmount offers it (fixtures/feature-switches.ts): while
+ * it is on in BTC, the default unit, with the unit button beside the field; while it is off in sats, with no unit
+ * button. Returns the text «Check the payment» and «Payment sent» show for the amount (`0.00015 BTC` or `15000 sats`).
+ */
+export async function fillSendAmount(amount: Locator, sats: number): Promise<string> {
+  const unitButton = amount.getByRole('button', { name: /, switch to (sats|BTC)$/ });
+  if (followSwitch('walletBtcAmount')) {
+    const btc = (sats / 100_000_000).toFixed(8).replace(/0+$/, '').replace(/\.$/, '');
+    await expect(unitButton).toHaveCount(1);
+    await amount.getByLabel('Amount (BTC)').fill(btc);
+    return `${btc} BTC`;
+  }
+  await expect(amount.getByLabel('Amount (BTC)')).toHaveCount(0);
+  // No unit button of any kind: the chip renders only with walletBtcAmount (walletFiatAmount needs it as well).
+  await expect(amount.getByRole('button', { name: /, switch to / })).toHaveCount(0);
+  await amount.getByLabel('Amount (sats)').fill(String(sats));
+  return `${sats} sats`;
+}
+
+/**
  * The two labels of Send's manual recipient field (SEND_RECIPIENT_TEXTS and SEND_RECIPIENT_TEXTS_ANY of
  * src/components/home/wallet/passkey-transfer.tsx): a Bitcoin address only, or an address or an invoice while the wallet
  * also pays over Lightning.
@@ -368,14 +414,36 @@ export function sendRecipientLabel(config: unknown): string {
 }
 
 /**
+ * Follows the Lightning mode of a wallet-api answering `config` (GET /v1/wallet/config) for the running case: whether
+ * the app opens its Spark session and Send pays over Lightning (sendRecipientLabel; sparkOn of passkey-spark.tsx). Each
+ * part of that rule is recorded on the case like every followed switch (`wallet-api:sparkFamily`,
+ * `wallet-api:networkSpark`, `wallet-api:networkLightning`, each `on` or `off`; scripts/switch-report.mjs), so the run
+ * lists the cases of each position. Returns true while the Lightning mode is on.
+ */
+export function followLightningMode(config: unknown): boolean {
+  const { families, networks } = (config ?? {}) as { families?: unknown; networks?: unknown };
+  for (const [name, on] of [
+    ['sparkFamily', ownTrue(families, 'spark')],
+    ['networkSpark', ownTrue(networks, 'Spark')],
+    ['networkLightning', ownTrue(networks, 'Lightning')],
+  ] as const) {
+    test.info().annotations.push({ type: SWITCH_ANNOTATION, description: `wallet-api:${name}=${on ? 'on' : 'off'}` });
+  }
+  return sendRecipientLabel(config) === SEND_RECIPIENT_LABEL.any;
+}
+
+/**
  * On the open Send page: Enter opens the sheet «Enter address», whose one text field carries the label of the wallet-api
- * of `env` (sendRecipientLabel). Returns the sheet and that field.
+ * of `env` (sendRecipientLabel): «Address or invoice» while its Lightning mode is on, otherwise «Bitcoin address», the
+ * off position (followLightningMode records which one the case ran). Returns the sheet and that field.
  */
 export async function openManualRecipient(
   page: Page,
   env: WalletApiConfigEnv,
 ): Promise<{ dialog: Locator; field: Locator }> {
-  const label = sendRecipientLabel(await walletApiConfig(env));
+  const config = await walletApiConfig(env);
+  const label = followLightningMode(config) ? SEND_RECIPIENT_LABEL.any : SEND_RECIPIENT_LABEL.bitcoin;
+  expect(label).toBe(sendRecipientLabel(config));
   await walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Enter address' });
   const field = dialog.getByRole('textbox', { name: label, exact: true });

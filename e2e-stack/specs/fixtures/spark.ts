@@ -20,12 +20,26 @@ import { expect } from '@playwright/test';
 import QRCode from 'qrcode';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED, HOSTED_RESOLVER_ARGS } from './hosted-wallet';
 import { isolateFromExternalHosts } from './index';
-import { expectDesk, installPrfAuthenticator, registerWallet, type VirtualPasskeyDevice } from './passkey-wallet';
+import {
+  expectDesk,
+  followLightningMode,
+  installPrfAuthenticator,
+  openManualRecipient,
+  registerWallet,
+  SEND_RECIPIENT_LABEL,
+  type VirtualPasskeyDevice,
+} from './passkey-wallet';
 import { fakeCameraArgs } from './qr-camera';
 import { type LnurlServer, standInLnurlServer } from './third-party';
 import { walletAccountOfCredential, walletApiGet, walletApiPost, walletDb } from './wallet-api';
 
-/** The wallet-api of the DEV build, whose sync service runs the Spark simulator. */
+/**
+ * The build and wallet-api pair of Lightning and Spark: the DEV pair, the only one whose sync service runs the Spark
+ * simulator (`wallet-sync-dev`; e2e-stack/README.md, "Spark in DEV"). It is the pair of the simulator, not a position:
+ * the DEV build carries the switch set of the run like every build of the harness, and every case reads what this
+ * wallet-api offers (its spark family and networks, destination check, LNURL lookup and features) at runtime, records it
+ * and follows it, proving the off behaviour where it is off (spark-lightning.spec.ts).
+ */
 export const SPARK_ENV = 'dev';
 /** The description that has the simulator's faucet pay an invoice (wallet-api `simulator-invoices.ts`). */
 export const FAUCET = 'faucet';
@@ -41,10 +55,61 @@ export async function sparkOrigin(): Promise<string> {
 export async function sparkConfig(): Promise<{
   families?: Record<string, unknown>;
   features?: Record<string, unknown>;
+  networks?: Record<string, unknown>;
 }> {
   const answer = await walletApiGet('/v1/wallet/config', SPARK_ENV);
   if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${SPARK_ENV}: HTTP ${answer.status}`);
-  return answer.body as { families?: Record<string, unknown>; features?: Record<string, unknown> };
+  return answer.body as {
+    families?: Record<string, unknown>;
+    features?: Record<string, unknown>;
+    networks?: Record<string, unknown>;
+  };
+}
+
+/**
+ * Whether the app opens the Spark session on the build of SPARK_ENV (sparkOn of passkey-spark.tsx: wallet-api's spark
+ * family with the network Spark or Lightning), without recording it: for a hook that decides what to set up.
+ */
+export async function sparkSessionOffered(): Promise<boolean> {
+  const { families, networks } = await sparkConfig();
+  return families?.spark === true && (networks?.Spark === true || networks?.Lightning === true);
+}
+
+/**
+ * Follows the Lightning mode of wallet-api in SPARK_ENV for the running case (followLightningMode: the spark family and
+ * the networks Spark and Lightning, each recorded as `wallet-api:<name>=on|off`). Returns true while the app opens the
+ * Spark session.
+ */
+export async function followSparkSession(): Promise<boolean> {
+  return followLightningMode(await sparkConfig());
+}
+
+/**
+ * The off position of the Spark session on `wallet` (a wallet of the build of SPARK_ENV, its desk shown), as the app
+ * defines it while wallet-api's config has no spark family with the network Spark or Lightning (CONTRIBUTING.md, Spark
+ * and Lightning in the passkey wallet): the desk shows no Lightning row, Send's manual recipient field takes a Bitcoin
+ * address only, and the page sent no request to wallet-api's Spark routes. The app counts the Spark session off until
+ * its own GET /v1/wallet/config has answered, so the checks start only once the page holds an answer 200 of it
+ * (recorded from the page's start, recordApiAnswers), as the Waystone off proof does.
+ */
+export async function expectSparkSessionOff(wallet: SparkWalletPage): Promise<void> {
+  const { page } = wallet;
+  await expect
+    .poll(
+      () =>
+        wallet.requests.some(
+          (entry) => entry.method === 'GET' && entry.path.endsWith('/v1/wallet/config') && entry.status === 200,
+        ),
+      { message: "the page's own GET /v1/wallet/config answered 200", timeout: 60_000 },
+    )
+    .toBe(true);
+  await expectDesk(page);
+  await expect(page.getByTestId('passkey-spark-sats')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const { field } = await openManualRecipient(page, SPARK_ENV);
+  await expect(field).toHaveAccessibleName(SEND_RECIPIENT_LABEL.bitcoin);
+  await backToDesk(page);
+  expect(wallet.requests.filter((entry) => entry.path.startsWith('/v1/wallet/spark/'))).toEqual([]);
 }
 
 /**
@@ -218,14 +283,16 @@ export async function openSparkWallet(page: Page): Promise<void> {
 
 /**
  * A new passkey wallet of the DEV build in a browser context of its own, its Spark session open (the desk shows the
- * Lightning row). Two of them are two devices with two accounts.
+ * Lightning row), or with `session` false a wallet whose desk is shown without one (wallet-api offers no Spark session).
+ * Two of them are two devices with two accounts.
  */
-export async function newSparkWallet(browser: Browser, name: string): Promise<SparkWalletPage> {
+export async function newSparkWallet(browser: Browser, name: string, session = true): Promise<SparkWalletPage> {
   const { context, page, requests, lnurlServer } = await sparkPage(browser);
   const device = await installPrfAuthenticator(page);
   await openSparkWallet(page);
   await registerWallet(page, name);
-  await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+  if (session) await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+  else await expectDesk(page);
   const [passkey] = await device.passkeys();
   const account = await walletAccountOfCredential(passkey.credentialId, SPARK_ENV);
   if (!account) throw new Error(`wallet-api ${SPARK_ENV} keeps no account for the passkey of the wallet ${name}`);

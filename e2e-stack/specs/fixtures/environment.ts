@@ -54,8 +54,8 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import { isolateFromExternalHosts } from './external-hosts';
-import { switchSet } from './feature-switches';
 import { recordVisitedRoute } from './routes';
+import { runSwitchSet, switchSet } from './switch-sets';
 import {
   allowedEntry,
   ENVIRONMENT_LOG,
@@ -97,7 +97,7 @@ function currentEnvironment(): { info: RunEnvironment; run?: EnvironmentRun } {
         ci: true,
         appUrl: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
         apiUrl: CI_API_URL,
-        switchSet: 'test',
+        switchSet: runSwitchSet(),
       },
     };
   }
@@ -157,10 +157,15 @@ export function runEnvironment(): RunEnvironment {
   return CURRENT.info;
 }
 
-/** One feature switch of the app this run tests: test.json in the test stack, the environment's own file on dev, stg and prd. */
+/**
+ * One feature switch of the app this run tests: the switch set of the run in the test stack (E2E_SWITCH_SET), the
+ * environment's own file on dev, stg and prd. Call it inside a test: in the test stack it records the position on the
+ * running case (annotation `switch`), as followSwitch of feature-switches.ts does, for scripts/switch-report.mjs.
+ */
 export function featureSwitch(name: string): boolean {
   const value = switchSet(CURRENT.info.switchSet)[name];
   if (value === undefined) throw new Error(`The switch set ${CURRENT.info.switchSet} holds no switch ${name}`);
+  if (CURRENT.info.ci) base.info().annotations.push({ type: 'switch', description: `${name}=${value ? 'on' : 'off'}` });
   return value;
 }
 

@@ -52,8 +52,7 @@ import {
   reopenOutgoing,
   sendAtRate,
   speedUpAt,
-  speedUpFeatureOn,
-  SWITCH_OFF_HERE,
+  speedUpOn,
   waitForStored,
   WALLET_KINDS,
 } from './fixtures/speed-up';
@@ -254,15 +253,12 @@ async function expectOneSentPayment(
 test.describe('Passkey wallet: the history after a speed-up', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
-    // The position of wallet-api's switch is read, never pinned (REVIEW.md, "A test that pins the shipped value of a real
-    // switch is a defect"): these cases need the position on; the position off is tested where it is off
-    // (passkey-speed-up-switch.spec.ts).
-    test.skip(!(await speedUpFeatureOn()), SWITCH_OFF_HERE);
   });
 
   for (const kind of WALLET_KINDS) {
     test(`${kindName(kind)} wallet: a sped-up payment is one payment with the fee really paid`, async ({ page }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E speed-up history ${kind}`);
       await fundConfirmed(page, accountId, [200_000]);
@@ -323,6 +319,7 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       page,
     }) => {
       test.setTimeout(480_000);
+      if (!(await speedUpOn(page, kind))) return;
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E child history ${kind}`);
       const address = await receiveAddress(page);
@@ -360,6 +357,7 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       page,
     }) => {
       test.setTimeout(600_000);
+      if (!(await speedUpOn(page, kind))) return;
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E speed-up cancel history ${kind}`);
       await fundConfirmed(page, accountId, [200_000]);
@@ -417,6 +415,7 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       page,
     }) => {
       test.setTimeout(600_000);
+      if (!(await speedUpOn(page, kind))) return;
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E speed-up receipt ${kind}`);
       await fundConfirmed(page, accountId, [200_000]);
@@ -476,6 +475,7 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       page,
     }) => {
       test.setTimeout(600_000);
+      if (!(await speedUpOn(page, kind))) return;
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E child receipt ${kind}`);
       const address = await receiveAddress(page);
@@ -547,6 +547,7 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       page,
     }) => {
       test.setTimeout(600_000);
+      if (!(await speedUpOn(page, kind))) return;
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E speed-up twice history ${kind}`);
       await fundConfirmed(page, accountId, [200_000]);
@@ -574,6 +575,7 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       page,
     }) => {
       test.setTimeout(600_000);
+      if (!(await speedUpOn(page, kind))) return;
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E speed-up inputs history ${kind}`);
       const address = await fundConfirmed(page, accountId, [30_000]);
