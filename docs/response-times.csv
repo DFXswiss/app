@@ -121,6 +121,7 @@ endpoint,duration_ms,measured_at,ignored_until
 /wallet/buy,4179.4,2026-12-24T20:48:11.442Z,2027-01-24T00:00:00Z
 /wallet/fiat-balance,45.2,2026-12-26T18:39:56.361Z,
 /wallet/hardware,292.1,2026-12-24T20:49:17.353Z,2027-01-24T00:00:00Z
+/wallet/kyc,0,0,
 /wallet/new,583.7,2026-12-24T20:51:17.394Z,2027-01-24T00:00:00Z
 /wallet/receive,752.1,2026-12-24T20:53:29.104Z,2027-01-24T00:00:00Z
 /wallet/receive/address,319.6,2026-12-24T21:00:14.140Z,2027-01-24T00:00:00Z
