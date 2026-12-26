@@ -2,6 +2,7 @@ import { ReactNode, useState } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { BankTxInfo, ComplianceUserData, CryptoInputInfo, TransactionInfo } from 'src/hooks/compliance.hook';
 import { formatDateTime } from 'src/util/compliance-helpers';
+import { isDelivered, isReturnedToSender } from 'src/util/transaction-return.util';
 
 interface Props {
   data: ComplianceUserData;
@@ -42,10 +43,14 @@ function mostRecent(
   return transactions.filter(pred).sort((a, b) => new Date(b.created).getTime() - new Date(a.created).getTime())[0];
 }
 
+function withdrawalState(tx: TransactionInfo, translate: (key: string, defaultValue: string) => string): string {
+  if (isReturnedToSender(tx)) return translate('screens/compliance', 'Returned to sender');
+  return tx.isCompleted ? translate('screens/compliance', 'Completed') : translate('screens/compliance', 'Processing');
+}
+
+// The query is always non-empty: the lookup runs only for a submitted, trimmed query or a selected id.
 function findTransaction(transactions: TransactionInfo[], query: string): TransactionInfo | undefined {
   const q = query.trim();
-  if (!q) return undefined;
-
   const asNum = Number(q);
   if (!Number.isNaN(asNum)) {
     const byNum = transactions.find((t) => t.id === asNum || t.buyCryptoId === asNum || t.buyFiatId === asNum);
@@ -253,8 +258,8 @@ export function SupportUserOverviewPanel({ data }: Readonly<Props>): JSX.Element
   const lastDeposit = mostRecent(transactions, (t) => t.buyCryptoId != null);
   const lastWithdrawal = mostRecent(transactions, (t) => t.buyFiatId != null);
 
-  const onrampCount = transactions.filter((t) => t.buyCryptoId != null && t.isCompleted).length;
-  const offrampCount = transactions.filter((t) => t.buyFiatId != null && t.isCompleted).length;
+  const onrampCount = transactions.filter((t) => t.buyCryptoId != null && isDelivered(t)).length;
+  const offrampCount = transactions.filter((t) => t.buyFiatId != null && isDelivered(t)).length;
 
   const issuesTotal = supportIssues?.length ?? 0;
   const issuesOpen = supportIssues?.filter((i) => i.state !== 'Completed').length ?? 0;
@@ -300,11 +305,7 @@ export function SupportUserOverviewPanel({ data }: Readonly<Props>): JSX.Element
           value={lastWithdrawal ? formatDateTime(lastWithdrawal.created) : '-'}
           hint={
             lastWithdrawal
-              ? `${lastWithdrawal.outputAsset ?? '-'} · ${
-                  lastWithdrawal.isCompleted
-                    ? translate('screens/compliance', 'Completed')
-                    : translate('screens/compliance', 'Processing')
-                }`
+              ? `${lastWithdrawal.outputAsset ?? '-'} · ${withdrawalState(lastWithdrawal, translate)}`
               : undefined
           }
           onClick={lastWithdrawal ? () => selectTransaction(lastWithdrawal.id) : undefined}

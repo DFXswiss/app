@@ -1,0 +1,465 @@
+# release gate: stage 3 of the test and review protocol (CONTRIBUTING.md, "Test and review protocol").
+#
+# Before every merge of the release pull request staging -> main, on exactly its head, scripts/test-runs/check.js passes
+# the list of the test runs (docs/test-results.csv), a release review and a Cloudflare security review are recorded as
+# passed, and scripts/response-times/check.js passes docs/response-times.csv.
+# This workflow judges that and sets commit statuses on the head of the release pull request, one per item and one
+# overall, so a person sees each item's own state there, and no name of the gate (its workflow, jobs and statuses)
+# carries the protocol's code name:
+# - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
+#   `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry;
+# - `release gate / test runs` and `release gate / response times`: `success` or `failure` with the counts of the script
+#   that judges the list, whose whole report is in the log of the run;
+# - `release gate`, the required one: `success` only when every item is `success`, `failure` when any item is `failure`,
+#   `pending` otherwise, and `error` when a run stops on an error while it judges;
+# - `Release gate (main)`, the status this gate set before: no rule may require it any more, but a `success` of it left
+#   on the judged head could still read as a pass, so only a `success` of it is set once to `error` "replaced by
+#   release gate". Any other state of it is left as it is: a pending or failed legacy status is never turned red here.
+# A status is posted only when its state or its text differs from the newest one of its context. It starts
+# no test itself, checks out nothing and runs no code of the pull request: the two scripts it runs
+# (scripts/test-runs/check.js, scripts/response-times/check.js) come from the default branch and read files of the head
+# as data.
+#
+# Fail closed:
+# - The required check of main is the commit status `release gate`, not a job of this workflow: a job that is skipped
+#   counts as passed on GitHub, a status that was never set does not. A pull request into main that is no release pull
+#   request is never judged and so never gets this status, and stays unmergeable. No job of any workflow is named like
+#   one of the statuses above, so no job is named `release gate` (scripts/checks/ci-start-rule.test.mjs).
+# - A new head of the release pull request has no status until a run judges it, and a run that stops on an error
+#   sets `error`: neither lets the merge through. The verdict is the status `release gate` alone, never the result of a
+#   run of this workflow: a run that ends green says only that it judged without a failure or an error, not that the
+#   gate passed. While the gate is pending a run publishes the pending statuses (the overall one and one per item) and
+#   ends normally, on every event: it does not cancel itself, wait or fail, so a pending gate shows no red check on the
+#   release pull request, and the pending status keeps the merge out. On a pull_request event the run fails when the
+#   gate fails, when the pull request is closed, not into main or no release pull request (compared case-sensitively),
+#   and when its head moved since the event; a run that stops on an error fails as well. Its jobs take at most 9
+#   minutes one after another (resolve 2, evaluate 7), the limit of every run a pull request or a comment starts.
+# - No other workflow file on develop may write commit statuses (scripts/checks/ci-start-rule.test.mjs).
+#
+# Forged statuses, stated plainly: any account that can push a branch to this repository can add a workflow on that
+# branch (for example with a pull_request or push trigger) that posts the status `release gate` = success with the
+# token of GitHub Actions, so with the same source as this gate. The test above sees only the files of the branch it
+# runs on. A run of this workflow is no defence against it: it ends green while the gate is pending, so a ruleset
+# "Require workflows to pass" with this file passes a pending head and never carries the verdict; nothing may rely on
+# the success of a run of this workflow for a release. The required check of main is the status `release gate` with
+# the source GitHub Actions (CONTRIBUTING.md, "Test and review protocol", admin settings of main), next to
+# `Release source branch`. Against a forged status only the rule that a person merges into main holds: before merging,
+# that person opens the link of the `release gate` status on the head, checks that it is a run of this file in this
+# repository, and judges the head's item statuses, lists and records themselves. A same-repository branch named like
+# staging in another case (`Staging`) runs the jobs (the job conditions compare case-insensitively), and the job
+# evaluate, which compares case-sensitively, fails that run and sets no status.
+#
+# What passes, for the head SHA of the release pull request (head branch staging of this repository, base main):
+# - scripts/test-runs/check.js passes docs/test-results.csv for the runs of scripts/test-runs/runs.json at that SHA
+#   (CONTRIBUTING.md, "Heavy tests and response times"). Time alone can turn this item red, on the next judgement;
+# - a comment on the release pull request records the release review, and one the Cloudflare security review, as passed
+#   for that SHA, each with exactly one line
+#   `<!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-char sha>","result":"pass"} -->`
+#   (kind `cloudflare-security-review` for the second). Only comments of users listed in the Actions repository variable
+#   A38_RELEASE_RECORDERS (a JSON array of logins or a comma-separated list; only admins set it) are entries; an unset,
+#   empty or malformed variable lets nothing count, and a comment of anyone else counts for nothing, so no stranger can
+#   block a release. A recorder's comment is a blocked entry for both kinds when it was edited or posted through an App
+#   (the API shows no earlier body, so an edit may have removed or broken a fail record: "edited record - post a new
+#   record comment"), when not every mention of the marker is an exact, well-formed record ("malformed record - post a
+#   new record comment"), or when it holds a record together with the review marker ("record in a review comment -
+#   post a new record comment"). Otherwise each of its well-formed records for that SHA is a pass or fail entry of its
+#   kind; a pass or fail counts only from a user (type User) with write, maintain or admin permission on this
+#   repository. Per kind only each recorder's newest entry counts, so a recorder corrects their own record, or lifts
+#   their own block, with a newer clean record; another recorder's record never does. The kind passes only when no
+#   recorder's newest entry is fail or blocked and at least one is pass. A record for another SHA counts for nothing: a
+#   new head needs new records. Residuals: a fail record deleted by its recorder or by an account
+#   with issues write leaves no trace in the API, so any pass then counts; and an edit within the same second as the
+#   comment's creation is invisible (updated_at has a resolution of one second);
+# - scripts/response-times/check.js passes docs/response-times.csv and the router at that SHA (CONTRIBUTING.md, "Heavy
+#   tests and response times"). Time alone can turn this item red, on the next judgement.
+#
+# When it judges (the job resolve finds the release pull request; the job evaluate judges each one, one run at a time
+# per pull request number, in a job-level group without cancel-in-progress: a waiting run replaced by a newer one loses
+# nothing, because each run reads the whole state again; a run that judges nothing gets a group of its own):
+# - the release pull request staging -> main is opened, gets a new head, is reopened or edited;
+# - a comment whose text holds `A38-RELEASE-RECORD:v1`, or held it before an edit, is created, edited or deleted on a
+#   pull request titled `Release: staging -> main` (the title auto-release-pr.yaml gives it) by a poster that is no bot
+#   with the association OWNER, MEMBER, COLLABORATOR or CONTRIBUTOR, or by `dfx-agent[bot]`; every other comment gives a
+#   run whose jobs are skipped (no runner);
+# - every 15 minutes, a sweep of the open release pull request (it also catches every other change of the records);
+# - by hand from the default branch: `gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop
+#   [-f pr=<number>]`; a dispatch on any other ref judges nothing.
+# On a comment and the sweep the workflow runs from the default branch, so a change to it acts
+# there only after its merge.
+
+name: release gate
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  issue_comment:
+    types: [created, edited, deleted]
+  schedule:
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Release pull request number (empty = every open release pull request staging -> main)
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  resolve:
+    name: Find the release pull request
+    # Double-quoted: the title `Release: staging -> main` holds a colon and a blank, which a plain YAML value may not.
+    if: "(github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && github.head_ref == 'staging') || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.title == 'Release: staging -> main' && (contains(github.event.comment.body, 'A38-RELEASE-RECORD:v1') || contains(github.event.changes.body.from, 'A38-RELEASE-RECORD:v1')) && ((github.event.comment.user.type != 'Bot' && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR')) || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))"
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: read
+    outputs:
+      numbers: ${{ steps.find.outputs.numbers }}
+    steps:
+      - name: Find the release pull request to judge
+        id: find
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+        run: |
+          set -euo pipefail
+          if [ -n "${PR:-}" ]; then
+            numbers="$PR"
+          else
+            numbers="$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" |
+              jq -r --arg repo "$REPO" '.[] | select(.head.ref == "staging" and .head.repo.full_name == $repo) | .number')"
+          fi
+          for number in $numbers; do
+            if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Not a pull request number: '${number}'."
+              exit 1
+            fi
+          done
+          # shellcheck disable=SC2086 # one argument per number
+          list="$(jq -cn '$ARGS.positional | map(tonumber) | unique' --args $numbers)"
+          if [ "$list" = '[]' ]; then
+            echo '::notice::No open release pull request staging -> main; nothing to judge.'
+          fi
+          echo "numbers=${list}" >> "$GITHUB_OUTPUT"
+
+  evaluate:
+    name: Judge the release pull request
+    needs: resolve
+    if: needs.resolve.outputs.numbers != '' && needs.resolve.outputs.numbers != '[]'
+    runs-on: ubuntu-latest
+    # With resolve's 2 minutes the 9 that a run started by a pull request or a comment may take (CONTRIBUTING.md).
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        number: ${{ fromJSON(needs.resolve.outputs.numbers || '[]') }}
+    # One judgement at a time per pull request number, for every trigger: no workflow-level group (a skipped run of
+    # another comment would enter it), and no cancel-in-progress (a running judgement ends and sets its statuses; a
+    # newer one replaces only a waiting one and reads the state again). A run without a number gets a group of its own.
+    concurrency:
+      group: ${{ matrix.number && format('release-gate-main-pr-{0}', matrix.number) || format('release-gate-main-none-{0}', github.run_id) }}
+      cancel-in-progress: false
+    # Reads, and writes commit statuses only: the script starts, re-runs and cancels no run, its own included.
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Set the statuses on the head of the release pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ matrix.number }}
+          EVENT: ${{ github.event_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          RECORDERS: ${{ vars.A38_RELEASE_RECORDERS }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          context='release gate'
+          kinds='release-review cloudflare-security-review'
+          login_re='^[A-Za-z0-9-]{1,39}$'
+          # The name of an item in its status context `release gate / <name>`.
+          item_name() {
+            case "$1" in
+              release-review) echo 'release review' ;;
+              cloudflare-security-review) echo 'Cloudflare security review' ;;
+              test-runs) echo 'test runs' ;;
+              response-times) echo 'response times' ;;
+              *) return 1 ;;
+            esac
+          }
+          if ! [[ "${RUN_ID:-}" =~ ^[1-9][0-9]*$ ]] || [ "${RUN_URL:-}" != "https://github.com/${REPO}/actions/runs/${RUN_ID}" ]; then
+            echo '::error::RUN_ID and RUN_URL do not name this run.'
+            exit 1
+          fi
+
+          # Sets the status of a context unless the newest status of that context on the commit already has that state
+          # and that exact text: a sweep every 15 minutes must not re-post the same verdict until the commit reaches
+          # GitHub's cap of 1000 statuses. Its link is this run, so it is not compared. Every text is fixed here or the
+          # checked verdict of a script, and fits the 140 characters GitHub keeps.
+          post() {
+            local sha=$1 name=$2 state=$3 description=$4 same
+            # The combined status lists the newest status of each context.
+            same="$(gh api "repos/${REPO}/commits/${sha}/status?per_page=100" |
+              jq -r --arg context "$name" --arg state "$state" --arg description "$description" \
+                '[(.statuses // [])[] | select(.context == $context)][0] // {} | .state == $state and .description == $description')"
+            if [ "$same" = 'true' ]; then
+              echo "${sha} ${name}: already ${state} with this text; not posted again."
+              return 0
+            fi
+            gh api -X POST "repos/${REPO}/statuses/${sha}" -f state="$state" -f context="$name" \
+              -f description="$description" -f target_url="$RUN_URL" > /dev/null
+          }
+
+          # The items of the overall status: each posts its own status and counts as failed or waiting.
+          failed=''
+          waiting=''
+          item() {
+            local sha=$1 name=$2 state=$3 description=$4
+            post "$sha" "${context} / ${name}" "$state" "$description"
+            case "$state" in
+              success) ;;
+              failure) failed="${failed:+${failed}, }${name}" ;;
+              *) waiting="${waiting:+${waiting}, }${name}" ;;
+            esac
+          }
+
+          # A run that stops on an error while it judges a head sets the overall status error (once; compared like
+          # every status), so no earlier verdict of that head stays as it was.
+          judging=''
+          on_exit() {
+            local code=$?
+            if [ "$code" != 0 ] && [ -n "$judging" ]; then
+              post "$judging" "$context" error 'The release gate could not judge this head; see the run' || true
+            fi
+          }
+          trap on_exit EXIT
+
+          if ! [[ "${NUMBER:-}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Not a pull request number: '${NUMBER:-}'."
+            exit 1
+          fi
+
+          # The recorders: the logins of the repository variable A38_RELEASE_RECORDERS, a JSON array or a
+          # comma-separated list. Unset, empty or malformed (one entry that is no login spoils it) lets no record count.
+          recorders='[]'
+          if [[ "${RECORDERS:-}" =~ ^[[:space:]]*\[ ]]; then
+            recorders="$(jq -c --arg re "$login_re" 'if type == "array" and all(.[]; type == "string" and test($re)) then map(ascii_downcase) else [] end' <<< "$RECORDERS" 2> /dev/null)" || recorders='[]'
+          elif [ -n "${RECORDERS:-}" ]; then
+            recorders="$(jq -cRs --arg re "$login_re" 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | if all(.[]; test($re)) then map(ascii_downcase) else [] end' <<< "$RECORDERS")" || recorders='[]'
+          fi
+          if [ -z "$recorders" ] || [ "$recorders" = 'null' ]; then
+            recorders='[]'
+          fi
+          if [ "$recorders" = '[]' ]; then
+            echo '::warning::The repository variable A38_RELEASE_RECORDERS is unset, empty or malformed; no release record counts.'
+          fi
+
+          pull="$(gh api "repos/${REPO}/pulls/${NUMBER}")"
+          state="$(jq -r '.state' <<< "$pull")"
+          base_ref="$(jq -r '.base.ref' <<< "$pull")"
+          head_ref="$(jq -r '.head.ref' <<< "$pull")"
+          head_repo="$(jq -r '.head.repo.full_name // ""' <<< "$pull")"
+          head="$(jq -r '.head.sha' <<< "$pull")"
+          if [ "$state" != 'open' ] || [ "$base_ref" != 'main' ] || [ "$head_ref" != 'staging' ] || [ "$head_repo" != "$REPO" ]; then
+            echo "::notice::#${NUMBER} is no open release pull request staging -> main of ${REPO} (compared case-sensitively); it gets no status, so it cannot be merged into main."
+            # The job condition compares case-insensitively, so a same-repository branch `Staging` into main gets here
+            # on its pull_request event: that run, which a ruleset may require, must not end green.
+            if [ "$EVENT" = 'pull_request' ]; then
+              echo "::error::#${NUMBER}: a pull request into main from ${head_repo}:${head_ref} is no release pull request; the release gate fails its run."
+              exit 1
+            fi
+            exit 0
+          fi
+          if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::#${NUMBER}: the head '${head}' is no commit SHA."
+            exit 1
+          fi
+          # On a pull_request event the judged head is the event's head: a newer head gets its own run.
+          if [ "$EVENT" = 'pull_request' ] && [ "$head" != "${PR_HEAD:-}" ]; then
+            echo "::error::#${NUMBER}: the head moved from ${PR_HEAD:-<none>} to ${head}; the run of the new head judges it."
+            exit 1
+          fi
+          judging="$head"
+
+          # 0. The old status `Release gate (main)`: no rule may require it any more, but a success of it set on this head
+          #    before could still read as a pass whatever this gate judges now, so only a success of it is set once to
+          #    error. Any other state of it stays as it is: a pending or failed legacy status is never turned red.
+          old_context='Release gate (main)'
+          old_state="$(gh api "repos/${REPO}/commits/${head}/status?per_page=100" |
+            jq -r --arg context "$old_context" '(.statuses // []) | map(select(.context == $context)) | .[0].state // "none"')"
+          if [ "$old_state" = 'success' ]; then
+            post "$head" "$old_context" error 'replaced by release gate'
+          fi
+
+          # Writes a file of this repository to a path; an own message for a file the commit does not have (exit 44).
+          fetch() {
+            local source=$1 ref=$2 target=$3 answer error
+            error="$(mktemp)"
+            if ! answer="$(gh api "repos/${REPO}/contents/${source}${ref:+?ref=${ref}}" 2> "$error")"; then
+              if [[ "$(< "$error")" == *'(HTTP 404)'* ]]; then
+                echo "::notice::${source} does not exist${ref:+ at ${ref}}."
+                return 44
+              fi
+              cat "$error" >&2
+              return 1
+            fi
+            mkdir -p "$(dirname "$target")"
+            jq -r 'if .type == "file" and .encoding == "base64" and (.content | type) == "string" then .content else error("no base64 file") end' <<< "$answer" | base64 -d > "$target"
+          }
+
+          # Judges a list of this head with a script of the default branch, which gets the files of the head as data and
+          # no token. The first line of its report is the text of the status, the whole report is in the log. Any other
+          # end of the script than its two verdicts stops the run (status error).
+          tool="$(mktemp -d)"
+          data="$(mktemp -d)"
+          verdict_re='^[A-Za-z0-9 .,:;/-]{1,140}$'
+          judge_list() {
+            local name script=$2 code=0 report verdict
+            name="$(item_name "$1")"
+            report="$(env -u GH_TOKEN node "${tool}/${script}" --root "$data")" || code=$?
+            echo "$report"
+            verdict="${report%%$'\n'*}"
+            if { [ "$code" != 0 ] && [ "$code" != 1 ]; } || ! [[ "$verdict" =~ $verdict_re ]]; then
+              echo "::error::The ${name} could not be judged (exit code ${code})."
+              exit 1
+            fi
+            if [ "$code" = 0 ]; then
+              item "$head" "$name" success "$verdict"
+            else
+              item "$head" "$name" failure "$verdict"
+            fi
+          }
+
+          # 1. The heavy test runs: every run of scripts/test-runs/runs.json has a row in docs/test-results.csv that is
+          #    green and young enough, both files at this head. Without one of them the script says so, and the item fails.
+          for script in check.js list.js; do
+            fetch "scripts/test-runs/${script}" '' "${tool}/scripts/test-runs/${script}"
+          done
+          for file in scripts/test-runs/runs.json docs/test-results.csv; do
+            fetch "$file" "$head" "${data}/${file}" || [ "$?" = 44 ]
+          done
+          judge_list test-runs scripts/test-runs/check.js
+
+          # 2. The release review and the Cloudflare security review, recorded for exactly this head.
+          comments="$(gh api --paginate "repos/${REPO}/issues/${NUMBER}/comments?per_page=100" | jq -s 'add // []')"
+          # The entries of the listed recorders; a comment of anyone else is no entry. A recorder's comment is a
+          # `blocked` entry for both kinds (kind "*") when it was edited or posted through an App (the API shows no
+          # earlier body, so an edit may have removed or broken a fail record), when not every mention of the marker
+          # A38-RELEASE-RECORD:v1 is an exact, well-formed record (a JSON object with a known kind, a 40-character head
+          # and the result pass or fail), or when it holds a record together with the review marker (a release record
+          # belongs in a comment of its own). Otherwise each of its well-formed records for this head is a pass or
+          # fail entry of its kind; a well-formed record of another head is ignored.
+          entries="$(jq -c --argjson recorders "$recorders" --arg head "$head" 'def wellformed: type == "object" and (.kind == "release-review" or .kind == "cloudflare-security-review") and (.result == "pass" or .result == "fail") and (.head | if type == "string" then test("^[0-9a-f]{40}$") else false end);
+            [.[] | ((.user.login // "") | ascii_downcase) as $l | select($recorders | any(.[]; . == $l))
+            | .id as $id | (.user.type // "") as $type | (.body // "") as $b
+            | [$b | scan("<!-- A38-RELEASE-RECORD:v1 (\\{[^{}]*\\}) -->")[0] | (try fromjson catch null) | select(wellformed)] as $records
+            | (if (.updated_at != .created_at or .performed_via_github_app != null) then "edited record - post a new record comment"
+              elif ([$b | scan("A38-RELEASE-RECORD:v1")] | length) != ($records | length) then "malformed record - post a new record comment"
+              elif ($b | contains("A38-RELEASE-RECORD:v1") and contains("A38-REVIEW:v1")) then "record in a review comment - post a new record comment"
+              else null end) as $blocked
+            | if $blocked != null then {id: $id, login: $l, type: $type, kind: "*", result: "blocked", reason: $blocked}
+              else ($records[] | select(.head == $head) | {id: $id, login: $l, type: $type, kind: .kind, result: .result}) end]' <<< "$comments")"
+          trusted='[]'
+          while IFS=$'\t' read -r login type; do
+            [ -n "$login" ] || continue
+            # Every entry comes from a listed recorder already; a pass or fail counts only from a user account.
+            if [ "$type" != 'User' ]; then
+              echo "::notice::${login} (${type}) is no user account; the records of that account count for nothing."
+              continue
+            fi
+            # A login GitHub does not know (HTTP 404, matched exactly on gh's status line) has no write access; any other
+            # error stops the run, which then sets the status error.
+            error="$(mktemp)"
+            if answer="$(gh api "repos/${REPO}/collaborators/${login}/permission" 2> "$error")"; then
+              permission="$(jq -r '.permission' <<< "$answer")"
+            elif grep -qF '(HTTP 404)' "$error"; then
+              permission='none (HTTP 404)'
+            else
+              cat "$error" >&2
+              echo "::error::The permission of ${login} could not be read."
+              exit 1
+            fi
+            case "$permission" in
+              write | maintain | admin) trusted="$(jq -c --arg login "$login" '. + [$login]' <<< "$trusted")" ;;
+              *) echo "::notice::${login} has no write access (${permission}); the records of that account count for nothing." ;;
+            esac
+          done < <(jq -r '[.[] | select(.result != "blocked")] | unique_by([.login, .type]) | .[] | [.login, .type] | @tsv' <<< "$entries")
+          for kind in $kinds; do
+            name="$(item_name "$kind")"
+            # Per listed recorder only the newest entry for the kind counts (a blocked entry counts for both kinds;
+            # within one comment blocked beats fail beats pass): a pass or fail of a trusted recorder, or a block of any
+            # listed recorder. A recorder lifts their own block, or corrects their own record, with a newer clean
+            # record; another recorder's record never does. The kind fails when any recorder's newest entry is fail or
+            # blocked, passes only when none is and at least one is pass, and is pending otherwise.
+            verdict="$(jq -r --arg kind "$kind" --argjson trusted "$trusted" '[.[] | select((.kind == $kind or .kind == "*") and (.result == "blocked" or (.login as $l | $trusted | any(.[]; . == $l))))]
+              | group_by(.login) | map(max_by([.id, (.result as $r | {"pass": 0, "fail": 1, "blocked": 2}[$r])])) as $n
+              | if any($n[]; .result == "fail") then "fail"
+                elif any($n[]; .result == "blocked") then "blocked\t" + ([$n[] | select(.result == "blocked")] | max_by(.id) | .reason)
+                elif any($n[]; .result == "pass") then "pass"
+                else "missing" end' <<< "$entries")"
+            case "${verdict%%$'\t'*}" in
+              fail)
+                echo "::warning::${kind}: a listed recorder's newest record for ${head} is fail."
+                item "$head" "$name" failure 'recorded as failed'
+                ;;
+              blocked)
+                echo "::warning::${kind}: a listed recorder's newest entry is a blocked comment (${verdict#*$'\t'}); that recorder lifts it with a newer clean record."
+                item "$head" "$name" failure "${verdict#*$'\t'}"
+                ;;
+              pass)
+                echo "${kind}: recorded as passed for ${head}"
+                item "$head" "$name" success 'recorded as passed'
+                ;;
+              *)
+                echo "::notice::${kind}: no record of a pass by a listed recorder for ${head} yet."
+                item "$head" "$name" pending 'not recorded yet'
+                ;;
+            esac
+          done
+
+          # 3. The load times of the pages (docs/response-times.csv at this head). The script reads the router (src/App.tsx
+          #    of this head) with the TypeScript compiler, installed alone from the lock file of the default branch, which
+          #    pins its hash, without install scripts.
+          for script in check.js update.js routes.js; do
+            fetch "scripts/response-times/${script}" '' "${tool}/scripts/response-times/${script}"
+          done
+          fetch e2e-stack/package-lock.json '' "${tool}/source-lock.json"
+          jq '.packages["node_modules/typescript"] | if (.version | type) == "string" and (.integrity | type) == "string" then {name: "release-gate", private: true, dependencies: {typescript: .version}} else error("the lock file pins no typescript") end' "${tool}/source-lock.json" > "${tool}/package.json"
+          jq '.packages["node_modules/typescript"] | del(.dev) | {name: "release-gate", lockfileVersion: 3, requires: true, packages: {"": {name: "release-gate", dependencies: {typescript: .version}}, "node_modules/typescript": .}}' "${tool}/source-lock.json" > "${tool}/package-lock.json"
+          env -u GH_TOKEN npm ci --prefix "$tool" --ignore-scripts --no-audit --no-fund
+          fetch src/App.tsx "$head" "${data}/src/App.tsx"
+          # Without the file no page has a measurement: the script says so, and the item fails.
+          fetch docs/response-times.csv "$head" "${data}/docs/response-times.csv" || [ "$?" = 44 ]
+          judge_list response-times scripts/response-times/check.js
+
+          # 4. The overall status: success only when every item is success, failure when any item failed, else pending.
+          if [ -n "$failed" ]; then
+            overall=failure
+            post "$head" "$context" failure "failed: ${failed}"
+          elif [ -n "$waiting" ]; then
+            overall=pending
+            post "$head" "$context" pending "waiting for: ${waiting}"
+          else
+            overall=success
+            post "$head" "$context" success "The test runs, both reviews and the response times passed on this head"
+          fi
+          judging=''
+          echo "#${NUMBER} ${head}: the release gate is ${overall}${failed:+ (failed: ${failed})}${waiting:+ (waiting for: ${waiting})}."
+
+          # The release pull request's own pull_request run fails on a real failure of the gate. Pending and success end
+          # the run normally: the statuses above carry the verdict, and the required status `release gate` keeps a
+          # pending head out of main. No run cancels itself or waits.
+          if [ "$EVENT" = 'pull_request' ] && [ "$overall" = 'failure' ]; then
+            echo "::error::#${NUMBER}: the release gate failed on ${head} (failed: ${failed}); this run fails."
+            exit 1
+          fi
+          if [ "$overall" = 'pending' ]; then
+            echo "::notice::#${NUMBER}: the release gate is pending on ${head}; its statuses name what it waits for, and it judges again on the next record or sweep."
+          fi

@@ -8,25 +8,33 @@ on:
 permissions:
   contents: read
 
-env:
-  NODE_VERSION: '20.x'
-  AZURE_ACCOUNT_NAME: 'stdfxsrvdev'
-  AZURE_CDN_PROFILE: 'cdnp-dfx-srv-dev'
-  AZURE_CDN_ENDPOINT: 'cdne-dfx-srv-dev'
-  AZURE_RESOURCE_GROUP: 'rg-dfx-srv-dev'
+# Newest push wins: a push to develop cancels the run of an older push instead of queueing behind
+# it, so no run waits and an older deploy can never go live after a newer one. A Pages deployment
+# only exists once its upload completed, so a cancelled run leaves the previous deployment live
+# until the newer run deploys.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: true
 
+env:
+  NODE_VERSION: '24.x'
+
+# Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job lints and builds the push, so the packages are
+# installed once (without install scripts, which a browser build and eslint do not need), and the deploy job publishes
+# its two builds only when both builds and eslint passed. The push of develop is the only automatic run of its commit
+# besides auto-release-pr.yaml and the release pull request's `Release source branch`: PR CI does not run on it, and the
+# release pull request shows the checks of this run. Jest does not run here: the change passed Jest in its scope on its
+# pull request's head. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of
+# 2026-12-18/19): checkout up to 19 s, npm ci without scripts up to 34 s, eslint up to 33 s, the app build up to 129 s,
+# the widget build up to 115 s, the DEV deploy job up to 37 s. The limits are guards, not targets.
 jobs:
   build:
-    name: Build and deploy to DEV
+    name: Lint and build
     runs-on: ubuntu-latest
+    timeout-minutes: 9
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Login
-        uses: azure/login@v2
-        with:
-          creds: ${{ secrets.DEV_CREDENTIALS }}
 
       - name: Use Node.js ${{ env.NODE_VERSION }}
         uses: actions/setup-node@v4
@@ -34,27 +42,72 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
+      # No install scripts: eslint and the browser builds use no native module.
       - name: Install packages
-        run: npm ci
-
-      - name: Read version
-        id: package_version
-        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Run linter
         run: npm run lint
-
-      - name: Run tests
-        run: npm run test
 
       - name: Build code
         env:
           REACT_APP_BUILD_ID: ${{ github.run_number }}-${{ github.run_id }}
         run: npm run build:dev
 
+      - name: Upload app build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-app
+          path: build
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Build widget
-        run: |
-          npm run widget:dev
+        run: npm run widget:dev
+
+      - name: Upload widget build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-widget
+          path: widget
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy to DEV
+    needs: [build]
+    # Deploy only develop (also on workflow_dispatch); the deploy secrets live in the environment.
+    if: github.ref == 'refs/heads/develop'
+    environment: development
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # functions/ (the Pages Functions) is deployed from the checkout.
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download app build
+        uses: actions/download-artifact@v4
+        with:
+          name: dev-app
+          path: build
+
+      - name: Download widget build
+        uses: actions/download-artifact@v4
+        with:
+          name: dev-widget
+          path: widget
+
+      - name: Read version
+        id: package_version
+        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
 
       - name: Copy widget
         run: |
@@ -67,78 +120,13 @@ jobs:
           cp ./widget/$version-chunks/*.chunk.css ./build/widget/$version-chunks
           cp ./widget/$version-chunks/*.wasm ./build/widget/$version-chunks
 
-          sed -i "s|main-widget.css|https://dev.app.dfx.swiss/widget/$version.css|g" "./build/widget/$version"
+          sed -i "s|main-widget.css|https://dev-app.dfx.swiss/widget/$version.css|g" "./build/widget/$version"
 
-      - name: Deploy to Azure Storage (DEV)
-        uses: azure/CLI@v2
-        with:
-          inlineScript: |
-            # Upload static assets with immutable caching (hashed filenames never change)
-            az storage blob upload-batch \
-              --account-name ${{ env.AZURE_ACCOUNT_NAME }} \
-              -d '$web' \
-              -s ./build \
-              --pattern "static/*" \
-              --content-cache-control "public, max-age=31536000, immutable" \
-              --overwrite
+      - name: Install Wrangler
+        run: npm install -g wrangler@4
 
-            # Upload entry points with no-cache (must revalidate on every request)
-            for file in index.html manifest.json asset-manifest.json robots.txt; do
-              if [ -f "./build/$file" ]; then
-                az storage blob upload \
-                  --account-name ${{ env.AZURE_ACCOUNT_NAME }} \
-                  -c '$web' \
-                  -f "./build/$file" \
-                  -n "$file" \
-                  --content-cache-control "no-cache, must-revalidate" \
-                  --overwrite
-              fi
-            done
-
-            # Upload other assets (favicon, logo, wasm)
-            az storage blob upload-batch \
-              --account-name ${{ env.AZURE_ACCOUNT_NAME }} \
-              -d '$web' \
-              -s ./build \
-              --pattern "*.ico" \
-              --content-cache-control "public, max-age=86400" \
-              --overwrite
-            az storage blob upload-batch \
-              --account-name ${{ env.AZURE_ACCOUNT_NAME }} \
-              -d '$web' \
-              -s ./build \
-              --pattern "*.png" \
-              --content-cache-control "public, max-age=86400" \
-              --overwrite
-            az storage blob upload-batch \
-              --account-name ${{ env.AZURE_ACCOUNT_NAME }} \
-              -d '$web' \
-              -s ./build \
-              --pattern "*.wasm" \
-              --content-cache-control "public, max-age=31536000, immutable" \
-              --overwrite
-
-            # Upload widget files
-            az storage blob upload-batch \
-              --account-name ${{ env.AZURE_ACCOUNT_NAME }} \
-              -d '$web' \
-              -s ./build \
-              --pattern "widget/*" \
-              --content-cache-control "public, max-age=3600" \
-              --overwrite
-
-      - name: Purge CDN endpoint (DEV)
-        uses: azure/CLI@v2
-        with:
-          inlineScript: |
-            az afd endpoint purge \
-              --content-paths "/*" \
-              --profile-name ${{ env.AZURE_CDN_PROFILE }} \
-              --endpoint-name ${{ env.AZURE_CDN_ENDPOINT }} \
-              --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
-              --no-wait
-
-      - name: Logout
-        run: |
-          az logout
-        if: always()
+      - name: Deploy to Cloudflare Pages (DEV)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: wrangler pages deploy build --project-name=dfx-app-dev --branch=develop

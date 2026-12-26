@@ -1,21 +1,20 @@
 import {
   ApiError,
-  Bank,
   CreateSupportIssue,
   FundOrigin,
   InvestmentDate,
-  KycLevel,
   Limit,
+  ReceiveIbanStatus,
   SupportIssueReason,
   SupportIssueType,
   TransactionState,
   Utils,
   Validations,
+  useAuthContext,
   useBank,
   useBankAccountContext,
   useSessionContext,
   useSupportChatContext,
-  useUserContext,
 } from '@dfx.swiss/react';
 import {
   Form,
@@ -29,7 +28,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
@@ -37,12 +36,15 @@ import { AddBankAccount } from 'src/components/payment/add-bank-account';
 import { LimitRequestFields } from 'src/components/support-issue/limit-request-fields';
 import { DefaultFileTypes } from 'src/config/file-types';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import useDebounce from 'src/hooks/debounce.hook';
 import { ErrorHint } from '../components/error-hint';
 import { IssueReasonLabels, IssueTypeLabels } from '../config/labels';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useKycLevelGuard, useUserGuard } from '../hooks/guard.hook';
+import { useCustomerUser } from '../hooks/customer-user.hook';
+import { useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { customerKycCapabilities, isMissing, MissingPrerequisite } from '../util/customer-kyc-capability.util';
 import { blankedAddress, toBase64 } from '../util/utils';
 import { TransactionList } from './transaction.screen';
 
@@ -89,6 +91,28 @@ const NoIban = 'No IBAN, only account number';
 const AddAccount = 'Add bank account';
 const selectTxButtonLabel = 'Select transaction';
 
+const ReceiverIbanCheckDelay = 500;
+// Shortest IBAN in use is 15 characters. Below that the input is still incomplete and must not be judged.
+const ReceiverIbanCheckMinLength = 15;
+
+// Strip everything except letters and digits so the length threshold and the value sent
+// to the check count the same characters.
+function normalizeIban(iban?: string): string {
+  return iban?.replace(/[^A-Za-z0-9]/g, '') ?? '';
+}
+
+type ReceiverIbanResult = { iban: string; status: ReceiveIbanStatus } | { iban: string; unavailable: true };
+
+const ReceiverIbanHints: { [s in ReceiveIbanStatus]: string } = {
+  [ReceiveIbanStatus.DFX_IBAN]: 'We have recognized this IBAN.',
+  [ReceiveIbanStatus.NOT_MATCHED]:
+    'We could not recognize this IBAN with the information available to us. You can submit your request anyway.',
+  [ReceiveIbanStatus.INVALID_IBAN]: 'This does not look like a valid IBAN.',
+  [ReceiveIbanStatus.LOGIN_REQUIRED]: 'Please log in so that we can also check your personal IBAN.',
+};
+
+const ReceiverIbanCheckUnavailable = 'We could not check this IBAN at the moment. You can submit your request anyway.';
+
 const formDefaultValues = {
   type: undefined,
   senderIban: undefined,
@@ -108,9 +132,16 @@ export default function SupportIssueScreen(): JSX.Element {
   const { navigate, clearParams } = useNavigation();
   const { rootRef } = useLayoutContext();
   const { translate, translateError, allowedCountries } = useSettingsContext();
-  const { user } = useUserContext();
+  // the user of the current session's account (useCustomerUser): never a user the SDK still holds from another account,
+  // kept up to date within the session, and settled also when the session's own load found no user, so the screen never
+  // waits for an answer nobody fetches
+  const { user, isSettled: isUserSettled } = useCustomerUser();
+  const { session, getAuthToken } = useAuthContext();
+  // the token of the session this render shows; the SDK sends with a new token at once and changes `session` only with
+  // the next render, so a form shown with this token is sent only while the SDK still sends with it
+  const sessionToken = getAuthToken();
   const { isLoggedIn, logout } = useSessionContext();
-  const { getBanks } = useBank();
+  const { checkReceiveIban } = useBank();
   const { bankAccounts } = useBankAccountContext();
   const [urlParams] = useSearchParams();
   const {
@@ -121,11 +152,15 @@ export default function SupportIssueScreen(): JSX.Element {
   } = useSupportChatContext();
 
   const [isLoading, setIsLoading] = useState(false);
+  // whether the screen's own load of the order's ticket ended (found, not found or failed)
+  const [orderIssueLoaded, setOrderIssueLoaded] = useState(false);
   const [error, setError] = useState<string>();
   const [selectTransaction, setSelectTransaction] = useState(false);
-  const [isKycComplete, setIsKycComplete] = useState<boolean>();
-  const [banks, setBanks] = useState<Bank[]>();
   const [selectedTxState, setSelectedTxState] = useState<TransactionState>();
+  const [receiverIbanResult, setReceiverIbanResult] = useState<ReceiverIbanResult>();
+  const [isCheckingReceiverIban, setIsCheckingReceiverIban] = useState(false);
+  const [isReceiverIbanFocused, setIsReceiverIbanFocused] = useState(false);
+  const receiverIbanCheckId = useRef(0);
 
   const {
     control,
@@ -134,23 +169,35 @@ export default function SupportIssueScreen(): JSX.Element {
     reset,
     setValue,
   } = useForm<FormData>({ mode: 'all', defaultValues: formDefaultValues });
+  // the account whose draft the form holds (its values, file and selections); undefined until a session account is known
+  const [draftAccount, setDraftAccount] = useState(session?.account);
   const selectedType = useWatch({ control, name: 'type' });
   const investmentDate = useWatch({ control, name: 'investmentDate' });
   const selectedReason = useWatch({ control, name: 'reason' });
   const selectedTransaction = useWatch({ control, name: 'transaction' });
   const selectedSender = useWatch({ control, name: 'senderIban' });
+  const selectedReceiver = useWatch({ control, name: 'receiverIban' });
+  // Debouncing the normalized value keeps formatting-only edits (a space, a dash) from costing a request.
+  const normalizedReceiver = normalizeIban(selectedReceiver);
+  const debouncedReceiver = useDebounce(normalizedReceiver, ReceiverIbanCheckDelay);
 
   const issues = Object.values(SupportIssueType);
   const reasons = IssueReasons[selectedType] ?? [];
   const isRequestOnly = selectedTxState === TransactionState.WAITING_FOR_PAYMENT;
 
-  const orderParam = urlParams.get('quote') ?? urlParams.get('order');
+  // The order of a quote link and the transaction of a tx link are read once, on the first render: clearParams drops
+  // them from the URL right after, and the ticket still belongs to them (order UID, guest path, fixed issue type).
+  const [orderParam] = useState(() => urlParams.get('quote') ?? urlParams.get('order'));
+  // Latch the guest/quote path on first render. clearParams drops quote/order from the URL
+  // before logout finishes, which would otherwise trip the mail gate mid-transition.
+  const isQuotePath = useRef(Boolean(orderParam || urlParams.get('tx'))).current;
   const issueTypeParam = urlParams.get('issue-type');
   const reasonParam = urlParams.get('reason');
+  const [txParam] = useState(() => urlParams.get('tx'));
 
   useEffect(() => {
     const timeoutId = setTimeout(() => {
-      if (orderParam || issueTypeParam || reasonParam) {
+      if (orderParam || issueTypeParam || reasonParam || txParam) {
         clearParams([...Array.from(urlParams.keys())]);
       }
     }, 0);
@@ -168,44 +215,133 @@ export default function SupportIssueScreen(): JSX.Element {
     if (reasonEnum) {
       setValue('reason', reasonEnum);
     }
-  }, [issueTypeParam, reasonParam]);
 
-  useUserGuard('/login', !orderParam);
-  useKycLevelGuard(KycLevel.Link, '/contact');
+    if (txParam) {
+      setValue('type', SupportIssueType.TRANSACTION_ISSUE);
+      setValue('transaction', { uid: txParam, description: 'Transaction ID' });
+    }
+  }, [issueTypeParam, reasonParam, txParam]);
+
+  useUserGuard('/login', !orderParam && !txParam);
 
   function startChat(issueUid: string) {
     navigate({ pathname: `/support/chat/${issueUid}` });
   }
 
-  useEffect(() => {
-    const kycCompleted = user && user.kyc.level >= KycLevel.Completed;
+  // The API decides both gates of this screen (capabilities of /v2/user); the app only routes to the capture flow of
+  // the prerequisite it names. A capability the API does not send counts as not available (customerKycCapabilities), and
+  // so does every capability of a session whose user load failed or found no user: its form stays closed with the hint.
+  const capabilities = isUserSettled ? customerKycCapabilities(user) : undefined;
+  const ticketNeedsMail =
+    capabilities !== undefined && isMissing(capabilities.createSupportTicket, MissingPrerequisite.EMAIL);
+  const ticketUnavailable =
+    capabilities !== undefined && !capabilities.createSupportTicket.available && !ticketNeedsMail;
+  // Read from the current API answer on every render, so a refused or withdrawn limit request never shows its fields,
+  // not even for the render before the effect below leaves or resets the form.
+  const limitRequestAvailable = capabilities?.requestLimitIncrease.available === true;
+  const ticketRefused = !isQuotePath && isLoggedIn && ticketUnavailable;
 
-    if (kycCompleted === false && selectedType === SupportIssueType.LIMIT_REQUEST) {
-      navigate('/kyc');
-      return;
+  // The one answer to "may this form be submitted now" for a ticket of the given type, taken from everything that
+  // decides whether the form is shown: a signed-in session whose own user answer has arrived, the ticket offered
+  // by the API, the mail it asks for, a draft of the session's own account, and for a limit request the limit request
+  // offered by the API. A submission also names the account and the token of the render that showed the form
+  // (`madeIn`): the account's ticket goes out only while both are still the session's, so it never reaches another
+  // account that signed in meanwhile. The token is compared with the one the SDK sends with now (getAuthToken), because
+  // the SDK sends with a new token at once and changes `session` only with the next render, as passkey-dfx-account.ts
+  // guards its writes. A ticket about a quote or a transaction goes its own path and needs no account. The screen adds
+  // no rule of its own; the API stays the authority.
+  const formSubmittable = (
+    type: SupportIssueType | undefined,
+    madeIn: { account: unknown; token: unknown } = { account: session?.account, token: sessionToken },
+  ): boolean =>
+    !isIssueLoading &&
+    (isQuotePath ||
+      (isLoggedIn &&
+        capabilities !== undefined &&
+        !ticketNeedsMail &&
+        capabilities.createSupportTicket.available &&
+        draftAccount === session?.account &&
+        madeIn.account === session?.account &&
+        madeIn.token === getAuthToken())) &&
+    (type !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable);
+  const formOpen = formSubmittable(selectedType);
+
+  // The same answer for a submission that resumes after an await: it is set while rendering (as buy.screen.tsx sets
+  // customerIdentityRef), so it holds a withdrawal from that render on; the layout effect sets it again after a
+  // remount, and its cleanup answers no as soon as React removes the screen, in the same commit and before any passive
+  // effect, so a file read that ends in between sends nothing.
+  const formSubmittableRef = useRef(formSubmittable);
+  formSubmittableRef.current = formSubmittable;
+
+  useLayoutEffect(() => {
+    formSubmittableRef.current = formSubmittable;
+    return () => {
+      formSubmittableRef.current = () => false;
+    };
+  });
+
+  // A draft belongs to the account it was written in: when another account's session takes over, its values, file and
+  // selections are discarded before the form can show again (the form stays closed while `draftAccount` is another
+  // account's, and this layout effect runs before the browser paints). The first account of the screen keeps what a link
+  // preselected.
+  useLayoutEffect(() => {
+    const account = session?.account;
+    if (account === undefined || account === draftAccount) return;
+
+    if (draftAccount !== undefined) {
+      reset(formDefaultValues);
+      setSelectTransaction(false);
+      setSelectedTxState(undefined);
+      setReceiverIbanResult(undefined);
+      setError(undefined);
     }
+    setDraftAccount(account);
+  }, [session?.account]);
 
-    setIsKycComplete(kycCompleted);
-  }, [user, selectedType]);
+  useEffect(() => {
+    const limitIncrease = capabilities?.requestLimitIncrease;
+
+    if (limitIncrease?.available === false && selectedType === SupportIssueType.LIMIT_REQUEST) {
+      if (isMissing(limitIncrease, MissingPrerequisite.KYC)) {
+        navigate('/kyc');
+        return;
+      }
+
+      // no prerequisite named: the limit request is not offered, so a link that selected it opens the empty form
+      reset(formDefaultValues);
+    }
+  }, [user, isUserSettled, selectedType]);
+
+  // Only the account's own ticket waits for the mail the API asks for; a ticket about a quote or a transaction goes
+  // its own path.
+  useEffect(() => {
+    if (!isQuotePath && isLoggedIn && ticketNeedsMail) {
+      navigate('/account/mail', { setRedirect: true });
+    }
+  }, [isLoggedIn, isUserSettled, user, navigate, isQuotePath]);
 
   useEffect(() => {
     if (orderParam) {
       const issueType = SupportIssueType.TRANSACTION_ISSUE;
       setValue('type', issueType);
 
-      loadSupportIssue(orderParam).catch(() => undefined); // ignore error
+      loadSupportIssue(orderParam)
+        .catch(() => undefined) // ignore error
+        .finally(() => setOrderIssueLoaded(true));
     }
   }, [orderParam]);
 
   useEffect(() => {
-    if (orderParam && isLoggedIn) logout();
-  }, [orderParam, isLoggedIn]);
+    if ((orderParam || txParam) && isLoggedIn) logout();
+  }, [orderParam, txParam, isLoggedIn]);
 
+  // the chat of the order's existing ticket, once the screen's own load of the order ended and the support context is not
+  // loading: the context is app-wide and holds the ticket an earlier chat loaded until then
   useEffect(() => {
-    if (orderParam && !isLoading && existingIssue) {
+    if (orderParam && orderIssueLoaded && !isIssueLoading && existingIssue) {
       startChat(existingIssue.uid);
     }
-  }, [isIssueLoading, existingIssue]);
+  }, [orderIssueLoaded, isIssueLoading, existingIssue]);
 
   useEffect(() => {
     if (selectedTransaction?.uid === selectTxButtonLabel) {
@@ -220,26 +356,71 @@ export default function SupportIssueScreen(): JSX.Element {
   }, [selectedReason, selectTransaction]);
 
   useEffect(() => {
+    if (txParam) return;
     setSelectedTxState(undefined);
     setValue('transaction', undefined);
-  }, [selectedReason]);
+  }, [selectedReason, txParam]);
+
+  // Invalidate in-flight checks and stop the spinner when the normalized value changes. Hint staleness is
+  // handled by binding the stored result to the IBAN it was computed for (see getReceiverIbanHint).
+  useEffect(() => {
+    receiverIbanCheckId.current++;
+    setIsCheckingReceiverIban(false);
+  }, [normalizedReceiver]);
 
   useEffect(() => {
-    getBanks()
-      .then(setBanks)
-      .catch((error: ApiError) => setError(error.message ?? 'Unknown error'));
-  }, []);
+    const iban = debouncedReceiver ?? '';
+
+    // The check is purely advisory, so any request that is no longer relevant is simply skipped. Two are:
+    // an input that is still incomplete, which should not be checked; and a debounced value the customer has
+    // meanwhile changed, which must never be requested no matter how the two updates were committed.
+    if (
+      selectedReason !== SupportIssueReason.TRANSACTION_MISSING ||
+      iban.length < ReceiverIbanCheckMinLength ||
+      iban !== normalizedReceiver
+    ) {
+      receiverIbanCheckId.current++;
+      setIsCheckingReceiverIban(false);
+      return;
+    }
+
+    const checkId = ++receiverIbanCheckId.current;
+    const isCurrent = () => checkId === receiverIbanCheckId.current;
+
+    setIsCheckingReceiverIban(true);
+
+    checkReceiveIban(iban)
+      .then((check) => {
+        // A slow answer to an earlier input must not overwrite the answer to the current one.
+        if (!isCurrent()) return;
+        setReceiverIbanResult({ iban, status: check.status });
+      })
+      .catch(() => {
+        // Any failure, including rate limiting (HTTP 429), means the check is unavailable - never a form error.
+        if (!isCurrent()) return;
+        setReceiverIbanResult({ iban, unavailable: true });
+      })
+      .finally(() => {
+        if (isCurrent()) setIsCheckingReceiverIban(false);
+      });
+  }, [debouncedReceiver, normalizedReceiver, selectedReason]);
 
   async function onSubmit(data: FormData) {
     setIsLoading(true);
+    // the account and the token of the render that showed this form, as buy.screen.tsx keeps the customer of a pending
+    // request; a token the SDK switched to after that render is not this form's
+    const madeIn = { account: session?.account, token: sessionToken };
 
     try {
+      // the only await before the request is sent; the answer of formSubmittable is read again after it, below
+      const file = data.file && (await toBase64(data.file));
+
       const request: CreateSupportIssue = {
         type: data.type,
         name: data.name,
         reason: data.reason ?? SupportIssueReason.OTHER,
         message: data.message,
-        file: data.file && (await toBase64(data.file)),
+        file,
         fileName: data.file?.name,
       };
 
@@ -271,7 +452,13 @@ export default function SupportIssueScreen(): JSX.Element {
         };
       }
 
-      await createSupportIssue(request, data.file)
+      // read again after the await above and directly before sending: the form may no longer be submitted meanwhile
+      if (!formSubmittableRef.current(data.type, madeIn)) return;
+
+      // The request carries the file read above. Without the file argument the SDK reads nothing again (it would only
+      // read it for its own preview of the message) and reaches its API call, which takes the token, with no await after
+      // the check above.
+      await createSupportIssue(request)
         .then((response) => startChat(response))
         .catch((e: ApiError) => setError(e.message ?? 'Unknown error'));
     } catch (e) {
@@ -289,13 +476,39 @@ export default function SupportIssueScreen(): JSX.Element {
 
   const isFundsNotReceivedRequest = selectedReason === SupportIssueReason.FUNDS_NOT_RECEIVED && isRequestOnly === true;
 
+  // Only show a hint that was computed for the value currently in the field.
+  const result = receiverIbanResult?.iban === normalizedReceiver ? receiverIbanResult : undefined;
+
+  function getReceiverIbanHint(): string | undefined {
+    if (!result) return undefined;
+    // A positive confirmation can only mean the IBAN is complete and matched, so it may appear right away.
+    if ('status' in result && result.status === ReceiveIbanStatus.DFX_IBAN) return ReceiverIbanHints[result.status];
+    // Everything else waits until the field is left: the threshold proves length, not completeness, and a verdict
+    // on a half-typed IBAN would be wrong and would make the form jump.
+    if (isReceiverIbanFocused) return undefined;
+    if ('status' in result) return ReceiverIbanHints[result.status];
+    // A result without a status is the unavailable one (see ReceiverIbanResult).
+    return ReceiverIbanCheckUnavailable;
+  }
+
+  const receiverIbanHint = getReceiverIbanHint();
+  const receiverIbanHintColor =
+    result && 'status' in result && result.status === ReceiveIbanStatus.DFX_IBAN
+      ? 'text-dfxGreen-100'
+      : 'text-dfxGray-800';
+
   const rules = Utils.createRules({
     type: Validations.Required,
     senderIban: [
       (selectedReason === SupportIssueReason.TRANSACTION_MISSING || isFundsNotReceivedRequest) && Validations.Required,
       !!orderParam && Validations.Iban(allowedCountries),
     ],
-    receiverIban: selectedReason === SupportIssueReason.TRANSACTION_MISSING && Validations.Required,
+    receiverIban: [
+      selectedReason === SupportIssueReason.TRANSACTION_MISSING && Validations.Required,
+      // Emptiness check only - a blank-only entry is no entry. Never a judgement on the IBAN itself.
+      selectedReason === SupportIssueReason.TRANSACTION_MISSING &&
+        Validations.Custom((iban) => (!iban || iban.trim().length > 0 ? true : 'required')),
+    ],
     date: [
       (selectedReason === SupportIssueReason.TRANSACTION_MISSING || isFundsNotReceivedRequest) && Validations.Required,
       Validations.Custom((date) => (!date || /\d{4}-\d{2}-\d{2}/g.test(date) ? true : 'pattern')),
@@ -325,8 +538,12 @@ export default function SupportIssueScreen(): JSX.Element {
 
   return (
     <>
-      {(selectedType === SupportIssueType.LIMIT_REQUEST && isKycComplete === undefined) || isIssueLoading ? (
+      {!formOpen && !ticketRefused ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
+      ) : !formOpen ? (
+        <p className="text-dfxGray-700">
+          {translate('screens/support', 'A support ticket cannot be created for this account.')}
+        </p>
       ) : selectTransaction ? (
         <>
           <p className="text-dfxGray-700">
@@ -356,11 +573,11 @@ export default function SupportIssueScreen(): JSX.Element {
             <StyledDropdown<SupportIssueType>
               rootRef={rootRef}
               label={translate('screens/support', 'Issue type')}
-              items={issues.filter((t) => t !== SupportIssueType.LIMIT_REQUEST || isKycComplete)}
+              items={issues.filter((t) => t !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable)}
               labelFunc={(item) => item && translate('screens/support', IssueTypeLabels[item])}
               name="type"
               placeholder={translate('general/actions', 'Select') + '...'}
-              disabled={!!orderParam}
+              disabled={!!orderParam || !!txParam}
               full
             />
 
@@ -388,7 +605,7 @@ export default function SupportIssueScreen(): JSX.Element {
 
             {selectedType === SupportIssueType.TRANSACTION_ISSUE && selectedReason && (
               <>
-                {selectedReason !== SupportIssueReason.TRANSACTION_MISSING && !orderParam && (
+                {selectedReason !== SupportIssueReason.TRANSACTION_MISSING && !orderParam && !txParam && (
                   <StyledVerticalStack gap={3.5} full center>
                     <p className="w-full text-left text-dfxBlue-800 text-base font-semibold pl-3.5 -mb-1">
                       {translate('screens/payment', 'Transaction')}
@@ -437,16 +654,31 @@ export default function SupportIssueScreen(): JSX.Element {
                       />
                     )}
 
-                    {selectedReason === SupportIssueReason.TRANSACTION_MISSING && banks && (
-                      <StyledDropdown<string>
-                        rootRef={rootRef}
-                        label={translate('screens/support', 'Receiver IBAN')}
-                        items={banks.map((b) => b.iban)}
-                        labelFunc={(item) => blankedAddress(Utils.formatIban(item) ?? '', { displayLength: 30 })}
-                        name="receiverIban"
-                        placeholder={translate('general/actions', 'Select') + '...'}
-                        full
-                      />
+                    {selectedReason === SupportIssueReason.TRANSACTION_MISSING && (
+                      <StyledVerticalStack gap={1} full center>
+                        {/* Focus is tracked on the surrounding div so that the non-positive hints only appear after
+                            the field has been left (blurred) — the positive confirmation hint is not gated this way
+                            and can appear immediately. Autocomplete is intentionally omitted here because the sender
+                            field above already claims the IBAN autofill. */}
+                        <div
+                          className="w-full"
+                          onFocus={() => setIsReceiverIbanFocused(true)}
+                          onBlur={() => setIsReceiverIbanFocused(false)}
+                        >
+                          <StyledInput
+                            name="receiverIban"
+                            label={translate('screens/support', 'Receiver IBAN')}
+                            placeholder="XX XXXX XXXX XXXX XXXX X"
+                            loading={isCheckingReceiverIban}
+                            full
+                          />
+                        </div>
+                        {receiverIbanHint && (
+                          <p className={`w-full text-start text-sm pl-3 ${receiverIbanHintColor}`}>
+                            {translate('screens/support', receiverIbanHint)}
+                          </p>
+                        )}
+                      </StyledVerticalStack>
                     )}
 
                     <StyledInput

@@ -1,5 +1,6 @@
 import { Asset, Fiat, KycFile, UserAddress, Utils } from '@dfx.swiss/react';
 import { CustodyAsset, CustodyAssetBalance } from 'src/dto/safe.dto';
+import { createFilePreview, PDF_TYPE } from 'src/util/safe-file-preview';
 
 export function isDefined<T>(item: T | undefined): item is T {
   return item != null;
@@ -57,15 +58,90 @@ export function url({
   return absoluteUrl.href;
 }
 
+// Router navigation path (react-router): the leading slash is REQUIRED so the target is treated as
+// an absolute in-app route. Use for navigate()/setCallback, never for SDK call configs.
+// Merges any query already present on `path` with `params` into a single `?` (incoming params win
+// on key collisions) so paths like `/support/issue?issue-type=TransactionIssue` never produce `??`.
 export function relativeUrl({ path, params }: { path: string; params?: URLSearchParams }): string {
   if (isAbsoluteUrl(path)) return url({ base: path, params });
 
   const normalizedPath = '/' + path.replace(/^\/+/, ''); // start with a single slash
+  const queryIndex = normalizedPath.indexOf('?');
+  const pathname = queryIndex === -1 ? normalizedPath : normalizedPath.slice(0, queryIndex);
+  const existingSearch = queryIndex === -1 ? '' : normalizedPath.slice(queryIndex + 1);
+
+  const merged = new URLSearchParams(existingSearch);
+  if (params) {
+    params.forEach((value, key) => {
+      merged.set(key, value);
+    });
+  }
+
+  const query = merged.toString();
+  return query ? `${pathname}?${query}` : pathname;
+}
+
+// SDK call path (DfxHttpClient config.url): the leading slash is FORBIDDEN because the client joins
+// baseUrl + '/' + url. A leading slash would produce a double slash (e.g. .../v1//realunit/...) and
+// a 404 before any guard runs. Use for call() configs, never for router navigation.
+export function apiUrl({ path, params }: { path: string; params?: URLSearchParams }): string {
+  const normalizedPath = path.replace(/^\/+/, ''); // remove leading slashes
   return params && params.toString() ? `${normalizedPath}?${params}` : normalizedPath;
 }
 
 export function isAbsoluteUrl(url: string): boolean {
   return /^(?:[a-z]+:)?\/\//.test(url);
+}
+
+// Schemes that the browser executes in the page context (XSS), expose local/internal resources or
+// invoke external handlers. These share `origin === 'null'` with legitimate wallet deep links
+// (e.g. javascript:, data:, intent:// all parse like myapp://...), so they cannot be told apart by
+// origin alone. They are hard-blocked as defense-in-depth beneath the allowlist below.
+const blockedRedirectSchemes = new Set([
+  'javascript:',
+  'data:',
+  'vbscript:',
+  'blob:',
+  'file:',
+  'about:',
+  'view-source:',
+  'filesystem:',
+  'intent:',
+  'ws:',
+  'wss:',
+  'ftp:',
+  'tel:',
+  'sms:',
+  'mailto:',
+  'chrome:',
+]);
+
+// RFC 3986 scheme grammar: ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ) followed by the URL colon.
+// Anything web-like, with control characters or other special-character tricks fails this match.
+const validSchemePattern = /^[a-z][a-z0-9+.-]*:$/;
+
+export function isSafeRedirectUri(uri: string): boolean {
+  let parsedUri: URL;
+  try {
+    parsedUri = new URL(uri);
+  } catch {
+    return false;
+  }
+
+  const protocol = parsedUri.protocol.toLowerCase();
+
+  // allowlist: HTTPS is always safe
+  if (protocol === 'https:') return true;
+
+  // allowlist: plain HTTP only for local development
+  if (protocol === 'http:') return parsedUri.hostname === 'localhost' || parsedUri.hostname === '127.0.0.1';
+
+  // defense-in-depth: never allow browser-executable / resource-exposing schemes
+  if (blockedRedirectSchemes.has(protocol)) return false;
+
+  // allowlist: custom deep link schemes of wallet apps (e.g. bitcoin:, lightning:, mywallet://...),
+  // restricted to well-formed RFC 3986 schemes that passed the hard block above, see adaptUri
+  return validSchemePattern.test(protocol);
 }
 
 export function isNode(e: EventTarget | null): e is Node {
@@ -104,9 +180,11 @@ export function readFileAsText(file: File): Promise<string> {
 
 export function openPdfFromString(pdf: string, newTab = true) {
   const byteArray = Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0));
-  const file = new Blob([byteArray], { type: 'application/pdf' });
-  const fileURL = URL.createObjectURL(file);
+  const file = new Blob([byteArray], { type: PDF_TYPE });
+  openPdfUrl(URL.createObjectURL(file), newTab);
+}
 
+function openPdfUrl(fileURL: string, newTab: boolean) {
   if (newTab) {
     window.open(fileURL);
   } else {
@@ -128,10 +206,7 @@ export function downloadPdfFromString(pdf: string, filename: string) {
   downloadFile(blob, {}, filename);
 }
 
-export function openImageFromString(image: string, contentType: string, newTab = true) {
-  const imageBlob = new Blob([Uint8Array.from(atob(image), (c) => c.charCodeAt(0))], { type: contentType });
-  const imageUrl = URL.createObjectURL(imageBlob);
-
+function openImage(imageUrl: string, newTab: boolean) {
   if (newTab) {
     window.open(imageUrl);
   } else {
@@ -147,21 +222,23 @@ export function openImageFromString(image: string, contentType: string, newTab =
   }
 }
 
+// The file is a customer upload: its bytes decide how it opens (see createFilePreview). A PDF or a
+// raster image opens with its sniffed type; anything else, an SVG included, is downloaded.
 export function handleOpenFile(file: KycFile, setErrorMessage: (message: string) => void, newTab = true) {
-  const { content, contentType } = file;
-  const [fileType] = contentType.split('/');
+  const { content } = file;
 
   if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
     setErrorMessage('Invalid file type');
     return;
   }
 
-  const base64Data = Buffer.from(content.data).toString('base64');
-
-  if (fileType === 'application') {
-    openPdfFromString(base64Data, newTab);
-  } else if (fileType === 'image') {
-    openImageFromString(base64Data, contentType, newTab);
+  const preview = createFilePreview(content.data);
+  if (!preview.url) {
+    saveBufferedFile(content, preview.contentType, file.name);
+  } else if (preview.contentType === PDF_TYPE) {
+    openPdfUrl(preview.url, newTab);
+  } else {
+    openImage(preview.url, newTab);
   }
 }
 
@@ -248,6 +325,14 @@ export function extractFilename(contentDisposition?: string): string | undefined
   return undefined;
 }
 
+export function saveBufferedFile(
+  content: { type: string; data: number[] },
+  contentType: string,
+  filename: string,
+): void {
+  downloadFile(new Blob([new Uint8Array(content.data)], { type: contentType }), {}, filename);
+}
+
 export function downloadFile(blob: Blob, headers: Record<string, string>, fallbackFilename: string): void {
   const extractedFilename = extractFilename(headers['content-disposition']);
   const filename = extractedFilename || fallbackFilename;
@@ -318,6 +403,30 @@ export function formatChf(value: number): string {
 
 export function formatChfOrDash(value?: number): string {
   return value !== undefined ? `${formatChf(value)} CHF` : '-';
+}
+
+// Dates use a fixed Swiss format, independent of the app UI language: the notation is a Swiss
+// convention, not a translation of the interface. Explicit field options (not dateStyle: 'short')
+// so the year stays four digits.
+const SWISS_DATE_OPTIONS: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' };
+const SWISS_TIME_OPTIONS: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+
+export function formatSwissDate(value: string | number | Date): string {
+  return new Date(value).toLocaleDateString('de-CH', SWISS_DATE_OPTIONS);
+}
+
+export function formatSwissTime(value: string | number | Date): string {
+  return new Date(value).toLocaleTimeString('de-CH', SWISS_TIME_OPTIONS);
+}
+
+export function formatSwissDateTime(value: string | number | Date): string {
+  return new Date(value).toLocaleString('de-CH', { ...SWISS_DATE_OPTIONS, ...SWISS_TIME_OPTIONS });
+}
+
+// Sites that emitted seconds through a bare toLocaleString() keep them: the timestamp is what
+// orders events that share a minute, so pinning the notation must not drop a field.
+export function formatSwissDateTimeWithSeconds(value: string | number | Date): string {
+  return new Date(value).toLocaleString('de-CH', { ...SWISS_DATE_OPTIONS, ...SWISS_TIME_OPTIONS, second: '2-digit' });
 }
 
 export function deepEqual(a: any, b: any): boolean {

@@ -1,13 +1,13 @@
 ---
 name: synpress-e2e
-description: Run the MetaMask wallet end-to-end test suite (Synpress/Playwright) in this repo. Use when running or debugging the on-chain wallet e2e tests — covers the one-time pinned-Chrome + MetaMask setup, the headed/serial run constraints, and the wallet/seed configuration.
+description: Run or debug the MetaMask end-to-end tests under e2e/synpress (a real MetaMask extension driven by Playwright). Use for the one-time pinned Chrome and MetaMask setup, the headed and serial run constraints, the wallet seeds, and the choice of the right spec and config.
 ---
 
-# MetaMask wallet e2e (Synpress)
+# MetaMask end-to-end tests
 
-The wallet e2e suite drives a real MetaMask extension through Playwright. It needs a pinned browser and
-extension and must run headed and serially. The required knowledge is not obvious and is not documented
-elsewhere — read this before running it.
+The specs under `e2e/synpress/` drive a real MetaMask extension through Playwright. They run by hand
+only, never in CI. The Synpress packages are gone: `e2e/synpress/metamask-driver.ts` replaces them, and
+only the directory and script names still carry the old name.
 
 ## One-time setup
 
@@ -15,30 +15,32 @@ elsewhere — read this before running it.
 npm run synpress:setup
 ```
 
-This installs **Chrome 126.0.6478.0** (via `@puppeteer/browsers`) and downloads **MetaMask 11.9.1**
-into `.cache-synpress/metamask-chrome-11.9.1`. Both versions are pinned on purpose: Chrome 127+ drops
-Manifest V2 support and MetaMask 11.9.1 is an MV2 extension, so the suite uses the last MV2-capable
-Chrome (126) and loads the extension manually instead of relying on the framework's cache (which breaks
-on Chrome 127+). The Chrome binary path is hardcoded for macOS arm64.
+This installs Chrome 126.0.6478.0 into `chrome/` and unpacks MetaMask 11.9.1 into
+`.cache-synpress/metamask-chrome-11.9.1`. Both versions are pinned on purpose: MetaMask 11.9.1 is a
+Manifest V2 extension, and Chrome 126 is the last Chrome the driver supports for it.
 
-## Run the suite
+Copy `.env.sample` to `.env` and set `TEST_SEED`. Never use a seed that holds real funds, and never
+commit `.env`.
 
-```
-npm run test:e2e:metamask
-```
+## Choose what to run
 
-This runs Playwright with `playwright.synpress.config.ts`, which starts the app via `npm start` on
-`http://localhost:3001` and runs the wallet specs. Hard constraints — do not change them:
+| Goal                                                    | Command                                                                                                                                               |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prove the driver itself (local anvil chain, no app)     | `npm run test:e2e:metamask-driver`                                                                                                                    |
+| Check only that Chrome and MetaMask start (macOS arm64) | `npx playwright test --config=playwright.metamask-debug.config.ts`                                                                                    |
+| Real MetaMask login against the dev API                 | `REACT_APP_API_URL=https://dev.api.dfx.swiss npx playwright test --config=playwright.synpress.config.ts e2e/synpress/login-redirect-metamask.spec.ts` |
+| One other spec of the suite                             | `npx playwright test --config=playwright.synpress.config.ts e2e/synpress/<spec>`                                                                      |
+| Every spec of the suite                                 | `npm run test:e2e:metamask`                                                                                                                           |
 
-- **Headed** (`headless: false`) — MV2 extensions cannot load in headless Chrome.
-- **Serial** (`workers: 1`) — the tests share one wallet state.
-- Only the specs in the config's `testMatch` run, not every file under `e2e/synpress/`.
+Prefer one spec. The whole suite includes the Sepolia sell specs, which can send real testnet
+transactions from the `TEST_SEED` wallets and need them funded.
 
-## Wallet configuration
+## Constraints
 
-- `TEST_SEED` must be set in `.env` (the test wallet's mnemonic); the wallet password is `Tester@1234`.
-- The extension is loaded from `.cache-synpress/metamask-chrome-11.9.1` via Playwright's
-  `launchPersistentContext` with a fresh ephemeral profile; the wallet is imported on each run.
-
-See `reference.md` in this skill folder for the exact paths, the spec list, the Sepolia constants, and
-the isolated extension-loading debug config.
+- **Headed:** the extension does not load in a headless Chrome. On Linux, run under `xvfb-run`.
+- **Serial:** the configs use one worker, because the tests share wallet state and ports.
+- **API:** `playwright.synpress.config.ts` starts the app with `npm start` on `http://localhost:3001`
+  and reuses a server that already runs there. The app talks to `REACT_APP_API_URL`; never point it at
+  the production API.
+- **Platform:** some specs work on macOS arm64 only. `reference.md` in this folder lists them, with the
+  seeds, the prerequisites of each spec and the fixtures.

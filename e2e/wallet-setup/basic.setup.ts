@@ -1,13 +1,12 @@
 /**
- * Basic MetaMask Wallet Setup for Synpress E2E Tests
+ * Basic MetaMask Wallet Setup for the MetaMask E2E Tests
  *
  * This setup creates a fresh MetaMask wallet for testing.
  */
 
-import { defineWalletSetup } from '@synthetixio/synpress';
-import { MetaMask } from '@synthetixio/synpress/playwright';
 import * as dotenv from 'dotenv';
 import path from 'path';
+import { defineWalletSetup, MetaMask } from '../synpress/metamask-driver';
 
 dotenv.config({ path: path.join(__dirname, '../../.env') });
 

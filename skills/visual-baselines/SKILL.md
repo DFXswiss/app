@@ -1,40 +1,42 @@
 ---
 name: visual-baselines
-description: Regenerate the Playwright visual-regression baselines in this repo after a UI change. Use when a change alters the rendered UI and the committed screenshot baselines need updating for pull-request review. Regenerate only affected screenshots, never all of them.
+description: Update the Playwright visual-regression baselines of this repository after a UI change. Use when a change alters the rendered UI, when a gate screenshot is new or missing, or when the visual regression run reports a difference. Baselines are made in CI, never on a local machine.
 ---
 
-# Visual baselines (Playwright)
+# Visual baselines
 
-The Playwright tests under `e2e/` compare the rendered app against committed screenshot baselines in
-`e2e/screenshots/baseline/`. They are a local pull-request-review aid and intentionally do **not** run
-in CI. When a change affects the UI, regenerate the affected baselines locally and commit them with the
-change so the reviewer sees the before→after in the PR diff. The full procedure lives in
-`CONTRIBUTING.md` ("Visual regression tests"); this is the short, runnable version.
+The gate compares the app with the committed baselines in `e2e/screenshots/baseline/`. Baselines are
+rendered only in CI, in one pinned image, and end in `-chromium-linux.png`. The rules are in
+`CONTRIBUTING.md`, section "Visual regression tests (Playwright)"; this is the short procedure.
 
-## Prerequisite
+## Update the baselines of your branch
 
-Start the local stack (the API repo and this repo checked out as sibling folders; local DB + seed —
-see the API repository's README). The frontend runs on `http://localhost:3001`, the API on
-`http://localhost:3000`.
+1. Commit and push the UI change and its spec. The branch must be in this repository; for a fork, run
+   the same workflow in the fork.
+2. Start the update by hand. No label, comment or push starts it:
 
-## Run / regenerate
+   ```
+   gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>
+   ```
 
-Run an affected spec against the local API:
+3. The workflow commits the changed and new baselines to the branch and removes the ones no test takes
+   any more. Pull that commit before you continue.
+4. Look at every changed image in the pull-request diff. Only screens your change touches may differ. If
+   another one changed, find the cause before you go on.
+5. Compare the new head:
 
-```
-REACT_APP_API_URL=http://localhost:3000 npx playwright test <spec> --project=chromium
-```
+   ```
+   gh workflow run visual.yml --repo DFXswiss/app --ref <branch>
+   ```
 
-Regenerate only the screenshots your change affects, then commit them:
-
-```
-npx playwright test <spec> -g "<test title>" --update-snapshots
-```
+   When it fails, its `visual-diff-*` artifact holds the expected, actual and diff images.
 
 ## Rules
 
-- Regenerate **only** the screenshots your change actually affects — never update all baselines at once.
-- Baselines are platform-specific (`*-chromium-darwin.png`); regenerate on macOS, like the existing ones.
-- Drift on screens you did not touch is expected — these tests are not a regression gate and do not fail
-  the build. Do not "fix" unrelated baselines.
-- Regenerate on a realistic seed data set so the diff isolates your actual UI change, not seed-data noise.
+- Never commit a screenshot from your own machine, and never run `--update-snapshots` for a gate spec.
+- A gate spec imports `test` and `expect` from `e2e/visual/fixtures.ts`, answers its API calls with
+  `page.route` and sets no tolerance of its own.
+- Fix the clock (`page.clock`) when the page shows today's date or a time span up to now. Wait for the
+  last part of the page to appear before the screenshot.
+- Specs in `e2e/visual/live-backend-specs.json` are not in the gate. Their old `-chromium-darwin.png`
+  baselines are compared nowhere.

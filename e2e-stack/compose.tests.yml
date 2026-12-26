@@ -1,0 +1,207 @@
+# Override loaded together with compose.yml:
+#   docker compose -p dfx-e2e-stack -f e2e-stack/compose.yml -f e2e-stack/compose.tests.yml run --rm tests
+services:
+  tests:
+    # Same pattern as E2E_FRONTEND_IMAGE in compose.yml: CI builds this image with the GitHub Actions cache and
+    # passes its tag, and scripts/up.sh then skips its own build.
+    image: ${E2E_TESTS_IMAGE:-dfx-e2e-stack-tests:e2e}
+    build:
+      # Relative to this file's directory (e2e-stack/), so `..` is the repo root.
+      context: ..
+      dockerfile: e2e-stack/images/playwright/Dockerfile
+    networks:
+      - sandbox
+    depends_on:
+      api:
+        condition: service_healthy
+      # The API process with the WebAuthn origin (compose.yml), for the WebAuthn cases of hardware-key.spec.ts.
+      api-webauthn:
+        condition: service_healthy
+      # The API process with the switch hardwareKeyLogin off (compose.yml), for the switch-off cases of hardware-key.spec.ts.
+      api-switch-off:
+        condition: service_healthy
+      # The one API process without LOC_HARDWARE_KEY_ADMIN_APPROVAL=off (compose.yml): it runs the switch
+      # hardwareKeyAdminApproval as backend src/config/environments/loc.ts sets it, for the approval cases of
+      # hardware-key.spec.ts.
+      api-approval:
+        condition: service_healthy
+      # The API process of the DEV pair with the dev login text (compose.yml), behind front-api-dev: the DFX sign-in of
+      # the DEV build (specs/passkey-business-history*.spec.ts, the sales of specs/passkey-transaction-confirmation.spec.ts,
+      # the trade pages of specs/passkey-load-reload-pages.spec.ts).
+      api-dev-login:
+        condition: service_healthy
+      # Wait until nginx is actually accepting requests (healthcheck on `frontend` in compose.yml).
+      # service_started alone can let tests hit the container before nginx is ready.
+      frontend:
+        condition: service_healthy
+      # Same for the widget host: wait for its healthcheck so widget tests do not race nginx.
+      # The condition is spelled out because the long-form depends_on requires every entry to
+      # be a mapping; a bare key fails schema validation and takes the entire stack with it.
+      frontend-widget:
+        condition: service_healthy
+      # The browser's API host (localhost:3000 in the bundle) is front-api, which also carries /v1/wallet/*.
+      front-api:
+        condition: service_healthy
+      # The app as Cloudflare Pages serves it, with the builds of a deploy (compose.yml; specs/pwa-update.spec.ts and
+      # specs/pwa-main-app.spec.ts).
+      frontend-pages:
+        condition: service_healthy
+      # wallet-api is healthy before the sync service starts (compose.yml), and the sync service is healthy only
+      # once its chain index is within 2 blocks of the node, so the passkey wallet specs start against a synced wallet-api.
+      wallet-sync:
+        condition: service_healthy
+      # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts; the DEV build also for
+      # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts,
+      # specs/passkey-wallets-scan.spec.ts, specs/passkey-wallets-recognition.spec.ts,
+      # specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts,
+      # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
+      # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
+      # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
+      # specs/passkey-spark-identity-proof.spec.ts (also the STG build),
+      # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
+      # specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
+      # specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts,
+      # specs/passkey-btc-amount.spec.ts, specs/passkey-fiat-values-cases.spec.ts,
+      # specs/passkey-custom-fee-cases.spec.ts, specs/passkey-cancel-cases.spec.ts, specs/passkey-open.spec.ts,
+      # specs/passkey-offline-kept.spec.ts, specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts and
+      # specs/passkey-transaction-confirmation.spec.ts, which also runs the STG build, and the password wallet cases of
+      # specs/passkey-last-passkey.spec.ts and specs/passkey-exit.spec.ts):
+      # tls-edge is
+      # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
+      # are healthy only after their wallet-api.
+      tls-edge:
+        condition: service_healthy
+      wallet-sync-stg:
+        condition: service_healthy
+      wallet-sync-dev:
+        condition: service_healthy
+    environment:
+      E2E_FRONTEND_URL: ${E2E_FRONTEND_URL:-http://frontend.e2e.test}
+      E2E_API_URL: ${E2E_API_URL:-http://api:3000}
+      # Where images/playwright/entrypoint.sh forwards the browser's localhost:3000: front-api, which answers its
+      # own routes, forwards /v1/wallet/* to wallet-api and every other path to the API.
+      E2E_LOOPBACK_UPSTREAM: ${E2E_LOOPBACK_UPSTREAM:-http://front-api:3000}
+      # The commit front-api's image was built from (scripts/up.sh reads its label; specs/shared/front-api-version.spec.ts).
+      E2E_FRONT_API_COMMIT: ${E2E_FRONT_API_COMMIT:-}
+      # The passkey wallet's backend (specs/fixtures/wallet-api.ts, specs/fixtures/regtest.ts).
+      E2E_WALLET_API_URL: ${E2E_WALLET_API_URL:-http://wallet-api:3000}
+      E2E_WALLET_LINK_CONTROL_URL: ${E2E_WALLET_LINK_CONTROL_URL:-http://wallet-link:3999}
+      E2E_PRICE_MOCK_CONTROL_URL: ${E2E_PRICE_MOCK_CONTROL_URL:-http://price-mock:8081}
+      E2E_WALLET_SYNC_URL: ${E2E_WALLET_SYNC_URL:-http://wallet-sync:3001}
+      E2E_WALLET_PG_URL: ${E2E_WALLET_PG_URL:-postgres://wallet:wallet@wallet-db:5432/wallet}
+      # The same for wallet-api in DEV (passkey-wallet-hosted.spec.ts and the DEV build of
+      # passkey-portfolio.spec.ts, passkey-reload.spec.ts, passkey-wallets.spec.ts, passkey-wallets-scan.spec.ts,
+      # passkey-wallets-recognition.spec.ts, passkey-password-once.spec.ts, passkey-password-manager.spec.ts,
+      # passkey-imports-password.spec.ts, passkey-custom-fee.spec.ts, passkey-custom-fee-entry.spec.ts,
+      # passkey-fiat-values.spec.ts, passkey-fiat-values-bound.spec.ts, passkey-cancel.spec.ts,
+      # passkey-tx-links.spec.ts, passkey-spark-identity-proof.spec.ts, passkey-password-wallet.spec.ts,
+      # passkey-password-functions.spec.ts,
+      # passkey-reload-pages.spec.ts, passkey-load-reload-pages.spec.ts, passkey-business-history.spec.ts,
+      # passkey-business-history-cases.spec.ts, passkey-btc-amount.spec.ts, passkey-fiat-values-cases.spec.ts,
+      # passkey-custom-fee-cases.spec.ts, passkey-cancel-cases.spec.ts, passkey-open.spec.ts,
+      # passkey-offline-kept.spec.ts, passkey-offline-password.spec.ts, offline-start.spec.ts and
+      # passkey-transaction-confirmation.spec.ts, and the password wallet cases of passkey-last-passkey.spec.ts and
+      # passkey-exit.spec.ts; fixtures/wallet-api.ts,
+      # env `dev`).
+      E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
+      E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
+      # The wallet-api process of DEV's profile behind the isolated loc build (compose.yml, wallet-api-locdev) and its link.
+      E2E_WALLET_API_LOCDEV_URL: ${E2E_WALLET_API_LOCDEV_URL:-http://wallet-api-locdev:3000}
+      E2E_WALLET_LINK_LOCDEV_CONTROL_URL: ${E2E_WALLET_LINK_LOCDEV_CONTROL_URL:-http://wallet-link-locdev:3999}
+      E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}
+      E2E_WALLET_PG_DEV_URL: ${E2E_WALLET_PG_DEV_URL:-postgres://wallet:wallet@wallet-db-dev:5432/wallet}
+      # wallet-api in STG, whose feature switches passkey-transaction-confirmation.spec.ts and whose families
+      # passkey-spark-identity-proof.spec.ts read (GET /v1/wallet/config).
+      E2E_WALLET_API_STG_URL: ${E2E_WALLET_API_STG_URL:-http://wallet-api-stg:3000}
+      E2E_BITCOIND_RPC_URL: ${E2E_BITCOIND_RPC_URL:-http://bitcoind:18443}
+      # Matches -rpcauth of the bitcoind service in compose.yml. Regtest play money, not a real credential.
+      E2E_BITCOIND_RPC_USER: ${E2E_BITCOIND_RPC_USER:-e2e}
+      E2E_BITCOIND_RPC_PASSWORD: ${E2E_BITCOIND_RPC_PASSWORD:-e2e-regtest}
+      # images/playwright/entrypoint.sh reads this to pick the socat listen port; without the
+      # passthrough the variable never reaches the container and an override is silently ignored.
+      # It must stay 3000 unless the frontend image is rebuilt with a matching
+      # REACT_APP_API_URL — the bundle's API base is baked in at build time (see README).
+      E2E_LOOPBACK_PORT: ${E2E_LOOPBACK_PORT:-3000}
+      E2E_PG_HOST: ${E2E_PG_HOST:-sql-dfx-api-loc}
+      E2E_PG_PORT: ${E2E_PG_PORT:-5432}
+      E2E_PG_USER: ${E2E_PG_USER:-sa}
+      E2E_PG_PASSWORD: ${E2E_PG_PASSWORD:-LocalDev2026}
+      E2E_PG_DATABASE: ${E2E_PG_DATABASE:-dfx}
+      CI: ${CI:-}
+      # Playwright 1.56 applies a context's offline mode to service workers only with this switch; without it the
+      # worker of pwa-shell.spec.ts still reaches the network in the offline case.
+      PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS: '1'
+      # Set by scripts/run.sh; the shards of full-stack-e2e.yml pass it empty (its last job runs the route gate once
+      # over all shards). Tells the coverage gate that every spec was
+      # in scope, so it can require each route to have been navigated to and not just claimed.
+      E2E_FULL_RUN: ${E2E_FULL_RUN:-}
+      # Set by scripts/run.sh after a run of whole spec files: the coverage gate then requires the routes these files claim.
+      E2E_ROUTES_OF: ${E2E_ROUTES_OF:-}
+      # This default MUST stay in sync with EVM_DEPOSIT_SEED in env/api.env (owned by the stack
+      # lane) — deposit addresses are derived from this mnemonic here AND inside the API; a
+      # mismatch produces addresses/keys that silently disagree deep in a buy/forwarding path.
+      # It is a fixed, deterministic, throwaway test mnemonic, never used for real funds.
+      E2E_EVM_DEPOSIT_SEED: ${E2E_EVM_DEPOSIT_SEED:-away under gun lens ice mean sketch absent stand evoke cigar clever}
+      # This default MUST stay in sync with PII_ENCRYPTION_KEYS in env/api.env — the specs decrypt with
+      # it what the API encrypted at rest (fixtures/pii.ts). Same format: <keyId>:<base64 of 32 bytes>,
+      # comma-separated. It is a fixed throwaway key (32 zero bytes), not a real credential.
+      E2E_PII_ENCRYPTION_KEYS: ${E2E_PII_ENCRYPTION_KEYS:-e2e:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
+      E2E_WIDGET_URL: ${E2E_WIDGET_URL:-http://frontend-widget}
+      # The control port of frontend-pages (compose.yml), which switches its live build (specs/fixtures/pages-host.ts).
+      E2E_FRONTEND_PAGES_CONTROL_URL: ${E2E_FRONTEND_PAGES_CONTROL_URL:-http://frontend-pages:8099}
+      # The f9 certificate and key of this run's PIV test chain (scripts/piv-test-chain.mjs via up.sh), base64 of PEM:
+      # the stand-in YubiKey of hardware-key.spec.ts signs its attestation with them. Generated per run, never committed.
+      E2E_PIV_TEST_F9_CERT: ${E2E_PIV_TEST_F9_CERT:-}
+      E2E_PIV_TEST_F9_KEY: ${E2E_PIV_TEST_F9_KEY:-}
+      # The same for the WebAuthn fallback (scripts/fido-test-chain.mjs via up.sh): the attestation certificate and key
+      # with which the stand-in YubiKey of hardware-key.spec.ts signs the packed attestation of a new credential.
+      E2E_WEBAUTHN_TEST_LEAF_CERT: ${E2E_WEBAUTHN_TEST_LEAF_CERT:-}
+      E2E_WEBAUTHN_TEST_LEAF_KEY: ${E2E_WEBAUTHN_TEST_LEAF_KEY:-}
+      # The API process with the WebAuthn origin http://localhost:3001 (compose.yml, api-webauthn): the WebAuthn cases
+      # send the API requests of their page there (specs/fixtures/hardware-key-webauthn.ts).
+      E2E_WEBAUTHN_API_URL: ${E2E_WEBAUTHN_API_URL:-http://api-webauthn:3000}
+      # The API process with the switch hardwareKeyLogin off (compose.yml, api-switch-off): the switch-off cases log in
+      # there and send the API requests of their page there (specs/fixtures/hardware-key-switch-off.ts).
+      E2E_SWITCH_OFF_API_URL: ${E2E_SWITCH_OFF_API_URL:-http://api-switch-off:3000}
+      # The one API process without LOC_HARDWARE_KEY_ADMIN_APPROVAL=off (compose.yml, api-approval), which runs the
+      # switch hardwareKeyAdminApproval as backend src/config/environments/loc.ts sets it: the approval cases send the
+      # API requests of their page there (specs/fixtures/hardware-key-approval.ts).
+      E2E_APPROVAL_API_URL: ${E2E_APPROVAL_API_URL:-http://api-approval:3000}
+    volumes:
+      - e2e-test-results:/work/test-results
+      - e2e-playwright-report:/work/playwright-report
+      # The certificate authority of this run (tls-edge, compose.yml); entrypoint.sh adds it to the browser's store.
+      - e2e-tls:/tls:ro
+
+  frontend-widget:
+    # Prebuilt-image escape hatch — same pattern and reasoning as E2E_FRONTEND_IMAGE on the
+    # `frontend` service; see the comment there in compose.yml.
+    image: ${E2E_WIDGET_IMAGE:-dfx-services-widget:e2e}
+    build:
+      # Relative to this file's directory (e2e-stack/), so `..` is the repo root — same
+      # convention as the `tests` service build above.
+      context: ..
+      dockerfile: e2e-stack/images/frontend-widget/Dockerfile
+    networks:
+      - sandbox
+    # No published ports: only reachable from other containers on the internal `sandbox`
+    # network, exactly like `frontend`.
+    healthcheck:
+      # nginx:alpine ships both wget and curl; wget --spider only checks the response status,
+      # it never writes a body anywhere. Target 127.0.0.1 explicitly, not "localhost": BusyBox
+      # wget resolves "localhost" to the IPv6 loopback first, and this nginx config (see
+      # nginx.conf) only listens on the IPv4 wildcard, so "localhost" gets connection refused
+      # even though the server is up and reachable on 127.0.0.1.
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  e2e-test-results:
+  e2e-playwright-report:
+
+# Reference the network declared in compose.yml; do not redefine driver/internal settings.
+networks:
+  sandbox:

@@ -1,38 +1,45 @@
-# Synpress / MetaMask e2e — reference
+# MetaMask end-to-end tests: reference
 
-## Why the versions are pinned
-- Chrome `126.0.6478.0` is the last build with Manifest V2 support; MetaMask `11.9.1` is an MV2
-  extension. Chrome 127+ deprecates MV2 and the framework's built-in cache breaks there, so the suite
-  loads the extension manually (`launchPersistentContext`) on Chrome 126.
-- macOS arm64 only: the Chrome binary path is hardcoded as
-  `chrome/mac_arm-126.0.6478.0/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/...`.
+The files named here are the source of truth. When one of them changes, update this page in the same
+pull request.
 
-## Setup commands (package.json)
-- `synpress:install-chrome` → `npx @puppeteer/browsers install chrome@126.0.6478.0`
-- `synpress:download-metamask` → downloads `metamask-chrome-11.9.1.zip` into
-  `.cache-synpress/metamask-chrome-11.9.1`
-- `synpress:setup` → runs both.
+## Browser and extension
 
-## Run config (playwright.synpress.config.ts)
-- `testDir: ./e2e/synpress`, `headless: false`, `workers: 1`, `fullyParallel: false`,
-  `timeout: 120000`, `baseURL: http://localhost:3001`.
-- `webServer`: `npm start` on `http://localhost:3001` (reused locally, started in CI).
-- `testMatch` (the specs that actually run): `eip5792-custom.spec.ts`, `sepolia-usdt-sell.spec.ts`,
-  `sepolia-full-metamask.spec.ts`, `sepolia-real-tx.spec.ts`, `sell-complete.spec.ts`,
-  `sepolia-sell-e2e.spec.ts`.
+- `chromePath()` in `e2e/synpress/metamask-driver.ts` finds the installed Chrome 126 on macOS (arm64 and
+  x64) and Linux x64. On another platform set `METAMASK_CHROME_PATH`.
+- These files do not use `chromePath()` and hold the macOS arm64 path themselves:
+  `sell-complete.spec.ts`, `sepolia-full-metamask.spec.ts`, `sepolia-real-tx.spec.ts`,
+  `sepolia-sell-e2e.spec.ts`, `metamask-setup-test.spec.ts` and `setup-wallet.ts`.
 
-## Wallet constants (e2e/synpress/custom-fixtures.ts)
-- Password: `Tester@1234`. Seed: `TEST_SEED` from `.env` (placeholder mnemonic shown in `.env.sample`).
-- Extension loaded with `--disable-extensions-except` / `--load-extension` from
-  `.cache-synpress/metamask-chrome-11.9.1`; locale forced to `en-US`; fresh ephemeral profile per run.
-- Sepolia: USDT `0xaa8e23fb1079ea71e0a56f48a2aa51851d8433d0`, chainId `11155111`.
+## Configs
 
-## Isolated debug config
-- `playwright.metamask-debug.config.ts` runs only `metamask-setup-test.spec.ts` with **no** webServer.
-  Use it to verify Chrome-126 + extension loading + wallet import in isolation, without booting the app:
-  `npx playwright test --config=playwright.metamask-debug.config.ts`.
+| Config                                 | Specs                         | App server                          |
+| -------------------------------------- | ----------------------------- | ----------------------------------- |
+| `playwright.synpress.config.ts`        | the `testMatch` list below    | `npm start`, or the one that runs   |
+| `playwright.metamask-driver.config.ts` | `metamask-driver.spec.ts`     | none; needs `anvil` or `ANVIL_PATH` |
+| `playwright.metamask-debug.config.ts`  | `metamask-setup-test.spec.ts` | none                                |
 
-## Caveat: two fixture paths
-`e2e/synpress/custom-fixtures.ts` (manual Chrome-126 load) is what `test:e2e:metamask` uses. A second,
-native-framework path (`fixtures.ts` + `test/wallet-setup/basic.setup.ts`, with a different seed) exists
-but is not referenced by the config's `testMatch`, so it does not run under `npm run test:e2e:metamask`.
+`playwright.synpress.config.ts` runs only the files in its `testMatch`:
+
+| Spec                              | Needs                                                                |
+| --------------------------------- | -------------------------------------------------------------------- |
+| `eip5792-custom.spec.ts`          | `TEST_SEED`                                                          |
+| `login-redirect-metamask.spec.ts` | `TEST_SEED`, `REACT_APP_API_URL=https://dev.api.dfx.swiss`           |
+| `sepolia-usdt-sell.spec.ts`       | `TEST_SEED`, funded on Sepolia                                       |
+| `sepolia-full-metamask.spec.ts`   | `TEST_SEED`, `TEST_EMAIL`                                            |
+| `sepolia-sell-e2e.spec.ts`        | `TEST_SEED`, funded with Sepolia ETH and USDT                        |
+| `sell-complete.spec.ts`           | `TEST_SEED` and `TEST_SEED_2`, both funded with Sepolia ETH and USDT |
+| `sepolia-real-tx.spec.ts`         | the prepared profile of `npx ts-node e2e/synpress/setup-wallet.ts`   |
+
+`eip5792-basic.spec.ts` and `eip5792-real-metamask.spec.ts` are in no `testMatch`. MetaMask 11.9.1 has no
+EIP-5792 support, so they do not reach the gasless path.
+
+## Fixtures and wallets
+
+- `e2e/synpress/custom-fixtures.ts` starts a fresh profile per test and imports `TEST_SEED`. It also
+  holds the Sepolia network and the USDT contract.
+- `e2e/synpress/fixtures.ts` uses `test/wallet-setup/basic.setup.ts` with the public Hardhat seed. Only
+  `eip5792-real-metamask.spec.ts` uses it.
+- The MetaMask password of every test wallet is `Tester@1234`. It protects only the local test profile.
+- `setup-wallet.ts` keeps its profile in `.cache-synpress/user-data-ready`. Delete that directory to run
+  the setup again.

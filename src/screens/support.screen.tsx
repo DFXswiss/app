@@ -1,5 +1,4 @@
 import { DfxIcon, IconColor, IconVariant, StyledInfoText, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { FaTelegram } from 'react-icons/fa';
 import { IoMdHelpCircle } from 'react-icons/io';
 import { MdEditSquare } from 'react-icons/md';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -47,13 +46,6 @@ export default function SupportScreen(): JSX.Element {
         buttonLabel={translate('screens/support', 'View tickets')}
         icon={<MdEditSquare className="h-auto w-6" />}
       />
-      <StyledButtonTile
-        title={translate('screens/support', 'Telegram Support')}
-        description={translate('screens/support', 'If you have any questions, you can also contact us via Telegram.')}
-        onClick={() => navigate('/support/telegram')}
-        buttonLabel={translate('screens/support', 'Contact us')}
-        icon={<FaTelegram className="h-auto w-6" />}
-      />
     </StyledVerticalStack>
   );
 }
@@ -74,7 +66,7 @@ function StyledButtonTile({
   return (
     <div
       onClick={onClick}
-      className="flex flex-1 flex-col gap-2 w-full p-4 border rounded-md text-dfxBlue-800 border-dfxGray-400 cursor-pointer hover:bg-link"
+      className="dfx-wallet-support-tile flex flex-1 flex-col gap-2 w-full p-4 border rounded-md text-dfxBlue-800 border-dfxGray-400 cursor-pointer hover:bg-link"
     >
       <div className="flex flex-row items-center gap-2 text-dfxBlue-800">
         {icon}
