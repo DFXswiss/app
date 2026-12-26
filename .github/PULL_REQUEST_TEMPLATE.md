@@ -8,14 +8,14 @@
 
 - **User flows and screens:** <!-- which flows and screens change -->
 - **Customers and partners notice:** <!-- what end users, integrators or widget partners will see or have to adapt -->
-- **Requires:** <!-- backend API version or package release this change needs -->
-- **Deploy concerns:** <!-- order relative to the backend, config, feature flags, rollback -->
+- **Requires:** <!-- package release this change needs; never a backend pull request or API version: the app follows what the API signals (CONTRIBUTING.md, "No app pull request waits for the backend") -->
+- **Deploy concerns:** <!-- config, feature flags, rollback; never an order relative to the backend -->
 - **Action after merge:** <!-- who has to act, e.g. text approval by the product owner -->
 
 ## Depends on / conflicts with
 
 <!-- Answer every line. "None" needs a one-line reason. -->
 
-- **Companion PRs:** <!-- backend, packages, other front-ends -->
+- **Companion PRs:** <!-- backend, packages, other front-ends, for information only: none of them waits for another -->
 - **PRs touching the same files:** <!-- open PRs that may conflict -->
-- **Merge order:** <!-- e.g. "after the backend PR is deployed" -->
+- **Merge order:** <!-- only among pull requests of this repository, e.g. "none – independent of every open PR"; never after a backend pull request or deployment -->
