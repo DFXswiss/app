@@ -94,8 +94,9 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
 }
 
 // The passkey login tile of /login (handleNext): for a fresh target of LOGIN_RETURN_PATHS (passkeyLoginReturn) it
-// signs in here with loginReturn; otherwise, also with an expired target, it is a link to /wallet, which with the
-// switch walletPasskeyTilePrompt it asks to open the passkey prompt itself. In the sign-in card it shows the passkey
+// signs in here with loginReturn; otherwise, also with an expired target, it is a link to /wallet, which opens the
+// passkey prompt itself; with the switch walletPasskeyTilePrompt the click asks for it also where a plain opening shows
+// the login card (after a lock or a sign-out, with an invitation). In the sign-in card it shows the passkey
 // icon in the same field as the signs of its neighbours; the older layout without the card keeps its picture
 // (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
@@ -281,7 +282,8 @@ function HomeScreenContent(): JSX.Element {
       // DFX Bitcoin Wallet of the wallet selection; an expired one lands here), only the Passkey tile of /login, and
       // only with the switch walletPasskeyTilePrompt, hands /wallet the request of its passkey prompt
       // (passkey-login-start.ts). The other links into the wallet (home Wallet tile, DFX Bitcoin Wallet of the
-      // wallet selection), and this tile with the switch off, open /wallet without it, as before.
+      // wallet selection), and this tile with the switch off, are plain openings of /wallet, which starts the passkey
+      // sign-in by itself but after a lock or a sign-out of this tab or with an invitation.
       if (tile.id === PASSKEY_LOGIN_TILE && passkeyTilePromptOn()) navigate(tile.link, { state: PASSKEY_LOGIN_START });
       else navigate(tile.link);
     } else if (tile.next) {

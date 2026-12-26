@@ -160,6 +160,7 @@ function renderPasskey(invite?: string) {
       scrollRef={createRef<HTMLDivElement>()}
       invitation={invite !== undefined}
       invite={invite}
+      invited={invite !== undefined}
       wallet={'Passkey' as never}
       isConnect={false}
       onLogin={jest.fn()}
@@ -531,7 +532,7 @@ describe('ConnectPasskey on /wallet/new (switch walletNewEntry)', () => {
     expect(screen.queryByRole('heading', { name: WELCOME })).not.toBeInTheDocument();
   });
 
-  it('keeps /wallet as it is: the login card, no welcome step and no switch', async () => {
+  it('keeps /wallet with an invitation as it is: the login card, no prompt, no welcome step and no switch', async () => {
     mockPathname = '/wallet';
     await renderReady(READY, INVITE);
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();

@@ -57,6 +57,7 @@ import {
   walletApiPost,
   walletDb,
 } from './fixtures/wallet-api';
+import { refusePromptBeforeClick } from './passkey-virtual-authenticator';
 
 /** The wallet-api of DEV's profile behind the isolated loc build: the environment of the harness with `passwordWallet` and `emailPasswordLogin` on. */
 const ENV = 'locdev';
@@ -74,6 +75,8 @@ function newAddress(): string {
 /** /wallet of the isolated loc build, then "Use e-mail and password". */
 async function openEmailStep(page: Page): Promise<void> {
   await allowHostedNames(page);
+  // The prompt /wallet opens by itself is refused; the choice it rests on offers the e-mail sign-in.
+  await refusePromptBeforeClick(page);
   const origin = await ensureLocalBuildPage(ENV);
   await page.goto(`${origin}/wallet?lang=en`);
   await page.getByRole('button', { name: 'Use e-mail and password' }).click({ timeout: 30_000 });

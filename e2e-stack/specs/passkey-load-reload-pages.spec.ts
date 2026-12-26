@@ -73,7 +73,8 @@ async function visitPages(
     expect(shownAddress).not.toBe(address);
     await backToDesk(page, 'Receive');
   }
-  // Off: no passkey prompt at all. On: one ceremony per load (counted per load), none at a reload.
+  // Off: no passkey prompt at all. On: one sign-in per load, two on /wallet, whose own prompt the device refuses (counted per load), none at a
+  // reload.
   const signIns = countPasskeySignIns(page);
   let ceremonies = 0;
   // A load of `path`: with the switch off the open wallet shows; with it on the passkey is asked and opens it there.
@@ -85,7 +86,8 @@ async function visitPages(
       return;
     }
     await openedWithPasskey(page, kind, accountId, loadSignIns, path, shows);
-    ceremonies += 1;
+    // /wallet asks by itself first (the device refuses it), then the click.
+    ceremonies += path === '/wallet' ? 2 : 1;
     // The sign-in stores the kept entry of its new session only after the desk shows (keepTask of passkey-reload.ts),
     // so the reload of this tab waits for it, as openNewWallet of fixtures/passkey-open.ts does: these cases are about the
     // reload of each page. A reload right after a sign-in stays the subject of the unchanged cases of

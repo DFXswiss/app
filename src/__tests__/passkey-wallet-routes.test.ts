@@ -1,6 +1,7 @@
 import {
   isWalletNewPath,
   isWalletPath,
+  isWalletRootPath,
   isWalletTxPath,
   openedFromParent,
   walletPage,
@@ -81,6 +82,21 @@ describe('passkey wallet routes', () => {
       expect(isWalletNewPath(path)).toBe(false);
     }
     expect(isWalletPath('/wallet/new/more')).toBe(false);
+  });
+
+  // Only /wallet itself starts the passkey sign-in without a click (connect-passkey.tsx).
+  it('knows /wallet itself like the router, and none of the pages below it', () => {
+    for (const path of ['/wallet', '/wallet/', '/Wallet']) expect(isWalletRootPath(path)).toBe(true);
+    for (const path of [
+      '/wallet/receive',
+      '/wallet/new',
+      '/wallet/tx/abc',
+      '/wallet//',
+      '/walletconnect',
+      '/login',
+      '/',
+    ])
+      expect(isWalletRootPath(path)).toBe(false);
   });
 
   it('accepts every wallet page route, with or without a trailing slash', () => {

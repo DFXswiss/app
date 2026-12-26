@@ -53,6 +53,8 @@ import {
   installPrfAuthenticator,
   openReceiveAddress,
   openWallet,
+  showChoice,
+  SIGN_IN,
   type StoredPasskey,
 } from './fixtures/passkey-wallet';
 import {
@@ -161,8 +163,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     const { device } = await openPasswordDevice(page);
 
     // The visitor cancels the browser's passkey dialog: no passkey, no account, back to the welcome step.
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+    await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByLabel('Wallet name').fill('E2E password wallet');
     await device.setUserVerified(false);
@@ -191,7 +192,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
 
     // Back leaves the step: nothing opens, and the locked session ends on wallet-api.
     await leavePasswordStep(page);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     await waitForLiveSessions(accountId, 0);
     expect((await storedSeed(accountId)).seeds).toEqual([]);
@@ -258,7 +259,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
 
     // Back: nothing opens, the session of the sign-in ends on wallet-api.
     await leavePasswordStep(page);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await waitForLiveSessions(accountId, 0);
 
     await loginWithPassword(page, PASSWORD);
@@ -507,7 +508,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     const other = await otherDevice(browser, passkey);
     try {
       await other.goto(`${new URL(page.url()).origin}/wallet?lang=en`);
-      await expect(other.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(other.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await loginWithPassword(other, PASSWORD);
       expect(await openReceiveAddress(other)).toBe(address);
     } finally {

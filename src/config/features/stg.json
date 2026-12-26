@@ -40,7 +40,6 @@
   "walletLoginMetrics": false,
   "walletNewEntry": true,
   "agentWalletLogin": false,
-  "walletLoginCreate": false,
   "walletExpertMode": false,
   "walletReferral": false,
   "complianceBankDataReReview": false

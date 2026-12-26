@@ -333,7 +333,7 @@ require(path);`,
       expect(screen.getByTestId(`connect-${name}`)).toHaveTextContent(wallet);
       if (wallet === WalletType.PASSKEY) {
         expect(mockPasskeyProps).toHaveBeenLastCalledWith(
-          expect.objectContaining({ scrollRef: mockScrollRef, invitation: false }),
+          expect.objectContaining({ scrollRef: mockScrollRef, invitation: false, invited: false }),
         );
       }
     },
@@ -366,7 +366,8 @@ require(path);`,
     renderConnect(WalletType.PASSKEY);
 
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
-    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: false }));
+    // the invitation stays stored on this device, but this page did not come with one that is still due
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: false, invited: false }));
   });
 
   it('tells the passkey connector that a new invitation is pending after an earlier one was carried', async () => {
@@ -397,7 +398,8 @@ require(path);`,
 
       expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
       expect(mockPasskeyProps).toHaveBeenLastCalledWith(
-        expect.objectContaining({ invitation: false, invite: 'Partner' }),
+        // the page came with it all the same, so /wallet starts no passkey prompt by itself
+        expect.objectContaining({ invitation: false, invite: 'Partner', invited: true }),
       );
     });
 

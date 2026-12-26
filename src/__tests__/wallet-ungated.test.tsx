@@ -215,8 +215,8 @@ describe('the wallet entry points with the switch walletEntryPoints on', () => {
 
     fireEvent.click(tile as Element);
 
-    // Without a fresh sign-in target the tile leaves /login for /wallet; with walletPasskeyTilePrompt the wallet then
-    // opens the passkey prompt itself (connect-passkey.test.tsx), and with a fresh target it signs in on /login.
+    // Without a fresh sign-in target the tile leaves /login for /wallet, which opens the passkey prompt itself
+    // (connect-passkey.test.tsx); with a fresh target it signs in on /login.
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/wallet\?lang=en$/);
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
   });

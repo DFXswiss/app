@@ -447,7 +447,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await scannedOffer(page);
     clearCamera();
     await page.reload();
-    const login = page.getByRole('button', { name: 'Log in', exact: true });
+    const login = page.getByRole('button', { name: /^Log in/ });
     if (await login.isVisible({ timeout: 10_000 }).catch(() => false)) await loginWallet(page);
     const hint = page.getByTestId('passkey-spark-open-hint');
     await expect(hint).toBeVisible({ timeout: 120_000 });

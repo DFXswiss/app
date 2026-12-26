@@ -6,11 +6,10 @@
  * verifies, and the seed is derived on the page from a real PRF output.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts), which checks
- * that each of them opens the unlock form. This file covers what happens after the unlock.
+ * that each of them opens the sign-in. This file covers what happens after the unlock.
  *
- * Covered: registration and login with the passkey (the login card of the switch walletLoginCreate creates the wallet
- * without a passkey prompt before Create wallet, the same way for a PRF and a password account, with the single Log in
- * after Sign out of the tab), no way into the main app before and after the unlock, a payment
+ * Covered: registration and login with the passkey (the choice of /wallet creates the
+ * wallet the same way for a PRF and a password account; after Sign out of the tab the login card offers only Log in), no way into the main app before and after the unlock, a payment
  * shown live through wallet-api's event stream without a page reload while the app switch walletLiveUpdates and
  * wallet-api's feature liveUpdates are on (no stream while one is off), Receive (unconfirmed and confirmed in the
  * history and on the transaction page; while wallet-api's feature `portfolioHistory` is on the total and the chart of
@@ -92,8 +91,8 @@ import {
   expectDesk,
   installPrfAuthenticator,
   loginWallet,
-  openReceiveAddress,
   openManualRecipient,
+  openReceiveAddress,
   openSendAmount,
   openSettingsGroup,
   openWallet,
@@ -101,6 +100,8 @@ import {
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
+  showChoice,
+  SIGN_IN,
   signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
@@ -612,7 +613,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // comes from the passkey's PRF output, so the address is the same.
     await signOutWallet(page);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await loginWallet(page);
     expect(await openReceiveAddress(page)).toBe(address);
     expect(await device.passkeys()).toHaveLength(1);
@@ -678,7 +679,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.reload.v1'))).toBeNull();
 
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('alert')).toHaveCount(0);
     await loginWallet(page);
     expect(await openReceiveAddress(page)).toBe(address);
@@ -721,7 +722,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/');
       await expect(page.locator('img[src*="/images/app/kaufen_"]')).toHaveCount(1, { timeout: 30_000 });
     }
-    await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+    await expect(page.getByText(SIGN_IN)).toHaveCount(0);
 
     await openWallet(page);
     await registerWallet(page, 'E2E own product');
@@ -1430,9 +1431,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.reload();
     if (kept) {
       await expectDesk(page);
-      await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+      await expect(page.getByText(SIGN_IN)).toHaveCount(0);
     } else {
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     }
     const headers = await sample.allHeaders();
     let status = 0;
@@ -1580,7 +1581,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await registerWallet(page, 'E2E outage wallet');
     await signOutWallet(page);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
 
     // The login's first request to wallet-api (authenticate/begin) meets front-api's 503 for an unreachable
     // wallet-api: M-14 names the unreachable wallet service, never the raw answer.
@@ -1767,8 +1768,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     test.setTimeout(180_000);
     await installPrfAuthenticator(page);
     await openWallet(page);
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+    await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
 
@@ -2158,7 +2158,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.getByLabel('I understand that this cannot be undone.').check();
     await page.getByRole('button', { name: 'Block', exact: true }).click();
     await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByText(SIGN_IN)).toBeVisible();
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
 
     // wallet-api refuses the revoked passkey (401 PasskeyCredentialRevoked, wrapped by the wallet package as
@@ -2185,53 +2185,51 @@ test.describe('Passkey wallet with wallet-api', () => {
     });
     await signOutWallet(page);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('This passkey does not belong to a DFX wallet')).toBeVisible({ timeout: 30_000 });
     // The card offers the new wallet in the M-14 wording.
     await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
   });
 
-  // #2225, switch walletLoginCreate: the login card offers a new wallet before any passkey prompt opens; Back of the
-  // welcome step returns to the card, and the passkey is created only by Create wallet. The card is the same for a PRF
-  // and a password account: after Sign out this tab shows the single Log in, after a reload both again, and Log in
-  // asks for the passkey in one step.
-  const PASSWORD_LOGIN_CARD = 'correct horse battery login card';
+  // Once the prompt /wallet opened by itself was refused, the choice offers a new wallet; Back of the welcome step returns
+  // to the choice, and the passkey is created only by Create wallet. The choice is the same for a PRF and a password
+  // account: after Sign out this tab shows the login card with the single Log in, after a reload the choice again, whose
+  // Log in with existing wallet asks for the passkey in one step.
+  const PASSWORD_CHOICE = 'correct horse battery choice';
   for (const kind of ['PRF', 'password'] as const) {
-    test(`the login card offers a new wallet the same way for a ${kind} account`, async ({ page }) => {
+    test(`the choice of /wallet offers a new wallet the same way for a ${kind} account`, async ({ page }) => {
       test.setTimeout(240_000);
-      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E login card password switched off', 'loc'))) return;
+      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E choice password switched off', 'loc'))) return;
       const device = await installPrfAuthenticator(page, { prf: kind === 'PRF' });
       const requests = recordWalletRequests(page);
-      const ceremonies = () => requests.filter((request) => /\/v1\/wallet\/(register|authenticate)\//.test(request));
+      const ceremonies = () => requests.filter((request) => /\/v1\/wallet\/register\//.test(request));
       const create = page.getByRole('button', { name: 'Create a new wallet' });
       await openWallet(page);
-      await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
-      if (!switchOn('walletLoginCreate')) {
-        await expect(create).toHaveCount(0);
-        return;
-      }
+      const question = page.getByText('Do you already have a DFX wallet?');
+      await expect(question).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
 
       await create.click();
       await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
       // the Back of the welcome step: the icon button of the flow frame, named by its label only
       await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible();
+      await expect(question).toBeVisible();
       await create.click();
-      await page.getByLabel('Wallet name').fill(`E2E login card ${kind}`);
+      await page.getByLabel('Wallet name').fill(`E2E choice ${kind}`);
       expect(ceremonies()).toEqual([]);
       expect(await device.passkeys()).toHaveLength(0);
       await page.getByRole('button', { name: 'Create wallet' }).click();
       if (kind === 'password') {
         await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
-        await page.getByLabel('Password', { exact: true }).fill(PASSWORD_LOGIN_CARD);
-        await page.getByLabel('Confirm password').fill(PASSWORD_LOGIN_CARD);
+        await page.getByLabel('Password', { exact: true }).fill(PASSWORD_CHOICE);
+        await page.getByLabel('Confirm password').fill(PASSWORD_CHOICE);
         await page.getByRole('checkbox').uncheck();
         await page.getByRole('button', { name: 'Set password' }).click();
       }
       await expectDesk(page);
       expect(await device.passkeys()).toHaveLength(1);
-      expect(ceremonies().some((request) => request.includes('/v1/wallet/register/'))).toBe(true);
+      expect(ceremonies()).not.toEqual([]);
 
       // Sign out of this tab: the card waits for this wallet's own factor and offers only Log in.
       await page.getByRole('button', { name: 'Settings' }).click();
@@ -2241,13 +2239,12 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
       await expect(create).toHaveCount(0);
 
-      // A reload keeps no sign-out: the card is the same as before for either account type.
+      // A reload keeps no sign-out: the choice is the same as before for either account type.
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+      await expect(question).toBeVisible({ timeout: 30_000 });
       await expect(create).toBeVisible();
       const signIns = countPasskeySignIns(page);
-      await page.getByRole('button', { name: 'Log in', exact: true }).click();
+      await page.getByRole('button', { name: 'Log in with existing wallet' }).click();
       if (kind === 'PRF') await expectDesk(page);
       else await expect(page.getByLabel('Password', { exact: true })).toBeVisible({ timeout: 30_000 });
       expect(signIns()).toBe(1);
@@ -2386,7 +2383,7 @@ test.describe('Passkey wallet through an invitation link', () => {
       `${PASSKEY_PAGE_ORIGIN}/wallet?invite=${encodeURIComponent(walletName)}&lang=en`,
       mailSession,
     );
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await registerWallet(page, 'E2E invitation over a session');
 
     // the passkey wallet asks before its sign-in for the invitation replaces the mail account's session; Continue
@@ -2466,7 +2463,7 @@ test.describe('Passkey wallet through an invitation link', () => {
       const target = new URL(copied ?? '');
       target.searchParams.set('lang', 'en');
       await page.goto(target.toString());
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await registerWallet(page, 'E2E invitation from an in-app browser');
 
       const response = await signIn;
@@ -2579,11 +2576,11 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await page.reload();
     if (kept) {
       await expect(page.getByRole('region', { name: /^(Receive|Sell)$/ })).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+      await expect(page.getByText(SIGN_IN)).toHaveCount(0);
       expect(signIns()).toBe(0);
       return;
     }
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
   }
 
@@ -2773,7 +2770,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // makeTradeReady the password account asks for its password (after the passkey where the reload restores nothing).
     const { userDataId } = await makeTradeReady(page, address, [], {
       reopen: async (reloaded) => {
-        const login = reloaded.getByText('Log in with your passkey');
+        const login = reloaded.getByText(SIGN_IN);
         const unlock = reloaded.getByRole('heading', { name: 'Unlock your wallet' });
         await expect(login.or(unlock)).toBeVisible({ timeout: 30_000 });
         if (await login.isVisible()) await reloaded.getByRole('button', { name: 'Log in' }).click();
@@ -2949,7 +2946,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       accountLists.push(await response.text().catch(() => ''));
     });
     await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`, otherAccount.jwt);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect
       .poll(() => accountLists.some((list) => list.includes('Other account BA')), { timeout: 30_000 })
       .toBe(true);
@@ -2968,11 +2965,13 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // address of another account for that session with 409 'Address already linked to another account'; the sign-in
     // then repeats once without the bearer (the SDK's useAuth().authenticate and the app's sign-in-challenge.hook.ts),
     // which opens the wallet's own session.
-    await expect.poll(() => signInAnswers, { timeout: 60_000 }).toEqual([
-      { address, status: 201 },
-      { address, status: 409 },
-      { address, status: 201 },
-    ]);
+    await expect
+      .poll(() => signInAnswers, { timeout: 60_000 })
+      .toEqual([
+        { address, status: 201 },
+        { address, status: 409 },
+        { address, status: 201 },
+      ]);
     expect(signIns).toEqual([address, address, address]);
     const sell = walletPage(page, 'Sell');
     await expect(sell.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
@@ -3005,7 +3004,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     trackRow('user_data', mailAccount.id);
     await ensurePasskeyPage();
     await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`, mailSession);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await registerWallet(page, 'E2E cancel over a session');
 
     // Bank purchase asks; Cancel leaves the customer on Receive, still signed in with the mail account
@@ -3084,7 +3083,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(sold).toContainText(/≈ \+\d+(\.\d{1,2})? [A-Z]{3}/);
     await expect(history.getByRole('button').filter({ hasText: /Sent|Bitcoin gesendet/ })).toHaveCount(0);
     await sold.click();
-    await expect(page.getByRole('heading', { level: 1, name: /Sale of Bitcoin|Sold/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { level: 1, name: /Sale of Bitcoin|Sold/ })).toBeVisible({
+      timeout: 30_000,
+    });
     await expect(page.getByText('Proceeds', { exact: true })).toBeVisible();
     await expect(page.getByText(/about \d+(\.\d{1,2})? [A-Z]{3}/)).toBeVisible();
     await expect(page.getByText('Payout account', { exact: true })).toBeVisible();

@@ -23,7 +23,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { FURTHER_WALLETS_BROWSER_ARGS, FURTHER_WALLETS_ENV as ENV } from './fixtures/further-wallets';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator, openSettingsGroup } from './fixtures/passkey-wallet';
+import { expectDesk, installPrfAuthenticator, openSettingsGroup, showChoice } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
 
 // The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
@@ -70,8 +70,7 @@ test.describe('Passkey wallet: the password belongs to this wallet in the passwo
     await openWalletAt(page, origin);
 
     // A new wallet with a passkey without PRF: the password step follows.
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+    await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByLabel('Wallet name').fill('E2E password manager');
     await page.getByRole('button', { name: 'Create wallet' }).click();

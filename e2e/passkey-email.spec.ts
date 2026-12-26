@@ -390,7 +390,7 @@ test.describe('Wallet with e-mail and password', () => {
       if (request.url().includes('/v1/wallet/email/')) emailRequests.push(request.url());
     });
     await openEmail(page, false);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Use e-mail and password' })).toHaveCount(0);
     expect(emailRequests).toEqual([]);
   });
@@ -398,13 +398,12 @@ test.describe('Wallet with e-mail and password', () => {
   test('offers the e-mail account on the start screen and in the welcome step', async ({ page }) => {
     // 10:00 in the browser's time zone (Europe/Zurich, UTC+1 in December): the default wallet name of the welcome step.
     await page.clock.setFixedTime(new Date('2026-12-15T09:00:00Z'));
-    await openDesk(page, 'unlocked', true, { features: { emailPasswordLogin: true } });
+    await openDesk(page, 'unlocked', false, { features: { emailPasswordLogin: true } });
+    // The choice the prompt of /wallet ends on is the start screen, with the e-mail account as its third way.
+    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Use e-mail and password' })).toBeVisible();
-    // Switch walletLoginCreate: a new wallet is offered on the start screen too (#2225).
     await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-start.png', { fullPage: true });
-    await page.getByRole('button', { name: 'Log in', exact: true }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Use e-mail and password instead' })).toBeVisible();
@@ -490,7 +489,7 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByText('Please enter the password.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-login-invalid.png', { fullPage: true });
     await page.getByRole('button', { name: 'Use a passkey instead' }).click();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
   });
 
   test('creates a wallet, signs out, and opens it again with the e-mail address and the password', async ({ page }) => {
@@ -542,8 +541,8 @@ test.describe('Wallet with e-mail and password', () => {
   });
 
   // A new opening of the app (walletPasskeyOnOpen, on in test.json) drops the kept entry, also of an account kept
-  // unlocked on this device: nothing opens by itself, the start screen offers the e-mail account, and its login with the
-  // address and the password opens the wallet again, without any passkey ceremony.
+  // unlocked on this device: like every opening it asks for a passkey once, the choice after it offers the e-mail account,
+  // and its login with the address and the password opens the wallet again, without a further passkey ceremony.
   test('opens an e-mail account again through its e-mail login after a new opening', async ({ page }) => {
     const passkeyRequests: string[] = [];
     page.on('request', (request) => {
@@ -551,6 +550,7 @@ test.describe('Wallet with e-mail and password', () => {
     });
     await openEmail(page);
     await createAccount(page);
+    passkeyRequests.length = 0;
     await page.goto('/wallet?feature=Passkey&lang=en');
     await expect(page.getByRole('button', { name: 'Use e-mail and password' })).toBeVisible({ timeout: 30000 });
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
@@ -559,7 +559,7 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeVisible();
     await logIn(page);
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60000 });
-    expect(passkeyRequests).toEqual([]);
+    expect(passkeyRequests).toHaveLength(1);
   });
 
   test('changes the password of an e-mail account with the current password', async ({ page }) => {

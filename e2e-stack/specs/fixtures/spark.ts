@@ -20,7 +20,13 @@ import { expect } from '@playwright/test';
 import QRCode from 'qrcode';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED, HOSTED_RESOLVER_ARGS } from './hosted-wallet';
 import { isolateFromExternalHosts } from './index';
-import { expectDesk, installPrfAuthenticator, registerWallet, type VirtualPasskeyDevice } from './passkey-wallet';
+import {
+  expectDesk,
+  installPrfAuthenticator,
+  registerWallet,
+  SIGN_IN,
+  type VirtualPasskeyDevice,
+} from './passkey-wallet';
 import { fakeCameraArgs } from './qr-camera';
 import { type LnurlServer, standInLnurlServer } from './third-party';
 import { walletAccountOfCredential, walletApiGet, walletApiPost, walletDb } from './wallet-api';
@@ -210,10 +216,10 @@ export async function sparkPage(
   return { context, page, requests: recordApiAnswers(page), lnurlServer };
 }
 
-/** Opens /wallet of the DEV build and waits for the passkey login form. */
+/** Opens /wallet of the DEV build and waits for its sign-in. */
 export async function openSparkWallet(page: Page): Promise<void> {
   await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
 }
 
 /**

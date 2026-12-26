@@ -19,10 +19,12 @@ jest.mock('../contexts/settings.context', () => ({
 
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
+// A wallet page whose login card waits for a click; /wallet itself starts the passkey sign-in by itself (its own case).
+let mockPathname = '/wallet/receive';
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: () => ({}),
-  useLocation: () => ({ pathname: '/wallet', search: '', state: null }),
+  useLocation: () => ({ pathname: mockPathname, search: '', state: null }),
 }));
 
 jest.mock('@dfx.swiss/wallet', () => ({
@@ -204,13 +206,12 @@ async function logIn(address = ADDRESS, password = PASSWORD): Promise<void> {
 describe('ConnectPasskey with the e-mail sign-in', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // The passkey on every opening (walletPasskeyOnOpen) is switched on only by the cases of that switch below, and the
-    // new wallet on the login card (walletLoginCreate) only by its own case, so the other cases keep their buttons.
+    mockPathname = '/wallet/receive';
+    // The passkey on every opening (walletPasskeyOnOpen) is switched on only by the cases of that switch below.
     Object.assign(FeatureFlags, flags, {
       passwordWallet: true,
       walletReload: false,
       walletPasskeyOnOpen: false,
-      walletLoginCreate: false,
     });
     // wallet-api offers the e-mail account (`features.emailPasswordLogin` of GET /v1/wallet/config).
     resetWalletFeatures();
@@ -253,15 +254,35 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
   });
 
   describe('switch on', () => {
-    it('offers Log in, a new wallet and the e-mail sign-in with walletLoginCreate, without a passkey prompt', async () => {
-      FeatureFlags.walletLoginCreate = true;
+    // The way back of the wallet page at the top left has only its label.
+    const buttonNames = () =>
+      screen.getAllByRole('button').map((button) => button.textContent || button.getAttribute('aria-label'));
+
+    it('offers Log in and the e-mail sign-in on the login card, without a passkey prompt', async () => {
       await renderReady();
-      // The way back of the wallet page at the top left has only its label.
-      const names = screen
-        .getAllByRole('button')
-        .map((button) => button.textContent || button.getAttribute('aria-label'));
-      expect(names).toEqual(['Back to DFX', 'Log in', 'Create a new wallet', 'Use e-mail and password']);
+      expect(buttonNames()).toEqual(['Back to DFX', 'Log in', 'Use e-mail and password']);
       expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    // /wallet opened directly: its prompt opens by itself, and the login card with the e-mail sign-in never shows, so the
+    // choice after the dismissed prompt offers it.
+    it('offers the e-mail sign-in on the choice after the prompt /wallet opened by itself', async () => {
+      mockPathname = '/wallet';
+      mockLogin.mockRejectedValue(Object.assign(new Error('NotAllowedError'), { name: 'NotAllowedError' }));
+      await renderReady();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(buttonNames()).toEqual([
+        'Back to DFX',
+        'Log in with existing wallet',
+        'Create a new wallet',
+        'Use e-mail and password',
+      ]);
+      await click('Use e-mail and password');
+      expect(screen.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeInTheDocument();
+      // leaving it for the passkey returns to the choice, with no second prompt
+      await click('Use a passkey instead');
+      expect(screen.getByRole('button', { name: 'Log in with existing wallet' })).toBeInTheDocument();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
     });
 
     it('offers the e-mail sign-in beside the passkey login and opens the wallet with it', async () => {

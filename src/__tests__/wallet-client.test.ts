@@ -463,6 +463,11 @@ describe('createWalletClient', () => {
       bitcoinNetwork: 'regtest',
     });
     expect(mockAuth.login).toHaveBeenCalledWith();
+    // The sign-in /wallet starts by itself has no click before it: only that one asks the package to do without.
+    await client.login(true);
+    expect(mockAuth.login).toHaveBeenLastCalledWith(undefined, { withoutUserActivation: true });
+    await client.login(false);
+    expect(mockAuth.login).toHaveBeenLastCalledWith();
     // The chosen wallet name becomes the WebAuthn user name and display name of the passkey.
     expect(mockAuth.register).toHaveBeenCalledWith({ walletName: 'My wallet' });
   });

@@ -128,6 +128,25 @@ async function stubPasskeyPlatform(page: Page, available = true): Promise<void> 
   }, available);
 }
 
+// /wallet opens the passkey prompt by itself; here the device refuses it, as a dismissal or a browser that wants a click
+// first does, and the wallet rests on the choice.
+async function refusePrompt(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    navigator.credentials.get = (() =>
+      Promise.reject(
+        new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError'),
+      )) as CredentialsContainer['get'];
+  });
+  await page.route('**/v1/wallet/authenticate/begin', (route) =>
+    fulfillJson(route, {
+      challengeId: '11111111-1111-4111-8111-111111111111',
+      challenge: Buffer.from(Array.from({ length: 32 }, (_, index) => index + 1)).toString('base64url'),
+      rpId: 'localhost',
+      timeout: 600000,
+    }),
+  );
+}
+
 // Playwright freezes CSS animations on the first frame. That frame of this spinner has a
 // one-unit dash, and the real circle is 30px on a full-page shot. The shot enlarges it,
 // draws the track, and pins a visible arc.
@@ -257,21 +276,22 @@ test.describe('/wallet passkey entry', () => {
     await shoot(page, 'wallet-entry-blocked.png', [notice]);
   });
 
-  test('opens the passkey form without leaving /wallet', async ({ page }) => {
+  test('shows the choice after a refused prompt without leaving /wallet', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
+    await refusePrompt(page);
     await page.goto('/wallet?lang=en');
 
-    const heading = page.getByText('Log in with your passkey');
-    const login = page.getByRole('button', { name: 'Log in' });
+    const heading = page.getByText('Do you already have a DFX wallet?');
+    const login = page.getByRole('button', { name: 'Log in with existing wallet' });
     await expect(heading).toBeVisible();
     await expect(login).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Create passkey' })).toHaveCount(0);
     await expectWalletAddress(page);
-    await page.getByTestId('passkey-login-card').evaluate(async (card) => {
+    await page.getByTestId('passkey-choice-card').evaluate(async (card) => {
       const match = getComputedStyle(card).backgroundImage.match(/url\("([^"]+)"\)/);
-      if (!match) throw new Error('Missing Passkey login card background image');
+      if (!match) throw new Error('Missing Passkey choice card background image');
       const background = new Image();
       background.src = match[1];
       await background.decode();
@@ -283,10 +303,11 @@ test.describe('/wallet passkey entry', () => {
     await stubPasskeyPlatform(page);
     await plantAccountToken(page);
     await installRoutes(page);
+    await refusePrompt(page);
     await page.goto('/wallet?lang=en');
-    // A DFX session that existed when /wallet opened shows the unlock form, without the main app's header: the
+    // A DFX session that existed when /wallet opened shows the choice of the passkey sign-in, without the main app's header: the
     // wallet is a product of its own, no logo link to / and no menu.
-    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
     await expect(page.locator('a[href="/"]')).toHaveCount(0);
     await page.waitForFunction(() => typeof (window as unknown as PasskeyWindow).__dfxSetOpenPasskey === 'function');
@@ -301,22 +322,21 @@ test.describe('/wallet passkey entry', () => {
     const settings = page.getByRole('button', { name: 'Settings' });
     await expect(settings).toBeVisible();
     await expect(page.getByRole('img', { name: 'DFX' })).toHaveCount(0);
-    await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+    await expect(page.getByText('Do you already have a DFX wallet?')).toHaveCount(0);
     await expectWalletAddress(page);
     await shoot(page, 'wallet-entry-signed-in-passkey.png', [settings]);
   });
 
-  // The wallet page shows no app header: a sign-in card after the login card has its way back at the top left and
-  // returns to the login card in place (CONTRIBUTING.md, "Navigation: the way back"). Here the sign-in fails (the
-  // mocked wallet-api answers no login options), which shows the error card.
-  test('shows the way back at the top left of a sign-in card on /wallet and returns to the login card', async ({
+  // The wallet page shows no app header: a sign-in card has its way back at the top left and returns in place to the
+  // card the wallet rests on (CONTRIBUTING.md, "Navigation: the way back"). Here the sign-in /wallet starts by itself
+  // fails (the mocked wallet-api answers no login options), which shows the error card; the wallet rests on the choice.
+  test('shows the way back at the top left of a sign-in card on /wallet and returns to the choice', async ({
     page,
   }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
     await page.goto('/wallet?lang=en');
 
-    await page.getByRole('button', { name: 'Log in' }).click();
     const card = page.getByRole('alert');
     const back = page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back' });
     await expect(card).toHaveText('Something went wrong. Your bitcoin is safe. Please try again.');
@@ -326,24 +346,25 @@ test.describe('/wallet passkey entry', () => {
     await shoot(page, 'wallet-entry-sign-in-card-back.png', [back, card]);
 
     await back.click();
-    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    // The login card's one control at the top left is "Back to DFX" (no page the customer cannot get out of: a decision
+    await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
+    // The choice's one control at the top left is "Back to DFX" (no page the customer cannot get out of: a decision
     // of 2026-12-15 under the owner's mandate, reversible by the owner), the second step out of the wallet.
-    const loginBack = page.getByTestId('passkey-flow-back');
-    await expect(loginBack.getByRole('button')).toHaveCount(1);
-    await expect(loginBack.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
+    const choiceBack = page.getByTestId('passkey-flow-back');
+    await expect(choiceBack.getByRole('button')).toHaveCount(1);
+    await expect(choiceBack.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     await expectWalletAddress(page);
   });
 
-  test('opens the passkey form on /wallet also when a DFX session is already signed in', async ({ page }) => {
+  test('shows the choice after a refused prompt also when a DFX session is already signed in', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await plantAccountToken(page);
     await installRoutes(page);
+    await refusePrompt(page);
     await page.goto('/wallet?lang=en');
 
-    const heading = page.getByText('Log in with your passkey');
-    const login = page.getByRole('button', { name: 'Log in' });
+    const heading = page.getByText('Do you already have a DFX wallet?');
+    const login = page.getByRole('button', { name: 'Log in with existing wallet' });
     await expect(heading).toBeVisible();
     await expect(login).toBeVisible();
     await expect(page.locator('img[src*="/kaufen_"]')).toHaveCount(0);

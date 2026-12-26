@@ -346,18 +346,20 @@ test.describe('Login wallet selection', () => {
   test('opens the passkey wallet on /wallet from the DFX Wallet tile and keeps the query', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
+    const prompts = await countPasskeyPrompts(page);
     await page.goto('/login/wallet?feature=Passkey&lang=en');
 
     await page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true }).click();
 
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
-    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    // As every opening of /wallet it opens the passkey prompt by itself.
+    await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
+    await expect.poll(prompts).toBe(1);
   });
 
-  // Product owner order of 2026-12-17, switch walletPasskeyTilePrompt as the test switch set holds it: the click is the
-  // choice of the passkey sign-in, so /wallet opens its prompt instead of its login card (passkey-login.spec.ts, "the
-  // Passkey tile of /login", follows it to the open wallet). The prompts are counted in the page (a reload resets them)
+  // /wallet opens its prompt instead of its login card (passkey-login.spec.ts, "the Passkey tile of /login" and "/wallet
+  // opened directly", follow it to the open wallet). The prompts are counted in the page (a reload resets them)
   // and the views are checked at single moments, without an observer.
   test('opens the passkey prompt on /wallet from the Passkey tile of /login and keeps the query', async ({ page }) => {
     await stubPasskeyPlatform(page);
@@ -380,16 +382,15 @@ test.describe('Login wallet selection', () => {
     // No screenshot: this view is the baseline passkey-login-preparing-ceremony.png of passkey-login.spec.ts.
   });
 
-  // The other entries keep the login card: here DFX Bitcoin Wallet of the selection (above) and a direct /wallet.
-  test('shows the login card of /wallet opened directly, without a prompt', async ({ page }) => {
+  test('opens the passkey prompt of /wallet opened directly, without a click', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
     const prompts = await countPasskeyPrompts(page);
     await page.goto('/wallet?feature=Passkey&lang=en');
-    await expect(page.getByText('Log in with your passkey')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    // The login card is the settled view: no prompt opened on the way to it.
-    expect(await prompts()).toBe(0);
+    await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+    await expect.poll(prompts).toBe(1);
   });
 
   test('offers no entry into the passkey wallet to an integrator sign-in with a redirect-uri', async ({ page }) => {

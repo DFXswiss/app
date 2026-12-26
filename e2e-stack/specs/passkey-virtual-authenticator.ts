@@ -6,14 +6,48 @@ import type { Page } from '@playwright/test';
 export const PASSKEY_PAGE_ORIGIN = 'http://localhost:3001';
 
 /**
+ * The sign-in of the passkey wallet at rest: the choice /wallet rests on after the prompt it opened by itself was
+ * refused or dismissed, or the login card (a wallet subpage, a signed-out or locked tab).
+ */
+export const SIGN_IN = /^(Log in with your passkey|Do you already have a DFX wallet\?)$/;
+
+/**
+ * /wallet opens the passkey prompt by itself (CONTRIBUTING.md, "The passkey prompt of `/wallet`"). The page's browser
+ * refuses such a prompt until the visitor clicked or pressed a key in the document, with the NotAllowedError of a
+ * browser that wants a gesture first, so a case that is not about the automatic start signs in with its own click. Only
+ * `get` is refused: a creation always follows a click.
+ */
+export async function refusePromptBeforeClick(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    let clicked = false;
+    const note = () => {
+      clicked = true;
+    };
+    window.addEventListener('pointerdown', note, { capture: true });
+    window.addEventListener('keydown', note, { capture: true });
+    const credentials = navigator.credentials;
+    if (!credentials) return;
+    const nativeGet = credentials.get.bind(credentials);
+    credentials.get = ((options?: CredentialRequestOptions) =>
+      clicked
+        ? nativeGet(options)
+        : Promise.reject(
+            new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError'),
+          )) as CredentialsContainer['get'];
+  });
+}
+
+/**
  * Chromium virtual authenticator plus a PRF wrapper.
  *
  * The virtual authenticator signs the attestation and the assertion, which is what the API checks.
  * It does not return PRF output. The wrapper keeps those bytes and, only when PRF is missing, adds
  * a fixed 32-byte result. The wallet strips that result before the request leaves the tab. The same
- * bytes on create and get keep the seed check stable for this browser profile.
+ * bytes on create and get keep the seed check stable for this browser profile. A prompt before the first click is
+ * refused ({@link refusePromptBeforeClick}).
  */
 export async function installVirtualPasskey(page: Page): Promise<void> {
+  await refusePromptBeforeClick(page);
   await page.addInitScript(() => {
     const prf = new Uint8Array(32);
     for (let index = 0; index < prf.length; index += 1) prf[index] = (index * 7 + 3) & 255;

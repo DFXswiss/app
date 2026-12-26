@@ -1096,7 +1096,7 @@ describe('HomeScreen', () => {
       mockState.appParams = { mode: 'login' };
     }
 
-    // Off: exactly the tile as before, a plain link to /wallet, whose login card asks for Log in.
+    // Off: a plain link to /wallet, which starts the passkey sign-in as for every other opening (connect-passkey.test.tsx).
     it('opens /wallet without the request with the switch off, in both layouts', () => {
       FeatureFlags.walletPasskeyTilePrompt = false;
       realLoginPage();

@@ -7,6 +7,8 @@ import {
   openSettingsGroup,
   openWallet,
   type SettingsGroup,
+  showChoice,
+  SIGN_IN,
   type VirtualPasskeyDevice,
 } from './passkey-wallet';
 import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from './wallet-api';
@@ -127,8 +129,7 @@ export async function expectNoPasswordWallet(
 ): Promise<string[]> {
   const requests = recordWalletRequests(page);
   const before = device.createdCredentialIds().length;
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await showChoice(page);
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
@@ -195,7 +196,7 @@ export async function openPasswordDevice(
     await openWalletAt(page, origin);
   } else {
     await page.goto(`${origin}${path}${path.includes('?') ? '&' : '?'}lang=en`);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
   }
   return { device, origin };
 }
@@ -263,12 +264,11 @@ export function passwordStep(page: Page, mode: 'set' | 'unlock'): Locator {
 }
 
 /**
- * From the login start to the set step of a new password account: Log in finds no passkey, Create a new wallet, the
+ * From the sign-in at rest to the set step of a new password account: no passkey found, Create a new wallet, the
  * name, Create wallet; the browser saves a passkey without PRF and wallet-api registers a password account.
  */
 export async function startPasswordRegistration(page: Page, walletName: string): Promise<Locator> {
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await showChoice(page);
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
   await page.getByLabel('Wallet name').fill(walletName);
