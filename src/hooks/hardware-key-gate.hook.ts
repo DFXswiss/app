@@ -37,7 +37,8 @@ import { useNavigation } from './navigation.hook';
 // comes first: when it answers, the whole proof - and, for an account without any active key, the registration of its
 // first YubiKey - runs without a touch, a prompt or a click. Only when the helper does not answer does the gate fall back
 // to WebAuthn in the browser: its YubiKey prompt starts by itself as soon as the page is in front, one touch and no
-// click; an account whose keys are on the helper path only adds its YubiKey for this browser there, with one button. No screen waits for a proof with another key. Only while the API's approval switch
+// click; an account whose keys are on the helper path only adds its YubiKey for this browser there, with one button. No
+// screen waits for a proof with another key. Only while the API's approval switch
 // (hardwareKeyAdminApproval) is on (status approvalRequired, nextStep Approval, refusal HardwareKeyApprovalPending; the
 // app has no switch of its own) does a key without the approval of an admin wait for it on its own screen, which looks
 // again by itself. Through the helper the sign-in adds no further YubiKey to an account that has a key (owner decision
@@ -470,7 +471,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       // a connection problem after a touch is retried by reading the status, never by asking for a touch by itself; for
       // a registration the status also tells whether the API stored the key before its answer got lost. That re-check
       // (by itself after HARDWARE_KEY_POLL_MS.error) may reach 'confirm' again, a new arrival whose prompt starts once
-      // more by itself; each such round needs a real touch whose answer got lost, so it is no automatic loop
+      // more by itself. After a touch whose answer got lost, the next prompt needs a real touch again. Lost login options
+      // open no prompt at all: they are asked for again once per re-check, every HARDWARE_KEY_POLL_MS.error, and never
+      // faster
       if (afterTouch) retryAction.current = 'run';
       update({ step: 'error', errorKind: 'network' });
     },
@@ -839,6 +842,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         const abort = new AbortController();
         promptAbort.current = abort;
         const assertion = await guard(getHardwareKeyAssertion(options, abort.signal));
+        // the prompt is closed: a later end of this attempt has nothing to abort
+        promptAbort.current = undefined;
         update({ step: 'working' });
         const { accessToken } = await guard(api.verifyWebAuthnLogin({ challenge: options.challenge, ...assertion }));
         finish(accessToken);

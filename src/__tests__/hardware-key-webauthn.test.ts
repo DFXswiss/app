@@ -133,6 +133,25 @@ describe('hardware-key WebAuthn', () => {
     await expect(assertion).rejects.toMatchObject({ kind: 'cancelled' });
   });
 
+  it('hands the hints of the login options to the browser', async () => {
+    mockGet.mockResolvedValue({
+      rawId: bytes(7, 8, 9),
+      response: { clientDataJSON: bytes(1), authenticatorData: bytes(2), signature: bytes(3) },
+    });
+
+    await getHardwareKeyAssertion({ ...loginOptions, hints: ['security-key'] });
+
+    expect(mockGet.mock.calls[0][0].publicKey.hints).toEqual(['security-key']);
+  });
+
+  it('names a refusal without a message as failed, with a message of its own', async () => {
+    mockGet.mockRejectedValueOnce(undefined);
+    await expect(getHardwareKeyAssertion(loginOptions)).rejects.toMatchObject({
+      kind: 'failed',
+      message: 'WebAuthn failed',
+    });
+  });
+
   it.each([
     ['NotAllowedError', 'cancelled'],
     ['AbortError', 'cancelled'],
