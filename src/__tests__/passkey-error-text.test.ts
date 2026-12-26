@@ -695,7 +695,7 @@ describe('texts', () => {
     [
       'passkey-payment.ts',
       [
-        'Open your passkey wallet first.',
+        'Open your DFX Web Wallet first.',
         'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
       ],
     ],

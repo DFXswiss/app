@@ -24,6 +24,9 @@ describe('passkey wallet routes', () => {
       sell: '/wallet/sell',
       ultra: '/wallet/ultra',
       referral: '/wallet/referral',
+      support: '/wallet/support',
+      'support-new': '/wallet/support/new',
+      'support-ticket': '/wallet/support/ticket',
     });
     expect(new Set(Object.values(WALLET_PATHS)).size).toBe(Object.keys(WALLET_PATHS).length);
   });
@@ -39,9 +42,16 @@ describe('passkey wallet routes', () => {
       ultra: 'home',
       // The referral page opens from the settings; Back returns to the wallet, as from DFX Ultra.
       referral: 'home',
+      support: 'home',
+      'support-new': 'support',
+      'support-ticket': 'support',
     });
     expect(WALLET_TITLES.ultra).toBe('DFX Ultra');
     expect(WALLET_TITLES.referral).toBe('Recommendations');
+    // The support pages: the list, a new ticket, and the chat (named after its ticket once loaded).
+    expect(WALLET_TITLES.support).toBe('Support');
+    expect(WALLET_TITLES['support-new']).toBe('Create ticket');
+    expect(WALLET_TITLES['support-ticket']).toBe('Support ticket');
     expect(
       new Set([
         WALLET_TITLES.receive,
