@@ -17,6 +17,9 @@ export interface SupportWaitTier {
   escalation: boolean;
 }
 
+// The app a ticket was opened from, as the API answers it (ClientSource in DFXswiss/backend).
+export type SupportIssueSource = 'DFX' | 'RealUnit';
+
 export interface SupportIssueListItem {
   id: number;
   uid: string;
@@ -26,8 +29,7 @@ export interface SupportIssueListItem {
   name: string;
   clerk?: string;
   department?: string;
-  // App the ticket was opened from ('DFX' or 'RealUnit'); missing from an API that predates the field.
-  source?: string;
+  source?: SupportIssueSource; // missing from an API that predates the field
   created: string;
   updated?: string;
   messageCount: number;

@@ -162,6 +162,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `POST /v1/support/debug` with a fixed three-row result, a 400 with two validation messages and a 403
   `Endpoint disabled`, so a green run proves that the page renders those answers, not that the API produces them;
   `e2e-stack/specs/support-debug.spec.ts` runs the page against the real API.
+- **The App column cases of the support lists write the RealUnit wallet and the RealUnit customer as starting rows.**
+  `e2e-stack/specs/support-dashboard.spec.ts` and `e2e-stack/specs/realunit.spec.ts` open a ticket through the real
+  `POST /v1/support/issue` with the X-Client `realunit-app`, as the RealUnit app does, and read its source on the
+  screen. The API attributes such a ticket to the wallet named `RealUnit`, which production has and the database of
+  the stack has no seed of: `createSupportIssue` (`e2e-stack/specs/fixtures/factories.ts`) writes it once by SQL and
+  keeps it for the run. The RealUnit list case also sets the `RealUnit` service provider on the customer's account by
+  SQL, the scope of `GET /v1/realunit/support/list`. A green run does not prove that the RealUnit app sends that
+  header, how the account of a real RealUnit customer gets its service provider, or that production's wallet carries
+  the name the API looks for.
 - **The full-stack debug-query case switches the endpoint off through a planted setting.**
   `e2e-stack/specs/support-debug.spec.ts` writes `["SupportDebug"]` into the `disabledProcess` setting row as the
   starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
