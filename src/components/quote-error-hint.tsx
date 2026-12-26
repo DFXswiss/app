@@ -7,7 +7,6 @@ import {
   StyledInfoText,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import type { JSX } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useKycHelper } from '../hooks/kyc-helper.hook';

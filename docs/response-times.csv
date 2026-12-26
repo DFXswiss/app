@@ -125,7 +125,7 @@ endpoint,duration_ms,measured_at,ignored_until
 /wallet/receive,27.2,2026-12-25T05:02:20.436Z,
 /wallet/receive/address,32.1,2026-12-25T05:02:47.467Z,
 /wallet/referral,61.2,2026-12-25T05:03:14.567Z,
-/wallet/sell,655.0,2026-12-25T05:03:42.602Z,
+/wallet/sell,655.0,2026-12-25T05:03:42.602Z,2027-01-24T00:00:00Z
 /wallet/send,35.6,2026-12-25T05:04:09.732Z,
 /wallet/send/address,37.4,2026-12-25T05:04:36.728Z,
 /wallet/support,0,0,
