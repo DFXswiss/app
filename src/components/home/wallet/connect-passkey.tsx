@@ -8,6 +8,7 @@ import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk, {
   PasskeyOfflineDesk,
+  type WalletKycSlot,
   type WalletReferralSlot,
   type WalletSupportSlot,
   type WalletTradeFitSlot,
@@ -272,6 +273,8 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // `fitsTrade`: which page is the fitted bank purchase, handed on the same way (see WalletTradeFitSlot).
 // `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
 // `supportCode`, which requests their code (see PasskeyDeskProps).
+// `kyc`: the KYC flow of /wallet/kyc, handed on the same way (see WalletKycSlot), and `kycCode`, which requests its code
+// (see PasskeyDeskProps).
 export default function ConnectPasskey(
   props: ConnectProps & {
     invitation?: boolean;
@@ -282,6 +285,8 @@ export default function ConnectPasskey(
     referral?: WalletReferralSlot;
     support?: WalletSupportSlot;
     supportCode?: () => void;
+    kyc?: WalletKycSlot;
+    kycCode?: () => void;
   },
 ): JSX.Element {
   const {
@@ -295,6 +300,8 @@ export default function ConnectPasskey(
     referral,
     support,
     supportCode,
+    kyc,
+    kycCode,
     loginReturn,
   } = props;
   const { translate } = useSettingsContext();
@@ -1413,6 +1420,8 @@ export default function ConnectPasskey(
           referral={referral}
           support={support}
           supportCode={supportCode}
+          kyc={kyc}
+          kycCode={kycCode}
           onCancel={onCancel}
           onRevoked={() => setNotice('The DFX Web Wallet was revoked.')}
         />

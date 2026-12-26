@@ -249,7 +249,11 @@
       ]
     },
     { "name": "jest/financial dashboard", "tests": ["dashboard"] },
-    { "name": "jest/kyc", "topics": ["kyc capability"], "tests": ["customer-kyc", "kyc-", "tax-residence"] },
+    {
+      "name": "jest/kyc",
+      "topics": ["kyc capability"],
+      "tests": ["customer-kyc", "kyc-", "tax-residence", "wallet-kyc"]
+    },
     {
       "name": "jest/navigation and layout",
       "topics": ["widget", "home", "link"],
@@ -547,6 +551,7 @@
       ]
     },
     { "name": "e2e/partner", "topics": ["partner"], "files": ["partner.spec.ts"] },
+    { "name": "e2e/payment chain", "files": ["buy-payment-chain.spec.ts", "sell-payment-chain.spec.ts"] },
     {
       "name": "e2e/payment links",
       "topics": ["payment links", "invoice"],
@@ -663,6 +668,7 @@
       "topics": ["passkey imports"],
       "files": ["passkey-imports-password.spec.ts", "passkey-imports.spec.ts"]
     },
+    { "name": "e2e/passkey kyc", "topics": ["kyc"], "files": ["passkey-kyc.spec.ts"] },
     {
       "name": "e2e/passkey networks",
       "topics": ["passkey networks"],
