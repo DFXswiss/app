@@ -52,7 +52,7 @@ endpoint,duration_ms,measured_at,ignored_until
 /dashboard/financial/overview,0,0,
 /file/download,0,0,
 /file/{id},62.1,2026-12-24T20:21:09.621Z,
-/hardware-key,0,0,
+/hardware-key,29.3,2026-12-26T12:54:21.533Z,
 /hardware-key/add,0,0,
 /invoice,29.3,2026-12-24T20:37:59.904Z,
 /kyc,77.2,2026-12-24T20:22:57.565Z,
