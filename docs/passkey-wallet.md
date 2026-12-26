@@ -1,4 +1,4 @@
-# Passkey-Wallet
+# DFX Web Wallet
 
 ## Wallet öffnen
 
@@ -15,7 +15,7 @@ weil sich die behaltene Sitzung beim Laden nicht wiederherstellen liess, in eine
 oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und Passwort offen hatte
 (dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade nicht angeboten
 wird). In zwei Fällen zeigt die Wallet danach ihre Anmeldekarte mit **Log in**, nicht die Auswahl **Do
-you already have a DFX wallet?** und keine Fehlerkarte: wenn der Browser die Abfrage mit `NotAllowedError` zurückweist
+you already have a DFX Web Wallet?** und keine Fehlerkarte: wenn der Browser die Abfrage mit `NotAllowedError` zurückweist
 (du lehnst sie ab, oder Safari blockiert sie), und wenn die Wallet meldet, dass dein Klick zu lange zurückliegt
 (`user-activation-missing`; sie prüft das selbst in jedem Browser, der es meldet). Bei einem anderen Abbruch (etwa
 `AbortError`) erscheint wie nach **Log in** die Auswahl; scheitert die Abfrage (etwa ohne Verbindung oder mit einem
@@ -23,10 +23,10 @@ unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder
 **Cancel** zeigt die Wallet ihre Anmeldekarte. Eine zweite Abfrage öffnet sich in keinem dieser Fälle von selbst, auch
 nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im Browser, sobald die Wallet-Seite geladen war. Ohne den
 Schalter, und über `/wallet`, die Wallet-Kachel der Startseite oder den Menüpunkt Wallet, zeigt die Wallet ihre
-Anmeldekarte mit **Log in**, ebenso über **DFX Bitcoin Wallet** der Wallet-Auswahl, solange kein frisches Ziel wartet
+Anmeldekarte mit **Log in**, ebenso über **DFX Web Wallet** der Wallet-Auswahl, solange kein frisches Ziel wartet
 (siehe nächster Satz). Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur
 `/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, melden dich **Passkey**
-und **DFX Bitcoin Wallet** der Wallet-Auswahl direkt in `/login` an, mit oder ohne den Schalter: Die Passkey-Abfrage
+und **DFX Web Wallet** der Wallet-Auswahl direkt in `/login` an, mit oder ohne den Schalter: Die Passkey-Abfrage
 öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten
 sich beide wie ohne Ziel.
 
@@ -73,7 +73,7 @@ Seite, nach **Use another passkey** und nach **Block passkey** bietet die Karte 
 immer sofort die Passkey-Anfrage.
 
 Lehnst du die Passkey-Anfrage ab, zeigt die Auswahl oben dieselbe Wallet-Karte ohne Namen und fragt **Do you already
-have a DFX wallet?**. Mit **Log in with existing wallet** meldest du dich mit dem Passkey einer bestehenden Wallet an.
+have a DFX Web Wallet?**. Mit **Log in with existing wallet** meldest du dich mit dem Passkey einer bestehenden Wallet an.
 Für eine neue Wallet wählst du **Create a new wallet**, gibst einen Namen ein und bestätigst **Create wallet**.
 
 ![Willkommensschritt mit Wallet-Vorschau, Namensfeld und Schaltfläche Create wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-chromium-linux.png)
@@ -844,7 +844,7 @@ Einträgen. Kann wallet-api ältere Zahlungen haben, lädt **Show more** die nä
 lädt). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; die Zeile **Lightning
 (Spark)** nennt dann den Grund. Die Bilder heissen `passkey-spark-history-*`.
 
-Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-receive-*` unter «Passkey-Wallet: alle Zustände»)
+Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-receive-*` unter «DFX Web Wallet: alle Zustände»)
 entstehen mit einer festen Spark-Sitzung des Handbuchs, nicht mit einer Sitzung des Geräts.
 
 ## Bitcoin senden oder auf das Bankkonto verkaufen
@@ -1375,7 +1375,7 @@ Vorbereitung wie bei **Check the payment**, bei einem Testwert mit **Test value 
 Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bleiben auf der Startseite **Settings**,
 **Receive** und **Send** gesperrt. **Bank purchase** und **To bank** sind dann ebenfalls deaktiviert; ein Verkauf an
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
-Passkey-Wallet nicht bezahlt.
+DFX Web Wallet nicht bezahlt.
 
 ## Waystone (nur DEV)
 
@@ -1489,7 +1489,7 @@ wallet-api sie baut): eine bewusste Ausnahme von der Regel, dass die App dieses 
 kommt als Abhängigkeit von `@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog
 `e2e/visual/passkey-catalog.json` führt die Zustände des Expertenmodus (Startseite von Testnet mit der Waystone-Zeile,
 aufgeklappt, Verlauf, Wahl auf Receive, Einzahlungsansicht, Senden, Prüfung und Ergebnis) mit ihren Baselines, das
-Handbuch die Gruppe «Passkey-Wallet: Expertenmodus mit Mainnet und Testnet». Die Abschnitt-, Fenster- und
+Handbuch die Gruppe «DFX Web Wallet: Expertenmodus mit Mainnet und Testnet». Die Abschnitt-, Fenster- und
 Netzwahl-Zustände der früheren `e2e/passkey-waystone.spec.ts` gibt es mit DFXswiss/app#2315 nicht mehr.
 
 CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die
@@ -1534,7 +1534,7 @@ Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into thi
   nach dem Verlassen und erneuten Öffnen der Seite, solange die Wallet offen bleibt. **Close** auf dem Abschluss führt
   zurück zur Wallet-Startseite.
 
-Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die Passkey-Wallet mit
+Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die DFX Web Wallet mit
 ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem
 Entsperren selbst bei DFX an und bleibt auf derselben Adresse; bis dahin steht dort **Connecting to your DFX account…**.
 Schlägt die Anmeldung fehl, zeigt die Seite **DFX could not be reached** mit **Your wallet is fine. Try again in a
@@ -1593,7 +1593,7 @@ die Wiederherstellungsphrase und gegebenenfalls die CSV-Exporte.
 Die **Danger zone** ist die letzte Gruppe und bei jedem Öffnen der Einstellungen geschlossen: zu sehen ist nur ihre
 Überschrift. Tippe darauf, um sie zu öffnen. Dort kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
 das Kontrollkästchen und wähle **Block**. Dafür bestätigst du ein letztes Mal mit deinem Passkey. Danach steht
-wieder die Passkey-Anmeldung mit **The passkey wallet was revoked.**
+wieder die Passkey-Anmeldung mit **The DFX Web Wallet was revoked.**
 Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sichtbar.
 
 ![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-linux.png)
@@ -1834,7 +1834,7 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   den Sitzungsspeicher der Zahlungslinks; ein dort gespeicherter älterer Zahlungslink erscheint nicht an ihrer Stelle.
   Jeder andere fremde oder fehlerhafte Link und jeder solche Link auf einem Build ohne Adress-Domain (STG, lokal) endet
   wie bisher in «Invalid payment link», ohne geladen zu werden (`isDfxPaymentUrl` bleibt unverändert). Betrag,
-  Rechnung und Bezahlen aus dem DFX-Wallet gibt es auf dieser Seite nicht. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
+  Rechnung und Bezahlen aus der DFX Web Wallet gibt es auf dieser Seite nicht. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
   gleich aus. Mainnet bietet zusätzlich **Bank purchase**, wo wallet-api Bitcoin Onchain anbietet (nicht auf einer
   Testkette eines ausgelieferten Builds), Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
   aber nur, wenn wallet-api es im gezeigten Modus anbietet; sonst sagt die Seite, dass es nicht verfügbar ist. **Send**
