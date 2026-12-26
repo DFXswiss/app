@@ -25,7 +25,8 @@ const MIN_SCREENSHOTS = 170;
 const MIN_DOCS = 4;
 const MIN_PNG_BYTES = 1000;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const MARKED_INSTALL = 'npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7';
+const MARKED_INSTALL =
+  'npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7';
 
 function fail(message) {
   console.error(message);
@@ -100,7 +101,17 @@ function createHeadingRenderer() {
     // The loop only runs while slug is already in seen, so slug is always registered here.
     seen.set(candidate, 1);
     slug = candidate;
-    return '<h' + depth + ' id="' + slug + '">' + this.parser.parseInline(tokens) + '</h' + depth + '>\n';
+    return (
+      '<h' +
+      depth +
+      ' id="' +
+      slug +
+      '">' +
+      this.parser.parseInline(tokens) +
+      '</h' +
+      depth +
+      '>\n'
+    );
   };
   return renderer;
 }
@@ -181,7 +192,15 @@ function listSvgFiles(dir) {
 }
 
 // Directory basenames skipped at any depth during markdown discovery.
-const SKIP_MD_DIR_NAMES = new Set(['node_modules', '.git', '_handbook-deps', 'build', 'dist', 'coverage', 'e2e']);
+const SKIP_MD_DIR_NAMES = new Set([
+  'node_modules',
+  '.git',
+  '_handbook-deps',
+  'build',
+  'dist',
+  'coverage',
+  'e2e',
+]);
 
 /**
  * Recursive scan of repoRoot for *.md (case-insensitive). Skips well-known
@@ -252,17 +271,16 @@ function assertValidPng(filePath) {
   }
 }
 
+
 function titleFromFilename(filename) {
   return filename.replace(/\.png$/i, '');
 }
 
 function slugify(key) {
-  return (
-    String(key)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'item'
-  );
+  return String(key)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'item';
 }
 
 function flattenColors(obj, prefix, out) {
@@ -310,7 +328,11 @@ function collectRelativeRefs(html) {
   let m;
   while ((m = re.exec(html)) !== null) {
     const raw = m[1] !== undefined ? m[1] : m[2];
-    if (ABSOLUTE_URI_SCHEME_RE.test(raw) || raw.startsWith('//') || raw.startsWith('#')) {
+    if (
+      ABSOLUTE_URI_SCHEME_RE.test(raw) ||
+      raw.startsWith('//') ||
+      raw.startsWith('#')
+    ) {
       continue;
     }
     // Browser order: decode HTML entities first (a literal '#' inside an entity
@@ -443,7 +465,9 @@ function main() {
     .map((k) => ({ name: k, size: normalizeFontSize(theme.fontSize[k]) }))
     .filter((e) => {
       if (e.size === null) {
-        console.error(`handbook warning: tailwind fontSize "${e.name}" has an unsupported shape and was skipped.`);
+        console.error(
+          `handbook warning: tailwind fontSize "${e.name}" has an unsupported shape and was skipped.`,
+        );
         return false;
       }
       return true;
@@ -499,9 +523,12 @@ function main() {
   const docsMeta = (metadata && metadata.docs) || {};
   const discoveredDocs = listMarkdownFiles(repoRoot);
   const docSpecs = discoveredDocs.map((relSrc) => {
-    const outInner = (relSrc.startsWith('docs/') ? relSrc.slice(5) : relSrc).replace(/\.md$/i, '.html');
+    const outInner = (
+      relSrc.startsWith('docs/') ? relSrc.slice(5) : relSrc
+    ).replace(/\.md$/i, '.html');
     const out = path.posix.join('docs', outInner);
-    const title = (docsMeta[relSrc] && docsMeta[relSrc].title) || defaultDocTitle(relSrc);
+    const title =
+      (docsMeta[relSrc] && docsMeta[relSrc].title) || defaultDocTitle(relSrc);
     return { src: relSrc, out, title };
   });
   if (docSpecs.length < MIN_DOCS) {
@@ -561,14 +588,18 @@ function main() {
   for (const key of Object.keys(metadata).sort(sortStrings)) {
     if (key === 'docs') continue;
     if (!groups.has(key)) {
-      console.error(`handbook warning: metadata.json entry "${key}" has no matching screenshots (orphan).`);
+      console.error(
+        `handbook warning: metadata.json entry "${key}" has no matching screenshots (orphan).`,
+      );
     }
   }
   // Symmetric orphan warning for docs title overrides without a discovered file.
   const discoveredDocSet = new Set(discoveredDocs);
   for (const key of Object.keys(docsMeta).sort(sortStrings)) {
     if (!discoveredDocSet.has(key)) {
-      console.error(`handbook warning: metadata.json docs entry "${key}" has no matching document (orphan).`);
+      console.error(
+        `handbook warning: metadata.json docs entry "${key}" has no matching document (orphan).`,
+      );
     }
   }
 
@@ -1100,7 +1131,15 @@ function main() {
         `</div>`;
     }
     cards += '</div>';
-    pushSection(id, null, title, gKey, `${list.length} Screenshots`, desc, cards);
+    pushSection(
+      id,
+      null,
+      title,
+      gKey,
+      `${list.length} Screenshots`,
+      desc,
+      cards,
+    );
   }
 
   // Docs
@@ -1212,7 +1251,11 @@ function main() {
       // fragment/query split); only percent-decoding remains here.
       const ref = decodeHtmlPath(rawRef);
       const underOut = path.join(path.dirname(path.join(outDir, d.out)), ref);
-      if (!ref.startsWith('/') && !fs.existsSync(underOut) && !fs.existsSync(path.join(outDir, ref))) {
+      if (
+        !ref.startsWith('/') &&
+        !fs.existsSync(underOut) &&
+        !fs.existsSync(path.join(outDir, ref))
+      ) {
         // Markdown may reference external or missing images — only fail for
         // paths that clearly target handbook output.
         if (/^(screenshots|assets|docs)\//.test(ref)) {

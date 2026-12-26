@@ -2,7 +2,8 @@
 
 /*
  * Fails until every heavy test run a pull request touches has a newer green row in docs/test-results.csv than on its
- * base (.github/workflows/pr.yml, job `lint`). It starts nothing.
+ * base, or one the branch entered itself before it took a newer one of develop in (.github/workflows/pr.yml, job
+ * `lint`). It starts nothing.
  *
  *   node scripts/test-runs/touched.js <base>   the base branch or commit, for example origin/develop
  *
@@ -31,6 +32,7 @@ const {
   ignoreState,
   isJestTest,
   loadDefinition,
+  ownRows,
   parseList,
   resultOf,
   untilOf,
