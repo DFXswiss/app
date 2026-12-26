@@ -38,6 +38,7 @@ jest.mock('@dfx.swiss/react', () => {
     quoteFor: (...args: unknown[]) => mockQuoteFor(...args),
   };
   return {
+    ...jest.requireActual('../test-utils/personal-iban-sdk-mock').personalIbanSdkMock,
     AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
     FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
     KycLevel: { Completed: 50 },

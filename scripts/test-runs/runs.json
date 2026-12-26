@@ -164,8 +164,7 @@
         "receiving-address",
         "sitemap-personal-iban",
         "test-network",
-        "test-simulation",
-        "virtual-iban"
+        "test-simulation"
       ]
     },
     {

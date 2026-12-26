@@ -1,10 +1,7 @@
-import { useAuthContext } from '@dfx.swiss/react';
+import { normalizePersonalIban, useAuthContext } from '@dfx.swiss/react';
 import { useLocation } from 'react-router-dom';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
-import {
-  isExplicitPersonalIbanRequest,
-  normalizePersonalIban,
-} from '../util/personal-iban';
+import { isExplicitPersonalIbanRequest } from '../util/personal-iban';
 
 export interface PersonalIbanSelection {
   /** Selector requested by the URL or widget. */
@@ -29,20 +26,15 @@ export function usePersonalIbanSelection(): PersonalIbanSelection {
     // lgtm[js/clear-text-storage-of-sensitive-data] - The public parameter carries a provider
     // identifier, never an IBAN; this hook reads the live URL and does not persist the value.
     new URLSearchParams(location.search).get('personal-iban') ?? undefined;
-  const requestedPersonalIban = normalizePersonalIban(
-    isWidget ? widgetPersonalIban : urlPersonalIban,
-  );
+  const requestedPersonalIban = normalizePersonalIban(isWidget ? widgetPersonalIban : urlPersonalIban);
   const { session, isLoggedIn } = useAuthContext();
-  const customerIdentity =
-    typeof session?.account === 'number' ? session.account : undefined;
+  const customerIdentity = typeof session?.account === 'number' ? session.account : undefined;
   // session.account comes from decoded JWT state set via setAuthToken; isLoggedIn is independently
   // recomputed each render from the live token ref and expiry check. They can only diverge in the
   // expiry window (session.account still populated from the old jwt state, isLoggedIn already false).
   // Consulting isLoggedIn closes that gap and cannot spuriously block a legitimate non-expired session.
   const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
-  const personalIban = isExplicitPersonalIbanRequest(requestedPersonalIban)
-    ? requestedPersonalIban
-    : undefined;
+  const personalIban = isExplicitPersonalIbanRequest(requestedPersonalIban) ? requestedPersonalIban : undefined;
 
   return {
     requestedPersonalIban,

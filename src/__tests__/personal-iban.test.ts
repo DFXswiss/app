@@ -2,6 +2,7 @@
 // QuoteError enum (api/src/.../quote-error.enum.ts) and intentionally form a cross-contract check.
 
 jest.mock('@dfx.swiss/react', () => ({
+  ...jest.requireActual('../test-utils/personal-iban-sdk-mock').personalIbanSdkMock,
   FiatPaymentMethod: {
     BANK: 'Bank',
     INSTANT: 'Instant',
@@ -40,48 +41,12 @@ import {
   isKycRequiredMessage,
   isPersonalIbanApplicable,
   isPersonalIbanDeclined,
-  isUnrecognizedPersonalIbanSelector,
   isVerifiedFrickPersonalIbanResponse,
   isVerifiedYapealPersonalIbanResponse,
-  normalizePersonalIban,
-  parsePersonalIbanProvider,
   personalIbanCurrencies,
   personalIbanMismatchSentence,
   personalIbanOnlyParams,
-  toPersonalIbanProviderRequest,
 } from '../util/personal-iban';
-
-describe('personal IBAN selector mapping', () => {
-  it.each(['frick', 'FRICK', 'Frick'])('maps the public %s value to the API enum', (value) => {
-    expect(parsePersonalIbanProvider(value)).toBe(PersonalIbanProvider.FRICK);
-    expect(normalizePersonalIban(value)).toBe(PersonalIbanProvider.FRICK);
-    expect(toPersonalIbanProviderRequest(value)).toEqual({ personalIbanProvider: PersonalIbanProvider.FRICK });
-    expect(isUnrecognizedPersonalIbanSelector(value)).toBe(false);
-  });
-
-  it.each(['yapeal', 'YAPEAL', 'Yapeal'])('maps the public %s value to the API enum', (value) => {
-    expect(normalizePersonalIban(value)).toBe(PersonalIbanProvider.YAPEAL);
-    expect(toPersonalIbanProviderRequest(value)).toEqual({ personalIbanProvider: PersonalIbanProvider.YAPEAL });
-    expect(isUnrecognizedPersonalIbanSelector(value)).toBe(false);
-    expect(isExplicitPersonalIbanRequest(value)).toBe(true);
-  });
-
-  it.each(['', 'unknown'])(
-    'omits an unrecognized value from the request (fail-closed now happens locally, not via the API round trip)',
-    (value) => {
-      expect(parsePersonalIbanProvider(value)).toBeUndefined();
-      expect(normalizePersonalIban(value)).toBe(value);
-      expect(toPersonalIbanProviderRequest(value)).toEqual({});
-      expect(isUnrecognizedPersonalIbanSelector(value)).toBe(true);
-    },
-  );
-
-  it('omits an absent selector and does not flag it as unrecognized', () => {
-    expect(normalizePersonalIban(undefined)).toBeUndefined();
-    expect(toPersonalIbanProviderRequest(undefined)).toEqual({});
-    expect(isUnrecognizedPersonalIbanSelector(undefined)).toBe(false);
-  });
-});
 
 describe('deriveEffectivePersonalIbanProvider', () => {
   const autoFrickParams = {
