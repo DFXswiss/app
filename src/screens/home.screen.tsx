@@ -15,6 +15,11 @@ import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/custody-assets';
 import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
 import { PasskeyGlyph } from 'src/components/home/wallet/passkey-glyph';
+import {
+  PasskeyFlowBack,
+  PasskeyFlowBackSlot,
+  type PasskeyFlowBackAction,
+} from 'src/components/home/wallet/passkey-login-frame';
 import { PASSKEY_LOGIN_START, passkeyTilePromptOn } from 'src/components/home/wallet/passkey-login-start';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { WalletChoice } from 'src/components/home/wallet/passkey-wallet-choice';
@@ -34,6 +39,7 @@ import { PASSKEY_FLAG } from '../hooks/feature-flag.hook';
 import { isWallet, Tile, useFeatureTree, Wallet } from '../hooks/feature-tree.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
+import { normalizeRoute } from '../util/deleted-address';
 import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 import { loginTarget } from '../util/login-redirect';
 import { loginReturnPath, pendingLoginReturn } from '../util/login-return';
@@ -69,15 +75,21 @@ const SpecialModes: { [m in SpecialMode]: string } = {
 };
 
 // The passkey wallet routes (WALLET_ROUTES in passkey-wallet-routes.ts, including /wallet/tx/:txid) run
-// the wallet unlock flow; any other /wallet/... path is no special mode.
-export function getMode(pathName: string): SpecialMode | undefined {
-  switch (pathName) {
+// the wallet unlock flow; any other /wallet/... path is no special mode. Only for a standalone visitor (neither embedded
+// nor with an integrator's redirect-uri, which the home screen passes as `standalone`) are the two entries of the
+// login's wallet choice, /login and /login/wallet, compared the way the router matches them (any case, trailing
+// slashes), so the DFX Bitcoin Wallet tile is hidden there too. Otherwise, and always for /login/mail and /connect, the
+// routes are compared exactly.
+export function getMode(pathName: string, standalone = false): SpecialMode | undefined {
+  switch (standalone ? normalizeRoute(pathName) : pathName) {
     case '/login':
       return SpecialMode.LOGIN;
-    case '/login/mail':
-      return SpecialMode.LOGIN_MAIL;
     case '/login/wallet':
       return SpecialMode.LOGIN_WALLET;
+  }
+  switch (pathName) {
+    case '/login/mail':
+      return SpecialMode.LOGIN_MAIL;
     case '/connect':
       return SpecialMode.CONNECT;
     default:
@@ -99,6 +111,9 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
 // icon in the same field as the signs of its neighbours; the older layout without the card keeps its picture
 // (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
+
+// The DFX Bitcoin Wallet tile of the wallet choice (page `wallets`), a link to /wallet.
+const PASSKEY_WALLET_TILE = 'dfx-passkey-wallet';
 
 const AuthTileLabelOverrides: Record<string, string> = {
   'login-with-crypto-wallet': 'Crypto wallet',
@@ -165,13 +180,15 @@ function HomeScreenContent(): JSX.Element {
   // Embedded in another site (a frame or the widget) the passkey wallet never opens: no form, no desk, no
   // entry tiles.
   const framed = isEmbedded;
+  // getMode compares the login's URLs the way the router matches them only for a standalone visitor.
+  const standalone = !isEmbedded && !canClose;
   const walletDesign = useWalletDesign();
 
   const [connectTo, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
   // Starts on the route's page already in the first render: an empty stack would show the fallback page
   // of the feature tree (the home service grid) for that render.
-  const [pages, setPages] = useState(() => startPages(getMode(pathname), appParams.mode));
+  const [pages, setPages] = useState(() => startPages(getMode(pathname, standalone), appParams.mode));
   const connectToRef = useRef<Wallet | undefined>(undefined);
   // Counts the restarts of the wallet on a wallet page: Cancel and Back start the passkey wallet over
   // instead of leaving it.
@@ -190,7 +207,7 @@ function HomeScreenContent(): JSX.Element {
   const unfilteredCurrentPage = getPage(currentPageId);
 
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
-  const specialMode = getMode(pathname);
+  const specialMode = getMode(pathname, standalone);
   const framedWallet = specialMode === SpecialMode.WALLET && framed;
   // A wallet page of the standalone app: it shows only the passkey wallet, never a way into the main app.
   const walletOnly = specialMode === SpecialMode.WALLET && !framed;
@@ -369,6 +386,10 @@ function HomeScreenContent(): JSX.Element {
   const hasBackButton =
     (canClose && !isEmbedded) || connectTo != null || (currentPageId != null && currentPageId !== appParams.mode);
 
+  // The wallet choice of the login: the page `wallets` on /login (stacked by Crypto wallet) or on /login/wallet.
+  const loginWalletChoice =
+    currentPageId === 'wallets' && (specialMode === SpecialMode.LOGIN || specialMode === SpecialMode.LOGIN_WALLET);
+
   const allowAgentLogin =
     FeatureFlags.agentWalletLogin &&
     // DEV only: a Staging or Production build never shows the agent login, whatever its switch says.
@@ -386,6 +407,9 @@ function HomeScreenContent(): JSX.Element {
     // The passkey wallet never returns to an integrator's redirect-uri: with one, no entry into it is offered (Wallet,
     // DFX Wallet of the wallet selection, passkey login).
     .filter((tile) => !canClose || tile.feature !== PASSKEY_FLAG)
+    // The wallet choice of the login (/login -> Crypto wallet, /login/wallet) offers no DFX Bitcoin Wallet; the passkey
+    // keeps its own tile on /login. Every other wallet choice whose tile list holds it keeps it.
+    .filter((tile) => !(loginWalletChoice && tile.id === PASSKEY_WALLET_TILE))
     .filter(
       (tile) =>
         !isWallet(tile) ||
@@ -519,6 +543,12 @@ function AuthSurface({
   description,
   bare,
 }: PropsWithChildren<{ title: string; description?: string; bare: boolean }>): JSX.Element {
+  // The way back of the sign-in step shown in this card (PasskeyFlowFrame hands it over): the first element of the
+  // card's header, at its very top left, with the title beside it on the right (CONTRIBUTING.md, "Navigation: the way
+  // back"). A bare surface draws no header, so it offers no slot and the step keeps its own control.
+  const [back, setBack] = useState<PasskeyFlowBackAction>();
+  const shownBack = bare ? undefined : back;
+
   // A bare surface keeps the same elements, so its content is not remounted, but draws no frame.
   return (
     <section
@@ -526,12 +556,17 @@ function AuthSurface({
       aria-labelledby={bare ? undefined : 'dfx-wallet-auth-title'}
     >
       {!bare && (
-        <header className="dfx-wallet-auth-header">
-          <h1 id="dfx-wallet-auth-title">{title}</h1>
-          {description && <p>{description}</p>}
+        <header className="dfx-wallet-auth-header" data-back={shownBack ? 'true' : undefined}>
+          {shownBack && <PasskeyFlowBack back={shownBack} className="dfx-wallet-auth-back" />}
+          <div className="dfx-wallet-auth-heading">
+            <h1 id="dfx-wallet-auth-title">{title}</h1>
+            {description && <p>{description}</p>}
+          </div>
         </header>
       )}
-      <div className={bare ? 'contents' : 'dfx-wallet-auth-content'}>{children}</div>
+      <div className={bare ? 'contents' : 'dfx-wallet-auth-content'}>
+        <PasskeyFlowBackSlot.Provider value={bare ? undefined : setBack}>{children}</PasskeyFlowBackSlot.Provider>
+      </div>
     </section>
   );
 }
