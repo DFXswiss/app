@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { ComplianceUserData, IpLogInfo, KycFile, KycStepInfo } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
-import { display, formatBirthday, refName, statusBadge, todayAsString } from 'src/util/compliance-helpers';
+import {
+  display,
+  findLatestStep,
+  formatBirthday,
+  refName,
+  statusBadge,
+  todayAsString,
+} from 'src/util/compliance-helpers';
 import { formatSwissDate } from 'src/util/utils';
 import { renderResultTable } from './compliance-review-panel';
 import { StaffIdentityBlock } from './staff-identity';
@@ -33,12 +40,6 @@ interface IdentResult {
   ipCountry?: string;
   country?: string;
   type?: string;
-}
-
-function findLatestStep(kycSteps: KycStepInfo[], stepName: string): KycStepInfo | undefined {
-  const steps = kycSteps.filter((s) => s.name === stepName);
-  const manualReview = steps.filter((s) => s.status === 'ManualReview');
-  return (manualReview.length ? manualReview : steps).sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
 }
 
 function parseIdentResult(step: KycStepInfo): IdentResult | undefined {

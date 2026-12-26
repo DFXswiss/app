@@ -265,14 +265,26 @@ export function refName(ref?: { name?: string; symbol?: string }): string {
   return ref?.name ?? ref?.symbol ?? '-';
 }
 
-// Resolve the legal entity for a user from the latest LegalEntity KYC step result.
+// The KYC step of a name that the compliance review shows, decides and reads, in this order:
+// 1. a step in ManualReview before any other, so an open review is never hidden behind another step;
+// 2. the account's own steps (sequenceNumber >= 0) before the rows an account merge left behind
+//    (the API keeps their id and gives them a negative sequenceNumber);
+// 3. the highest id, the newest row.
+// The sequenceNumber alone does not order steps of one name: the API counts it per name and type, so a new
+// SumsubVideo ident can have a lower number than an older SumsubAuto ident.
+// Every tab, panel and header of the review resolves its step through this function, so they all speak about
+// the same step.
+export function findLatestStep(kycSteps: KycStepInfo[], stepName: string): KycStepInfo | undefined {
+  const rank = (s: KycStepInfo): number => (s.status === 'ManualReview' ? 2 : 0) + (s.sequenceNumber >= 0 ? 1 : 0);
+  return kycSteps.filter((s) => s.name === stepName).sort((a, b) => rank(b) - rank(a) || b.id - a.id)[0];
+}
+
+// Resolve the legal entity for a user from the LegalEntity KYC step the review shows (findLatestStep).
 // Sole proprietorships are treated as Einzelunternehmen without a step lookup.
 export function extractLegalEntity(kycSteps: KycStepInfo[], accountType?: string): string {
   if (accountType === 'SoleProprietorship') return 'Einzelunternehmen';
 
-  const legalEntityStep = kycSteps
-    .filter((s) => s.name === 'LegalEntity')
-    .sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
+  const legalEntityStep = findLatestStep(kycSteps, 'LegalEntity');
 
   if (legalEntityStep?.result) {
     try {

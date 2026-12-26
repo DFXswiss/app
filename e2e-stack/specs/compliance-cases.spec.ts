@@ -731,6 +731,60 @@ test.describe('Compliance area (cases)', () => {
   });
 
   // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — a new video ident in ManualReview beside an older completed auto ident
+  // -------------------------------------------------------------------------
+
+  // The API counts the sequence number per account, name and type, so a new SumsubVideo ident starts at 0 while the
+  // older SumsubAuto ident has 1. The review must show the open video ident and let the clerk accept it (#2435).
+  test('/compliance/user/:id/kyc accepts a new video ident in ManualReview beside a completed auto ident', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-kyc-video-ident', kycLevel: 30, language: 'EN' });
+    const auto = await createKycStep(customer.userDataId, {
+      name: 'Ident',
+      type: 'SumsubAuto',
+      status: 'Completed',
+      sequenceNumber: 1,
+    });
+    const video = await createKycStep(customer.userDataId, {
+      name: 'Ident',
+      type: 'SumsubVideo',
+      status: 'ManualReview',
+      sequenceNumber: 0,
+    });
+    expect(video.kycStepId).toBeGreaterThan(auto.kycStepId);
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+
+    // The tab speaks about the open video ident: not green, with the yellow dot of an open step
+    const identTab = page.getByRole('button', { name: /^Ident/ });
+    await expect(identTab).toBeVisible({ timeout: 15000 });
+    await expect(identTab).not.toHaveClass(/bg-dfxGreen-100\/20/);
+    await expect(identTab.locator('span.bg-dfxYellow-500')).toHaveCount(1);
+    await identTab.click();
+
+    const decision = page
+      .getByText('Identifikation wird:', { exact: true })
+      .locator('xpath=following-sibling::select');
+    await expect(decision).toBeVisible({ timeout: 15000 });
+    await decision.selectOption('Akzeptiert');
+
+    const saveBtn = page.getByRole('button', { name: 'Speichern', exact: true });
+    await expect(saveBtn).toBeEnabled({ timeout: 5000 });
+    await saveBtn.click();
+
+    await waitForRow(`SELECT id FROM kyc_step WHERE id = $1 AND status = 'Completed'`, [video.kycStepId], 20000);
+    const untouched = await queryOne<{ status: string }>(`SELECT status FROM kyc_step WHERE id = $1`, [
+      auto.kycStepId,
+    ]);
+    expect(untouched?.status).toBe('Completed');
+  });
+
+  // -------------------------------------------------------------------------
   // /compliance/bank-tx/unassigned — pending credit visible with role-based assignment action
   // -------------------------------------------------------------------------
 

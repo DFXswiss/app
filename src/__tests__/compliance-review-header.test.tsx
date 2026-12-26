@@ -114,6 +114,44 @@ describe('ComplianceReviewHeader', () => {
     expect(valueCell('Legal Entity').className).not.toContain('select-all');
   });
 
+  it.each([
+    [
+      'the open review, not a newer completed step',
+      [
+        {
+          ...legalEntityStep(0, '2026-02-01T10:00:00Z'),
+          id: 1,
+          status: 'ManualReview',
+          result: '{"legalEntity":"GmbH"}',
+        },
+        { ...legalEntityStep(1, '2026-04-01T10:00:00Z'), id: 2, result: '{"legalEntity":"AG"}' },
+      ],
+      '01.02.2026',
+      'GmbH',
+    ],
+    [
+      'the account own step, not an inherited one with a higher id',
+      [
+        { ...legalEntityStep(-101, '2026-05-01T10:00:00Z'), id: 9, result: '{"legalEntity":"AG"}' },
+        { ...legalEntityStep(0, '2026-01-20T10:00:00Z'), id: 4, result: '{"legalEntity":"GmbH"}' },
+      ],
+      '20.01.2026',
+      'GmbH',
+    ],
+  ])('reads date and legal entity of %s', (_case, kycSteps, date, legalEntity) => {
+    render(
+      <ComplianceReviewHeader
+        userData={userData(KycStatus.CHECK, { accountType: 'Organization' })}
+        kycSteps={kycSteps as KycStepInfo[]}
+        isSaving={false}
+        onSetKycStatusCheck={jest.fn()}
+      />,
+    );
+
+    expect(valueOf('Datum Dokument eingereicht')).toBe(date);
+    expect(valueOf('Legal Entity')).toBe(legalEntity);
+  });
+
   it('shows a dash as submission date when no LegalEntity step exists', () => {
     render(
       <ComplianceReviewHeader
