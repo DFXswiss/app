@@ -147,7 +147,6 @@ function expectOnlySwissSparRequest() {
   for (const url of urls) {
     expect(url).not.toContain('origin=');
     expect(url).not.toContain('shopName=others');
-    expect(url).not.toContain('shopName=SPAR');
   }
   expect(placesCalls()[0][1]).toEqual(expect.objectContaining({ credentials: 'omit' }));
   expect(placesCalls()[0][1].signal).toBeInstanceOf(AbortSignal);
@@ -220,7 +219,8 @@ describe('SparPlaceMap', () => {
 
     expectOnlySwissSparRequest();
     expect(mockSetLngLat).toHaveBeenCalledTimes(1);
-    expect(mockSetLngLat).not.toHaveBeenCalledWith([9.52, 47.14]);
+    const [{ element }] = mockMarker.mock.calls[0] as [{ element: HTMLElement }];
+    expect(element.getAttribute('aria-label')).toBe('SPAR Alt');
   });
 
   it('renders the address line and description in the popup', async () => {

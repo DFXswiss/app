@@ -1475,6 +1475,7 @@ test.describe('Payment links / routes / invoice', () => {
             places: [
               {
                 name: 'SPAR Zürich',
+                description: 'Pay with Bitcoin at the checkout.',
                 shopType: 'SPAR',
                 street: 'Bahnhofstrasse',
                 houseNumber: '1',
@@ -1530,6 +1531,7 @@ test.describe('Payment links / routes / invoice', () => {
     const popup = page.locator('.maplibregl-popup');
     await expect(popup.getByText('SPAR Zürich', { exact: true })).toBeVisible();
     await expect(popup.getByText('Bahnhofstrasse 1, 8001 Zürich', { exact: true })).toBeVisible();
+    await expect(popup.getByText('Pay with Bitcoin at the checkout.', { exact: true })).toBeVisible();
   });
 
   // =========================================================================

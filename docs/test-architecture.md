@@ -1366,7 +1366,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   proves the locations block appears for `merchant=SPAR`,
   the request is `shopType=SPAR` and `country=CH`, and the page shows neither a country control,
   a shop control, the load error, nor the empty sentence, and that a click on the shop's pin opens
-  its name and address. It does not prove that the place API
+  its name, address and description. It does not prove that the place API
   returns that shop, that the API answers the merchant info for a SPAR route, or that OpenFreeMap
   serves tiles.
 - **The SPAR place-map unit test replaces fetch and MapLibre.**
