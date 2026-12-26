@@ -20,6 +20,9 @@
  * Playwright's own message (it writes the locator with String(locator)).
  * And in child runs of specs/environment-checks/answered.check.ts: a read of answeredByGuard (test-only configurations)
  * is answered with an empty 200 and never sent; without the entry it is blocked.
+ * And in a child run of specs/environment-checks/trickle-browser.check.ts: a page read whose answer keeps trickling is
+ * ended at the guard's limit for the whole request (a short one, requestLimitMs of the test-only configuration),
+ * logged `timed_out` and aborted in the browser, and the stand-in sees its connection closed.
  *
  * Needs a browser (Chromium), no stack, no database and no API: it runs in the chromium project with the other specs.
  * Owns no route. What the test plants: nothing.
@@ -197,6 +200,35 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     const blocked = await runStandIn({ standIn, specs: { 'answered.check.ts': true } });
     expect(blocked.status, blocked.stderr).toBe(1);
     expect(standIn.outside.hits).toEqual([]);
+  });
+
+  test('a page read whose answer keeps trickling is ended at the limit, logged timed_out and aborted in the browser', async () => {
+    test.setTimeout(180_000);
+    standIn.hits.length = 0;
+    // /v1/trickle sends a byte every 100 ms; the guard's client waits 1000 ms here instead of its own 30 s.
+    const result = await runStandIn({ standIn, specs: { 'trickle-browser.check.ts': true }, requestLimitMs: 1000 });
+    // The page's fetch failed (the check's own assertion), and nothing else went wrong.
+    expect(
+      result.lines.find((line) => line.type === 'test'),
+      result.stderr,
+    ).toMatchObject({ result: 'passed' });
+    expect(result.lines.find((line) => line.type === 'run')?.problems, result.stderr).toEqual([]);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(result.lines.filter((line) => line.type === 'request' && String(line.url).includes('/v1/trickle'))).toEqual([
+      expect.objectContaining({
+        source: 'browser',
+        method: 'GET',
+        url: `${standIn.url}/v1/trickle`,
+        status: null,
+        timing: 'none',
+        outcome: 'timed_out',
+        reason: 'no complete answer within 1000 ms',
+      }),
+    ]);
+    // Sent once, and the guard closed the connection: the stand-in saw it end.
+    await expect
+      .poll(() => standIn.hits.filter((hit) => hit.endsWith(' /v1/trickle')))
+      .toEqual(['GET /v1/trickle', 'CLOSED /v1/trickle']);
   });
 
   test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {
