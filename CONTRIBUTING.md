@@ -328,7 +328,7 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-seven runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+eight runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
@@ -339,9 +339,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in `src/components/home/wallet/passkey-login-start.ts`)
 switches `walletPasskeyTilePrompt` off under the same condition; `window.__dfxWalletExpertModeOff` (`expertModeOn`
 in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertMode` off under the same condition;
-and `window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
+`window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
 takes the settings entry of `walletSupport` away under the same condition, so the visual gate shows the settings as a
-build with the switch off has them; the routes of the support pages follow the switch alone.
+build with the switch off has them; the routes of the support pages follow the switch alone;
+and `window.__dfxWalletSellFlowOff` (`walletSellFlowOn` in `src/components/home/wallet/passkey-sell-switch.ts`)
+switches `walletSellFlow` off under the same condition, so the visual gate and a full-stack case run `/wallet/sell` as a
+build with the switch off has it.
 `window.__dfxHandbookSpark` (see Spark below) shows a given Spark session and switches nothing.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
