@@ -472,9 +472,11 @@ const WEBAUTHN_WAITING: Scenario = { ...WEBAUTHN, inBackground: true };
 const TOUCH = 'Berühre deinen YubiKey';
 const CANCELLED = 'Die Bestätigung wurde abgebrochen';
 
-// the YubiKey prompt of the confirmation starts by itself: no screen of the gate has a button for it
+// the YubiKey prompt of the confirmation starts by itself: no screen of the gate has a button for it, and the
+// confirmation screen (its test id names the step) has no button at all
 async function expectNoConfirmButton(page: Page): Promise<void> {
-  await expect(page.getByTestId('hardware-key-gate-confirm')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Mit YubiKey bestätigen' })).toHaveCount(0);
+  await expect(page.getByTestId('hardware-key-gate-confirm').getByRole('button')).toHaveCount(0);
 }
 
 test.describe('Staff hardware-key gate', () => {
@@ -485,11 +487,9 @@ test.describe('Staff hardware-key gate', () => {
   }) => {
     await openGate(page, WEBAUTHN_WAITING, CONFIRM);
     await expect(page.getByRole('heading', { name: CONFIRM })).toBeFocused();
-    await expect(
-      page.getByText('Die YubiKey-Abfrage deines Browsers startet, sobald diese Seite im Vordergrund ist.', {
-        exact: false,
-      }),
-    ).toBeVisible();
+    await expect(page.getByTestId('hardware-key-gate-confirm')).toContainText(
+      'Die YubiKey-Abfrage deines Browsers startet, sobald diese Seite im Vordergrund ist.',
+    );
     // the confirmation only, without a button: a further YubiKey is added on /hardware-key/add
     await expectNoConfirmButton(page);
     await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toHaveCount(0);
@@ -636,7 +636,7 @@ test.describe('Staff hardware-key gate', () => {
     await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
     await expect(page.getByRole('heading', { name: CANCELLED })).toBeVisible();
     // the cancelled registration keeps its own text
-    await expect(page.getByText('Der YubiKey wurde nicht rechtzeitig berührt,', { exact: false })).toHaveCount(0);
+    await expect(page.getByText('der Browser hat sein Fenster nicht geöffnet', { exact: false })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toHaveCount(0);
     await shot(page, 'hardware-key-22-cancelled-registration.png');
   });
