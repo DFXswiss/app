@@ -61,6 +61,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletExpertMode', // passkey wallet settings: Expert mode with a Mainnet/Testnet choice (wallet-api settings), one receive flow for every network; off means the wallet as before
   'walletReferral', // passkey wallet: the DFX referral link and invitations on /wallet/referral with its Settings row; off means no row, no route and no request
   'complianceBankDataReReview', // compliance BankData Review: "Erneut prüfen" sends a rejected bank data row back to ManualReview; off means no list of rejected rows and no request
+  'historyApiKeyList', // CoinTracking screen: every history API key of the account (GET /v1/user/apiKeys/CT) with a delete per key; off means the one key of keyCT and its delete
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
