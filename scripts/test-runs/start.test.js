@@ -95,6 +95,7 @@ test('a run in which no test ran keeps its row', async (t) => {
     [
       { name: 'e2e/none', files: ['none.spec.ts'] },
       { name: 'e2e/own', command: 'echo "  1 passed"' },
+      { name: 'e2e/own without tests', command: 'echo "Error: No tests found."; exit 1' },
       { name: 'jest/buy', tests: ['buy'] },
     ],
     { shared: { e2e: 'the stack' } },
@@ -113,7 +114,11 @@ test('a run in which no test ran keeps its row', async (t) => {
   fs.writeFileSync(path.join(root, 'e2e.sh'), 'echo "Error: No tests found."; echo "    at start (up.ts:3:1)"; exit 1');
   assert.equal(await start('e2e/none'), 2);
   assert.equal(list()[0], 'e2e/none,0,0,0,,');
-  assert.match(list()[2], /^jest\/buy,2.*,pass,$/);
+  assert.match(list()[3], /^jest\/buy,2.*,pass,$/);
+  // A run of `e2e` with a command of its own, off the stack, in which no test ran.
+  assert.equal(await start('e2e/own without tests'), 2);
+  assert.ok(lines.includes('e2e/own without tests: no test ran, its row stays as it is'));
+  assert.equal(list()[2], 'e2e/own without tests,0,0,0,,');
 
   const failing = repository(t, [{ name: 'a', command: 'true' }], { prepare: 'false' });
   assert.equal(await failing.start('a'), 2);
