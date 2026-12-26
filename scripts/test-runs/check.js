@@ -7,7 +7,7 @@
  *   node scripts/test-runs/check.js [--root <directory with docs/test-results.csv and scripts/test-runs/runs.json>]
  *
  * A row with a valid `ignored_until` (list.js) holds nothing back, whether red, old or never run; it is counted in the
- * verdict and named in the report, and the verdict is valid no longer than it. One that is broken stays red.
+ * verdict and named in the report. One that is broken stays red.
  *
  * Red are the runs of REASONS, no file and any other line that cannot be read. A row whose run is gone is only named.
  *
@@ -96,11 +96,6 @@ function judge(text, names, now = Date.now()) {
       .map(([name]) => [name, IGNORE_PROBLEMS[ignoreState(untilOf(rows.get(name)), now)]]),
   );
   const isPassed = text !== null && !due.size && !strayLines.length;
-  // An ignored row holds until its end, every other one until its result is too old.
-  const endOf = (name) =>
-    ignored.has(name)
-      ? Date.parse(untilOf(ignored.get(name)))
-      : Date.parse(rows.get(name).split(',')[0]) + MAX_AGE_HOURS * HOUR_MS;
   return {
     due,
     gone: [...rows.keys()].filter((name) => !names.includes(name)),
@@ -109,18 +104,13 @@ function judge(text, names, now = Date.now()) {
     isPassed,
     names,
     strayLines,
-    validUntil: isPassed ? new Date(Math.min(...names.map(endOf))).toISOString() : '',
     wrong,
   };
 }
 
-function verdictOf({ due, hasFile, ignored, isPassed, names, strayLines, validUntil }) {
+function verdictOf({ due, hasFile, ignored, isPassed, names, strayLines }) {
   const passed = ignored.size ? `${names.length - ignored.size} of` : 'All';
-  if (isPassed)
-    return (
-      `${passed} ${names.length} test runs passed within ${MAX_AGE_HOURS} h, ${ignored.size} ignored; ` +
-      `valid until ${validUntil}`
-    );
+  if (isPassed) return `${passed} ${names.length} test runs passed within ${MAX_AGE_HOURS} h, ${ignored.size} ignored`;
   if (!hasFile) return `No file ${LIST}: ${names.length} test runs without a result`;
 
   const counts = Object.entries(REASONS)

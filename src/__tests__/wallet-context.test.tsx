@@ -768,6 +768,8 @@ describe('WalletContextProvider public API', () => {
         'EN',
         undefined,
         KEY,
+        // a sign-in that replaces no session sends the current one
+        undefined,
       );
       expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
       expect(mockInviteRedeemed).toHaveBeenCalledWith(KEY);
@@ -1069,6 +1071,8 @@ describe('WalletContextProvider public API', () => {
       CHALLENGE,
       // no pending invite
       undefined,
+      // a sign-in that replaces no session sends the current one
+      undefined,
     );
     expect(mockAuthenticate).not.toHaveBeenCalled();
     expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
@@ -1141,6 +1145,55 @@ describe('WalletContextProvider public API', () => {
 
     expect(onSignMessage).toHaveBeenCalledWith('bc1q-login', 'sign this');
     expect(mockAuthenticate.mock.calls[0][1]).toBe('passkey-signature');
+    expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+  });
+
+  // The passkey wallet's sign-in that replaces another account's session or renews its own after a merge goes without
+  // the session the SDK holds (passkey-dfx-account.ts): the SDK's sign-in always sends it, so it takes the app's call.
+  it('signs in without the current session through the app call when the passkey wallet asks for it', async () => {
+    mockLoggedIn = true;
+    const { result } = await ready();
+
+    await act(async () => {
+      await result.current.login(
+        WalletType.PASSKEY,
+        'bc1q-login',
+        Blockchain.BITCOIN,
+        jest.fn().mockResolvedValue('passkey-signature'),
+        undefined,
+        undefined,
+        true,
+        undefined,
+        true,
+      );
+    });
+
+    expect(mockAuthenticate).not.toHaveBeenCalled();
+    expect(mockAuthenticateWithChallenge).toHaveBeenCalledTimes(1);
+    expect(mockAuthenticateWithChallenge.mock.calls[0][0]).toBe('bc1q-login');
+    expect(mockAuthenticateWithChallenge.mock.calls[0][1]).toBe('passkey-signature');
+    expect(mockAuthenticateWithChallenge.mock.calls[0][11]).toBe(true);
+    expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
+  });
+
+  // Every other sign-in that replaces a session keeps the SDK's request, with the session and its 409 repeat.
+  it('keeps the SDK sign-in with the current session for a replacing sign-in that does not ask otherwise', async () => {
+    mockLoggedIn = true;
+    const { result } = await ready();
+
+    await act(async () => {
+      await result.current.login(
+        WalletType.LEDGER_BTC,
+        'address',
+        Blockchain.BITCOIN,
+        jest.fn().mockResolvedValue('signature'),
+        undefined,
+        undefined,
+        true,
+      );
+    });
+
+    expect(mockAuthenticate).toHaveBeenCalledTimes(1);
     expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
   });
 
