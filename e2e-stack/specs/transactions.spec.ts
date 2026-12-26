@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import {
   addSpecialExternalAccount,
+  apiGet,
   apiPost,
   autofill,
   blockedBankIban,
@@ -12,7 +13,6 @@ import {
   required,
   test,
 } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
 import {
   createUser,
   createBankAccount,
@@ -1191,8 +1191,20 @@ test('a failing guest refund link reports the error without the action secret', 
 });
 
 // ---------------------------------------------------------------------------
-// /tx — Cointracking: the history API keys of the account (switch historyApiKeyList)
+// /tx — Cointracking: the history API keys of the account (the DFX API's switch historyApiKeyList)
 // ---------------------------------------------------------------------------
+
+// The app keeps no switch of its own for the key list: it follows the DFX API's switch historyApiKeyList, which
+// GET /v2/user reports as the capability canManageHistoryApiKeys (src/util/cointracking-key-list-capability.util.ts).
+// The harness's API runs its loc configuration, where the switch is on; an API without the switch (older than
+// DFXswiss/backend#7225) sends no capability, and the app then shows the single key as before. Each case reads the
+// state for its own session, records it on the case and runs only while the API reports it on.
+async function skipUnlessKeyListOn(jwt: string): Promise<void> {
+  const user = await apiGet<{ capabilities?: { canManageHistoryApiKeys?: unknown } }>('user', { jwt, version: 'v2' });
+  const on = user.capabilities?.canManageHistoryApiKeys === true;
+  test.info().annotations.push({ type: 'dfx-api', description: `historyApiKeyList=${on ? 'on' : 'off'}` });
+  test.skip(!on, 'the DFX API reports its switch historyApiKeyList off (capability canManageHistoryApiKeys)');
+}
 
 // An old key of a wallet address, as accounts from before 2022 hold one. No customer route creates such a key any more,
 // so it is the visitor's starting state, written into the row of the address. Filter 009: buy and referral rewards.
@@ -1231,8 +1243,8 @@ async function deleteKey(page: Page, heading: string, message: RegExp): Promise<
 test('Cointracking lists the account key and an old wallet key and deletes exactly the chosen one', async ({
   page,
 }) => {
-  test.skip(!testSwitch('historyApiKeyList'), 'the test switch set has historyApiKeyList off');
   const user = await createUser({ tag: 'tx-ct-keys', kycLevel: 30, completePersonalData: true });
+  await skipUnlessKeyListOn(user.jwt);
   const walletKey = await seedWalletKey(user.userId);
   const accountKey = required(
     (await apiPost<{ key: string; secret: string }>('user/apiKey/CT', undefined, { jwt: user.jwt })).key,
@@ -1272,8 +1284,8 @@ test('Cointracking lists the account key and an old wallet key and deletes exact
 test('Cointracking generates the account key beside an old wallet key once the wallet key is deleted', async ({
   page,
 }) => {
-  test.skip(!testSwitch('historyApiKeyList'), 'the test switch set has historyApiKeyList off');
   const user = await createUser({ tag: 'tx-ct-generate', kycLevel: 30, completePersonalData: true });
+  await skipUnlessKeyListOn(user.jwt);
   await seedWalletKey(user.userId);
 
   await openCoinTracking(page, user.jwt);

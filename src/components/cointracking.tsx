@@ -18,10 +18,10 @@ import {
 import copy from 'copy-to-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { FeatureFlags } from 'src/config/feature-flags';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAppParams } from 'src/hooks/app-params.hook';
+import { historyApiKeyListCapability } from 'src/util/cointracking-key-list-capability.util';
 import { blankedAddress, formatSwissDateTime } from 'src/util/utils';
 import { ErrorHint } from './error-hint';
 import { ConfirmationOverlay } from './overlay/confirmation-overlay';
@@ -59,9 +59,10 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
   const [isKeyLoading, setIsKeyLoading] = useState(false);
   const [showNotification, setShowNotification] = useState(false);
   const [apiSecret, setApiSecret] = useState<string | undefined>(undefined);
-  // The switch historyApiKeyList: every history key of the account with a delete per key, instead of the one key of
-  // keyCT. `keys` is undefined until the first list arrived.
-  const showKeyList = FeatureFlags.historyApiKeyList;
+  // The DFX API's switch historyApiKeyList, which the app follows through the capability canManageHistoryApiKeys of the
+  // user: every history key of the account with a delete per key, instead of the one key of keyCT. Off while the API
+  // has not said it is on (no user yet, a failed load, an older API). `keys` is undefined until the first list arrived.
+  const showKeyList = historyApiKeyListCapability(user);
   const [keys, setKeys] = useState<ApiKeyInfo[]>();
   const [keyToDelete, setKeyToDelete] = useState<ApiKeyInfo>();
   const keysRequest = useRef(0);

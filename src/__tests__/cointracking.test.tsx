@@ -2,7 +2,10 @@
 // settings, the window size, the app parameters and the component package are replaced, so these are not the real
 // test of a website function. The form state is the real react-hook-form: the fake dropdowns read and write their
 // field through useController, as the package's dropdowns do. The confirmation of a delete is the real
-// ConfirmationOverlay on the same fake components.
+// ConfirmationOverlay on the same fake components. Whether the screen lists every key is the DFX API's switch
+// historyApiKeyList, which the user of the context carries as the capability canManageHistoryApiKeys and which the
+// real reader (cointracking-key-list-capability.util.ts) reads: the existing view runs with a user without it, the
+// block 'key list (DFX API switch historyApiKeyList on)' with a user that has it.
 
 const mockGenerateKeyCT = jest.fn();
 const mockDeleteKeyCT = jest.fn();
@@ -138,18 +141,8 @@ jest.mock('src/util/utils', () => ({
   blankedAddress: (...args: unknown[]) => mockBlankedAddress(...args),
   formatSwissDateTime: (value: string) => `date:${value}`,
 }));
-
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import CoinTracking from 'src/components/cointracking';
-import { FeatureFlags } from 'src/config/feature-flags';
-
-// The existing view runs with the switch historyApiKeyList off; the block 'key list (switch historyApiKeyList)'
-// switches it on. Each test sets the switch itself, whatever the configuration of Jest holds.
-const shippedKeyList = FeatureFlags.historyApiKeyList;
-
-afterAll(() => {
-  FeatureFlags.historyApiKeyList = shippedKeyList;
-});
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -210,7 +203,7 @@ describe('CoinTracking', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
-    FeatureFlags.historyApiKeyList = false;
+    // a user of the API without the capability canManageHistoryApiKeys: the switch historyApiKeyList counts as off
     mockUser = { id: 1 };
     mockFilterCT = [];
     mockKeyCT = undefined;
@@ -525,7 +518,7 @@ describe('CoinTracking', () => {
     });
   });
 
-  describe('key list (switch historyApiKeyList)', () => {
+  describe('key list (DFX API switch historyApiKeyList on)', () => {
     const accountKey = {
       type: 'Account',
       key: 'account-key',
@@ -542,8 +535,11 @@ describe('CoinTracking', () => {
     const walletHint =
       'Keys of a wallet are old keys from before 2022. You can view and delete them, but not change them.';
 
+    // A new user object of the API with the switch on, as the SDK holds one after each load of the user.
+    const userWithKeyList = () => ({ id: 1, capabilities: { canManageHistoryApiKeys: true } });
+
     beforeEach(() => {
-      FeatureFlags.historyApiKeyList = true;
+      mockUser = userWithKeyList();
     });
 
     function deleteButtons(): HTMLElement[] {
@@ -616,12 +612,16 @@ describe('CoinTracking', () => {
       expect(screen.queryByText(walletHint)).not.toBeInTheDocument();
     });
 
-    it('asks for no list while no user is signed in', () => {
+    it('counts the switch as off and asks for no list while the user has not arrived or failed to load', () => {
       mockUser = undefined;
+      mockKeyCT = 'key-1';
       renderCoinTracking();
 
       expect(mockGetKeysCT).not.toHaveBeenCalled();
-      expect(screen.getByTestId('spinner')).toBeInTheDocument();
+      expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
+      expect(screen.getByText('blanked:key-1')).toBeInTheDocument();
+      expect(deleteButtons()).toHaveLength(1);
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     });
 
     it.each([
@@ -670,7 +670,7 @@ describe('CoinTracking', () => {
       expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
 
       // the SDK reloaded the user after the delete: a new user object
-      mockUser = { id: 1 };
+      mockUser = userWithKeyList();
       const reloaded = holdNext<unknown[]>(mockGetKeysCT);
       await settle(() => deleted.resolve());
 
@@ -715,7 +715,7 @@ describe('CoinTracking', () => {
 
       // the user context holds the new key and a reloaded user once the SDK answered
       mockKeyCT = 'account-key';
-      mockUser = { id: 1 };
+      mockUser = userWithKeyList();
       const reloaded = holdNext<unknown[]>(mockGetKeysCT);
       await settle(() => generated.resolve({ key: 'account-key', secret: 'secret-1' }));
       await settle(() => reloaded.resolve([accountKey, walletKey]));
@@ -748,7 +748,7 @@ describe('CoinTracking', () => {
       const generated = holdNext<{ key: string; secret: string }>(mockGenerateKeyCT);
       fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
       mockKeyCT = 'account-key';
-      mockUser = { id: 1 };
+      mockUser = userWithKeyList();
       const reloaded = holdNext<unknown[]>(mockGetKeysCT);
       await settle(() => generated.resolve({ key: 'account-key', secret: 'secret-1' }));
       await settle(() => reloaded.resolve([accountKey, walletKey]));
@@ -811,10 +811,10 @@ describe('CoinTracking', () => {
       const first = holdNext<unknown[]>(mockGetKeysCT);
       const view = renderCoinTracking();
 
-      mockUser = { id: 1 };
+      mockUser = userWithKeyList();
       const second = holdNext<never>(mockGetKeysCT);
       view.rerender(<CoinTracking rootRef={{ current: null }} />);
-      mockUser = { id: 1 };
+      mockUser = userWithKeyList();
       const third = holdNext<unknown[]>(mockGetKeysCT);
       view.rerender(<CoinTracking rootRef={{ current: null }} />);
       expect(mockGetKeysCT).toHaveBeenCalledTimes(3);
@@ -829,8 +829,13 @@ describe('CoinTracking', () => {
       expect(deleteButtons()).toHaveLength(1);
     });
 
-    it('asks for no list with the switch off and shows the one key of keyCT', () => {
-      FeatureFlags.historyApiKeyList = false;
+    it.each([
+      ['reports it off', { id: 1, capabilities: { canManageHistoryApiKeys: false } }],
+      ['sends no such capability (older API)', { id: 1, capabilities: {} }],
+      ['sends no capabilities (older API)', { id: 1 }],
+      ['sends it as no boolean', { id: 1, capabilities: { canManageHistoryApiKeys: 'true' } }],
+    ])('asks for no list and shows the one key of keyCT when the API %s', (_label, user) => {
+      mockUser = user;
       mockKeyCT = 'key-1';
       renderCoinTracking();
 
@@ -839,6 +844,26 @@ describe('CoinTracking', () => {
       expect(screen.getByText('blanked:key-1')).toBeInTheDocument();
       expect(screen.getAllByRole('button', { name: 'Delete API key' })).toHaveLength(1);
       expect(screen.queryByText('API key of your account')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    });
+
+    it('loads the list once the user arrives with the switch on after the screen opened', async () => {
+      mockUser = undefined;
+      mockKeyCT = 'account-key';
+      const view = renderCoinTracking();
+      expect(mockGetKeysCT).not.toHaveBeenCalled();
+      expect(screen.getByText('blanked:account-key')).toBeInTheDocument();
+
+      mockUser = userWithKeyList();
+      const loaded = holdNext<unknown[]>(mockGetKeysCT);
+      view.rerender(<CoinTracking rootRef={{ current: null }} />);
+      expect(mockGetKeysCT).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('spinner')).toBeInTheDocument();
+
+      await settle(() => loaded.resolve([accountKey, walletKey]));
+
+      expect(screen.getByText('API key of your account')).toBeInTheDocument();
+      expect(deleteButtons()).toHaveLength(2);
     });
   });
 });

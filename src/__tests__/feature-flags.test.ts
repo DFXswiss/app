@@ -261,7 +261,6 @@ describe('checkedFeatureFlags', () => {
       walletExpertMode: false,
       walletReferral: true,
       complianceBankDataReReview: false,
-      historyApiKeyList: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -311,7 +310,6 @@ describe('checkedFeatureFlags', () => {
       walletExpertMode: false,
       walletReferral: true,
       complianceBankDataReReview: false,
-      historyApiKeyList: true,
     });
     expect(flags).not.toBe(config);
   });
