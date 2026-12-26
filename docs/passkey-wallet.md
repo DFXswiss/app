@@ -1590,7 +1590,7 @@ die Wiederherstellungsphrase und gegebenenfalls die CSV-Exporte.
 Die **Danger zone** ist die letzte Gruppe und bei jedem Öffnen der Einstellungen geschlossen: zu sehen ist nur ihre
 Überschrift. Tippe darauf, um sie zu öffnen. Dort kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
 das Kontrollkästchen und wähle **Block**. Dafür bestätigst du ein letztes Mal mit deinem Passkey. Danach steht
-wieder die Passkey-Anmeldung mit **The passkey wallet was revoked.**
+wieder die Passkey-Anmeldung mit **The DFX Web Wallet was revoked.**
 Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sichtbar.
 
 ![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-linux.png)

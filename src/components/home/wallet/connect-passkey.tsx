@@ -1383,7 +1383,7 @@ export default function ConnectPasskey(
           trade={trade}
           referral={referral}
           onCancel={onCancel}
-          onRevoked={() => setNotice('The passkey wallet was revoked.')}
+          onRevoked={() => setNotice('The DFX Web Wallet was revoked.')}
         />
       </StyledVerticalStack>
     );

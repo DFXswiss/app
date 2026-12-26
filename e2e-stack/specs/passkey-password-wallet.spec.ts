@@ -162,12 +162,12 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
 
     // The visitor cancels the browser's passkey dialog: no passkey, no account, back to the welcome step.
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByLabel('Wallet name').fill('E2E password wallet');
     await device.setUserVerified(false);
     await page.getByRole('button', { name: 'Create wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByLabel('Wallet name')).toHaveValue('E2E password wallet');
     expect(await device.passkeys()).toEqual([]);
     expect(requests.filter((request) => request.endsWith('/register/finish'))).toEqual([]);
@@ -533,7 +533,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await expect(page.getByTestId('passkey-revoke-last')).toHaveCount(0);
     await page.getByLabel('I understand that this cannot be undone.').check();
     await page.getByRole('button', { name: 'Block', exact: true }).click();
-    await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     const active = await walletDb<{ credential_id: string }>(
       `SELECT credential_id FROM passkey_credential WHERE wallet_account_id = $1 AND revoked_at IS NULL`,
       [accountId],
@@ -596,7 +596,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
       if (!createOnError) {
         // Off: the card shows only Try again, and nothing on it opens the welcome step.
         await expect(create).toHaveCount(0);
-        await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveCount(0);
         expect(await device.passkeys()).toEqual([]);
         return;
       }
@@ -605,7 +605,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
       await setWalletApiReachable(true, PASSWORD_ENV);
     }
     await create.click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
     await page.getByLabel('Wallet name').fill('E2E password error card');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });

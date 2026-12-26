@@ -300,13 +300,13 @@ test.describe('Passkey wallet entry points', () => {
         expect(new URL(page.url()).searchParams.get('feature')).toBe(position.on ? null : 'Passkey');
         await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
         await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
-        await expect(page.getByText('Do you already have a DFX wallet?')).toHaveCount(0);
+        await expect(page.getByText('Do you already have a DFX Web Wallet?')).toHaveCount(0);
         expect(signIns(), 'one passkey sign-in, started by the tile').toBe(1);
         await page.getByRole('button', { name: 'Log in' }).click();
-        await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30000 });
+        await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30000 });
         expect(signIns(), 'the second passkey sign-in, started by Log in').toBe(2);
         await page.getByRole('button', { name: 'Create a new wallet' }).click();
-        await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
         await page.getByRole('button', { name: 'Create wallet' }).click();
         await expectDesk(page);
         const account = await walletAccountOfCredential(await device.onlyCredentialId());
@@ -365,7 +365,7 @@ test.describe('Passkey wallet entry points', () => {
         await clickLoginTile(page, position);
         await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
         await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-        await expect(page.getByText('Do you already have a DFX wallet?')).toHaveCount(0);
+        await expect(page.getByText('Do you already have a DFX Web Wallet?')).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
         await expect(page.getByText(GENERIC_ERROR)).toHaveCount(0);
         expect(signIns(), 'one passkey sign-in, started by the tile').toBe(1);
@@ -426,7 +426,7 @@ test.describe('Passkey wallet entry points', () => {
 
         await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
         await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-        await expect(page.getByText('Do you already have a DFX wallet?')).toHaveCount(0);
+        await expect(page.getByText('Do you already have a DFX Web Wallet?')).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
         await expect(page.getByText(GENERIC_ERROR)).toHaveCount(0);
         await page.waitForTimeout(2000);
@@ -530,7 +530,7 @@ test.describe('Passkey wallet entry points', () => {
         // /login -> "crypto wallet" -> the wallet selection, as a visitor gets there.
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
         await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
-        const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });
+        const dfxWallet = page.getByRole('button', { name: 'DFX Web Wallet', exact: true });
         await expect(dfxWallet).toBeVisible({ timeout: 15000 });
         await expect(dfxWallet).toHaveAttribute('data-dfx-tile', 'dfx-passkey-wallet');
         await dfxWallet.click();
@@ -540,10 +540,10 @@ test.describe('Passkey wallet entry points', () => {
       });
 
       for (const { lang, label } of [
-        { lang: 'en', label: 'DFX Bitcoin Wallet' },
-        { lang: 'de', label: 'DFX Bitcoin Wallet' },
-        { lang: 'fr', label: 'Portefeuille Bitcoin DFX' },
-        { lang: 'it', label: 'Portafoglio Bitcoin DFX' },
+        { lang: 'en', label: 'DFX Web Wallet' },
+        { lang: 'de', label: 'DFX Web Wallet' },
+        { lang: 'fr', label: 'DFX Web Wallet' },
+        { lang: 'it', label: 'DFX Web Wallet' },
       ]) {
         test(`on a production-like host the wallet selection offers the DFX Wallet first and it opens /wallet (${lang})`, async ({
           page,

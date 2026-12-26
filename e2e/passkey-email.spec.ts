@@ -404,9 +404,9 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-start.png', { fullPage: true });
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Use e-mail and password instead' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-welcome.png', { fullPage: true });
     await page.getByRole('button', { name: 'Use e-mail and password instead' }).click();

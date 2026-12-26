@@ -472,7 +472,7 @@ test.describe('imported wallets (M-03 part B)', () => {
     await page.getByLabel('Name').fill('Savings');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText(
-      'This wallet belongs to another DFX wallet. It cannot be added here.',
+      'This wallet belongs to another DFX Web Wallet. It cannot be added here.',
     );
     await shot(page, 'passkey-imports-add-refused.png');
   });

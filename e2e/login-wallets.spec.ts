@@ -218,7 +218,7 @@ test.describe('Login wallet selection', () => {
     await page.goto('/login/wallet?lang=en');
 
     const options = page.locator('.dfx-wallet-auth-choices').getByRole('button');
-    await expect(options.nth(0)).toHaveAccessibleName('DFX Bitcoin Wallet');
+    await expect(options.nth(0)).toHaveAccessibleName('DFX Web Wallet');
     await expect(options.nth(1)).toHaveAccessibleName('MetaMask or Rabby');
     await expect(options.nth(2)).toHaveAccessibleName('Hardware wallet');
     await expect(options.filter({ hasText: 'Alby' })).toHaveCount(0);
@@ -348,7 +348,7 @@ test.describe('Login wallet selection', () => {
     await installRoutes(page);
     await page.goto('/login/wallet?feature=Passkey&lang=en');
 
-    await page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true }).click();
+    await page.getByRole('button', { name: 'DFX Web Wallet', exact: true }).click();
 
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');

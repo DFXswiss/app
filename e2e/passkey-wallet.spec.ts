@@ -129,7 +129,7 @@ test.describe('Passkey wallet', () => {
     await expect(page).not.toHaveURL(/\/wallet\/receive\/address/);
     const receive = walletPage(page, RECEIVE_PAGE);
     await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeFocused();
-    await expect(page).toHaveTitle(/^Receive · DFX Wallet$/);
+    await expect(page).toHaveTitle(/^Receive · DFX Web Wallet$/);
     const buy = receive.getByRole('button', { name: 'Bank purchase' });
     await expect(receive.getByRole('button', { name: 'Copy' })).toBeEnabled();
     await expect(buy).toBeEnabled();

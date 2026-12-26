@@ -16,7 +16,7 @@ export const PASSKEY_PLATFORM_BLOCK = 'This browser has no passkey support';
 export const PASSKEY_LOGIN_HEADING = 'Log in with your passkey';
 export const PASSKEY_PREPARING = 'Preparing your login…';
 // The entry speaks of the wallet, not of an account (M-14 of the passkey wallet gap analysis).
-export const PASSKEY_CHOICE_HEADING = 'Do you already have a DFX wallet?';
+export const PASSKEY_CHOICE_HEADING = 'Do you already have a DFX Web Wallet?';
 export const PASSKEY_EXISTING = 'Log in with existing wallet';
 export const PASSKEY_CREATE = 'Create a new wallet';
 export const PASSKEY_RETRY = 'Try again';

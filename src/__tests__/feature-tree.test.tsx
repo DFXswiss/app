@@ -443,7 +443,7 @@ describe('FeatureTree', () => {
     expect(wallets?.tiles[0]).toEqual({
       id: 'dfx-passkey-wallet',
       img: '/images/wallet.jpg',
-      title: 'DFX Wallet',
+      title: 'DFX Web Wallet',
       feature: 'passkey',
       openOnTestNetwork: true,
       link: '/wallet',
