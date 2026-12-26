@@ -5,6 +5,7 @@ const mockUseSupportDashboardGuard = jest.fn();
 const mockGetIssueData = jest.fn();
 const mockGetIssueMessages = jest.fn();
 const mockGetClerks = jest.fn();
+const mockGetReplySuggestion = async (): Promise<undefined> => undefined;
 const mockUpdateIssue = jest.fn();
 const mockSendMessage = jest.fn();
 const mockGetMessageFile = jest.fn();
@@ -120,6 +121,7 @@ jest.mock('src/hooks/support-dashboard.hook', () => ({
     getIssueData: mockGetIssueData,
     getIssueMessages: mockGetIssueMessages,
     getClerks: mockGetClerks,
+    getReplySuggestion: mockGetReplySuggestion,
     updateIssue: mockUpdateIssue,
     sendMessage: mockSendMessage,
     getMessageFile: mockGetMessageFile,

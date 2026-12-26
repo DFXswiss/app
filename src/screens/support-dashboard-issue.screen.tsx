@@ -6,6 +6,7 @@ import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { LimitRequestDecisionForm } from 'src/components/compliance/limit-request-decision-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { InfoPanel, InfoRow, SupportMessageList } from 'src/components/support/info-panel';
+import { ReplySuggestionPanel } from 'src/components/support/reply-suggestion-panel';
 import { TicketNotePanel } from 'src/components/support/ticket-note-panel';
 import { TemplateArrayPickerModal } from 'src/components/support-templates/template-array-picker-modal';
 import { TemplatePickerModal } from 'src/components/support-templates/template-picker-modal';
@@ -20,6 +21,7 @@ import {
   ASSIGNABLE_DEPARTMENTS,
   SupportIssueInternalData,
   SupportMessageInfo,
+  SupportReplySuggestion,
   useSupportDashboard,
 } from 'src/hooks/support-dashboard.hook';
 import { useSupportDraft } from 'src/hooks/support-draft.hook';
@@ -29,7 +31,7 @@ import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { formatDateTime, statusBadge } from 'src/util/compliance-helpers';
 import { isSendShortcut } from 'src/util/message-composer';
 import { reasonLabel, typeLabel } from 'src/util/support-helpers';
-import { writeDraft } from 'src/util/support-draft';
+import { readDraft, writeDraft } from 'src/util/support-draft';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
 import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
@@ -49,7 +51,17 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   const { translate } = useSettingsContext();
   const { user: staffUser } = useSessionUser();
   const canAccessCompliance = staffSessionCapabilities(staffUser).canOpenComplianceArea;
-  const { getIssueData, updateIssue, sendMessage, getIssueMessages, getMessageFile, getClerks } = useSupportDashboard();
+  const {
+    getIssueData,
+    updateIssue,
+    sendMessage,
+    getIssueMessages,
+    getMessageFile,
+    getClerks,
+    getReplySuggestion,
+    acceptReplySuggestion,
+    rejectReplySuggestion,
+  } = useSupportDashboard();
   const { getUserData } = useCompliance();
   const { resolveTemplate, checkPlaceholders } = useTemplates();
   const { navigate } = useNavigation();
@@ -86,6 +98,12 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   const sendingIssueIdsRef = useRef(new Set<string>());
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Reply suggestion state. The sequence drops every answer that a later load or a decision has overtaken.
+  const [suggestion, setSuggestion] = useState<SupportReplySuggestion>();
+  const [isDeciding, setIsDeciding] = useState(false);
+  const suggestionLoadSeqRef = useRef(0);
+  const decidingIssueIdsRef = useRef(new Set<string>());
 
   // Template state
   const [userDataDetail, setUserDataDetail] = useState<UserDataDetail>();
@@ -193,6 +211,23 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
       });
   }, [issueData?.uid, issueData?.id, id, getIssueMessages]);
 
+  // Loads the suggestion that awaits a decision. Answers whether the server was read for the ticket still on screen.
+  const loadSuggestion = useCallback(async (): Promise<boolean> => {
+    if (!id) return false;
+    const seq = ++suggestionLoadSeqRef.current;
+    try {
+      const loaded = await getReplySuggestion(+id);
+      if (suggestionLoadSeqRef.current !== seq) return false;
+      setSuggestion(loaded);
+      return true;
+    } catch (e: unknown) {
+      if (suggestionLoadSeqRef.current === seq) {
+        setActionError(e instanceof Error ? e.message : 'Failed to load reply suggestion');
+      }
+      return false;
+    }
+  }, [id, getReplySuggestion]);
+
   // Clear send UI, an in-progress note draft, the previous ticket's messages, issueData, and
   // template-picker state when navigating to a different ticket. The screen does not remount on
   // :id change; leaving `messages` in place would paint ticket A's thread on route B until
@@ -204,6 +239,9 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   useEffect(() => {
     setIsSending(id != null && sendingIssueIdsRef.current.has(id));
     setIsUpdating(id != null && updatingIssueIdsRef.current.has(id));
+    setIsDeciding(id != null && decidingIssueIdsRef.current.has(id));
+    setSuggestion(undefined);
+    suggestionLoadSeqRef.current += 1;
     messageLoadSeqRef.current += 1;
     issueLoadSeqRef.current += 1;
     filePreviewSeqRef.current += 1;
@@ -237,6 +275,10 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     loadMessages();
   }, [loadMessages]);
 
+  useEffect(() => {
+    void loadSuggestion();
+  }, [loadSuggestion]);
+
   // Reset cached UserData when the issue (and thus the account) changes
   useEffect(() => {
     setUserDataDetail(undefined);
@@ -269,11 +311,15 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     visibleIdsRef.current = new Set(messages.map((m) => m.id));
   }, [messages]);
 
-  // Polling for new messages (non-intrusive, sets pendingCount)
+  // Polling for new messages (non-intrusive, sets pendingCount) and for a suggestion that arrived meanwhile. While a
+  // decision on this ticket is in flight, its outcome decides what the panel shows.
   useEffect(() => {
-    const interval = setInterval(() => pollForNewMessages(), 15000);
+    const interval = setInterval(() => {
+      pollForNewMessages();
+      if (id && !decidingIssueIdsRef.current.has(id)) void loadSuggestion();
+    }, 15000);
     return () => clearInterval(interval);
-  }, [pollForNewMessages]);
+  }, [id, pollForNewMessages, loadSuggestion]);
 
   // Scroll messages container to bottom when messages change (initial load, send, manual reload)
   useEffect(() => {
@@ -303,8 +349,40 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     }
   }
 
+  // Accept hands the text to the composer of its own ticket, also when the clerk has moved on; Discard only records
+  // the decision. A refused decision may still have been stored, so the server is read again before the buttons open;
+  // when that fails too, the panel goes, since what it shows can no longer be trusted.
+  async function decideSuggestion(ticketId: string, item: SupportReplySuggestion, accept: boolean): Promise<void> {
+    decidingIssueIdsRef.current.add(ticketId);
+    suggestionLoadSeqRef.current += 1;
+    setIsDeciding(true);
+    setActionError(undefined);
+    try {
+      if (accept) {
+        await acceptReplySuggestion(+ticketId, item.messageId);
+        const append = (prev: string): string => (prev ? `${prev}\n${item.text}` : item.text);
+        if (idRef.current === ticketId) setMessageText(append);
+        else writeDraft(ticketId, append(readDraft(ticketId)));
+      } else {
+        await rejectReplySuggestion(+ticketId, item.messageId);
+      }
+      if (idRef.current !== ticketId) return;
+      suggestionLoadSeqRef.current += 1;
+      setSuggestion(undefined);
+    } catch (e: unknown) {
+      if (idRef.current !== ticketId) return;
+      const isRead = await loadSuggestion();
+      if (idRef.current !== ticketId) return;
+      if (!isRead) setSuggestion(undefined);
+      setActionError(e instanceof Error ? e.message : 'Suggestion update failed');
+    } finally {
+      decidingIssueIdsRef.current.delete(ticketId);
+      if (idRef.current === ticketId) setIsDeciding(false);
+    }
+  }
+
   async function handleSendMessage(): Promise<void> {
-    if (!id || sendingIssueIdsRef.current.has(id)) return;
+    if (!id || sendingIssueIdsRef.current.has(id) || decidingIssueIdsRef.current.has(id)) return;
     if (insertsInFlightRef.current > 0) return;
     if (!messageText.trim() && selectedFiles.length === 0) return;
     // The API decides whether the text still holds placeholders; nothing is sent before it answered for this text.
@@ -778,6 +856,15 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             />
           </div>
 
+          {id && suggestion && (
+            <ReplySuggestionPanel
+              suggestion={suggestion}
+              isBusy={isDeciding || isSending}
+              onAccept={() => void decideSuggestion(id, suggestion, true)}
+              onDiscard={() => void decideSuggestion(id, suggestion, false)}
+            />
+          )}
+
           {/* Message Input */}
           {selectedFiles.length > 0 && (
             <div className="flex flex-wrap gap-1">
@@ -863,6 +950,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
               onClick={() => handleSendMessage()}
               disabled={
                 isSending ||
+                isDeciding ||
                 isInsertingTemplate ||
                 isLoadingAuthor ||
                 !messageAuthor ||
