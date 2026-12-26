@@ -117,7 +117,7 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     await page.getByLabel(CONFIRM).check();
     await page.getByRole('button', { name: 'Block', exact: true }).click();
     expect(((await finish).postDataJSON() as RevokeFinishBody).confirmLast).toBe(true);
-    await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
   });
 
@@ -144,7 +144,7 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
 
     await dialog.getByLabel(CONFIRM).check();
     await dialog.getByRole('button', { name: 'Block', exact: true }).click();
-    await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(finishes.statuses).toEqual([409, 200]);
     expect(finishes.sent).toEqual([undefined, true]);
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
@@ -183,7 +183,7 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     await page.getByRole('button', { name: 'Block', exact: true }).click();
 
     expect(((await finish).postDataJSON() as RevokeFinishBody).confirmLast).toBeUndefined();
-    await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
     expect(await activeCredentials(account!.wallet_account_id)).toEqual([other]);
   });
@@ -235,7 +235,7 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
 
     await dialog.getByLabel(CONFIRM).check();
     await dialog.getByRole('button', { name: 'Block', exact: true }).click();
-    await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(statuses).toEqual([409, 200]);
     expect(sent).toEqual([undefined, true]);
     expect(await activeCredentials(account!.wallet_account_id)).toEqual([]);

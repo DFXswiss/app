@@ -1524,7 +1524,7 @@ test.describe('Auth area e2e', () => {
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/new?invite=${encodeURIComponent(walletName)}&lang=en`);
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/wallet/new');
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Create wallet' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in', exact: true })).toHaveCount(0);
     // the invitation of the link is kept on this device: as the invite itself, or as the key of the DFX API's pending invite
@@ -1534,7 +1534,7 @@ test.describe('Auth area e2e', () => {
 
     // a reload stays on the welcome step and still asks the authenticator nothing
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({ timeout: 20000 });
     expect(await webAuthnCalls()).toBe(0);
 
     await page.getByRole('button', { name: 'Log in with existing wallet' }).click();
@@ -1831,7 +1831,9 @@ test.describe('Auth area e2e', () => {
 
   // The wallet tiles of /login/wallet without a session: shared/login.spec.ts.
 
-  test('/login/wallet?feature=Passkey offers the DFX Wallet tile, which opens /wallet', async ({ page }) => {
+  test('/login/wallet?feature=Passkey offers no DFX Wallet tile, /connect?feature=Passkey offers it and it opens /wallet', async ({
+    page,
+  }) => {
     // The switch walletEntryPoints (on in test.json) would show the tile without the flag; switched off, only
     // ?feature=Passkey can, because the harness's page host frontend.e2e.test is no test host (a test host shows
     // this tile anyway, openOnTestNetwork).
@@ -1841,7 +1843,15 @@ test.describe('Auth area e2e', () => {
     await page.goto('/login/wallet?feature=Passkey');
     await page.waitForLoadState('networkidle');
 
-    const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });
+    // The login's wallet selection: without the tile.
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
+
+    // The wallet selection of /connect offers it.
+    await page.goto('/connect?feature=Passkey');
+    await page.waitForLoadState('networkidle');
+
+    const dfxWallet = page.getByRole('button', { name: 'DFX Web Wallet', exact: true });
     await expect(dfxWallet).toBeVisible({ timeout: 15000 });
     await expect(dfxWallet).toHaveAttribute('data-dfx-tile', 'dfx-passkey-wallet');
 
