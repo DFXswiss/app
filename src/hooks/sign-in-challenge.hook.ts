@@ -51,6 +51,7 @@ export interface SignInChallengeInterface {
     language: string | undefined,
     challenge: string | undefined,
     inviteKey?: string,
+    withoutSession?: boolean,
   ) => Promise<string>;
 }
 
@@ -69,7 +70,9 @@ export function useSignInChallenge(): SignInChallengeInterface {
   );
 
   // The sign-in with the signed challenge, sent unchanged, or without one over the static message; resolves to the
-  // access token.
+  // access token. `withoutSession` sends it without the current session from the start (the request of the 409 repeat):
+  // the DFX API would otherwise add a new address to the account of that session (the passkey wallet's sign-in that
+  // replaces another account's session or renews its own after a merge, passkey-dfx-account.ts).
   const authenticate = useCallback(
     (
       address: string,
@@ -83,6 +86,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
       language: string | undefined,
       challenge: string | undefined,
       inviteKey?: string,
+      withoutSession?: boolean,
     ): Promise<string> => {
       const data: SignInRequest = {
         address,
@@ -104,7 +108,9 @@ export function useSignInChallenge(): SignInChallengeInterface {
         else data.walletId = walletId;
       }
 
-      const config: CallConfig = { url: 'auth', method: 'POST', data };
+      const config: CallConfig = withoutSession
+        ? { url: 'auth', method: 'POST', data, token: false }
+        : { url: 'auth', method: 'POST', data };
 
       // like the SDK: a 409 for the current session is answered by a sign-in without it
       return call<{ accessToken: string }>(config)
