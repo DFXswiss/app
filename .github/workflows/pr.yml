@@ -9,7 +9,7 @@
 # - Every job fails a dispatch in its first step, before any checkout, when `inputs.head` is no longer
 #   `github.sha` (fail closed; a skipped required check would count as passed), that is when a newer
 #   commit reached the branch between the gate's check and the dispatch. The accepted cost of that
-#   race is a runner for seconds; the new head needs its own Review 1 record. (The step's
+#   race is a runner for seconds; the new head needs its own dispatch. (The step's
 #   pull_request branch is kept as a second line; this workflow has no pull_request trigger.)
 # - Default CI budget (CONTRIBUTING.md, "Default CI budget"): no pull_request trigger and no push of
 #   develop or staging. A push of develop or staging is checked by its deploy workflow (dev.yml,
@@ -116,7 +116,7 @@ jobs:
         run: |
           if [ "$EVENT" = workflow_dispatch ]; then
             if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
-              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); the new head needs its own dispatch."
               exit 1
             fi
             exit 0
@@ -338,7 +338,7 @@ jobs:
         run: |
           if [ "$EVENT" = workflow_dispatch ]; then
             if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
-              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); the new head needs its own dispatch."
               exit 1
             fi
             exit 0
