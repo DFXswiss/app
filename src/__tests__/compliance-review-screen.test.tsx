@@ -2937,6 +2937,29 @@ describe('tab badges, colors and panels', () => {
       false,
     ],
     ['an open change', [mockStep('AddressChange', 'Pending')], 'bg-dfxGray-300', true],
+    // The tab speaks about the change step the Stammdaten panel shows (findLatestStep), not about older attempts
+    [
+      'an old failed change beside a newer completed one',
+      [mockStep('NameChange', 'Failed', 1), mockStep('NameChange', 'Completed', 2)],
+      'bg-dfxGreen-100/20',
+      false,
+    ],
+    [
+      'an open review beside an older failed change',
+      [mockStep('NameChange', 'Failed', 1), mockStep('NameChange', 'ManualReview', 2)],
+      'bg-dfxGray-300',
+      true,
+    ],
+    [
+      'a newer failed address change beside a completed name change',
+      [
+        mockStep('NameChange', 'Completed', 1),
+        mockStep('AddressChange', 'Completed', 2),
+        mockStep('AddressChange', 'Failed', 3),
+      ],
+      'bg-dfxRed-100/20',
+      false,
+    ],
   ])('renders Stammdaten for %s', async (_name, kycSteps, color, hasBadge) => {
     await renderLoaded(mockData({ kycSteps }));
     const button = tab('Stammdaten');

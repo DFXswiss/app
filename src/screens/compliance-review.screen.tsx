@@ -28,6 +28,14 @@ import { saveBufferedFile } from 'src/util/utils';
 // Shown and recorded as the status of a step whose update the API took while the stored status could not be read back.
 const UNCONFIRMED_STATUS = 'Unconfirmed';
 
+// The NameChange and AddressChange steps the Stammdaten panel shows (one per name, findLatestStep), so the dot and
+// the colour of its tab speak about the same steps as the panel and an older finished attempt does not count.
+function latestChangeSteps(kycSteps: KycStepInfo[]): KycStepInfo[] {
+  return ['NameChange', 'AddressChange']
+    .map((name) => findLatestStep(kycSteps, name))
+    .filter((s): s is KycStepInfo => s != null);
+}
+
 function findFiles(kycFiles: KycFile[], fileTypes: string[]): KycFile[] {
   return kycFiles.filter((f) => fileTypes.includes(f.type));
 }
@@ -620,10 +628,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
       ) : null;
     }
     if (tab.key === 'stammdaten') {
-      const changeSteps = ['NameChange', 'AddressChange'];
-      const hasChanges = account.kycSteps.some(
-        (s) => changeSteps.includes(s.name) && !['Completed', 'Failed'].includes(s.status),
-      );
+      const hasChanges = latestChangeSteps(account.kycSteps).some((s) => !['Completed', 'Failed'].includes(s.status));
       return hasChanges ? <span className="ml-1 inline-block w-2 h-2 rounded-full bg-dfxYellow-500" /> : null;
     }
     // KYC step-based tabs
@@ -650,8 +655,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     const gray = 'bg-dfxGray-300 text-dfxGray-700 hover:bg-dfxGray-400';
 
     if (tab.key === 'stammdaten') {
-      const changeSteps = ['NameChange', 'AddressChange'];
-      const steps = account.kycSteps.filter((s) => changeSteps.includes(s.name));
+      const steps = latestChangeSteps(account.kycSteps);
       if (steps.length === 0) return gray;
       if (steps.some((s) => s.status === 'Failed')) return red;
       if (steps.every((s) => s.status === 'Completed')) return green;
