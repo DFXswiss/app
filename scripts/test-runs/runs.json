@@ -37,6 +37,7 @@
     "passkey reload": ["passkey-reload"],
     "passkey several wallets": ["passkey-wallets"],
     "passkey sign-in": ["passkey-confirm-request", "passkey-frame-note", "passkey-host", "passkey-new-entry"],
+    "passkey speed-up": ["passkey-speed-up", "src/__fixtures__/wallet-api-planners"],
     "passkey wallet": ["passkey-glyph", "passkey-pull", "passkey-revoke-sheet", "passkey-words-sheet"],
     "payment links": ["payment-status-tile", "stickers."],
     "prd deploy by hand": ["scripts/deploy-prd-by-hand"],
@@ -267,14 +268,16 @@
     { "name": "jest/passkey desk", "tests": ["passkey-desk"] },
     {
       "name": "jest/passkey fees",
-      "topics": ["passkey cancel"],
+      "topics": ["passkey cancel", "passkey speed-up"],
       "tests": [
         "passkey-cancel",
         "passkey-custom-fee",
         "passkey-fee",
+        "passkey-speed-up",
         "passkey-spendable",
         "passkey-tx-breakdown",
-        "passkey-ultra"
+        "passkey-ultra",
+        "wallet-api-planners"
       ]
     },
     { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-spark"] },
@@ -706,6 +709,18 @@
       "topics": ["passkey several wallets"],
       "files": ["passkey-wallets-recognition.spec.ts", "passkey-wallets-scan.spec.ts", "passkey-wallets.spec.ts"]
     },
+    {
+      "name": "e2e/passkey speed-up",
+      "topics": ["passkey speed-up"],
+      "files": [
+        "passkey-speed-up-history.spec.ts",
+        "passkey-speed-up-incoming.spec.ts",
+        "passkey-speed-up-races.spec.ts",
+        "passkey-speed-up-switch.spec.ts",
+        "passkey-speed-up.spec.ts",
+        "passkey-unconfirmed-forward.spec.ts"
+      ]
+    },
     { "name": "e2e/passkey wallet", "topics": ["passkey wallet"], "files": ["passkey-wallet.spec.ts"] },
 
     {
@@ -800,7 +815,11 @@
         "wallet-cancel.spec.ts"
       ]
     },
-    { "name": "visual/passkey wallet states", "topics": ["passkey desk"], "files": ["passkey-wallet-states.spec.ts"] },
+    {
+      "name": "visual/passkey wallet states",
+      "topics": ["passkey desk", "passkey speed-up"],
+      "files": ["passkey-wallet-states.spec.ts"]
+    },
     {
       "name": "visual/payment links",
       "topics": ["payment links"],
