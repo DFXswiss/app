@@ -37,6 +37,14 @@ export interface RealUnitDossierMessage {
   created: string;
 }
 
+// RealUnit-app wallet row from the user table (filtered api-side to this customer's wallets).
+export interface RealUnitWalletAddress {
+  id: number;
+  address: string;
+  status: string;
+  created: string; // ISO over the wire
+}
+
 export interface RealUnitBuyRoute {
   id: number;
   iban?: string;
@@ -99,13 +107,40 @@ export interface RealUnitCustomerListDto {
   accountType?: string;
   mail?: string;
   name?: string;
+  lastNameCheckDate?: string;
+  lastNameCheckStatus?: 'NoMatch' | 'MatchWithoutBirthday' | 'MatchWithBirthday';
+  lastNameCheckEvaluation?: 'Confirmed' | 'Ignored' | 'NotMatching' | 'Canceled';
+  canScreen: boolean;
+  realUnitInsider: boolean;
+}
+
+export interface RealUnitNameCheckBatchDto {
+  status: 'Idle' | 'Running' | 'Completed' | 'Failed';
+  total: number;
+  done: number;
+  failed: number;
+  skipped: number;
+  startedAt?: string;
+  finishedAt?: string;
+  startedBy?: string;
+  currentId?: number;
+  error?: string;
+}
+
+export interface RealUnitNameCheckResultDto {
+  id: number;
+  riskStatus: string;
+  date: string;
 }
 
 export interface RealUnitKycFileDto {
   uid: string;
   type: string;
   name: string;
-  created: string;
+  // Optional: for legacy documents catalogued from the Spider era the real document date cannot be established, so
+  // the api omits the field instead of substituting the day of the catalogue run — that would present a years-old
+  // document as brand new, and a wrong date is worse than a visible gap.
+  created?: string;
 }
 
 // Reduced KYC step: raw result/comment and the recommendation/referral graph are omitted by the api.
@@ -219,6 +254,7 @@ export interface RealUnitCustomerDetailDto {
   kycType?: string;
   highRisk?: boolean;
   pep?: boolean;
+  realUnitInsider: boolean;
 
   // current REALU holdings (share count, summed over all wallet addresses); undefined = could not be resolved
   balance?: number;
@@ -231,6 +267,7 @@ export interface RealUnitCustomerDetailDto {
   kycSteps: RealUnitDossierKycStepDto[];
   transactions: RealUnitDossierTxDto[];
   bankDatas: RealUnitDossierBankDataDto[];
+  addresses: RealUnitWalletAddress[];
   buyRoutes: RealUnitBuyRoute[];
   sellRoutes: RealUnitSellRoute[];
   swapRoutes: RealUnitSwapRoute[];

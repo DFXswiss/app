@@ -1,19 +1,136 @@
-import { FiatPaymentMethod, PersonalIbanProvider, TransactionError, toPersonalIbanProvider } from '@dfx.swiss/react';
+import {
+  FiatPaymentMethod,
+  PersonalIbanProvider,
+  TransactionError,
+  VirtualIban,
+  VirtualIbanStatus,
+  toPersonalIbanProvider,
+} from '@dfx.swiss/react';
 
 /** Bank Frick personal-IBAN accounts are held by DFX AG (routing sub-account), never the customer. */
 export const FRICK_BANK_NAME = 'Bank Frick';
 export const FRICK_ACCOUNT_HOLDER_NAME = 'DFX AG';
 
-/** True when the customer explicitly requested the Bank Frick personal-IBAN provider. */
-export function isExplicitFrickPersonalIbanRequest(value: string | undefined): boolean {
-  return toPersonalIbanProvider(value) === PersonalIbanProvider.FRICK;
+/**
+ * Legacy personal-IBAN provider that predates Bank Frick. Yapeal accounts are held directly by
+ * the customer (no fixed DFX-side holder name to pin, unlike Bank Frick).
+ */
+export const YAPEAL_BANK_NAME = 'Yapeal';
+
+// The API decides which currencies offer a personal IBAN (`personalIbanAvailable` of GET /fiat), whether the account
+// may request one (`canRequestPersonalIban` of /v2/user) and which collection account a quote offers next to it
+// (`collectionAccount` and `collectionPaymentRequest` of the buy quote). The app keeps no IBAN, currency list or KYC
+// level of its own for them; the readers below treat a missing or malformed value as "not offered", so an older API
+// never leads to an account the API did not name.
+
+/** The two currencies of the original copy, whose sentences have their own translations. */
+const LEGACY_COPY_CURRENCIES: readonly string[] = ['EUR', 'CHF'];
+const LEGACY_PERSONAL_IBAN_ERROR = 'Bank Frick personal IBANs are currently only available for EUR and CHF.';
+const PERSONAL_IBAN_ERROR_TEMPLATE = 'Bank Frick personal IBANs are currently only available for {{currencies}}.';
+const LEGACY_PERSONAL_IBAN_MISMATCH =
+  'Your requested personal IBAN is only available for EUR and CHF bank transfers, so it was not used for this offer.';
+const PERSONAL_IBAN_MISMATCH_TEMPLATE =
+  'Your requested personal IBAN is only available for {{currencies}} bank transfers, so it was not used for this offer.';
+// the API offers a personal IBAN for no currency: the sentences name none
+const NO_CURRENCY_PERSONAL_IBAN_ERROR = 'Bank Frick personal IBANs are currently not available.';
+const NO_CURRENCY_PERSONAL_IBAN_MISMATCH =
+  'Your requested personal IBAN is currently not available, so it was not used for this offer.';
+
+/**
+ * Names of the currencies of the fiat list (GET /fiat) for which the API offers a personal IBAN, in the order of the
+ * list. Undefined while the list has not loaded: nothing is offered until the API has answered. A currency without
+ * the flag (an older API) offers none.
+ */
+export function personalIbanCurrencies(fiats: readonly object[] | null | undefined): string[] | undefined {
+  if (fiats == null) return undefined;
+  return fiats
+    .filter((fiat) => (fiat as { personalIbanAvailable?: unknown }).personalIbanAvailable === true)
+    .map((fiat) => (fiat as { name?: unknown }).name)
+    .filter((name): name is string => typeof name === 'string');
 }
 
+/**
+ * True only when the API says explicitly that the currency (an entry of GET /fiat) offers no personal IBAN. A
+ * currency without the flag (an older API) is unknown and not declined, so nothing is offered for it either way.
+ */
+export function isPersonalIbanDeclined(fiat: object | undefined): boolean {
+  return (fiat as { personalIbanAvailable?: unknown } | undefined)?.personalIbanAvailable === false;
+}
+
+/** Whether the account may request a personal IBAN (capability canRequestPersonalIban of /v2/user). */
+export function canRequestPersonalIban(user: object | undefined): boolean {
+  const capabilities = (user as { capabilities?: { canRequestPersonalIban?: unknown } } | undefined)?.capabilities;
+  return capabilities?.canRequestPersonalIban === true;
+}
+
+// The copy only, it decides nothing: the original sentences name EUR and CHF literally and keep their translations,
+// so they are shown when the API offers exactly these two, and while its list has not loaded (the template would
+// have no currencies to name); every other set uses the template with the API's list.
+function usesLegacyCopy(currencies: readonly string[] | undefined): boolean {
+  return (
+    currencies === undefined ||
+    (currencies.length === LEGACY_COPY_CURRENCIES.length &&
+      LEGACY_COPY_CURRENCIES.every((name) => currencies.includes(name)))
+  );
+}
+
+/** Uninterpolated mismatch sentence; callers pass `{{currencies}}` through translate. */
+export function personalIbanMismatchSentence(currencies?: readonly string[]): string {
+  if (currencies?.length === 0) return NO_CURRENCY_PERSONAL_IBAN_MISMATCH;
+  return usesLegacyCopy(currencies) ? LEGACY_PERSONAL_IBAN_MISMATCH : PERSONAL_IBAN_MISMATCH_TEMPLATE;
+}
+
+/** True when the selector names a provider the SDK knows (Frick, Yapeal and any later one). */
+export function isExplicitPersonalIbanRequest(value: string | undefined): boolean {
+  return toPersonalIbanProvider(value) !== undefined;
+}
+
+/**
+ * True when the API offers a personal IBAN for the currency (see personalIbanCurrencies) and the method is BANK.
+ * False while the currencies are not known yet.
+ */
 export function isPersonalIbanApplicable(
   currencyName: string | undefined,
   paymentMethod: FiatPaymentMethod | undefined,
+  currencies: readonly string[] | undefined,
 ): boolean {
-  return currencyName === 'EUR' && paymentMethod === FiatPaymentMethod.BANK;
+  return (
+    currencyName !== undefined &&
+    currencies !== undefined &&
+    currencies.includes(currencyName) &&
+    paymentMethod === FiatPaymentMethod.BANK
+  );
+}
+
+interface EffectivePersonalIbanProviderParams {
+  providerOverride?: PersonalIbanProvider;
+  hasRequestedPersonalIbanSelector: boolean;
+  personalIban?: string;
+  hasYapealAlternative: boolean;
+  isUserLoading: boolean;
+  /** The API's capability canRequestPersonalIban of the account. */
+  personalIbanAllowed: boolean;
+  automaticFrickSuppressed: boolean;
+}
+
+/** Applies the shared provider precedence used by both buy quote screens. */
+export function deriveEffectivePersonalIbanProvider({
+  providerOverride,
+  hasRequestedPersonalIbanSelector,
+  personalIban,
+  hasYapealAlternative,
+  isUserLoading,
+  personalIbanAllowed,
+  automaticFrickSuppressed,
+}: EffectivePersonalIbanProviderParams): PersonalIbanProvider | undefined {
+  if (providerOverride !== undefined) return providerOverride;
+  if (hasRequestedPersonalIbanSelector) {
+    return toPersonalIbanProvider(personalIban);
+  }
+  if (hasYapealAlternative && !isUserLoading && personalIbanAllowed && !automaticFrickSuppressed) {
+    return PersonalIbanProvider.FRICK;
+  }
+  return undefined;
 }
 
 /**
@@ -27,11 +144,88 @@ export function isVerifiedFrickPersonalIbanResponse(info: {
   bank?: string;
   name?: string;
 }): boolean {
-  return (
-    info.isPersonalIban === true &&
-    info.bank === FRICK_BANK_NAME &&
-    info.name === FRICK_ACCOUNT_HOLDER_NAME
+  return info.isPersonalIban === true && info.bank === FRICK_BANK_NAME && info.name === FRICK_ACCOUNT_HOLDER_NAME;
+}
+
+/**
+ * Compatibility check for an explicit Yapeal personal-IBAN quote response. Yapeal accounts are
+ * customer-held, so unlike the Frick check above there is no fixed holder name to pin - only the
+ * bank label and the isPersonalIban flag identify a genuine Yapeal response.
+ */
+export function isVerifiedYapealPersonalIbanResponse(info: { isPersonalIban?: boolean; bank?: string }): boolean {
+  return info.isPersonalIban === true && info.bank === YAPEAL_BANK_NAME;
+}
+
+/**
+ * The customer's existing, still-payable Yapeal personal IBAN for a given currency, or undefined
+ * if none qualifies. Used to decide whether the Bank Frick default can safely be offered as a
+ * switch-back target, and whether the automatic Frick default may apply at all (it must never
+ * apply to a customer who has no Yapeal row to fall back to on a KYC rejection).
+ */
+export function getYapealAlternative(
+  personalIbans: VirtualIban[] | undefined,
+  currencyName: string | undefined,
+): VirtualIban | undefined {
+  if (personalIbans === undefined || currencyName === undefined) return undefined;
+  return personalIbans.find(
+    (iban) =>
+      iban.bank === YAPEAL_BANK_NAME &&
+      iban.currency === currencyName &&
+      iban.active === true &&
+      iban.acceptsPayments === true &&
+      (iban.status === undefined || iban.status === VirtualIbanStatus.ACTIVE),
   );
+}
+
+/** The shared collection account a buy quote offers next to its personal IBAN, as the API names it. */
+export interface OfferedCollectionAccount {
+  iban: string;
+  bic: string;
+  bank?: string;
+  sepaInstant: boolean;
+  /** The API's payment request for this account; absent means no QR code for it. */
+  paymentRequest?: string;
+}
+
+/**
+ * The collection account to offer as a display-only alternative to the quote's personal IBAN, or undefined if none
+ * should be offered. Typical reason to offer it: the customer's e-banking cannot accept the personal IBAN (vBAN,
+ * contains letters). The API decides whether a quote offers one and which account it is (`collectionAccount`, from the
+ * same bank row as `collectionPaymentRequest`); the app holds no IBAN of its own. Its invariants are checked once more
+ * here, so a malformed or older answer offers nothing rather than a wrong account: the quote carries a personal IBAN
+ * and a non-blank remittance reference (attribution on the shared account runs entirely on it), and the offered IBAN
+ * is a non-blank text that differs from the personal IBAN.
+ */
+export function getOfferableCollectionAccount(info: {
+  isPersonalIban?: boolean;
+  remittanceInfo?: string;
+  iban?: string;
+  collectionAccount?: unknown;
+  collectionPaymentRequest?: unknown;
+}): OfferedCollectionAccount | undefined {
+  if (info.isPersonalIban !== true) return undefined;
+  if (!info.remittanceInfo || !info.remittanceInfo.trim()) return undefined;
+
+  const account = info.collectionAccount as
+    { iban?: unknown; bic?: unknown; bank?: unknown; sepaInstant?: unknown } | null | undefined;
+  if (typeof account !== 'object' || account === null) return undefined;
+  if (typeof account.iban !== 'string' || typeof account.bic !== 'string') return undefined;
+
+  const normalize = (iban: string) => iban.replace(/\s+/g, '').toUpperCase();
+  const collectionIban = normalize(account.iban);
+  if (!collectionIban || !account.bic.trim()) return undefined;
+  if (!info.iban || collectionIban === normalize(info.iban)) return undefined;
+
+  return {
+    iban: account.iban,
+    bic: account.bic,
+    bank: typeof account.bank === 'string' ? account.bank : undefined,
+    sepaInstant: account.sepaInstant === true,
+    paymentRequest:
+      typeof info.collectionPaymentRequest === 'string' && info.collectionPaymentRequest
+        ? info.collectionPaymentRequest
+        : undefined,
+  };
 }
 
 /**
@@ -57,13 +251,19 @@ export function personalIbanOnlyParams(search: string): URLSearchParams {
  *
  * Maps QuoteError tokens thrown on the purchase/selection path (resolveBankInfo /
  * getOrCreateFrickForUser / DTO validation): PaymentMethodNotAllowed,
- * PersonalIbanIssuanceFailed, PersonalIbanProviderUnsupported,
+ * PersonalIbanIssuanceFailed, PersonalIbanProviderNotAvailable, PersonalIbanProviderUnsupported,
  * PersonalIbanCurrencyNotSupported, CurrencyUnsupported, NoBankAvailableForThisCurrency.
+ * PersonalIbanProviderNotAvailable is the fail-closed response to an explicit selector for a
+ * provider the customer does not actually hold (e.g. requesting Yapeal without an active Yapeal
+ * row) - it is distinct from PersonalIbanProviderUnsupported (selector not a recognized member).
  * KycRequired is intentionally NOT mapped here — callers route it through QuoteErrorHint
  * with a feature-specific message override so the Complete KYC action stays available.
  * Raw backend BadRequestException texts (e.g. 'Asset not found') are intentionally not matched.
  */
-export function getPersonalIbanErrorMessage(message: string | undefined): string | undefined {
+export function getPersonalIbanErrorMessage(
+  message: string | undefined,
+  currencies?: readonly string[],
+): string | undefined {
   if (!message) return undefined;
 
   if (message.includes(TransactionError.PAYMENT_METHOD_NOT_ALLOWED)) {
@@ -72,11 +272,15 @@ export function getPersonalIbanErrorMessage(message: string | undefined): string
   if (message.includes('PersonalIbanIssuanceFailed')) {
     return 'We could not issue your personal IBAN. Please try again later or contact support if the problem persists.';
   }
+  if (message.includes('PersonalIbanProviderNotAvailable')) {
+    return 'The requested personal IBAN is not available for your account. Please switch back or contact support.';
+  }
   if (message.includes('PersonalIbanProviderUnsupported')) {
     return 'The requested personal IBAN provider is not recognized.';
   }
   if (message.includes('PersonalIbanCurrencyNotSupported')) {
-    return 'Bank Frick personal IBANs are currently only available for EUR.';
+    if (currencies?.length === 0) return NO_CURRENCY_PERSONAL_IBAN_ERROR;
+    return usesLegacyCopy(currencies) ? LEGACY_PERSONAL_IBAN_ERROR : PERSONAL_IBAN_ERROR_TEMPLATE;
   }
   if (message.includes('CurrencyUnsupported')) {
     return 'The selected currency is not available. Please try a different currency or contact support.';
@@ -108,6 +312,12 @@ export function isKycRequiredMessage(message: string | undefined): boolean {
  * StoredTransactionRequestBankSelectionIncomplete, StoredTransactionRequestBankNoLongerExists,
  * StoredPersonalIbanUserMismatch, StoredPersonalIbanTransactionRequestMismatch,
  * StoredPersonalIbanIsNoLongerActive, StoredBankNoLongerAcceptsPayments.
+ *
+ * Also maps collection-account invoice guards from PUT buy/paymentInfos/:id/invoice
+ * (?collectionAccount=true): CollectionAccountInvoicePersonalIbanMissing and
+ * CollectionAccountInvoiceCurrencyNotSupported — both share one customer-facing message;
+ * the tokens stay separate so the logs still say which guard rejected.
+ *
  * Buy-flow tokens (e.g. KycRequired, CurrencyUnsupported, NoBankAvailableForThisCurrency)
  * are intentionally not matched so invoice/receipt errors never show purchase-flow wording.
  */
@@ -131,6 +341,13 @@ export function getStoredPaymentDetailErrorMessage(message: string | undefined):
   }
   if (message.includes('StoredBankNoLongerAcceptsPayments')) {
     return 'This bank no longer accepts payments. Please start a new purchase.';
+  }
+
+  if (
+    message.includes('CollectionAccountInvoicePersonalIbanMissing') ||
+    message.includes('CollectionAccountInvoiceCurrencyNotSupported')
+  ) {
+    return 'The invoice for the collection account cannot be created right now. Please use the payment details shown on this screen.';
   }
 
   return undefined;

@@ -11,9 +11,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
       {label}
     </button>
   ),
-  StyledInfoText: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="styled-info-text">{children}</div>
-  ),
+  StyledInfoText: ({ children }: { children: React.ReactNode }) => <div data-testid="styled-info-text">{children}</div>,
   StyledLoadingSpinner: () => <div data-testid="loading-spinner" />,
   StyledVerticalStack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -50,7 +48,7 @@ jest.mock('../hooks/navigation.hook', () => ({
 
 const mockCreatePersonalIban = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
-  useVirtualIban: () => ({ createPersonalIban: mockCreatePersonalIban }),
+  useBuy: () => ({ createPersonalIban: mockCreatePersonalIban }),
 }));
 
 import { render, screen, waitFor } from '@testing-library/react';
@@ -60,8 +58,7 @@ import PersonalIbanScreen from '../screens/personal-iban.screen';
 const OWN_NAME_SUCCESS =
   'Your personal IBAN for CHF transactions is now available. Future bank transfers will be made to this IBAN in your own name.';
 
-const MISSING_CURRENCY =
-  'No currency specified. Please go back and select a currency.';
+const MISSING_CURRENCY = 'No currency specified. Please go back and select a currency.';
 
 const MOCK_IBAN = {
   id: 1,

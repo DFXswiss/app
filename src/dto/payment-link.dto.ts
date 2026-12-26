@@ -65,6 +65,8 @@ export interface PaymentLinkPayTerminal {
   statusCode?: number;
   message?: string;
   error?: string;
+  // stable machine-readable code of the error, e.g. PAYMENT_LINK_NOT_ASSIGNED
+  code?: string;
 }
 
 export enum NoPaymentLinkPaymentStatus {
@@ -102,11 +104,27 @@ export interface WalletInfo {
   active?: boolean;
 }
 
-export interface MetaMaskInfo {
-  accountAddress: string;
-  transferAsset: Asset;
-  transferAmount: number;
-  minFee: number;
+export enum PaymentLinkWalletPaymentState {
+  PAYABLE = 'Payable',
+  SENT = 'Sent',
+  UNSUPPORTED_BLOCKCHAIN = 'UnsupportedBlockchain',
+  INSUFFICIENT_BALANCE = 'InsufficientBalance',
+}
+
+// the API's answer for the wallet of the in-app wallet browser (GET lnurlp/wallet/:id)
+export interface PaymentLinkWalletPayment {
+  state: PaymentLinkWalletPaymentState;
+  blockchain?: Blockchain;
+  asset?: string;
+  amount?: number;
+  transaction?: {
+    chainId: string;
+    from: string;
+    to: string;
+    data: string;
+    value: string;
+  };
+  txId?: string;
 }
 
 export interface PaymentLinkHistory extends PaymentLinkPayRequest {

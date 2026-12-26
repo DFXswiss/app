@@ -5,22 +5,37 @@ jest.mock('src/dto/safe.dto', () => ({}));
 import {
   forgetReportedErrors,
   isChunkLoadError,
+  isEmbedded,
+  redactRoute,
   reloadOnceForChunkError,
   reportClientError,
   toErrorFacts,
 } from '../util/client-error';
+import { setStorageBlockedFlag } from '../util/storage-block-flag';
 
 jest.mock('src/config/api', () => ({ Api: { url: 'https://api.example.com', version: 'v1' } }));
 jest.mock('src/version', () => ({ REACT_APP_BUILD_ID: '42-99' }));
 
 const INGEST_URL = 'https://api.example.com/v1/log/clientError';
 
+// The shape of the guest action secret in /tx/:id/:secret links.
+const SECRET = 'ab'.repeat(32);
+
 // react-router identifies these structurally, so the shape is what matters.
 function routeErrorResponse(status: number, statusText: string): unknown {
   return { status, statusText, data: '', internal: true };
 }
 
-function sentBody(): Record<string, string | undefined> {
+interface ReportedBody {
+  message: string;
+  type?: string;
+  stack?: string;
+  route?: string;
+  version?: string;
+  accountId?: number;
+}
+
+function sentBody(): ReportedBody {
   return JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
 }
 
@@ -36,6 +51,63 @@ describe('toErrorFacts', () => {
       message: '404 Not Found',
       type: 'RouteErrorResponse',
     });
+  });
+
+  // An Error is free to carry anything under these, and everything downstream — the payload, the
+  // deduplication signature — assumes text. A value that serialises nowhere would cost the report,
+  // while one that converts without throwing still says something. Reading is a separate concern,
+  // covered by the two tests below.
+  it('writes out a field that is not text but converts, and drops one it does not convert', () => {
+    const error = Object.assign(new Error(), { name: 10n, message: 42, stack: {} });
+
+    expect(toErrorFacts(error as unknown as Error)).toEqual({ message: '42', type: '10', stack: undefined });
+  });
+
+  // Classification reads the value before any field is read for the report: react-router's own
+  // check touches `status` first, so a getter that throws there would otherwise take the report
+  // with it.
+  it('describes a value it cannot read at all', () => {
+    const hostile = {
+      get status(): number {
+        throw new Error('nope');
+      },
+      toString: () => {
+        throw new Error('nope');
+      },
+    };
+
+    expect(toErrorFacts(hostile)).toEqual({ message: '' });
+  });
+
+  // And what is still readable survives that failure — the message is what identifies a chunk
+  // failure, so losing it would cost the customer the reload that recovers them. Both sources are
+  // tried, in the order the successful path uses them.
+  it.each([
+    ['carries it as a field', new Error('Loading chunk 42 failed')],
+    ['only has a string form', { toString: () => 'Loading chunk 42 failed' }],
+  ])('keeps the message of a value it cannot classify, when it %s', (_case, thrown) => {
+    Object.defineProperty(thrown, 'status', {
+      get: () => {
+        throw new Error('nope');
+      },
+    });
+
+    expect(toErrorFacts(thrown).message).toBe('Loading chunk 42 failed');
+    expect(isChunkLoadError(thrown)).toBe(true);
+  });
+
+  // A thrown plain object can still carry a useful message, while its string form says nothing.
+  it('reads the message off a thrown value that is not an Error', () => {
+    expect(toErrorFacts({ message: 'boom' }).message).toBe('boom');
+  });
+
+  // An empty message is no more use than a missing one, and the string form still names the
+  // failure — which is what the chunk classification matches on.
+  it('prefers the string form over an empty message', () => {
+    const thrown = { message: '', toString: () => 'Loading chunk 42 failed' };
+
+    expect(toErrorFacts(thrown).message).toBe('Loading chunk 42 failed');
+    expect(isChunkLoadError(thrown)).toBe(true);
   });
 
   it('falls back to the string form of anything else', () => {
@@ -141,8 +213,10 @@ describe('reportClientError', () => {
     expect(() => reportClientError(new Error('boom'), '/buy')).not.toThrow();
   });
 
-  // toErrorFacts falls back to String(error), which a hostile toString can turn into a throw.
-  it('swallows a thrown value whose string conversion throws', () => {
+  // A value whose string conversion throws used to cost the report entirely. Reading it is guarded
+  // now, so the failure is still recorded — as a report that says only that something broke, which
+  // beats the silence.
+  it('still reports a thrown value whose string conversion throws', () => {
     const hostile = {
       toString: () => {
         throw new Error('nope');
@@ -150,6 +224,37 @@ describe('reportClientError', () => {
     };
 
     expect(() => reportClientError(hostile, '/buy')).not.toThrow();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(sentBody().message).toBe('Unknown error');
+  });
+
+  // The report has to survive whatever the thrown value carries: composing the payload and the
+  // signature would otherwise throw, and the failure would be swallowed by the reporting built to
+  // record it.
+  it.each([
+    ['a name', { name: 10n }, { type: '10' }],
+    ['a message', { message: 10n }, { message: '10' }],
+    ['a stack', { stack: 10n }, { stack: '10' }],
+  ])('still reports an error carrying %s that is not text', (_case, fields, expected) => {
+    reportClientError(Object.assign(new Error('boom'), fields), '/buy');
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(sentBody()).toMatchObject(expected);
+  });
+
+  // Reading the field is as untrusted as the field itself.
+  it('still reports an error whose message throws when read', () => {
+    const error = new Error('boom');
+    Object.defineProperty(error, 'message', {
+      get: () => {
+        throw new Error('nope');
+      },
+    });
+
+    reportClientError(error, '/buy');
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(sentBody().message).toBe('Unknown error');
   });
 
   it('identifies the app to the API', () => {
@@ -166,10 +271,100 @@ describe('reportClientError', () => {
     expect(sentBody().message).toBe('Unknown error');
   });
 
+  // What makes a recorded failure findable for the customer who calls support about it.
+  it('sends the account of the signed-in customer', () => {
+    reportClientError(new Error('boom'), '/buy', 123456);
+
+    expect(sentBody().accountId).toBe(123456);
+  });
+
+  it('leaves the account out when nobody is signed in', () => {
+    reportClientError(new Error('boom'), '/buy');
+
+    expect(sentBody()).not.toHaveProperty('accountId');
+  });
+
+  // Anything that is not a positive safe integer is not an account id, so it is dropped here
+  // rather than sent as one.
+  it.each([
+    ['null', null],
+    ['zero', 0],
+    ['a negative number', -1],
+    ['a number past the safe integer range', Number.MAX_SAFE_INTEGER + 1],
+  ])('leaves out %s, which is not an account id', (_case, value) => {
+    reportClientError(new Error('boom'), '/buy', value as unknown as number);
+
+    expect(sentBody()).not.toHaveProperty('accountId');
+  });
+
   it('keeps an empty stack out of the payload rather than sending an empty string', () => {
     reportClientError(Object.assign(new Error('boom'), { stack: undefined }), '/buy');
 
     expect(sentBody()).not.toHaveProperty('stack');
+  });
+
+  // The API writes the route into its log in clear. The guest action secret in the path does not
+  // expire and opens the refund data and the refund target, so it must not leave the browser.
+  it.each([
+    [`/tx/T1234/${SECRET}/refund`, '/tx/T1234/:secret/refund'],
+    [`/tx/T1234/${SECRET}/assign`, '/tx/T1234/:secret/assign'],
+    [`/tx/T1234/${SECRET}`, '/tx/T1234/:secret'],
+  ])('reports %s without the action secret', (path, route) => {
+    reportClientError(new Error('boom'), path, 123456);
+
+    const raw = (global.fetch as jest.Mock).mock.calls[0][1].body as string;
+    expect(raw).not.toContain(SECRET);
+    expect(sentBody().route).toBe(route);
+  });
+});
+
+describe('redactRoute', () => {
+  it.each([
+    [`/tx/T1234/${SECRET}`, '/tx/T1234/:secret'],
+    [`/tx/T1234/${SECRET}/refund`, '/tx/T1234/:secret/refund'],
+    [`/tx/T1234/${SECRET}/assign`, '/tx/T1234/:secret/assign'],
+    // The router matches without regard to case and on the decoded path; so does the redaction.
+    [`/TX/T1234/${SECRET}/REFUND`, '/TX/T1234/:secret/REFUND'],
+    [`/%74x/T1234/${SECRET}`, '/%74x/T1234/:secret'],
+    // A path no route matches still reaches the report, through the router's 404.
+    [`/tx/T1234/${SECRET}/unknown/deeper`, '/tx/T1234/:secret/unknown/deeper'],
+    // Doubled slashes do not move the secret out of its place.
+    [`//tx//T1234//${SECRET}/`, '//tx//T1234//:secret/'],
+    // Nor does an empty uid: the segment after it is still the secret.
+    [`/tx//${SECRET}`, '/tx//:secret'],
+    [`/tx//${SECRET}/refund`, '/tx//:secret/refund'],
+    // An escape that cannot be decoded is still a segment in the secret's place.
+    ['/tx/T1234/%E0%A4%A', '/tx/T1234/:secret'],
+    ['/support/chat/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/support/chat/:id'],
+    ['/Support/Chat/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/Support/Chat/:id'],
+    ['/file/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/file/:id'],
+    ['/File/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/File/:id'],
+    ['/file/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f/unknown', '/file/:id/unknown'],
+  ])('replaces the secret segment of %s', (path, redacted) => {
+    expect(redactRoute(path)).toBe(redacted);
+  });
+
+  it.each([
+    '/tx/T1234/refund',
+    '/tx/T1234/assign',
+    '/tx/T1234/REFUND',
+    '/tx/T1234/%72efund',
+    '/tx/T1234',
+    '/tx/T1234/',
+    '/tx',
+    '/file/download',
+    '/FILE/Download',
+    '/file',
+    '/file/',
+    '/support/chat',
+    '/support/chat/',
+    '/support/tickets',
+    `/wallet/tx/${SECRET}`,
+    '/buy',
+    '/',
+    '',
+  ])('leaves %s as it is, since it carries no secret', (path) => {
+    expect(redactRoute(path)).toBe(path);
   });
 });
 
@@ -178,6 +373,7 @@ describe('reloadOnceForChunkError', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    setStorageBlockedFlag(false);
     reload = jest.fn();
     Object.defineProperty(window, 'location', { value: { ...window.location, reload }, writable: true });
   });
@@ -212,6 +408,23 @@ describe('reloadOnceForChunkError', () => {
     reloadOnceForChunkError();
 
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('skips the reload when the boot shim marked storage as blocked', () => {
+    setStorageBlockedFlag(true);
+    reloadOnceForChunkError();
+    expect(reload).not.toHaveBeenCalled();
+    setStorageBlockedFlag(false);
+  });
+
+  it('exposes the embedded flag after markEmbedded', () => {
+    expect(isEmbedded()).toBe(false);
+    jest.isolateModules(() => {
+      const clientError = jest.requireActual('../util/client-error');
+      expect(clientError.isEmbedded()).toBe(false);
+      clientError.markEmbedded();
+      expect(clientError.isEmbedded()).toBe(true);
+    });
   });
 
   // The widget and library builds run on a third party's page, where window is theirs. Reloading
@@ -440,6 +653,44 @@ describe('repeat reports', () => {
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
+  // The deduplication map in client-error.ts is module-scoped and shared by every caller, so the
+  // account is what keeps two customers' otherwise identical reports apart.
+  it('still reports the same failure for a different account', () => {
+    const error = new Error('same');
+
+    reportClientError(error, '/buy', 123456);
+    reportClientError(error, '/buy', 654321);
+
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  // A message is free to contain whatever a separator would be, so the parts are composed rather
+  // than joined. Otherwise these two produce the same signature and the second is dropped.
+  it('keeps two failures apart when a value contains a separator', () => {
+    reportClientError(Object.assign(new Error('C'), { name: 'A|B' }), '/buy');
+    reportClientError(Object.assign(new Error('B|C'), { name: 'A' }), '/buy');
+
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  // An empty type is a value, a missing one is not, and the signature keeps them apart. A thrown
+  // value that is not an Error carries no type at all.
+  it('keeps an empty type apart from a missing one', () => {
+    reportClientError(Object.assign(new Error('same'), { name: '' }), '/buy');
+    reportClientError('same', '/buy');
+
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports the same failure for the same account only once', () => {
+    const error = new Error('same');
+
+    reportClientError(error, '/buy', 123456);
+    reportClientError(error, '/buy', 123456);
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('reports again once the window has passed', () => {
     const error = new Error('same');
 
@@ -543,6 +794,18 @@ describe('installChunkErrorHandling', () => {
     fire('unhandledrejection', { reason: new Error('Loading chunk 42 failed') });
 
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  // The listeners read the browser URL, which on a guest link carries the action secret.
+  it('reports a chunk failure on a guest link without the action secret', () => {
+    window.location.pathname = `/tx/T1234/${SECRET}/refund`;
+    install();
+
+    fire('error', { error: Object.assign(new Error('Loading chunk 42 failed'), { name: 'ChunkLoadError' }) });
+
+    const raw = (global.fetch as jest.Mock).mock.calls[0][1].body as string;
+    expect(raw).not.toContain(SECRET);
+    expect(JSON.parse(raw).route).toBe('/tx/T1234/:secret/refund');
   });
 
   it('ignores an error that is not a chunk failure', () => {

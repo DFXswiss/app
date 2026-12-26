@@ -3,14 +3,11 @@ import { useEffect } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useRealunitContext } from 'src/contexts/realunit.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
 export default function RealunitTransactionsScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { transactions, transactionsLoading, transactionsError, fetchTransactions } = useRealunitContext();
@@ -50,7 +47,7 @@ export default function RealunitTransactionsScreen(): JSX.Element {
                     {translate('screens/realunit', 'Amount CHF')}
                   </th>
                   <th className="px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800">
-                    {translate('screens/realunit', 'User')}
+                    {translate('screens/realunit', 'Address')}
                   </th>
                   <th className="px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800">
                     {translate('screens/realunit', 'Date')}
@@ -65,9 +62,7 @@ export default function RealunitTransactionsScreen(): JSX.Element {
                     onClick={() => navigate(`/realunit/transactions/${tx.id}`)}
                   >
                     <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{displayType(tx.type)}</td>
-                    <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
-                      {tx.amountInChf?.toLocaleString()}
-                    </td>
+                    <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{tx.amountInChf?.toLocaleString()}</td>
                     <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
                       {tx.userAddress ? blankedAddress(tx.userAddress, { displayLength: 12 }) : '-'}
                     </td>

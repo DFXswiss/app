@@ -33,6 +33,7 @@ const props: { [k in keyof WidgetParams]: 'string' | 'number' | 'boolean' | 'fun
   organizationCity: 'string',
   organizationCountry: 'string',
   phone: 'string',
+  invite: 'string',
   wallet: 'string',
   wallets: 'string',
   refcode: 'string',
