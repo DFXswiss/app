@@ -2899,9 +2899,13 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const isSignIn = (request: Request) =>
       request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
     const signIns: string[] = [];
+    const signInBearers: boolean[] = [];
     const signInAnswers: { address: string; status: number }[] = [];
     page.on('request', (request) => {
-      if (isSignIn(request)) signIns.push((request.postDataJSON() as { address: string }).address);
+      if (!isSignIn(request)) return;
+      signIns.push((request.postDataJSON() as { address: string }).address);
+      // The SDK sends Authorization on every call, empty without a token.
+      signInBearers.push((request.headers()['authorization'] ?? '').startsWith('Bearer '));
     });
     page.on('response', (response) => {
       if (!isSignIn(response.request())) return;
@@ -2964,16 +2968,17 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(signIns).toEqual([address]);
     await replace.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
-    // The sign-in carries the open session's bearer (the SDK's call sends the current token), and the API refuses an
-    // address of another account for that session with 409 'Address already linked to another account'; the sign-in
-    // then repeats once without the bearer (the SDK's useAuth().authenticate and the app's sign-in-challenge.hook.ts),
-    // which opens the wallet's own session.
-    await expect.poll(() => signInAnswers, { timeout: 60_000 }).toEqual([
-      { address, status: 201 },
-      { address, status: 409 },
-      { address, status: 201 },
-    ]);
-    expect(signIns).toEqual([address, address, address]);
+    // A sign-in that replaces the open session goes without its bearer from the start (passkey-dfx-account.ts, the
+    // request of the 409 repeat of sign-in-challenge.hook.ts), so the API never adds the address to the other account
+    // and opens the wallet's own session at once.
+    await expect
+      .poll(() => signInAnswers, { timeout: 60_000 })
+      .toEqual([
+        { address, status: 201 },
+        { address, status: 201 },
+      ]);
+    expect(signIns).toEqual([address, address]);
+    expect(signInBearers, 'neither sign-in carried a bearer').toEqual([false, false]);
     const sell = walletPage(page, 'Sell');
     await expect(sell.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
     await expect(sell.getByTestId('sell-form-load-failed')).toHaveCount(0);
