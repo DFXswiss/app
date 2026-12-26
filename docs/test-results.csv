@@ -93,8 +93,8 @@ visual/layout,2026-12-24T21:13:06Z,140.813,4,fail,2027-01-24T00:00:00Z
 visual/partner,2026-12-24T21:15:27Z,107.705,4,fail,2027-01-24T00:00:00Z
 visual/passkey settings,2026-12-26T04:52:16Z,162.972,16,fail,2027-01-24T00:00:00Z
 visual/passkey sign-in,2026-12-24T21:23:22Z,108.757,4,fail,2027-01-24T00:00:00Z
-visual/passkey wallet,2026-12-26T04:54:59Z,143.715,16,pass,
-visual/passkey wallet states,2026-12-25T15:42:58Z,314.937,8,pass,
+visual/passkey wallet,2026-12-26T16:28:24Z,221.894,8,pass,
+visual/passkey wallet states,2026-12-26T16:37:35Z,324.730,8,fail,2027-01-24T00:00:00Z
 visual/payment links,2026-12-23T18:00:28Z,59.300,4,pass,
 visual/realunit,2026-12-25T14:21:35Z,138.975,16,pass,
 visual/sign-in,2026-12-26T16:21:31Z,134.939,8,pass,
