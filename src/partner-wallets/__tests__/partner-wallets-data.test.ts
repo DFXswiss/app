@@ -20,7 +20,7 @@ function summary(transactions = 0): PaymentSummary {
   };
 }
 
-describe('partner dashboard data helpers', () => {
+describe('Partner Wallets dashboard data helpers', () => {
   it('formats API decimal strings only for display', () => {
     expect(formatNumber(1234, LOCALES.de)).toMatch(/^1[’']234$/);
     const deExpectations = [

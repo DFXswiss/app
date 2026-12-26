@@ -482,10 +482,8 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set complianceCustomerBankData to true or false',
     ],
     [
-      'a configuration without the partner dashboard switch',
-      Object.fromEntries(
-        FEATURE_FLAG_NAMES.filter((name) => name !== 'partnerDashboard').map((name) => [name, true]),
-      ),
+      'a configuration without the Partner Wallets dashboard switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'partnerDashboard').map((name) => [name, true])),
       'Feature configuration of test does not set partnerDashboard to true or false',
     ],
     [

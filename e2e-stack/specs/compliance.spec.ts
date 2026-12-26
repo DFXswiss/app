@@ -1735,7 +1735,7 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText('Auth & Account', { exact: true })).toBeVisible();
     await expect(page.getByText('Compliance Dashboard')).toBeVisible();
     await expect(page.getByText('(/compliance)')).toBeVisible();
-    const partnerDashboardLink = page.getByRole('link', { name: /Partner Dashboard.*\/partner-dashboard/u });
+    const partnerDashboardLink = page.getByRole('link', { name: /WalletPartner Dashboard.*\/partner-dashboard/u });
     await expect(partnerDashboardLink).toBeVisible();
     await expect(partnerDashboardLink).toHaveAttribute('href', '/partner-dashboard');
 

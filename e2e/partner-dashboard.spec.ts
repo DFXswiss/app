@@ -203,7 +203,7 @@ for (const viewport of [
   { name: 'desktop', width: 1280, height: 720 },
   { name: 'mobile', width: 390, height: 844 },
 ]) {
-  test.describe(`Partner dashboard ${viewport.name}`, () => {
+  test.describe(`Partner Wallets dashboard ${viewport.name}`, () => {
     test.beforeEach(async ({ page }) => page.setViewportSize(viewport));
     const shot = (state: string) => `partner-dashboard-${viewport.name}-${state}.png`;
 

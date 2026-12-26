@@ -557,7 +557,7 @@ test.describe('Partner Wallets dashboard', () => {
       [created.map(({ userId }) => userId)],
     );
     if (rows.length !== 3 || rows.some(({ walletId }) => walletId == null)) {
-      throw new Error('partner summary customers do not all have source wallets');
+      throw new Error('payment summary customers do not all have source wallets');
     }
     const previousWallet = new Map(rows.map(({ id, walletId }) => [id, walletId as number]));
     customers = created.map(({ userId, userDataId, jwt }) => ({
@@ -870,7 +870,7 @@ test.describe('Partner Wallets dashboard', () => {
         .poll(() => summaryStatusThroughFreshSignIn(probe), {
           timeout: PROCESS_RESYNC_TIMEOUT_MS,
           intervals: [2_000],
-          message: 'the partner summary must answer HTTP 503 once the API has re-read disabledProcess',
+          message: 'the payment summary must answer HTTP 503 once the API has re-read disabledProcess',
         })
         .toBe(503);
 
@@ -886,7 +886,7 @@ test.describe('Partner Wallets dashboard', () => {
           .poll(() => summaryStatusThroughFreshSignIn(probe), {
             timeout: PROCESS_RESYNC_TIMEOUT_MS,
             intervals: [2_000],
-            message: 'the partner summary must answer HTTP 200 once disabledProcess is restored',
+            message: 'the payment summary must answer HTTP 200 once disabledProcess is restored',
           })
           .toBe(200);
       } finally {

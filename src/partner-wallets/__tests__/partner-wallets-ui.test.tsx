@@ -5,7 +5,7 @@ import { BreakdownPanel, KpiTile, SegmentedControl } from '../ui';
 
 setupLanguages();
 
-describe('partner dashboard primitives', () => {
+describe('Partner Wallets dashboard primitives', () => {
   const copy = dashboardCopy('en');
   it('renders an accessible segmented control and emits string and numeric choices', () => {
     const onChange = jest.fn();

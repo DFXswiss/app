@@ -157,7 +157,7 @@ const sections: PageSection[] = [
     title: 'Partner',
     pages: [
       { path: '/partner/onboarding-fee', label: 'Partner Onboarding Fee' },
-      { path: '/partner-dashboard', label: 'Partner Dashboard', feature: 'partnerDashboard' },
+      { path: '/partner-dashboard', label: 'WalletPartner Dashboard', feature: 'partnerDashboard' },
     ],
   },
   {

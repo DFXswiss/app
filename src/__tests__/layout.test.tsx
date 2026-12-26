@@ -421,7 +421,7 @@ describe('Layout', () => {
     expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
   });
 
-  it('does not add the wallet page heading to the partner dashboard', () => {
+  it('does not add the wallet page heading to the Partner Wallets dashboard', () => {
     renderLayout({ path: '/partner-dashboard', config: { title: 'Partner Wallets' } });
     expect(document.querySelector('.dfx-wallet-page-heading')).toBeNull();
   });

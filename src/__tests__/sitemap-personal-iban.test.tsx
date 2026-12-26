@@ -106,20 +106,22 @@ describe('Sitemap personal-iban navigation', () => {
       );
     }
 
-    it('lists the partner dashboard under Partner while the switch is on', () => {
+    it('lists the Partner Wallets dashboard in the section Partner while the switch is on', () => {
       FeatureFlags.partnerDashboard = true;
       renderSitemap();
 
-      const link = screen.getByRole('link', { name: 'Partner Dashboard (/partner-dashboard)' });
+      const link = screen.getByRole('link', { name: 'WalletPartner Dashboard (/partner-dashboard)' });
       expect(link).toHaveAttribute('href', '/partner-dashboard');
       expect(link.closest('div')).toHaveTextContent('Partner');
     });
 
-    it('leaves the partner dashboard out while the switch is off', () => {
+    it('leaves the Partner Wallets dashboard out while the switch is off', () => {
       FeatureFlags.partnerDashboard = false;
       renderSitemap();
 
-      expect(screen.queryByRole('link', { name: 'Partner Dashboard (/partner-dashboard)' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('link', { name: 'WalletPartner Dashboard (/partner-dashboard)' }),
+      ).not.toBeInTheDocument();
       expect(
         screen.getByRole('link', { name: 'Partner Onboarding Fee (/partner/onboarding-fee)' }),
       ).toBeInTheDocument();

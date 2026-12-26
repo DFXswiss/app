@@ -181,7 +181,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   windows. For the load error and its retry it adds `PartnerPaymentSummary` to the `disabledProcess` setting row, waits
   at most 75 seconds for the API to answer 503, and restores the row in a `finally`; every customer link, wallet and
   tracked row is restored or removed afterwards. Out-of-order answers, a genuinely expired company session and the
-  switched-off build are covered only by the mocked tests. A green run does not prove a real extension, partner
+  switched-off build are covered only by the mocked tests. A green run does not prove a real extension, WalletPartner
   onboarding, how payments arrive and are processed, the migration chain, or how an operator writes
   `disabledProcess` in a deployed environment.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
@@ -3018,7 +3018,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
-  risk-status, buy-gate, sell-gate, debug-endpoint, RealUnit-customer-export and partner-summary processes, the
+  risk-status, buy-gate, sell-gate, debug-endpoint, RealUnit-customer-export and payment-summary processes, the
   payment-link processes and the fiat balance process of the "Known gaps" entry below, and permits the request side of the tax
   self-certification, which stays off outside its own spec (same entry) (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence,!PartnerPaymentSummary`, set for the api service in
   `e2e-stack/compose.yml`, which overrides the same value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
@@ -3026,7 +3026,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
   mock form `NoCoverage` in `SCORECHAIN_LOC_MOCK`; every other address gets `NoRisk`. `Buy`, `Sell`,
   `PaymentLinkPayment`, `RealUnitCustomerExport` and `PartnerPaymentSummary` are the request gates the API checks on the
-  buy, sell, payment-link pay, RealUnit customer export and partner summary routes, not jobs, so the processing chain
+  buy, sell, payment-link pay, RealUnit customer export and Partner Wallets payment summary routes, not jobs, so the processing chain
   still never executes. The mock answers after `SCORECHAIN_LOC_MOCK_DELAY_MS` (5 s),
   and the tests prove the form is usable before that answer arrives.
   `e2e-stack/specs/sell-swap.spec.ts` proves that the sell page shows no banner for `Ok` and the
@@ -4243,8 +4243,8 @@ All seven points below concern the full-stack harness.
   risk-status endpoint, `Buy` and `Sell` only open the request gates of the buy and sell routes, and
   `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`,
   `RealUnitCustomerExport` only
-  opens the customer export of the RealUnit compliance page, and `PartnerPaymentSummary` only opens the partner
-  summary `GET /v2/kyc/client/payments/summary`; `PaymentLinkPayment` opens
+  opens the customer export of the RealUnit compliance page, and `PartnerPaymentSummary` only opens the payment
+  summary of the Partner Wallets dashboard, `GET /v2/kyc/client/payments/summary`; `PaymentLinkPayment` opens
   the request gate of payment-link payments: the pay request (`GET /v1/lnurlp/:id`, `GET /v1/paymentLink/payment`),
   creating and confirming a payment (`POST /v1/paymentLink/payment`, `PUT /v1/paymentLink/payment/confirm`, which
   sets `isConfirmed`) and the lnurlp callback, tx, wait and cancel routes with their activation requests;

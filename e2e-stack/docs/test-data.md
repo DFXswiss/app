@@ -30,7 +30,7 @@ The api service in `compose.yml` sets
 (it overrides the same value in `env/api.env`). The API's `loc` configuration switches payment links and Lightning on
 (DFXswiss/backend#6735), as in production. `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
 `SupportDebug`, `PaymentLinkPayment`, `RealUnitCustomerExport` (the customer export of the RealUnit compliance page)
-and `PartnerPaymentSummary` (the partner summary `GET /v2/kyc/client/payments/summary` of `/partner-dashboard`) are
+and `PartnerPaymentSummary` (the payment summary `GET /v2/kyc/client/payments/summary` of `/partner-dashboard`) are
 request-path gates, not jobs. `Lightning` opens the Lightning request
 gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` runs
 one job: every minute it fills the pool of per-quote EVM payment addresses. `FiatBalance` is the request gate of the
