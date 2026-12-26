@@ -229,8 +229,8 @@ describe('passkey submit failure', () => {
 
   it('shows no code: an answer without a sentence gets the text of its code, an error of this device its own text', () => {
     expect(paymentFailure(apiAnswer({ code: 'BadRequest' }))).toEqual({ text: PASSKEY_ERROR_FALLBACK, retry: false });
-    expect(paymentFailure(new Error('Open your passkey wallet first.'))).toEqual({
-      text: 'Open your passkey wallet first.',
+    expect(paymentFailure(new Error('Open your DFX Web Wallet first.'))).toEqual({
+      text: 'Open your DFX Web Wallet first.',
       retry: false,
     });
     expect(paymentFailure(null)).toEqual({ text: PASSKEY_ERROR_FALLBACK, retry: false });
@@ -242,6 +242,6 @@ describe('passkey submit failure', () => {
       sentence,
     );
     expect(walletAnswerText(apiAnswer({ code: 'BadRequest' }))).toBe(PASSKEY_ERROR_FALLBACK);
-    expect(walletAnswerText(new Error('Open your passkey wallet first.'))).toBe('Open your passkey wallet first.');
+    expect(walletAnswerText(new Error('Open your DFX Web Wallet first.'))).toBe('Open your DFX Web Wallet first.');
   });
 });
