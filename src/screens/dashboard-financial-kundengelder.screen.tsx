@@ -19,7 +19,6 @@ import {
 import { useDashboard } from 'src/hooks/dashboard.hook';
 import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { withEveryBankAccount } from 'src/util/kundengelder-accounts';
 import { downloadCsv, toSemicolonCsv } from 'src/util/semicolon-csv';
 
 const CSV_HEADERS = ['Account', 'AccountKey', 'Line', 'Currency', 'Count', 'Amount', 'AmountChf'];
@@ -148,41 +147,6 @@ function accountOptionLabel(sheet: KundengelderSheet): string {
   return `${sheet.name} · ${sheet.iban}`;
 }
 
-const DIFF_CURRENCIES = ['CHF', 'EUR', 'USD', 'AED', 'AUD'];
-
-function splitDiffKey(
-  key: string,
-  sheets: KundengelderSheet[],
-  accounts: KundengelderExtract['accounts'],
-): { account: string; position: string } {
-  const known = ['CheckoutLtdCHF', 'CheckoutLtdEUR', 'CryptoCrypto'];
-  for (const prefix of known) {
-    if (key !== prefix && !key.startsWith(`${prefix}|`)) continue;
-    const named = sheets.find((item) => item.key === prefix) ?? accounts.find((item) => item.key === prefix);
-    return { account: named?.name ?? prefix, position: key === prefix ? key : key.slice(prefix.length + 1) };
-  }
-
-  const sep = key.indexOf('|');
-  const head = sep === -1 ? key : key.slice(0, sep);
-  let position = sep === -1 ? key : key.slice(sep + 1);
-  let currency: string | undefined;
-  for (const code of DIFF_CURRENCIES) {
-    if (!position.endsWith(`|${code}`)) continue;
-    currency = code;
-    position = position.slice(0, -(code.length + 1));
-    break;
-  }
-
-  const sameAccount = (iban: string | undefined, accountKey: string, accountCurrency: string): boolean =>
-    (iban === head || accountKey === head) && (!currency || accountCurrency === currency);
-  const named =
-    sheets.find((item) => sameAccount(item.iban, item.key, item.currency)) ??
-    accounts.find((item) => sameAccount(item.iban, item.key, item.currency)) ??
-    sheets.find((item) => item.iban === head || item.key === head) ??
-    accounts.find((item) => item.iban === head || item.key === head);
-  return { account: named?.name ?? (currency ? `${head} ${currency}` : head), position };
-}
-
 function sideAmount(label: string, amount: number | undefined): string {
   if (amount == null) return label === 'Anfangsbestand' ? 'nicht abgelegt' : '';
   return formatAmount(amount);
@@ -278,7 +242,7 @@ export default function DashboardFinancialKundengelderScreen(): JSX.Element {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { isLoggedIn } = useSessionContext();
-  const { getKundengelderExtract, getDfxBanks } = useDashboard();
+  const { getKundengelderExtract } = useDashboard();
 
   const [year, setYear] = useState(() => initialYear(searchParams));
   const [accountKey, setAccountKey] = useState(() => searchParams.get('sheet') ?? '');
@@ -291,9 +255,10 @@ export default function DashboardFinancialKundengelderScreen(): JSX.Element {
     let cancelled = false;
     setIsLoading(true);
     setError(undefined);
-    Promise.all([getKundengelderExtract(year), getDfxBanks()])
-      .then(([data, banks]) => {
-        if (!cancelled) setExtract(withEveryBankAccount(data, banks));
+    // the server lists every bank account and labels the diffs; the screen shows the extract as it comes
+    getKundengelderExtract(year)
+      .then((data) => {
+        if (!cancelled) setExtract(data);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -558,11 +523,11 @@ export default function DashboardFinancialKundengelderScreen(): JSX.Element {
               <tbody>
                 {extract.diffs.map((diff) => {
                   const deltaClass = diff.delta !== 0 ? 'text-dfxRed-100' : '';
-                  const parts = splitDiffKey(diff.key, sheets, extract.accounts);
+                  // the server names the account and position of the key; an older API without them shows the key
                   return (
                     <tr key={diff.key} className="border-b border-gray-100">
-                      <td className="py-1.5 px-3">{parts.account}</td>
-                      <td className="py-1.5 px-3">{parts.position}</td>
+                      <td className="py-1.5 px-3">{diff.account ?? diff.key}</td>
+                      <td className="py-1.5 px-3">{diff.position ?? ''}</td>
                       <td className="py-1.5 px-3 text-right">{formatAmount(diff.live)}</td>
                       <td className="py-1.5 px-3 text-right">{formatAmount(diff.booked)}</td>
                       <td className={`py-1.5 px-3 text-right ${deltaClass}`}>{formatAmount(diff.delta)}</td>

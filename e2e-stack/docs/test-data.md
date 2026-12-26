@@ -21,7 +21,7 @@ non-bank clearing number `00000`; the fixture module rejects missing, malformed 
 before a test can write them, and the entrypoint does not log them. A case that approves its bank data takes its own
 fresh IBAN (`syntheticSwissIban()` in `specs/fixtures/test-data.ts`), because an approved IBAN belongs to one account only.
 
-The `/wallet` unlock-form cases and the payment simulation cases open `http://localhost:3001` and relay that port to the frontend (a local page host is the only one in this stack that shows the simulations). The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`. The hosted-relying-party cases (`passkey-wallet-hosted.spec.ts`) open `https://stg-app.dfx.swiss` and `https://dev-app.dfx.swiss`, which the browser of the tests container resolves to `tls-edge`, and relay `http://localhost:3002` and `:3003` to the STG and DEV builds. `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts`, the PRF wallet case of `offline-start.spec.ts`, and the password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`, open the DEV build on `http://localhost:3003`, against wallet-api in `dev`.
+The `/wallet` unlock-form cases and the payment simulation cases open `http://localhost:3001` and relay that port to the frontend (a local page host is the only one in this stack that shows the simulations). The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`. The hosted-relying-party cases (`passkey-wallet-hosted.spec.ts`) open `https://stg-app.dfx.swiss` and `https://dev-app.dfx.swiss`, which the browser of the tests container resolves to `tls-edge`, and relay `http://localhost:3002` and `:3003` to the STG and DEV builds. `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts`, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts`, `passkey-cancel-cases.spec.ts`, the PRF wallet case of `offline-start.spec.ts` and the password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts` open the isolated loc build of DEV's profile on `http://localhost:3005` (BitcoinRegtest, against `wallet-api-locdev`). `passkey-unconfirmed-forward.spec.ts` and the five `passkey-speed-up*.spec.ts` open the isolated loc build of DEV's profile on `http://localhost:3005` (BitcoinRegtest, against `wallet-api-locdev`), the off position of `passkey-speed-up-switch.spec.ts` the one of STG's profile on `http://localhost:3006`.
 
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
@@ -43,8 +43,8 @@ Elevated API endpoints (Admin / Compliance / Support / RealUnit / Debug) also re
 clearance: a non-empty `user_data.verifiedName` plus the account's `user_data.id` in the
 in-memory `staffKycClearance` set. `loginAs` sets `verifiedName` on every call.
 `global.setup.ts` seeds the `staffKycClearance` setting for the eight roles User, Admin, SuperAdmin,
-Compliance, Support, Marketing, RealUnit and Debug once per test run (a Partner does not need it on the
-Partner routes; an Admin or SuperAdmin does) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
+Compliance, Support, Marketing, RealUnit and Debug once per test run (a VipPartner does not need it on the
+routes of the onboarding-fee dashboard; an Admin or SuperAdmin does) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
 roles reach gated endpoints/screens instead of being redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**
@@ -71,7 +71,7 @@ without this workaround `PUT /v1/buy/paymentInfos` hangs or fails.
 
 **Wallet indices**
 
-- Sibling `auth.ts` reserves indices `0–7` for `loginAs` / default `testWallet`.
+- `ROLE_WALLET_INDEX` in `test-data.ts` reserves indices `0–10` for `loginAs` / default `testWallet`.
 - Factories use indices `100 + counter` so they never collide with role wallets.
 - The factory counter no longer starts at `0` in every process: once per process it is raised
   to a value derived from the DB (highest already-used `FACTORY_WALLET_INDEX_BASE`-relative

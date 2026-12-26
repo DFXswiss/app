@@ -891,11 +891,13 @@ describe('SwapScreen', () => {
     expect(screen.getByTestId('input-amount-error')).toBeInTheDocument();
   });
 
-  it('navigates to profile when ident data is incomplete', async () => {
+  // PUT /v1/swap/paymentInfos sends no ident-data rejection; any rejection, also one with that text, shows its message.
+  it('shows the message of a rejection instead of navigating', async () => {
     mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'Ident data incomplete' });
     render(<SwapScreen />);
     await flushQuote();
-    expect(mockNavigate).toHaveBeenCalledWith('/profile');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/profile');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Ident data incomplete');
   });
 
   it('shows a generic error and retries', async () => {
@@ -912,11 +914,17 @@ describe('SwapScreen', () => {
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
   });
 
-  it('maps a KYC HTTP message onto QuoteErrorHint', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+  // The KYC limits of a swap come in the quote's error field; an HTTP rejection, with or without a code, is shown as a
+  // plain error.
+  it.each([
+    [{ statusCode: 400, message: 'KycRequired', code: 'KycRequired' }],
+    [{ statusCode: 400, message: 'KycRequired' }],
+  ])('shows the KYC HTTP rejection %p as a plain error', async (rejection) => {
+    mockReceiveFor.mockRejectedValue(rejection);
     render(<SwapScreen />);
     await flushQuote();
-    expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
+    expect(screen.queryByTestId('quote-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('KycRequired');
   });
 
   it('uses Unknown error when the API omits a message', async () => {

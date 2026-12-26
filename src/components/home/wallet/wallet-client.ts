@@ -2,6 +2,8 @@ import {
   DfxHttpClient,
   isConfirmationKeyMissing,
   WalletApi,
+  type WalletDisplayCurrency,
+  type WalletNetworkMode,
   type WalletSessionReloadSecret,
   type WalletSubmitConfirmation,
 } from '@dfx.swiss/core';
@@ -10,14 +12,22 @@ import {
   createDefaultKeyValueStore,
   CredentialCache,
   emailPasswordConfirmer,
+  emailSparkSendConfirmer,
   EmailPasswordWallet,
   type EmailWalletSignIn,
+  fetchSparkLnurlInvoice,
+  fetchSparkLnurlPayRequest,
+  forgetSparkSendRecords,
   IMPORT_SEND_SCAN,
   ImportedWallets,
   KeyRing,
+  LIGHTNING_ADDRESS_DOMAINS,
+  lightningAddressOf,
   PasskeyCeremonies,
   PasswordWallet,
   RP_IDS,
+  SparkDeviceSession,
+  sparkNetworkOf,
   WalletApiAuth,
   rpIdFor,
   walletApiBitcoinNetwork,
@@ -26,11 +36,20 @@ import {
   type BitcoinSendKeyOptions,
   type ConfirmableBitcoinPayment,
   type OpenedImportedWallet,
+  type PreparedSparkConfirmation,
   type TransactionConfirmer,
+  type SparkLnurlPayRequest,
 } from '@dfx.swiss/wallet';
 import { Api } from '../../../config/api';
 import { FeatureFlags } from '../../../config/feature-flags';
-import { bitcoinBlockchain, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import {
+  answeredReceiveIndex,
+  bitcoinBlockchain,
+  RECEIVE_PENDING,
+  receiveAddress,
+  type PasskeyBitcoinNetwork,
+  type ShownHistoryRow,
+} from './passkey-bitcoin';
 import { credentialBytes } from './passkey-bytes';
 import {
   browserStorage,
@@ -40,6 +59,11 @@ import {
   moveCredentialEntries,
 } from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
+import {
+  readLightningAddress,
+  type LightningAddressSource,
+  type LightningAddressState,
+} from './passkey-lightning-address';
 import { forgetWalletCurrency } from './passkey-price';
 import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
 import {
@@ -53,6 +77,8 @@ import { EMAIL_LOGIN_FEATURE, isLoadedWalletFeatureEnabled, loadWalletFeatures }
 import { requestConfirmationPassword } from './passkey-confirm-request';
 import { markPasswordConfirmation, passkeyErrorCode, passkeyPasswordWrong } from './passkey-error-text';
 import { forgetWalletLabels } from './passkey-wallet-labels';
+import { lnurlDirectGet } from './passkey-lnurl-direct';
+import type { SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
 // What WalletApiAuth.login() and register() hand back (WalletApiAuthResult). Taking the session fields
@@ -96,6 +122,13 @@ let deviceStore: KeyValueStore | undefined;
 function passwordDeviceStore(): KeyValueStore {
   deviceStore ??= createDefaultKeyValueStore();
   return deviceStore;
+}
+
+// Removes the device's records of the Lightning payments of every wallet (`forgetSparkSendRecords` of the package):
+// at the sign-out and when another passkey is used on this device, not at the idle lock (the same wallet resumes
+// after it). A failure leaves the records to their own end, a week after the last activity.
+export function forgetSparkPayments(): Promise<void> {
+  return forgetSparkSendRecords(passwordDeviceStore()).catch(() => undefined);
 }
 
 // How long a password wallet stays unlocked on this device after the password was entered: the longest time the
@@ -157,6 +190,13 @@ export interface BitcoinSubmitFailure {
   confirmation?: WalletSubmitConfirmation;
 }
 
+// What the Spark session reads from GET /v1/wallet/config: the family switch and the network wallet-api's sync service
+// runs on (`sparkNetwork`; absent means mainnet).
+export interface SparkSessionConfig {
+  families: { spark?: boolean };
+  sparkNetwork?: unknown;
+}
+
 // wallet-api sits behind front-api at <api>/v1/wallet/*. The client carries no DFX customer token:
 // WalletApi keeps the wallet session token itself and sends nothing on the public routes.
 // The one DfxHttpClient of the wallet, on the versioned DFX API URL (wallet-api sits below <api>/v1/wallet/).
@@ -168,9 +208,32 @@ export function createWalletApi(): WalletApi {
   return new WalletApi(walletHttp());
 }
 
+// The wallet-api of the Spark session (sparkSession): while the browser is offline every call fails here, like a
+// request DfxHttpClient could not send (`statusCode` 0, `Network error: …`), and nothing leaves the device. Going
+// offline shows the desk's offline view, which unmounts the Spark scope; its `disconnect`, like the package's own pause
+// for offline, ends the session at wallet-api (`DELETE /v1/wallet/spark/session`), which the offline view must not send.
+// The end fails here, the package takes that as done, and wallet-api ends a session it no longer sees by itself; online
+// again the scope announces a new session.
+export function offlineGuardedApi(api: WalletApi, online: () => boolean = () => navigator.onLine !== false): WalletApi {
+  return new Proxy(api, {
+    get(target, property, receiver) {
+      const value = Reflect.get(target, property, receiver);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) =>
+        online()
+          ? value.apply(target, args)
+          : Promise.reject(Object.assign(new Error('Network error: the device is offline'), { statusCode: 0 }));
+    },
+  });
+}
+
 // The display currency of the account (wallet-api feature walletSettings): CHF, EUR or USD, CHF until it is changed.
+// With the switch walletExpertMode also the account's Expert mode and its network mode (DFXswiss/wallet-api#232); an older
+// wallet-api answers neither, which counts as Expert mode off and Mainnet (passkey-network-mode.ts).
 export interface WalletDataSettings {
   currency: string;
+  expertMode?: boolean;
+  networkMode?: string;
 }
 
 // One request of a wallet-api route of the switch walletDataCentral, with the wallet session token.
@@ -181,8 +244,12 @@ type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown }
 // Until a release of it is pinned they go through the same DfxHttpClient on the same versioned URL that WalletApi uses,
 // with the wallet session token and only below `wallet/` (a declared deviation of the wallet client rule in the pull
 // request); then they move to those WalletApi methods and this goes away.
-//   GET  wallet/settings              -> { currency }   403 WalletFeatureDisabled, 429 WalletSettingsRateLimited
-//   POST wallet/settings { currency } -> { currency }   400 CurrencyInvalid
+//   GET  wallet/settings              -> { currency, expertMode?, networkMode? }   403 WalletFeatureDisabled,
+//        429 WalletSettingsRateLimited. It stays here although WalletApi.walletSettings exists: that method fills an
+//        answer without expertMode with false (normalizeWalletSettings), and the wallet must tell such an answer (a
+//        wallet-api before DFXswiss/wallet-api#232, which cannot store the mode) from Expert mode off.
+// The saves of the settings use WalletApi.saveWalletSettings (DFXswiss/packages#393): only the fields named, 400
+// CurrencyInvalid, ExpertModeInvalid, NetworkModeInvalid, NetworkModeRequiresExpertMode, SettingsEmpty.
 //   POST wallet/wallets/:id/name { name: string | null } -> the wallet   400 WalletNameInvalid, 404 WalletNotFound,
 //        409 WalletNameNotSupported, 403 WalletFeatureDisabled
 export function walletDataRoutes() {
@@ -190,8 +257,6 @@ export function walletDataRoutes() {
   const call = <T>(token: string, request: WalletDataRequest): Promise<T> => http.request<T>({ ...request, token });
   return {
     settings: (token: string) => call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'GET' }),
-    saveSettings: (token: string, currency: string) =>
-      call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'POST', data: { currency } }),
     rename: (token: string, id: string, name: string | null) =>
       call<unknown>(token, { url: `wallet/wallets/${encodeURIComponent(id)}/name`, method: 'POST', data: { name } }),
   };
@@ -229,6 +294,38 @@ export function reloadDevice(): {
   };
 }
 
+// Switch walletExpertMode, Testnet: Bitcoin Testnet (Mutinynet) of the session's own seed, the sibling key ring of the
+// session's ring (KeyRing.withBitcoinNetwork, DFXswiss/packages#393). It is bound to that ring: locking the wallet wipes
+// it, and a wiped sibling is made anew. One per ring, so its addresses are registered once.
+const mutinynetRings = new WeakMap<KeyRing, KeyRing>();
+const mutinynetRegistered = new WeakSet<KeyRing>();
+
+export function mutinynetRing(keys: KeyRing): KeyRing {
+  const known = mutinynetRings.get(keys);
+  if (known && !known.wiped) return known;
+  const ring = keys.withBitcoinNetwork('mutinynet');
+  mutinynetRings.set(keys, ring);
+  return ring;
+}
+
+// What the Testnet of the wallet shows of Mutinynet: the receive address wallet-api names (its gap-limit scan, the
+// address this device derives at that index), the balance in sats and its transactions for the common history of
+// Testnet (absent from an answer without them).
+export interface MutinynetAccount {
+  address: string;
+  balanceSats: number;
+  history?: ShownHistoryRow[];
+}
+
+// Where wallet-api does not answer Mutinynet (404 EsploraNotConfigured, a wallet-api before DFXswiss/wallet-api#232) or
+// has the Bitcoin family off (403 WalletFamilyDisabled) or the network BitcoinMutinynet off (403 WalletNetworkDisabled,
+// DFXswiss/wallet-api#233): Mutinynet is not available for this wallet.
+const MUTINYNET_UNAVAILABLE: readonly string[] = [
+  'EsploraNotConfigured',
+  'WalletFamilyDisabled',
+  'WalletNetworkDisabled',
+];
+
 export function createWalletClient() {
   const env = walletEnvForHost(window.location.hostname);
   const api = createWalletApi();
@@ -260,7 +357,22 @@ export function createWalletClient() {
   // on they are dropped without a copy.
   dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId), Date.now, !dataCentral);
   const cache = new CredentialCache(undefined, cachePrefix, rpId);
-  const ceremonies = new PasskeyCeremonies(env);
+  // Given up for good by cancelCeremony: from then on this client opens no passkey prompt, also not one whose
+  // wallet-api request (the challenge) or whose create() of a registration was still running then. The ceremonies get
+  // the browser's navigator.credentials through this gate; a browser without it keeps the package's own fallback.
+  let givenUp = false;
+  const browserCredentials: CredentialsContainer | undefined = window.navigator.credentials;
+  const refuseGivenUp = (): Promise<never> =>
+    Promise.reject(new DOMException('The passkey ceremony was given up', 'AbortError'));
+  const ceremonies =
+    typeof browserCredentials?.create === 'function' && typeof browserCredentials?.get === 'function'
+      ? new PasskeyCeremonies(env, {
+          create: (options) =>
+            givenUp ? refuseGivenUp() : (browserCredentials.create(options) as Promise<PublicKeyCredential | null>),
+          get: (options) =>
+            givenUp ? refuseGivenUp() : (browserCredentials.get(options) as Promise<PublicKeyCredential | null>),
+        })
+      : new PasskeyCeremonies(env);
   const auth = new WalletApiAuth({ api, ceremonies, env, cache });
   const bitcoinNetwork: PasskeyBitcoinNetwork = walletApiBitcoinNetwork(env);
 
@@ -455,18 +567,37 @@ export function createWalletClient() {
     return session.accountId;
   }
 
-  // Registers the addresses of a ring the password wallet opened, as after a PRF login: a stored address of another
-  // seed is a seed mismatch, and then the ring is wiped and the data key dropped. The session itself stays the
-  // caller's, which holds it as its locked session: the login screen ends it on wallet-api when it never opens the
-  // wallet (connect-passkey.tsx), for a seed mismatch as for every other reason.
+  // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived. A Spark address
+  // is stored with the proof of its identity, which names the session's account, while wallet-api has the spark family
+  // on (the app has no switch of its own for Spark: owner rule of 2026-12-15).
+  function syncRing(session: OpenPasskey, keys: KeyRing) {
+    return auth.syncAddresses(session.token, keys, undefined, session.accountId);
+  }
+
+  // Registers the addresses of a ring the password wallet opened, held to what a PRF login gets (CONTRIBUTING.md,
+  // "Password wallets are equal to PRF wallets"). First the seed check, as the PRF login of the package runs it before
+  // anything is registered: the account's addresses are read and a stored address of another seed is a seed mismatch;
+  // every family is narrowed off, so nothing is registered in this step. A failure here (a seed mismatch, or addresses
+  // that cannot be read, so the seed is not checked) wipes the ring and drops the data key, and so does a seed mismatch
+  // in the registration that follows. Any other failure of the registration (a Spark identity proof wallet-api
+  // refuses, say) is what the package returns as `addressSyncError` for a PRF login: the wallet opens, and the desk's
+  // own address sync of the opened keys tries again and shows the error (passkey-desk.tsx). The session itself stays
+  // the caller's, which holds it as its locked session: the login screen ends it on wallet-api when it never opens the
+  // wallet (connect-passkey.tsx).
   async function syncPasswordRing(session: OpenPasskey, wallet: PasswordWallet, keys: KeyRing): Promise<void> {
-    try {
-      await auth.syncAddresses(session.token, keys);
-    } catch (error) {
+    const refuse = (error: unknown): never => {
       keys.wipe();
       wallet.lock();
       if ((error as { code?: unknown })?.code === 'seed-mismatch') throw new Error(PASSKEY_SEED_MISMATCH);
       throw error;
+    };
+    await auth
+      .syncAddresses(session.token, keys, { bitcoin: false, spark: false, evm: false }, session.accountId)
+      .catch(refuse);
+    try {
+      await syncRing(session, keys);
+    } catch (error) {
+      if ((error as { code?: unknown })?.code === 'seed-mismatch') refuse(error);
     }
   }
 
@@ -655,6 +786,60 @@ export function createWalletClient() {
     };
   }
 
+  // The confirmation of a Lightning send by an e-mail session (packages' emailSparkSendConfirmer), as for a Bitcoin
+  // payment: the package begins the confirmation of the send before the user is asked, the confirming click asks the
+  // wallet password through the prompt of passkey-confirm-password.tsx, the password is checked against the seed's
+  // password slot on this device (a wrong one asks again with the refusal shown; a cancelled prompt ends the send
+  // unsigned), and its key signs the challenge bound to the send. On 409 ConfirmationKeyMissing at the begin nothing is
+  // asked: the begin answers a confirmation whose confirming click signs the account in again
+  // (signInForConfirmationKey) and runs the begin again; the password entered for that sign-in then confirms the send
+  // without a second prompt. A refresh of the challenge while the confirm step shows runs the begin again and asks
+  // nothing either: the password is asked only by the confirming click (CONTRIBUTING.md, the passkey confirmation of a
+  // Lightning payment).
+  function sparkEmailConfirmer(session: OpenPasskey, email: { address?: string }, wallet: PasswordWallet) {
+    return async (
+      send: Parameters<ReturnType<typeof emailSparkSendConfirmer>>[0],
+    ): Promise<PreparedSparkConfirmation | undefined> => {
+      // A password entered for this send already (the sign-in below), used once without asking again.
+      let known: string | undefined;
+      const askPassword = async (): Promise<string> => {
+        if (known !== undefined) {
+          const password = known;
+          known = undefined;
+          return password;
+        }
+        let refusal: unknown;
+        for (;;) {
+          const { password } = await requestConfirmationPassword({ error: refusal });
+          try {
+            await wallet.slotKeyFromPassword(password);
+            return password;
+          } catch (error) {
+            if (!passkeyPasswordWrong(error)) throw error;
+            refusal = error;
+          }
+        }
+      };
+      const confirmer = emailSparkSendConfirmer({ api, wallet, token: session.token, askPassword });
+      try {
+        return await confirmer(send);
+      } catch (error) {
+        if (!isConfirmationKeyMissing(error)) throw error;
+        return {
+          // It holds no challenge that could run out: the begin in the click fetches a new one.
+          expiresAt: Number.POSITIVE_INFINITY,
+          confirm: async () => {
+            known = await signInForConfirmationKey(session, email);
+            const prepared = await confirmer(send);
+            // wallet-api switched the confirmation off meanwhile: the send stands as wallet-api refused it.
+            if (!prepared) throw error;
+            return prepared.confirm();
+          },
+        };
+      }
+    };
+  }
+
   // The gate of every payment an e-mail session signs (a send from the desk or an imported wallet, a sale, the
   // replacement that cancels a payment), in place of the passkey ceremony of passkey-transaction-gate.ts, which an
   // e-mail session never reaches. It reads wallet-api's switch `transactionPasskeyConfirmation` (wallet-api#176) for each
@@ -683,10 +868,39 @@ export function createWalletClient() {
     };
   }
 
+  // Where the wallet reads its Lightning address (passkey-lightning-address.tsx): wallet-api's answer through WalletApi,
+  // checked against the device's own derivation on the address domain the package pins for this environment. An
+  // environment without a pinned domain reads nothing and keeps the address off. Built when the address is read.
+  function lightningAddressSource(): LightningAddressSource {
+    return {
+      sparkLightningAddress: (token) => api.sparkLightningAddress(token),
+      lightningAddressOf,
+      domain: LIGHTNING_ADDRESS_DOMAINS[env],
+    };
+  }
+
   return {
     bitcoinNetwork,
     // GET /v1/wallet/config (public): the families and `features` wallet-api offers (passkey-wallet-features.ts).
     walletConfig: () => api.config(),
+    // The confirmation of a Waystone payment on the shared DEV network (passkey-waystone.tsx, util/waystone-wallet.ts):
+    // the same gate as every Bitcoin payment (transactionGate: the session's passkey, an e-mail session's password, on
+    // wallet-api's feature transactionPasskeyConfirmation), for the confirmation target BitcoinRegtest, the chain
+    // underneath, with the prepareId and the txid the package computed from the transaction it checked. wallet-api's
+    // begin recognises an authenticated stable Waystone prepare of the account there (DFXswiss/wallet-api#224). It answers
+    // the confirmation wallet-api checks at the Waystone submit, `undefined` while the feature is off.
+    waystoneConfirmation:
+      (session: OpenPasskey) =>
+      (payment: { prepareId: string; txid: string }): Promise<WalletSubmitConfirmation | undefined> =>
+        transactionGate(session).confirmTransaction({
+          blockchain: 'BitcoinRegtest',
+          prepareId: payment.prepareId,
+          txid: payment.txid,
+        }),
+    // wallet-api refused a Waystone submit for its confirmation (the package's waystone-triple-confirmation-rejected, on
+    // TransactionConfirmationRequired or TransactionConfirmationInvalid): like gatedSend for a Bitcoin submit, the kept
+    // state of the feature is forgotten, so the next payment reads the config again and confirms.
+    waystoneConfirmationRejected: (session: OpenPasskey): void => forgetTransactionConfirmationState(session.token),
     // The device store where a reload finds the open session (passkey-reload.ts).
     reloadStore: passwordDeviceStore,
     // The key ring of the words a reload kept, derived as WalletApiAuth derives the ring of a PRF login.
@@ -698,6 +912,14 @@ export function createWalletClient() {
     // (seedProtection "password") and comes back locked, without keys: the customer then sets the password.
     register: async (walletName: string, allowPassword = false): Promise<OpenPasskey> =>
       open(await auth.register(allowPassword ? { walletName, allowPassword: true } : { walletName })),
+    // Gives the passkey ceremony of this client up for good (login, or create() and the confirming get() of register):
+    // a running navigator.credentials call is aborted by the package (CeremonySupersededError), and no later one opens,
+    // also not after a wallet-api request that was still running. On iOS and iPadOS the package passes no abort signal,
+    // so a system prompt that is already open stays open there.
+    cancelCeremony: (): void => {
+      givenUp = true;
+      ceremonies.cancel();
+    },
     // GET /v1/wallet/seed of the session's account; the next device unlock of the session reuses the answer.
     seedState: readSeedState,
     // A new password account: the package draws the seed, encrypts it under the password and stores the ciphertext.
@@ -811,8 +1033,65 @@ export function createWalletClient() {
       if (key) shareKeyWithWallets(session, key);
       return importedWallets(session.token, accountIdOf(session), key);
     },
-    // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived.
-    syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),
+    syncAddresses: syncRing,
+    // The Spark (Lightning) session of an unlocked wallet: the device only signs, every request goes to wallet-api
+    // (/v1/wallet/spark/*). It runs only with the spark family on in wallet-api's config,
+    // on the network that config names; otherwise connect() ends at once (`disabled`), loads nothing and sends nothing.
+    // The session signs Lightning transfers only to the SSP the package pins for that network, and works with the Spark
+    // operators the package pins for it; no server names either.
+    sparkSession: (session: OpenPasskey, config: SparkSessionConfig) => {
+      // The passkey of the session confirms its sends (a PRF session and a password session alike); an e-mail session
+      // has no passkey and confirms with its wallet password (sparkEmailConfirmer); a session without a known passkey
+      // passes none.
+      const credential = session.email ? undefined : credentialBytesOf(session);
+      const confirmTransaction = credential
+        ? auth.sparkSendConfirmer(session.token, credential)
+        : session.email && session.password
+          ? sparkEmailConfirmer(session, session.email, session.password)
+          : undefined;
+      return new SparkDeviceSession({
+        enabled: config.families.spark === true,
+        // No call of the session's wallet api leaves the device while the browser is offline (offlineGuardedApi).
+        api: offlineGuardedApi(api),
+        token: session.token,
+        accountId: session.accountId,
+        network: sparkNetworkOf(config, { env }),
+        env,
+        // The passkey confirmation of every send (wallet-api feature transactionPasskeyConfirmation, its only switch):
+        // the package fetches wallet-api's challenge of the send it shows before the confirm step, the confirming click
+        // opens the prompt of the session's passkey (`approval.approve()`), and wallet-api takes the assertion before the
+        // device signs. Without a passkey of the session none is passed, and while the feature is on wallet-api refuses
+        // the send before anything is signed.
+        ...(confirmTransaction ? { confirmTransaction } : {}),
+        // Scan to pay, owner decision D1 of 17.12. (docs/spark-scan-to-pay.md of wallet-api, section 3): after the
+        // user's yes and before it signs, the device asks the DFX API itself for the invoice of the scanned link and
+        // signs only exactly the invoice of the package. The package chooses the URL (its own host list per
+        // environment, host and link id from the scanned text); this page sends the one GET (passkey-lnurl-direct.ts,
+        // the named exception of the wallet client rule). Required for every send of a lookup.
+        lnurlDirectCheck: { get: (url: string) => lnurlDirectGet(url) },
+        // The device's own record of each payment started here, per wallet identity: a payment taken up again (after a
+        // reload) is bound to it, never to wallet-api's row; without it the payment can only be declined. A payment
+        // this device signed is marked there and never signed again. The records go at the sign-out
+        // (forgetSparkPayments) and at the latest a week after the last activity.
+        sendRecords: passwordDeviceStore(),
+      });
+    },
+    // Scan to pay of a Lightning address or an LNURL-pay of a third-party server (owner decision D2, reversed flow):
+    // the device fetches the pay request from the scanned server itself and then the invoice of the entered amount from
+    // the callback it names (that host or another public https host, LUD-06) and
+    // checks it for the environment and the Spark network of the session (the same config as `sparkSession`). The
+    // package takes the pay request's URL from the scanned text and asks a callback only when it passes its host rule;
+    // this page sends each GET (passkey-lnurl-direct.ts). The invoice
+    // it answers is the one the send pays (`send({ lnurlInvoice })`).
+    sparkLnurl: (config: SparkSessionConfig): SparkLnurlDevice => {
+      const direct = { get: (url: string) => lnurlDirectGet(url) };
+      const network = sparkNetworkOf(config, { env });
+      return {
+        payRequest: (scanned: string) => fetchSparkLnurlPayRequest(scanned, direct, env),
+        invoice: (payRequest: SparkLnurlPayRequest, amountSats: number) =>
+          fetchSparkLnurlInvoice(payRequest, amountSats, direct, { env, network }),
+      };
+    },
     // confirmLast only after the sheet showed that this is the last passkey; while its switch lastPasskeyConfirmation
     // is on, wallet-api refuses the last passkey otherwise.
     revoke: (session: OpenPasskey, options: { confirmLast: boolean }) =>
@@ -827,16 +1106,46 @@ export function createWalletClient() {
     // session's passkey, or the wallet password of an e-mail session.
     bitcoinSend: (session: OpenPasskey, keys: KeyRing): WalletBitcoinSend =>
       gatedSend(session, { api, keys, token: session.token }),
+    // Mutinynet of the Testnet (switch walletExpertMode): registers the Bitcoin addresses of its ring once (no other
+    // family), then reads the account on BitcoinMutinynet. Undefined where wallet-api does not offer it; any other
+    // failure is thrown, for Try again.
+    mutinynetAccount: async (session: OpenPasskey, keys: KeyRing): Promise<MutinynetAccount | undefined> => {
+      const ring = mutinynetRing(keys);
+      try {
+        if (!mutinynetRegistered.has(ring)) {
+          await auth.syncAddresses(session.token, ring, { bitcoin: true, spark: false, evm: false }, session.accountId);
+          mutinynetRegistered.add(ring);
+        }
+        const answer = await gatedSend(session, { api, keys: ring, token: session.token }).receiveAccount();
+        const index = answeredReceiveIndex(ring, answer);
+        if (index === undefined) throw new Error(RECEIVE_PENDING);
+        return {
+          address: receiveAddress(ring, index),
+          balanceSats: answer.balance.total,
+          history: Array.isArray(answer.history) ? answer.history : [],
+        };
+      } catch (error) {
+        if (MUTINYNET_UNAVAILABLE.includes(passkeyErrorCode(error) ?? '')) return undefined;
+        throw error;
+      }
+    },
     // The same send for an opened import: its own ring, its own BIP-84 addresses (the caller passes them), and the
     // wider key search an existing wallet may need. The gate is the session's, as for the wallet's own seed.
     importSend: (session: OpenPasskey, opened: OpenedImportedWallet): WalletBitcoinSend =>
       gatedSend(session, { api, keys: opened.keys, token: session.token, scan: IMPORT_SEND_SCAN }),
+    // The wallet's Lightning address for the Receive screen: off, pending, registered (only the device's own derivation)
+    // or failed; off while wallet-api answers 403 WalletFeatureDisabled.
+    lightningAddress: (session: OpenPasskey, keys: KeyRing): Promise<LightningAddressState> =>
+      readLightningAddress(lightningAddressSource(), session.token, keys),
     // Signs out: wallet-api ends this session, so its token is refused from then on.
     logout: (session: OpenPasskey) => api.logout(session.token),
     // Switch walletDataCentral: the account's display currency and the names of watch-only wallets on wallet-api.
     walletSettings: (session: OpenPasskey) => walletDataRoutes().settings(session.token),
     saveWalletSettings: (session: OpenPasskey, currency: string) =>
-      walletDataRoutes().saveSettings(session.token, currency),
+      api.saveWalletSettings({ currency: currency as WalletDisplayCurrency }, session.token),
+    // Switch walletExpertMode: saves one field of the account's mode, Expert mode or the network mode, and nothing else.
+    saveWalletMode: (session: OpenPasskey, patch: { expertMode: boolean } | { networkMode: WalletNetworkMode }) =>
+      api.saveWalletSettings(patch, session.token),
     renameWallet: (session: OpenPasskey, walletId: string, name: string | null) =>
       walletDataRoutes().rename(session.token, walletId, name),
     // The balance of one further wallet of the list, as wallet-api answers it for that wallet (`importId`).

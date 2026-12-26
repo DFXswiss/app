@@ -3,6 +3,20 @@ set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
+# One stack per machine: the project name, the image tags, the host ports and .env.generated are shared, and the
+# teardown below would remove the stack of a run that is still going. A second start waits here until the first one
+# has torn its stack down; the system frees the lock when this script ends, however it ends. A stack started by hand
+# with up.sh takes no lock.
+if command -v flock > /dev/null; then
+  exec 9> "/tmp/dfx-e2e-stack.lock"
+  if ! flock --nonblock 9; then
+    log_info "Another run holds the stack on this machine; waiting for it to end..."
+    flock 9
+  fi
+else
+  log_warn "No flock on this machine: do not start a second run before this one has ended."
+fi
+
 trap 'bash "$STACK_DIR/scripts/down.sh"' EXIT
 
 bash "$STACK_DIR/scripts/up.sh"
@@ -18,9 +32,8 @@ fi
 
 log_info "Running e2e tests..."
 # Declares that every spec is in scope, which is what lets the coverage gate check that each route
-# was actually opened rather than merely claimed. A filtered run instead gets only the gate's
-# ownership check (route-coverage.spec.ts, the `E2E_FULL_RUN !== '1'` branch), which says so loudly
-# instead of claiming coverage.
+# was actually opened rather than merely claimed. A filtered run gets that check for the routes of its
+# own spec files when it runs whole files, and none otherwise (below).
 #
 # The check below is an allowlist on purpose. Listing filters and treating everything else as
 # complete was tried twice here and was wrong twice: --project, --shard, --last-failed and
@@ -67,6 +80,21 @@ else
   # its shards and checks the route gate once over all of them (see .github/workflows/full-stack-e2e.yml) — so
   # this is a local/dev safety net,
   # not part of the merge gate.
-  log_info "Filter argument given: running a subset, so the route gate checks ownership only."
-  E2E_FULL_RUN= compose run --rm tests "$@"
+  log_info "Filter argument given: running a subset of the suite."
+  E2E_FULL_RUN= E2E_ROUTES_OF= compose run --rm tests "$@"
+
+  # Whole spec files and nothing else (a run of docs/test-results.csv): these files must have opened every route they
+  # claim, so all runs of that list together check what a full run checks. Any other argument may leave out cases, and
+  # the route gate then stays with ownership. The output directory of its own keeps the recorded navigations.
+  routes_of=''
+  for arg in "$@"; do
+    if [[ "$arg" != specs/*.spec.ts || ! -f "$STACK_DIR/$arg" ]]; then
+      log_info "Not only whole spec files: the opened routes are not checked."
+      exit 0
+    fi
+    routes_of+="${routes_of:+ }${arg#specs/}"
+  done
+  log_info "Checking that these spec files opened every route they claim..."
+  E2E_FULL_RUN= E2E_ROUTES_OF="$routes_of" compose run --rm tests \
+    --project=coverage-gate --no-deps --grep=@coverage-gate --reporter=list --output=/tmp/route-gate
 fi

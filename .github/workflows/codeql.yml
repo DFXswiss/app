@@ -12,16 +12,23 @@ permissions:
   contents: read
 
 # One run per branch: a newer run of the same branch cancels the older one, and heavy-cancel-codeql.yml
-# cancels it without a runner on a push of that branch or when its pull request is closed
+# cancels it without a runner on a push of that branch (not of develop, staging or main) or when its pull request is
+# closed
 # (CONTRIBUTING.md, "CI start rule").
 concurrency:
   group: heavy:codeql:${{ github.ref_name }}
   cancel-in-progress: true
 
+# Every job below is also in the group `heavy-runner-<branch>`, which all heavy workflows share: one runner at a time per
+# pull request, the others wait in order (CONTRIBUTING.md, "CI start rule").
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
     # Guard, not a target: both languages analyse without a build (build-mode: none).
     timeout-minutes: 9
     permissions:
@@ -32,6 +39,7 @@ jobs:
 
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
         - language: actions
@@ -40,6 +48,10 @@ jobs:
           build-mode: none
 
     steps:
+    # scripts/test-runs/start.js reads this line for the row of the run in docs/test-results.csv.
+    - name: Name the cores of the machine
+      run: 'echo "cpu cores: $(nproc)"'
+
     - name: Checkout repository
       uses: actions/checkout@v4
 

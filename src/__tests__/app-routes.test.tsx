@@ -256,6 +256,51 @@ describe('App routes', () => {
     });
   });
 
+  // Waystone is a network of the main wallet (/wallet), no page of its own: the old route /wallet/waystone is gone and
+  // answers like any unknown path.
+  it('declares no route /wallet/waystone and loads no Waystone screen', () => {
+    expect(searchRoute(Routes as RouteObject[], 'wallet/waystone')).toBeUndefined();
+    expect(lazyScreenLoads.map(({ path }) => path)).not.toContain('screens/waystone-experiment.screen');
+  });
+
+  // /wallet/new (switch walletNewEntry): the direct entry for a new wallet, on the same home screen as /wallet.
+  describe('new-wallet entry route (switch walletNewEntry)', () => {
+    const original = FeatureFlags.walletNewEntry;
+
+    afterEach(() => {
+      FeatureFlags.walletNewEntry = original;
+    });
+
+    function loadNewEntry(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/new').loader as () => unknown;
+      return loader();
+    }
+
+    it('opens on the same home screen as /wallet while the switch is on', () => {
+      FeatureFlags.walletNewEntry = true;
+      const entry = findRoute(Routes as RouteObject[], 'wallet/new');
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+
+      expect(loadNewEntry()).toBeNull();
+      expect((entry.element as JSX.Element).type).toBe((wallet.element as JSX.Element).type);
+      // /wallet itself stays without a loader of the app: it opens whatever the switch says
+      expect(wallet.loader).toBeUndefined();
+    });
+
+    it('answers 404 like an unknown path while the switch is off', () => {
+      FeatureFlags.walletNewEntry = false;
+
+      let thrown: unknown;
+      try {
+        loadNewEntry();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('DFX Ultra route', () => {
     const original = FeatureFlags.ultra;
 
@@ -286,6 +331,47 @@ describe('App routes', () => {
       let thrown: unknown;
       try {
         loadUltraRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
+  describe('wallet referral route', () => {
+    const original = FeatureFlags.walletReferral;
+
+    afterEach(() => {
+      FeatureFlags.walletReferral = original;
+    });
+
+    function loadReferralRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/referral').loader as (
+        args: LoaderFunctionArgs,
+      ) => unknown;
+      const url = 'https://app.example/wallet/referral';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/referral',
+        context: undefined,
+      });
+    }
+
+    it('opens /wallet/referral while the switch is on', () => {
+      FeatureFlags.walletReferral = true;
+
+      expect(loadReferralRoute()).toBeNull();
+    });
+
+    it('answers /wallet/referral like an unknown path while the switch is off', () => {
+      FeatureFlags.walletReferral = false;
+      let thrown: unknown;
+      try {
+        loadReferralRoute();
       } catch (caught) {
         thrown = caught;
       }
@@ -361,12 +447,14 @@ describe('App routes', () => {
       expect(gated).not.toContain('hardware-key/add');
     });
 
-    it('asks only Admin for the proof on the admin page, the one role its guard admits', () => {
+    // the admin area (canOpenAdminArea) is open to Admin and SuperAdmin, and the endpoints of the page need a proven
+    // session of either
+    it('asks Admin and SuperAdmin for the proof on the admin page, the roles the admin area admits', () => {
       const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
       const gate = element.props.children as JSX.Element;
 
       expect(gate.type).toBe(HardwareKeyGate);
-      expect(gate.props.proofFor).toEqual(['Admin']);
+      expect(gate.props.proofFor).toEqual(['Admin', 'SuperAdmin']);
     });
 
     // React Router renders sibling routes without a key: the gate of /admin/hardware-keys has the same type as the

@@ -5,6 +5,7 @@ import { useRef } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { DeletedAddressGate } from 'src/components/deleted-address-notice';
 import { carriesLogin, isDeletedSessionAddress, shouldHoldForUser } from 'src/util/deleted-address';
+import { LOGIN_RETURN_TTL_MS, rememberLoginReturn } from 'src/util/login-return';
 
 const mockReactivateAddress = jest.fn();
 const mockReloadUser = jest.fn();
@@ -282,6 +283,23 @@ describe('deleted session address', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Activate address' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
+  });
+
+  // The partner onboarding-fee page is a target only while it is fresh in this tab (at most 30 minutes).
+  it('returns an activation on /login to the partner page only while its target is fresh', async () => {
+    mockUser = userWithActiveAddress(UserStatus.DELETED);
+    mockRedirectPath = '/partner/onboarding-fee';
+    rememberLoginReturn('/partner/onboarding-fee');
+
+    const fresh = renderGate('/login');
+    await userEvent.click(screen.getByRole('button', { name: 'Activate address' }));
+    await waitFor(() => expect(fresh.router.state.location.pathname).toBe('/partner/onboarding-fee'));
+    fresh.unmount();
+
+    rememberLoginReturn('/partner/onboarding-fee', Date.now() - LOGIN_RETURN_TTL_MS - 1);
+    const stale = renderGate('/login');
+    await userEvent.click(screen.getByRole('button', { name: 'Activate address' }));
+    await waitFor(() => expect(stale.router.state.location.pathname).toBe('/buy'));
   });
 
   it('keeps the redirect after an activation on /login navigates to it', async () => {

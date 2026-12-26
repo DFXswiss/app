@@ -7,6 +7,7 @@ import { DeletedAddressGate } from './components/deleted-address-notice';
 import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
+import { ADMIN_HARDWARE_KEY_PROOF_ROLES } from './util/hardware-key-session';
 import { LanguageGate } from './components/language-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
@@ -227,6 +228,20 @@ export const Routes = [
         // DFX Ultra. With the switch `ultra` off it answers like an unknown path.
         path: 'wallet/ultra',
         loader: () => featureRoute('ultra'),
+        element: <HomeScreen />,
+      },
+      {
+        // The direct entry for a new wallet (with or without ?invite=): the welcome step at once, no passkey prompt
+        // before Create wallet. With the switch `walletNewEntry` off it answers like an unknown path.
+        path: 'wallet/new',
+        loader: () => featureRoute('walletNewEntry'),
+        element: <HomeScreen />,
+      },
+      {
+        // The DFX referral link and invitations inside the wallet. With the switch `walletReferral` off it answers like an
+        // unknown path.
+        path: 'wallet/referral',
+        loader: () => featureRoute('walletReferral'),
         element: <HomeScreen />,
       },
       {
@@ -607,7 +622,7 @@ export const Routes = [
         // the API's hardware-key administration needs a proven session even while the proof is not enforced yet; the
         // key gives the gate its own identity, so React does not reuse the open gate of the route before (sitemap)
         element: withSuspense(
-          <HardwareKeyGate key="admin-hardware-keys" proofFor={['Admin']}>
+          <HardwareKeyGate key="admin-hardware-keys" proofFor={ADMIN_HARDWARE_KEY_PROOF_ROLES}>
             <AdminHardwareKeysScreen />
           </HardwareKeyGate>,
         ),

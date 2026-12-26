@@ -8,7 +8,9 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts), which checks
  * that each of them opens the unlock form. This file covers what happens after the unlock.
  *
- * Covered: registration and login with the passkey, no way into the main app before and after the unlock, a payment
+ * Covered: registration and login with the passkey (the login card of the switch walletLoginCreate creates the wallet
+ * without a passkey prompt before Create wallet, the same way for a PRF and a password account, with the single Log in
+ * after Sign out of the tab), no way into the main app before and after the unlock, a payment
  * shown live through wallet-api's event stream without a page reload while the app switch walletLiveUpdates and
  * wallet-api's feature liveUpdates are on (no stream while one is off), Receive (unconfirmed and confirmed in the
  * history and on the transaction page; while wallet-api's feature `portfolioHistory` is on the total and the chart of
@@ -91,6 +93,7 @@ import {
   installPrfAuthenticator,
   loginWallet,
   openReceiveAddress,
+  openManualRecipient,
   openSendAmount,
   openSettingsGroup,
   openWallet,
@@ -1086,7 +1089,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     const btc = switchOn('walletBtcAmount');
     const shownAmount = btc ? '0.00015 BTC' : '15000 sats';
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, 'loc');
     if (btc) {
       await expect(amount.getByText('Available 0.002 BTC', { exact: true })).toBeVisible();
       await amount.getByLabel('Amount (BTC)').fill('0.00015');
@@ -1218,7 +1221,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // (The wallet's sell page checks the amount against the balance without the fee, a declared deviation of app#2017;
     // see "a sell above the wallet balance" below.)
     // In sats, after the unit button of walletBtcAmount; the BTC text the button converts is exact.
-    const amount = await openSendAmount(page, await receiverAddress());
+    const amount = await openSendAmount(page, await receiverAddress(), 'loc');
     await amount.getByLabel('Amount (BTC)').fill('0.009');
     await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
     await expect(amount.getByLabel('Amount (sats)')).toHaveValue('900000');
@@ -1293,7 +1296,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await waitForAccountSynced(account!.wallet_account_id);
 
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, 'loc');
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
@@ -1345,7 +1348,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    const amount = await openSendAmount(page, await receiverAddress());
+    const amount = await openSendAmount(page, await receiverAddress(), 'loc');
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
@@ -1500,10 +1503,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // A mainnet address (BIP-173 test vector) on the regtest wallet, bare and as a BIP21 URI.
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    const send = walletPage(page, 'Send');
-    await send.getByRole('button', { name: 'Enter', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Enter address' });
-    const field = dialog.getByRole('textbox', { name: 'Bitcoin address' });
+    const { dialog, field } = await openManualRecipient(page, 'loc');
     for (const entered of [
       'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
       'bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.0001',
@@ -1540,7 +1540,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const destination = await receiverAddress();
     const shown = `${destination.slice(0, 10)}…${destination.slice(-8)}`;
-    const amount = await openSendAmount(page, `bitcoin:${destination}?amount=0.000001&label=E2E%20shop`);
+    const amount = await openSendAmount(page, `bitcoin:${destination}?amount=0.000001&label=E2E%20shop`, 'loc');
     await expect(amount.getByText(shown, { exact: true })).toBeVisible();
     await expect(amount.getByText(/bitcoin:/)).toHaveCount(0);
     await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.000001');
@@ -1557,10 +1557,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // The same receiver as a URI without an amount, in the capitals of a QR code: the amount the user types is sent.
     await amount.getByRole('button', { name: 'Change', exact: true }).click();
-    const send = walletPage(page, 'Send');
-    await send.getByRole('button', { name: 'Enter', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Enter address' });
-    await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(`BITCOIN:${destination.toUpperCase()}`);
+    const { dialog, field } = await openManualRecipient(page, 'loc');
+    await field.fill(`BITCOIN:${destination.toUpperCase()}`);
     await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(amount.getByText(shown, { exact: true })).toBeVisible();
     await amount.getByLabel('Amount (sats)').fill('15000');
@@ -2193,6 +2191,69 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The card offers the new wallet in the M-14 wording.
     await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
   });
+
+  // #2225, switch walletLoginCreate: the login card offers a new wallet before any passkey prompt opens; Back of the
+  // welcome step returns to the card, and the passkey is created only by Create wallet. The card is the same for a PRF
+  // and a password account: after Sign out this tab shows the single Log in, after a reload both again, and Log in
+  // asks for the passkey in one step.
+  const PASSWORD_LOGIN_CARD = 'correct horse battery login card';
+  for (const kind of ['PRF', 'password'] as const) {
+    test(`the login card offers a new wallet the same way for a ${kind} account`, async ({ page }) => {
+      test.setTimeout(240_000);
+      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E login card password switched off', 'loc'))) return;
+      const device = await installPrfAuthenticator(page, { prf: kind === 'PRF' });
+      const requests = recordWalletRequests(page);
+      const ceremonies = () => requests.filter((request) => /\/v1\/wallet\/(register|authenticate)\//.test(request));
+      const create = page.getByRole('button', { name: 'Create a new wallet' });
+      await openWallet(page);
+      await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+      if (!switchOn('walletLoginCreate')) {
+        await expect(create).toHaveCount(0);
+        return;
+      }
+
+      await create.click();
+      await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+      // the Back of the welcome step: the icon button of the flow frame, named by its label only
+      await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible();
+      await create.click();
+      await page.getByLabel('Wallet name').fill(`E2E login card ${kind}`);
+      expect(ceremonies()).toEqual([]);
+      expect(await device.passkeys()).toHaveLength(0);
+      await page.getByRole('button', { name: 'Create wallet' }).click();
+      if (kind === 'password') {
+        await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+        await page.getByLabel('Password', { exact: true }).fill(PASSWORD_LOGIN_CARD);
+        await page.getByLabel('Confirm password').fill(PASSWORD_LOGIN_CARD);
+        await page.getByRole('checkbox').uncheck();
+        await page.getByRole('button', { name: 'Set password' }).click();
+      }
+      await expectDesk(page);
+      expect(await device.passkeys()).toHaveLength(1);
+      expect(ceremonies().some((request) => request.includes('/v1/wallet/register/'))).toBe(true);
+
+      // Sign out of this tab: the card waits for this wallet's own factor and offers only Log in.
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Help');
+      await page.getByRole('button', { name: 'Sign out' }).click();
+      await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+      await expect(create).toHaveCount(0);
+
+      // A reload keeps no sign-out: the card is the same as before for either account type.
+      await page.reload();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+      await expect(create).toBeVisible();
+      const signIns = countPasskeySignIns(page);
+      await page.getByRole('button', { name: 'Log in', exact: true }).click();
+      if (kind === 'PRF') await expectDesk(page);
+      else await expect(page.getByLabel('Password', { exact: true })).toBeVisible({ timeout: 30_000 });
+      expect(signIns()).toBe(1);
+      expect(await device.passkeys()).toHaveLength(1);
+    });
+  }
 });
 
 // An invitation link (?invite=<wallet name>) on the passkey wallet: the app hands the invite to the DFX API, which

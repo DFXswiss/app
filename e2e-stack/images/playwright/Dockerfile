@@ -21,13 +21,21 @@ RUN chmod +x /entrypoint.sh
 COPY e2e-stack/package.json e2e-stack/package-lock.json ./
 RUN npm ci
 
-COPY e2e-stack/tsconfig.json e2e-stack/playwright.config.ts ./
+COPY e2e-stack/tsconfig.json e2e-stack/playwright.config.ts e2e-stack/playwright.environments.config.ts ./
+# Where each spec file runs and what a run on a real environment may send (playwright.config.ts selects the `ci`
+# spec files from it; specs/fixtures/test-environments.ts), and the dashboard topics of the shared tests, which the
+# environment reporter reads (specs/fixtures/live-topics.ts).
+COPY e2e-stack/test-environments.json e2e-stack/allowed-requests.json e2e-stack/live-topics.json ./
 COPY e2e-stack/specs ./specs
+# The link's script, which specs/wallet-link.unit.spec.ts starts (../images/wallet-link from specs, as in the checkout).
+COPY e2e-stack/images/wallet-link/wallet-link.mjs ./images/wallet-link/wallet-link.mjs
 # Frontend source for the route-coverage gate (App.tsx) and human debugging (guard.hook.ts).
 COPY src/App.tsx src/hooks/guard.hook.ts ./app-source/
 # The feature files, so a case follows the test switch set (test.json) every app build of the harness uses
 # (specs/fixtures/feature-switches.ts).
 COPY src/config/features ./app-source/features/
+# The addresses of dev, stg and prd, which the unit tests of the run mode read (specs/fixtures/test-environments.ts).
+COPY scripts/build.sh ./app-source/build.sh
 
 ENTRYPOINT ["/entrypoint.sh"]
 # No default args: a bare `docker compose run --rm tests` runs every project, the route-coverage

@@ -1,4 +1,6 @@
 import { test, expect, Page, Route } from './visual/fixtures';
+import { staffCapabilitiesForRole } from './helpers/staff-capabilities';
+import { realunitStaffCapabilities } from './visual/realunit-staff';
 
 /**
  * E2E Visual Regression Tests: RealUnit staff Compliance dashboards
@@ -425,6 +427,7 @@ async function installComplianceRoutes(
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'English', symbol: 'EN' },
+        capabilities: { ...staffCapabilitiesForRole('Admin'), ...realunitStaffCapabilities('Admin') },
       });
     }
 

@@ -1,4 +1,84 @@
-import { defineConfig, devices } from '@playwright/test';
+import * as path from 'path';
+import { defineConfig, devices, type Project } from '@playwright/test';
+import {
+  checkEnvironmentSpecs,
+  environmentCheckedSpecs,
+  fileMatchers,
+  loadAllowedRequests,
+  loadRunTestEnvironments,
+  selectedSpecs,
+  writeNotices,
+} from './specs/fixtures/test-environments';
+import { waystoneDevOutputDir } from './specs/fixtures/waystone-dev-run';
+
+/**
+ * Which spec files this run (`ci`, the Docker test stack) takes: exactly those test-environments.json sets
+ * `"ci": true`, and a spec file without its line there (ci only, with a notice on stderr naming it and the line to
+ * add); a file with `"ci": false` is in no project. Loading this config checks that file against the spec files (only
+ * a file of specs/shared/ may be true for dev, stg or prd), the list of allowed requests, and every spec file of
+ * specs/shared/ or switched on for dev, stg or prd (no database, factories or seeding, the request guard of
+ * fixtures/environment.ts), and stops on any error but a missing line, naming the file and the entry.
+ * The light checks (step `Check route ownership`) also fail on a missing line (test-environments.unit.spec.ts). A run
+ * on dev, stg or prd uses playwright.environments.config.ts; this config refuses to run with E2E_RUN_ENVIRONMENT set.
+ */
+if (process.env.E2E_RUN_ENVIRONMENT) {
+  throw new Error(
+    'E2E_RUN_ENVIRONMENT is set: a run on dev, stg or prd uses playwright.environments.config.ts, never this config of the test stack.',
+  );
+}
+const SPECS_DIR = path.join(__dirname, 'specs');
+const { entries: testEnvironments, notices } = loadRunTestEnvironments();
+// Once per run: the workers load this config again.
+if (process.env.TEST_WORKER_INDEX === undefined) writeNotices(notices);
+loadAllowedRequests();
+const environmentErrors = checkEnvironmentSpecs(environmentCheckedSpecs(testEnvironments));
+if (environmentErrors.length > 0) {
+  throw new Error(
+    `A spec file of specs/shared/ or switched on for a real environment is not allowed to run there:\n- ${environmentErrors.join('\n- ')}`,
+  );
+}
+const CI_SPECS = selectedSpecs(testEnvironments, 'ci');
+const ciSpecs = (only: RegExp = /./): RegExp[] =>
+  fileMatchers(
+    SPECS_DIR,
+    CI_SPECS.filter((spec) => only.test(spec)),
+  );
+
+/**
+ * The opt-in Waystone acceptance on the live DEV service (specs/waystone-dev.acceptance.ts), never in a default run
+ * or CI. Its only entry is scripts/waystone-dev-acceptance.mjs, which makes a fresh directory for the run, sets the
+ * variables the guard reads and removes the directory when Playwright ends. The opt-in holds only for a directory that
+ * script made for this run (the guard, specs/fixtures/waystone-dev-run.ts, tested in waystone-dev-run.unit.spec.ts).
+ * Playwright's output goes to its subdirectory `output`, so Playwright clears nothing a caller named.
+ */
+const WAYSTONE_DEV_ACCEPTANCE = process.env.E2E_WAYSTONE_DEV_ACCEPTANCE === '1';
+
+if (WAYSTONE_DEV_ACCEPTANCE) process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+const WAYSTONE_DEV_OUTPUT_DIR = WAYSTONE_DEV_ACCEPTANCE ? waystoneDevOutputDir(process.env) : './test-results';
+
+const waystoneDevProjects: Project[] = WAYSTONE_DEV_ACCEPTANCE
+  ? [
+      {
+        name: 'waystone-dev',
+        testMatch: /waystone-dev\.acceptance\.ts$/,
+        // Authenticated pages of the live DEV service: no trace, video or screenshot of them, real certificates
+        // only, and the output (where Playwright also writes the page snapshot of a failure, error-context.md,
+        // which it cannot be told to skip) goes to the run's own directory, which the script removes afterwards.
+        use: {
+          ...devices['Desktop Chrome'],
+          baseURL: 'https://dev-app.dfx.swiss',
+          trace: 'off',
+          video: 'off',
+          screenshot: 'off',
+          ignoreHTTPSErrors: false,
+        },
+        outputDir: WAYSTONE_DEV_OUTPUT_DIR,
+        // One run of two wallets on the public chain: no retry, no parallel worker, generous waits for blocks.
+        retries: 0,
+        timeout: 30 * 60_000,
+      },
+    ]
+  : [];
 
 /**
  * Full-stack E2E harness config. The Docker stack (compose.yml) is already running;
@@ -43,7 +123,11 @@ export default defineConfig({
   forbidOnly: true,
   timeout: 60000,
   expect: { timeout: 15000 },
-  reporter: [['list'], ['html', { open: 'never', outputFolder: './playwright-report' }]],
+  // The opt-in Waystone acceptance on the live DEV service writes no HTML report (it would keep the failure details of
+  // authenticated pages); the list reporter prints only the results and the public transaction IDs the spec names.
+  reporter: WAYSTONE_DEV_ACCEPTANCE
+    ? [['list']]
+    : [['list'], ['html', { open: 'never', outputFolder: './playwright-report' }]],
   use: {
     baseURL: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
     trace: 'retain-on-failure',
@@ -59,11 +143,19 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['setup'],
+      // The spec files with "ci": true in test-environments.json.
+      testMatch: ciSpecs(),
       // route-coverage.spec.ts and the unit tests of the harness's own fixtures (*.unit.spec.ts)
       // belong to the project below, not to chromium, so the default run (which selects every
       // project) does not attempt them twice.
       testIgnore: /route-coverage\.spec\.ts|\.unit\.spec\.ts/,
     },
+    // The Waystone acceptance with two real wallets on DEV (specs/waystone-dev.acceptance.ts): it runs outside the
+    // harness against the public DEV service, so it is no spec of the harness (*.spec.ts, which every project and the
+    // route-coverage listing take) and only this project, which exists only on explicit opt-in and never in a default
+    // run or a CI job, matches its name. It is started only by scripts/waystone-dev-acceptance.mjs
+    // (`npm run e2e:waystone-dev` from the repository root).
+    ...waystoneDevProjects,
     {
       name: 'coverage-gate',
       // Depends on chromium because the gate is no longer purely static: it also reads back which
@@ -73,7 +165,8 @@ export default defineConfig({
       // of the harness's fixtures (*.unit.spec.ts) need none of them either and run here, so the
       // light checks run them on every pull request.
       dependencies: ['chromium'],
-      testMatch: /route-coverage\.spec\.ts|\.unit\.spec\.ts/,
+      // The same files as before, among those with "ci": true in test-environments.json.
+      testMatch: ciSpecs(/(^|\/)route-coverage\.spec\.ts$|\.unit\.spec\.ts$/),
     },
   ],
 });

@@ -148,7 +148,8 @@ async function openSignedOut(page: Page): Promise<void> {
   await page.goto(`${PAGE}?lang=en`);
   await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe('/login');
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('[data-dfx-tile]')).toHaveCount(3);
+  await expect(page.locator('[data-dfx-tile]')).toHaveCount(4);
+  await expect(page.getByRole('button', { name: 'AI agent' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Crypto wallet' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Email' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Passkey' })).toBeVisible();
@@ -156,7 +157,10 @@ async function openSignedOut(page: Page): Promise<void> {
 
 async function expectOnPage(page: Page): Promise<void> {
   await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe(PAGE);
-  await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20_000 });
+  // The partner of this case has no customer overview, so the page offers the onboarding fee by wallet address.
+  await expect(page.getByRole('heading', { name: 'Manage by wallet address', exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
   // stays there: no later redirect to another page, and the target is consumed
   await page.waitForTimeout(1_500);
   expect(new URL(page.url()).pathname).toBe(PAGE);

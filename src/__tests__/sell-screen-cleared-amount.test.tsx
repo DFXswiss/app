@@ -478,6 +478,7 @@ import SellScreen, {
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 import { retryKeptPayment } from 'src/components/home/wallet/passkey-submit';
+import { WALLET_CHOICE_REQUIRED, WalletChoiceRequiredError } from 'src/hooks/wallets/injected-provider';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -1142,11 +1143,14 @@ describe('SellScreen', () => {
     expect(mockSendTransaction).toHaveBeenCalled();
   });
 
-  it('navigates to profile when ident data is incomplete', async () => {
+  // PUT /v1/sell/paymentInfos sends no ident-data rejection (it creates the route with ignoreException); incomplete
+  // data comes as the quote error KycDataRequired. Any rejection, also one with that text, shows its message.
+  it('shows the message of a rejection instead of navigating', async () => {
     mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'Ident data incomplete' });
     render(<SellScreen />);
     await flushQuote();
-    expect(mockNavigate).toHaveBeenCalledWith('/profile');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/profile');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Ident data incomplete');
   });
 
   it('shows a generic error and retries', async () => {
@@ -1163,11 +1167,17 @@ describe('SellScreen', () => {
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
   });
 
-  it('maps a KYC HTTP message onto QuoteErrorHint', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+  // The KYC limits of a sale come in the quote's error field (see 'routes KYC quote errors through QuoteErrorHint');
+  // an HTTP rejection, with or without a code, is shown as a plain error.
+  it.each([
+    [{ statusCode: 400, message: 'KycRequired', code: 'KycRequired' }],
+    [{ statusCode: 400, message: 'KycRequired' }],
+  ])('shows the KYC HTTP rejection %p as a plain error', async (rejection) => {
+    mockReceiveFor.mockRejectedValue(rejection);
     render(<SellScreen />);
     await flushQuote();
-    expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
+    expect(screen.queryByTestId('quote-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('KycRequired');
   });
 
   it('uses Unknown error when the API omits a message', async () => {
@@ -1359,6 +1369,25 @@ describe('SellScreen', () => {
     await flushQuote();
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('asks for the wallet choice, not the manual transfer, when several browser wallets could belong to the session', async () => {
+    mockCanSendTransaction.mockReturnValue(true);
+    mockActiveWallet = 'mm';
+    mockSendTransaction.mockRejectedValue(new WalletChoiceRequiredError());
+    render(<SellScreen />);
+    await flushQuote();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(WALLET_CHOICE_REQUIRED);
+    expect(
+      screen.queryByText('Transaction failed. Click Retry to see the deposit address for manual transfer.'),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('sell-completion')).not.toBeInTheDocument();
+    expect(mockSendTransaction).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a passkey payment that failed on submit also on the app page, also after a resubmit error', async () => {
@@ -2104,7 +2133,7 @@ describe('SellScreen', () => {
 
   it('does not show the already-verified link once a quote error is shown', async () => {
     mockUser = { kyc: { level: 0 } };
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
+import { AccountErrorCode } from 'src/util/account-error-code';
 
 const mockGetMergePreview = jest.fn();
 const mockConfirmMerge = jest.fn();
@@ -74,9 +75,12 @@ const REJECT = 'Reject wallet address';
 const CONFIRM_NEUTRAL = 'Confirm';
 const REJECT_NEUTRAL = 'Reject';
 
-function apiError(statusCode: number, message = 'nope'): Error {
-  return Object.assign(new Error(message), { statusCode });
+function apiError(statusCode: number, message = 'nope', code?: string): Error {
+  return Object.assign(new Error(message), { statusCode, ...(code ? { code } : {}) });
 }
+
+const EXPIRED = 'Merge request is expired';
+const ACCOUNTS_CHANGED = 'Accounts changed since the merge request, please request the merge again';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -91,12 +95,16 @@ function deferred<T>() {
 async function renderOpen(preview: object = OPEN_PREVIEW) {
   mockGetMergePreview.mockResolvedValue(preview);
   const utils = render(<AccountMergeScreen />);
-  await screen.findByRole('heading', { name: 'Add wallet address' });
+  await screen.findByRole('heading', { name: 'Account merge request' });
   return utils;
 }
 
+// The buttons of the rejection prompt the mail's "Reject request" link opens.
+const REJECT_REQUEST = 'Reject request';
+const REVIEW_REQUEST = 'Review request';
+
 function expectNoButtons() {
-  [ADD, REJECT, CONFIRM_NEUTRAL, REJECT_NEUTRAL].forEach((name) =>
+  [ADD, REJECT, CONFIRM_NEUTRAL, REJECT_NEUTRAL, REJECT_REQUEST, REVIEW_REQUEST].forEach((name) =>
     expect(screen.queryByRole('button', { name })).not.toBeInTheDocument(),
   );
 }
@@ -242,7 +250,7 @@ describe('AccountMerge preview', () => {
   it('names the masked address, the masked account and that both end up in one account', async () => {
     await renderOpen();
 
-    expect(screen.getByRole('heading', { name: 'Add wallet address' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Account merge request' })).toBeInTheDocument();
     expect(
       screen.getByText('This wallet address will be added to the account mast***@example.com:'),
     ).toBeInTheDocument();
@@ -312,7 +320,7 @@ describe('AccountMerge preview', () => {
 
     fireEvent.click(screen.getByRole('button', { name: REJECT_NEUTRAL }));
 
-    expect(await screen.findByText('Wallet address rejected')).toBeInTheDocument();
+    expect(await screen.findByText('Request rejected')).toBeInTheDocument();
     expect(mockRejectMerge).toHaveBeenCalledWith('the-otp');
     expect(mockConfirmMerge).not.toHaveBeenCalled();
   });
@@ -427,13 +435,13 @@ describe('AccountMerge add', () => {
   });
 
   it.each([
-    [404, 'Account merge information not found', 'Invalid link'],
-    [409, 'Merge request already used', 'Link already used'],
-    [400, 'Merge request is expired', 'Link expired'],
-    [400, 'Accounts changed since the merge request, please request the merge again', 'Accounts changed'],
-  ])('ends on a final state for a %s "%s" answer', async (statusCode, message, title) => {
+    [404, 'Account merge information not found', undefined, 'Invalid link'],
+    [409, 'Merge request already used', undefined, 'Link already used'],
+    [400, EXPIRED, AccountErrorCode.MERGE_REQUEST_EXPIRED, 'Link expired'],
+    [400, ACCOUNTS_CHANGED, AccountErrorCode.MERGE_ACCOUNTS_CHANGED, 'Accounts changed'],
+  ])('ends on a final state for a %s "%s" answer', async (statusCode, message, code, title) => {
     await renderOpen();
-    mockConfirmMerge.mockRejectedValue(apiError(statusCode, message));
+    mockConfirmMerge.mockRejectedValue(apiError(statusCode, message, code));
 
     fireEvent.click(screen.getByRole('button', { name: ADD }));
 
@@ -442,11 +450,34 @@ describe('AccountMerge add', () => {
     expect(mockSetAuthToken).not.toHaveBeenCalled();
   });
 
+  // The page decides on the code alone: the old message text without the code is an ordinary failure.
+  it.each([
+    [EXPIRED, 'Link expired'],
+    [ACCOUNTS_CHANGED, 'Accounts changed'],
+  ])('keeps the preview for a 400 "%s" answer without a code', async (message, title) => {
+    await renderOpen();
+    mockConfirmMerge.mockRejectedValueOnce(apiError(400, message));
+
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent(message);
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: ADD })).toBeEnabled();
+  });
+
+  it('ends on the final state of the code whatever the message says', async () => {
+    await renderOpen();
+    mockConfirmMerge.mockRejectedValue(apiError(400, 'reworded', AccountErrorCode.MERGE_REQUEST_EXPIRED));
+
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+
+    expect(await screen.findByText('Link expired')).toBeInTheDocument();
+    expectNoButtons();
+  });
+
   it('explains that the accounts changed and nothing was merged', async () => {
     await renderOpen();
-    mockConfirmMerge.mockRejectedValue(
-      apiError(400, 'Accounts changed since the merge request, please request the merge again'),
-    );
+    mockConfirmMerge.mockRejectedValue(apiError(400, ACCOUNTS_CHANGED, AccountErrorCode.MERGE_ACCOUNTS_CHANGED));
 
     fireEvent.click(screen.getByRole('button', { name: ADD }));
 
@@ -516,7 +547,7 @@ describe('AccountMerge reject', () => {
 
     fireEvent.click(screen.getByRole('button', { name: REJECT }));
 
-    expect(await screen.findByText('Wallet address rejected')).toBeInTheDocument();
+    expect(await screen.findByText('Request rejected')).toBeInTheDocument();
     expect(screen.getByText('Nothing was merged. The accounts stay separate.')).toBeInTheDocument();
     expect(mockRejectMerge).toHaveBeenCalledTimes(1);
     expect(mockRejectMerge).toHaveBeenCalledWith('the-otp');
@@ -544,21 +575,31 @@ describe('AccountMerge reject', () => {
     expect(mockConfirmMerge).not.toHaveBeenCalled();
 
     await act(async () => rejection.resolve());
-    expect(screen.getByText('Wallet address rejected')).toBeInTheDocument();
+    expect(screen.getByText('Request rejected')).toBeInTheDocument();
   });
 
   it.each([
-    [404, 'Account merge information not found', 'Invalid link'],
-    [409, 'Merge request already used', 'Link already used'],
-    [400, 'Merge request is expired', 'Link expired'],
-  ])('ends on a final state for a %s "%s" answer', async (statusCode, message, title) => {
+    [404, 'Account merge information not found', undefined, 'Invalid link'],
+    [409, 'Merge request already used', undefined, 'Link already used'],
+    [400, EXPIRED, AccountErrorCode.MERGE_REQUEST_EXPIRED, 'Link expired'],
+  ])('ends on a final state for a %s "%s" answer', async (statusCode, message, code, title) => {
     await renderOpen();
-    mockRejectMerge.mockRejectedValue(apiError(statusCode, message));
+    mockRejectMerge.mockRejectedValue(apiError(statusCode, message, code));
 
     fireEvent.click(screen.getByRole('button', { name: REJECT }));
 
     expect(await screen.findByText(title)).toBeInTheDocument();
     expectNoButtons();
+  });
+
+  it('keeps the preview for an expired message without its code', async () => {
+    await renderOpen();
+    mockRejectMerge.mockRejectedValueOnce(apiError(400, EXPIRED));
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT }));
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent(EXPIRED);
+    expect(screen.getByRole('button', { name: REJECT })).toBeEnabled();
   });
 
   it('keeps the preview and shows any other error so the person can try again', async () => {
@@ -573,7 +614,7 @@ describe('AccountMerge reject', () => {
     mockRejectMerge.mockResolvedValueOnce(undefined);
     fireEvent.click(screen.getByRole('button', { name: REJECT }));
 
-    expect(await screen.findByText('Wallet address rejected')).toBeInTheDocument();
+    expect(await screen.findByText('Request rejected')).toBeInTheDocument();
   });
 
   it('stays silent when the screen unmounts before the rejection lands', async () => {
@@ -587,6 +628,185 @@ describe('AccountMerge reject', () => {
     await act(async () => rejection.resolve());
 
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('AccountMerge rejection prompt (action=reject)', () => {
+  beforeEach(() => {
+    mockUrlParams = new URLSearchParams('otp=the-otp&action=reject');
+  });
+
+  it('only loads the preview when the page opens: no rejection, merge or abuse report on open', async () => {
+    await renderOpen();
+
+    expect(mockGetMergePreview).toHaveBeenCalledTimes(1);
+    expect(mockGetMergePreview).toHaveBeenCalledWith('the-otp');
+    expect(mockRejectMerge).not.toHaveBeenCalled();
+    expect(mockConfirmMerge).not.toHaveBeenCalled();
+    expect(mockSetAuthToken).not.toHaveBeenCalled();
+  });
+
+  it('stays read-only when the page is opened again and again (reload, prefetch, scanner)', async () => {
+    mockGetMergePreview.mockResolvedValue(OPEN_PREVIEW);
+
+    for (let i = 0; i < 3; i++) {
+      const { unmount } = render(<AccountMergeScreen />);
+      await screen.findByRole('button', { name: REJECT_REQUEST });
+      unmount();
+    }
+
+    expect(mockGetMergePreview).toHaveBeenCalledTimes(3);
+    expect(mockRejectMerge).not.toHaveBeenCalled();
+    expect(mockConfirmMerge).not.toHaveBeenCalled();
+  });
+
+  it('explains the request and the rejection, and offers no confirmation', async () => {
+    await renderOpen();
+
+    expect(
+      screen.getByText('This wallet address will be added to the account mast***@example.com:'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('0x12***1234')).toBeInTheDocument();
+    expect(
+      screen.getByText('Rejecting stops this request. Nothing is merged, and the link can no longer be used.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('If you did not make this request, reject it. Never confirm it.')).toBeInTheDocument();
+
+    // Reject leads, Review follows; both are real, enabled buttons reachable with the keyboard
+    const buttons = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(buttons).toEqual([REJECT_REQUEST, REVIEW_REQUEST]);
+    expect(screen.getByRole('button', { name: REJECT_REQUEST })).toBeEnabled();
+    expect(screen.getByRole('button', { name: REVIEW_REQUEST })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: ADD })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CONFIRM_NEUTRAL })).not.toBeInTheDocument();
+    expect(mockTranslatedKeys).toContainEqual(['screens/kyc', REJECT_REQUEST]);
+    expect(mockTranslatedKeys).toContainEqual(['screens/kyc', REVIEW_REQUEST]);
+  });
+
+  it('rejects only on the explicit final click and shows the outcome', async () => {
+    await renderOpen();
+    mockRejectMerge.mockResolvedValue(undefined);
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT_REQUEST }));
+
+    expect(await screen.findByText('Request rejected')).toBeInTheDocument();
+    expect(screen.getByText('Nothing was merged. The accounts stay separate.')).toBeInTheDocument();
+    expect(mockRejectMerge).toHaveBeenCalledTimes(1);
+    expect(mockRejectMerge).toHaveBeenCalledWith('the-otp');
+    expect(mockConfirmMerge).not.toHaveBeenCalled();
+    expectNoButtons();
+  });
+
+  it('sends one rejection for a double click and disables both buttons while it runs', async () => {
+    await renderOpen();
+    const rejection = deferred<void>();
+    mockRejectMerge.mockReturnValue(rejection.promise);
+
+    const reject = screen.getByRole('button', { name: REJECT_REQUEST });
+    act(() => {
+      reject.click();
+      reject.click();
+    });
+
+    await waitFor(() => expect(screen.getByRole('button', { name: REJECT_REQUEST })).toBeDisabled());
+    expect(screen.getByRole('button', { name: REVIEW_REQUEST })).toBeDisabled();
+    expect(mockRejectMerge).toHaveBeenCalledTimes(1);
+
+    await act(async () => rejection.resolve());
+    expect(screen.getByText('Request rejected')).toBeInTheDocument();
+  });
+
+  it('switches to the review without any call, keeping the existing confirmation flow', async () => {
+    await renderOpen();
+    mockConfirmMerge.mockResolvedValue({ kycHash: 'hash', accessToken: 'token' });
+
+    fireEvent.click(screen.getByRole('button', { name: REVIEW_REQUEST }));
+
+    expect(await screen.findByRole('button', { name: ADD })).toBeEnabled();
+    expect(screen.getByRole('button', { name: REJECT })).toBeEnabled();
+    expect(mockGetMergePreview).toHaveBeenCalledTimes(1);
+    expect(mockRejectMerge).not.toHaveBeenCalled();
+    expect(mockConfirmMerge).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+    expect(await screen.findByText('Wallet address added')).toBeInTheDocument();
+    expect(mockConfirmMerge).toHaveBeenCalledWith('the-otp');
+  });
+
+  it.each([
+    [404, 'Account merge information not found', undefined, 'Invalid link'],
+    [409, 'Merge request already used', undefined, 'Link already used'],
+    // the reject route answers an expired request with this code (checkUsable in the API's account merge service)
+    [400, EXPIRED, AccountErrorCode.MERGE_REQUEST_EXPIRED, 'Link expired'],
+  ])('ends on a final state for a %s "%s" answer to the rejection', async (statusCode, message, code, title) => {
+    await renderOpen();
+    mockRejectMerge.mockRejectedValue(apiError(statusCode, message, code));
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT_REQUEST }));
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expectNoButtons();
+  });
+
+  it('keeps the prompt for an expired message without its code', async () => {
+    await renderOpen();
+    mockRejectMerge.mockRejectedValueOnce(apiError(400, EXPIRED));
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT_REQUEST }));
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent(EXPIRED);
+    expect(screen.getByRole('button', { name: REJECT_REQUEST })).toBeEnabled();
+  });
+
+  it('keeps the prompt and shows any other error so the person can retry', async () => {
+    await renderOpen();
+    mockRejectMerge.mockRejectedValueOnce(apiError(500, 'Network error'));
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT_REQUEST }));
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Network error');
+    expect(screen.getByRole('button', { name: REJECT_REQUEST })).toBeEnabled();
+
+    mockRejectMerge.mockResolvedValueOnce(undefined);
+    fireEvent.click(screen.getByRole('button', { name: REJECT_REQUEST }));
+
+    expect(await screen.findByText('Request rejected')).toBeInTheDocument();
+    expect(mockRejectMerge).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['Completed', 'Request already confirmed'],
+    ['Rejected', 'Request rejected'],
+    ['Expired', 'Link expired'],
+  ])('shows the final state of a %s request without any button', async (status, title) => {
+    mockGetMergePreview.mockResolvedValue({ status });
+
+    render(<AccountMergeScreen />);
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expectNoButtons();
+    expect(mockRejectMerge).not.toHaveBeenCalled();
+  });
+
+  it('shows an invalid link for an unknown code without rejecting', async () => {
+    mockGetMergePreview.mockRejectedValue(apiError(404, 'Account merge information not found'));
+
+    render(<AccountMergeScreen />);
+
+    expect(await screen.findByText('Invalid link')).toBeInTheDocument();
+    expectNoButtons();
+    expect(mockRejectMerge).not.toHaveBeenCalled();
+  });
+
+  it.each([['confirm'], ['REJECT'], ['']])('treats action=%p as the review', async (action) => {
+    mockUrlParams = new URLSearchParams({ otp: 'the-otp', action });
+
+    await renderOpen();
+
+    expect(screen.getByRole('button', { name: ADD })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: REJECT_REQUEST })).not.toBeInTheDocument();
+    expect(mockConfirmMerge).not.toHaveBeenCalled();
+    expect(mockRejectMerge).not.toHaveBeenCalled();
   });
 });
 

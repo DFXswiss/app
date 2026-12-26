@@ -4,7 +4,8 @@ const mockSetValue = jest.fn();
 const mockReset = jest.fn();
 
 let mockFormData: Record<string, unknown> = {};
-let mockIsValid = true;
+let mockIsSubmitted = false;
+let mockErrors: Record<string, unknown> = {};
 let mockAllowedCountries: ReadonlyArray<{ symbol: string; name: string }> | undefined = [];
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -53,14 +54,16 @@ jest.mock('@dfx.swiss/react-components', () => ({
     labelFunc,
     filterFunc,
     matchFunc,
+    unmatchedMessage,
   }: {
     name: string;
     items: ReadonlyArray<{ symbol: string; name: string }>;
     labelFunc: (item: { symbol: string; name: string }) => string;
     filterFunc: (item: { symbol: string; name: string }, search: string) => boolean;
     matchFunc: (item: { symbol: string; name: string }, search?: string) => boolean;
+    unmatchedMessage?: string;
   }) => (
-    <div data-testid={`${name}-dropdown`}>
+    <div data-testid={`${name}-dropdown`} data-unmatched-message={unmatchedMessage}>
       {items.map((item) => (
         <span key={item.symbol}>
           {labelFunc(item)}:{String(filterFunc(item, ''))}:{String(filterFunc(item, 'ger'))}:
@@ -77,14 +80,18 @@ jest.mock('react-hook-form', () => ({
   useForm: () => ({
     control: {},
     handleSubmit: (submit: (data: Record<string, unknown>) => void) => () => submit(mockFormData),
-    formState: { isValid: mockIsValid, errors: {} },
+    formState: { isSubmitted: mockIsSubmitted, errors: mockErrors },
     setValue: mockSetValue,
     reset: mockReset,
   }),
 }));
 
 jest.mock('src/components/error-hint', () => ({
-  ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
+  ErrorHint: ({ message, code }: { message: string; code?: string }) => (
+    <div data-testid="error-hint" data-code={code}>
+      {message}
+    </div>
+  ),
 }));
 
 jest.mock('src/components/modal', () => ({
@@ -128,9 +135,7 @@ const refundData = {
   refundAsset: { name: 'EUR' },
 };
 
-function renderModal(
-  overrides: Partial<React.ComponentProps<typeof ChargebackModal>> = {},
-): ReturnType<typeof render> {
+function renderModal(overrides: Partial<React.ComponentProps<typeof ChargebackModal>> = {}): ReturnType<typeof render> {
   return render(
     <ChargebackModal
       isOpen
@@ -155,7 +160,8 @@ describe('ChargebackModal', () => {
       creditorCity: 'Berlin',
       creditorCountry: { symbol: 'DE', name: 'Germany' },
     };
-    mockIsValid = true;
+    mockIsSubmitted = false;
+    mockErrors = {};
     mockAllowedCountries = [{ symbol: 'DE', name: 'Germany' }];
     mockGetTransactionRefundData.mockResolvedValue(refundData);
     mockChargebackTransaction.mockResolvedValue(undefined);
@@ -176,9 +182,7 @@ describe('ChargebackModal', () => {
     const view = renderModal();
     await screen.findByTestId('refund-data');
 
-    view.rerender(
-      <ChargebackModal isOpen={false} transactionId={42} onClose={jest.fn()} onSuccess={jest.fn()} />,
-    );
+    view.rerender(<ChargebackModal isOpen={false} transactionId={42} onClose={jest.fn()} onSuccess={jest.fn()} />);
 
     expect(screen.queryByTestId('modal')).not.toBeInTheDocument();
     expect(mockReset).toHaveBeenCalled();
@@ -201,6 +205,10 @@ describe('ChargebackModal', () => {
     renderModal();
     expect(await screen.findByTestId('creditorCountry-dropdown')).toHaveTextContent(
       'Germany:true:true:true:false:true:false',
+    );
+    expect(screen.getByTestId('creditorCountry-dropdown')).toHaveAttribute(
+      'data-unmatched-message',
+      'Please select a country from the list',
     );
     expect(mockSetValue).toHaveBeenCalledWith('iban', 'DE89370400440532013000');
     expect(mockSetValue).toHaveBeenCalledWith('creditorName', 'Erika Muster');
@@ -373,9 +381,7 @@ describe('ChargebackModal', () => {
   it('does not submit after the transaction id is removed', async () => {
     const view = renderModal();
     await screen.findByTestId('refund-data');
-    view.rerender(
-      <ChargebackModal isOpen transactionId={undefined} onClose={jest.fn()} onSuccess={jest.fn()} />,
-    );
+    view.rerender(<ChargebackModal isOpen transactionId={undefined} onClose={jest.fn()} onSuccess={jest.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
     expect(mockChargebackTransaction).not.toHaveBeenCalled();
   });
@@ -406,9 +412,53 @@ describe('ChargebackModal', () => {
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
-  it('keeps Confirm refund disabled when the form is invalid', async () => {
-    mockIsValid = false;
+  // ErrorHint finds the blocked-bank hint by the code (BIC_NOT_ALLOWED); the modal hands it on with the message.
+  it('passes the code of a coded submit refusal on to the error hint', async () => {
+    mockChargebackTransaction.mockRejectedValueOnce(
+      Object.assign(new Error('BIC not allowed'), { statusCode: 400, code: 'BIC_NOT_ALLOWED' }),
+    );
     renderModal();
-    expect(await screen.findByRole('button', { name: 'Confirm refund' })).toBeDisabled();
+    await screen.findByTestId('refund-data');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' })));
+
+    const hint = await screen.findByTestId('error-hint');
+    expect(hint).toHaveTextContent('BIC not allowed');
+    expect(hint).toHaveAttribute('data-code', 'BIC_NOT_ALLOWED');
+  });
+
+  it('passes the code of a coded loading refusal on to the error hint', async () => {
+    mockGetTransactionRefundData.mockRejectedValueOnce(
+      Object.assign(new Error('BIC not allowed'), { statusCode: 400, code: 'BIC_NOT_ALLOWED' }),
+    );
+    renderModal();
+
+    expect(await screen.findByTestId('error-hint')).toHaveAttribute('data-code', 'BIC_NOT_ALLOWED');
+  });
+
+  // A refusal without a code is shown with its message only: the bare 'BIC not allowed' is no known refusal then.
+  it('passes no code for a submit refusal without one, also for the bare blocked-bank message', async () => {
+    mockChargebackTransaction.mockRejectedValueOnce(new Error('BIC not allowed'));
+    renderModal();
+    await screen.findByTestId('refund-data');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' })));
+
+    const hint = await screen.findByTestId('error-hint');
+    expect(hint).toHaveTextContent('BIC not allowed');
+    expect(hint).not.toHaveAttribute('data-code');
+  });
+
+  it('keeps Confirm refund enabled and shows no hint before a submit attempt', async () => {
+    renderModal();
+    expect(await screen.findByRole('button', { name: 'Confirm refund' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('announces the marked fields after a submit attempt left field errors', async () => {
+    mockIsSubmitted = true;
+    mockErrors = { creditorCountry: { type: 'required', message: 'required' } };
+    renderModal();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Please complete the marked fields.');
+    expect(screen.getByRole('button', { name: 'Confirm refund' })).toBeEnabled();
   });
 });

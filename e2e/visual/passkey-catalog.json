@@ -8,7 +8,9 @@
     "passkey-pull-refresh.spec.ts",
     "wallet-entry.spec.ts",
     "passkey-imports.spec.ts",
-    "passkey-email.spec.ts"
+    "passkey-email.spec.ts",
+    "passkey-new-entry.spec.ts",
+    "passkey-expert-mode.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -19,9 +21,71 @@
     "/wallet/send/address": "send-camera",
     "/wallet/sell": "trade-sell-dfx-error",
     "/wallet/ultra": "ultra-intro",
-    "/wallet/tx/:txid": "tx-received"
+    "/wallet/new": "new-entry-welcome",
+    "/wallet/tx/:txid": "tx-received",
+    "/wallet/referral": "referral-page"
   },
   "states": [
+    {
+      "id": "new-entry-welcome",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-welcome",
+      "description": "/wallet/new: the welcome step of a new wallet at once, with Log in with existing wallet"
+    },
+    {
+      "id": "new-entry-welcome-phone",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-welcome-phone",
+      "description": "/wallet/new: the welcome step of a new wallet at once, with Log in with existing wallet (phone)"
+    },
+    {
+      "id": "new-entry-open",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-open",
+      "description": "/wallet/new while a wallet is open on this device: Open my wallet or Create a new wallet"
+    },
+    {
+      "id": "new-entry-open-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-open-phone",
+      "description": "/wallet/new while a wallet is open on this device: Open my wallet or Create a new wallet (phone)"
+    },
+    {
+      "id": "new-entry-confirm",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-confirm",
+      "description": "/wallet/new: the confirmation that signs the wallet of this device out before a new wallet"
+    },
+    {
+      "id": "new-entry-confirm-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-confirm-phone",
+      "description": "/wallet/new: the confirmation that signs the wallet of this device out before a new wallet (phone)"
+    },
+    {
+      "id": "new-entry-kept",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-kept",
+      "description": "/wallet/new with a kept wallet of this device (offline view or a reload's password step): There is already a wallet on this device"
+    },
+    {
+      "id": "new-entry-kept-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-kept-phone",
+      "description": "/wallet/new with a kept wallet of this device (offline view or a reload's password step): There is already a wallet on this device (phone)"
+    },
+    {
+      "id": "new-entry-payment-running",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-payment-running",
+      "description": "/wallet/new: the confirmation refuses to sign out while a payment of the wallet is still being sent"
+    },
+    {
+      "id": "new-entry-payment-running-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-payment-running-phone",
+      "description": "/wallet/new: the confirmation refuses to sign out while a payment of the wallet is still being sent (phone)"
+    },
     {
       "id": "entry-tile",
       "source": "src/components/home/wallet/passkey-glyph.tsx",
@@ -86,7 +150,7 @@
       "id": "login-available",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-available",
-      "description": "Login form ready, with Back to DFX at the top left"
+      "description": "Login form ready: Log in and Create a new wallet, with Back to DFX at the top left"
     },
     {
       "id": "login-blocked",
@@ -189,6 +253,12 @@
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-entry-seed-mismatch",
       "description": "The passkey does not match the wallet's addresses"
+    },
+    {
+      "id": "login-network-refused",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-entry-network-refused",
+      "description": "The sign-in failed closed: wallet-api names a Spark network this app does not accept"
     },
     {
       "id": "login-failed",
@@ -374,13 +444,13 @@
       "id": "login-revoked",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-revoked",
-      "description": "Login form after the passkey was blocked"
+      "description": "Login form after the passkey was blocked, with Create a new wallet"
     },
     {
       "id": "login-another",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-another",
-      "description": "Login form after Use another passkey"
+      "description": "Login form after Use another passkey, with Create a new wallet"
     },
     {
       "id": "login-locked-idle",
@@ -731,6 +801,12 @@
       "description": "Several families, none chosen"
     },
     {
+      "id": "receive-family-spark",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-family-spark-desktop",
+      "description": "Several families where wallet-api offers Spark without Lightning: the Spark family is named Spark (desktop)"
+    },
+    {
       "id": "receive-evm",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-evm",
@@ -759,6 +835,24 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "unreachable": "The receive page derives the address from the unlocked key ring; it fails only for a locked ring, and a locked ring never opens the wallet pages.",
       "description": "Receive page with a derivation error"
+    },
+    {
+      "id": "receive-lightning-address",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the choice never shows.",
+      "description": "Spark family: choice between the Spark address and the registered Lightning address"
+    },
+    {
+      "id": "receive-lightning-address-pending",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is being set up"
+    },
+    {
+      "id": "receive-lightning-address-failed",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is not available right now"
     },
     {
       "id": "send-unavailable",
@@ -819,6 +913,30 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-done-fiat",
       "description": "Payment submitted with the value of the amount (switch walletFiatValues)"
+    },
+    {
+      "id": "send-amount-fiat-stale",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-amount-fiat-stale",
+      "description": "Amount with its value of a price that is not current (wallet-api's stale, switch walletFiatValues)"
+    },
+    {
+      "id": "send-amount-chf-stale",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-amount-chf-stale",
+      "description": "Amount typed in CHF with its BTC and balance of a price that is not current (switch walletFiatAmount)"
+    },
+    {
+      "id": "send-review-fiat-stale",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-review-fiat-stale",
+      "description": "Review with the values of amount and fee of a price that is not current (switch walletFiatValues)"
+    },
+    {
+      "id": "send-done-fiat-stale",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-done-fiat-stale",
+      "description": "Payment submitted with the value of a price that is not current (switch walletFiatValues)"
     },
     {
       "id": "send-already",
@@ -2171,6 +2289,162 @@
       "description": "A payment wallet-api can cancel, as its history row on the home page without Cancel payment: the row opens the transaction page that offers it (walletBitcoinCancel)"
     },
     {
+      "id": "tx-speed-up-offer",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer",
+      "description": "An unconfirmed payment wallet-api can speed up: Speed up next to Cancel payment on its transaction page (wallet-api's bitcoinSpeedUp)"
+    },
+    {
+      "id": "tx-speed-up-review",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-review",
+      "description": "The review of a speed-up: the rate paid now, the new rate and fee, recipient and amount unchanged, what stays"
+    },
+    {
+      "id": "tx-speed-up-preparing",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-preparing",
+      "description": "Preparing the speed-up… while wallet-api prepares it"
+    },
+    {
+      "id": "tx-speed-up-sending",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-sending",
+      "description": "Sending the speed-up… after the customer confirmed it"
+    },
+    {
+      "id": "tx-speed-up-high-fee",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-high-fee",
+      "description": "A high fee rate in the review: Speed up only after the high-fee confirmation is ticked"
+    },
+    {
+      "id": "tx-speed-up-may-be-sent",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-may-be-sent",
+      "description": "The submit of the speed-up got no clear answer: it may have been sent, Try again submits the same one"
+    },
+    {
+      "id": "tx-speed-up-submit-refused",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-submit-refused",
+      "description": "wallet-api refused the signed speed-up with a final refusal (the node's BroadcastRejected): the review ends, the page says it was not sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
+    },
+    {
+      "id": "tx-speed-up-expired",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-expired",
+      "description": "The prepared speed-up expired before its submit: the review ends, the page says nothing was sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt, with the line that Speed up prepares a new one below it, shown only while the button is"
+    },
+    {
+      "id": "tx-speed-up-not-confirmed",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-not-confirmed",
+      "description": "The passkey confirmation of the speed-up was cancelled: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike), and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
+    },
+    {
+      "id": "tx-speed-up-confirmation-failed",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-confirmation-failed",
+      "description": "The passkey could not confirm the speed-up: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike), and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
+    },
+    {
+      "id": "tx-speed-up-error",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-error",
+      "description": "wallet-api refused the speed-up at the rate asked (InsufficientFunds): the review keeps the rate field with the refusal for that rate"
+    },
+    {
+      "id": "tx-speed-up-incoming-review",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-review",
+      "description": "The review of a child that speeds up an incoming payment, with the hint that the amount does not have to be sped up to be used and that Send shows whether it can be sent on"
+    },
+    {
+      "id": "tx-speed-up-incoming-rate",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-rate",
+      "description": "The review of an incoming payment whose current rate the suggested rate is not above (ParentFeeSufficient): the rate field without figures and without the hint, which shows only once a child is prepared"
+    },
+    {
+      "id": "tx-speed-up-sent",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-sent",
+      "description": "The transaction page after the speed-up was submitted: the speed-up's sentence, both transactions and the note that it was sent"
+    },
+    {
+      "id": "tx-speed-up-reason",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-reason",
+      "description": "wallet-api says the payment cannot be sped up: the reason instead of the button"
+    },
+    {
+      "id": "tx-sped-up",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sped-up",
+      "description": "A payment whose faster version is in a block: confirmed with the higher network fee"
+    },
+    {
+      "id": "tx-sped-up-sale",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sped-up-sale",
+      "description": "A sale whose faster version is in a block: its proceeds and payout account, the sale's sentence and both cards in the words of a sale, confirmed and processed by DFX"
+    },
+    {
+      "id": "tx-speed-up-confirmed-first",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-confirmed-first",
+      "description": "A payment confirmed before its faster version: confirmed, without the speed-up"
+    },
+    {
+      "id": "tx-speed-up-failed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-failed",
+      "description": "The network refused the faster transaction: the payment still waits"
+    },
+    {
+      "id": "tx-speed-up-child-pending",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-pending",
+      "description": "An incoming payment whose child is on its way, with both transactions"
+    },
+    {
+      "id": "tx-speed-up-child-confirmed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-confirmed",
+      "description": "An incoming payment confirmed in the same block as the child that sped it up"
+    },
+    {
+      "id": "tx-speed-up-child-failed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-failed",
+      "description": "The network refused the child: the incoming payment still waits and can be sped up anew"
+    },
+    {
+      "id": "tx-speed-up-child-own",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-own",
+      "description": "The child's own page: a transfer to the wallet itself made to speed up an incoming payment, with both transactions, Speed up and Cancel payment"
+    },
+    {
+      "id": "tx-speed-up-child-before",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-before",
+      "description": "An incoming payment confirmed in a block before its child, which still waits: confirmed without the speed-up"
+    },
+    {
+      "id": "tx-speed-up-child-own-before",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-own-before",
+      "description": "The child's own page after its incoming payment was confirmed without it: it only moves the amount within the wallet; Speed up and Cancel payment as wallet-api offers them"
+    },
+    {
+      "id": "home-outgoing-speeding-up",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-speeding-up",
+      "description": "A payment being sped up (Speeding up…), once as a row of the history on the home page"
+    },
+    {
       "id": "tx-cancel-review",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review",
@@ -2313,6 +2587,732 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-pending",
       "description": "Receive before wallet-api named a receive index: no address"
+    },
+    {
+      "id": "lightning-passkey-prompt",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-passkey-prompt",
+      "description": "Lightning payment after Confirm and send while the passkey is asked (stage verifying)"
+    },
+    {
+      "id": "lightning-passkey-declined",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-passkey-declined",
+      "description": "Lightning payment whose passkey prompt gave nothing: nothing was sent, Try again"
+    },
+    {
+      "id": "lightning-passkey-not-verified",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-passkey-not-verified",
+      "description": "A Lightning payment whose passkey answer wallet-api could not verify (400 ChallengeInvalid, another key under this credential id): its own sentence, nothing sent"
+    },
+    {
+      "id": "send-destination-checking",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-destination-checking",
+      "description": "Send with wallet-api's destination check on: Checking the destination…, Paste and Enter disabled"
+    },
+    {
+      "id": "send-destination-refused",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-destination-refused",
+      "description": "Send: wallet-api refuses the text, its sentence under This destination cannot be used"
+    },
+    {
+      "id": "send-destination-not-scanned",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-destination-not-scanned",
+      "description": "Send page: wallet-api's answer names another destination than the scanned code; the device refuses it and offers no payment"
+    },
+    {
+      "id": "send-destination-unsupported",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-destination-unsupported",
+      "description": "Send: wallet-api names a Lightning destination in a wallet without Lightning"
+    },
+    {
+      "id": "spark-destination-unavailable",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-destination-unavailable-desktop",
+      "description": "Send: wallet-api names an invoice while it offers Spark without Lightning: Lightning is not available, with Back (desktop)"
+    },
+    {
+      "id": "send-amount-from-code",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-amount-from-code",
+      "description": "Send amount prefilled with the amount wallet-api read from the code, with the note where it comes from"
+    },
+    {
+      "id": "send-on-chain",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-on-chain",
+      "description": "Send amount of a plain Bitcoin address in a wallet that pays Lightning as well: labelled Bitcoin (on-chain), not over Lightning"
+    },
+    {
+      "id": "send-fallback-amount",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-fallback-amount",
+      "description": "Send amount of a BIP-21 code whose Lightning part the wallet does not pay: On-chain, not Lightning, with the reason wallet-api named and the hint to check the on-chain fee (owner decision G1)"
+    },
+    {
+      "id": "send-fallback-review",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-fallback-review",
+      "description": "Review of the same on-chain payment to the Bitcoin address of the code, with the on-chain network fee and the fallback note with its reason (owner decision G1)"
+    },
+    {
+      "id": "send-camera-any",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-camera-any",
+      "description": "Send camera while Bitcoin and Lightning can be paid: Point the camera at a QR code"
+    },
+    {
+      "id": "send-paste-empty-any",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-paste-empty-any",
+      "description": "Send, empty clipboard, while both families can be paid: Nothing to paste"
+    },
+    {
+      "id": "send-manual-any",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-manual-any",
+      "description": "Enter address sheet while both families can be paid: Address or invoice, no Bitcoin hint"
+    },
+    {
+      "id": "lightning-invoice",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-invoice",
+      "description": "Lightning payment: an invoice with its amount and expiry, nothing to enter, Continue"
+    },
+    {
+      "id": "lightning-amount-from-code",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-amount-from-code",
+      "description": "Lightning payment: an invoice without an amount in a code that names one; the amount is shown as coming from the code and nothing is entered"
+    },
+    {
+      "id": "lightning-amount-other",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-amount-other",
+      "description": "Lightning payment: the code names another amount than the invoice; a note says that the invoice's amount is paid"
+    },
+    {
+      "id": "lightning-confirm-incomplete",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-confirm-incomplete",
+      "description": "A prepared Lightning payment that names no amount, fee or total: Confirm and send disabled, with the reason"
+    },
+    {
+      "id": "lightning-amount",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-amount",
+      "description": "Lightning payment: an invoice without amount, amount in sats, with the choice of the display currency"
+    },
+    {
+      "id": "lightning-amount-fiat",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-amount-fiat",
+      "description": "Lightning payment: the amount entered in the display currency, which wallet-api converts"
+    },
+    {
+      "id": "lightning-address",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-address",
+      "description": "Lightning payment to a Spark address: amount required, sats only while wallet-api names no price"
+    },
+    {
+      "id": "lightning-preparing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing",
+      "description": "Preparing the payment…"
+    },
+    {
+      "id": "lightning-confirm",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-confirm",
+      "description": "The prepared Lightning payment: amount, fee, total, expiries, the binding fee, Confirm and send, Refresh the offer"
+    },
+    {
+      "id": "lightning-confirm-swap",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-confirm-swap",
+      "description": "A prepared Lightning payment that needs a leaf swap first: the value exchanged with the service provider, what it means and the limit of 1,000,000 sats per payment"
+    },
+    {
+      "id": "lightning-swapping",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-swapping",
+      "description": "After the confirmation the leaf swap runs: Exchanging sats with the service provider…"
+    },
+    {
+      "id": "lightning-earlier",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier",
+      "description": "The view of the next code while the earlier payment, not confirmed yet, is still being prepared: The earlier payment is being closed."
+    },
+    {
+      "id": "lightning-earlier-on-way",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier-on-way",
+      "description": "The view of the next code while the earlier payment the user confirmed is on its way: The earlier payment is on its way."
+    },
+    {
+      "id": "lightning-email-confirm",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-lightning-confirm",
+      "description": "A Lightning payment of an e-mail account at its confirm step: Enter the password of your wallet to confirm this payment., no passkey named"
+    },
+    {
+      "id": "lightning-email-verifying",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-lightning-verifying",
+      "description": "A Lightning payment of an e-mail account after Confirm and send, the view behind the password prompt: Enter the password of your wallet to confirm this payment."
+    },
+    {
+      "id": "lightning-email-restart",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-lightning-restart",
+      "description": "A Lightning payment of an e-mail account whose confirmation wallet-api asks for again: Please confirm this payment. Nothing was sent., no passkey named"
+    },
+    {
+      "id": "lightning-earlier-end-sent",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier-end-sent",
+      "description": "The view of the next code after the earlier payment the user confirmed was sent: The earlier payment was sent., its amount and fee, Continue and Back"
+    },
+    {
+      "id": "lightning-earlier-end-not-paid",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier-end-not-paid",
+      "description": "The view of the next code after the earlier payment the user confirmed ended unpaid: The payment failed. Nothing was sent., Continue and Back"
+    },
+    {
+      "id": "lightning-earlier-end-unknown",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier-end-unknown",
+      "description": "The view of the next code after the earlier payment the user confirmed ended with a result not known yet: do not pay it again, Continue and Back"
+    },
+    {
+      "id": "lightning-earlier-end-failed",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier-end-failed",
+      "description": "The view of the next code after the earlier payment the user confirmed failed: The payment could not be completed with its sentence, no Try again, Continue and Back"
+    },
+    {
+      "id": "lightning-earlier-end-restart",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier-end-restart",
+      "description": "The view of the next code after wallet-api ended the earlier confirmed payment for a new confirmation: not sent, needs a new confirmation, scan its code again; never started again here, Continue and Back"
+    },
+    {
+      "id": "lightning-swap-cap",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-swap-cap",
+      "description": "A payment that would need a swap above 1,000,000 sats is refused before anything is asked, with the sentence of the cap and Back, no Try again"
+    },
+    {
+      "id": "lightning-signed-before",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-signed-before",
+      "description": "The same payment again after this device signed a package of it: nothing is signed, the warning that the earlier payment may still complete, Scan the code again, no Try again"
+    },
+    {
+      "id": "lightning-swap-changed",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-swap-changed",
+      "description": "The package after the swap is not the confirmed payment: nothing was sent, Show the new offer"
+    },
+    {
+      "id": "lightning-swap-interrupted",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-swap-interrupted",
+      "description": "A send that ended because its swap was interrupted: the final status with the reason in a sentence"
+    },
+    {
+      "id": "lightning-confirm-fiat",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-confirm-fiat",
+      "description": "The prepared payment of an amount entered in fiat: the fiat amount and wallet-api's price"
+    },
+    {
+      "id": "lightning-confirm-renewed",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-confirm-renewed",
+      "description": "The renewed payment asks again: the amount or the fee has changed"
+    },
+    {
+      "id": "lightning-sending",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-sending",
+      "description": "Sending… while the device signs and the payment is followed"
+    },
+    {
+      "id": "lightning-paid",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-published",
+      "description": "Payment sent: the published Lightning payment with amount and fee"
+    },
+    {
+      "id": "lightning-unknown",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-unknown",
+      "description": "The result is not known yet (outcome unknown or pending): Check again, no offer to pay again"
+    },
+    {
+      "id": "lightning-not-paid-failed",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-failed",
+      "description": "The payment failed, nothing was sent: New payment"
+    },
+    {
+      "id": "lightning-not-paid-refused",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-refused",
+      "description": "The payment was refused, nothing was sent: New payment"
+    },
+    {
+      "id": "lightning-not-paid-expired",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-expired",
+      "description": "The payment expired, nothing was sent: New payment"
+    },
+    {
+      "id": "lightning-request-failed",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-request-failed",
+      "description": "The payment could not be completed: wallet-api's sentence and Try again"
+    },
+    {
+      "id": "lightning-request-failed-final",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-request-failed-final",
+      "description": "The payment could not be completed, refused for good: no Try again"
+    },
+    {
+      "id": "lightning-open-send",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-send",
+      "description": "The invoice already has a payment on its way: Show the payment that is on its way"
+    },
+    {
+      "id": "lightning-off",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-off",
+      "description": "A Lightning destination while the Spark session does not run: unsupported, with the reason"
+    },
+    {
+      "id": "scan-looking",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-looking",
+      "description": "Scan to pay: a payment link while wallet-api's lookup asks the merchant's server for the invoice"
+    },
+    {
+      "id": "scan-slow",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-slow",
+      "description": "Scan to pay: the merchant's server has not answered after the lookup's reads, with Keep waiting"
+    },
+    {
+      "id": "scan-amount",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-amount",
+      "description": "Scan to pay: an LNURL-pay of the DFX API that leaves the amount open (a lookup), with description, receiver and the amount in sats"
+    },
+    {
+      "id": "scan-no-lightning",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-no-lightning",
+      "description": "Scan to pay: a payment link that offers no Lightning payment, not supported"
+    },
+    {
+      "id": "scan-withdraw",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-withdraw",
+      "description": "Scan to pay: a code that is no payment request (LNURL-withdraw), not supported"
+    },
+    {
+      "id": "scan-host-not-allowed",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-host-not-allowed",
+      "description": "Scan to pay: a payment request that leads to a host that is not on wallet-api's list, refused"
+    },
+    {
+      "id": "scan-expired",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-expired",
+      "description": "Scan to pay: a payment link that has expired, refused"
+    },
+    {
+      "id": "scan-refused",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-refused",
+      "description": "Scan to pay: wallet-api refuses the lookup (too many lookups), with its sentence and Try again"
+    },
+    {
+      "id": "scan-invoice-expired",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-invoice-expired",
+      "description": "Scan to pay: the send of a lookup whose invoice ran out before the signature, with Get a new invoice"
+    },
+    {
+      "id": "scan-amount-changed",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-amount-changed",
+      "description": "Scan to pay: the new invoice of a renewed lookup whose amount the merchant changed, with Show the new amount"
+    },
+    {
+      "id": "scan-confirm",
+      "source": "src/components/home/wallet/passkey-spark-merchant.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-confirm",
+      "description": "Scan to pay: the merchant confirmation with the bound description, the sats first (amount, fee, total), then the fiat amount the bound invoice text names and the scanned server, and the time left; nothing of wallet-api's offer"
+    },
+    {
+      "id": "scan-confirm-expired",
+      "source": "src/components/home/wallet/passkey-spark-merchant.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-confirm-expired",
+      "description": "Scan to pay: the merchant confirmation after its invoice ran out, with Get a new invoice only"
+    },
+    {
+      "id": "scan-paying",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-paying",
+      "description": "Scan to pay: the confirmed payment on its way, with the receiver the user confirmed and the fiat amount of the bound invoice text"
+    },
+    {
+      "id": "scan-paid",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-paid",
+      "description": "Scan to pay: the paid state with the receiver, the sats, the fee and the fiat amount of the bound invoice text"
+    },
+    {
+      "id": "scan-unreachable",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-unreachable",
+      "description": "Scan to pay: the device could not ask the server of the payment request itself (owner decision D1), nothing signed"
+    },
+    {
+      "id": "scan-address-amount",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-amount",
+      "description": "Scan to pay: the pay request of a Lightning address of a third-party server that the device fetched itself (owner decision D2), with description, address, server, the accepted range and the amount in sats"
+    },
+    {
+      "id": "scan-confirm-address",
+      "source": "src/components/home/wallet/passkey-spark-merchant.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-confirm-address",
+      "description": "Scan to pay: the confirmation of a Lightning address of a third-party server whose invoice the device fetched itself (owner decision D2), with its server and without a fiat amount"
+    },
+    {
+      "id": "scan-address-unreachable",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-unreachable",
+      "description": "Scan to pay: a third-party server the device cannot ask from the browser (CORS or no connection), nothing paid"
+    },
+    {
+      "id": "spark-home-unfinished",
+      "source": "src/components/home/wallet/passkey-spark-open.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-unfinished",
+      "description": "Wallet home with the hint that a Lightning payment is unfinished (wallet-api lists an open send)"
+    },
+    {
+      "id": "lightning-open-hint",
+      "source": "src/components/home/wallet/passkey-spark-open.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-hint",
+      "description": "Camera page of Send with the hint that a Lightning payment is unfinished"
+    },
+    {
+      "id": "lightning-open-list",
+      "source": "src/components/home/wallet/passkey-spark-open.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-list",
+      "description": "The unfinished Lightning payments of wallet-api's list: a signed one (Check), a prepared one (Continue, Decline) and one without a request id (Decline only); a payment this device holds no code of offers only the decline and a new scan"
+    },
+    {
+      "id": "lightning-open-signed",
+      "source": "src/components/home/wallet/passkey-spark-open.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-signed",
+      "description": "A payment this device signed before that wallet-api lists as unsigned again: decline or scan the code again, with the warning that the earlier payment may still complete; never Continue"
+    },
+    {
+      "id": "lightning-open-none",
+      "source": "src/components/home/wallet/passkey-spark-open.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-none",
+      "description": "The list after the last unfinished Lightning payment was declined: none is unfinished"
+    },
+    {
+      "id": "lightning-open-failed",
+      "source": "src/components/home/wallet/passkey-spark-open.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-failed",
+      "description": "wallet-api refused the decline of an unfinished Lightning payment: the list could not be updated"
+    },
+    {
+      "id": "lightning-open-refused",
+      "source": "src/components/home/wallet/passkey-spark-open.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-refused-desktop",
+      "description": "An unfinished Lightning payment while wallet-api offers Spark without Lightning: Lightning is not available, decline only (desktop)"
+    },
+    {
+      "id": "lightning-open-send-refused",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-send-refused-desktop",
+      "description": "A Lightning payment taken up from the unfinished list that stayed open, after wallet-api switched Lightning off and the wallet read its config again: Lightning is not available, Check again, no Continue (desktop)"
+    },
+    {
+      "id": "lightning-empty",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "unreachable": "The send page opens the kept-payment view only while this tab holds a payment of the account; the view without one (Back only) shows only if the record disappears between the page's check and the view's own read",
+      "description": "The kept-payment view with nothing kept: Back only"
+    },
+    {
+      "id": "spark-home-balance",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-balance",
+      "description": "Home with the Lightning balance of wallet-api and the time of its last sync (spark family on)"
+    },
+    {
+      "id": "spark-home-balance-fiat",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-balance-fiat",
+      "description": "Lightning row with wallet-api's value of the balance in the display currency under the sats"
+    },
+    {
+      "id": "spark-home-balance-fiat-stale",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-balance-fiat-stale",
+      "description": "Lightning row with the value of the balance and wallet-api's stale mark: Not every price is current."
+    },
+    {
+      "id": "spark-home-syncing",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-syncing",
+      "description": "Lightning row before wallet-api names a balance: Syncing…"
+    },
+    {
+      "id": "spark-home-balance-failed",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-balance-failed",
+      "description": "Lightning row after a balance read that failed"
+    },
+    {
+      "id": "spark-history-loading",
+      "source": "src/components/home/wallet/passkey-spark-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-history-loading",
+      "description": "History view, section Lightning payments, before wallet-api answered its list: Loading the Lightning payments…"
+    },
+    {
+      "id": "spark-history-empty",
+      "source": "src/components/home/wallet/passkey-spark-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-history-empty",
+      "description": "Section Lightning payments while wallet-api lists none: No Lightning payments yet."
+    },
+    {
+      "id": "spark-history-failed",
+      "source": "src/components/home/wallet/passkey-spark-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-history-failed",
+      "description": "Section Lightning payments after a read that failed, with Try again"
+    },
+    {
+      "id": "spark-history-list",
+      "source": "src/components/home/wallet/passkey-spark-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-history-list",
+      "description": "Section Lightning payments with a received, a pending sent and a failed payment to a Spark address: direction, counterparty, time, status, amount and fee as wallet-api answers them"
+    },
+    {
+      "id": "spark-history-more",
+      "source": "src/components/home/wallet/passkey-spark-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-history-more",
+      "description": "Section Lightning payments with a full page and Show more for older payments"
+    },
+    {
+      "id": "spark-history-more-loading",
+      "source": "src/components/home/wallet/passkey-spark-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-history-more-loading",
+      "description": "Section Lightning payments while the next page is read: the button says Loading… and is disabled"
+    },
+    {
+      "id": "spark-history-detail-received",
+      "source": "src/components/home/wallet/passkey-spark-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-history-detail-received",
+      "description": "Detail view of a received Lightning payment: status, amount, fee, date, description, the whole invoice and Copy invoice"
+    },
+    {
+      "id": "spark-history-detail-sent-spark",
+      "source": "src/components/home/wallet/passkey-spark-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-history-detail-sent-spark",
+      "description": "Detail view of a failed payment to a Spark address: status, amount, fee, date, the whole address and Copy address"
+    },
+    {
+      "id": "spark-home-connecting",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-connecting",
+      "description": "Lightning row while the Spark session starts"
+    },
+    {
+      "id": "spark-home-paused",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-paused",
+      "description": "Lightning row while the Spark session is paused (page hidden or offline), beside the last balance"
+    },
+    {
+      "id": "spark-home-retrying",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-retrying",
+      "description": "Lightning row while the Spark session retries, beside the last balance"
+    },
+    {
+      "id": "spark-home-stopped-in-use",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-stopped-in-use",
+      "description": "Spark session stopped: another account holds a live session on this identity"
+    },
+    {
+      "id": "spark-home-stopped-off",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-stopped-off",
+      "description": "Spark session stopped: wallet-api answers that the spark family is off (also the reason disabled)"
+    },
+    {
+      "id": "spark-home-stopped-locked",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-stopped-locked",
+      "description": "Spark session stopped: the key ring was wiped"
+    },
+    {
+      "id": "spark-home-stopped-unauthorized",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-stopped-unauthorized",
+      "description": "Spark session stopped: the wallet session is no longer valid"
+    },
+    {
+      "id": "spark-home-unavailable",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-unavailable",
+      "description": "Lightning could not be started: every other stop reason (identity proof, missing address or account, identity mismatch) and a session that could not be built or started"
+    },
+    {
+      "id": "spark-home-portfolio",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-portfolio",
+      "description": "Home with the Lightning wallet in wallet-api's total and as the asset BTC on Spark of Your assets"
+    },
+    {
+      "id": "spark-receive-form",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-form",
+      "description": "Receive, family Lightning: the invoice form with optional amount and description, below the Lightning balance"
+    },
+    {
+      "id": "spark-receive-amount-invalid",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-amount-invalid",
+      "description": "Invoice form with an amount that is not a whole number of sats: Create invoice disabled"
+    },
+    {
+      "id": "spark-receive-form-fiat",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-form-fiat",
+      "description": "Invoice form with the amount in the display currency (offered while wallet-api has a price of it)"
+    },
+    {
+      "id": "spark-receive-invoice-fiat-ready",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-fiat-ready",
+      "description": "Invoice asked for in fiat: QR code with wallet-api's converted sats, the amount as entered and the price"
+    },
+    {
+      "id": "business-history-lightning",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-lightning",
+      "description": "Merged history of wallet-api with a Lightning payment in the same list; no Lightning section of its own"
+    },
+    {
+      "id": "business-detail-lightning",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-lightning",
+      "description": "Detail of a Lightning payment of the merged history: Payment, Description and Lightning invoice as wallet-api names them"
+    },
+    {
+      "id": "spark-receive-invoice-pending",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-pending",
+      "description": "Creating the invoice…"
+    },
+    {
+      "id": "spark-receive-invoice-ready",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-ready",
+      "description": "The Lightning invoice of wallet-api: QR code, amount, description, its expiry, Copy and New invoice"
+    },
+    {
+      "id": "spark-receive-invoice-paid",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-paid",
+      "description": "The invoice wallet-api reports as paid: Payment received with amount, description and the time of the payment, no QR code, New invoice"
+    },
+    {
+      "id": "spark-receive-invoice-expired",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-expired",
+      "description": "The invoice that ran out unpaid: This invoice has expired., no QR code, New invoice"
+    },
+    {
+      "id": "spark-receive-invoice-failed",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-failed",
+      "description": "Invoice refused with wallet-api's sentence, Try again and Back"
+    },
+    {
+      "id": "spark-receive-invoice-refused",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-refused",
+      "description": "Invoice refused for good (retryable false): wallet-api's sentence and Back, no Try again"
+    },
+    {
+      "id": "spark-receive-address-pending",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-address-pending",
+      "description": "Loading the Spark address…"
+    },
+    {
+      "id": "spark-receive-address-ready",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-address-ready",
+      "description": "The Spark address of wallet-api's receive answer: QR code and Copy"
+    },
+    {
+      "id": "spark-receive-address-failed",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-address-failed",
+      "description": "Spark address not loaded: the sentence and Try again"
+    },
+    {
+      "id": "spark-receive-not-running",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-not-running",
+      "description": "Receive, family Lightning, while the Spark session does not run: only the Lightning row with its reason"
+    },
+    {
+      "id": "spark-receive-spark-only",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-spark-only-desktop",
+      "description": "Receive, family Spark, where wallet-api offers Spark without Lightning: the Spark address at once, no choice of method (desktop)"
+    },
+    {
+      "id": "spark-receive-lightning-only",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-lightning-only-desktop",
+      "description": "Receive, family Lightning, where wallet-api offers Lightning without Spark: the invoice form at once, no choice of method (desktop)"
+    },
+    {
+      "id": "network-lightning-invoice",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-network-lightning-invoice-desktop",
+      "description": "Receive with Lightning the only offered network: the Lightning page with the invoice form, no choice; no Lightning address beside it, because the fixture does not turn on wallet-api's feature lightningAddress (desktop)"
+    },
+    {
+      "id": "network-spark-address",
+      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-network-spark-address-desktop",
+      "description": "Receive with Spark the only offered network: the Spark page with the Spark address at once, no choice (desktop)"
     },
     {
       "id": "settings-wallets-entry",
@@ -2924,7 +3924,7 @@
       "id": "email-start",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-start",
-      "description": "The /wallet start screen with Use e-mail and password while wallet-api offers it"
+      "description": "The /wallet start screen with Create a new wallet and Use e-mail and password while wallet-api offers it"
     },
     {
       "id": "email-welcome",
@@ -2937,6 +3937,870 @@
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-password-change-address",
       "description": "The password change of a reopened e-mail account, which asks for its address"
+    },
+    {
+      "id": "expert-desk-settings-off",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-off",
+      "description": "Settings: Expert mode off in the Display group (switch walletExpertMode), no network choice"
+    },
+    {
+      "id": "expert-desk-settings-testnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-testnet",
+      "description": "Settings: Expert mode on with Testnet chosen, as wallet-api stored it"
+    },
+    {
+      "id": "expert-desk-testnet-home",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home",
+      "description": "/wallet on Testnet: the one asset list with Bitcoin Testnet (Mutinynet) and Waystone as rows, both unavailable on the local host, and the one Testnet notice"
+    },
+    {
+      "id": "expert-desk-receive-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mainnet",
+      "description": "/wallet/receive on Mainnet: the three equal choices Bitcoin, Spark and Lightning, none chosen"
+    },
+    {
+      "id": "expert-desk-receive-bitcoin",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-bitcoin",
+      "description": "/wallet/receive on Mainnet: the deposit view of Bitcoin (the regtest chain of the test build, named by its chain)"
+    },
+    {
+      "id": "expert-desk-receive-spark",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-spark",
+      "description": "/wallet/receive on Mainnet: Spark is wallet-api's Lightning receive (passkey-spark-receive.tsx), the invoice form with the Spark address of wallet-api's receive answer as its other choice; the device derives no Spark address"
+    },
+    {
+      "id": "expert-desk-receive-lightning-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-lightning-unavailable",
+      "description": "/wallet/receive on Mainnet: Lightning in the unavailable state every network shares (no address domain on this host)"
+    },
+    {
+      "id": "expert-desk-testnet-home-mutinynet",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-mutinynet",
+      "description": "/wallet on Testnet: the Mutinynet row of the one asset list with its balance"
+    },
+    {
+      "id": "expert-desk-testnet-home-loading",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-loading",
+      "description": "/wallet on Testnet: the Mutinynet row while its account is read (the loading row every network shares)"
+    },
+    {
+      "id": "expert-desk-testnet-home-error",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-error",
+      "description": "/wallet on Testnet: the Mutinynet row after its read failed, the sentence and Try again on a line of their own under the name"
+    },
+    {
+      "id": "expert-desk-receive-mutinynet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet",
+      "description": "/wallet/receive on Testnet, Mutinynet chosen: the deposit view, the one Testnet notice, no Bank purchase"
+    },
+    {
+      "id": "expert-desk-send-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-testnet",
+      "description": "/wallet/send on Testnet: Waystone without a network choice, not available on the local host, with the Testnet notice; no Mainnet send panel"
+    },
+    {
+      "id": "expert-phone-settings-off",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-off",
+      "description": "Settings: Expert mode off in the Display group (switch walletExpertMode), no network choice (phone)"
+    },
+    {
+      "id": "expert-phone-settings-testnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-testnet",
+      "description": "Settings: Expert mode on with Testnet chosen, as wallet-api stored it (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-home",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home",
+      "description": "/wallet on Testnet: the one asset list with Bitcoin Testnet (Mutinynet) and Waystone as rows, both unavailable on the local host, and the one Testnet notice (phone)"
+    },
+    {
+      "id": "expert-phone-receive-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mainnet",
+      "description": "/wallet/receive on Mainnet: the three equal choices Bitcoin, Spark and Lightning, none chosen (phone)"
+    },
+    {
+      "id": "expert-phone-receive-bitcoin",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-bitcoin",
+      "description": "/wallet/receive on Mainnet: the deposit view of Bitcoin (the regtest chain of the test build, named by its chain) (phone)"
+    },
+    {
+      "id": "expert-phone-receive-spark",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-spark",
+      "description": "/wallet/receive on Mainnet: Spark is wallet-api's Lightning receive (passkey-spark-receive.tsx), the invoice form with the Spark address of wallet-api's receive answer as its other choice; the device derives no Spark address (phone)"
+    },
+    {
+      "id": "expert-phone-receive-lightning-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-lightning-unavailable",
+      "description": "/wallet/receive on Mainnet: Lightning in the unavailable state every network shares (no address domain on this host) (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-home-mutinynet",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-mutinynet",
+      "description": "/wallet on Testnet: the Mutinynet row of the one asset list with its balance (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-home-loading",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-loading",
+      "description": "/wallet on Testnet: the Mutinynet row while its account is read (the loading row every network shares) (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-home-error",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-error",
+      "description": "/wallet on Testnet: the Mutinynet row after its read failed, the sentence and Try again on a line of their own under the name (phone)"
+    },
+    {
+      "id": "expert-phone-receive-mutinynet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet",
+      "description": "/wallet/receive on Testnet, Mutinynet chosen: the deposit view, the one Testnet notice, no Bank purchase (phone)"
+    },
+    {
+      "id": "expert-phone-send-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-testnet",
+      "description": "/wallet/send on Testnet: Waystone without a network choice, not available on the local host, with the Testnet notice; no Mainnet send panel (phone)"
+    },
+    {
+      "id": "expert-desk-testnet-home-waystone",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone",
+      "description": "/wallet on Testnet on the DEV host: the Waystone row ready with its balance, Mutinynet unavailable, no Waystone section"
+    },
+    {
+      "id": "expert-desk-receive-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-waystone",
+      "description": "/wallet/receive on Testnet, Waystone chosen: the same deposit view as every network"
+    },
+    {
+      "id": "expert-desk-send-waystone",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone",
+      "description": "/wallet/send on Testnet, Waystone: its recipient step on the page itself, no sheet over it"
+    },
+    {
+      "id": "expert-phone-testnet-home-waystone",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone",
+      "description": "/wallet on Testnet on the DEV host: the Waystone row ready with its balance, Mutinynet unavailable, no Waystone section (phone)"
+    },
+    {
+      "id": "expert-phone-receive-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-waystone",
+      "description": "/wallet/receive on Testnet, Waystone chosen: the same deposit view as every network (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone",
+      "description": "/wallet/send on Testnet, Waystone: its recipient step on the page itself, no sheet over it (phone)"
+    },
+    {
+      "id": "expert-desk-testnet-history",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history",
+      "description": "/wallet on Testnet on the DEV host: the common history with Waystone rows linking waystone.info"
+    },
+    {
+      "id": "expert-desk-receive-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-testnet",
+      "description": "/wallet/receive on Testnet: the choice of Bitcoin Testnet (Mutinynet) and Waystone, the one Testnet notice"
+    },
+    {
+      "id": "expert-desk-send-waystone-review",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-review",
+      "description": "/wallet/send on Testnet, Waystone: the review of the payment with fee and change on the page itself"
+    },
+    {
+      "id": "expert-phone-testnet-history",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history",
+      "description": "/wallet on Testnet on the DEV host: the common history with Waystone rows linking waystone.info (phone)"
+    },
+    {
+      "id": "expert-phone-receive-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-testnet",
+      "description": "/wallet/receive on Testnet: the choice of Bitcoin Testnet (Mutinynet) and Waystone, the one Testnet notice (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-review",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-review",
+      "description": "/wallet/send on Testnet, Waystone: the review of the payment with fee and change on the page itself (phone)"
+    },
+    {
+      "id": "expert-desk-testnet-waystone-expanded",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-waystone-expanded",
+      "description": "/wallet on Testnet on the DEV host: the Waystone row expanded to the wallet's Waystone address with Copy, as every asset row"
+    },
+    {
+      "id": "expert-desk-send-waystone-done",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-done",
+      "description": "/wallet/send on Testnet, Waystone: the result of the payment in the same structure as every network's Send"
+    },
+    {
+      "id": "expert-phone-testnet-waystone-expanded",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-waystone-expanded",
+      "description": "/wallet on Testnet on the DEV host: the Waystone row expanded to the wallet's Waystone address with Copy, as every asset row (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-done",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-done",
+      "description": "/wallet/send on Testnet, Waystone: the result of the payment in the same structure as every network's Send (phone)"
+    },
+    {
+      "id": "expert-desk-send-waystone-amount",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-amount",
+      "description": "/wallet/send on Testnet on the DEV host, Waystone: the amount step on the page itself with the recipient and the confirmed balance"
+    },
+    {
+      "id": "expert-desk-send-waystone-insufficient",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-insufficient",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses to prepare the payment, the balance is too low for the amount and the fee"
+    },
+    {
+      "id": "expert-desk-send-waystone-stale",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-stale",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses the payment prepared for an earlier address of this wallet, nothing was sent"
+    },
+    {
+      "id": "expert-desk-send-waystone-confirming",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-confirming",
+      "description": "/wallet/send on Testnet, Waystone: the payment while it is confirmed, Sending… and Back disabled"
+    },
+    {
+      "id": "expert-desk-testnet-history-grant-pending",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history-grant-pending",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone in the common history while it is prepared, without a link"
+    },
+    {
+      "id": "expert-desk-testnet-history-grant-failed",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history-grant-failed",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone that could not be sent, as an error in the common history (error icon, its sentence as an alert), without amount and without a link"
+    },
+    {
+      "id": "expert-desk-testnet-history-grant-retired",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history-grant-retired",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone linked to an earlier address, no amount and no link"
+    },
+    {
+      "id": "expert-desk-send-waystone-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-loading",
+      "description": "/wallet/send on Testnet, Waystone while its account loads: Loading … inset on the page"
+    },
+    {
+      "id": "expert-desk-send-waystone-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-error",
+      "description": "/wallet/send on Testnet, Waystone after its account read failed: not available, the reason and Try again"
+    },
+    {
+      "id": "expert-desk-send-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-mainnet",
+      "description": "/wallet/send on Mainnet: the one destination field (the Bitcoin send panel), without a network choice"
+    },
+    {
+      "id": "expert-desk-send-mainnet-no-bitcoin",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-mainnet-no-bitcoin",
+      "description": "/wallet/send on Mainnet where wallet-api does not offer Bitcoin Onchain: only the note that it is not available for this wallet right now (the gate names it Bitcoin Regtest), no destination field, no Paste and no network choice"
+    },
+    {
+      "id": "expert-desk-receive-mutinynet-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet-loading",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen while its address loads: Loading address …, no Copy"
+    },
+    {
+      "id": "expert-desk-receive-mutinynet-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet-error",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen after its address read failed: the alert with Try again"
+    },
+    {
+      "id": "expert-desk-settings-unavailable",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-unavailable",
+      "description": "Settings: Expert mode where wallet-api cannot store it (no expertMode in its answer), Off chosen and disabled with the reason"
+    },
+    {
+      "id": "expert-desk-mode-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-mode-loading",
+      "description": "/wallet while the network setting is read from wallet-api: the card and the buttons, no asset list and no history yet"
+    },
+    {
+      "id": "expert-desk-settings-read-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-read-failed",
+      "description": "Settings: Expert mode after the network setting could not be read, Off and On disabled, the alert with Try again"
+    },
+    {
+      "id": "expert-desk-settings-save-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-save-failed",
+      "description": "Settings: Expert mode after wallet-api refused to store the choice, the choice unchanged and the alert"
+    },
+    {
+      "id": "expert-desk-trade-testnet",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-trade-testnet",
+      "description": "/wallet/buy on Testnet: buying and selling with the bank only on Mainnet, no form"
+    },
+    {
+      "id": "expert-desk-no-network-home",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-no-network-home",
+      "description": "Mainnet home while wallet-api's networks offer none: No network is available for this wallet right now."
+    },
+    {
+      "id": "expert-desk-no-network-receive",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-no-network-receive",
+      "description": "Receive while wallet-api's networks offer none: no choice, no network is available"
+    },
+    {
+      "id": "expert-desk-no-network-send",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-no-network-send",
+      "description": "Send while wallet-api's networks offer none: no choice, no send form, no network is available"
+    },
+    {
+      "id": "expert-desk-no-network-testnet-home",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-no-network-testnet-home",
+      "description": "Testnet home while wallet-api's networks offer none: no rows, no network is available"
+    },
+    {
+      "id": "expert-desk-config-failed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-config-failed",
+      "description": "Receive after GET /v1/wallet/config failed: This wallet could not be loaded, with Try again, no network opens"
+    },
+    {
+      "id": "expert-desk-receive-bitcoin-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-bitcoin-only",
+      "description": "Receive on Mainnet with Bitcoin Onchain the only offered network: its deposit view at once, no choice"
+    },
+    {
+      "id": "expert-desk-send-bitcoin-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-bitcoin-only",
+      "description": "Send on Mainnet with Bitcoin Onchain the only offered network: its send form at once, no choice"
+    },
+    {
+      "id": "expert-desk-link-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-link-unavailable",
+      "description": "A ?network= link to Lightning, which wallet-api does not offer: Lightning is not available, no other network opens"
+    },
+    {
+      "id": "expert-desk-testnet-home-waystone-only",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone-only",
+      "description": "DEV Testnet with Waystone the only offered network: its one row with its balance, no Mutinynet"
+    },
+    {
+      "id": "expert-desk-receive-waystone-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-waystone-only",
+      "description": "DEV Testnet Receive with Waystone alone: its deposit view at once, no choice"
+    },
+    {
+      "id": "expert-desk-send-waystone-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-only",
+      "description": "DEV Testnet Send with Waystone alone: its send steps at once, no choice"
+    },
+    {
+      "id": "expert-phone-send-waystone-amount",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-amount",
+      "description": "/wallet/send on Testnet on the DEV host, Waystone: the amount step on the page itself with the recipient and the confirmed balance (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-insufficient",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-insufficient",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses to prepare the payment, the balance is too low for the amount and the fee (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-stale",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-stale",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses the payment prepared for an earlier address of this wallet, nothing was sent (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-confirming",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-confirming",
+      "description": "/wallet/send on Testnet, Waystone: the payment while it is confirmed, Sending… and Back disabled (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-history-grant-pending",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-pending",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone in the common history while it is prepared, without a link (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-history-grant-failed",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-failed",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone that could not be sent, as an error in the common history (error icon, its sentence as an alert), without amount and without a link (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-history-grant-retired",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-retired",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone linked to an earlier address, no amount and no link (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-loading",
+      "description": "/wallet/send on Testnet, Waystone while its account loads: Loading … inset on the page (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-error",
+      "description": "/wallet/send on Testnet, Waystone after its account read failed: not available, the reason and Try again (phone)"
+    },
+    {
+      "id": "expert-phone-send-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-mainnet",
+      "description": "/wallet/send on Mainnet: the one destination field (the Bitcoin send panel), without a network choice (phone)"
+    },
+    {
+      "id": "expert-phone-send-mainnet-no-bitcoin",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-mainnet-no-bitcoin",
+      "description": "/wallet/send on Mainnet where wallet-api does not offer Bitcoin Onchain: only the note that it is not available for this wallet right now (the gate names it Bitcoin Regtest), no destination field, no Paste and no network choice (phone)"
+    },
+    {
+      "id": "expert-phone-receive-mutinynet-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet-loading",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen while its address loads: Loading address …, no Copy (phone)"
+    },
+    {
+      "id": "expert-phone-receive-mutinynet-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet-error",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen after its address read failed: the alert with Try again (phone)"
+    },
+    {
+      "id": "expert-phone-settings-unavailable",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-unavailable",
+      "description": "Settings: Expert mode where wallet-api cannot store it (no expertMode in its answer), Off chosen and disabled with the reason (phone)"
+    },
+    {
+      "id": "expert-phone-mode-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-mode-loading",
+      "description": "/wallet while the network setting is read from wallet-api: the card and the buttons, no asset list and no history yet (phone)"
+    },
+    {
+      "id": "expert-phone-settings-read-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-read-failed",
+      "description": "Settings: Expert mode after the network setting could not be read, Off and On disabled, the alert with Try again (phone)"
+    },
+    {
+      "id": "expert-phone-settings-save-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-save-failed",
+      "description": "Settings: Expert mode after wallet-api refused to store the choice, the choice unchanged and the alert (phone)"
+    },
+    {
+      "id": "expert-phone-trade-testnet",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-trade-testnet",
+      "description": "/wallet/buy on Testnet: buying and selling with the bank only on Mainnet, no form (phone)"
+    },
+    {
+      "id": "expert-phone-no-network-home",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-no-network-home",
+      "description": "Mainnet home while wallet-api's networks offer none: No network is available for this wallet right now. (phone)"
+    },
+    {
+      "id": "expert-phone-no-network-receive",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-no-network-receive",
+      "description": "Receive while wallet-api's networks offer none: no choice, no network is available (phone)"
+    },
+    {
+      "id": "expert-phone-no-network-send",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-no-network-send",
+      "description": "Send while wallet-api's networks offer none: no choice, no send form, no network is available (phone)"
+    },
+    {
+      "id": "expert-phone-no-network-testnet-home",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-no-network-testnet-home",
+      "description": "Testnet home while wallet-api's networks offer none: no rows, no network is available (phone)"
+    },
+    {
+      "id": "expert-phone-config-failed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-config-failed",
+      "description": "Receive after GET /v1/wallet/config failed: This wallet could not be loaded, with Try again, no network opens (phone)"
+    },
+    {
+      "id": "expert-phone-receive-bitcoin-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-bitcoin-only",
+      "description": "Receive on Mainnet with Bitcoin Onchain the only offered network: its deposit view at once, no choice (phone)"
+    },
+    {
+      "id": "expert-phone-send-bitcoin-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-bitcoin-only",
+      "description": "Send on Mainnet with Bitcoin Onchain the only offered network: its send form at once, no choice (phone)"
+    },
+    {
+      "id": "expert-phone-link-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-link-unavailable",
+      "description": "A ?network= link to Lightning, which wallet-api does not offer: Lightning is not available, no other network opens (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-home-waystone-only",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone-only",
+      "description": "DEV Testnet with Waystone the only offered network: its one row with its balance, no Mutinynet (phone)"
+    },
+    {
+      "id": "expert-phone-receive-waystone-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-waystone-only",
+      "description": "DEV Testnet Receive with Waystone alone: its deposit view at once, no choice (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-only",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-only",
+      "description": "DEV Testnet Send with Waystone alone: its send steps at once, no choice (phone)"
+    },
+    {
+      "id": "expert-mainnet-unavailable",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.5 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
+    },
+    {
+      "id": "expert-trade-unavailable",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.5 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
+    },
+    {
+      "id": "referral-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-settings",
+      "description": "Settings with the row Recommendations (switch walletReferral) right below the passkey tile, before Display (390 px)"
+    },
+    {
+      "id": "referral-settings-desktop",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-settings-desktop",
+      "description": "Settings with the row Recommendations (switch walletReferral) right below the passkey tile, before Display (desktop)"
+    },
+    {
+      "id": "referral-page",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-page",
+      "description": "/wallet/referral: referral link, commission, stats (closed), pending requests and the invitations with their status, Create Invitation (390 px)"
+    },
+    {
+      "id": "referral-page-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-page-desktop",
+      "description": "/wallet/referral: referral link, commission, stats (closed), pending requests and the invitations with their status, Create Invitation (desktop)"
+    },
+    {
+      "id": "referral-stats",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-stats",
+      "description": "/wallet/referral with the referral stats open (390 px)"
+    },
+    {
+      "id": "referral-stats-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-stats-desktop",
+      "description": "/wallet/referral with the referral stats open (desktop)"
+    },
+    {
+      "id": "referral-invitation",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invitation",
+      "description": "/wallet/referral with one invitation open: e-mail, code and link with copy, expiry date (390 px)"
+    },
+    {
+      "id": "referral-invitation-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invitation-desktop",
+      "description": "/wallet/referral with one invitation open: e-mail, code and link with copy, expiry date (desktop)"
+    },
+    {
+      "id": "referral-empty",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-empty",
+      "description": "/wallet/referral without requests and invitations: the groups are left out, the button stays (390 px)"
+    },
+    {
+      "id": "referral-empty-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-empty-desktop",
+      "description": "/wallet/referral without requests and invitations: the groups are left out, the button stays (desktop)"
+    },
+    {
+      "id": "referral-not-verified",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-not-verified",
+      "description": "/wallet/referral of an account without ref code below KYC level 50: only the hint (390 px)"
+    },
+    {
+      "id": "referral-not-verified-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-not-verified-desktop",
+      "description": "/wallet/referral of an account without ref code below KYC level 50: only the hint (desktop)"
+    },
+    {
+      "id": "referral-load-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-load-error",
+      "description": "/wallet/referral after its data could not be loaded: DFX could not be reached with Try again (390 px)"
+    },
+    {
+      "id": "referral-load-error-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-load-error-desktop",
+      "description": "/wallet/referral after its data could not be loaded: DFX could not be reached with Try again (desktop)"
+    },
+    {
+      "id": "referral-invite",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite",
+      "description": "The sheet Create Invitation: name and e-mail, the X at the top left, no Cancel (390 px)"
+    },
+    {
+      "id": "referral-invite-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-desktop",
+      "description": "The sheet Create Invitation: name and e-mail, the X at the top left, no Cancel (desktop)"
+    },
+    {
+      "id": "referral-invite-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-error",
+      "description": "The sheet Create Invitation with a refusal of the DFX API, translated (Trade history required) (390 px)"
+    },
+    {
+      "id": "referral-invite-error-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-error-desktop",
+      "description": "The sheet Create Invitation with a refusal of the DFX API, translated (Trade history required) (desktop)"
+    },
+    {
+      "id": "referral-no-code",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code",
+      "description": "/wallet/referral without ref code and requests: Create Invitation first, at the distance of a first group, then the invitations (390 px)"
+    },
+    {
+      "id": "referral-no-code-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code-desktop",
+      "description": "/wallet/referral without ref code and requests: Create Invitation first, at the distance of a first group, then the invitations (desktop)"
+    },
+    {
+      "id": "referral-no-requests",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-requests",
+      "description": "/wallet/referral with a ref code and invitations but no requests: Referral, Create Invitation, then the invitations (390 px)"
+    },
+    {
+      "id": "referral-no-requests-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-requests-desktop",
+      "description": "/wallet/referral with a ref code and invitations but no requests: Referral, Create Invitation, then the invitations (desktop)"
+    },
+    {
+      "id": "referral-no-code-requests",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code-requests",
+      "description": "/wallet/referral without ref code, with requests: Pending Requests first at the distance of a first group, then Create Invitation and the invitations (390 px)"
+    },
+    {
+      "id": "referral-no-code-requests-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code-requests-desktop",
+      "description": "/wallet/referral without ref code, with requests: Pending Requests first at the distance of a first group, then Create Invitation and the invitations (desktop)"
+    },
+    {
+      "id": "referral-code-only",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-code-only",
+      "description": "/wallet/referral of an account with a ref code below KYC level 50: the referral group alone (390 px)"
+    },
+    {
+      "id": "referral-code-only-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-code-only-desktop",
+      "description": "/wallet/referral of an account with a ref code below KYC level 50: the referral group alone (desktop)"
+    },
+    {
+      "id": "referral-request-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-error",
+      "description": "/wallet/referral with a Confirm refused by the DFX API, translated at its request (Missing KYC) (390 px)"
+    },
+    {
+      "id": "referral-request-error-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-error-desktop",
+      "description": "/wallet/referral with a Confirm refused by the DFX API, translated at its request (Missing KYC) (desktop)"
+    },
+    {
+      "id": "referral-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-loading",
+      "description": "/wallet/referral while its data load: the outline in the order of the page (390 px)"
+    },
+    {
+      "id": "referral-loading-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-loading-desktop",
+      "description": "/wallet/referral while its data load: the outline in the order of the page (desktop)"
+    },
+    {
+      "id": "referral-connecting",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-connecting",
+      "description": "/wallet/referral while the wallet signs in to DFX: Connecting to your DFX account…, in the page's frame (390 px)"
+    },
+    {
+      "id": "referral-connecting-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-connecting-desktop",
+      "description": "/wallet/referral while the wallet signs in to DFX: Connecting to your DFX account…, in the page's frame (desktop)"
+    },
+    {
+      "id": "referral-signin-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-signin-error",
+      "description": "/wallet/referral after the DFX sign-in failed: DFX could not be reached with Try again, in the page's frame (390 px)"
+    },
+    {
+      "id": "referral-signin-error-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-signin-error-desktop",
+      "description": "/wallet/referral after the DFX sign-in failed: DFX could not be reached with Try again, in the page's frame (desktop)"
+    },
+    {
+      "id": "referral-request-busy",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-busy",
+      "description": "/wallet/referral while a Confirm waits for the DFX API: it keeps its label, every request and Create Invitation held (390 px)"
+    },
+    {
+      "id": "referral-request-busy-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-busy-desktop",
+      "description": "/wallet/referral while a Confirm waits for the DFX API: it keeps its label, every request and Create Invitation held (desktop)"
+    },
+    {
+      "id": "referral-copied",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-copied",
+      "description": "/wallet/referral after the referral link was copied: the copy control says Copied (390 px)"
+    },
+    {
+      "id": "referral-copied-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-copied-desktop",
+      "description": "/wallet/referral after the referral link was copied: the copy control says Copied (desktop)"
+    },
+    {
+      "id": "referral-no-clipboard",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-clipboard",
+      "description": "/wallet/referral when the referral link could not be copied: Clipboard is not available. (390 px)"
+    },
+    {
+      "id": "referral-no-clipboard-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-clipboard-desktop",
+      "description": "/wallet/referral when the referral link could not be copied: Clipboard is not available. (desktop)"
+    },
+    {
+      "id": "referral-invite-fields",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-fields",
+      "description": "The sheet Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (390 px)"
+    },
+    {
+      "id": "referral-invite-fields-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-fields-desktop",
+      "description": "The sheet Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (desktop)"
+    },
+    {
+      "id": "referral-invite-busy",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy",
+      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button keeps its label, held with the X (390 px)"
+    },
+    {
+      "id": "referral-invite-busy-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy-desktop",
+      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button keeps its label, held with the X (desktop)"
     }
   ]
 }
