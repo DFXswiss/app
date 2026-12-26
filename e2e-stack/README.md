@@ -737,7 +737,7 @@ of each position, the app switches and the backend switches the cases read at ru
 `api:<switch>` for the DFX API's `invitation` and `pendingInvite`, `bankTxStaffAssignment` as the capability
 `canAssignBankTxToBuy` of `GET /v2/user` shows it, and `userDataLinkedOrganizationEdit` as `editableOrganizationFields`
 of `GET support/:id` shows it); it fails on a failed case, a skipped one outside
-`test.fixme`, a switch of either switch set (`test.json`, `prd.json`) that no case followed, and a switch only one of
+`test.fixme` and the cases of another run its `OUTSIDE_RUN` lists, a switch of either switch set (`test.json`, `prd.json`) that no case followed, and a switch only one of
 them holds. The workflow runs it over the merged report of all shards.
 
 ## Measuring the load time of a page

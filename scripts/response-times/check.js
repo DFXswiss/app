@@ -7,7 +7,7 @@
  *   node scripts/response-times/check.js [--root <directory with docs/response-times.csv and src/App.tsx>]
  *
  * A row with a valid `ignored_until` (scripts/test-runs/list.js) holds nothing back, whether old or never measured; it is
- * counted in the verdict and named in the report, and the verdict is valid no longer than it. A broken row stays red.
+ * counted in the verdict and named in the report. A broken row stays red.
  *
  * Red are the pages of REASONS, no file and any other line that cannot be read. A value over BOUND_MS and a row whose
  * page left the code are only named.
@@ -98,11 +98,6 @@ function judge(text, endpoints, now = Date.now()) {
       .filter(([, reason]) => reason === 'ignore')
       .map(([page]) => [page, IGNORE_PROBLEMS[ignoreState(untilOf(page), now)]]),
   );
-  // An ignored row holds until its end, every other one until its measurement is too old.
-  const endOf = (page) => {
-    const until = ignored.find((row) => row.page === page)?.until;
-    return until ? Date.parse(until) : Date.parse(rows.get(page).match[3]) + MAX_AGE_HOURS * HOUR_MS;
-  };
 
   return {
     due,
@@ -113,16 +108,14 @@ function judge(text, endpoints, now = Date.now()) {
     pages: [...pages],
     strayLines,
     hasFile: text !== null,
-    validUntil: isPassed ? new Date(Math.min(...[...pages].map(endOf))).toISOString() : '',
     wrong,
   };
 }
 
-function verdictOf({ due, hasFile, ignored, isPassed, over, pages, strayLines, validUntil }) {
+function verdictOf({ due, hasFile, ignored, isPassed, over, pages, strayLines }) {
   const slow = `${over.length} over ${BOUND_MS} ms, ${ignored.length} ignored`;
   const measured = ignored.length ? `${pages.length - ignored.length} of` : 'All';
-  if (isPassed)
-    return `${measured} ${pages.length} pages measured within ${MAX_AGE_HOURS} h, ${slow}; valid until ${validUntil}`;
+  if (isPassed) return `${measured} ${pages.length} pages measured within ${MAX_AGE_HOURS} h, ${slow}`;
   if (!hasFile) return `No file docs/response-times.csv: ${pages.length} pages not measured`;
 
   const counts = Object.entries(REASONS)

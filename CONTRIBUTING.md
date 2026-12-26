@@ -343,7 +343,7 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-six runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+seven runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
@@ -352,8 +352,11 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
 `walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off;
 `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in `src/components/home/wallet/passkey-login-start.ts`)
-switches `walletPasskeyTilePrompt` off under the same condition; and `window.__dfxWalletExpertModeOff` (`expertModeOn`
-in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertMode` off under the same condition.
+switches `walletPasskeyTilePrompt` off under the same condition; `window.__dfxWalletExpertModeOff` (`expertModeOn`
+in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertMode` off under the same condition;
+and `window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
+takes the settings entry of `walletSupport` away under the same condition, so the visual gate shows the settings as a
+build with the switch off has them; the routes of the support pages follow the switch alone.
 `window.__dfxHandbookSpark` (see Spark below) shows a given Spark session and switches nothing.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
@@ -481,7 +484,10 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   `recommendationCode` and the key) when it is sent; one that replaces a live session (the connect flow logs out and
   signs in at once, a mail sign-in or the passkey wallet over another account's session) carries only what this page
   load's own link or widget brought, never what an earlier visit or the signed-in identity stored (`signInParams`,
-  `inviteKeyForSignIn`). After an expiry or a logout, a later sign-in carries none of it. These ends follow the change
+  `inviteKeyForSignIn`). The passkey wallet's sign-in over another account's session, and its renewal after a merge,
+  goes without that session's bearer from the start (`withoutSession`, `src/components/home/wallet/passkey-dfx-account.ts`):
+  with it, the DFX API adds an address it does not know yet to the account of that session. After an expiry or a logout,
+  a later sign-in carries none of it. These ends follow the change
   of the session, not the switches: they also happen while the switches are unknown.
   `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `pendingInvite` in both positions,
   `src/__tests__/connect-invite-switch.test.tsx` through the real connect flow.
@@ -847,22 +853,32 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   shows the notice without amount and rate, and an answer with such an error shows its own amount in "You get about"
   without rate and fees. It has no route and no menu entry; `src/__tests__/buy-price-estimate.test.tsx` tests both
   positions.
-- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security, Export and Help of the passkey
-  wallet settings start closed and open in place like Advanced and the danger zone (a heading button with
-  `aria-expanded`), and a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a
-  new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security, Export and Help are open groups with plain headings and there is
-  no Support row, as before. Display and Wallets stay open in both positions. It has no route and no backend request of
 - `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security and Help of the passkey wallet
-  settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and a
-  visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a new tab
-  (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security and Help
-  are open groups with plain headings and there is no Support row. In both positions Display and Wallets stay open,
+  settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and,
+  while `walletSupport` is off, a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language
+  in a new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off,
+  Security and Help are open groups with plain headings and there is no FAQ row. In both positions Display and Wallets stay open,
   Export (the recovery phrase, Open your wallet outside DFX and the CoinTracking exports) and the danger zone start
   closed, there is no group Advanced, Security shows only while it has an entry, and Sign out is a tile of its own at
   the very bottom (owner order of 2026-12-15, #2090). It has no route and no backend request of
   its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
   positions, and the end-to-end and full-stack specs open a group before they use one of its entries
-  (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`).
+  (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`). With
+  `walletSupport` on, the Support row is "Contact support" to the wallet's own support pages in both positions (so with
+  this switch off there is then a Support row as well), and the FAQ moves onto those pages.
+- `walletSupport` (support tickets in the passkey wallet, owner decision of 2026-12-17; the app has the only switch,
+  since the feature has no part in an API): when it is on, the group Support of the wallet settings shows "Contact
+  support" / "Write us a ticket" in both positions of `walletSettingsGroups`, which opens the wallet's support pages
+  `/wallet/support` (a new ticket, the FAQ on docs.dfx.swiss, the account's tickets), `/wallet/support/new` and
+  `/wallet/support/ticket` (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)). They sign in
+  to DFX with the wallet's login address on arrival, like `/wallet/buy` and `/wallet/sell`, and send `GET support/issue`,
+  `GET support/issue/:uid`, `POST support/issue`, its messages and attachments and the first e-mail address of the
+  account through the SDK. When it is off, `/wallet/support` and its two pages answer 404 like an unknown path
+  (`featureRoute` in `src/App.tsx`), the settings show no entry (with `walletSettingsGroups` on, the FAQ row as before),
+  and no request of the support goes out; `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-settings-sheet.test.tsx`
+  and `src/__tests__/passkey-desk.test.tsx` test both positions, and `e2e-stack/specs/wallet-support.spec.ts` follows
+  the switch set of the run: the pages with it on, the 404, the missing entry and no request with it off. The runtime override `window.__dfxWalletSupportOff` (above) takes
+  only its settings entry away.
 - `walletPullToRefresh` (reload of the passkey wallet home in the installed app, which has no browser bar and no reload
   of its own): when it is on and the wallet runs as an installed app (display mode `standalone`, or
   `navigator.standalone` of Safari on iOS; followed when the display mode changes), the header of the wallet home has a
@@ -1214,10 +1230,10 @@ Review 1 record:
 
 The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
 `auto-release-pr.yaml` opens from this repository's own branches. By the rule of this repository they get no review
-records, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else. The release gate also runs
-on a release record comment (see [Test and review protocol](#test-and-review-protocol)) on a pull request titled
-`Release: staging -> main`, for seconds and without a checkout, and its job checks through the API that the pull request
-is the release pull request before it sets anything.
+records, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else. The release gate runs
+when that pull request opens or gets a commit, and when a person re-runs it, for seconds and without a checkout, and its
+job checks through the API that the pull request is the release pull request before it sets anything (see
+[Test and review protocol](#test-and-review-protocol)).
 
 A **Review 1 record for the head** is the record of the first review run that a session of agent.dfx.swiss gives with
 the operation `review.verdict` and its clear half, naming this repository, the pull request's number and its current
@@ -1338,17 +1354,17 @@ other.
 
 #### What runs where
 
-| Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                                                                                                          |
-| ----------------------------------------------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the Hub after Review 1, or by a person; no `pull_request` trigger (a release pull request shows the checks of the push run of its head)                                                                                                      |
-| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                                                                                          |
-| `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch but `develop`, `staging` and `main`, and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                                                                                           |
-| `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                             |
-| `release-gate-main.yml` (`release gate`)                                                                          | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a sweep every 15 minutes, and by hand; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds) |
-| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                        |
-| `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                   |
-| `dev.yml`, `stg.yml`                                                                                              | deploy    | never; `push` of their branch (one job `Lint and build`, then the deploy); their checks are the checks of the release pull request of that head                                                                                                            |
-| `prd.yml`, `handbook-deploy.yaml`                                                                                 | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                                                                                |
+| Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the Hub after Review 1, or by a person; no `pull_request` trigger (a release pull request shows the checks of the push run of its head)                 |
+| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                     |
+| `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch but `develop`, `staging` and `main`, and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)      |
+| `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                        |
+| `release-gate-main.yml` (`release gate`)                                                                          | control   | only the release pull request into `main`, when it opens or gets a commit; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds) |
+| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                   |
+| `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                              |
+| `dev.yml`, `stg.yml`                                                                                              | deploy    | never; `push` of their branch (one job `Lint and build`, then the deploy); their checks are the checks of the release pull request of that head                       |
+| `prd.yml`, `handbook-deploy.yaml`                                                                                 | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                           |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
 nothing left to say.
@@ -1451,8 +1467,6 @@ The runs that are no pull-request runs go on:
   to `main`: PR CI for that commit, which tests and builds nothing again and passes only with evidence
   ([Default CI budget](#default-ci-budget)); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
   handbook deploy of `develop`, are disabled on GitHub and start on no push (see [Production rollout](#production-rollout));
-- the sweep of the release gate every 15 minutes (`4,19,34,49 * * * *`; seconds, it judges only the open release pull
-  request `staging` -> `main`);
 - a push of a branch and a closed pull request start the cancellers, which take no runner.
 
 **Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand)): full-stack E2E (`full-stack-e2e.yml`),
@@ -1462,9 +1476,8 @@ required check.
 
 **Control workflows** build and test nothing: `release-source-branch.yml`, `auto-release-pr.yaml` (one run at a time with
 `cancel-in-progress: false`, so two pushes never open two release pull requests), `release-gate-main.yml` (one
-judgement at a time per pull request number in a job-level group with `cancel-in-progress: false` and no workflow-level
-group, so a skipped run of another comment never cancels or holds a judgement, and a run without a number gets a group
-of its own; see [Test and review protocol](#test-and-review-protocol)).
+judgement at a time for all release pull requests in a job-level group with `cancel-in-progress: false` and no workflow-level
+group; see [Test and review protocol](#test-and-review-protocol)).
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
@@ -1478,7 +1491,7 @@ Review 1 record for that head, draft or not, or a light run a person started by 
 - a job can take a runner on a pull-request event (`pull_request`, `pull_request_target`, `pull_request_review`,
   `pull_request_review_comment`, `issue_comment`, or `workflow_run` of a workflow that runs on one of these) of an
   ordinary pull request: every such job must carry exactly the release pull request condition (the light gate, or the
-  release condition alone for `Release source branch`), exactly the conditions of the release gate's jobs, exactly
+  release condition alone for `Release source branch`), exactly the condition of the release gate's job, exactly
   the condition of a canceller, or `if: false`;
 - a light workflow has another trigger than `push` of exactly `main` and `workflow_dispatch` with the inputs `pr`,
   `head` and `base` (no `pull_request`: see [Default CI budget](#default-ci-budget)), or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
@@ -1525,17 +1538,14 @@ Review 1 record for that head, draft or not, or a light run a person started by 
   close, and a release pull request that a newer commit leaves conflicted), on back-merges, on the pull request's own workflow changes, on the cost of a case-variant release head,
   on which runs count for a head or on the light workflows the Hub dispatches; or this section or the baseline update names a decision date; or this list omits
   one of these topics;
-- the release gate `release-gate-main.yml` leaves its rule: the condition of its job `resolve` is not exactly the
-  release gate condition (the release pull request `staging` -> `main` of this repository, a comment that holds a
-  release record or held one before an edit on a pull request titled `Release: staging -> main` by the authors the gate
-  accepts, the sweep, or by hand from the default
-  branch), its job `evaluate` runs without a pull request number from `resolve`, its `pull_request` is not filtered to
-  `main`, it has a workflow-level concurrency group, `evaluate` has another group than one per pull request number (and
-  one of its own for a run without a number) or `cancel-in-progress: true`, its permissions are not exactly
-  `permissions: {}`, on `resolve` `pull-requests: read` and on `evaluate` `contents`, `issues` and `pull-requests`
+- the release gate `release-gate-main.yml` leaves its rule: it has another job than `evaluate`, or the condition of that
+  job is not exactly the release pull request `staging` -> `main` of this repository, it starts on anything but
+  `pull_request` into `main` (`opened`, `synchronize`, `reopened`), it has a workflow-level concurrency group, `evaluate`
+  has another group than the one of all release pull requests or `cancel-in-progress: true`, its permissions are not exactly
+  `permissions: {}`, and on `evaluate` `contents`, `issues` and `pull-requests`
   read and `statuses: write` (no right on runs, `actions`), it takes its recorders from
-  anything but the repository variable `A38_RELEASE_RECORDERS`, it does not read its run number, it is not named
-  `release gate` or a name of it or of its jobs or statuses holds the protocol's code name, it does not set exactly the
+  anything but the repository variable `A38_RELEASE_RECORDERS`, it does not read its run number or the number of its event, it is not named
+  `release gate` or a name of it or of its job or statuses holds the protocol's code name, it does not set exactly the
   status `release gate`, or it does not judge both lists
   (`release gate / test runs`, `release gate / response times`); or another workflow than the release gate can write commit statuses, a workflow sets no top-level permissions, or a job of any workflow is named like a status of
   the gate (`release gate`, or `release gate / <item>`, in any case);
@@ -1994,8 +2004,9 @@ pull request that sends any of them, or that decrypts or encrypts a seed in this
 incomplete.
 
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login, the
-existing buy and sell flows and the orders of the EUR and CHF balances may use the DFX API (the exception below); swap,
-KYC, and other banking are not part of it.
+existing buy and sell flows, the orders of the EUR and CHF balances, the invoice of a scanned DFX payment link (D1),
+and the support tickets of the signed-in DFX account with the first e-mail address that a ticket needs may use the DFX
+API (the exceptions below); swap, KYC, and other banking are not part of it.
 
 ### The device never stores wallet data
 
@@ -2180,9 +2191,16 @@ sell flows run against it. The owner's order for the EUR and CHF balances (secti
 extends it to their orders
 (deposit, buy from the balance, sell into the balance, payout; `/wallet/fiat-balance`, `src/screens/fiat-balance.screen.tsx`):
 the wallet signs in the same way and opens that page outside the wallet files, which places the order on the DFX API.
-The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). Nothing else: not swap, not KYC, no other
-banking, and wallet data (balances, history, prices, fees, the blocklist) never comes through the DFX API, only from
-wallet-api. With the same DFX login the wallet may ask
+The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). The owner's order of 2026-12-17 extends it,
+as narrowly, to the support tickets of the signed-in DFX account (`/wallet/support`, `/wallet/support/new`,
+`/wallet/support/ticket`, switch `walletSupport`; of `@dfx.swiss/react` the list, a ticket's messages, a new message
+and its attachment through `useSupportChatContext`, a new ticket through `useSupportChat().createIssue`) and to the
+first e-mail address of that account (`useUser().updateMail` and `useUser().getUser` to read the account), because
+the DFX API takes a ticket only from an account with one: the wallet signs in the same way and
+frames those pages, which live
+outside the wallet files (`src/components/wallet-support/`, handed to the wallet by `src/components/home/wallet-support.tsx`).
+Nothing else: not swap, not KYC, no other banking, and wallet data (balances, history, prices, fees, the blocklist)
+never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask
 the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
 that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
 `docs/architecture-rule.md`); a grant wallet-api did not store is revoked at once (`DELETE /v1/historyGrant/:id`).
@@ -2306,7 +2324,8 @@ sends (`sparkSendConfirmer` of `WalletApiAuth`), `passkey-spark.tsx` the screen 
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
 service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-offs of
-`passkey-opening.ts`, `passkey-login-start.ts` and `passkey-network-mode.ts`, for the hosted test chain of
+`passkey-opening.ts`, `passkey-login-start.ts` and `passkey-network-mode.ts` and the settings entry of `walletSupport`
+in `passkey-support-switch.ts`, for the hosted test chain of
 `passkey-network-mode.ts`, and for the Bitcoin Onchain label of a local chain in `passkey-desk.tsx`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
 `WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
@@ -2538,7 +2557,7 @@ leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: 
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
 exit guide on docs.dfx.swiss of "Open your wallet outside DFX", the DFX FAQ on docs.dfx.swiss of the settings'
-Support row, the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
+FAQ row and of the support list, an attachment of a support message as a `blob:` URL of the page, the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
 wallet of the Waystone experiment (switch `waystoneRegtest`, never in production) and the `https://waystone.info/`
 explorer of the experimental Waystone network, which wallet-api names in its shared mode on DEV for the same wallet;
 and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
@@ -2569,6 +2588,17 @@ owner's decision whether the wallet gets entries of its own): the KYC steps and 
 (`src/components/quote-error-hint.tsx`), "I am already verified with DFX" (`/link`), the sign-in after an expired
 session (`/login`), the personal IBAN of a buy (`/buy/personal-iban`), missing personal data of a sell (`/profile`),
 and the support issue and `/connect` of adding a bank account (`src/components/payment/add-bank-account.tsx`).
+
+The support of the wallet has pages of its own (owner decision of 2026-12-17, switch `walletSupport`): Settings ›
+Support › "Contact support" opens `/wallet/support` with a new ticket, the DFX FAQ on docs.dfx.swiss and the tickets of
+the wallet's DFX account; `/wallet/support/new` creates a ticket (with the first e-mail address of the account on the
+same page when it has none) and `/wallet/support/ticket` is its chat. No link of these pages leads into the main app.
+They live outside the wallet folder (`src/components/wallet-support/`), and `wallet-no-main-app-links.test.ts` reads
+them as well: their only declared exits are the FAQ on docs.dfx.swiss and an attachment, which a click saves from a `blob:` URL of
+the page. The chosen ticket and the draft of a message live only in the memory of the page, never in the URL, the
+history state or a store of the device; `/wallet/support/ticket` opened without one (a reload, a link) gives way to
+`/wallet/support`. The mail the DFX API sends when the support answers still links the chat of the main app
+(`/support/chat/<uid>`); a link into the wallet needs a change of the DFX API (see the pull request of these pages).
 
 ## Password wallets are equal to PRF wallets
 
@@ -3034,7 +3064,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   resolution of one second); the gate cannot see either.
 
 - **Enforced by** the workflow `release-gate-main.yml`, named `release gate`: each item shows its own state,
-  and no name of the gate (its workflow, its jobs and its statuses) carries the protocol's code name. It sets commit
+  and no name of the gate (its workflow, its job and its statuses) carries the protocol's code name. It sets commit
   statuses on the head of the release pull request:
   - `release gate / test runs`: `success` or `failure` with the counts of `scripts/test-runs/check.js`; the whole report
     is in the log of the run.
@@ -3050,25 +3080,25 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
     `success` the gate sets it once to `error` "replaced by release gate"; any other state of it stays as it is, so a
     pending or failed legacy status is never turned red.
 
-  Every description is fixed text or the checked verdict of a script, at most the 140 characters GitHub keeps, and a
-  status is posted only when its state or that text differs from the newest status of its context on the commit, so the
-  sweep never re-posts the same verdict (GitHub keeps at most 1000 statuses per commit). The verdict
+  Every description is fixed text or the checked verdict of a script, at most the 140 characters GitHub keeps. The verdict
   is the status `release gate` alone, never the result of a run of the workflow: a green run says only that it judged
   without a failure or an error. While the gate is pending a run publishes the pending statuses (the overall one and
-  one per item) and ends normally, on every event: it does not cancel itself, wait or fail, so a pending gate shows no
+  one per item) and ends normally: it does not cancel itself, wait or fail, so a pending gate shows no
   red check on the release pull request, and the pending required status keeps the merge out. The job has no right
-  on runs (`actions`). On a `pull_request` event the run fails when the gate fails, when the head moved since the
+  on runs (`actions`). The run fails when the gate fails, when the head moved since the
   event, and when the pull request is closed, not into `main` or no release pull request by a case-sensitive
-  comparison; a run that stops on an error sets `error` and fails, on every event. The 7 minutes of `evaluate` with
-  the 2 of `resolve` keep the run within 9 minutes. It judges
-  again when the release pull request gets a new head, when a comment that holds a record, or held one before an edit,
-  is posted, edited or deleted, every 15 minutes in a sweep that catches every other change, and by
-  hand from the default branch (`gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop -f
-pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at a time per pull request number, for
-  every trigger; a run that judges nothing gets a concurrency group of its own. It starts no test itself. The
+  comparison; a run that stops on an error sets `error` and fails. It takes at most 4 minutes and waits for at most one other run, so both together stay at 8 minutes or less.
+
+  It runs like every other check: when the release pull request opens or is reopened, when a commit is pushed to it, and
+  when a person re-runs it on GitHub. No timer, no comment and nothing else starts it. The two reviews are recorded after
+  the push, so the first run of a head is pending, and the person who merges re-runs its newest run once both are
+  recorded, and also when a record or anything else it judged changed since. The 72 hours and `ignored_until` count at
+  the moment of the run. A run judges the head of its event only, one run at a time for all release pull requests, and a run whose pull request is closed or has another head by now sets no status.
+  The workflow file of a run is that of the merge of `staging` into `main`, so of reviewed commits; the scripts that judge
+  the lists come from the default branch, and the files of the head are data to them. It starts no test itself. The
   required check of `main` is the status `release gate`, never a job (no job of any workflow is named like one of the
   gate's statuses): a pull request into `main` that is no release pull request never gets the status and stays
-  unmergeable. `scripts/checks/release-gate.test.mjs` runs its scripts against a stub
+  unmergeable. `scripts/checks/release-gate.test.mjs` runs its script against a stub
   of the GitHub API and proves each condition with a mutation. PR CI runs on no pull
   request, so only the status `release gate` keeps a pull request into `main` that is no release pull request out. Until an admin of the repository sets the settings below, the person who
   merges checks all of it on the head.
@@ -3085,14 +3115,14 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   repository, and judges the head's item statuses, lists and records themselves. `Release source branch` does not
   close the gap either: its job runs only for the release pull requests and is skipped, so counts as passed, on every
   other pull request into `main` (see [Branches and environments](#branches-and-environments)). A branch of this
-  repository named like `staging` in another case (`Staging`) runs the gate's jobs (GitHub's job conditions compare
-  case-insensitively), and the job `evaluate`, which compares case-sensitively, fails that run and sets no status.
+  repository named like `staging` in another case (`Staging`) runs the gate's job (GitHub's job conditions compare
+  case-insensitively), whose script compares case-sensitively, fails that run and sets no status.
 - **Admin settings of `main`** (an admin of the repository sets them; the A38 standard lists them per repository):
   the required checks `release gate` (the commit status, source GitHub Actions; it replaces `Release gate (main)`, which
   no setting requires any more) and `Release source branch`; a pull
   request before every merge, without bypass and without force pushes; and the repository variable
   `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. No ruleset
-  "Require workflows to pass" with the gate's workflow and no required check named after a job of it: a run of the gate
+  "Require workflows to pass" with the gate's workflow and no required check named after its job: a run of the gate
   ends green while the gate is pending, so it carries no verdict.
   **Prerequisite before rollout:** as reported for #2213 (the branch protection itself can only be read by an admin),
   `main` requires only `Release source branch` today. Before this pending behaviour
@@ -3100,9 +3130,9 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   beside `Release source branch` (and removes a ruleset "Require workflows to pass" with the gate's workflow, where one
   exists). Until then nothing technical holds a pending or failed head, and the person who merges checks the status
   `release gate` of the head and its items themselves; no one relies on a green run of the gate. The release
-  automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with `GITHUB_TOKEN`
-  starts a workflow, so the first head of a release pull request has no `pull_request` run of the gate; its statuses
-  follow by the other triggers above (comments, the sweep every 15 minutes, and by hand).
+  automation opens the release pull request with `GITHUB_TOKEN`, and GitHub starts no run for such a pull request by
+  itself: a person approves the held run, or closes the pull request and opens it again (event `reopened`). A commit that a
+  person merges into `staging` afterwards starts the run of the new head by itself.
 - **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
   scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
   them as a comment. A green row of either shows that it ran within the age the list allows, on a commit that may be
@@ -3174,9 +3204,8 @@ and no build: it passes only with evidence
 light checks run the type check (`scripts/checks/type-check.sh`) instead. A standard PR into `develop` must finish CI in under 10 minutes
 wall-clock. In fact every run that a pull request or a pull-request comment
 starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
-9 or less, and jobs that run one after another share those 9 minutes (the
-release gate: `resolve` 2 and `evaluate` 7; `scripts/checks/ci-start-rule.test.mjs`
-sums `timeout-minutes` along every chain of `needs` of a workflow a pull
+9 or less, and jobs that run one after another share those 9 minutes
+(`scripts/checks/ci-start-rule.test.mjs` sums `timeout-minutes` along every chain of `needs` of a workflow a pull
 request or a comment starts). PR CI
 is two jobs, `Lint and Markdown format` and `Build and test` (9 each; `Build and test` 15 in the full run by hand,
 whose whole Jest suite and two builds run in sequence and whose two jobs run one after the other), each with one
@@ -3192,8 +3221,8 @@ the tenth for the jobs to get their runners. A run never queues behind another r
 must: light runs (per head branch, and per release pull request) and all deploys
 (DEV, STG, PRD and the handbook) cancel the older run of the same branch or pull
 request instead of waiting for it, so an older deploy never goes live after a
-newer one. Only the release pull-request job keeps one run at a time and waits
-for the run in progress; it has a limit of 4, so waiting plus running stays at
+newer one. Only the release pull-request job and the release gate keep one run at a time and wait
+for the run in progress; each has a limit of 4, so waiting plus running stays at
 8 minutes or less.
 
 #### Coverage
@@ -4043,7 +4072,8 @@ content:
   the top left of every sheet of the passkey wallet, next to the title, sticky
   while the sheet scrolls; Escape and a click beside the sheet close it too.
 - **`PasskeyWalletPage`** (`passkey-wallet-page.tsx`): the back arrow of every
-  subpage of the passkey wallet (Receive, Send, Buy, Sell, hardware wallets).
+  subpage of the passkey wallet (Receive, Send, Buy, Sell, Support, hardware wallets). A step inside a page (the
+  e-mail steps of a new support ticket) takes the arrow over and returns to the step before.
 - **`PasskeyFlowFrame`** (`passkey-login-frame.tsx`): the steps of the wallet's
   sign-in take their way back as `back` and show it at the top left. On a
   wallet page (no app header) every screen after the login card has it: the
@@ -4340,15 +4370,14 @@ without a route of its own (for example `walletCustomFee` or `walletUltraFee`), 
 switch whose off position is the earlier behaviour (for example `walletPasskeyOnOpen`, `walletReload` or
 `walletBtcAmount`), that behaviour. The last job lists per
 switch which cases ran in which position and fails when a switch of the set was followed by no case, when a case
-failed, and when a case was skipped: only a pending case (`test.fixme`) stays, and it is listed
-(`e2e-stack/scripts/switch-report.mjs`). A case whose backend does not offer its feature at all (for example swap in
+failed, and when a case was skipped: only a pending case (`test.fixme`) and a case of
+another run stay, and both are listed (`OUTSIDE_RUN` of `e2e-stack/scripts/switch-report.mjs`: a measurement started on
+its own, or a check of the repository checkout the tests image does not hold). A case whose backend does not offer its feature at all (for example swap in
 the API's loc environment) proves that and ends, as a case of a switch that is off does.
 
-Both sets are required for a release: stage 3 of the release into `main` needs a successful run of the set `test` and
-one of the set `prd` at the head of the release pull request (see "Stage 3" in the release workflow above). The
-release gate `release-gate-main.yml` enforces the run of the set `prd` only with its follow-up pull request ("Release
-gate requires the full-stack E2E of both switch sets"), which changes a merge rule and is merged by a person; until
-then a person checks the run of the set `prd` before the merge, as for the other parts of stage 3 the gate cannot see.
+The release into `main` asks for no run of its own: its gate judges the lists of the test runs and response times (see
+"Stage 3" in the release workflow above), whose rows name no switch set. A person who switches a feature on starts a run
+of the set `prd` by hand, like every whole run.
 
 A run at the heads of activation pull requests tests the coming production set before they are merged, and a run on
 `staging` tests what goes to `main`:
