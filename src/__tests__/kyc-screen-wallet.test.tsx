@@ -538,7 +538,8 @@ describe('KycScreen on the wallet page', () => {
 
   it('leaves the consent of a client with Back for the overview, and the page without granting it', async () => {
     const complete = info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })], kycClients: [] });
-    mockGetKycInfo.mockResolvedValue(complete);
+    // every read answers a new object, as the API does, so a reload runs the consent check again
+    mockGetKycInfo.mockImplementation(() => Promise.resolve({ ...complete }));
     render(walletTree('/wallet/kyc?return=buy&client=Partner'));
     expect(
       await screen.findByText('I hereby authorize DFX to transfer my KYC data to Partner.', undefined, {
@@ -772,7 +773,8 @@ describe('KycScreen on the app page keeps its exits', () => {
     mockSession.isLoggedIn = true;
     mockUser.user = { kyc: { hash: 'USER' } };
     const complete = info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })], kycClients: [] });
-    mockGetKycInfo.mockResolvedValue(complete);
+    // every read answers a new object, as the API does, so a reload runs the consent check again
+    mockGetKycInfo.mockImplementation(() => Promise.resolve({ ...complete }));
     renderPath('/kyc?client=Partner');
     await screen.findByText('I hereby authorize DFX to transfer my KYC data to Partner.', undefined, {
       timeout: 10000,

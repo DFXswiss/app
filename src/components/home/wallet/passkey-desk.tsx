@@ -2222,7 +2222,11 @@ export default function PasskeyDesk({
   function dfxPage(current: DfxPage): JSX.Element {
     if (current === 'referral' && ownDfx && open) return referral ? referral() : <></>;
     if (current === 'kyc' && ownDfx && open) {
-      return kyc ? kyc({ returnTo: walletKycReturn(location.search, walletSwitchOn), onDone: () => leavePage('kyc') }) : <></>;
+      return kyc ? (
+        kyc({ returnTo: walletKycReturn(location.search, walletSwitchOn), onDone: () => leavePage('kyc') })
+      ) : (
+        <></>
+      );
     }
     // ownDfx needs the open wallet's keys; `open` is checked again because this hoisted function is not narrowed.
     if (ownDfx && open && canUseKeys(open) && isSupportPage(current)) return supportContent(current, open);
