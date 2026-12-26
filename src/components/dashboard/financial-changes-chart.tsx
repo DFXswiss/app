@@ -1,6 +1,6 @@
 import { ApexOptions } from 'apexcharts';
 import { useMemo } from 'react';
-import Chart from 'react-apexcharts';
+import Chart from 'src/components/dashboard/lazy-chart';
 import { FinancialChangesEntry } from 'src/dto/dashboard.dto';
 import { TimeRange } from 'src/util/chart';
 
