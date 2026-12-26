@@ -20,17 +20,13 @@ import { ComplianceUserData, KycFile, KycStepInfo, TransactionInfo, useComplianc
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
-import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
+import { buildKycLogMessage, findLatestStep, KycLogResult } from 'src/util/compliance-helpers';
 import { formatReviewLogRecord, ReviewLogRecord } from 'src/util/review-log';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile } from 'src/util/utils';
 
 // Shown and recorded as the status of a step whose update the API took while the stored status could not be read back.
 const UNCONFIRMED_STATUS = 'Unconfirmed';
-
-function findLatestStep(kycSteps: KycStepInfo[], stepName: string): KycStepInfo | undefined {
-  return kycSteps.filter((s) => s.name === stepName).sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
-}
 
 function findFiles(kycFiles: KycFile[], fileTypes: string[]): KycFile[] {
   return kycFiles.filter((f) => fileTypes.includes(f.type));
