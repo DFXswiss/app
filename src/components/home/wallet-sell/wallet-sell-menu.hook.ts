@@ -59,7 +59,10 @@ export function useMenuPlacement(menu: RefObject<HTMLElement | null>, focused: s
       setPlace(menuPlacement(anchor.getBoundingClientRect(), element.scrollHeight, { top, bottom }));
     };
     measure();
-    (element.querySelector(focused) as HTMLElement).focus();
+    // The first of the selectors `focused` lists that names an entry: a selector list alone would give the first entry
+    // of the menu that matches any of them, not the chosen one.
+    const entries = focused.split(',').map((selector) => element.querySelector<HTMLElement>(selector.trim()));
+    (entries.find((entry) => entry !== null) as HTMLElement).focus();
     const viewport = window.visualViewport;
     window.addEventListener('resize', measure);
     viewport?.addEventListener('resize', measure);
