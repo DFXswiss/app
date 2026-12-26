@@ -8,9 +8,9 @@ const mockCreateRecommendation = jest.fn();
 const mockConfirmRecommendation = jest.fn();
 const mockRejectRecommendation = jest.fn();
 
-jest.mock('../hooks/recommendation.hook', () => ({
-  __esModule: true,
-  default: () => ({
+jest.mock('@dfx.swiss/react', () => ({
+  ...jest.requireActual('@dfx.swiss/react'),
+  useRecommendation: () => ({
     getRecommendations: mockGetRecommendations,
     createRecommendation: mockCreateRecommendation,
     confirmRecommendation: mockConfirmRecommendation,
@@ -19,7 +19,7 @@ jest.mock('../hooks/recommendation.hook', () => ({
 }));
 
 import { act, renderHook } from '@testing-library/react';
-import { RecommendationMethod, RecommendationStatus, RecommendationType } from '../dto/recommendation.dto';
+import { RecommendationMethod, RecommendationStatus, RecommendationType } from '@dfx.swiss/react';
 import { useRecommendationList } from '../hooks/recommendation-list.hook';
 import { invitationLink, referralLink } from '../util/referral-link';
 
@@ -67,7 +67,7 @@ describe('useRecommendationList', () => {
     });
     expect(result.current.processingId).toBeUndefined();
     await act(async () => result.current.act(REQUEST, false));
-    expect(mockRejectRecommendation).toHaveBeenCalledWith(REQUEST);
+    expect(mockRejectRecommendation).toHaveBeenCalledWith(REQUEST.id);
   });
 
   it('keeps a refusal without message as Unknown error, at its request and apart from a create', async () => {
