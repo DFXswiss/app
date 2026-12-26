@@ -949,7 +949,7 @@ export async function expectReceiveCanvas(page: Page, receive: Locator, kind: 'd
   const copy = receive.getByRole('button', { name: 'Copy' });
   const heading = receive.getByRole('heading', { level: 1, name: RECEIVE_PAGE });
   await expect(heading).toHaveText('Receive');
-  await expect(page).toHaveTitle(/^Receive · DFX Wallet$/);
+  await expect(page).toHaveTitle(/^Receive · DFX Web Wallet$/);
   const chrome = await card.evaluate((node) => {
     const style = getComputedStyle(node);
     return {
@@ -1258,9 +1258,9 @@ export async function expectRevealedRecoveryWords(page: Page): Promise<void> {
 // name; its "Create wallet" button starts the passkey ceremony.
 export async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+  await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
 }
 

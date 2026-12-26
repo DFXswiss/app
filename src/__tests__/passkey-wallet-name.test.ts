@@ -13,8 +13,8 @@ import {
 
 describe('passkey wallet name', () => {
   it('builds the default name from the local date and time with padded fields', () => {
-    expect(defaultPasskeyWalletName(new Date(2026, 0, 5, 7, 3))).toBe('DFX Wallet 2026-01-05 07:03');
-    expect(defaultPasskeyWalletName(new Date(2026, 10, 28, 23, 59))).toBe('DFX Wallet 2026-11-28 23:59');
+    expect(defaultPasskeyWalletName(new Date(2026, 0, 5, 7, 3))).toBe('DFX Web Wallet 2026-01-05 07:03');
+    expect(defaultPasskeyWalletName(new Date(2026, 10, 28, 23, 59))).toBe('DFX Web Wallet 2026-11-28 23:59');
   });
 
   it('trims the name', () => {
