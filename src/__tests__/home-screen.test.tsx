@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { JSX } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { PasskeyGlyph } from '../components/home/wallet/passkey-glyph';
 import { PASSKEY_LOGIN_START } from '../components/home/wallet/passkey-login-start';
@@ -72,6 +72,8 @@ const mockState: {
   homeFallback: boolean;
   layout?: LayoutConfig;
   layouts: LayoutConfig[];
+  // Set: the connector shows a real sign-in step (PasskeyFlowFrame) with this way back (null: a step without one).
+  flowStep?: { label: string; onClick: () => void } | null;
 } = {
   isLoggedIn: false,
   session: undefined,
@@ -153,6 +155,16 @@ jest.mock('../components/home/connect-wrapper', () => ({
       throw new Promise(() => undefined);
     }
     const chain = props.blockchain === undefined ? 'undefined' : props.blockchain;
+    if (mockState.flowStep !== undefined) {
+      const { PasskeyFlowFrame } = jest.requireActual<typeof import('../components/home/wallet/passkey-login-frame')>(
+        '../components/home/wallet/passkey-login-frame',
+      );
+      return (
+        <PasskeyFlowFrame variant="start" actions={null} back={mockState.flowStep ?? undefined}>
+          <span>{`wallet:${props.wallet}`}</span>
+        </PasskeyFlowFrame>
+      );
+    }
     return (
       <div>
         {props.agentLogin && <span>agent login</span>}
@@ -355,6 +367,7 @@ function reset(): void {
   mockState.homeFallback = false;
   mockState.layout = undefined;
   mockState.layouts = [];
+  mockState.flowStep = undefined;
   mockNavigate.mockReset();
   mockGoBack.mockReset();
   mockSetOptions.mockReset();
@@ -1028,6 +1041,77 @@ describe('HomeScreen', () => {
     expect(root.container.querySelector('.dfx-wallet-auth-content')).toContainElement(
       screen.getByText('wallet:MetaMask'),
     );
+  });
+
+  // CONTRIBUTING.md, "Navigation: the way back": a sign-in step nested in the card puts its way back into the card's
+  // header, as its first element, before the title; nothing of the card stands above it (the empty row below the title
+  // of #2433 is gone).
+  describe('the way back of a sign-in step in the auth card', () => {
+    function openStep(step: { label: string; onClick: () => void } | null) {
+      const wallets = FeatureTree.find((candidate) => candidate.id === 'wallets');
+      const hardwareWallets = FeatureTree.find((candidate) => candidate.id === 'hw-wallets');
+      if (wallets == null || hardwareWallets == null) throw new Error('real wallet pages missing');
+      mockState.pages.wallets = wallets as unknown as TestPage;
+      mockState.pages['hw-wallets'] = hardwareWallets as unknown as TestPage;
+      mockState.appParams = { mode: 'wallets' };
+      mockState.flowStep = step;
+      const root = setup('/', true);
+      fireEvent.click(screen.getByRole('button', { name: 'MetaMask or Rabby' }));
+      const header = root.container.querySelector('.dfx-wallet-auth-header');
+      if (!(header instanceof HTMLElement)) throw new Error('auth header missing');
+      return { root, header };
+    }
+
+    it('shows it first in the header, before the title, and nowhere else', () => {
+      const onClick = jest.fn();
+      const { root, header } = openStep({ label: 'Back to DFX', onClick });
+
+      const back = screen.getByTestId('passkey-flow-back');
+      expect(screen.getAllByTestId('passkey-flow-back')).toHaveLength(1);
+      expect(header.firstElementChild).toBe(back);
+      expect(header).toHaveAttribute('data-back', 'true');
+      const title = screen.getByRole('heading', { name: 'Connect your wallet' });
+      expect(back.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // the step's own column starts with its content: no row of its own for the way back below the title
+      expect(screen.getByTestId('passkey-flow').firstElementChild).toBe(screen.getByTestId('passkey-flow-content'));
+      // first in the focus order of the card
+      const button = screen.getByRole('button', { name: 'Back to DFX' });
+      expect(back).toContainElement(button);
+      expect(root.container.querySelector('.dfx-wallet-auth button')).toBe(button);
+
+      fireEvent.click(button);
+      expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
+    it("follows the step's label and calls its newest handler", () => {
+      const first = jest.fn();
+      openStep({ label: 'Back to DFX', onClick: first });
+      const second = jest.fn();
+      mockState.flowStep = { label: 'Back', onClick: second };
+      redraw();
+
+      expect(screen.queryByRole('button', { name: 'Back to DFX' })).not.toBeInTheDocument();
+      fireEvent.click(within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back' }));
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(first).not.toHaveBeenCalled();
+    });
+
+    it('shows none for a step without a way back, and drops it when the step leaves the card', () => {
+      const { header } = openStep(null);
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+      expect(header).not.toHaveAttribute('data-back');
+
+      mockState.flowStep = { label: 'Back', onClick: jest.fn() };
+      redraw();
+      expect(header.firstElementChild).toBe(screen.getByTestId('passkey-flow-back'));
+
+      // the connector shows something else than a sign-in step: the frame is gone, and so is its way back
+      mockState.flowStep = undefined;
+      redraw();
+      expect(screen.getByText('wallet:MetaMask')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+      expect(header).not.toHaveAttribute('data-back');
+    });
   });
 
   describe('AI agent login', () => {

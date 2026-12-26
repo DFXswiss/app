@@ -4090,7 +4090,13 @@ content:
   subpage of the passkey wallet (Receive, Send, Buy, Sell, Support, hardware wallets). A step inside a page (the
   e-mail steps of a new support ticket) takes the arrow over and returns to the step before.
 - **`PasskeyFlowFrame`** (`passkey-login-frame.tsx`): the steps of the wallet's
-  sign-in take their way back as `back` and show it at the top left. On a
+  sign-in take their way back as `back` and show it at the very top left. In
+  the sign-in card of the standalone design (`AuthSurface` of
+  `src/screens/home.screen.tsx`) the frame hands it to the card
+  (`PasskeyFlowBackSlot`), which draws it as the first element of its header,
+  before the card's title, with its arrow at the card's left content edge; it
+  never stands in a row of its own below that title. Without the card the frame
+  draws it first, before its content. On a
   wallet page (no app header) every screen after the login card has it: the
   welcome and password steps return to the step before, and the choice after a
   dismissed passkey prompt and the error, unknown-passkey and open-elsewhere
@@ -4130,13 +4136,24 @@ Enforced by tests:
   button whose label or text is the translation key `Close`) outside the listed
   files with their reasons, on a screen that switches the way back of the header
   off (`backButton` other than `true`, or `noHeader`) outside the listed
-  screens, when the header, `Modal`, `PasskeySheet` or `PasskeyFlowFrame` no
-  longer puts its way back first, and on a screen that clears its URL
-  parameters by a push instead of replacing its history entry (the pushed copy
-  of the page would make its way back lead to the page itself).
+  screens, when the header, `Modal`, `PasskeySheet`, `PasskeyFlowFrame` or the
+  header of the sign-in card no longer puts its way back first, and on a screen
+  that clears its URL parameters by a push instead of replacing its history
+  entry (the pushed copy of the page would make its way back lead to the page
+  itself).
 - `src/__tests__/navigation.test.tsx` and `src/__tests__/modal.test.tsx`: the
   back arrow goes back with history and to the parent page without, and the X
   of `Modal` comes before its title.
+- `src/__tests__/home-screen.test.tsx`, "the way back of a sign-in step in the
+  auth card": the step's way back is the first element of the card's header,
+  before its title, exactly once, with no row of its own below the title, and
+  it follows the step's label and handler.
+- `e2e/wallet-entry.spec.ts`, "/wallet sign-in: the way back at the very top
+  left of the card" (visual gate): measured in the browser at 390 px and
+  1280 px on the login card, the error card and a blocked platform (also with
+  the German title), nothing of the card lies above the way back or to its
+  left, the title does not touch it, its touch target is 44 px, and its arrow
+  stands at the card's left content edge.
 
 ## Colours come from the Tailwind theme
 
