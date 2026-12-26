@@ -52,9 +52,7 @@ export default function PersonalIbanScreen(): JSX.Element {
   });
 
   useEffect(() => {
-    if (status === Status.INITIAL) {
-      generateIban();
-    }
+    generateIban();
   }, []);
 
   async function generateIban() {

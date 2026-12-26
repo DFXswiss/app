@@ -51,7 +51,7 @@ jest.mock('@dfx.swiss/react', () => ({
   useBuy: () => ({ createPersonalIban: mockCreatePersonalIban }),
 }));
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import PersonalIbanScreen from '../screens/personal-iban.screen';
 
@@ -103,5 +103,39 @@ describe('PersonalIbanScreen currency copy and missing-currency fail-loud', () =
     expect(mockCreatePersonalIban).not.toHaveBeenCalled();
     expect(screen.queryByText(/in your own name/)).not.toBeInTheDocument();
     expect(screen.queryByText(/dedicated IBAN/)).not.toBeInTheDocument();
+  });
+});
+
+describe('PersonalIbanScreen refusals of the API', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('leads to the verification when the API asks for a higher KYC level', async () => {
+    mockCreatePersonalIban.mockRejectedValue({ statusCode: 400, message: 'KYC level 50 or higher required' });
+    renderAt('/buy/personal-iban?currency=CHF');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Complete verification' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/kyc', { setRedirect: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(mockGoBack).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ statusCode: 400, message: 'Currency not supported' }, 'Currency not supported'],
+    [{ statusCode: 400 }, 'Unknown error'],
+    [{ statusCode: 500, message: 'KYC level could not be read' }, 'KYC level could not be read'],
+  ])('shows the error %j and asks again on request', async (error, message) => {
+    mockCreatePersonalIban.mockRejectedValueOnce(error).mockResolvedValueOnce(MOCK_IBAN);
+    renderAt('/buy/personal-iban?currency=CHF');
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent(message);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(MOCK_IBAN.iban)).toBeInTheDocument();
+    expect(mockCreatePersonalIban).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
   });
 });
