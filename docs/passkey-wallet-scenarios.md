@@ -158,9 +158,10 @@ passkey icon of the wallet's sign-in as a blue line icon in the same light field
 for the DFX Web Wallet on its own page, and `?feature=Passkey` stays in the URL. With a fresh sign-in target of
 `LOGIN_RETURN_PATHS` (`src/util/login-return.ts`, today only `/partner/onboarding-fee`; fresh is at most 30 minutes
 old, not consumed or replaced, `passkeyLoginReturn` of `home.screen.tsx`) it signs in on `/login` itself, with its
-prompt at once (`loginReturn`, #2183, #2189), and returns to that page; DFX Web Wallet of the wallet selection
-(`walletType` passkey, the same branch of `handleNext`) does the same with a fresh target, and the switch below changes
-neither. Without a fresh target, also with an expired one, the click opens `/wallet`, which opens the passkey prompt
+prompt at once (`loginReturn`, #2183, #2189), and returns to that page; DFX Web Wallet (`walletType` passkey, the same
+branch of `handleNext`) does the same with a fresh target in place on the wallet selections that still offer it
+(`/connect`, `/?mode=wallets`, Buy and Sell → Bitcoin; the login's wallet selection does not), and the switch below
+changes neither. Without a fresh target, also with an expired one, the click opens `/wallet`, which opens the passkey prompt
 itself, without a click on Log in, as every opening of `/wallet` does (owner decision of 2026-12-26: a typed address, a
 link, a bookmark, the installed app or a tile): where its login card would show, the prompt opens once, and behind it
 the preparing view with Cancel shows. An open or restored wallet, the password step, the offline view, the error card of
