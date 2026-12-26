@@ -8,7 +8,9 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # (E2E_API_IMAGE, E2E_WALLET_API_IMAGE and E2E_ELECTRS_IMAGE, E2E_FRONT_API_IMAGE); otherwise it is built from a
 # checkout: E2E_API_REPO, E2E_WALLET_API_REPO and E2E_FRONT_API_REPO, by default the sibling directories `api`,
 # `wallet-api` and `front-api` next to this repository. There is no pinned revision: the caller decides which
-# commit each checkout holds (CI builds the images of the resolved commits and passes them as E2E_*_IMAGE).
+# commit each checkout holds (CI builds the images of the resolved commits and passes them as E2E_*_IMAGE). A
+# pre-built E2E_WALLET_API_IMAGE must be wallet-api's test-only build target `e2e` (wallet-sync-dev runs its
+# `sync-hermetic`, README "Which wallet-api"); a released image does not start wallet-sync-dev.
 resolve_repo() {
   local raw=$1 marker=$2 what=$3 variable=$4 dir
   if [[ "$raw" = /* ]]; then
@@ -39,8 +41,11 @@ if [[ -z "${E2E_WALLET_API_IMAGE:-}" || -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
   wallet_api_repo="$(resolve_repo "${E2E_WALLET_API_REPO:-../wallet-api}" Dockerfile 'wallet-api' E2E_WALLET_API_REPO)"
 fi
 if [[ -z "${E2E_WALLET_API_IMAGE:-}" ]]; then
-  log_info "Building wallet-api image dfx-wallet-api:${E2E_PROJECT} from ${wallet_api_repo} ..."
-  docker build -t "dfx-wallet-api:${E2E_PROJECT}" "$wallet_api_repo"
+  # The `e2e` build target: the deployed image plus the test-only start command `sync-hermetic` (the Spark simulator)
+  # that wallet-sync-dev runs (compose.yml); the deployed image has no simulator entrypoint. CI builds the same target
+  # (.github/workflows/full-stack-e2e.yml).
+  log_info "Building wallet-api image dfx-wallet-api:${E2E_PROJECT} (target e2e) from ${wallet_api_repo} ..."
+  docker build --target e2e -t "dfx-wallet-api:${E2E_PROJECT}" "$wallet_api_repo"
   export E2E_WALLET_API_IMAGE="dfx-wallet-api:${E2E_PROJECT}"
 fi
 if [[ -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
@@ -52,11 +57,31 @@ if [[ -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
 fi
 
 if [[ -z "${E2E_FRONT_API_IMAGE:-}" ]]; then
-  front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" server.js 'front-api' E2E_FRONT_API_REPO)"
+  # Dockerfile, as for the other two: front-api's entry file moved from server.js into its NestJS build.
+  front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" Dockerfile 'front-api' E2E_FRONT_API_REPO)"
   log_info "Building front-api image dfx-front-api:${E2E_PROJECT} from ${front_api_repo} ..."
-  docker build -t "dfx-front-api:${E2E_PROJECT}" "$front_api_repo"
+  # The checkout's commit as build argument GIT_COMMIT (front-api's /version and image label name it); empty when the
+  # folder is no Git checkout, and front-api then reports null.
+  front_api_commit="$(git -C "$front_api_repo" rev-parse HEAD 2>/dev/null || true)"
+  docker build -t "dfx-front-api:${E2E_PROJECT}" --build-arg GIT_COMMIT="$front_api_commit" "$front_api_repo"
   export E2E_FRONT_API_IMAGE="dfx-front-api:${E2E_PROJECT}"
 fi
+
+# front-api's switch set (compose.yml, FEATURE_ENV of front-api, front-api-stg and front-api-dev): `test` when the
+# image ships it, else `loc` for a front-api from before that set existed (scripts/front-api-feature-env.sh says why).
+# front-api refuses an environment it does not know at boot, so the value comes from the image, not from this file.
+if ! E2E_FRONT_API_FEATURE_ENV="$(bash "$STACK_DIR/scripts/front-api-feature-env.sh" "$E2E_FRONT_API_IMAGE")"; then
+  log_error "Cannot choose the feature environment of front-api image '${E2E_FRONT_API_IMAGE}' (see above)."
+  exit 1
+fi
+export E2E_FRONT_API_FEATURE_ENV
+log_info "front-api runs with FEATURE_ENV=${E2E_FRONT_API_FEATURE_ENV} (its config/features/${E2E_FRONT_API_FEATURE_ENV}.json)."
+
+# The commit front-api's image was built from, read from its label (prebuilt or built above):
+# specs/shared/front-api-version.spec.ts checks that /version names exactly it. Empty for an image without the label.
+E2E_FRONT_API_COMMIT="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$E2E_FRONT_API_IMAGE" 2>/dev/null || true)"
+[[ "$E2E_FRONT_API_COMMIT" == "<no value>" ]] && E2E_FRONT_API_COMMIT=""
+export E2E_FRONT_API_COMMIT
 
 # Same pattern for the three images built from this repository (frontend, widget, tests): remember whether the
 # caller provided a prebuilt image BEFORE defaulting — after the exports below the variables are always set and
@@ -123,11 +148,34 @@ printf 'E2E_TESTS_IMAGE=%s\n' "$E2E_TESTS_IMAGE" >> "$generated_env"
 printf 'E2E_WALLET_API_IMAGE=%s\n' "$E2E_WALLET_API_IMAGE" >> "$generated_env"
 printf 'E2E_ELECTRS_IMAGE=%s\n' "$E2E_ELECTRS_IMAGE" >> "$generated_env"
 printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
+printf 'E2E_FRONT_API_FEATURE_ENV=%s\n' "$E2E_FRONT_API_FEATURE_ENV" >> "$generated_env"
+printf 'E2E_FRONT_API_COMMIT=%s\n' "$E2E_FRONT_API_COMMIT" >> "$generated_env"
 # A fresh PIV attestation test chain for this run, made in memory and never committed: the API's local environment
 # trusts its root (and only that environment does), and the tests sign the attestation of a stand-in YubiKey with its
 # f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests
 # always read the same one from this file.
 node "$STACK_DIR/scripts/piv-test-chain.mjs" >> "$generated_env"
+# The same for the WebAuthn fallback: a fresh FIDO attestation test chain. Its root goes to api-webauthn (the API process
+# with the WebAuthn origin http://localhost:3001, compose.yml), its attestation certificate and key to the tests, whose
+# stand-in YubiKey answers navigator.credentials with attestations of that chain (hardware-key.spec.ts).
+node "$STACK_DIR/scripts/fido-test-chain.mjs" >> "$generated_env"
+# A fresh payment webhook signing key for this run, made in memory and never committed: the API signs the webhooks of
+# payment links with it (P-256 PKCS#8 PEM; the API reads newlines as <br>, so the PEM fits on one line).
+node -e "
+const { generateKeyPairSync } = require('crypto');
+const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).trim().replace(/\n/g, '<br>');
+process.stdout.write('E2E_PAYMENT_WEBHOOK_PRIVATE_KEY=' + pem + '\n');
+" >> "$generated_env"
+# A fresh X25519 test key pair for the DFX link of the merged business history, made in memory and never committed:
+# wallet-api in DEV seals the DFX history credentials to the public key, its sync service opens them with the private
+# key (compose.yml, wallet-api-dev and wallet-sync-dev). Both raw 32 bytes in base64url, as wallet-api reads them.
+node -e "
+const { generateKeyPairSync } = require('crypto');
+const { publicKey, privateKey } = generateKeyPairSync('x25519');
+process.stdout.write('E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY=' + publicKey.export({ format: 'jwk' }).x + '\n');
+process.stdout.write('E2E_SYNC_DFX_CREDENTIAL_KEY=' + privateKey.export({ format: 'jwk' }).d + '\n');
+" >> "$generated_env"
 
 if [[ -z "$frontend_prebuilt" ]]; then
   log_info "Building frontend image..."
@@ -165,15 +213,25 @@ fi
 # The small images of this directory (wallet-link, price mock, wallet-api's database, debug proxy): Compose builds
 # a missing image but never rebuilds an existing one, so a changed link or mock would otherwise keep running the
 # old one. Layer cache makes this a few seconds when nothing changed.
-log_info "Building wallet-link, price-mock, wallet-db and proxy images..."
-compose build wallet-link price-mock wallet-db proxy
+log_info "Building wallet-link, wallet-link-dev, wallet-link-locdev, price-mock, wallet-db and proxy images..."
+compose build wallet-link wallet-link-dev wallet-link-locdev price-mock wallet-db proxy
 
-# The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts): the app built for STG and DEV,
-# their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,
-# from this checkout: there is no prebuilt image of them, and a stale one would test old code. They share the
-# dependency layer of `frontend`.
-log_info "Building the STG and DEV app images, their databases, and tls-edge..."
-compose build frontend-stg frontend-dev wallet-db-stg wallet-db-dev tls-edge
+# The hosted relying parties and the isolated loc builds of STG's and DEV's wallet-api profile (compose.yml; the specs
+# that use them are listed in README.md, "The hosted relying parties"): the app built for STG and DEV, their databases,
+# and tls-edge (their front-api uses the front-api image). The app builds always run here, from this checkout: there is
+# no prebuilt image of them, and a stale one would test old code. They share the dependency layer of `frontend`.
+# The isolated loc builds (frontend-locdev, frontend-locstg) carry the onchain cases that need DEV's or STG's
+# wallet-api switches, since the STG and DEV builds run Bitcoin mainnet, which no chain of this sandbox serves.
+# The four app builds run in batches of at most two (lib.sh, build_app_images): four at once ran the runner out of
+# memory. A failed batch ends the start here (set -e).
+log_info "Building the STG and DEV databases and tls-edge..."
+compose build wallet-db-stg wallet-db-dev tls-edge
+build_app_images
+
+# The app as Cloudflare Pages serves it, with the builds of a deploy (compose.yml, frontend-pages; the update cases of
+# specs/pwa-update.spec.ts). Always from this checkout, like the STG and DEV builds: there is no prebuilt image.
+log_info "Building the frontend-pages image (four app builds served by wrangler's Pages runtime)..."
+compose build frontend-pages
 
 # The regtest chain first: electrs leaves its start-up wait only once bitcoind is past the initial block
 # download, which on a fresh regtest chain means once a block exists.
@@ -235,11 +293,27 @@ for service in wallet-api-stg wallet-api-dev; do
     exit 1
   fi
 done
+# The second wallet-api process in DEV, without the DFX link key (compose.yml, wallet-api-dev-unlinked), on the schema
+# wallet-api-dev has just migrated.
+# The third one, in the shared Waystone mode (compose.yml, wallet-api-dev-waystone), on the same schema.
+compose up -d --no-deps wallet-api-dev-unlinked wallet-api-dev-waystone
+for service in wallet-api-dev-unlinked wallet-api-dev-waystone; do
+  if ! wait_for_healthy "$service" 340; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
 
-log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link)..."
-if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link; then
+# wallet-api-locstg (STG's profile behind the isolated loc build) starts here too: front-api-locstg starts below with
+# --no-deps, which skips its dependency on it, and nothing else starts it (full-stack run 50653127556, Shard 23:
+# front-api-locstg answered 503 to every wallet route). wallet-api-locdev comes with wallet-link-locdev.
+log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev, wallet-link-locdev, wallet-api-locstg)..."
+if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev \
+  wallet-link-locdev wallet-api-locstg; then
   log_error "The stack did not start. Recent logs:"
-  service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link || true
+  service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link \
+    wallet-link-dev wallet-api-locdev wallet-link-locdev wallet-api-locstg || true
   exit 1
 fi
 
@@ -266,6 +340,9 @@ fi
 # for buy, ETH in for sell): TransactionHelper fills its cache in onModuleInit and refreshes it only
 # every five minutes, so a row written afterwards stays invisible for the length of a whole test run.
 # The ETH minimum is small because the sell and swap tests quote 0.1 ETH and must stay above it.
+# AED (priced by the seed's price rules) is offered on the buy screen as well, so that GET /v1/fiat lists a payable
+# currency without a personal IBAN (personalIbanAvailable false) for specs/buy.spec.ts; the API and front-api cache
+# the fiat list, so the row has to change before this restart as well.
 log_info "Seeding boot-cached master data and restarting the API so it reads it..."
 compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
 INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
@@ -278,6 +355,7 @@ SELECT 'Ethereum', 'ETH', 'In', 0.05, 0
 WHERE NOT EXISTS (
   SELECT 1 FROM transaction_specification WHERE system = 'Ethereum' AND asset = 'ETH' AND direction = 'In'
 );
+UPDATE fiat SET sellable = true WHERE name = 'AED';
 SQL
 compose restart api
 if ! wait_for_healthy api 540; then
@@ -285,6 +363,46 @@ if ! wait_for_healthy api 540; then
   service_logs --tail=200 api || true
   exit 1
 fi
+
+# front-api's login for its database routes (compose.yml, front-api): SELECT on country and language and nothing
+# else, so a query of any other table fails instead of passing as the schema owner. The tables exist only now that
+# the API has built the schema, and front-api starts below; on a database kept from an earlier up the role is
+# already there and the grants are repeated.
+log_info "Creating front-api's read-only database login..."
+compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'front_api_e2e') THEN
+    CREATE ROLE front_api_e2e LOGIN PASSWORD 'front_api_e2e';
+  END IF;
+END
+$$;
+GRANT CONNECT ON DATABASE dfx TO front_api_e2e;
+GRANT USAGE ON SCHEMA public TO front_api_e2e;
+GRANT SELECT ON country, language TO front_api_e2e;
+SQL
+
+# The further API processes (compose.yml): api-webauthn with the WebAuthn origin of the staff YubiKey fallback,
+# api-switch-off with the switch hardwareKeyLogin off, api-approval (the one process without
+# LOC_HARDWARE_KEY_ADMIN_APPROVAL=off, so it runs that switch as backend src/config/environments/loc.ts sets it), and
+# api-dev-login, the DFX API of the DEV pair with the dev
+# login text, which front-api-dev reaches (so before the hosted names below). Only now, on the schema and the seeded rows
+# of the api service, which they neither create nor change; none needs another, so they start together and each gets
+# the api service's healthcheck budget.
+extra_apis=(api-webauthn api-switch-off api-approval api-dev-login)
+log_info "Starting ${extra_apis[*]} (the further API processes)..."
+if ! compose up -d --no-deps "${extra_apis[@]}"; then
+  log_error "The further API processes did not start. Recent logs:"
+  service_logs --tail=200 "${extra_apis[@]}" || true
+  exit 1
+fi
+for service in "${extra_apis[@]}"; do
+  if ! wait_for_healthy "$service" 540; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
 
 # wallet-sync healthcheck budget (compose.yml): start_period 20s + retries 60 * (interval 5s + timeout 5s) =
 # 620s. Healthy means /health `ok`: no job is overdue and electrs's index is within 2 blocks of bitcoind's tip.
@@ -294,11 +412,13 @@ if ! wait_for_healthy wallet-sync 640; then
   exit 1
 fi
 
-if ! wait_for_healthy wallet-link 120; then
-  log_error "wallet-link failed to become healthy. Recent logs:"
-  service_logs --tail=200 wallet-link || true
-  exit 1
-fi
+for service in wallet-link wallet-link-dev wallet-link-locdev; do
+  if ! wait_for_healthy "$service" 120; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
 
 # front-api only now: its first background refresh reads the API (swagger and the public cache), so the API has
 # to be up with its seeded data. The debug proxy sits in front of it.
@@ -325,29 +445,55 @@ for service in wallet-sync-stg wallet-sync-dev; do
   fi
 done
 
+# The wallet-api processes of the isolated loc profiles, healthy before the front-api processes in front of them start
+# below with --no-deps (front-api-locdev through wallet-link-locdev, front-api-locstg directly). wallet-api's budget.
+for service in wallet-api-locdev wallet-api-locstg; do
+  if ! wait_for_healthy "$service" 340; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
+
 # The hosted names: the STG and DEV builds and their front-api behind tls-edge. front-api-stg and front-api-dev
 # have front-api's budget (245s); the builds and tls-edge the frontend's (85s, rounded up); tls-edge makes this
 # run's certificate authority at its first start.
-log_info "Starting the hosted names (frontend-stg, frontend-dev, front-api-stg, front-api-dev, tls-edge)..."
-if ! compose up -d --no-deps frontend-stg frontend-dev front-api-stg front-api-dev tls-edge; then
+log_info "Starting the hosted names and the isolated loc builds (frontend-*, front-api-*, tls-edge)..."
+if ! compose up -d --no-deps frontend-stg frontend-dev frontend-locdev frontend-locstg front-api-stg front-api-dev \
+  front-api-locdev front-api-locstg tls-edge; then
   log_error "The hosted names did not start. Recent logs:"
-  service_logs --tail=200 frontend-stg frontend-dev front-api-stg front-api-dev tls-edge || true
+  service_logs --tail=200 frontend-stg frontend-dev frontend-locdev frontend-locstg front-api-stg front-api-dev \
+    front-api-locdev front-api-locstg wallet-api-locstg tls-edge || true
   exit 1
 fi
-for service in front-api-stg front-api-dev; do
+for service in front-api-stg front-api-dev front-api-locdev front-api-locstg; do
   if ! wait_for_healthy "$service" 260; then
     log_error "${service} failed to become healthy. Recent logs:"
     service_logs --tail=200 "$service" || true
     exit 1
   fi
 done
-for service in frontend-stg frontend-dev tls-edge; do
+for service in frontend-stg frontend-dev frontend-locdev frontend-locstg tls-edge; do
   if ! wait_for_healthy "$service" 120; then
     log_error "${service} failed to become healthy. Recent logs:"
     service_logs --tail=200 "$service" || true
     exit 1
   fi
 done
+
+# frontend-pages: start_period 10s + retries 30 * (interval 5s + timeout 5s) = 310s, rounded up; healthy once each of
+# its four builds answers its start page.
+log_info "Starting frontend-pages..."
+if ! compose up -d --no-deps frontend-pages; then
+  log_error "frontend-pages did not start. Recent logs:"
+  service_logs --tail=200 frontend-pages || true
+  exit 1
+fi
+if ! wait_for_healthy frontend-pages 330; then
+  log_error "frontend-pages failed to become healthy. Recent logs:"
+  service_logs --tail=200 frontend-pages || true
+  exit 1
+fi
 
 # frontend healthcheck budget (compose.yml): start_period 5s + retries 10 * (interval 5s +
 # timeout 3s) = 85s, rounded up.

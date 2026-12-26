@@ -1,4 +1,13 @@
-import { ApiError, Utils, Validations } from '@dfx.swiss/react';
+import {
+  ApiError,
+  CreateRecommendation,
+  Recommendation,
+  RecommendationStatus,
+  RecommendationType,
+  Utils,
+  Validations,
+  useRecommendation,
+} from '@dfx.swiss/react';
 import {
   AlignContent,
   Form,
@@ -18,13 +27,6 @@ import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
-import {
-  CreateRecommendation,
-  Recommendation,
-  RecommendationStatus,
-  RecommendationType,
-  useRecommendation,
-} from '@dfx.swiss/react';
 import { blankedAddress, formatSwissDate, partition, url } from 'src/util/utils';
 
 interface RecommendationFormData {
@@ -176,21 +178,22 @@ export function RecommendationsSection({
             if (recommendation.mail)
               items.push({
                 label: translate('screens/kyc', 'Email'),
-                text: recommendation.mail ?? '',
+                text: recommendation.mail,
               });
 
-            if (recommendation.code) {
+            const { code } = recommendation;
+            if (code) {
               const link = url({
                 path: 'login',
-                params: new URLSearchParams({ 'recommendation-code': recommendation.code }),
+                params: new URLSearchParams({ 'recommendation-code': code }),
               });
 
               items.push(
                 ...[
                   {
                     label: translate('screens/recommendation', 'Code'),
-                    text: recommendation.code,
-                    onClick: () => copy(recommendation.code ?? ''),
+                    text: code,
+                    onClick: () => copy(code),
                     isCopy: true,
                   },
                   {

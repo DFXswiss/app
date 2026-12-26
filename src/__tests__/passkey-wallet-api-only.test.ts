@@ -29,9 +29,14 @@ import { Api } from '../config/api';
 // `<api>/v1/wallet/`.
 //
 // The one named exception (owner decision of 2026-12-01, drawn narrowly): passkey-dfx-account.ts signs the DFX login
-// for the app's existing buy and sell flows and reads the DFX session contexts for it. Wallet data (balances, history,
-// prices, fees, the blocklist) never comes through the DFX API. There is no exception for Spark: the Breez SDK is
-// reported like any SDK with its own connections.
+// for the app's existing buy and sell flows and reads the DFX session contexts for it. With that same login it may ask
+// the DFX API (`useApi`, POST historyGrant) for the read-only history credential, which it hands only to wallet-api
+// (the owner's order of 2026-12-08, wallet-api's docs/architecture-rule.md). The owner's order for the fiat balances
+// extends it to the orders of the EUR and CHF balances, which the page /wallet/fiat-balance places outside the wallet
+// files. Wallet data (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes
+// through the DFX API. Spark has no exception besides scan to pay: the Breez SDK is reported like any SDK with its own
+// connections. The exception of scan to pay (owner decisions D1 and D2 of 2026-12-17, CONTRIBUTING.md "Wallet client
+// rule"): passkey-lnurl-direct.ts sends the device's own GETs of scan to pay with `fetch` (GLOBAL_EXCEPTIONS).
 
 const WALLET_DIR = join(__dirname, '../components/home/wallet');
 
@@ -114,7 +119,14 @@ const NETWORK_MODULES: RegExp[] = [
  */
 const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.
-  '@dfx.swiss/core': new Set(['ApiException']),
+  // The typed network checks of DFXswiss/packages#398: pure functions of wallet-api's config answer (`networks`), no
+  // request; the wallet reads which network wallet-api offers only through them.
+  '@dfx.swiss/core': new Set([
+    'ApiException',
+    'isWalletNetworkEnabled',
+    'isWalletNetworkId',
+    'walletNetworkAvailability',
+  ]),
   '@dfx.swiss/react': new Set(['useWalletApi', 'Blockchain']),
   // Not the whole package: it also exports its own data paths (EsploraClient, DfxData, PricePolicy, Blocklists,
   // PasskeyAuth, Spark), which are known violations in DFXswiss/packages.
@@ -125,19 +137,124 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // Imported seeds (M-03 part B): pure local checks of recovery words and names (the SDK's rules, not copies), the
+    // list of script types and the import limit; no connection.
+    'IMPORT_SCRIPT_TYPES',
+    'IMPORT_SEND_SCAN',
+    'MAX_IMPORTED_WALLETS',
+    'normalizeImportMnemonic',
+    'normalizeImportName',
+    'suggestBip39Words',
+    // The voluntary recovery-word self-check (gap analysis M-22): pure functions on the word list on the device, no
+    // network and no storage.
+    'checkRecoveryWord',
+    'pickRecoveryChallenge',
+    'RECOVERY_CHALLENGE_SIZE',
+    'recoveryWordOptions',
+    // Pure and offline: public watch-only data of the unlocked key ring (M-04, packages#296).
+    'bitcoinAccountDescriptor',
+    'bitcoinSegwitAccountKey',
+    // A pure check of a text on this device (is it a key or recovery words?): no data, no connection.
+    'looksLikePlaintextSecret',
     // The password rule of a new wallet password (minimum length), checked on the device; no request.
     'checkNewPassword',
     'PASSWORD_MIN_LENGTH',
+    // The address rule of an e-mail account (wallet-api feature emailPasswordLogin), checked on the device: a pure function, no request.
+    'normalizeEmail',
+    // Add wallet: what a pasted, typed or scanned text is (addresses, extended public key, descriptor, private key,
+    // recovery words) and its preview, recognised on this device by pure functions; no data, no connection, no storage.
+    // A secret it recognises stays in memory; the preview never holds it.
+    'recognizeWalletImport',
+    'importPreview',
+    // The recipient of a send (passkey-send-recipient): the output script of an address on the wallet's network, the
+    // SDK's own decoding of the checksum and the network prefix on this device; no data, no connection, no storage.
+    'bitcoinOutputScript',
+    // The wallet's own Lightning address: the address domain the package pins per environment (a constant table, like
+    // RP_IDS) and the name it derives from the Spark identity on this device; no data, no connection, no storage. The
+    // address itself comes only from wallet-api through WalletApi.
+    'LIGHTNING_ADDRESS_DOMAINS',
+    'lightningAddressOf',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
-  // The versioned feature switches (src/config/features/*.json); a constant, no request and no DFX API data.
-  'config/feature-flags': new Set(['FeatureFlags']),
+  // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.
+  'contexts/layout.context': new Set(['useLayoutContext']),
   'hooks/navigation.hook': new Set(['useNavigation']),
   'hooks/clipboard.hook': new Set(['useClipboard']),
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
+  // The QR value of the wallet's Lightning address on Receive (Lnurl.addressToPaymentLink): pure bech32 encoding of
+  // `https://<domain>/.well-known/lnurlp/<name>` into the app's own `/pl?lightning=` link; no request, no storage.
+  'util/lnurl': new Set(['Lnurl']),
+  // The build-time feature switches of src/config/features/ and the name of the file the build chose (for the runtime
+  // switch-offs of passkey-opening.ts, passkey-login-start.ts and passkey-network-mode.ts, read only in a development
+  // build or a build of test.json, for the hosted test chain of passkey-network-mode.ts, and for the Bitcoin Onchain
+  // label of a local chain in passkey-desk.tsx); it reads no wallet data and calls no service.
+  'config/feature-flags': new Set(['FeatureFlags', 'FEATURE_ENVIRONMENT']),
+  // The one stream of wallet-api's event route GET <api>/v1/wallet/events (switch walletLiveUpdates): fetch with a
+  // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that
+  // route and hands the wallet only event names and data; until WalletApi of @dfx.swiss/core offers the stream.
+  'util/wallet-event-stream': new Set(['openWalletEventStream', 'WalletStreamRefused']),
+  // The module of the Waystone network of the main wallet (wallet-api switch waystoneRegtest, DEV only): it opens the
+  // wallet's triple Waystone wallet of @dfx.swiss/wallet (WaystoneTripleWallet, the only identity since the hard cut)
+  // with only the four wallet-api calls of the session the wallet passes (address, account, prepare, submit; no faucet),
+  // keeps it off LOC, STG and PRD and never falls back to another key. No offline demo. It calls no service itself
+  // (checked below); `waystoneGrantRetired` only reads the account answer the wallet already has.
+  'util/waystone-wallet': new Set([
+    'WAYSTONE_FEATURE',
+    'waystoneEnvironmentAllowed',
+    'openWaystoneWallet',
+    'waystoneBalance',
+    'waystoneExplorerLink',
+    'waystoneGrantRetired',
+    'waystoneIncoming',
+    'waystoneMode',
+    'waystoneWelcomeGrant',
+    'WAYSTONE_DESTINATION',
+    'WAYSTONE_MIN_SATS',
+  ]),
+  // The device transport of the hardware wallets (src/hardware/, checked below by HARDWARE_PACKAGES): its signers open
+  // the browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data. Only these names, and only the
+  // device transport: wallet data still comes from wallet-api alone.
+  'hardware/device-transport': new Set([
+    'openDeviceTransport',
+    'closeDeviceTransport',
+    'deviceError',
+    'DeviceTransportError',
+    'DEVICE_ERROR_TEXT',
+  ]),
+  // The check that only a public account key with its origin goes to wallet-api.
+  'hardware/hardware-signer': new Set(['accountKey']),
+  'hardware/platform-support': new Set([
+    'readPlatform',
+    // Reads the page's own Permissions-Policy (whether Bluetooth may be used); no request.
+    'documentPolicy',
+    'deviceSupport',
+    'HARDWARE_DEVICES',
+    'DEVICE_NAMES',
+    'TRANSPORT_TEXT',
+    'UNSUPPORTED_TEXT',
+  ]),
 };
+
+/**
+ * The device transport module of the hardware wallets (`src/hardware/`). It is not wallet code: it may import exactly
+ * the hardware signers of @dfx.swiss/wallet (and its own files), which load their device SDK themselves and reach the
+ * device over WebHID, WebUSB or Web Bluetooth, and nothing else. No file of the module uses a network global.
+ */
+const HARDWARE_DIR = join(__dirname, '../hardware');
+const HARDWARE_PACKAGES = new Set([
+  // Errors and types only; it loads no device SDK.
+  '@dfx.swiss/wallet/hardware',
+  '@dfx.swiss/wallet/hardware/ledger',
+  '@dfx.swiss/wallet/hardware/ledger-ble',
+  // Named exception of the wallet client rule (CONTRIBUTING.md, "Wallet client rule"), for this module only: Trezor
+  // Connect, which this signer loads, runs every call in Trezor Suite and makes its own backend calls for the device
+  // flow. The wallet files may not import it (ALLOWED_IMPORTS has no name of it), and wallet data still comes only from
+  // wallet-api.
+  '@dfx.swiss/wallet/hardware/trezor',
+  '@dfx.swiss/wallet/hardware/bitbox02',
+]);
 
 /**
  * `@dfx.swiss/core`, `@dfx.swiss/react` and `@dfx.swiss/wallet`, also through a subpath (`@dfx.swiss/react/dist/index`):
@@ -150,33 +267,105 @@ const GOVERNED_PACKAGE = /^(@dfx\.swiss\/(?:core|react|wallet))(\/|$)/;
  * not a known network module: the app depends on SDKs with their own connections (alchemy-sdk, @tatumio/tatum,
  * @solana/web3.js, tronweb, ...). A package added here needs the same review as a change of the rule.
  */
-const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '@dfx.swiss/react-components']);
+// `jsqr` (only in passkey-qr-decoder.ts, the QR reader of the wallet import and the send page, where the browser has no
+// BarcodeDetector that reads QR codes): a pure decoding function over the pixels of one camera frame, without
+// dependencies and without any connection.
+const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '@dfx.swiss/react-components', 'jsqr']);
 
 /**
  * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the
  * versioned API URL, checked below). `passkey-dfx-account.ts` is the named exception above: only the DFX login for buy
- * and sell, with the DFX session contexts and the app's wallet context for it. These names stay in their file: they may
+ * and sell, with the DFX session contexts and the app's wallet context for it, and `useApi` for the history credential
+ * at that login. These names stay in their file: they may
  * not be re-exported, and in the file they may only be called, constructed or have a member read.
  */
+/**
+ * Per file: network globals it may use, by their bare name only (not through `window` or `globalThis`). The one entry
+ * is the device's own request of scan to pay (owner decision D1 of 17.12., the second exception to rule 8 of
+ * wallet-api's REVIEW.md): `passkey-lnurl-direct.ts` sends the one GET of the direct check with `fetch`, to the URL
+ * the wallet package chose from its own host list and the scanned text.
+ */
+const GLOBAL_EXCEPTIONS: Record<string, Set<string>> = {
+  'passkey-lnurl-direct.ts': new Set(['fetch']),
+};
+
 const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'wallet-client.ts': {
-    '@dfx.swiss/core': new Set(['DfxHttpClient', 'WalletApi']),
+    // isConfirmationKeyMissing: a pure check of wallet-api's refusal 409 ConfirmationKeyMissing; no request.
+    '@dfx.swiss/core': new Set(['DfxHttpClient', 'WalletApi', 'isConfirmationKeyMissing']),
     // The wallet's own objects on that WalletApi: sign-in, passkey ceremonies, their cache and its RP ID, Bitcoin sending, and the
     // password wallet of a passkey without PRF (its seed as a ciphertext on wallet-api), and the device store (IndexedDB,
-    // no request) where that wallet's non-extractable data key stays for at most seven days.
+    // no request) where that wallet's non-extractable data key stays for at most seven days. KeyRing derives the keys of
+    // the words a reload kept (passkey-reload.ts), on the device and without a request, as the sign-in derives them.
     '@dfx.swiss/wallet': new Set([
       'BitcoinSend',
       'createDefaultKeyValueStore',
       'CredentialCache',
+      'KeyRing',
       'PasskeyCeremonies',
       'PasswordWallet',
       'WalletApiAuth',
       'rpIdFor',
       'walletApiBitcoinNetwork',
+      // Imported seeds (M-03 part B) on the same WalletApi.
+      'ImportedWallets',
+      // Further wallets of the account (switch walletManagement) on the same WalletApi.
+      'WalletManagement',
+      // The account of an e-mail address and a password (wallet-api feature emailPasswordLogin) on the same WalletApi: the login proof
+      // and the password wallet's seed on the device, only wallet-api's e-mail routes and the seed route.
+      'EmailPasswordWallet',
+      // The payment confirmation of such an account on the same WalletApi: confirm/begin of the session, the password
+      // checked against the seed's slot on the device, the challenge signed there; nothing else goes out.
+      'emailPasswordConfirmer',
+      // The confirmation of a Lightning send of such an account, the same way: spark/send/:id/confirm/begin of the
+      // session, the password checked on the device, the challenge bound to the send signed there.
+      'emailSparkSendConfirmer',
+      // The Spark session of the device (spark family of wallet-api) on the same WalletApi: it only signs, and every request
+      // of it goes to /v1/wallet/spark/* (the package keeps its own check of that). `sparkNetworkOf` reads and checks
+      // the Spark network wallet-api's config names; it is pure and sends nothing.
+      'SparkDeviceSession',
+      'sparkNetworkOf',
+      // Scan to pay of a third-party Lightning address or LNURL-pay (owner decision D2, reversed flow): the package
+      // takes the pay request URL from the scanned text and the callback URL from that answer only when it passes the
+      // package's host rule, and checks the answers; its only requests are the GETs of the `get`
+      // this file passes (passkey-lnurl-direct.ts, the named exception), never one of its own.
+      'fetchSparkLnurlPayRequest',
+      'fetchSparkLnurlInvoice',
+      // The sign-out removes the device's records of the Lightning payments (security review A3): it deletes entries of
+      // the page's device store and calls no service.
+      'forgetSparkSendRecords',
     ]),
   },
+  // The guards of the open wallet (M-07): the idle timer and the one-tab claim. Both run only in this browser (a timer,
+  // activity and visibility events, and a Web Lock of this origin) and call no service.
+  'passkey-guard.ts': {
+    '@dfx.swiss/wallet': new Set(['IdleLock', 'TabLock']),
+  },
+  // The binding of a payment to what was scanned: the package reads the scanned text on this device and compares
+  // wallet-api's destination answer with it. Pure: it reads and compares only, and calls no service.
+  'passkey-scanned-destination.ts': {
+    '@dfx.swiss/wallet': new Set(['bindSparkScannedDestination']),
+  },
+  // The state of the Spark wallet screen: it reads only the session it is given (built in wallet-client.ts) and
+  // useWalletApi, so every datum still comes from wallet-api. Whether an incoming payment waits for leaf data is the
+  // package's answer for wallet-api's code of the wallet state (`sparkStateSignError`, pure, sends nothing).
+  'passkey-spark.tsx': {
+    '@dfx.swiss/react': new Set(['useSparkWallet']),
+    '@dfx.swiss/core': new Set(['sparkStateSignError']),
+  },
+  // What can be done with an unfinished Lightning payment of wallet-api's list is the package's answer for its row
+  // (`sparkSendResume`: follow, take up, decline only); the function is pure and sends nothing.
+  'passkey-spark-open.tsx': {
+    '@dfx.swiss/core': new Set(['sparkSendResume']),
+  },
+  // Whether a Lightning payment that ended without a payment was too large to sign, or ended on its leaf swap, is the
+  // package's answer for wallet-api's code of the send (`sparkSendSizeError`, `sparkSendSwapError`); both functions
+  // are pure and send nothing.
+  'passkey-spark-send.tsx': {
+    '@dfx.swiss/core': new Set(['sparkSendSizeError', 'sparkSendSwapError']),
+  },
   'passkey-dfx-account.ts': {
-    '@dfx.swiss/react': new Set(['useAuthContext', 'useSessionContext']),
+    '@dfx.swiss/react': new Set(['useApi', 'useAuthContext', 'useSessionContext']),
     'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),
   },
 };
@@ -663,7 +852,12 @@ export function findViolations(file: string, text: string): string[] {
     if (ts.isIdentifier(node) && WORKER_GLOBALS.has(node.text) && isGlobalReference(node)) {
       report(node, `starts a worker with ${node.text}, whose code the check does not see`);
     }
-    if (ts.isIdentifier(node) && NETWORK_GLOBALS.has(node.text) && isGlobalReference(node)) {
+    if (
+      ts.isIdentifier(node) &&
+      NETWORK_GLOBALS.has(node.text) &&
+      isGlobalReference(node) &&
+      !GLOBAL_EXCEPTIONS[file]?.has(node.text)
+    ) {
       report(node, `uses the network global ${node.text}`);
     }
     if (ts.isPropertyAccessExpression(node)) {
@@ -868,6 +1062,233 @@ export function findViolations(file: string, text: string): string[] {
   return violations;
 }
 
+/** What a file of the device transport module loads that is neither a device SDK nor a file of the module. */
+export function hardwareModuleViolations(file: string, text: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const violations: string[] = [];
+  const check = (node: ts.Node, specifier: ts.Node | undefined) => {
+    const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+    if (!specifier || !ts.isStringLiteralLike(specifier)) {
+      violations.push(`${file}:${line + 1}: loads a computed module`);
+    } else if (!HARDWARE_PACKAGES.has(specifier.text) && !/^\.\/[a-z-]+$/.test(specifier.text)) {
+      violations.push(`${file}:${line + 1}: imports '${specifier.text}', which is not a device SDK`);
+    }
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier) check(node, node.moduleSpecifier);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      check(node, node.arguments[0]);
+    } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
+      check(node, node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  // The network globals and code from strings, as in the wallet files.
+  const globals = findViolations(file, text).filter((finding) =>
+    /uses the network global|runs code from a string|uses eval|uses Function/.test(finding),
+  );
+  return [...violations, ...globals];
+}
+
+describe('wallet client rule: the device transport module of the hardware wallets', () => {
+  const files = readdirSync(HARDWARE_DIR).filter((name) => SOURCE_FILE.test(name));
+
+  it('finds the module', () => {
+    expect(files).toEqual(expect.arrayContaining(['device-transport.ts', 'hardware-signer.ts', 'platform-support.ts']));
+  });
+
+  it('loads only the device SDKs and its own files, and uses no network global', () => {
+    const violations = files.flatMap((name) =>
+      hardwareModuleViolations(name, readFileSync(join(HARDWARE_DIR, name), 'utf8')),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it.each([
+    ['a.ts', "import axios from 'axios';", "a.ts:1: imports 'axios', which is not a device SDK"],
+    [
+      'a.ts',
+      "const m = await import('@dfx.swiss/react');",
+      "a.ts:1: imports '@dfx.swiss/react', which is not a device SDK",
+    ],
+    ['a.ts', 'const m = await import(name);', 'a.ts:1: loads a computed module'],
+    ['a.ts', "const m = require('../config/api');", "a.ts:1: imports '../config/api', which is not a device SDK"],
+    ['a.ts', "export * from '../hooks/api.hook';", "a.ts:1: imports '../hooks/api.hook', which is not a device SDK"],
+    ['a.ts', 'await fetch(url);', 'a.ts:1: uses the network global fetch'],
+    // The device SDKs load only through the signers; the module itself imports none of them.
+    [
+      'a.ts',
+      "import TrezorConnect from '@trezor/connect-web';",
+      "a.ts:1: imports '@trezor/connect-web', which is not a device SDK",
+    ],
+    [
+      'a.ts',
+      "import { EsploraClient } from '@dfx.swiss/wallet';",
+      "a.ts:1: imports '@dfx.swiss/wallet', which is not a device SDK",
+    ],
+  ])('reports %s: %s', (file, text, finding) => {
+    expect(hardwareModuleViolations(file, text)).toEqual([finding]);
+  });
+
+  it.each([
+    "const { TrezorSigner } = await import('@dfx.swiss/wallet/hardware/trezor');",
+    "const m = await import('@dfx.swiss/wallet/hardware/bitbox02');",
+    "import { deviceSupport } from './platform-support';",
+    "import type { HardwareBitcoinSigner } from '@dfx.swiss/wallet/hardware';",
+  ])('accepts %s', (text) => {
+    expect(hardwareModuleViolations('a.ts', text)).toEqual([]);
+  });
+});
+
+/**
+ * The modules the Waystone adapter (`src/util/waystone-wallet.ts`) may load: the wallet package, the wallet file that
+ * names the page's environment, the wallet's one reader of wallet-api's switches (a module without imports) and the
+ * name of the build's environment. Nothing that reaches a service.
+ */
+const WAYSTONE_ADAPTER_MODULES = new Set([
+  '@dfx.swiss/wallet',
+  '../components/home/wallet/passkey-host',
+  '../components/home/wallet/passkey-wallet-feature-switch',
+  '../config/feature-flags',
+]);
+
+/**
+ * The single names the adapter may import from a package it may not load as a whole: from @dfx.swiss/core only the
+ * typed network check of wallet-api's `networks` (DFXswiss/packages#398), a pure function of the config answer, and
+ * never its API client. @dfx.swiss/wallet loads @dfx.swiss/core itself, so this reaches nothing new.
+ */
+const WAYSTONE_ADAPTER_NAMES: Readonly<Record<string, ReadonlySet<string>>> = {
+  '@dfx.swiss/core': new Set(['isWalletNetworkEnabled']),
+};
+
+/** Whether `node` imports only names of WAYSTONE_ADAPTER_NAMES from `module` (`import { a, b } from 'module'`). */
+function onlyAdapterNames(node: ts.Node, module: string): boolean {
+  const names = WAYSTONE_ADAPTER_NAMES[module];
+  if (!names || !ts.isImportDeclaration(node)) return false;
+  const clause = node.importClause;
+  if (!clause || clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) return false;
+  const { elements } = clause.namedBindings;
+  return elements.length > 0 && elements.every((element) => names.has((element.propertyName ?? element.name).text));
+}
+
+/** What the Waystone adapter loads beyond WAYSTONE_ADAPTER_MODULES, and every network global or code from a string. */
+export function waystoneAdapterViolations(file: string, text: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const violations: string[] = [];
+  const check = (node: ts.Node, specifier: ts.Node | undefined) => {
+    const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+    if (!specifier || !ts.isStringLiteralLike(specifier)) {
+      violations.push(`${file}:${line + 1}: loads a computed module`);
+    } else if (!WAYSTONE_ADAPTER_MODULES.has(specifier.text) && !onlyAdapterNames(node, specifier.text)) {
+      violations.push(`${file}:${line + 1}: imports '${specifier.text}', which the Waystone adapter may not load`);
+    }
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier) check(node, node.moduleSpecifier);
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      check(node, node.moduleReference.expression);
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+    ) {
+      check(node, node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  const globals = findViolations(file, text).filter((finding) =>
+    /uses the network global|runs code from a string|uses eval|uses Function/.test(finding),
+  );
+  return [...violations, ...globals];
+}
+
+describe('wallet client rule: the adapter of the Waystone network', () => {
+  it('loads only the wallet package and the environment, and uses no network global', () => {
+    const file = join(__dirname, '../util/waystone-wallet.ts');
+    expect(waystoneAdapterViolations('waystone-wallet.ts', readFileSync(file, 'utf8'))).toEqual([]);
+  });
+
+  // Owner decision of 2026-12-18: no offline signing demo and no disposable keys in the app.
+  it('neither loads the offline demo nor the disposable-key wallet of the package anywhere in the app', () => {
+    const srcDir = join(__dirname, '..');
+    const users = (readdirSync(srcDir, { recursive: true }) as string[])
+      .filter((name) => SOURCE_FILE.test(name) && !name.includes('__tests__'))
+      .filter((name) =>
+        /\b(runWaystoneOfflineDemo|WAYSTONE_DEMO_ASSUMPTIONS|WaystoneLiveWallet|WaystoneRegtestExperiment)\b/.test(
+          readFileSync(join(srcDir, name), 'utf8'),
+        ),
+      );
+    expect(users).toEqual([]);
+  });
+
+  it.each([
+    ['a.ts', "import axios from 'axios';", "a.ts:1: imports 'axios', which the Waystone adapter may not load"],
+    [
+      'a.ts',
+      "import { useApi } from '@dfx.swiss/react';",
+      "a.ts:1: imports '@dfx.swiss/react', which the Waystone adapter may not load",
+    ],
+    ['a.ts', 'const m = await import(name);', 'a.ts:1: loads a computed module'],
+    [
+      'a.ts',
+      "const m = require('../config/api');",
+      "a.ts:1: imports '../config/api', which the Waystone adapter may not load",
+    ],
+    ['a.ts', 'await fetch(url);', 'a.ts:1: uses the network global fetch'],
+  ])('reports %s: %s', (file, text, finding) => {
+    expect(waystoneAdapterViolations(file, text)).toEqual([finding]);
+  });
+
+  it('accepts the wallet package as a whole', () => {
+    expect(waystoneAdapterViolations('a.ts', "import * as walletPackage from '@dfx.swiss/wallet';")).toEqual([]);
+  });
+
+  it("accepts core's typed network check alone, never core's client", () => {
+    expect(waystoneAdapterViolations('a.ts', "import { isWalletNetworkEnabled } from '@dfx.swiss/core';")).toEqual([]);
+    expect.assertions(8);
+    for (const text of [
+      "import { isWalletNetworkEnabled, WalletApi } from '@dfx.swiss/core';",
+      "import { WalletApi as isWalletNetworkEnabled } from '@dfx.swiss/core';",
+      "import {} from '@dfx.swiss/core';",
+      "import core = require('@dfx.swiss/core');",
+      "import * as core from '@dfx.swiss/core';",
+      "import core from '@dfx.swiss/core';",
+      "const core = await import('@dfx.swiss/core');",
+    ]) {
+      expect(waystoneAdapterViolations('a.ts', text)).toEqual([
+        "a.ts:1: imports '@dfx.swiss/core', which the Waystone adapter may not load",
+      ]);
+    }
+  });
+
+  // Dependency boundary (DFXswiss/packages#376): the P2MR logic lives in @dfx.swiss/waystone, which only
+  // @dfx.swiss/wallet uses; the app reads Waystone from the wallet package alone.
+  it('reports the Waystone package itself, which the app reaches only through @dfx.swiss/wallet', () => {
+    expect(waystoneAdapterViolations('a.ts', "import * as waystone from '@dfx.swiss/waystone';")).toEqual([
+      "a.ts:1: imports '@dfx.swiss/waystone', which the Waystone adapter may not load",
+    ]);
+  });
+
+  it('has no file of the app that loads @dfx.swiss/waystone, and no dependency on it', () => {
+    const srcDir = join(__dirname, '..');
+    const loaders = (readdirSync(srcDir, { recursive: true }) as string[])
+      .filter((name) => SOURCE_FILE.test(name) && !name.includes('__tests__'))
+      .filter((name) => /['"]@dfx\.swiss\/waystone(['"/])/.test(readFileSync(join(srcDir, name), 'utf8')));
+    expect(loaders).toEqual([]);
+    const manifest = JSON.parse(readFileSync(join(srcDir, '../package.json'), 'utf8')) as Record<string, unknown>;
+    const sections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
+    for (const section of sections) {
+      expect(Object.keys((manifest[section] as Record<string, string> | undefined) ?? {})).not.toContain(
+        '@dfx.swiss/waystone',
+      );
+    }
+  });
+});
+
 describe('wallet client rule: the passkey wallet of this app talks to wallet-api only', () => {
   it('finds the wallet files', () => {
     expect(walletFiles()).toEqual(expect.arrayContaining(['wallet-client.ts', 'passkey-desk.tsx']));
@@ -882,6 +1303,19 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       findViolations(name, readFileSync(join(WALLET_DIR, name), 'utf8')),
     );
     expect(violations).toEqual([]);
+  });
+
+  it('lets only passkey-lnurl-direct.ts use fetch, by its bare name, and no other network global', () => {
+    expect(findViolations('passkey-lnurl-direct.ts', 'await fetch(url);')).toEqual([]);
+    expect(findViolations('passkey-lnurl-direct.ts', 'window.fetch(url);')).toEqual([
+      'passkey-lnurl-direct.ts:1: uses the network global window.fetch',
+    ]);
+    expect(findViolations('passkey-lnurl-direct.ts', 'new WebSocket(url);')).toEqual([
+      'passkey-lnurl-direct.ts:1: uses the network global WebSocket',
+    ]);
+    expect(findViolations('passkey-spark-send.tsx', 'await fetch(url);')).toEqual([
+      'passkey-spark-send.tsx:1: uses the network global fetch',
+    ]);
   });
 
   it('builds its WalletApi on the versioned DFX API URL, below which WalletApi addresses only wallet/', () => {
@@ -1389,10 +1823,60 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       "import { EsploraClient } from '@dfx.swiss/wallet/dist/providers/esplora';",
       "a.ts:1: uses EsploraClient of '@dfx.swiss/wallet/dist/providers/esplora', not wallet-api",
     ],
+    // The Trezor Connect exception holds only in src/hardware/: a wallet file reaches no signer itself.
+    [
+      'passkey-hardware-page.tsx',
+      "import { TrezorSigner } from '@dfx.swiss/wallet/hardware/trezor';",
+      "passkey-hardware-page.tsx:1: uses TrezorSigner of '@dfx.swiss/wallet/hardware/trezor', not wallet-api",
+    ],
+    [
+      'passkey-hardware-page.tsx',
+      "const m = await import('@trezor/connect-web');",
+      "passkey-hardware-page.tsx:1: imports '@trezor/connect-web', which is not an allowed package for the wallet",
+    ],
     [
       'passkey-desk.tsx',
       "import { BitcoinSend } from '@dfx.swiss/wallet';",
       "passkey-desk.tsx:1: uses BitcoinSend of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    // The Spark names stay in their files: the session is built in wallet-client.ts only, the hook is used in
+    // passkey-spark.tsx only.
+    [
+      'passkey-spark.tsx',
+      "import { SparkDeviceSession } from '@dfx.swiss/wallet';",
+      "passkey-spark.tsx:1: uses SparkDeviceSession of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    [
+      'passkey-desk.tsx',
+      "import { sparkNetworkOf } from '@dfx.swiss/wallet';",
+      "passkey-desk.tsx:1: uses sparkNetworkOf of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    // The SSP and the operators of a local Spark network: the wallet takes them from no server, in no file.
+    [
+      'wallet-client.ts',
+      "import { sparkLocalOperatorsOf } from '@dfx.swiss/wallet';",
+      "wallet-client.ts:1: uses sparkLocalOperatorsOf of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    [
+      'wallet-client.ts',
+      "import { sparkLocalSspOf } from '@dfx.swiss/wallet';",
+      "wallet-client.ts:1: uses sparkLocalSspOf of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    [
+      'passkey-desk.tsx',
+      "import { useSparkWallet } from '@dfx.swiss/react';",
+      "passkey-desk.tsx:1: uses useSparkWallet of '@dfx.swiss/react', not wallet-api",
+    ],
+    [
+      'passkey-spark.tsx',
+      "import { SparkWalletStore } from '@dfx.swiss/react';",
+      "passkey-spark.tsx:1: uses SparkWalletStore of '@dfx.swiss/react', not wallet-api",
+    ],
+    // The package's answer for a row of the open sends is read in passkey-spark-open.tsx only.
+    [
+      'passkey-spark-send.tsx',
+      "import { sparkSendResume } from '@dfx.swiss/core';",
+      "passkey-spark-send.tsx:1: uses sparkSendResume of '@dfx.swiss/core', not wallet-api",
     ],
     // A nested wallet file resolves its relative imports from its own folder.
     [
@@ -1410,6 +1894,7 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', "import type { DfxApiClient } from '@dfx.swiss/core';"],
     ['a.ts', "const link = 'https://mempool.space/tx/';"],
     ['passkey-dfx-account.ts', "import { Blockchain, useAuthContext, useSessionContext } from '@dfx.swiss/react';"],
+    ['passkey-dfx-account.ts', "import { useApi } from '@dfx.swiss/react';\nconst { call } = useApi();"],
     ['passkey-dfx-account.ts', "import { WalletType, useWalletContext } from '../../../contexts/wallet.context';"],
     ['passkey-desk.tsx', "import { useSettingsContext } from '../../../contexts/settings.context';"],
     ['passkey-desk.tsx', "import PasskeyTxDetail from './passkey-tx-detail';"],
@@ -1426,6 +1911,12 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', "import { type EsploraClient } from '@dfx.swiss/wallet';"],
     ['a.ts', "import { RP_IDS, type KeyRing } from '@dfx.swiss/wallet';"],
     ['wallet-client.ts', "import { BitcoinSend, WalletApiAuth } from '@dfx.swiss/wallet';"],
+    ['wallet-client.ts', "import { SparkDeviceSession, sparkNetworkOf } from '@dfx.swiss/wallet';"],
+    ['passkey-spark.tsx', "import { useSparkWallet } from '@dfx.swiss/react';"],
+    ['passkey-spark-open.tsx', "import { sparkSendResume } from '@dfx.swiss/core';"],
+    ['passkey-spark-send.tsx', "import { sparkSendSizeError } from '@dfx.swiss/core';"],
+    ['passkey-spark-send.tsx', "import { sparkSendSwapError } from '@dfx.swiss/core';"],
+    ['passkey-spark.tsx', "import { sparkStateSignError } from '@dfx.swiss/core';"],
     ['a.ts', "import { x } from './passkey-net';"],
     ['a.ts', "import { x } from './passkey-net/index';"],
     ['passkey-net/index.ts', "import { x } from '../passkey-desk';"],

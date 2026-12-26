@@ -1,8 +1,12 @@
 import {
   clearDeskSendProgress,
+  dropKeptSellPayment,
   getDeskSend,
+  keepSellPayment,
+  keptSellPayment,
   getOpenPasskey,
   installHandbookSessionHook,
+  keepReplacedImports,
   reserveDeskSend,
   reserveSellPayment,
   sameSession,
@@ -12,9 +16,15 @@ import {
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
+  wipeImports,
   withDeskRevocation,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
+import {
+  forgetTransactionConfirmationState,
+  rememberWalletConfig,
+  transactionConfirmationOn,
+} from '../components/home/wallet/passkey-transaction-gate';
 
 function settlePendingPayment(): void {
   const pending = getDeskSend();
@@ -24,6 +34,59 @@ function settlePendingPayment(): void {
 }
 
 const session: OpenPasskey = { token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' };
+
+// The state of wallet-api's transactionPasskeyConfirmation the tab keeps per session token
+// (passkey-transaction-gate.ts) ends with the session.
+describe('the kept state of the passkey confirmation', () => {
+  const config = {
+    networks: {
+      Bitcoin: true,
+      BitcoinMutinynet: true,
+      BitcoinTestnet4: true,
+      BitcoinRegtest: true,
+      Spark: true,
+      Lightning: true,
+      Ethereum: true,
+      Waystone: true,
+    },
+    families: { bitcoin: true, evm: false, spark: false },
+    features: { transactionPasskeyConfirmation: true },
+  };
+  // Whether the state of `token` is still kept: a kept state answers without loading the config.
+  async function kept(token: string): Promise<boolean> {
+    const load = jest.fn(async () => config as never);
+    await transactionConfirmationOn(token, load);
+    const wasKept = load.mock.calls.length === 0;
+    forgetTransactionConfirmationState(token);
+    return wasKept;
+  }
+
+  afterEach(() => setOpenPasskey(undefined));
+
+  it('is forgotten when the session ends, and when another session opens', async () => {
+    setOpenPasskey(session);
+    rememberWalletConfig('token', config as never);
+    setOpenPasskey(undefined);
+    expect(await kept('token')).toBe(false);
+
+    setOpenPasskey(session);
+    rememberWalletConfig('token', config as never);
+    setOpenPasskey({ ...session, token: 'next-token' });
+    expect(await kept('token')).toBe(false);
+  });
+
+  it('stays while the same session changes, and for the session that opens', async () => {
+    setOpenPasskey(session);
+    rememberWalletConfig('token', config as never);
+    updateOpenPasskey(session, { receiveIndex: 3 });
+    setOpenPasskey({ ...session, receiveIndex: 4 });
+    expect(await kept('token')).toBe(true);
+
+    rememberWalletConfig('next-token', config as never);
+    setOpenPasskey({ ...session, token: 'next-token' });
+    expect(await kept('next-token')).toBe(true);
+  });
+});
 
 it('compares sessions by wallet token and credential', () => {
   expect(sameSession({ ...session }, session)).toBe(true);
@@ -40,18 +103,80 @@ it('compares sessions without a credential id by wallet token alone', () => {
   expect(sameSession(session, withoutId)).toBe(false);
 });
 
+it('keeps a failed sell payment for its own session only, until it is dropped', () => {
+  const own: OpenPasskey = { token: 'kept-a', bitcoinNetwork: 'regtest' };
+  const other: OpenPasskey = { token: 'kept-b', bitcoinNetwork: 'regtest' };
+  const kept = { failure: { code: 'submit-unknown' } };
+  expect(keptSellPayment(undefined)).toBeUndefined();
+  keepSellPayment(own, kept);
+  expect(keptSellPayment({ ...own })).toBe(kept);
+  expect(keptSellPayment(other)).toBeUndefined();
+  expect(keptSellPayment(undefined)).toBeUndefined();
+  // Another session or none drops nothing.
+  dropKeptSellPayment(other);
+  dropKeptSellPayment(undefined);
+  expect(keptSellPayment(own)).toBe(kept);
+  dropKeptSellPayment(own);
+  expect(keptSellPayment(own)).toBeUndefined();
+  dropKeptSellPayment(own);
+  expect(keptSellPayment(own)).toBeUndefined();
+});
+
+describe('replaced imported seeds', () => {
+  it('wipes replaced imports with the ones that replaced them, or on their release, and only once', () => {
+    const first = { wipe: jest.fn() };
+    const second = { wipe: jest.fn() };
+    const third = { wipe: jest.fn() };
+    // A second password change during the same payment: first goes with second, second with third.
+    keepReplacedImports(second, first);
+    keepReplacedImports(third, second);
+    wipeImports(third);
+    expect(third.wipe).toHaveBeenCalledTimes(1);
+    expect(second.wipe).toHaveBeenCalledTimes(1);
+    expect(first.wipe).toHaveBeenCalledTimes(1);
+    // Nothing is held any more: a later wipe of the newest set wipes only that one.
+    wipeImports(third);
+    expect(second.wipe).toHaveBeenCalledTimes(1);
+
+    const next = { wipe: jest.fn() };
+    const previous = { wipe: jest.fn() };
+    const release = keepReplacedImports(next, previous);
+    keepReplacedImports(next, { wipe: jest.fn() });
+    release();
+    expect(previous.wipe).toHaveBeenCalledTimes(1);
+    // Released already: the lock afterwards does not wipe it again; a second release does nothing.
+    wipeImports(next);
+    release();
+    expect(previous.wipe).toHaveBeenCalledTimes(1);
+    expect(next.wipe).toHaveBeenCalledTimes(1);
+
+    // A release after the lock wiped everything wipes nothing twice.
+    const later = { wipe: jest.fn() };
+    const held = { wipe: jest.fn() };
+    const releaseHeld = keepReplacedImports(later, held);
+    wipeImports(later);
+    releaseHeld();
+    expect(held.wipe).toHaveBeenCalledTimes(1);
+    expect(() => wipeImports(undefined)).not.toThrow();
+  });
+});
+
 describe('installHandbookSessionHook', () => {
   it('skips production and a missing window', () => {
     const target = {} as Window;
     installHandbookSessionHook(target, 'production');
     expect('__dfxSetOpenPasskey' in target).toBe(false);
+    expect('__dfxGetOpenPasskey' in target).toBe(false);
+    expect('__dfxReserveDeskSend' in target).toBe(false);
     expect(() => installHandbookSessionHook(undefined, 'test')).not.toThrow();
   });
 
-  it('installs setOpenPasskey when env is test', () => {
+  it('installs setOpenPasskey, getOpenPasskey and reserveDeskSend when env is test', () => {
     const target = {} as Window;
     installHandbookSessionHook(target, 'test');
     expect(target.__dfxSetOpenPasskey).toBe(setOpenPasskey);
+    expect(target.__dfxGetOpenPasskey).toBe(getOpenPasskey);
+    expect(target.__dfxReserveDeskSend).toBe(reserveDeskSend);
   });
 
   it('skips the hook when the bundle is a production build', () => {
@@ -61,6 +186,7 @@ describe('installHandbookSessionHook', () => {
       const target = {} as Window;
       installHandbookSessionHook(target, 'test');
       expect('__dfxSetOpenPasskey' in target).toBe(false);
+      expect('__dfxReserveDeskSend' in target).toBe(false);
     } finally {
       process.env.NODE_ENV = previous;
     }
@@ -84,17 +210,27 @@ describe('open passkey store', () => {
     expect(getOpenPasskey()).toBeUndefined();
   });
 
-  it('updates the receive index only on the same open session', () => {
-    updateOpenPasskey(session, { receiveIndex: 1 });
+  it('updates the receive index only on the same open session and says whether it did', () => {
+    expect(updateOpenPasskey(session, { receiveIndex: 1 })).toBe(false);
     expect(getOpenPasskey()).toBeUndefined();
 
     setOpenPasskey({ ...session, token: 'newer' });
-    updateOpenPasskey(session, { receiveIndex: 2 });
+    expect(updateOpenPasskey(session, { receiveIndex: 2 })).toBe(false);
     expect(getOpenPasskey()?.receiveIndex).toBeUndefined();
 
     setOpenPasskey(session);
-    updateOpenPasskey(session, { receiveIndex: 3 });
+    expect(updateOpenPasskey(session, { receiveIndex: 3 })).toBe(true);
     expect(getOpenPasskey()).toEqual({ ...session, receiveIndex: 3 });
+  });
+
+  // The wallets sheet and a password change put further wallets with or without the password key into the session.
+  it('puts new further wallets and whether they hold the password key into the same open session', () => {
+    const wallets = { wallets: true } as unknown as NonNullable<OpenPasskey['wallets']>;
+    setOpenPasskey(session);
+    expect(updateOpenPasskey(session, { wallets, walletsWithoutKey: true })).toBe(true);
+    expect(getOpenPasskey()).toEqual({ ...session, wallets, walletsWithoutKey: true });
+    expect(updateOpenPasskey(session, { walletsWithoutKey: false })).toBe(true);
+    expect(getOpenPasskey()?.walletsWithoutKey).toBe(false);
   });
 });
 

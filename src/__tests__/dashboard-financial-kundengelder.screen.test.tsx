@@ -20,12 +20,10 @@ jest.mock('src/components/error-hint', () => ({
 }));
 
 const mockGetKundengelderExtract = jest.fn();
-const mockGetDfxBanks = jest.fn();
 const mockGetKundengelderLines = jest.fn();
 jest.mock('src/hooks/dashboard.hook', () => ({
   useDashboard: () => ({
     getKundengelderExtract: mockGetKundengelderExtract,
-    getDfxBanks: mockGetDfxBanks,
     getKundengelderLines: mockGetKundengelderLines,
   }),
 }));
@@ -133,15 +131,42 @@ const EXTRACT: KundengelderExtract = {
       lines: [{ key: 'Checkout', label: 'Checkout', currency: 'EUR', amount: 50, amountChf: 50, count: 2 }],
     },
   ],
-  diffs: [{ key: 'CH9300762011623852957|BuyCrypto after Fee', live: 100, booked: 90, delta: 10 }],
+  diffs: [
+    {
+      key: 'CH9300762011623852957|BuyCrypto after Fee',
+      live: 100,
+      booked: 90,
+      delta: 10,
+      account: 'Test CHF Account',
+      position: 'BuyCrypto after Fee',
+    },
+  ],
 };
+
+// An empty Kontenblatt as the server sends it for a DFX bank account without movements in the year.
+function emptyBankSheet(iban: string, currency: string, name: string): KundengelderSheet {
+  return {
+    key: `${iban}|${currency}`,
+    name,
+    iban,
+    currency,
+    periodStart: `${YEAR}-01-01`,
+    periodEnd: `${YEAR}-12-31`,
+    soll: [],
+    haben: [],
+    rows: [],
+    sollSum: 0,
+    habenSum: 0,
+    control: 0,
+    openingCheck: 'unchecked',
+  };
+}
 
 describe('DashboardFinancialKundengelderScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true });
     mockGetKundengelderExtract.mockResolvedValue(EXTRACT);
-    mockGetDfxBanks.mockResolvedValue([]);
     mockGetKundengelderLines.mockResolvedValue({ year: YEAR, accountKey: EXTRACT.accounts[0].key, line: '', rows: [] });
   });
 
@@ -152,13 +177,28 @@ describe('DashboardFinancialKundengelderScreen', () => {
 
     expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
     expect(mockUseAdminGuard).toHaveBeenCalled();
-    expect(mockUseLayoutOptions).toHaveBeenCalledWith({ title: 'Kundengelder', noMaxWidth: true, hasPageHeading: true });
+    expect(mockUseLayoutOptions).toHaveBeenCalledWith({
+      title: 'Kundengelder',
+      noMaxWidth: true,
+      hasPageHeading: true,
+    });
     expect(mockGetKundengelderExtract).not.toHaveBeenCalled();
-    expect(mockGetDfxBanks).not.toHaveBeenCalled();
   });
 
-  it('shows every bank account, including one with no movements', async () => {
-    mockGetDfxBanks.mockResolvedValue([{ name: 'Ledger Bank', iban: 'CH2100000000000000003', currency: 'CHF' }]);
+  it('shows every account the server lists, including one with no movements, and asks for nothing else', async () => {
+    mockGetKundengelderExtract.mockResolvedValue({
+      ...EXTRACT,
+      accounts: [
+        {
+          key: 'CH2100000000000000003|CHF',
+          name: 'Ledger Bank CHF',
+          iban: 'CH2100000000000000003',
+          currency: 'CHF',
+          lines: [],
+        },
+        ...EXTRACT.accounts,
+      ],
+    });
 
     render(<DashboardFinancialKundengelderScreen />);
 
@@ -166,6 +206,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
     expect(screen.getByText('Keine Bewegungen')).toBeInTheDocument();
     expect(screen.getByText('CH2100000000000000003')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Test CHF Account' })).toBeInTheDocument();
+    expect(mockGetKundengelderExtract).toHaveBeenCalledTimes(1);
   });
 
   it('loads the current UTC year extract, line amounts and a visible non-zero diff', async () => {
@@ -344,7 +385,16 @@ describe('DashboardFinancialKundengelderScreen', () => {
   it('renders the booked comparison when a diff has a zero delta', async () => {
     mockGetKundengelderExtract.mockResolvedValue({
       ...EXTRACT,
-      diffs: [{ key: 'CH9300762011623852957|BuyCrypto after Fee', live: 50, booked: 50, delta: 0 }],
+      diffs: [
+        {
+          key: 'CH9300762011623852957|BuyCrypto after Fee',
+          live: 50,
+          booked: 50,
+          delta: 0,
+          account: 'Test CHF Account',
+          position: 'BuyCrypto after Fee',
+        },
+      ],
     });
 
     render(<DashboardFinancialKundengelderScreen />);
@@ -588,6 +638,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
     const sheet: KundengelderSheet = {
       key: `${iban}|CHF`,
       name: 'Sample Pair CHF',
+      iban,
       currency: 'CHF',
       soll: [{ label: 'BuyCrypto after Fee', amount: 1, lineKey: 'buy-after-fee' }],
       haben: [],
@@ -596,7 +647,6 @@ describe('DashboardFinancialKundengelderScreen', () => {
       control: 0,
     };
     mockGetKundengelderExtract.mockResolvedValue({ ...EXTRACT, sheets: [sheet] });
-    mockGetDfxBanks.mockResolvedValue([{ name: 'Sample Pair', iban, currency: 'CHF' }]);
 
     render(<DashboardFinancialKundengelderScreen />);
 
@@ -626,7 +676,6 @@ describe('DashboardFinancialKundengelderScreen', () => {
         control: 0,
       };
       mockGetKundengelderExtract.mockResolvedValue({ ...EXTRACT, sheets: [sheet] });
-      mockGetDfxBanks.mockResolvedValue([]);
       const view = render(<DashboardFinancialKundengelderScreen />);
       expect(await screen.findByRole('heading', { name: item.label })).toBeInTheDocument();
       clickLine(item.label, 'BuyCrypto after Fee');
@@ -672,7 +721,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
     expect(row('Internal an CH2100000000000000002').style.backgroundColor).toBe(internal);
   });
 
-  it('names a difference after the currency of that sheet', async () => {
+  it('names a difference as the server names it, not after another sheet of the same IBAN', async () => {
     const exchangeChf: KundengelderSheet = {
       key: 'GB00SAMP00000000000001|CHF',
       name: 'Sample Exchange CHF',
@@ -694,7 +743,16 @@ describe('DashboardFinancialKundengelderScreen', () => {
     mockGetKundengelderExtract.mockResolvedValue({
       ...EXTRACT,
       sheets: [exchangeChf, exchangeEur],
-      diffs: [{ key: 'GB00SAMP00000000000001|BuyCrypto after Fee|CHF', live: 2227.5, booked: 2227.5, delta: 0 }],
+      diffs: [
+        {
+          key: 'GB00SAMP00000000000001|BuyCrypto after Fee|CHF',
+          live: 2227.5,
+          booked: 2227.5,
+          delta: 0,
+          account: 'Sample Exchange CHF',
+          position: 'BuyCrypto after Fee',
+        },
+      ],
     });
 
     render(<DashboardFinancialKundengelderScreen />);
@@ -763,7 +821,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
     expect(screen.queryByRole('option', { name: 'Checkout Ltd CHF ·' })).not.toBeInTheDocument();
   });
 
-  it('shows a bank without a sheet as a card and a Konto option', async () => {
+  it('shows the empty sheet the server sends for a bank without movements as a card and a Konto option', async () => {
     const existing: KundengelderSheet = {
       key: 'CH9300762011623852957|CHF',
       name: 'Sample Bank CHF',
@@ -775,8 +833,10 @@ describe('DashboardFinancialKundengelderScreen', () => {
       habenSum: 0,
       control: 0,
     };
-    mockGetKundengelderExtract.mockResolvedValue({ ...EXTRACT, sheets: [existing] });
-    mockGetDfxBanks.mockResolvedValue([{ name: 'Ledger Bank', iban: 'CH2100000000000000003', currency: 'CHF' }]);
+    mockGetKundengelderExtract.mockResolvedValue({
+      ...EXTRACT,
+      sheets: [existing, emptyBankSheet('CH2100000000000000003', 'CHF', 'Ledger Bank CHF')],
+    });
 
     render(<DashboardFinancialKundengelderScreen />);
 
@@ -802,11 +862,10 @@ describe('DashboardFinancialKundengelderScreen', () => {
       habenSum: 0,
       control: 0,
     };
-    mockGetKundengelderExtract.mockResolvedValue({ ...EXTRACT, sheets: [exchangeChf] });
-    mockGetDfxBanks.mockResolvedValue([
-      { name: 'Sample Exchange', iban: 'GB00SAMP00000000000001', currency: 'CHF' },
-      { name: 'Sample Exchange', iban: 'GB00SAMP00000000000001', currency: 'EUR' },
-    ]);
+    mockGetKundengelderExtract.mockResolvedValue({
+      ...EXTRACT,
+      sheets: [exchangeChf, emptyBankSheet('GB00SAMP00000000000001', 'EUR', 'Sample Exchange EUR')],
+    });
 
     render(<DashboardFinancialKundengelderScreen />);
 
@@ -822,7 +881,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
     expect(screen.queryByRole('heading', { name: 'Sample Exchange CHF' })).not.toBeInTheDocument();
   });
 
-  it('does not duplicate a sheet that already matches the bank IBAN and currency', async () => {
+  it('shows a sheet once with its IBAN in the Konto option', async () => {
     const ledger: KundengelderSheet = {
       key: '90001',
       name: 'Sample Ledger CHF',
@@ -835,7 +894,6 @@ describe('DashboardFinancialKundengelderScreen', () => {
       control: 0,
     };
     mockGetKundengelderExtract.mockResolvedValue({ ...EXTRACT, sheets: [ledger] });
-    mockGetDfxBanks.mockResolvedValue([{ name: 'Ledger Bank', iban: 'CH2100000000000000003', currency: 'CHF' }]);
 
     render(<DashboardFinancialKundengelderScreen />);
 
@@ -870,7 +928,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
     expect(check).not.toHaveTextContent('Soll');
   });
 
-  it('names Checkout and CryptoCrypto booked diffs and keeps CryptoCrypto off the sheet list', async () => {
+  it('shows the Checkout and CryptoCrypto diffs as the server names them; CryptoCrypto has no sheet', async () => {
     const checkoutChf: KundengelderSheet = {
       key: 'CheckoutLtdCHF',
       name: 'Checkout Ltd CHF',
@@ -893,16 +951,33 @@ describe('DashboardFinancialKundengelderScreen', () => {
     };
     mockGetKundengelderExtract.mockResolvedValue({
       ...EXTRACT,
-      accounts: [
-        ...EXTRACT.accounts,
-        { key: 'CheckoutLtdCHF', name: 'Checkout Ltd CHF', currency: 'CHF', lines: [] },
-        { key: 'CryptoCrypto', name: 'CryptoCrypto', currency: 'CHF', lines: [] },
-      ],
+      accounts: [...EXTRACT.accounts, { key: 'CheckoutLtdCHF', name: 'Checkout Ltd CHF', currency: 'CHF', lines: [] }],
       sheets: [checkoutChf, checkoutEur],
       diffs: [
-        { key: 'CheckoutLtdCHF|BuyCrypto after Fee', live: 1, booked: 1, delta: 0 },
-        { key: 'CheckoutLtdEUR|BuyCrypto Fee', live: 2, booked: 2, delta: 0 },
-        { key: 'CryptoCrypto|BuyCrypto after Fee', live: 3, booked: 3, delta: 0 },
+        {
+          key: 'CheckoutLtdCHF|BuyCrypto after Fee',
+          live: 1,
+          booked: 1,
+          delta: 0,
+          account: 'Checkout Ltd CHF',
+          position: 'BuyCrypto after Fee',
+        },
+        {
+          key: 'CheckoutLtdEUR|BuyCrypto Fee',
+          live: 2,
+          booked: 2,
+          delta: 0,
+          account: 'Checkout Ltd EUR',
+          position: 'BuyCrypto Fee',
+        },
+        {
+          key: 'CryptoCrypto|BuyCrypto after Fee',
+          live: 3,
+          booked: 3,
+          delta: 0,
+          account: 'CryptoCrypto',
+          position: 'BuyCrypto after Fee',
+        },
       ],
     });
 
@@ -1011,7 +1086,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
     expect(within(card).queryByText('Datum')).not.toBeInTheDocument();
   });
 
-  it('draws an omitted current bank as the same T-account', async () => {
+  it('draws the empty sheet of a bank without movements as the same T-account', async () => {
     const iban = 'CH9300762011623852957';
     const present: KundengelderSheet = {
       key: `${iban}|CHF`,
@@ -1030,11 +1105,10 @@ describe('DashboardFinancialKundengelderScreen', () => {
       habenSum: 1,
       control: 0,
     };
-    mockGetDfxBanks.mockResolvedValue([
-      { name: 'Sample Bank', iban, currency: 'CHF' },
-      { name: 'Quiet Bank', iban, currency: 'EUR' },
-    ]);
-    mockGetKundengelderExtract.mockResolvedValue({ ...EXTRACT, sheets: [present] });
+    mockGetKundengelderExtract.mockResolvedValue({
+      ...EXTRACT,
+      sheets: [present, emptyBankSheet(iban, 'EUR', 'Quiet Bank EUR')],
+    });
 
     render(<DashboardFinancialKundengelderScreen />);
 
@@ -1075,49 +1149,31 @@ describe('DashboardFinancialKundengelderScreen', () => {
     expect(check).not.toHaveTextContent(/Anfangsbestand \d/);
   });
 
-  it('labels unmatched diff keys from prefix, plain key, currency suffix and iban fallback', async () => {
-    const sample: KundengelderSheet = {
-      key: 'CH1|EUR',
-      name: 'Sample EUR',
-      iban: 'CH1',
-      currency: 'EUR',
-      soll: [],
-      haben: [],
-      sollSum: 0,
-      habenSum: 0,
-      control: 0,
-    };
+  // The names of a diff key are the server's (DFXswiss/backend kundengelder.accounts.ts, whose tests hold the cases
+  // this screen resolved itself until now); the screen shows them as they come, and the bare key while an older API
+  // sends none.
+  it('shows the account and position the server names, and the bare key when they are missing', async () => {
     mockGetKundengelderExtract.mockResolvedValue({
       ...EXTRACT,
-      sheets: [sample],
       diffs: [
-        { key: 'CheckoutLtdCHF|Fee', live: 1, booked: 1, delta: 0 },
-        { key: 'PLAIN', live: 2, booked: 2, delta: 0 },
-        { key: 'UNKNOWN|Buy|CHF', live: 3, booked: 3, delta: 0 },
+        { key: 'UNKNOWN|Buy|CHF', live: 3, booked: 3, delta: 0, account: 'UNKNOWN CHF', position: 'Buy' },
         { key: 'CH1|Line|CHF', live: 4, booked: 4, delta: 0 },
       ],
     });
 
     render(<DashboardFinancialKundengelderScreen />);
 
-    expect(await screen.findByRole('heading', { name: 'Sample EUR' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Abweichung zur Buchhaltung' })).toBeInTheDocument();
     const comparison = cardByHeading('Abweichung zur Buchhaltung');
 
-    const feeRow = within(comparison).getByText('Fee').closest('tr');
-    if (!feeRow) throw new Error('expected fee row');
-    expect(within(feeRow).getByText('CheckoutLtdCHF')).toBeInTheDocument();
+    const namedRow = within(comparison).getByText('UNKNOWN CHF').closest('tr');
+    if (!namedRow) throw new Error('expected named row');
+    expect(within(namedRow).getByText('Buy')).toBeInTheDocument();
+    expect(within(comparison).queryByText('UNKNOWN|Buy|CHF')).not.toBeInTheDocument();
 
-    const plainRow = within(comparison).getAllByText('PLAIN')[0].closest('tr');
-    if (!plainRow) throw new Error('expected plain row');
-    expect(within(plainRow).getAllByText('PLAIN')).toHaveLength(2);
-
-    const unknownRow = within(comparison).getByText('UNKNOWN CHF').closest('tr');
-    if (!unknownRow) throw new Error('expected unknown row');
-    expect(within(unknownRow).getByText('Buy')).toBeInTheDocument();
-
-    const lineRow = within(comparison).getByText('Line').closest('tr');
-    if (!lineRow) throw new Error('expected line row');
-    expect(within(lineRow).getByText('Sample EUR')).toBeInTheDocument();
+    const bareRow = within(comparison).getByText('CH1|Line|CHF').closest('tr');
+    if (!bareRow) throw new Error('expected bare row');
+    expect(bareRow.querySelectorAll('td')[1].textContent).toBe('');
   });
 
   it('exports sparse sheet rows without a movement date', async () => {
@@ -1344,21 +1400,6 @@ describe('DashboardFinancialKundengelderScreen', () => {
     const card = cardByHeading('Intern Sheet CHF');
     expect(within(card).getByText('Intern')).toBeInTheDocument();
     expect(within(card).queryByText('nicht abgelegt')).not.toBeInTheDocument();
-  });
-
-  it('names an exact CheckoutLtdCHF diff key as account and position', async () => {
-    mockGetKundengelderExtract.mockResolvedValue({
-      ...EXTRACT,
-      diffs: [{ key: 'CheckoutLtdCHF', live: 6, booked: 6, delta: 0 }],
-    });
-
-    render(<DashboardFinancialKundengelderScreen />);
-
-    expect(await screen.findByRole('heading', { name: 'Abweichung zur Buchhaltung' })).toBeInTheDocument();
-    const comparison = cardByHeading('Abweichung zur Buchhaltung');
-    const diffRow = within(comparison).getAllByText('CheckoutLtdCHF')[0].closest('tr');
-    if (!diffRow) throw new Error('expected CheckoutLtdCHF row');
-    expect(within(diffRow).getAllByText('CheckoutLtdCHF')).toHaveLength(2);
   });
 
   it('requests a sheet row line from a soll amount without a label', async () => {

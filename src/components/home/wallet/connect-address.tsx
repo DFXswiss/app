@@ -8,7 +8,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConnectProps } from 'src/components/home/connect-shared';
@@ -18,12 +18,12 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWalletContext } from 'src/contexts/wallet.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAppParams } from 'src/hooks/app-params.hook';
+import { usePendingHardwareKeySession } from 'src/hooks/pending-hardware-key-session.hook';
 import { useReportDisplayedError } from 'src/hooks/report-displayed-error.hook';
 import { KnownRejectionType } from 'src/util/known-rejections';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { sortAddressesByBlockchain } from 'src/util/utils';
-
-export const CustodyAssets = ['ZCHF', 'FPS', 'DEPSPresale'];
+import { CustodyAssets } from './custody-assets';
 
 // The API rejected the switch for this session, so another attempt cannot succeed.
 const SwitchRejectionStatusCodes = [400, 401, 403, 404];
@@ -44,12 +44,16 @@ export default function ConnectAddress({ onLogin, onCancel }: ConnectProps): JSX
   const { rootRef } = useLayoutContext();
 
   const sessionHasNoAddress = !session?.address;
+  // A pending staff session has no address and gets none before its hardware-key proof: a switch would only bring
+  // another pending token, and the page that sent it here would send it back (POST /v1/user/change in a loop). It
+  // neither switches nor creates a custody address; it goes to the staff sign-in (usePendingHardwareKeyRedirect).
+  const pendingProof = usePendingHardwareKeySession();
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [switchError, setSwitchError] = useState<{ message: string; isRejection: boolean }>();
   useReportDisplayedError(switchError?.isRejection ? switchError.message : undefined, KnownRejectionType);
-  const attemptedAddress = useRef<string>();
+  const attemptedAddress = useRef<string | undefined>(undefined);
 
   const isCustodySignup = !hasAddress && CustodyAssets.includes(assetOut ?? '');
 
@@ -71,7 +75,7 @@ export default function ConnectAddress({ onLogin, onCancel }: ConnectProps): JSX
   useEffect(() => {
     const address = selectedAddress?.address;
     const isAddressChange = user?.activeAddress?.address !== address;
-    if (!address || !(isAddressChange || sessionHasNoAddress) || isUserLoading) return;
+    if (pendingProof || !address || !(isAddressChange || sessionHasNoAddress) || isUserLoading) return;
     if (attemptedAddress.current === address) return;
 
     attemptedAddress.current = address;
@@ -92,10 +96,10 @@ export default function ConnectAddress({ onLogin, onCancel }: ConnectProps): JSX
         });
         setIsLoading(false);
       });
-  }, [selectedAddress, user?.activeAddress, isUserLoading, sessionHasNoAddress]);
+  }, [selectedAddress, user?.activeAddress, isUserLoading, sessionHasNoAddress, pendingProof]);
 
   useEffect(() => {
-    if (!isUserLoading && isCustodySignup) {
+    if (!isUserLoading && isCustodySignup && !pendingProof) {
       call<{ accessToken: string }>({
         url: 'custody',
         method: 'POST',
@@ -109,7 +113,7 @@ export default function ConnectAddress({ onLogin, onCancel }: ConnectProps): JSX
         })
         .catch((error: ApiError) => setError(error.message || 'Unknown error'));
     }
-  }, [assetOut, hasAddress, isUserLoading]);
+  }, [assetOut, hasAddress, isUserLoading, pendingProof]);
 
   return (isLoading || isUserLoading || isCustodySignup) && !error ? (
     <StyledLoadingSpinner size={SpinnerSize.LG} />

@@ -1,27 +1,9 @@
 import type { ApiError } from '@dfx.swiss/react';
-import { UserRole } from '@dfx.swiss/react';
 import { formatChf as formatSwissNumber } from 'src/util/utils';
 
 // The onboarding-fee endpoints are only routed while the backend enables the onboarding-fee
 // switch; until then Nest answers their paths with a bare 404.
 export const ONBOARDING_FEE_API_OFF = 'The onboarding fee API is switched off.';
-
-/**
- * Managing an onboarding fee is an Admin action. The API enforces the same rule fail-closed
- * (`RoleGuard(UserRole.ADMIN)` on PUT/DELETE userData/:id/onboardingFee); the UI only hides the
- * controls for roles that would be refused.
- */
-export function canManageOnboardingFee(role: UserRole | undefined): boolean {
-  return role === UserRole.ADMIN;
-}
-
-/**
- * Partner key-account managers assign fees through the same feature with their own endpoints. The
- * API guards them with `RoleGuard(UserRole.PARTNER)`; this mirrors that rule for the UI.
- */
-export function canUsePartnerOnboardingFee(role: UserRole | undefined): boolean {
-  return role === UserRole.PARTNER;
-}
 
 // The API client raises ApiException (an Error) with the status and the API's message. While the
 // feature switch is off, the endpoints throw Nest's plain NotFoundException, whose body message is
@@ -35,8 +17,7 @@ export function onboardingFeeFailureMessage(e: unknown, fallback: string): strin
 }
 
 // Onboarding fees are whole CHF amounts of any size within the range below. The Swiss grouping keeps
-// large values readable and the prefix makes the currency explicit in suggestions and confirmation
-// messages.
+// large values readable and the prefix makes the currency explicit in confirmation messages.
 export function formatChf(amount: number): string {
   return `CHF ${formatSwissNumber(amount)}`;
 }
@@ -45,8 +26,8 @@ export function formatChf(amount: number): string {
 export const ONBOARDING_FEE_MIN_AMOUNT = 1;
 export const ONBOARDING_FEE_MAX_AMOUNT = 1_000_000;
 
-// Plain digits, or digits in correct Swiss thousands grouping: the screens show the range, the
-// suggestions and the notices with that grouping (e.g. 1’000’000), so an amount typed the way it is
+// Plain digits, or digits in correct Swiss thousands grouping: the screens show the range and the
+// notices with that grouping (e.g. 1’000’000), so an amount typed the way it is
 // shown must not be refused. Both the typographic apostrophe the locale data produces and the ASCII
 // apostrophe a keyboard types are accepted, but one amount uses one of them throughout and every group
 // after the first has exactly three digits, so a slip such as "1'0000" is not read as a different

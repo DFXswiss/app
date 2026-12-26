@@ -1,5 +1,6 @@
 {
   "schema": "pr-guard/v1",
+  "public_ci_on_github": true,
   "a38": {
     "enforce": ["develop"],
     "exclude": ["staging", "main"],
@@ -7,27 +8,32 @@
   },
   "one_review_authors": ["davidleomay", "TaprootFreak", "TaprootFreakAI", "Danswar", "davidleomayAI", "Daniel-DFX"],
   "held_run_drain": {
-    "enabled": true
+    "enabled": false
   },
   "workflow_approval": {
-    "enabled": true,
+    "enabled": false,
     "workflows": [
       ".github/workflows/pr.yml",
       ".github/workflows/pr-review-bot.yml",
-      ".github/workflows/ci-on-ready.yaml",
       ".github/workflows/handbook-check.yaml",
       ".github/workflows/release-source-branch.yml"
     ]
   },
   "lifecycle": {
     "enabled": true,
-    "auto_ready": true,
+    "auto_ready": false,
     "required_workflows": [".github/workflows/pr.yml"],
+    "light_workflows": [".github/workflows/pr.yml"],
     "ignored_workflows": [
-      ".github/workflows/a38-guard.yml",
-      ".github/workflows/a38-pr-event.yml",
-      ".github/workflows/ci-on-ready.yaml",
-      ".github/workflows/visual-update.yml"
+      ".github/workflows/light-cancel-pr-ci.yml",
+      ".github/workflows/heavy-cancel-codeql.yml",
+      ".github/workflows/heavy-cancel-pr-review-bot.yml",
+      ".github/workflows/heavy-cancel-visual.yml",
+      ".github/workflows/heavy-cancel-visual-update.yml",
+      ".github/workflows/heavy-cancel-handbook-check.yml",
+      ".github/workflows/heavy-cancel-full-stack-e2e.yml",
+      ".github/workflows/visual-update.yml",
+      ".github/workflows/release-gate-main.yml"
     ],
     "required_checks": {
       ".github/workflows/pr.yml": ["Lint and Markdown format", "Build and test"]

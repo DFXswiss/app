@@ -36,23 +36,8 @@
   "exclusions": [
     {
       "workflow": ".github/workflows/pr.yml",
-      "job": "test",
-      "reason": "GitHub-hosted Jest run of the PR suite on public runners. This public repository does not measure that work locally."
-    },
-    {
-      "workflow": ".github/workflows/pr.yml",
-      "job": "build-app",
-      "reason": "GitHub-hosted app build (build:dev) of the PR suite on public runners. This public repository does not measure that work locally."
-    },
-    {
-      "workflow": ".github/workflows/pr.yml",
-      "job": "build-widget",
-      "reason": "GitHub-hosted widget build (widget:dev) of the PR suite on public runners. This public repository does not measure that work locally."
-    },
-    {
-      "workflow": ".github/workflows/pr.yml",
       "job": "build",
-      "reason": "Summary of the PR suite parts test, build-app and build-widget (passes only when all three succeeded). Not a code or test suite of its own."
+      "reason": "GitHub-hosted Build and test of the PR suite on public runners: the type check and Jest in its scope (light), or the whole Jest suite and build:dev and widget:dev (the full run PR CI full). This public repository does not measure that work locally."
     },
     {
       "workflow": ".github/workflows/full-stack-e2e.yml",
@@ -115,14 +100,54 @@
       "reason": "PR review bot (unverified commits, advisory comment). Not author-measured CI."
     },
     {
-      "workflow": ".github/workflows/ci-on-ready.yaml",
-      "job": "ensure-ci-label",
-      "reason": "Ready is not a CI switch. The job is a no-op notice. Not a code test."
+      "workflow": ".github/workflows/light-cancel-pr-ci.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule: its run enters the concurrency group of the light checks of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-codeql.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for CodeQL: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-pr-review-bot.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for the PR review bot: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-visual.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for visual regression: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-visual-update.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for the visual baselines update: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-handbook-check.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for the handbook image check: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-full-stack-e2e.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for the full-stack E2E: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
     },
     {
       "workflow": ".github/workflows/release-source-branch.yml",
       "job": "release-source",
-      "reason": "Release source policy (a PR into staging must come from this repo's develop, one into main from its staging). External/policy gate, not a code or test suite."
+      "reason": "Release source policy (a PR into staging must come from this repo's develop, one into main from its staging), run only for the release pull requests. External/policy gate, not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/release-gate-main.yml",
+      "job": "resolve",
+      "reason": "Release gate into main: finds the open release pull request staging -> main through the API for the job evaluate. Checks out nothing; not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/release-gate-main.yml",
+      "job": "evaluate",
+      "reason": "Release gate into main (stage 3 of the A38 test and review protocol): reads the release records of the release pull request's head through the API and sets the commit statuses release gate and release gate / <item>; while the gate is pending its run publishes the pending statuses and ends normally. The verdict is the commit status release gate alone, never a green run of this job. Checks out nothing; judges docs/test-results.csv and docs/response-times.csv of the head with the scripts of the default branch; not a code or test suite."
     },
     {
       "workflow": ".github/workflows/auto-release-pr.yaml",
@@ -131,18 +156,8 @@
     },
     {
       "workflow": ".github/workflows/dev.yml",
-      "job": "verify",
-      "reason": "Lint and Jest before the DEV deploy, on push to develop. Deploy pipeline, not local author CI."
-    },
-    {
-      "workflow": ".github/workflows/dev.yml",
-      "job": "build-app",
-      "reason": "DEV app build for the deploy, on push to develop. Deploy pipeline, not local author CI."
-    },
-    {
-      "workflow": ".github/workflows/dev.yml",
-      "job": "build-widget",
-      "reason": "DEV widget build for the deploy, on push to develop. Deploy pipeline, not local author CI."
+      "job": "build",
+      "reason": "Lint and both DEV builds (app and widget) for the deploy, on push to develop. Deploy pipeline, not local author CI."
     },
     {
       "workflow": ".github/workflows/dev.yml",
@@ -151,18 +166,8 @@
     },
     {
       "workflow": ".github/workflows/stg.yml",
-      "job": "verify",
-      "reason": "Lint and Jest before the STG deploy, on push to staging. Deploy pipeline, not local author CI."
-    },
-    {
-      "workflow": ".github/workflows/stg.yml",
-      "job": "build-app",
-      "reason": "STG app build for the deploy, on push to staging. Deploy pipeline, not local author CI."
-    },
-    {
-      "workflow": ".github/workflows/stg.yml",
-      "job": "build-widget",
-      "reason": "STG widget build for the deploy, on push to staging. Deploy pipeline, not local author CI."
+      "job": "build",
+      "reason": "Lint and both STG builds (app and widget) for the deploy, on push to staging. Deploy pipeline, not local author CI."
     },
     {
       "workflow": ".github/workflows/stg.yml",
@@ -198,16 +203,6 @@
       "workflow": ".github/workflows/handbook-deploy.yaml",
       "job": "build-and-deploy",
       "reason": "Handbook deploy. Deploy path; GitHub-hosted equivalent is handbook-check.yaml / build-and-smoke."
-    },
-    {
-      "workflow": ".github/workflows/a38-guard.yml",
-      "job": "guard",
-      "reason": "A38 report guard bot itself (trusted base audit of the author report). Not part of the measured local suite."
-    },
-    {
-      "workflow": ".github/workflows/a38-pr-event.yml",
-      "job": "event",
-      "reason": "Permission-less pull_request signal that starts the A38 guard on workflow_run (replaces pull_request_target). One echo step, no checkout. Not a code or test suite."
     }
   ]
 }

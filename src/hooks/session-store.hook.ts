@@ -9,12 +9,15 @@ export interface SessionStoreItem<T> {
 export interface SessionStoreInterface {
   supportIssueUid: SessionStoreItem<string>;
   paymentLinkApiUrlStore: SessionStoreItem<string>;
+  // the in-app wallet's transfer whose report the API has not confirmed yet (JSON)
+  paymentLinkReportStore: SessionStoreItem<string>;
   editMailReturn: SessionStoreItem<string>;
 }
 
 enum SessionStoreKey {
   SUPPORT_ISSUE_UID = 'dfx.supportIssueUid',
   PAYMENT_LINK_API_URL = 'dfx.paymentLinkApiUrl',
+  PAYMENT_LINK_REPORT = 'dfx.paymentLinkReport',
   EDIT_MAIL_RETURN = 'dfx.editMailReturn',
 }
 
@@ -41,6 +44,11 @@ export function useSessionStore(): SessionStoreInterface {
       get: () => get(SessionStoreKey.PAYMENT_LINK_API_URL),
       set: (value: string) => set(SessionStoreKey.PAYMENT_LINK_API_URL, value),
       remove: () => remove(SessionStoreKey.PAYMENT_LINK_API_URL),
+    },
+    paymentLinkReportStore: {
+      get: () => get(SessionStoreKey.PAYMENT_LINK_REPORT),
+      set: (value: string) => set(SessionStoreKey.PAYMENT_LINK_REPORT, value),
+      remove: () => remove(SessionStoreKey.PAYMENT_LINK_REPORT),
     },
     editMailReturn: {
       get: () => get(SessionStoreKey.EDIT_MAIL_RETURN),

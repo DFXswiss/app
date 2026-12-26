@@ -84,7 +84,6 @@ jest.mock('@dfx.swiss/react', () => ({
     isJwt: (...args: unknown[]) => mockIsJwt(...args),
   },
   useApiSession: () => ({ updateSession: mockUpdateSession }),
-  useAuth: () => ({ getSignMessage: mockGetSignMessage }),
   useSessionContext: () => mockSessionContext,
   useUserContext: () => ({
     addSpecialCode: mockAddSpecialCode,
@@ -122,6 +121,9 @@ jest.mock('../contexts/app-handling.context', () => ({
   useAppHandlingContext: () => ({
     isInitialized: mockParams.isInitialized,
     params: mockParams.current,
+    // no pending invite (the DFX API's pendingInvite): the sign-ins go as before
+    inviteKeyForSignIn: () => Promise.resolve(undefined),
+    signInParams: () => mockParams.current,
   }),
 }));
 
@@ -131,9 +133,24 @@ jest.mock('../contexts/balance.context', () => ({
   }),
 }));
 
+// The sign info of an API without the single-use challenge: the static message only.
+jest.mock('../hooks/sign-in-challenge.hook', () => ({
+  signsStaticMessage: jest.requireActual('../hooks/sign-in-challenge.hook').signsStaticMessage,
+  useSignInChallenge: () => ({
+    getSignInfo: (address: string) => mockGetSignMessage(address).then((message: string) => ({ message })),
+    authenticate: jest.fn(),
+  }),
+}));
+
 const mockLockOpenPasskey = jest.fn();
 jest.mock('../components/home/wallet/passkey-lock', () => ({
   lockOpenPasskey: () => mockLockOpenPasskey(),
+}));
+
+// The restore of the chosen browser wallet has its own tests (injected-wallet-restore.hook.test.tsx).
+const mockUseInjectedWalletRestore = jest.fn();
+jest.mock('../hooks/wallets/injected-wallet-restore.hook', () => ({
+  useInjectedWalletRestore: (isActive: boolean) => mockUseInjectedWalletRestore(isActive),
 }));
 
 // The link-login decision has its own tests (url-login-gate.test.tsx).
@@ -143,7 +160,7 @@ jest.mock('../components/url-login-gate', () => ({
 
 import { Blockchain } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import {
   supportsBlockchain,
@@ -205,6 +222,8 @@ describe('useWalletContext', () => {
 describe('WalletContextProvider', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // router.navigate() returns a promise in React Router 7.
+    mockNavigate.mockResolvedValue(undefined);
     mockSession.isInitialized = false;
     mockSession.isLoggedIn = false;
     mockParams.isInitialized = false;

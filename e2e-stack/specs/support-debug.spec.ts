@@ -23,9 +23,11 @@ import {
   withDb,
 } from './fixtures';
 import { cleanupCreatedData } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 import type { TestRole } from './fixtures/auth';
 
 const PATH = '/support/debug';
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 function isDebugRequest(url: string, method: string): boolean {
   return method === 'POST' && new URL(url).pathname.endsWith('/v1/support/debug');
@@ -35,8 +37,12 @@ async function run(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Run' }).click();
 }
 
-async function expectRedirectedHome(page: Page, message: string): Promise<void> {
-  await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/');
+async function expectRedirectedFromRoot(page: Page, message: string): Promise<void> {
+  if (ROOT_LOGIN_REDIRECT) {
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/account');
+  } else {
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/');
+  }
 }
 
 /** The answer of the API to a query, sent directly; polls while the process map is changing. */
@@ -61,21 +67,23 @@ test.describe('Support debug query', () => {
     await cleanupCreatedData();
   });
 
-  test('/support/debug sends a customer back to the home page', async ({ page }) => {
+  test('/support/debug sends a customer through the root according to rootLoginRedirect', async ({ page }) => {
     const customer = await createUser({ tag: 'debug-query-customer', language: 'EN' });
 
     await gotoWithSession(page, PATH, customer.jwt);
 
-    await expectRedirectedHome(page, 'a customer may not open the debug query');
+    await expectRedirectedFromRoot(page, 'a customer may not open the debug query');
   });
 
-  test('/support/debug sends a RealUnit staff member back to the home page', async ({ page }) => {
+  test('/support/debug sends a RealUnit staff member through the root according to rootLoginRedirect', async ({
+    page,
+  }) => {
     // RealUnit is staff, but not above Debug in the API's role hierarchy
     const { jwt } = await loginAs('RealUnit');
 
     await gotoWithSession(page, PATH, jwt);
 
-    await expectRedirectedHome(page, 'RealUnit may not open the debug query');
+    await expectRedirectedFromRoot(page, 'RealUnit may not open the debug query');
   });
 
   for (const role of ['Debug', 'Support', 'Compliance', 'Admin'] as TestRole[]) {
@@ -92,7 +100,8 @@ test.describe('Support debug query', () => {
       expect((await answer).status()).toBe(201);
 
       const table = page.getByRole('table', { name: 'Result' });
-      await expect(table.getByRole('columnheader')).toHaveText(['id', 'uniqueName']);
+      // thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
+      await expect(table.locator('thead th')).toHaveText(['id', 'uniqueName']);
       const rows = table.locator('tbody tr');
       await expect(rows).toHaveCount(expected.length);
       for (const [index, asset] of expected.entries()) {
@@ -121,7 +130,7 @@ test.describe('Support debug query', () => {
     await run(page);
 
     const table = page.getByRole('table', { name: 'Result' });
-    await expect(table.getByRole('columnheader')).toHaveText(['name']);
+    await expect(table.locator('thead th')).toHaveText(['name']);
     await expect(table.locator('tbody tr')).toHaveCount(1);
     await expect(table.locator('tbody tr').getByRole('cell')).toHaveText([asset.uniqueName]);
   });
@@ -166,6 +175,7 @@ test.describe('Support debug query', () => {
   });
 
   test('the endpoint switched off in the API shows "Endpoint disabled"', async ({ page }) => {
+    test.setTimeout(300_000); // two waits of up to 120 s for the process map below
     const { jwt } = await loginAs('Debug');
     const before = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = 'disabledProcess'`);
 

@@ -57,8 +57,14 @@ jest.mock('@dfx.swiss/react', () => ({
 const mockSetParams = jest.fn();
 const mockSetRedirectPath = jest.fn();
 
-const mockState: { language: { symbol: string } | undefined; enabled: Set<string>; testNetwork: boolean } = {
+const mockState: {
+  language: { symbol: string } | undefined;
+  languagesUnavailable: boolean;
+  enabled: Set<string>;
+  testNetwork: boolean;
+} = {
   language: { symbol: 'DE' },
+  languagesUnavailable: false,
   enabled: new Set<string>(),
   testNetwork: false,
 };
@@ -97,7 +103,7 @@ jest.mock('../components/url-login-gate', () => ({
 }));
 
 jest.mock('../contexts/settings.context', () => ({
-  useSettingsContext: () => ({ language: mockState.language }),
+  useSettingsContext: () => ({ language: mockState.language, languagesUnavailable: mockState.languagesUnavailable }),
 }));
 
 jest.mock('../hooks/feature-flag.hook', () => ({
@@ -390,6 +396,36 @@ describe('FeatureTree', () => {
     );
   });
 
+  it('gates the login-with-agent tile with its app picture to the test hosts or the agent feature', () => {
+    const login = FeatureTree.find((page) => page.id === 'login');
+    const agent = login?.tiles.find((tile) => tile.id === 'login-with-agent');
+    expect(agent).toEqual({
+      id: 'login-with-agent',
+      title: 'AI agent',
+      img: '/images/wallets/ai-agent.svg',
+      feature: 'agent',
+      openOnTestNetwork: true,
+      wallet: { type: WalletType.CLI_ETH, blockchain: Blockchain.ETHEREUM, agentLogin: true },
+      blockchains: [Blockchain.ETHEREUM],
+    });
+  });
+
+  it('gives the login-with-passkey tile the link /wallet and no wallet of its own', () => {
+    const login = FeatureTree.find((page) => page.id === 'login');
+    const passkey = login?.tiles.find((tile) => tile.id === 'login-with-passkey');
+    expect(passkey).toEqual({
+      id: 'login-with-passkey',
+      img: '/images/login-passkey.jpg',
+      feature: 'passkey',
+      link: '/wallet',
+      walletType: WalletType.PASSKEY,
+      blockchains: [Blockchain.BITCOIN],
+    });
+    // No wallet of its own: without a fresh sign-in target the tile is a link to /wallet; with one, handleNext of
+    // home.screen.tsx signs in on /login through the passkey wallet (#2183), not through a wallet of this entry.
+    expect(passkey && 'wallet' in passkey).toBe(false);
+  });
+
   it('ends the home toolbox with a passkey-gated Wallet tile that links to /wallet', () => {
     const home = FeatureTree.find((page) => page.id === 'home');
     expect(home?.tiles.map((tile) => tile.id)).toEqual(['buy', 'sell', 'swap', 'wallet']);
@@ -447,11 +483,12 @@ describe('useFeatureTree', () => {
     mockSetParams.mockClear();
     mockSetRedirectPath.mockClear();
     mockState.language = { symbol: 'DE' };
+    mockState.languagesUnavailable = false;
     mockState.enabled = new Set<string>();
     mockState.testNetwork = false;
   });
 
-  it('shows the DFX Wallet on PRD only with the passkey flag', () => {
+  it('shows the DFX Wallet on PRD only with the passkey gate (walletEntryPoints or the flag)', () => {
     const { result } = renderHook(() => useFeatureTree());
 
     const withoutFlag = definedPage(result.current.getPage('wallets')).tiles.map((tile) => tile.id);
@@ -491,6 +528,32 @@ describe('useFeatureTree', () => {
     mockState.language = undefined;
     const { result } = renderHook(() => useFeatureTree());
     expect(result.current.getPage('login')).toBeUndefined();
+  });
+
+  it('gives the page without a language while the languages could not be loaded (offline start), with EN images', () => {
+    mockState.language = undefined;
+    mockState.languagesUnavailable = true;
+    const { result } = renderHook(() => useFeatureTree());
+    const page = definedPage(result.current.getPage('login'));
+    expect(page.id).toBe('login');
+    const remote = page.tiles.filter((tile) => tile.img.startsWith('https://'));
+    expect(remote.length).toBeGreaterThan(0);
+    for (const tile of remote) expect(tile.img.endsWith('_en.jpg')).toBe(true);
+  });
+
+  it('keeps the agent tile with its own picture only on a test host or with the agent feature', () => {
+    const ids = () => {
+      const { result, unmount } = renderHook(() => useFeatureTree());
+      const tiles = definedPage(result.current.getPage('login')).tiles;
+      unmount();
+      return tiles;
+    };
+    expect(ids().map((tile) => tile.id)).not.toContain('login-with-agent');
+    mockState.testNetwork = true;
+    expect(ids().find((tile) => tile.id === 'login-with-agent')?.img).toBe('/images/wallets/ai-agent.svg');
+    mockState.testNetwork = false;
+    mockState.enabled = new Set(['agent']);
+    expect(ids().find((tile) => tile.id === 'login-with-agent')?.img).toBe('/images/wallets/ai-agent.svg');
   });
 
   it('builds login image URLs with known language symbols and falls back to EN', () => {

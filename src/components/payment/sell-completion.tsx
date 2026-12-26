@@ -23,9 +23,11 @@ interface SellCompletionProps {
   paymentInfo: Sell;
   navigateOnClose: boolean;
   txId?: string;
+  // Close on the passkey wallet's own sell page: back into the wallet, never to the app's account screen.
+  onClose?: () => void;
 }
 
-export function SellCompletion({ paymentInfo, navigateOnClose, txId }: SellCompletionProps): JSX.Element {
+export function SellCompletion({ paymentInfo, navigateOnClose, txId, onClose }: SellCompletionProps): JSX.Element {
   const { copy } = useClipboard();
   const { translate } = useSettingsContext();
   const { closeServices } = useAppHandlingContext();
@@ -34,6 +36,7 @@ export function SellCompletion({ paymentInfo, navigateOnClose, txId }: SellCompl
   const [isClosed, setIsClosed] = useState(false);
 
   function close() {
+    if (onClose) return onClose();
     closeServices({ type: CloseType.SELL, isComplete: true, sell: paymentInfo }, navigateOnClose);
     setIsClosed(true);
   }

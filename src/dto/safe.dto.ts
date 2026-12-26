@@ -67,5 +67,7 @@ export interface CustodyAccount {
   description?: string;
   isLegacy: boolean;
   accessLevel: CustodyAccountAccessLevel;
+  /** The API's decision whether the caller owns this account rather than being granted access to it. */
+  isOwner: boolean;
   owner?: CustodyAccountOwner;
 }

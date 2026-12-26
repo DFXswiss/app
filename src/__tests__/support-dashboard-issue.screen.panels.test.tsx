@@ -15,6 +15,20 @@ const mockClearDraft = jest.fn();
 const mockToBase64 = jest.fn();
 const mockSaveBufferedFile = jest.fn();
 const mockWriteDraft = jest.fn();
+const mockCheckPlaceholders = jest.fn();
+const mockResolveTemplate = jest.fn();
+const openPlaceholders = async (text: string): Promise<{ key: string }[]> =>
+  text.includes('$x') ? [{ key: 'x' }] : [];
+const fillTemplate = async (
+  content: string,
+  _target: unknown,
+  transactionId?: number,
+): Promise<Record<string, unknown>> => ({
+  content: transactionId ? `${content} #${transactionId}` : content,
+  placeholders: [],
+  missing: [],
+  requiresTransactionSelection: content.startsWith('ARRAY') && transactionId == null,
+});
 
 const mockParams: { id?: string } = { id: '1' };
 const mockSession: { role?: string } = { role: 'Admin' };
@@ -165,6 +179,13 @@ jest.mock('src/components/compliance/staff-identity', () => ({
   staffNameLoadError: (error: string) => `Staff name error: ${error}`,
 }));
 
+// The API's answer for the session (capabilities of GET /v2/user), standing in for the session's role.
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({
+    user: jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockSession.role),
+  }),
+}));
+
 jest.mock('src/hooks/guard.hook', () => ({ useSupportDashboardGuard: () => undefined }));
 
 jest.mock('src/hooks/support-dashboard.hook', () => ({
@@ -214,11 +235,12 @@ jest.mock('src/util/support-helpers', () => ({
   typeLabel: (type: string) => type,
 }));
 jest.mock('src/util/support-draft', () => ({ writeDraft: (...args: unknown[]) => mockWriteDraft(...args) }));
-jest.mock('src/util/template-placeholders', () => ({
-  detectPlaceholders: (text: string) => (text.includes('$x') ? [{ fullKey: 'x' }] : []),
-  requiresArraySelection: (content: string) => content.startsWith('ARRAY'),
-  resolvePlaceholders: (content: string, _ctx: unknown, selections: { transactionId?: number }) =>
-    selections.transactionId ? `${content} #${selections.transactionId}` : content,
+// A stand-in for the template API: '$x' is an open placeholder, an 'ARRAY' template needs a transaction.
+jest.mock('src/hooks/support-templates.hook', () => ({
+  useTemplates: () => ({
+    resolveTemplate: (...args: unknown[]) => mockResolveTemplate(...args),
+    checkPlaceholders: (...args: unknown[]) => mockCheckPlaceholders(...args),
+  }),
 }));
 jest.mock('src/util/utils', () => ({
   saveBufferedFile: (...args: unknown[]) => mockSaveBufferedFile(...args),
@@ -250,6 +272,19 @@ function issue(id: number, extra: Record<string, unknown> = {}): Record<string, 
 
 function rowText(label: string): string | null {
   return screen.getByTestId(`row-${label}`).textContent;
+}
+
+// The API checks every composer text after a 300 ms pause; this waits for that check and its answer, so a send that
+// follows uses it instead of checking the text itself.
+async function waitForSendReady(): Promise<void> {
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+}
+
+// Waits until the API answered the check of `text`, for a composer whose Send stays disabled for another reason.
+async function waitForCheckOf(text: string): Promise<void> {
+  await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith(text));
+  await act(async () => undefined);
 }
 
 async function renderLoaded(): Promise<ReturnType<typeof render>> {
@@ -289,6 +324,8 @@ beforeEach(() => {
   mockSendMessage.mockResolvedValue(undefined);
   mockGetUserData.mockResolvedValue({ userData: { id: 8 }, transactions: [{ id: 5 }] });
   mockToBase64.mockImplementation((file: File) => Promise.resolve(`b64-${file.name}`));
+  mockCheckPlaceholders.mockImplementation(openPlaceholders);
+  mockResolveTemplate.mockImplementation(fillTemplate);
   jest.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
   jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
 });
@@ -780,6 +817,7 @@ describe('SupportDashboardIssueScreen composer', () => {
     mockDraftText = 'hello';
     mockSendMessage.mockReturnValue(new Promise(() => undefined));
     await renderLoaded();
+    await waitForSendReady();
     const textarea = screen.getByPlaceholderText(/Type a message/);
 
     await act(async () => fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true }));
@@ -805,6 +843,7 @@ describe('SupportDashboardIssueScreen composer', () => {
   it('sends a text message on the shortcut and ignores other keys', async () => {
     mockDraftText = 'hello';
     await renderLoaded();
+    await waitForSendReady();
 
     const textarea = screen.getByPlaceholderText(/Type a message/);
     fireEvent.keyDown(textarea, { key: 'Enter' });
@@ -827,15 +866,25 @@ describe('SupportDashboardIssueScreen composer', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 
-  it('refuses to send a text with unresolved placeholders', async () => {
+  it('shows the placeholders the API finds in the composer and blocks the send button', async () => {
     mockDraftText = 'Dear $x';
     await renderLoaded();
 
-    expect(screen.getByRole('button', { name: 'Send' })).toHaveAttribute(
-      'title',
-      'Text enthält noch Platzhalter: $x – bitte manuell korrigieren.',
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Send' })).toHaveAttribute(
+        'title',
+        'Text enthält noch Platzhalter: $x – bitte manuell korrigieren.',
+      ),
     );
+    expect(mockCheckPlaceholders).toHaveBeenCalledWith('Dear $x');
     expect(screen.getByText(/Der Text enthält noch Platzhalter/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it('refuses to send a text the API finds placeholders in', async () => {
+    mockDraftText = 'Dear $x';
+    await renderLoaded();
+    await waitFor(() => expect(screen.getByText(/Der Text enthält noch Platzhalter/)).toBeInTheDocument());
 
     await act(async () =>
       fireEvent.keyDown(screen.getByPlaceholderText(/Type a message/), { key: 'Enter', metaKey: true }),
@@ -845,10 +894,214 @@ describe('SupportDashboardIssueScreen composer', () => {
     expect(mockSendMessage).not.toHaveBeenCalled();
   });
 
+  it('asks the API for every text, also one without a dollar sign, but not for a blank composer', async () => {
+    await renderLoaded();
+    await act(async () => new Promise((r) => setTimeout(r, 350)));
+    expect(mockCheckPlaceholders).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByPlaceholderText(/Type a message/), { target: { value: 'hello' } });
+    await waitForCheckOf('hello');
+    expect(mockCheckPlaceholders).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['shortcut'], ['button']])(
+    'checks exactly the typed text and sends it when the %s comes before the composer check answered',
+    async (way) => {
+      await renderLoaded();
+      const textarea = screen.getByPlaceholderText(/Type a message/);
+      fireEvent.change(textarea, { target: { value: 'typed and sent' } });
+
+      // Right after typing, before the pause of the composer check ended: the send checks the text itself.
+      expect(mockCheckPlaceholders).not.toHaveBeenCalled();
+      await act(async () =>
+        way === 'shortcut'
+          ? fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true })
+          : fireEvent.click(screen.getByRole('button', { name: 'Send' })),
+      );
+
+      expect(mockCheckPlaceholders).toHaveBeenCalledWith('typed and sent');
+      expect(mockSendMessage).toHaveBeenCalledTimes(1);
+      expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'typed and sent' });
+      expect(mockClearDraft).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('sends nothing when the check on a send before the composer check answered finds placeholders', async () => {
+    await renderLoaded();
+    const textarea = screen.getByPlaceholderText(/Type a message/);
+    fireEvent.change(textarea, { target: { value: 'Dear $x' } });
+
+    await act(async () => fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true }));
+
+    expect(mockCheckPlaceholders).toHaveBeenCalledWith('Dear $x');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('unausgefüllte Platzhalter: $x');
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(textarea).toBeEnabled();
+  });
+
+  it('asks the API once per pause, not once per keystroke', async () => {
+    await renderLoaded();
+    const textarea = screen.getByPlaceholderText(/Type a message/);
+
+    fireEvent.change(textarea, { target: { value: 'h' } });
+    fireEvent.change(textarea, { target: { value: 'he' } });
+    fireEvent.change(textarea, { target: { value: 'hey' } });
+    await waitForSendReady();
+
+    expect(mockCheckPlaceholders).toHaveBeenCalledTimes(1);
+    expect(mockCheckPlaceholders).toHaveBeenCalledWith('hey');
+  });
+
+  it('sends a text with a dollar sign once the API found no placeholder', async () => {
+    mockDraftText = 'costs $5';
+    await renderLoaded();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+
+    expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
+  });
+
+  // The composer check of 'costs $5' fails once; the send then checks the text again.
+  async function renderWithFailedCheck(failure: unknown = new Error('check down')): Promise<ReturnType<typeof render>> {
+    mockDraftText = 'costs $5';
+    mockCheckPlaceholders.mockRejectedValueOnce(failure);
+    const view = await renderLoaded();
+    await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('costs $5'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    return view;
+  }
+
+  it.each([
+    [new Error('still down'), 'still down'],
+    ['broken', 'Placeholder check failed'],
+  ])('checks again on send after a failed check and names a second failure (%p)', async (failure, text) => {
+    await renderWithFailedCheck();
+    mockCheckPlaceholders.mockRejectedValueOnce(failure);
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+
+    expect(mockCheckPlaceholders).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('error-hint')).toHaveTextContent(text);
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(mockClearDraft).not.toHaveBeenCalled();
+
+    // The failed check released the send: the composer is open again and the next Send goes out.
+    expect(screen.getByPlaceholderText(/Type a message/)).toBeEnabled();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
+  });
+
+  it('sends once and blocks the composer when Send and the shortcut repeat during the check on send', async () => {
+    await renderWithFailedCheck();
+    let finish: () => void = () => undefined;
+    mockCheckPlaceholders.mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve([]))));
+    const textarea = screen.getByPlaceholderText(/Type a message/);
+
+    const sendButton = screen.getByRole('button', { name: 'Send' });
+    // A double click: the second click comes before the screen rendered the first one.
+    await act(async () => {
+      fireEvent.click(sendButton);
+      fireEvent.click(sendButton);
+    });
+    await act(async () => fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true }));
+
+    expect(mockCheckPlaceholders).toHaveBeenCalledTimes(2);
+    expect(textarea).toBeDisabled();
+    expect(screen.getByRole('button', { name: '...' })).toBeDisabled();
+    expect(screen.getByTitle('Vorlage einfügen')).toBeDisabled();
+    await act(async () => finish());
+
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
+    expect(mockClearDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[new Error('check down')], ['broken']])(
+    'sends once the check on send succeeds after a failed check (%p)',
+    async (failure) => {
+      await renderWithFailedCheck(failure);
+
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+
+      expect(mockCheckPlaceholders).toHaveBeenCalledTimes(2);
+      expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    },
+  );
+
+  it('refuses to send when the check on send finds placeholders', async () => {
+    await renderWithFailedCheck();
+    mockCheckPlaceholders.mockResolvedValueOnce([{ key: 'userData.mail' }]);
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('unausgefüllte Platzhalter: $userData.mail');
+    expect(screen.getByText(/Der Text enthält noch Platzhalter/)).toBeInTheDocument();
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    // The send is released, so the clerk can correct the text.
+    expect(screen.getByPlaceholderText(/Type a message/)).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+  });
+
+  it.each([[[]], [new Error('late failure')]])(
+    'sends nothing and shows nothing when the clerk left the ticket during the check on send (%#)',
+    async (answer) => {
+      const view = await renderWithFailedCheck();
+      let finish: () => void = () => undefined;
+      mockCheckPlaceholders.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          finish = () => (Array.isArray(answer) ? resolve(answer) : reject(answer));
+        }),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      mockParams.id = '2';
+      view.rerender(<SupportDashboardIssueScreen />);
+      expect(await screen.findByText('Ticket 2')).toBeInTheDocument();
+      await act(async () => finish());
+
+      expect(mockSendMessage).not.toHaveBeenCalled();
+      expect(screen.queryByText('late failure')).not.toBeInTheDocument();
+
+      // The dropped check released the send of ticket 1: back on it, Send goes out after a new check.
+      mockParams.id = '1';
+      view.rerender(<SupportDashboardIssueScreen />);
+      expect(await screen.findByText('Ticket 1')).toBeInTheDocument();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+      expect(mockSendMessage).toHaveBeenCalledTimes(1);
+      expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
+    },
+  );
+
+  it.each([[[{ key: 'x' }]], [new Error('late failure')]])(
+    'drops a check answer that arrives after the text changed (%#)',
+    async (answer) => {
+      mockDraftText = 'Dear $x';
+      let finish: () => void = () => undefined;
+      mockCheckPlaceholders.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          finish = () => (Array.isArray(answer) ? resolve(answer) : reject(answer));
+        }),
+      );
+      await renderLoaded();
+      await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('Dear $x'));
+
+      fireEvent.change(screen.getByPlaceholderText(/Type a message/), { target: { value: 'Dear Ada' } });
+      await act(async () => finish());
+
+      expect(screen.queryByText(/Der Text enthält noch Platzhalter/)).not.toBeInTheDocument();
+      await waitForSendReady();
+      expect(mockCheckPlaceholders).toHaveBeenLastCalledWith('Dear Ada');
+    },
+  );
+
   it('waits for the staff name before sending', async () => {
     mockDraftText = 'hello';
     mockStaff.isLoading = true;
     await renderLoaded();
+    await waitForCheckOf('hello');
 
     expect(screen.getByTitle('Author')).toHaveTextContent('…');
     await act(async () =>
@@ -862,6 +1115,7 @@ describe('SupportDashboardIssueScreen composer', () => {
     mockDraftText = 'hello';
     mockStaff.name = undefined;
     const { unmount } = await renderLoaded();
+    await waitForCheckOf('hello');
 
     expect(screen.getByTitle('Author')).toHaveTextContent('—');
     expect(screen.getByTestId('error-hint')).toHaveTextContent('Staff name missing');
@@ -870,9 +1124,11 @@ describe('SupportDashboardIssueScreen composer', () => {
     );
     expect(screen.getAllByTestId('error-hint')[0]).toHaveTextContent('Staff name missing');
     unmount();
+    mockCheckPlaceholders.mockClear();
 
     mockStaff.error = 'lookup failed';
     await renderLoaded();
+    await waitForCheckOf('hello');
     await act(async () =>
       fireEvent.keyDown(screen.getByPlaceholderText(/Type a message/), { key: 'Enter', metaKey: true }),
     );
@@ -883,6 +1139,7 @@ describe('SupportDashboardIssueScreen composer', () => {
   it('attaches files, removes one and sends the rest with the text on the last file', async () => {
     mockDraftText = 'see attached';
     await renderLoaded();
+    await waitForSendReady();
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     const click = jest.spyOn(input, 'click').mockImplementation(() => undefined);
 
@@ -940,6 +1197,7 @@ describe('SupportDashboardIssueScreen composer', () => {
     mockDraftText = 'hello';
     mockSendMessage.mockRejectedValueOnce(new Error('server down'));
     await renderLoaded();
+    await waitForSendReady();
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
 
@@ -953,18 +1211,20 @@ describe('SupportDashboardIssueScreen composer', () => {
 
     await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
     expect(mockGetUserData).toHaveBeenCalledWith(8);
-    fireEvent.click(screen.getByRole('button', { name: 'insert-simple' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-simple' })));
+    expect(mockResolveTemplate).toHaveBeenCalledWith('Simple template', { issueId: 1 }, undefined);
     expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('Hi\nSimple template');
 
-    fireEvent.click(screen.getByRole('button', { name: 'insert-array' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-array' })));
     expect(screen.getByTestId('array-picker')).toHaveAttribute('data-open', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'cancel-array' }));
     expect(screen.getByTestId('array-picker')).toHaveAttribute('data-open', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'select-transaction' }));
     expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('Hi\nSimple template');
 
-    fireEvent.click(screen.getByRole('button', { name: 'insert-array' }));
-    fireEvent.click(screen.getByRole('button', { name: 'select-transaction' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-array' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'select-transaction' })));
+    expect(mockResolveTemplate).toHaveBeenLastCalledWith('ARRAY template', { issueId: 1 }, 5);
     expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('Hi\nSimple template\nARRAY template #5');
 
     fireEvent.click(screen.getByRole('button', { name: 'close-picker' }));
@@ -980,9 +1240,100 @@ describe('SupportDashboardIssueScreen composer', () => {
     await renderLoaded();
 
     await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
-    fireEvent.click(screen.getByRole('button', { name: 'insert-simple' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-simple' })));
 
     expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('Simple template');
+  });
+
+  it.each([
+    [new Error('fill down'), 'fill down'],
+    ['nope', 'Failed to fill template'],
+  ])('names a template the API could not fill (%p)', async (failure, text) => {
+    await renderLoaded();
+    mockResolveTemplate.mockRejectedValueOnce(failure);
+
+    await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-simple' })));
+
+    expect(screen.getByTestId('error-hint')).toHaveTextContent(text);
+    expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('');
+  });
+
+  it.each([
+    [{ content: 'late', placeholders: [], missing: [], requiresTransactionSelection: false }],
+    [new Error('late failure')],
+  ])('drops a late template answer for a ticket the clerk has left (%#)', async (answer) => {
+    const view = await renderLoaded();
+    let finish: () => void = () => undefined;
+    mockResolveTemplate.mockReturnValueOnce(
+      new Promise((resolve, reject) => (finish = () => (answer instanceof Error ? reject(answer) : resolve(answer)))),
+    );
+
+    await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
+    fireEvent.click(screen.getByRole('button', { name: 'insert-simple' }));
+    mockParams.id = '2';
+    view.rerender(<SupportDashboardIssueScreen />);
+    expect(await screen.findByText('Ticket 2')).toBeInTheDocument();
+    await act(async () => finish());
+
+    expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
+    // The insert left behind on ticket 1 does not hold the send of ticket 2.
+    fireEvent.change(screen.getByPlaceholderText(/Type a message/), { target: { value: 'hi' } });
+    await waitForSendReady();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(mockSendMessage).toHaveBeenCalledWith(2, { author: 'Rita', message: 'hi' });
+  });
+
+  it('holds Send while a template insert is under way and sends the text with the template', async () => {
+    mockDraftText = 'Hi';
+    await renderLoaded();
+    await waitForSendReady();
+    let finish: () => void = () => undefined;
+    mockResolveTemplate.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({ content: 'Filled', placeholders: [], missing: [], requiresTransactionSelection: false });
+      }),
+    );
+
+    await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-simple' })));
+    const textarea = screen.getByPlaceholderText(/Type a message/);
+
+    // Send and the shortcut do nothing while the API fills the template.
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await act(async () => fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true }));
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(mockClearDraft).not.toHaveBeenCalled();
+
+    await act(async () => finish());
+    expect(textarea).toHaveValue('Hi\nFilled');
+    await waitForSendReady();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'Hi\nFilled' });
+  });
+
+  it('inserts no template while a send is under way and says so', async () => {
+    mockDraftText = 'Hi';
+    mockSendMessage.mockReturnValue(new Promise(() => undefined));
+    await renderLoaded();
+    await waitForSendReady();
+
+    await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
+    await act(async () =>
+      fireEvent.keyDown(screen.getByPlaceholderText(/Type a message/), { key: 'Enter', metaKey: true }),
+    );
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-simple' })));
+
+    expect(mockResolveTemplate).not.toHaveBeenCalled();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent(
+      'Vorlage nicht eingefügt – die Nachricht wird gerade gesendet. Bitte danach erneut einfügen.',
+    );
   });
 
   it('shows why the user data for templates could not be loaded', async () => {

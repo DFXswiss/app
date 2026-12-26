@@ -84,6 +84,41 @@ export async function payTo(address: string, sats: number): Promise<string> {
   return bitcoinRpc<string>('sendtoaddress', [address, sats / SATS_PER_BTC], FUNDING_WALLET);
 }
 
+/**
+ * Spends every coin of a BIP-84 account to `destination` from the node, outside wallet-api: the node gets the
+ * account's private key (`tprv` of m/84'/1'/0') in a wallet of its own, finds the coins of its receive and change
+ * addresses and sends them all. A payment wallet-api prepared from those coins can then never be broadcast. Returns
+ * the txid of the spend, which stays in the mempool.
+ */
+export async function spendAccountElsewhere(accountTprv: string, destination: string): Promise<string> {
+  const name = `e2e-elsewhere-${Date.now()}`;
+  // descriptors, blank, with private keys
+  await bitcoinRpc('createwallet', [name, false, true, '', false, true]);
+  const descriptors = await Promise.all(
+    [0, 1].map(async (chain) => {
+      const desc = `wpkh(${accountTprv}/${chain}/*)`;
+      // The checksum getdescriptorinfo answers is the one of the descriptor as given, here the private form.
+      const { checksum } = await bitcoinRpc<{ checksum: string }>('getdescriptorinfo', [desc]);
+      return { desc: `${desc}#${checksum}`, timestamp: 0, range: [0, 60], active: false };
+    }),
+  );
+  const imported = await bitcoinRpc<{ success: boolean; error?: { message: string } }[]>(
+    'importdescriptors',
+    [descriptors],
+    name,
+  );
+  const failed = imported.find((result) => !result.success);
+  if (failed) throw new Error(`importdescriptors: ${failed.error?.message ?? 'failed'}`);
+  // sendall recipients, conf_target, estimate_mode, fee_rate (sat/vB): regtest has no fee estimates.
+  const { txid, complete } = await bitcoinRpc<{ txid: string; complete: boolean }>(
+    'sendall',
+    [[destination], null, 'unset', 5],
+    name,
+  );
+  if (!complete) throw new Error('sendall did not sign the spend');
+  return txid;
+}
+
 export async function mempoolTxids(): Promise<string[]> {
   return bitcoinRpc<string[]>('getrawmempool');
 }

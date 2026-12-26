@@ -4,6 +4,7 @@ import PasskeyWalletHistory, {
   PasskeyHistory,
   PasskeyTx,
 } from '../components/home/wallet/passkey-wallet-history';
+import { FeatureFlags } from '../config/feature-flags';
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_: string, text: string) => text }),
@@ -22,7 +23,7 @@ describe('Passkey wallet history', () => {
   it.each([
     ['buy', 'in', '-1 BTC', 'text-dfxGreen-300', 'M12 5v14M5 12h14'],
     ['buy', 'out', '+1 BTC', '', 'M12 5v14M5 12h14'],
-    ['receive', 'in', '1 BTC', 'text-dfxGreen-300', 'M17 7L7 17M15 17H7V9'],
+    ['receive', 'in', '1 BTC', 'text-dfxGreen-300', 'M7 7L17 17M17 9V17H9'],
     [
       'sell',
       'out',
@@ -204,6 +205,118 @@ describe('Passkey wallet history', () => {
     }
   });
 
+  it('names the final state of a row that ended without success in red, and not for a pending row', () => {
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            { ...items[0], statusLabel: 'Failed' },
+            { ...items[1], pending: true, pendingLabel: 'Processing', statusLabel: 'Returned' },
+          ],
+          hasMore: false,
+        }}
+      />,
+    );
+    expect(screen.getByText('Failed')).toHaveClass('text-dfxRedBlue-400');
+    expect(screen.getByText('Processing')).toHaveClass('text-dfxYellow-700');
+    expect(screen.queryByText('Returned')).not.toBeInTheDocument();
+    // A row that ended is not marked as pending: its amount keeps the colour of its direction.
+    const [ended, stillPending] = screen.getAllByText('1 BTC');
+    expect(ended).toHaveClass('text-dfxGreen-300');
+    expect(stillPending).toHaveClass('text-dfxYellow-700');
+    // An ordinary failed row keeps the icon of its kind and no alert; only a row marked `failed` is shown as an error.
+    expect(screen.getAllByTestId('passkey-history-icon')[0]).toHaveAttribute('data-icon', 'receive');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  // The welcome grant of Waystone in its states (waystoneHistory): failed paid nothing, so it looks like no payment.
+  const grant: PasskeyTx = {
+    type: 'receive',
+    direction: 'in',
+    title: 'Starting test coins',
+    date: '',
+    fiatValue: '',
+    amount: '+10000 sats',
+    network: 'Waystone',
+    networkKey: 'waystone',
+    kind: 'welcomeGrant',
+  };
+  const RECEIVE_PATH = 'M7 7L17 17M17 9V17H9';
+
+  it('shows a failed welcome grant as an error without amount, sign, received colour or received icon', () => {
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            {
+              ...grant,
+              amount: '',
+              status: 'failed',
+              statusLabel: 'The starting test coins could not be sent.',
+              failed: true,
+            },
+          ],
+          hasMore: false,
+        }}
+      />,
+    );
+    const row = screen.getByTestId('passkey-history-row');
+    expect(row).toHaveAttribute('data-status', 'failed');
+    expect(row).not.toHaveTextContent('+');
+    expect(row).not.toHaveTextContent('sats');
+    const amount = screen.getByTestId('passkey-history-amount');
+    expect(amount).toBeEmptyDOMElement();
+    expect(amount).not.toHaveClass('text-dfxGreen-300');
+    const icon = screen.getByTestId('passkey-history-icon');
+    expect(icon).toHaveAttribute('data-icon', 'failed');
+    expect(icon).toHaveClass('text-dfxRedBlue-400');
+    expect(icon).not.toHaveClass('text-dfxBlue-800');
+    expect(icon.querySelector('path')).not.toHaveAttribute('d', RECEIVE_PATH);
+    expect(screen.getByRole('alert')).toHaveTextContent('The starting test coins could not be sent.');
+    expect(screen.getByRole('alert')).toHaveClass('text-dfxRedBlue-400');
+    expect(row.tagName).toBe('DIV');
+  });
+
+  it('keeps the pending, confirmed and retired welcome grant as they were', () => {
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            {
+              ...grant,
+              status: 'pending',
+              pending: true,
+              pendingLabel: '10000 sats are being prepared for this wallet.',
+            },
+            { ...grant, kind: 'received', status: 'confirmed', title: 'Received', date: 'Block 104' },
+            {
+              ...grant,
+              amount: '',
+              status: 'retired',
+              statusLabel:
+                'The one-time grant is linked to an earlier address of this wallet. No new grant is available.',
+            },
+          ],
+          hasMore: false,
+        }}
+      />,
+    );
+    const [pending, confirmed, retired] = screen.getAllByTestId('passkey-history-row');
+    const amountOf = (row: HTMLElement) => row.querySelector('[data-testid="passkey-history-amount"]');
+    const iconOf = (row: HTMLElement) => row.querySelector('[data-testid="passkey-history-icon"]');
+    expect(amountOf(pending)).toHaveTextContent('+10000 sats');
+    expect(amountOf(pending)).toHaveClass('text-dfxYellow-700');
+    expect(iconOf(pending)).toHaveAttribute('data-icon', 'clock');
+    expect(amountOf(confirmed)).toHaveTextContent('+10000 sats');
+    expect(amountOf(confirmed)).toHaveClass('text-dfxGreen-300');
+    expect(iconOf(confirmed)).toHaveAttribute('data-icon', 'receive');
+    expect(iconOf(confirmed)?.querySelector('path')).toHaveAttribute('d', RECEIVE_PATH);
+    expect(amountOf(retired)).toBeEmptyDOMElement();
+    expect(iconOf(retired)).toHaveAttribute('data-icon', 'receive');
+    expect(retired).toHaveTextContent('No new grant is available.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('opens an entry with a txid as a focusable button and keeps entries without one static', () => {
     const onOpen = jest.fn();
     render(
@@ -232,9 +345,63 @@ describe('Passkey wallet history', () => {
     expect(screen.getByText('Without id').parentElement?.parentElement?.tagName).toBe('DIV');
   });
 
+  it('opens an entry by the page id the caller names and keeps an entry without one static', () => {
+    const onOpen = jest.fn();
+    const historyId = `h-${'H'.repeat(22)}`;
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            { ...items[0], txid: 'abc', historyId },
+            { ...items[1], txid: 'def', title: 'Without history id' },
+          ],
+          hasMore: false,
+        }}
+        pageId={(tx) => tx.historyId}
+        onOpen={onOpen}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Transaction 0/ }));
+    expect(onOpen).toHaveBeenCalledWith(historyId);
+    expect(screen.queryByRole('button', { name: /Without history id/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Without history id').parentElement?.parentElement?.tagName).toBe('DIV');
+  });
+
   it('keeps an entry with a txid static when nobody opens it', () => {
     render(<PasskeyWalletHistory history={{ items: [{ ...items[0], txid: 'abc' }], hasMore: false }} />);
     expect(screen.queryByRole('button', { name: /Transaction 0/ })).not.toBeInTheDocument();
+  });
+
+  describe('chain icon of an on-chain row', () => {
+    const original = FeatureFlags.walletOnchainIcon;
+    afterEach(() => {
+      FeatureFlags.walletOnchainIcon = original;
+    });
+    const onchainItems: PasskeyTx[] = [
+      { ...items[0], txid: 'abc', onchain: true },
+      { ...items[1], title: 'Bought', type: 'buy' },
+    ];
+
+    it('marks only the on-chain row beside its title while walletOnchainIcon is on', () => {
+      FeatureFlags.walletOnchainIcon = true;
+      render(<PasskeyWalletHistory history={{ items: onchainItems, hasMore: false }} onOpen={jest.fn()} />);
+      const icons = screen.getAllByRole('img', { name: 'On-chain' });
+      expect(icons).toHaveLength(1);
+      expect(icons[0]).toHaveAttribute('title', 'On-chain');
+      expect(icons[0].parentElement).toHaveTextContent('Transaction 0');
+      expect(icons[0]).toHaveClass('ml-1');
+      // The type icon stays the first picture of the row.
+      const row = screen.getByRole('button', { name: /Transaction 0/ });
+      expect(row.querySelector('svg path')).toHaveAttribute('d', 'M7 7L17 17M17 9V17H9');
+      expect(screen.getByText('Bought').querySelector('[data-testid="passkey-onchain-icon"]')).toBeNull();
+    });
+
+    it('marks no row while walletOnchainIcon is off', () => {
+      FeatureFlags.walletOnchainIcon = false;
+      render(<PasskeyWalletHistory history={{ items: onchainItems, hasMore: false }} />);
+      expect(screen.getByText('Transaction 0')).toBeInTheDocument();
+      expect(screen.queryByRole('img', { name: 'On-chain' })).toBeNull();
+    });
   });
 
   it('says the list is cut instead of complete when the source truncated it', () => {

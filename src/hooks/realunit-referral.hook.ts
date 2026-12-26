@@ -8,6 +8,7 @@ import {
   RealUnitPrizeWalletAlert,
   RealUnitPromoCode,
   RealUnitReferralRelation,
+  RealUnitReferralRelationDetail,
   UpdateRealUnitPromoCode,
 } from 'src/dto/realunit-referral.dto';
 import { useGuardedApi } from './guarded-api.hook';
@@ -25,24 +26,32 @@ export function useRealunitReferral() {
     });
   }
 
-  async function approveRelation(id: number, reason: string): Promise<RealUnitReferralRelation> {
-    return call<RealUnitReferralRelation>({
+  // The only read that loads the payment reference of a relation; the API answers 404 for an unknown id.
+  async function getRelation(id: number): Promise<RealUnitReferralRelationDetail> {
+    return call<RealUnitReferralRelationDetail>({
+      url: `realunit/referral/admin/relations/${id}`,
+      method: 'GET',
+    });
+  }
+
+  async function approveRelation(id: number, reason: string): Promise<RealUnitReferralRelationDetail> {
+    return call<RealUnitReferralRelationDetail>({
       url: `realunit/referral/admin/relations/${id}/approve`,
       method: 'PUT',
       data: { reason },
     });
   }
 
-  async function rejectRelation(id: number, reason: string): Promise<RealUnitReferralRelation> {
-    return call<RealUnitReferralRelation>({
+  async function rejectRelation(id: number, reason: string): Promise<RealUnitReferralRelationDetail> {
+    return call<RealUnitReferralRelationDetail>({
       url: `realunit/referral/admin/relations/${id}/reject`,
       method: 'PUT',
       data: { reason },
     });
   }
 
-  async function createManualPrize(id: number, reason: string): Promise<RealUnitReferralRelation> {
-    return call<RealUnitReferralRelation>({
+  async function createManualPrize(id: number, reason: string): Promise<RealUnitReferralRelationDetail> {
+    return call<RealUnitReferralRelationDetail>({
       url: `realunit/referral/admin/relations/${id}/manual-prize`,
       method: 'POST',
       data: { reason },
@@ -133,6 +142,7 @@ export function useRealunitReferral() {
   return useMemo(
     () => ({
       getRelations,
+      getRelation,
       approveRelation,
       rejectRelation,
       createManualPrize,

@@ -1,12 +1,17 @@
 // The error reporter pulls in the SDK, which Jest does not transform; storage itself stays real.
 jest.mock('../util/client-error', () => ({ reportClientError: jest.fn() }));
 
+import { setInviteSwitches } from '../util/invite-switches';
 import {
   checkLinkSession,
   getPendingUrlLogin,
+  headerList,
   installLinkSessionCheck,
+  isAuthorization,
+  isSameAddress,
   keepCurrentLogin,
   prepareUrlLogin,
+  requestUrl,
   switchToUrlLogin,
   takeReplacedSession,
 } from '../util/url-login';
@@ -440,5 +445,114 @@ describe('the check of a same-account link session by the API', () => {
     uninstall();
 
     expect(window.fetch).toBe(mockFetch);
+  });
+});
+
+// SEC-275: an invitation belongs to the browser before the sign-in that carries it. A launch over a stored token, also
+// an expired one, or a switch to another account ends what an earlier identity left; without any token the stored
+// invitation stays for the launch's sign-in, and an invitation in the launch's own URL stays in every case.
+describe('the invitation at a launch (SEC-275)', () => {
+  const INVITE_KEY_KEY = 'dfx.srv.inviteKey';
+  const KEY = 'Z'.repeat(43);
+  const EXPIRED = jwt({ account: 1, address: '0xa', exp: NOW / 1000 - 1 });
+  function storeInvitation(): void {
+    localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier', wallet: 'own' }));
+    localStorage.setItem(INVITE_KEY_KEY, KEY);
+  }
+
+  // the switches of the DFX API (invite-switches.ts) as a case sets them
+  beforeEach(() => {
+    setInviteSwitches({ invitation: true, pendingInvite: false });
+  });
+
+  afterEach(() => {
+    setInviteSwitches(undefined);
+  });
+
+  // a launch runs before React starts, so before the DFX API answered: the switches are unknown there in the real app
+  it.each([
+    ['pendingInvite off', { invitation: true, pendingInvite: false }],
+    ['pendingInvite on', { invitation: true, pendingInvite: true }],
+    ['switches unknown', undefined],
+  ])('ends the invite and key an earlier visit left over an expired session (%s)', (_case, switches) => {
+    setInviteSwitches(switches);
+    localStorage.setItem(SESSION_KEY, EXPIRED);
+    storeInvitation();
+    openUrl('?address=0x1&signature=sig');
+
+    expect(prepareUrlLogin(NOW)).toBe('login');
+    expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBeNull();
+    expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+  });
+
+  it('ends the invite and key at a switch to another account through the gate', () => {
+    signIn();
+    storeInvitation();
+    openUrl(`?session=${FOREIGN}`);
+    expect(prepareUrlLogin(NOW)).toBe('confirm');
+
+    switchToUrlLogin();
+
+    expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBeNull();
+    expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+  });
+
+  it.each([
+    ['pendingInvite off', { invitation: true, pendingInvite: false }],
+    ['switches unknown', undefined],
+  ])(
+    'keeps the invite and key of this visit for the launch when no session token is stored at all (%s)',
+    (_case, switches) => {
+      setInviteSwitches(switches);
+      storeInvitation();
+      openUrl('?address=0x1&signature=sig');
+
+      expect(prepareUrlLogin(NOW)).toBe('login');
+      expect(JSON.parse(localStorage.getItem(QUERY_PARAMS_KEY) ?? 'null')).toEqual({ invite: 'Earlier' });
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+    },
+  );
+
+  it('keeps the invite the launch link brings itself, over an expired session and through the gate', () => {
+    localStorage.setItem(SESSION_KEY, EXPIRED);
+    openUrl('?address=0x1&signature=sig&invite=Partner');
+
+    expect(prepareUrlLogin(NOW)).toBe('login');
+    expect(window.location.search).toBe('?address=0x1&signature=sig&invite=Partner');
+
+    signIn();
+    openUrl(`?session=${FOREIGN}&invite=Partner`);
+    expect(prepareUrlLogin(NOW)).toBe('confirm');
+    switchToUrlLogin();
+    expect(mockReplace).toHaveBeenCalledWith(`https://app.example/buy?session=${FOREIGN}&invite=Partner`);
+  });
+});
+
+// The request helpers came from session-renewal.ts, which SEC-084 removed together with the launch-signature replay.
+describe('the request helpers of the link-session check', () => {
+  it('reads header pairs, a Headers object, a plain object and no headers', () => {
+    expect(headerList([['Authorization', 'Bearer a']])).toEqual([['Authorization', 'Bearer a']]);
+    expect(headerList(new Headers({ Authorization: 'Bearer b' }))).toEqual([['authorization', 'Bearer b']]);
+    expect(headerList({ Authorization: 'Bearer c' })).toEqual([['Authorization', 'Bearer c']]);
+    expect(headerList()).toEqual([]);
+  });
+
+  it('finds the authorization header in any letter case', () => {
+    expect(isAuthorization(['AUTHORIZATION', 'x'])).toBe(true);
+    expect(isAuthorization(['Content-Type', 'x'])).toBe(false);
+  });
+
+  it('takes the address of a string, a URL and a request', () => {
+    expect(requestUrl('https://api.example/v2/user')).toBe('https://api.example/v2/user');
+    expect(requestUrl(new URL('https://api.example/v2/user'))).toBe('https://api.example/v2/user');
+    expect(requestUrl({ url: 'https://api.example/v1/auth' } as Request)).toBe('https://api.example/v1/auth');
+  });
+
+  it('compares hex addresses in any letter case and other addresses exactly', () => {
+    expect(isSameAddress('0xabcdef', '0xABCDEF')).toBe(true);
+    expect(isSameAddress('bc1qabc', 'bc1qabc')).toBe(true);
+    expect(isSameAddress('1AbC', '1abc')).toBe(false);
+    expect(isSameAddress(undefined, '0xabc')).toBe(false);
+    expect(isSameAddress('0xabc', '0xabd')).toBe(false);
   });
 });

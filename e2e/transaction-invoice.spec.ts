@@ -1,4 +1,5 @@
 import { expect, Page, Route, test } from './visual/fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
  * E2E Visual Regression: Waiting-for-payment transaction invoice
@@ -49,6 +50,7 @@ const WAITING_FOR_PAYMENT_BUY = {
   networkStartTx: null,
   sourceAccount: null,
   targetAccount: 'bc1q-synthetic-wfp-invoice-target',
+  invoiceAvailable: true,
 };
 
 function jwt(): string {
@@ -73,6 +75,7 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
   const unexpectedRequests: string[] = [];
 
   await page.route('**/v1/**', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const path = new URL(request.url()).pathname;
 

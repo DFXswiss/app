@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyDfxLogo from './passkey-dfx-logo';
 import { currencySymbol, formatWalletAmount, type WalletCurrency } from './passkey-price';
+import { WALLET_ROOT } from './passkey-wallet-routes';
 
 // The card background shared by the wallet card and the welcome step before a new wallet.
 export const PASSKEY_CARD_BACKGROUND = {
@@ -20,11 +21,24 @@ interface PasskeyWalletCardProps {
   testValue?: boolean;
   // Balance chart. The collapsed card leaves it out; Show wallet mounts it under the total.
   chart?: ReactNode;
+  // The portfolio chart shows at once, also on the collapsed card.
+  chartAlways?: boolean;
+  // wallet-api names no total while a wallet syncs: the card says so instead of "Not available yet".
+  syncing?: boolean;
   expanded: boolean;
+  // False: the wallet has no details below the card, so the card offers no Show wallet.
+  collapsible?: boolean;
   busy?: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onSettings: () => void;
+  // The user just came back from a page the settings opened; Settings takes the focus again.
+  focusSettings?: boolean;
   onHome: () => void;
+  // Switch walletPullToRefresh, installed app only: the reload button beside Settings, which starts the reload of
+  // «Reload data». Without it the header has no such button.
+  onReload?: () => void;
+  // The reload of the button (or of a pull) runs: its arrow spins.
+  reloading?: boolean;
 }
 
 const focus =
@@ -35,13 +49,26 @@ export default function PasskeyWalletCard({
   currency,
   testValue,
   chart,
+  chartAlways,
+  syncing,
   expanded,
+  collapsible = true,
   busy,
   onExpandedChange,
   onSettings,
+  focusSettings,
   onHome,
+  onReload,
+  reloading,
 }: PasskeyWalletCardProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
+  const settings = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    // The Settings button is mounted when this runs.
+    if (focusSettings) (settings.current as HTMLButtonElement).focus();
+  }, []);
+
   const t = (key: string) => translate('screens/home', key);
   const formatted = total === undefined ? undefined : formatWalletAmount(total, locale);
   const lastSeparator = formatted ? Math.max(formatted.lastIndexOf('.'), formatted.lastIndexOf(',')) : -1;
@@ -53,8 +80,8 @@ export default function PasskeyWalletCard({
       <div className="flex items-center gap-3">
         <h1 className="flex min-w-0 items-center gap-3 text-lg font-semibold">
           <a
-            href="/"
-            aria-label={t('DFX home')}
+            href={WALLET_ROOT}
+            aria-label={t('Wallet home')}
             onClick={(event) => {
               if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
                 event.preventDefault();
@@ -68,8 +95,33 @@ export default function PasskeyWalletCard({
           <span className="h-4 w-px shrink-0 bg-white/20" aria-hidden="true" />
           <span className="text-[20px] font-semibold">{t('Wallet')}</span>
         </h1>
+        {onReload && (
+          <button
+            className={`ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-white/20 bg-white/10 disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800 ${focus}`}
+            aria-label={t('Reload wallet')}
+            aria-busy={reloading === true}
+            data-testid="passkey-reload"
+            disabled={busy}
+            onClick={onReload}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className={`h-5 w-5 shrink-0 ${reloading ? 'motion-safe:animate-spin' : ''}`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+              <path d="M20 4v4h-4" />
+            </svg>
+          </button>
+        )}
         <button
-          className={`relative ml-auto inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md border border-white/20 bg-white/10 px-4 py-1 text-base font-normal leading-normal disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800 [@container(max-width:359px)]:!w-11 [@container(max-width:359px)]:!p-0 ${focus}`}
+          ref={settings}
+          className={`relative ${onReload ? '' : 'ml-auto '}inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md border border-white/20 bg-white/10 px-4 py-1 text-base font-normal leading-normal disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800 [@container(max-width:359px)]:!w-11 [@container(max-width:359px)]:!p-0 ${focus}`}
           disabled={busy}
           onClick={onSettings}
         >
@@ -96,7 +148,9 @@ export default function PasskeyWalletCard({
       >
         <span className="sr-only">{t('Total balance')} </span>
         {formatted === undefined ? (
-          <span className="mt-1 block text-lg font-semibold text-white/80">{t('Not available yet')}</span>
+          <span className="mt-1 block text-lg font-semibold text-white/80">
+            {t(syncing ? 'Syncing…' : 'Not available yet')}
+          </span>
         ) : (
           <span className="flex items-baseline gap-1 whitespace-nowrap">
             <span className="text-4xl font-bold leading-[1.1] sm:text-5xl">{formatted.slice(0, lastSeparator)}</span>
@@ -111,33 +165,35 @@ export default function PasskeyWalletCard({
           </span>
         )}
       </button>
-      {expanded && chart ? <div className="mt-[20px]">{chart}</div> : null}
-      <button
-        aria-expanded={expanded}
-        aria-controls="passkey-wallet-details"
-        className={`-mx-[20px] -mb-[20px] mt-[20px] flex min-h-[48px] w-[calc(100%+40px)] items-center justify-between gap-3 border-t border-white/20 bg-black/20 px-[20px] text-base font-normal ${focus}`}
-        onClick={() => onExpandedChange(!expanded)}
-      >
-        {t(expanded ? 'Hide wallet' : 'Show wallet')}
-        <span
-          aria-hidden="true"
-          className={`grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 motion-safe:transition-transform motion-safe:duration-[240ms] ${
-            expanded ? 'rotate-180' : ''
-          }`}
+      {(expanded || chartAlways) && chart ? <div className="mt-[20px]">{chart}</div> : null}
+      {collapsible && (
+        <button
+          aria-expanded={expanded}
+          aria-controls="passkey-wallet-details"
+          className={`-mx-[20px] -mb-[20px] mt-[20px] flex min-h-[48px] w-[calc(100%+40px)] items-center justify-between gap-3 border-t border-white/20 bg-black/20 px-[20px] text-base font-normal ${focus}`}
+          onClick={() => onExpandedChange(!expanded)}
         >
-          <svg
-            viewBox="0 0 24 24"
-            className="h-5 w-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+          {t(expanded ? 'Hide wallet' : 'Show wallet')}
+          <span
+            aria-hidden="true"
+            className={`grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 motion-safe:transition-transform motion-safe:duration-[240ms] ${
+              expanded ? 'rotate-180' : ''
+            }`}
           >
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </span>
-      </button>
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </span>
+        </button>
+      )}
     </header>
   );
 }

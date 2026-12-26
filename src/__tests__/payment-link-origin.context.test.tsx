@@ -25,6 +25,8 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('react-router-dom', () => ({
+  // rendered outside a router: never the assign route
+  useMatch: () => null,
   useSearchParams: () => [mockSearchParams, mockSetUrlParams],
 }));
 
@@ -43,6 +45,7 @@ jest.mock('src/hooks/polling', () => ({
 jest.mock('src/hooks/session-store.hook', () => ({
   useSessionStore: () => ({
     paymentLinkApiUrlStore: { get: mockStoreGet, set: mockStoreSet, remove: mockStoreRemove },
+    paymentLinkReportStore: { get: () => undefined, set: jest.fn(), remove: jest.fn() },
   }),
 }));
 

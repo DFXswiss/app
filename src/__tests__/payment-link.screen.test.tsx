@@ -15,9 +15,11 @@ const mockSetPaymentIdentifier = jest.fn();
 const mockFetchPayRequest = jest.fn();
 const mockFetchPaymentIdentifier = jest.fn();
 const mockPayWithMetaMask = jest.fn();
+const mockReportMetaMaskPaymentAgain = jest.fn();
 const mockCopy: jest.Mock<unknown, unknown[]> = jest.fn();
 const mockOpen = jest.fn();
 const mockScrollIntoView = jest.fn();
+const mockUsePaymentLinkWallets = jest.fn();
 
 type PaymentStandardLike = {
   id: string;
@@ -59,6 +61,7 @@ function paymentHasQuote(request: unknown): boolean {
 
 interface MockPaymentLinkContext {
   error: string | undefined;
+  lightningAddress: string | undefined;
   merchant: string | undefined;
   merchantInfo: Record<string, unknown> | undefined;
   payRequest: Record<string, unknown> | undefined;
@@ -70,14 +73,10 @@ interface MockPaymentLinkContext {
   isLoadingPaymentIdentifier: boolean;
   paymentStatus: string;
   isLoadingMetaMask: boolean;
-  metaMaskInfo:
-    | {
-        transferAmount: number;
-        transferAsset: { name: string; blockchain: string };
-      }
-    | undefined;
+  metaMaskPayment: { state: string; amount?: number; asset?: string; blockchain?: string } | undefined;
   metaMaskError: string | undefined;
   isMetaMaskPaying: boolean;
+  isMetaMaskReportHeld: boolean;
   isMerchantMode: boolean;
   showAssets: boolean;
   showMap: boolean;
@@ -87,6 +86,7 @@ interface MockPaymentLinkContext {
   fetchPayRequest: jest.Mock;
   fetchPaymentIdentifier: jest.Mock;
   payWithMetaMask: jest.Mock;
+  reportMetaMaskPaymentAgain: jest.Mock;
 }
 
 interface MockWalletsHook {
@@ -348,7 +348,10 @@ jest.mock('src/hooks/navigation.hook', () => ({
 }));
 
 jest.mock('src/hooks/payment-link-wallets.hook', () => ({
-  usePaymentLinkWallets: () => mockWalletsHook,
+  usePaymentLinkWallets: () => {
+    mockUsePaymentLinkWallets();
+    return mockWalletsHook;
+  },
 }));
 
 jest.mock('src/hooks/web3.hook', () => ({
@@ -366,6 +369,7 @@ import { PaymentLinkMode, PaymentLinkPaymentStatus, PaymentStandardType } from '
 import { NoPaymentLinkPaymentStatus } from 'src/dto/payment-link.dto';
 import PaymentLinkScreen from 'src/screens/payment-link.screen';
 import { BadgeType } from 'src/util/app-store-badges';
+import { Lnurl } from 'src/util/lnurl';
 
 const API_URL = 'https://api.example.com/v1/paymentLink/payment';
 const EVM_URI = 'ethereum:0x1111111111111111111111111111111111111111@1?value=1000000000000000000';
@@ -487,6 +491,7 @@ function wallet(overrides: Partial<WalletLike> = {}): WalletLike {
 
 function resetPaymentLinkContext(): void {
   mockPaymentLinkContext.error = undefined;
+  mockPaymentLinkContext.lightningAddress = undefined;
   mockPaymentLinkContext.merchant = undefined;
   mockPaymentLinkContext.merchantInfo = undefined;
   mockPaymentLinkContext.payRequest = quotedPayRequest();
@@ -498,9 +503,10 @@ function resetPaymentLinkContext(): void {
   mockPaymentLinkContext.isLoadingPaymentIdentifier = false;
   mockPaymentLinkContext.paymentStatus = PaymentLinkPaymentStatus.PENDING;
   mockPaymentLinkContext.isLoadingMetaMask = false;
-  mockPaymentLinkContext.metaMaskInfo = undefined;
+  mockPaymentLinkContext.metaMaskPayment = undefined;
   mockPaymentLinkContext.metaMaskError = undefined;
   mockPaymentLinkContext.isMetaMaskPaying = false;
+  mockPaymentLinkContext.isMetaMaskReportHeld = false;
   mockPaymentLinkContext.isMerchantMode = false;
   mockPaymentLinkContext.showAssets = false;
   mockPaymentLinkContext.showMap = false;
@@ -510,6 +516,7 @@ function resetPaymentLinkContext(): void {
   mockPaymentLinkContext.fetchPayRequest = mockFetchPayRequest;
   mockPaymentLinkContext.fetchPaymentIdentifier = mockFetchPaymentIdentifier;
   mockPaymentLinkContext.payWithMetaMask = mockPayWithMetaMask;
+  mockPaymentLinkContext.reportMetaMaskPaymentAgain = mockReportMetaMaskPaymentAgain;
 }
 
 function resetWalletsHook(): void {
@@ -1008,12 +1015,9 @@ describe('PaymentLinkScreen', () => {
       expect(screen.queryByTestId('dropdown-paymentStandard')).not.toBeInTheDocument();
     });
 
-    it('hides the standards dropdown when metaMaskInfo is set', () => {
+    it('hides the standards dropdown when the in-app wallet has an answer of the API', () => {
       mockPaymentLinkContext.paymentStandards = [openCryptoPayStandard];
-      mockPaymentLinkContext.metaMaskInfo = {
-        transferAmount: 1,
-        transferAsset: { name: 'USDC', blockchain: 'Ethereum' },
-      };
+      mockPaymentLinkContext.metaMaskPayment = { state: 'Payable', amount: 1, asset: 'USDC', blockchain: 'Ethereum' };
 
       renderScreen();
 
@@ -1565,34 +1569,105 @@ describe('PaymentLinkScreen', () => {
   });
 
   describe('MetaMask', () => {
-    it('shows MetaMask error text', () => {
+    const payable = { state: 'Payable', amount: 3, asset: 'USDC', blockchain: 'Ethereum' };
+
+    it('shows the error of the wallet check instead of the Pay button and the OpenCryptoPay path', () => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr: true });
       mockPaymentLinkContext.metaMaskError = 'Please connect MetaMask';
 
       renderScreen();
 
       expect(screen.getByText('Please connect MetaMask')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('Scan the QR-Code with a compatible app to complete the payment.'),
+      ).not.toBeInTheDocument();
     });
 
-    it('calls payWithMetaMask from the info pay button', () => {
-      mockPaymentLinkContext.metaMaskInfo = {
-        transferAmount: 3,
-        transferAsset: { name: 'USDC', blockchain: 'Ethereum' },
-      };
+    it('offers Pay with the amount, asset and blockchain the API names for a payable wallet', () => {
+      mockPaymentLinkContext.metaMaskPayment = payable;
 
       renderScreen();
 
+      expect(mockTranslate).toHaveBeenCalledWith(
+        'screens/payment',
+        'Complete this payment using {{amount}} {{asset}} on {{blockchain}}.',
+        { amount: 3, asset: 'USDC', blockchain: 'Ethereum' },
+      );
       const pay = screen.getByRole('button', { name: 'Pay' });
       expect(pay).toHaveAttribute('data-loading', 'false');
       fireEvent.click(pay);
       expect(mockPayWithMetaMask).toHaveBeenCalled();
     });
 
+    it('keeps the Pay button under the error of a payment attempt, so the visitor can try again', () => {
+      mockPaymentLinkContext.metaMaskPayment = payable;
+      mockPaymentLinkContext.metaMaskError = 'Invalid transaction id';
+
+      renderScreen();
+
+      expect(screen.getByText('Invalid transaction id')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Pay' }));
+      expect(mockPayWithMetaMask).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Sent', 'Payment sent, waiting for its confirmation.'],
+      ['UnsupportedBlockchain', 'Selected blockchain is not supported'],
+      ['InsufficientBalance', 'Your wallet does not hold enough funds for this payment on its current network.'],
+    ])('shows the state %s without Pay and without the OpenCryptoPay path', (state, text) => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr: true });
+      mockPaymentLinkContext.metaMaskPayment = { state, blockchain: 'Ethereum' };
+
+      renderScreen();
+
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('Scan the QR-Code with a compatible app to complete the payment.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('offers to report a held transfer again instead of Pay, with the error of its report', () => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr: true });
+      mockPaymentLinkContext.metaMaskPayment = payable;
+      mockPaymentLinkContext.metaMaskError = 'Service Unavailable';
+      mockPaymentLinkContext.isMetaMaskReportHeld = true;
+      mockPaymentLinkContext.isMetaMaskPaying = true;
+
+      renderScreen();
+
+      expect(screen.getByText('Service Unavailable')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+      const again = screen.getByRole('button', { name: 'Report the payment again' });
+      expect(again).toHaveAttribute('data-loading', 'true');
+      fireEvent.click(again);
+      expect(mockReportMetaMaskPaymentAgain).toHaveBeenCalled();
+      expect(mockPayWithMetaMask).not.toHaveBeenCalled();
+      expect(
+        screen.queryByText('Scan the QR-Code with a compatible app to complete the payment.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows no Pay and none of the state texts for a state the page does not know', () => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr: true });
+      mockPaymentLinkContext.metaMaskPayment = { state: 'SomethingNew', blockchain: 'Ethereum' };
+
+      renderScreen();
+
+      expect(screen.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+      for (const text of [
+        'Payment sent, waiting for its confirmation.',
+        'Selected blockchain is not supported',
+        'Your wallet does not hold enough funds for this payment on its current network.',
+        'Scan the QR-Code with a compatible app to complete the payment.',
+      ]) {
+        expect(screen.queryByText(text)).not.toBeInTheDocument();
+      }
+    });
+
     it('calls payWithMetaMask while isMetaMaskPaying', () => {
-      mockPaymentLinkContext.metaMaskInfo = {
-        transferAmount: 3,
-        transferAsset: { name: 'USDC', blockchain: 'Ethereum' },
-      };
+      mockPaymentLinkContext.metaMaskPayment = payable;
       mockPaymentLinkContext.isMetaMaskPaying = true;
 
       renderScreen();
@@ -2318,6 +2393,74 @@ describe('PaymentLinkScreen', () => {
       renderScreen();
 
       expect(screen.getByTestId('payment-status-tile')).toHaveAttribute('data-filters', '[]');
+    });
+  });
+
+  // /pl?lightning= with the LNURL of a passkey wallet's own Lightning address (the QR code of its Receive screen)
+  describe('Lightning address of a passkey wallet', () => {
+    const ADDRESS = '0123456789abcdef@dfx.swiss';
+    const LNURL = Lnurl.encode('https://dfx.swiss/.well-known/lnurlp/0123456789abcdef');
+
+    beforeEach(() => {
+      mockPaymentLinkContext.lightningAddress = ADDRESS;
+      // what the context holds for an address link: no pay request, no error
+      mockPaymentLinkContext.payRequest = undefined;
+    });
+
+    it('shows the address, the sentence and the two buttons, and nothing of the payment page', () => {
+      renderScreen();
+
+      expect(screen.getByTestId('pl-lightning-address-value')).toHaveTextContent(ADDRESS);
+      expect(screen.getByText('Lightning address')).toBeInTheDocument();
+      expect(
+        screen.getByText('Open or paste this address in a Lightning wallet, where you enter the amount.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Open in a Lightning wallet' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copy address' })).toBeInTheDocument();
+      expect(mockTranslate).toHaveBeenCalledWith(
+        'screens/payment',
+        'Open or paste this address in a Lightning wallet, where you enter the amount.',
+      );
+      expect(mockTranslate).toHaveBeenCalledWith('screens/payment', 'Open in a Lightning wallet');
+      expect(mockTranslate).toHaveBeenCalledWith('screens/home', 'Copy address');
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('payment-status-tile')).not.toBeInTheDocument();
+      expect(screen.queryByText('Invalid payment link')).not.toBeInTheDocument();
+      // the payment page's hooks (the wallet list) do not run
+      expect(mockUsePaymentLinkWallets).not.toHaveBeenCalled();
+      expect(mockUseLayoutOptions).toHaveBeenCalledWith({ backButton: false, smallMenu: true });
+    });
+
+    it('opens the lightning: URI of the LNURL of the address', () => {
+      renderScreen();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open in a Lightning wallet' }));
+
+      expect(mockOpen).toHaveBeenCalledTimes(1);
+      expect(mockOpen).toHaveBeenCalledWith(`lightning:${LNURL}`, '_self');
+    });
+
+    it('copies the plain address and says it was copied', async () => {
+      jest.useFakeTimers();
+      renderScreen();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy address' }));
+
+      expect(mockCopy).toHaveBeenCalledWith(ADDRESS);
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      act(() => jest.advanceTimersByTime(600));
+      expect(screen.getByRole('button', { name: 'Copy address' })).toBeInTheDocument();
+    });
+
+    it('shows the payment page as before without an address', () => {
+      mockPaymentLinkContext.lightningAddress = undefined;
+      mockPaymentLinkContext.payRequest = quotedPayRequest();
+
+      renderScreen();
+
+      expect(screen.queryByTestId('pl-lightning-address')).not.toBeInTheDocument();
+      expect(screen.getByText('Cafe')).toBeInTheDocument();
+      expect(mockUsePaymentLinkWallets).toHaveBeenCalled();
     });
   });
 });
