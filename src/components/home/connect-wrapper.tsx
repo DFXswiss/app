@@ -9,8 +9,9 @@ import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
 import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 import { preloadWalletSupport, WalletSupport } from './wallet-support';
+import { preloadWalletKyc, WalletKyc } from './wallet-kyc';
 import { WalletBuyPreload, WalletTrade, walletTradeFits, walletTradeFrame, type WalletTradeKind } from './wallet-trade';
-import type { SupportPage, WalletSupportActions } from './wallet/passkey-desk';
+import type { SupportPage, WalletKycActions, WalletSupportActions } from './wallet/passkey-desk';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
@@ -74,6 +75,18 @@ export function walletReferral(): JSX.Element {
       <WalletReferral />
     </Suspense>
   );
+}
+
+// The KYC flow of the passkey wallet's own page /wallet/kyc, handed to the wallet from here for the same reason: it runs
+// on the DFX API (the KYC exception of the wallet client rule).
+export function walletKyc({ returnTo, onDone }: WalletKycActions): JSX.Element {
+  return <WalletKyc returnTo={returnTo} onDone={onDone} />;
+}
+
+// Its code, requested by the wallet as soon as its KYC page is shown, beside its DFX sign-in. A failed request is not
+// reported here and is forgotten (preloadWalletKyc): the slot then requests the code again when it renders.
+export function walletKycCode(): void {
+  preloadWalletKyc().catch(() => undefined);
 }
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
@@ -163,6 +176,8 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
             referral={walletReferral}
             support={walletSupport}
             supportCode={walletSupportCode}
+            kyc={walletKyc}
+            kycCode={walletKycCode}
           />
         </>
       );

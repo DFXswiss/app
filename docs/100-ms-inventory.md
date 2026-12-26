@@ -143,6 +143,10 @@ to `npm run e2e:stack -- specs/wallet-support-timing.spec.ts --project chromium`
 `wallet-support-timing.json` of the test's results (the named volume `e2e-test-results`, see `e2e-stack/README.md`)
 and move each entry out of this list with its figures.
 
+| Page or call                                                                                                 | Waited for by | Why not measured                                                                          | Run that delivers the figure                                                                                                                  | Entered by        |
+| ------------------------------------------------------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Page `/wallet/kyc` (the app's KYC flow in the wallet, switch `walletKyc`), over the wallet's own DFX session | -             | only the full-stack harness at production volume delivers it, a heavy run the owner holds | `node scripts/response-times/measure.js` for the row `/wallet/kyc` of `docs/response-times.csv`, at the volume of production the run is given | DFXswiss/app#2451 |
+
 ## Open calls
 
 Calls the app makes that cannot answer within 100 ms by their nature. This list grants nothing: only the owner decides
