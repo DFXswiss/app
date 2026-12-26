@@ -34,7 +34,7 @@ e2e/passkey several wallets,2026-12-24T16:58:37Z,189.822,4,pass,
 e2e/passkey speed-up,2026-12-25T17:32:23Z,2693.051,16,pass,
 e2e/passkey wallet,2026-12-26T10:39:16Z,1663.526,16,fail,2027-01-24T00:00:00Z
 e2e/payment chain,0,0,0,,
-e2e/payment links,2026-12-26T19:08:44Z,1497.137,16,pass,
+e2e/payment links,2026-12-26T22:34:20Z,1139.662,4,pass,
 e2e/realunit,2026-12-26T19:46:33Z,1075.839,16,pass,
 e2e/sell and swap,2026-12-26T03:06:18Z,723.380,16,pass,
 e2e/sell from a wallet,2026-12-26T03:18:22Z,487.987,16,pass,
@@ -79,7 +79,7 @@ jest/sign-in,2026-12-24T21:00:10Z,3.788,4,pass,
 jest/staff hardware key,2026-12-24T21:00:37Z,4.589,4,pass,
 jest/styles and translations,2026-12-24T21:01:04Z,2.163,4,pass,
 jest/support,2026-12-25T13:28:28Z,26.287,2,pass,
-jest/tooling,2026-12-26T18:54:54Z,10.564,2,pass,
+jest/tooling,2026-12-26T22:17:07Z,5.717,8,pass,
 jest/transactions,2026-12-25T11:35:54Z,5.311,2,pass,
 jest/wallet client,2026-12-26T12:55:52Z,6.555,4,pass,
 jest/wallet connections,2026-12-26T12:56:26Z,26.176,4,pass,
@@ -100,7 +100,7 @@ visual/passkey settings,2026-12-26T04:52:16Z,162.972,16,fail,2027-01-24T00:00:00
 visual/passkey sign-in,2026-12-24T21:23:22Z,108.757,4,fail,2027-01-24T00:00:00Z
 visual/passkey wallet,2026-12-26T16:28:24Z,221.894,8,pass,
 visual/passkey wallet states,2026-12-26T16:37:35Z,324.730,8,fail,2027-01-24T00:00:00Z
-visual/payment links,2026-12-26T18:25:18Z,120.224,8,pass,
+visual/payment links,2026-12-26T22:17:15Z,149.947,8,pass,
 visual/realunit,2026-12-26T19:42:08Z,173.109,16,pass,
 visual/sign-in,2026-12-26T16:21:31Z,134.939,8,pass,
 visual/staff hardware key,2026-12-23T18:08:28Z,121.600,4,fail,2027-01-24T00:00:00Z
