@@ -33,7 +33,6 @@ import {
   waitForChainTip,
   walletAccountOfCredential,
   walletApiFeature,
-  walletApiGet,
   walletApiUrl,
   walletDb,
 } from './wallet-api';

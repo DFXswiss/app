@@ -93,10 +93,9 @@ permissions:
 # develop, staging or main cancels nothing: a run for those branches (the input branch without `app`) goes on to
 # its end when a pull request is merged meanwhile. The switch set
 # is not part of the group: a run of the set prd for the same target cancels a running one of the set test and the
-# other way round, so start the two for different targets (for stage 3: `-f branch=staging` for the set test and
-# `-f branch=staging -f app=<head sha> -f switch_set=prd` for the set prd). Stage 3 needs both; the release gate
-# release-gate-main.yml requires the run of the set prd only with its follow-up pull request (CONTRIBUTING.md, "The
-# switch set of a run"), until then a person checks it before the merge.
+# other way round, so start the two for different targets (on staging: `-f branch=staging` for the set test and
+# `-f branch=staging -f app=<head sha> -f switch_set=prd` for the set prd). The release gate asks for neither: it judges
+# the lists of the test runs and response times (CONTRIBUTING.md, "The switch set of a run").
 concurrency:
   group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}
   cancel-in-progress: true

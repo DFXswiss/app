@@ -13,6 +13,13 @@ export const EXPERT_MODE_SPECS: readonly string[] = [
 ];
 
 /**
+ * The annotation of a single case that tests Expert mode in a spec file that otherwise does not: declared in the details
+ * of the case (`test(title, EXPERT_MODE_CASE, …)`), so the page fixture sets no runtime switch-off for it either, and
+ * the case follows walletExpertMode itself.
+ */
+export const EXPERT_MODE_CASE = { annotation: { type: 'expert-mode', description: 'follows walletExpertMode' } };
+
+/**
  * Whether the app builds of this run read the runtime switch-off `window.__dfxWalletExpertModeOff`: `expertModeOn` of
  * src/components/home/wallet/passkey-network-mode.ts reads it only in a development build and in a build whose
  * FEATURE_ENVIRONMENT is `test`. The harness builds production builds with the name of its switch set
@@ -35,7 +42,8 @@ export async function switchExpertModeOff(context: BrowserContext): Promise<void
 /**
  * Keeps the specs that do not test Expert mode apart from that unrelated switch, as the page fixture of the harness
  * does for every case (fixtures/index.ts), and records what the case ran with:
- * - a spec of EXPERT_MODE_SPECS: nothing here; its cases follow walletExpertMode themselves;
+ * - a spec of EXPERT_MODE_SPECS or a case with EXPERT_MODE_CASE: nothing here; its cases follow walletExpertMode
+ *   themselves;
  * - while the set has walletExpertMode on and the build reads the runtime switch-off (expertModeOverrideRead): the
  *   switch-off for every page of `context`, recorded as `walletExpertMode=off` of type RUNTIME_SWITCH_OFF_ANNOTATION,
  *   which the switch report keeps apart from the position of the set (type `switch`);
@@ -44,6 +52,7 @@ export async function switchExpertModeOff(context: BrowserContext): Promise<void
  */
 export async function isolateFromExpertMode(context: BrowserContext, specFile: string): Promise<void> {
   if (EXPERT_MODE_SPECS.includes(path.basename(specFile))) return;
+  if (test.info().annotations.some((entry) => entry.type === EXPERT_MODE_CASE.annotation.type)) return;
   if (appSwitch('walletExpertMode') && expertModeOverrideRead()) {
     await switchExpertModeOff(context);
     test.info().annotations.push({ type: RUNTIME_SWITCH_OFF_ANNOTATION, description: 'walletExpertMode=off' });

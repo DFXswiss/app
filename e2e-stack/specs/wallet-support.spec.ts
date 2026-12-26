@@ -66,7 +66,7 @@ import {
 } from './fixtures';
 import { apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
-import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
+import { enterTestnet, EXPERT_MODE_CASE } from './fixtures/expert-mode';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { followSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
@@ -1428,31 +1428,34 @@ test.describe('Passkey wallet support', () => {
   // wallet-api-dev, as passkey-wallet-networks-dev.spec.ts does: the loc wallet-api refuses Expert mode (403
   // WalletFeatureDisabled). The DEV build's DFX API is api-dev-login behind front-api-dev, on the database of the api
   // service (compose.yml), so walletAccount reads the account its sign-in opened.
-  test('outside Mainnet: in Testnet (Expert mode) the support signs in and shows the list', async ({ page }) => {
-    test.setTimeout(240_000);
-    await resetWalletLink('dev');
-    await switchExpertModeOn(page);
-    await allowHostedNames(page);
-    const sent = recordSupportRequests(page);
-    await installPrfAuthenticator(page);
-    await openWalletAt(page, `https://${HOSTED.dev.appHost}`);
-    await registerWallet(page, 'E2E support testnet');
-    if (!(await supportOn(page, sent, `https://${HOSTED.dev.appHost}`))) return;
-    // Settings › Expert mode › On, Network › Testnet, as a visitor chooses them (each shows once wallet-api stored it).
-    // With walletExpertMode off the settings offer no Expert mode, so the wallet stays on Mainnet and the support shows
-    // there on the same build.
-    if (followSwitch('walletExpertMode')) await enterTestnet(page);
-    else await expectNoExpertMode(page);
+  test(
+    'outside Mainnet: in Testnet (Expert mode) the support signs in and shows the list',
+    EXPERT_MODE_CASE,
+    async ({ page }) => {
+      test.setTimeout(240_000);
+      await resetWalletLink('dev');
+      await allowHostedNames(page);
+      const sent = recordSupportRequests(page);
+      await installPrfAuthenticator(page);
+      await openWalletAt(page, `https://${HOSTED.dev.appHost}`);
+      await registerWallet(page, 'E2E support testnet');
+      if (!(await supportOn(page, sent, `https://${HOSTED.dev.appHost}`))) return;
+      // Settings › Expert mode › On, Network › Testnet, as a visitor chooses them (each shows once wallet-api stored it).
+      // With walletExpertMode off the settings offer no Expert mode, so the wallet stays on Mainnet and the support shows
+      // there on the same build.
+      if (followSwitch('walletExpertMode')) await enterTestnet(page);
+      else await expectNoExpertMode(page);
 
-    await openSupport(page);
-    const support = walletPage(page, 'Support');
-    await expect(support.getByText(/No tickets yet/)).toBeVisible();
-    // The list belongs to the wallet's own DFX account: its login address signed in.
-    await walletAccount(page);
-    // The page of a new ticket reads the account there as well: it asks for the first address.
-    await support.getByRole('button', { name: /Create ticket/ }).click();
-    await expect(walletPage(page, 'E-mail address').getByRole('textbox', { name: 'E-mail address' })).toBeVisible({
-      timeout: 30_000,
-    });
-  });
+      await openSupport(page);
+      const support = walletPage(page, 'Support');
+      await expect(support.getByText(/No tickets yet/)).toBeVisible();
+      // The list belongs to the wallet's own DFX account: its login address signed in.
+      await walletAccount(page);
+      // The page of a new ticket reads the account there as well: it asks for the first address.
+      await support.getByRole('button', { name: /Create ticket/ }).click();
+      await expect(walletPage(page, 'E-mail address').getByRole('textbox', { name: 'E-mail address' })).toBeVisible({
+        timeout: 30_000,
+      });
+    },
+  );
 });

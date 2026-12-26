@@ -1712,7 +1712,7 @@ test.describe('Staff hardware-key login', () => {
      */
     function reloadPath(page: Page, path: string): string {
       const url = new URL(page.url());
-      return ROOT_LOGIN_REDIRECT && normPath(url.pathname) === '/' && url.search === '' ? '/account' : path;
+      return normPath(url.pathname) === '/' && url.search === '' && rootLoginRedirect() ? '/account' : path;
     }
 
     /**
