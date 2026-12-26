@@ -949,8 +949,10 @@ cover API data with and without the feature.
   2026-12-15; see [Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets) for a
   password wallet). Every `BitcoinSend` of `wallet-client.ts` carries the one gate of `passkey-transaction-gate.ts`,
   which `@dfx.swiss/wallet` runs after the customer confirmed the final review and before it signs: a send from the desk
-  or from an imported wallet, a sale to DFX and the replacement that cancels a payment. These are all the transactions
-  the passkey wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
+  or from an imported wallet, a sale to DFX, the replacement that cancels a payment, and the speed-up of wallet-api's
+  `bitcoinSpeedUp` (the faster version of a payment and the child that pays for an incoming payment,
+  `passkey-speed-up.tsx`, through the same `BitcoinSend` as Cancel payment). These are all the transactions the passkey
+  wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
   and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. Named exception: the
   experimental Waystone regtest live wallet of `/wallet/waystone` (wallet-api's switch `waystoneRegtest`,
   `WaystoneLiveWallet` of `@dfx.swiss/wallet`) signs only with disposable regtest keys the package makes and keeps in
@@ -991,14 +993,17 @@ cover API data with and without the feature.
     the wallet's sell page show wallet-api's sentence "Please confirm this payment. Nothing was sent.", and for a
     confirmation it refuses at submit (400 `TransactionConfirmationInvalid`) "The confirmation of this payment is not
     valid. Nothing was sent."; the cancel page shows its own "The cancellation was not sent. The payment is still waiting
-    for confirmation." for both. After an earlier attempt of the payment lost its answer, no page shows these
+    for confirmation." for both, and the speed-up review "The speed-up was not sent. Nothing changed for this
+    transaction.". After an earlier attempt of the payment lost its answer, no page shows these
     sentences: the payment may have been queued (`paymentFailure`, `passkey-submit.ts`).
   - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
     absent switch and the config that is not loaded or cannot be loaded, and `src/__tests__/wallet-client-confirm.test.ts`
     the same for an e-mail session and that it never reaches the passkey ceremony; `src/__tests__/passkey-payment.test.ts` and
-    `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
+    `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, `src/__tests__/passkey-speed-up.test.tsx` the
+    speed-up ("the passkey confirmation of every transaction"), and
     `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness in the position
-    the harness's wallet-api has.
+    the harness's wallet-api has, as the speed-up specs (`e2e-stack/specs/passkey-speed-up*.spec.ts`) do for the
+    speed-up.
 - backend `kycTaxResidence` (the KYC step `TaxResidence`, the tax self-certification of the crypto AEOI / CARF,
   DFXswiss/backend#6927). The app has no switch for it and asks the API nothing to learn the switch's state: it follows
   what the API returns. The customer step and the quote gate are off while the backend's switch `kycTaxResidence` is
@@ -1038,6 +1043,11 @@ cover API data with and without the feature.
     case of `/swap` and its three Safe cases need an API that serves swaps and the custody orders (the feature flags
     `swap`, `custody` and `custodyWalletLogin` with their processes) and are skipped, with the reason, against the
     harness's API, so those pages have no executed full-stack case of the hint.
+- wallet-api `bitcoinSpeedUp` (speed up an unconfirmed Bitcoin transaction: a faster version of an outgoing payment, a
+  child for an incoming one). Read with `isWalletFeatureEnabled` by `passkey-speed-up-state.ts` from the config the
+  transaction page and the desk load; off, absent, not loaded or a failed read: nothing of the speed-up is offered.
+  `src/__tests__/passkey-speed-up.test.tsx` covers both positions, the absent switch and a failed read;
+  `e2e-stack/specs/passkey-speed-up-switch.spec.ts` follows the harness's wallet-api.
 
 ### Branches and environments
 
@@ -2591,7 +2601,8 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
 - Payment confirmation (wallet-api#176, packages#358, packages#356): where a passkey account confirms a payment with
   its passkey, an e-mail account has none (`transactionConfirmation` and `deviceConfirmation` of `@dfx.swiss/wallet`
   answer `credential-required`). So wherever the transaction gate of DFXswiss/app#2035 asks a passkey session for its
-  passkey (a send from the desk or an imported wallet, a sale, the replacement that cancels a payment: every
+  passkey (a send from the desk or an imported wallet, a sale, the replacement that cancels a payment, the speed-up of
+  an outgoing or an incoming payment: every
   `BitcoinSend` of `wallet-client.ts`), an e-mail session gets the password gate instead (owner decision of
   2026-12-15): `transactionGate` gives it `emailTransactionGate`, and it never reaches the passkey ceremony. That gate
   reads wallet-api's feature `transactionPasskeyConfirmation` for each payment from the same state as the passkey gate
@@ -4304,6 +4315,10 @@ the total need an account without a Spark holding and run on the loc pair), `pas
 password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`, and the password wallet case of
 `wallet-entry-points.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
+`passkey-unconfirmed-forward.spec.ts` and the five `passkey-speed-up*.spec.ts` run on the isolated loc build of DEV's
+profile (`frontend-locdev` on `http://localhost:3005`, against `wallet-api-locdev`), and the off position of
+`passkey-speed-up-switch.spec.ts` on the isolated loc build of STG's profile (`frontend-locstg` on
+`http://localhost:3006`, against `wallet-api-locstg`); e2e-stack/README.md, "No hosted Regtest".
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs
